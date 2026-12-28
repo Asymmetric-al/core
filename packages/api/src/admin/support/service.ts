@@ -267,6 +267,13 @@ export async function listSupportContacts(
   return rows.sort(byNewest((row) => row.last_seen_at)).map(mapContactRow);
 }
 
+export function getSupportTicketListMetadata() {
+  return {
+    generatedAt: new Date().toISOString(),
+    queues: structuredClone(supportHubReadModel.queues),
+  };
+}
+
 export async function getSupportMetadata(
   supabase: SupportSupabaseClient,
   tenantId: string,
@@ -274,8 +281,7 @@ export async function getSupportMetadata(
   const contacts = await listSupportContacts(supabase, tenantId);
 
   return {
-    generatedAt: new Date().toISOString(),
-    queues: structuredClone(supportHubReadModel.queues),
+    ...getSupportTicketListMetadata(),
     tickets: [],
     contacts,
     macros: [],
@@ -455,7 +461,7 @@ export async function createSupportTicket(
   _userId: string,
   input: CreateSupportTicketInput,
 ): Promise<SupportTicket> {
-  if (input.contactId && !z.uuid().safeParse(input.contactId).success) {
+  if (input.contactId && !z.guid().safeParse(input.contactId).success) {
     throw new ApiHttpError(422, "Choose a valid saved contact.");
   }
 

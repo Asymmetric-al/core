@@ -1,16 +1,23 @@
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubOpenGuestGiving } from "../helpers/guest-giving-env";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 type HandOffArgs = { p_site_id: string; p_host: string | null };
 
 type HandOffState = {
+  liveTenant: string | null;
+  pageReadFails: boolean;
+  pageReads: { p_path: string; p_host: string }[];
   clients: { url: string; key: string }[];
   calls: { fn: string; args: HandOffArgs }[];
   answer: (args: HandOffArgs) => { data: unknown; error: unknown };
 };
 
 const state = vi.hoisted((): HandOffState => ({
+  liveTenant: null,
+  pageReadFails: false,
+  pageReads: [],
   clients: [],
   calls: [],
   answer: () => ({ data: [], error: null }),
@@ -22,14 +29,43 @@ vi.mock("@supabase/supabase-js", () => ({
     state.clients.push({ url, key });
 
     return {
-      rpc: async (fn: string, args: HandOffArgs) => {
+      rpc: (
+        fn: string,
+        args: HandOffArgs | { p_path: string; p_host: string },
+      ) => {
+        if (fn === "admit_public_request_v2" && "p_path" in args) {
+          state.pageReads.push(args);
+
+          return {
+            abortSignal: async () => ({
+              data:
+                state.liveTenant === null
+                  ? []
+                  : [
+                      {
+                        tenant_id: state.liveTenant,
+                        site_id: SITE_A,
+                        release_id: "40000000-0000-4000-8000-000000000009",
+                        generation: 1,
+                        listed: false,
+                      },
+                    ],
+              error: state.pageReadFails ? { message: "down" } : null,
+            }),
+          };
+        }
+
+        if (!("p_site_id" in args)) {
+          throw new Error(fn);
+        }
+
         state.calls.push({ fn, args });
 
         if (fn !== "check_website_hand_off") {
           throw new Error(fn);
         }
 
-        return state.answer(args);
+        return Promise.resolve(state.answer(args));
       },
     };
   },
@@ -54,6 +90,11 @@ function bound(siteId: string, host: string | null) {
 }
 
 beforeEach(() => {
+  stubOpenGuestGiving();
+  vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
+  state.liveTenant = TENANT_A;
+  state.pageReadFails = false;
+  state.pageReads = [];
   state.clients = [];
   state.calls = [];
   state.answer = ({ p_site_id, p_host }) => ({
@@ -105,6 +146,71 @@ function expectCoreRedirect(response: Response, location: string) {
   expect(response.headers.get("cache-control")).toBe("no-store");
 }
 
+const REFUSED = { status: 400, title: "The return link isn’t available" };
+
+const UNCHECKED = {
+  status: 503,
+  title: "We couldn’t check the return link",
+};
+
+async function continueWithoutReturn(response: Response, shown = REFUSED) {
+  expect(response.status).toBe(shown.status);
+  expect(response.headers.get("content-type")).toContain("text/html");
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(response.headers.getSetCookie()).toEqual([]);
+  const page = await response.text();
+  expect(page).toContain(shown.title);
+
+  const href = /<a href="([^"]+)">Continue/
+    .exec(page)?.[1]
+    ?.replaceAll("&amp;", "&");
+
+  assert.isDefined(href);
+  const link = new URL(href, `https://${CORE}`);
+  expect(link.origin).toBe(`https://${CORE}`);
+  expect(link.pathname).toBe("/auth/hand-off");
+  expect(link.searchParams.has("return")).toBe(false);
+
+  return await handOff.handOffGET(get(CORE, href));
+}
+
+describe("a return page that Core cannot check", () => {
+  it.each([
+    ["claim", "", "/auth/claim"],
+    [
+      "checkout",
+      "&fund_id=10000000-0000-4000-8000-000000000001&amount=25.00&frequency=monthly&coverFees=1",
+      `/checkout?fund_id=10000000-0000-4000-8000-000000000001&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE_A}`,
+    ],
+  ])(
+    "says so, never that the link is unavailable, and Continue goes on to %s",
+    async (to, terms, location) => {
+      state.pageReadFails = true;
+
+      const response = await handOff.handOffGET(
+        get(CORE, `${handOffPath(SITE_A, RETURN, to)}${terms}`),
+      );
+
+      expectCoreRedirect(
+        await continueWithoutReturn(response, UNCHECKED),
+        location,
+      );
+      expect(state.pageReads).toHaveLength(1);
+    },
+  );
+
+  it("still refuses another organization's website while pages cannot be checked", async () => {
+    state.pageReadFails = true;
+
+    const response = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_A, `https://${B_NAME}/about`)),
+    );
+
+    expectCoreRedirect(await continueWithoutReturn(response), "/login");
+    expect(state.pageReads).toEqual([]);
+  });
+});
+
 describe("the website's claim link (plan 5.2: the claim page offers the claim and a link to giving; FR-111)", () => {
   const claimed = async (path: string) => {
     const response = await handOff.handOffGET(get(CORE, path));
@@ -147,9 +253,15 @@ describe("the website's claim link (plan 5.2: the claim page offers the claim an
     ["a name with a port", `https://${A_NAME}:3000/`],
     ["plain http", `http://${A_NAME}/`],
   ])(
-    "still binds the entry Site and offers no way to giving for %s",
+    "shows Core's error page without changing the entry Site or gift for %s",
     async (_label, ret) => {
-      const arrived = await claimed(handOffPath(SITE_A, ret, "claim"));
+      const response = await handOff.handOffGET(
+        get(CORE, handOffPath(SITE_A, ret, "claim")),
+      );
+
+      const resumed = await continueWithoutReturn(response);
+      expectCoreRedirect(resumed, "/auth/claim");
+      const arrived = get(CORE, "/auth/claim", cookiePair(resumed));
       await expect(handOff.readEntrySite(arrived)).resolves.toEqual({
         siteId: SITE_A,
         tenantId: TENANT_A,
@@ -171,6 +283,162 @@ describe("the website's claim link (plan 5.2: the claim page offers the claim an
   });
 });
 
+describe("the website's own links name the website, and Core decides about the way back when the visitor follows them (FR-218)", () => {
+  const link = (host: string, to: "portal" | "claim") => {
+    const href = handOff.websiteAccountHref({
+      host,
+      siteId: SITE_A,
+      to,
+      home: handOff.websiteHomeName(host),
+      env: { NEXT_PUBLIC_DONOR_URL: `https://${CORE}` },
+    });
+
+    assert.isNotNull(href);
+    const { pathname, search } = new URL(href);
+
+    return `${pathname}${search}`;
+  };
+
+  const follow = async (path: string) =>
+    await handOff.handOffGET(get(CORE, path));
+
+  const wayBack = async (response: Response) =>
+    await handOff.readEntryGiving(
+      get(CORE, "/auth/claim", cookiePair(response)),
+    );
+
+  it.each([
+    ["portal", "/donor-dashboard"],
+    ["claim", "/auth/claim"],
+  ] as const)(
+    "carries the live home page to %s after one check at the click, and none for the link",
+    async (to, location) => {
+      const path = link(A_NAME, to);
+      expect(state.clients).toEqual([]);
+
+      const response = await follow(path);
+      expectCoreRedirect(response, location);
+      expect(state.pageReads).toEqual([{ p_host: A_NAME, p_path: "/" }]);
+      await expect(wayBack(response)).resolves.toEqual({
+        host: A_NAME,
+        href: `https://${A_NAME}/`,
+      });
+    },
+  );
+
+  it.each([
+    [
+      "the home page is withdrawn",
+      () => {
+        state.liveTenant = null;
+      },
+    ],
+    [
+      "the home page belongs to another organization",
+      () => {
+        state.liveTenant = "00000000-0000-0000-0000-000000000002";
+      },
+    ],
+    [
+      "public releases are switched off",
+      () => {
+        vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+      },
+    ],
+    [
+      "the name moved to another Site",
+      () => {
+        state.answer = () => ({
+          data: [{ tenant_id: TENANT_A, host_admitted: false }],
+          error: null,
+        });
+      },
+    ],
+    [
+      "the page check is unavailable",
+      () => {
+        state.pageReadFails = true;
+      },
+    ],
+  ])(
+    "goes on with the entry Site and no way back when %s after the link was shown",
+    async (_label, change) => {
+      const path = link(A_NAME, "claim");
+      change();
+
+      const response = await follow(path);
+      expectCoreRedirect(response, "/auth/claim");
+      expect(cookiePair(response)).toBe(
+        `${handOff.ENTRY_SITE_COOKIE}=v1.${SITE_A}.`,
+      );
+    },
+  );
+
+  it("follows a home page published after the link was shown", async () => {
+    state.liveTenant = null;
+    const path = link(A_NAME, "claim");
+    state.liveTenant = TENANT_A;
+
+    await expect(wayBack(await follow(path))).resolves.toEqual({
+      host: A_NAME,
+      href: `https://${A_NAME}/`,
+    });
+  });
+
+  it("binds nothing when the database cannot check the Site", async () => {
+    const path = link(A_NAME, "portal");
+    state.answer = () => ({ data: null, error: { message: "down" } });
+
+    const response = await follow(path);
+    expectCoreRedirect(response, "/donor-dashboard");
+    expect(entryCookie(response)).toBeNull();
+    expect(state.pageReads).toEqual([]);
+  });
+
+  it.each([
+    ["public releases are off", A_NAME, "false"],
+    ["the name has a port", `${A_NAME}:3000`, "true"],
+    ["the name ends in a dot", `${A_NAME}.`, "true"],
+  ])("names no website when %s", (_label, host, releases) => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+    expect(link(host, "portal")).toBe(
+      `/auth/hand-off?site=${SITE_A}&to=portal`,
+    );
+  });
+
+  it.each([
+    ["another organization's website", [B_NAME]],
+    ["an address instead of a name", [`https://${A_NAME}/`]],
+    ["a name with a path", [`${A_NAME}/about-us`]],
+    ["a name with a port", [`${A_NAME}:3000`]],
+    ["a name with user details", [`someone@${A_NAME}`]],
+    ["two names", [A_NAME, A_NAME]],
+    ["nothing", [""]],
+  ])("takes no way back from %s", async (_label, names) => {
+    const params = new URLSearchParams({ site: SITE_A, to: "claim" });
+
+    for (const name of names) {
+      params.append("home", name);
+    }
+
+    const response = await follow(`/auth/hand-off?${params.toString()}`);
+    expectCoreRedirect(response, "/auth/claim");
+    expect(state.pageReads).toEqual([]);
+    expect(cookiePair(response)).toBe(
+      `${handOff.ENTRY_SITE_COOKIE}=v1.${SITE_A}.`,
+    );
+  });
+
+  it("still shows Core's error page for a refused return address beside the name", async () => {
+    const response = await follow(
+      `${handOffPath(SITE_A, `https://${B_NAME}/about`, "claim")}&home=${A_NAME}`,
+    );
+
+    expectCoreRedirect(await continueWithoutReturn(response), "/auth/claim");
+    expect(state.pageReads).toEqual([]);
+  });
+});
+
 describe("the return URL is checked raw, before parsing", () => {
   it.each([
     RETURN,
@@ -180,6 +448,7 @@ describe("the return URL is checked raw, before parsing", () => {
     `https://${A_NAME}/terms`,
     `https://${A_NAME}/cookies`,
     `https://${A_NAME}/help/about`,
+    `https://${A_NAME}/help/about/`,
     `https://${A_NAME}/checkout?fund_id=40000000-0000-0000-0000-000000000001`,
   ])("accepts the public document %s", (raw) => {
     expect(handOff.publicReturnUrl(raw)).toBe(raw);
@@ -218,6 +487,10 @@ describe("the return URL is checked raw, before parsing", () => {
       `https://${A_NAME}/about-us.segments/_tree.segment`,
     ],
     ["nothing", ""],
+    ["the website icon", `https://${A_NAME}/icon.svg`],
+    ["the website sharing image", `https://${A_NAME}/og-image.png`],
+    ["the Core error page", `https://${A_NAME}/help/not-found`],
+    ["the website error page", `https://${A_NAME}/help/site-not-found`],
     ["the reserved /lang", `https://${A_NAME}/lang`],
     ["a page under /lang", `https://${A_NAME}/lang/fr`],
     ["the reserved /maplibre", `https://${A_NAME}/maplibre/style.json`],
@@ -259,9 +532,70 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     expect(state.calls).toEqual([
       {
         fn: "check_website_hand_off",
-        args: { p_site_id: SITE_A, p_host: null },
+        args: { p_site_id: SITE_A, p_host: A_NAME },
       },
     ]);
+  });
+
+  it.each([
+    ["an unpublished page", null],
+    [
+      "a page no longer in the entry organization",
+      "00000000-0000-0000-0000-000000000002",
+    ],
+  ] as const)("refuses %s even on an admitted name", async (_label, tenant) => {
+    state.liveTenant = tenant;
+
+    const response = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_A, `${RETURN}/?campaign=spring`, "claim")),
+    );
+
+    expect(response.status).toBe(400);
+    expect(state.pageReads).toEqual([{ p_host: A_NAME, p_path: "/about-us" }]);
+    expectCoreRedirect(await continueWithoutReturn(response), "/auth/claim");
+  });
+
+  it("withholds the way back if the page was withdrawn after hand-off", async () => {
+    const response = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_A, RETURN, "claim")),
+    );
+
+    expectCoreRedirect(response, "/auth/claim");
+    state.liveTenant = null;
+    const arrived = get(CORE, "/auth/claim", cookiePair(response));
+    await expect(handOff.readEntryGiving(arrived)).resolves.toBeNull();
+  });
+
+  it("refuses a checkout return when the website is closed for giving", async () => {
+    vi.stubEnv("GUEST_GIVING_ENABLED", "false");
+
+    const response = await handOff.handOffGET(
+      get(
+        CORE,
+        handOffPath(SITE_A, `https://${A_NAME}/checkout?amount=25`, "login"),
+      ),
+    );
+
+    expect(response.status).toBe(400);
+    expectCoreRedirect(await continueWithoutReturn(response), "/login");
+    expect(state.pageReads).toEqual([]);
+  });
+
+  it("keeps checkout available without offering a CMS page when public releases are off", async () => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+
+    const response = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_A, RETURN, "claim")),
+    );
+
+    expect(response.status).toBe(400);
+
+    const checkout = await handOff.handOffGET(
+      get(CORE, handOffPath(SITE_A, `https://${A_NAME}/checkout`, "claim")),
+    );
+
+    expectCoreRedirect(checkout, "/auth/claim");
+    expect(state.pageReads).toEqual([]);
   });
 
   it("sends the Donor Portal link to the dashboard", async () => {
@@ -272,7 +606,7 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     expect(state.calls).toEqual([
       {
         fn: "check_website_hand_off",
-        args: { p_site_id: SITE_A, p_host: null },
+        args: { p_site_id: SITE_A, p_host: A_NAME },
       },
     ]);
     expect(state.clients).toEqual([
@@ -304,19 +638,35 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     expect(entryCookie(response)).toBeNull();
   });
 
-  it("binds the Site whatever the return URL says, and drops a return URL it refuses", async () => {
+  it("still binds the Site and starts sign-in when no return is given", async () => {
     const response = await handOff.handOffGET(
-      get(CORE, handOffPath(SITE_A, `https://${A_NAME}/login`)),
+      get(CORE, `/auth/hand-off?site=${SITE_A}`),
     );
 
+    expectCoreRedirect(response, "/login");
     const pair = cookiePair(response);
     await expect(
       handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
     ).resolves.toEqual({ siteId: SITE_A, tenantId: TENANT_A });
-    const entry = pair.split(".")[2];
-    assert.isDefined(entry);
-    expect(Buffer.from(entry, "base64url").toString("utf-8")).toBe("");
+    expect(state.calls[0]?.args.p_host).toBeNull();
   });
+
+  it.each([
+    ["login", "/login"],
+    ["portal", "/donor-dashboard"],
+    ["claim", "/auth/claim"],
+  ] as const)(
+    "lets the visitor continue to %s after a refused return",
+    async (to, path) => {
+      const response = await handOff.handOffGET(
+        get(CORE, handOffPath(SITE_A, `https://${A_NAME}/login`, to)),
+      );
+
+      const resumed = await continueWithoutReturn(response);
+      expect(entryCookie(resumed)).not.toBeNull();
+      expectCoreRedirect(resumed, path);
+    },
+  );
 });
 
 describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout carries the gift to Core's checkout", () => {
@@ -383,6 +733,29 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
     }
   });
 
+  it("keeps the monthly gift when the visitor continues without a refused return", async () => {
+    const response = await handOff.handOffGET(
+      get(
+        CORE,
+        giftPath({
+          fund_id: FUND,
+          amount: "25.00",
+          frequency: "monthly",
+          coverFees: "1",
+          return: `https://${B_NAME}/checkout`,
+        }),
+      ),
+    );
+
+    await expect(response.clone().text()).resolves.not.toContain(B_NAME);
+    const resumed = await continueWithoutReturn(response);
+    expectCoreRedirect(
+      resumed,
+      `/checkout?fund_id=${FUND}&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE_A}`,
+    );
+    expect(entryCookie(resumed)).not.toBeNull();
+  });
+
   it("sends a worker gift the same way, and leaves out the terms it was not given", async () => {
     const response = await handOff.handOffGET(
       get(CORE, giftPath({ missionary_id: WORKER })),
@@ -434,7 +807,7 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
     }
   });
 
-  it("drops what it cannot read: a target that is not a UUID, an amount that is not dollars and cents, another frequency, a fee choice that is not 1, a refused return", async () => {
+  it("drops what it cannot read: a target that is not a UUID, an amount that is not dollars and cents, another frequency, a fee choice that is not 1", async () => {
     const response = await handOff.handOffGET(
       get(
         CORE,
@@ -443,7 +816,6 @@ describe("AL-2671 N5 part 2 PR 2, invariant 1: GET /auth/hand-off?to=checkout ca
           amount: "25.001",
           frequency: "weekly",
           coverFees: "yes",
-          return: `https://${A_NAME}/login`,
         }),
       ),
     );

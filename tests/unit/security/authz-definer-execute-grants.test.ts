@@ -119,7 +119,7 @@ function statements(sql: string) {
 }
 
 describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
-  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back; AL-2671: the editor-image migration adds caller_member_care_tenant_ids and the gated readers migration caller_donor_ids)", () => {
+  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back; AL-2671: the editor-image migration adds caller_member_care_tenant_ids and the gated readers migration caller_donor_ids; AL-3534: the partner updates migration adds caller_partner_assignments)", () => {
     const definers = new Set<string>();
 
     for (const { sql } of forwardMigrations()) {
@@ -143,6 +143,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "caller_donor_ids",
         "caller_is_verified_operator",
         "caller_member_care_tenant_ids",
+        "caller_partner_assignments",
         "crm_note_author_names",
         "approved_profile_photo_uses",
         "media_asset_candidates",
@@ -153,6 +154,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "reconciled_receipt_parent_accepted",
         "reissued_receipt_owed",
         "reissued_receipt_still_due",
+        "staff_pending_support_mail",
       ].sort(),
     );
   });
@@ -359,6 +361,23 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ),
     ).toEqual([
       `GRANT EXECUTE ON FUNCTION ${NOTE_AUTHORS_DEFINER} TO authenticated`,
+    ]);
+  });
+
+  it("allows only signed-in callers to ask for pending Support mail ids (AL-2899)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      filename.endsWith("_al2899_support_handover.sql"),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    const fn = "authz.staff_pending_support_mail()";
+    expect(all).toContain(`ALTER FUNCTION ${fn} OWNER TO postgres`);
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC, anon, authenticated, service_role, tenant_guard`,
+    );
+    expect(all.filter((s) => /^GRANT\b/i.test(s) && s.includes(fn))).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${fn} TO authenticated`,
     ]);
   });
 

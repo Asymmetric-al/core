@@ -212,7 +212,7 @@ afterEach(() => {
 });
 
 const snapshot = {
-  profile: { id: "m1", displayName: "Jordan Hale", avatarUrl: null },
+  profile: { id: "auth-fixture", displayName: "Jordan Hale", avatarUrl: null },
   support: {
     goalCents: 500_000,
     goalCurrency: "USD",

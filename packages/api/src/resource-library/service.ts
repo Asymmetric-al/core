@@ -80,7 +80,7 @@ const NOT_PERMITTED: NotPermitted = { outcome: "not_permitted" };
 const saveSchema = z.strictObject({
   draft: resourceDraftSchema,
   expectedRevision: z.number().int().nonnegative(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const changeSchema = z.discriminatedUnion("action", [
@@ -89,15 +89,15 @@ const changeSchema = z.discriminatedUnion("action", [
     expectedRevision: z.number().int().nonnegative(),
     accessibleConfirmed: z.literal(true),
     sharingConfirmed: z.literal(true),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
   z.strictObject({
     action: z.literal("withdraw"),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
 ]);
 
-const placeSchema = z.object({ title: z.string(), id: z.uuid() });
+const placeSchema = z.object({ title: z.string(), id: z.guid() });
 
 const nextRow = placeSchema
   .nullable()
@@ -135,7 +135,7 @@ const staffRow = z
 
 const staffListRow = z.object({
   resources: z.array(
-    z.object({ id: z.uuid(), title: z.string(), standing: standingRow }),
+    z.object({ id: z.guid(), title: z.string(), standing: standingRow }),
   ),
   total: z.number(),
   next: nextRow,

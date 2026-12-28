@@ -64,7 +64,10 @@ export default defineDynamic({
             installationId,
             request: verifiedRequest,
             runId: eveStrictAutoMergeRunId(
-              toolCtx.session.turn.id,
+              {
+                sessionId: toolCtx.session.id,
+                turnId: toolCtx.session.turn.id,
+              },
               verifiedRequest,
             ),
           });

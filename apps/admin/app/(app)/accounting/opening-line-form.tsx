@@ -93,6 +93,16 @@ const textProblem = (text: string, limit: number) =>
 
 const NO_FILE = "none";
 
+function fileHint({ filesCanBeAdded, files }: OpeningReview) {
+  if (filesCanBeAdded) {
+    return "You add files under “Files that show your balances”.";
+  }
+
+  return files.length > 0
+    ? "New files can’t be added yet. Choose one that is here, or save this line now and choose its file once that opens."
+    : "Files can’t be added yet. You can save this line now, and choose its file once that opens.";
+}
+
 const opensDifferently = (
   { closing, opening }: Pick<Draft, "closing" | "opening">,
   oldBooks: boolean,
@@ -495,7 +505,7 @@ export function OpeningLineForm({
           onChange={(fileId) =>
             change({ fileId: fileId === NO_FILE ? "" : fileId })
           }
-          description="You add files under “Files that show your balances”."
+          description={fileHint(review)}
         />
       </LockedFields>
       {missing ? null : children}

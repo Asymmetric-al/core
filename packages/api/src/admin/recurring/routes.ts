@@ -26,9 +26,9 @@ const reason = z
   .max(500, "A reason of 3 to 500 characters is required.");
 
 const listQuery = z.object({
-  donorId: z.uuid().nullable(),
+  donorId: z.guid().nullable(),
   status: z.enum(COMMITMENT_STATUSES).nullable(),
-  after: z.uuid().nullable(),
+  after: z.guid().nullable(),
 });
 
 const cancelBody = z.object({
@@ -50,7 +50,7 @@ const followUpBody = z.object({
   reason,
 });
 
-const requestKey = z.uuid();
+const requestKey = z.guid();
 
 function badRequest(message: string, requestId: string) {
   return NextResponse.json({ error: message, requestId }, { status: 400 });
@@ -63,7 +63,7 @@ async function paramOf(
   const params = await routeContext?.params;
   const value = params?.[name];
 
-  return z.uuid().safeParse(value);
+  return z.guid().safeParse(value);
 }
 
 export function recurringRoutes(

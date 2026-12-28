@@ -1329,7 +1329,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       ]);
     });
 
-    it("is found by the release runbook in every import that is not confirmed yet", async () => {
+    it("is found by the release runbook in every import that can still bring it in", async () => {
       const { A } = await world();
       await setZone(A.entity, PAGO_PAGO);
 
@@ -1342,6 +1342,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       const finished = await openBatch(A);
       const validating = await openBatch(A);
       const paused = await openBatch(A);
+      const halfway = await openBatch(A);
 
       const stage = async (batch: string, lines: unknown[], eof: boolean) => {
         const claim = await claimFor(db, "validate", batch);
@@ -1358,7 +1359,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         );
       };
 
-      for (const batch of [finished, validating, paused]) {
+      for (const batch of [finished, validating, paused, halfway]) {
         await stage(batch, file, false);
       }
 
@@ -1368,7 +1369,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
          SELECT tenant_id, batch_id, row_no + 1, kind, 'checked-earlier',
                 jsonb_set(payload, '{gift_date}', to_jsonb($2::text)), row_hash
            FROM private.import_rows WHERE batch_id = ANY($1) AND kind = 'gift'`,
-        [[finished, validating, paused], tomorrow],
+        [[finished, validating, paused, halfway], tomorrow],
       );
       await db.query(
         "UPDATE private.import_batches SET state = 'paused', next_at = NULL, problem = 'authority_revoked' WHERE id = $1",
@@ -1378,7 +1379,21 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
         state: "ready",
       });
       await expect(check(A, file)).resolves.toMatchObject({ state: "ready" });
+      await stage(halfway, [], true);
+      const { digest, expected } = await read(A, halfway);
+      ok(
+        await commitImportRpc(db, A.admin, {
+          p_batch_id: halfway,
+          p_digest: digest,
+          p_expected: expected,
+          p_reason: "Reviewed the dry run totals",
+        }),
+      );
       await resetRole(db);
+      await db.query(
+        "UPDATE private.import_batches SET state = 'paused', next_at = NULL, problem = 'authority_revoked' WHERE id = $1 AND state = 'committing'",
+        [halfway],
+      );
 
       const runbook = readFileSync(
         new URL("../../../../docs/ops/release-job.md", import.meta.url),
@@ -1400,6 +1415,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
           [finished, "ready"],
           [validating, "validating"],
           [paused, "paused"],
+          [halfway, "paused"],
         ]),
       );
     });

@@ -34,7 +34,7 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { Crosshair, Layers, Plus, Table as TableIcon } from "lucide-react";
-import React, { useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { Location } from "@/features/mission-control/locations/hooks/use-locations";
@@ -135,6 +135,9 @@ export function LocationsWorkspace({
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [view, setView] = useState("map");
+  const listTab = useRef<HTMLButtonElement>(null);
+  const editTrigger = useRef<HTMLElement | null>(null);
+  const hasExplicitEditTrigger = useRef(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
@@ -165,16 +168,36 @@ export function LocationsWorkspace({
     setIsEditorOpen(true);
   };
 
-  const handleEdit = (location: Location) => {
+  const handleEditTrigger = useCallback((element: HTMLElement | null) => {
+    editTrigger.current = element;
+    hasExplicitEditTrigger.current = true;
+  }, []);
+
+  const handleEdit = useCallback((location: Location) => {
+    if (!hasExplicitEditTrigger.current) {
+      editTrigger.current =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body
+          ? document.activeElement
+          : null;
+    }
+
+    hasExplicitEditTrigger.current = false;
     setSelectedLocation(location);
     setIsEditorOpen(true);
-  };
+  }, []);
+
+  const returnToList = useCallback(
+    () =>
+      editTrigger.current?.isConnected ? editTrigger.current : listTab.current,
+    [],
+  );
 
   // Asks first, in an AlertDialog rendered below.
-  const handleDelete = (id: string) => {
+  const handleDelete = useCallback((id: string) => {
     setDeleteError(null);
     setPendingDeleteId(id);
-  };
+  }, []);
 
   const confirmDelete = async () => {
     if (!pendingDeleteId || isDeleting) {
@@ -297,7 +320,7 @@ export function LocationsWorkspace({
             <TabsTrigger value="map">
               <Layers aria-hidden="true" /> Map
             </TabsTrigger>
-            <TabsTrigger value="table">
+            <TabsTrigger ref={listTab} value="table">
               <TableIcon aria-hidden="true" /> List
             </TabsTrigger>
           </TabsList>
@@ -345,12 +368,14 @@ export function LocationsWorkspace({
                 ? {
                     title: "Locations could not load",
                     message: "Check your connection and try again.",
+                    retryLabel: "Try again",
                     onRetry: () => runDetached(refetch()),
                   }
                 : null
             }
             onAdd={handleAdd}
             onEdit={handleEdit}
+            onEditTrigger={handleEditTrigger}
             onDelete={handleDelete}
           />
         </TabsContent>
@@ -359,6 +384,9 @@ export function LocationsWorkspace({
       <Editor
         key={editorKey}
         location={selectedLocation}
+        finalFocus={
+          view === "table" && selectedLocation?.id ? returnToList : undefined
+        }
         isOpen={isEditorOpen}
         onOpenChange={(open) => {
           if (pendingDeleteId === null) {

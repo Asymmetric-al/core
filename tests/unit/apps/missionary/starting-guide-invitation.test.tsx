@@ -100,6 +100,13 @@ function answer(route: string, init?: RequestInit) {
       return Response.json({ state: "not_offered" });
     }
 
+    case "/api/auth/session?profile=1": {
+      return Response.json({
+        user: { id: "user-1", email: null },
+        profile: null,
+      });
+    }
+
     default: {
       return Response.json({ error: "Not here" }, { status: 401 });
     }

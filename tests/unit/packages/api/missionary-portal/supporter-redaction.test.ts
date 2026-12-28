@@ -63,7 +63,14 @@ const send = callerFetch(
       }
 
       case "/rest/v1/rpc/missionary_own_follower_requests": {
-        return Response.json(followerRows);
+        return Response.json(followerRows, {
+          headers: {
+            "content-range":
+              followerRows.length === 0
+                ? "*/0"
+                : `0-${followerRows.length - 1}/${followerRows.length}`,
+          },
+        });
       }
 
       default: {
@@ -211,8 +218,8 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
       workerId: caller,
       monthlyDonorIds: [],
       donors: [
-        { ...donor, has_gift_history: true },
-        { ...sageDonor, has_gift_history: true },
+        { ...donor, has_gift_history: true, updates_removed: true },
+        { ...sageDonor, has_gift_history: true, updates_removed: true },
       ],
       activities,
       pledges,
@@ -236,6 +243,7 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
         last_gift_date: "2026-11-01",
         last_gift_amount: null,
         has_gift_history: null,
+        updates_removed: null,
         frequency: "Monthly",
         score: 7,
         joined_date: "2026-01-05",
@@ -274,6 +282,7 @@ describe("AL-2678 WP5 part 2-r2s, D2: the Partners row of a restricted person is
     expect(sage.email).toBe("sage@example.test");
     expect(sage.is_anonymous).toBe(false);
     expect(sage.has_gift_history).toBe(true);
+    expect(sage.updates_removed).toBe(true);
     expect(sage.activities.map((a) => a.id)).toEqual(["act-sage"]);
   });
 });

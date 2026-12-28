@@ -5,11 +5,61 @@ path that deploys production. It implements section 7.4 and 7.5 of
 [the target architecture](../audits/core-crm-cms-database-target-architecture.md)
 and the release-pipeline part of WP1 (issue #2674, slice 1.3).
 
-**State.** Steps 1–7 are complete. On 23 November 2026 the second production release, Release 45136837286, promoted `c2c8e9173` to all three production domains (`production` = `develop` = `c2c8e9173`), following the first production release on 22 November 2026 (Release 45043933598, `e7045ac55`). Later releases through release 10 on 1 December 2026 (`992a0536e`, run 46505170775; following release 9 on 30 November 2026, `e422ba8cc`, run 46424949834; D-328 to D-331, D-365 to D-369) are listed in the [implementation record](../audits/core-crm-cms-database-implementation-record.md). Production reads disposable development until WP11; use ordinary releases only. For step 8, GitHub environment `release-preview` was wired on 29 November 2026 with its six names and open branch/reviewer rules and has been rehearsed five times (runs 46233708821, 46372091966, 46382422731, 46405406271, and 46459276540); the Vercel `preview-database` custom environment remains deferred on cost (D-38) behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`, so `preview-database` runs green as a database rehearsal without Vercel while that variable is unset or not set to `true` (any letter case) in both the repository and `release-preview`. Step 9 registration is on.
+**State.** Release 13 serves all three domains (21 December 2026, `26b4bfb78c`, run 50723257244). It follows release 11 on 15 December and release 12 on 17 December. See the [release history](#what-still-needs-a-hosted-run). Production still reads development until WP11. Its marker changed to `shared` on 28 December 2026 (run 50877000460). Use ordinary releases only. The separate [preview database rehearsal](#pull-requests-that-carry-a-migration) is active. The Vercel preview for migration pull requests remains deferred. Inngest registration is on.
 
 The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/design.md) reserves sign-in, callbacks, session cookies, dashboards and signed-in checkout for Core domains. Active organization domains can serve public pages and hand visitors to Core. Public guest giving has a separate opening gate.
 
+## An ordinary release, in order
+
+For a code release, follow this list from top to bottom. **13 only** marks the upgrade from release 13. An agent needs the owner's login and access to the named service. Keep operational details in the private release record.
+
+Stop at a failed check or missing proof. Resolve it before pushing. After the push, follow the recovery instructions for that step. Never use GitHub's **Re-run** on a Release run or cancel a migration. **13 only.** Once `20270311020000` commits, recovery is urgent until the new donor app serves.
+
+**Before**
+
+1. Agent picks a commit on `develop`, lists its pending migrations and [pins the source branch](production-release.md#standard-path) to that SHA.
+2. Agent [rehearses the SHA](#pull-requests-that-carry-a-migration) and records the database rehearsal pass naming it.
+3. Agent runs [full preflight in a built checkout](#switching-it-on). After exit 0, open the draft into `production` and verify all six checks at that SHA. Check `release-source-gate` on `pull_request_target`. Require successful CI and CI Integration runs on `pull_request`, including `test-e2e`, `test-e2e-cms`, `instant-nav` and `e2e-gate`.
+4. Agent compares [Core hosts](#the-core-surface-hosts), [release settings](#what-it-does), [Site presentations](#site-presentations-wp6-rest-pull-request-1) and [deployment prerequisites](deploy-checklist.md#1-pre-deploy). Run the [settings check against the live commit](deploy-checklist.md#1-pre-deploy). Record matches and any exceptions.
+5. Agent notes the [newest restorable backup and how far back it reaches](deploy-checklist.md#1-pre-deploy) and compares [scheduled runs](#switching-it-on) with the plan's limit. If no usable backup exists or it is older than the owner accepts, stop for the owner's decision.
+6. **13 only.** A person verifies [each issuer's tax time zone](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000) and records the source for each.
+7. **13 only.** Agent checks [staging volume, active imports and Eve settings](#before-upgrading-from-release-13). Wait for import commits and reversals to finish. Record the workload and the owner's choice for Eve. Apply that choice before starting the command.
+8. **13 only.** A verified operator [pauses any enabled, unpaused email channels](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000) or uses the emergency stop if a pause is impossible. Confirm the stop or pauses and the end of any running sweep.
+9. Agent waits for outstanding Release runs to finish, checks [the marker and both expected heads](#database-contract) against the last release and records [all three live deployment IDs](#if-a-promotion-fails-part-way). Record the SHA from `git ls-remote origin refs/heads/production`.
+10. **13 only.** Agent records the [three counts](#before-upgrading-from-release-13) and the quiet window. A person briefs donor support. Require zero organizations with keys and record the owner's explicit acceptance of the monthly gifts risk, even at zero gifts awaiting proof.
+11. Agent confirms a quiet machine, [authenticated GitHub access and no blockers](production-release.md#release-blockers), and a clean `develop` checkout at the chosen SHA.
+
+**The run itself**
+
+1. Agent starts [`bun run release:production`](production-release.md#what-the-release-command-enforces). **13 only.** [Repeat the three counts](#before-upgrading-from-release-13) during local checks and stop before the push if the conditions no longer hold. Confirm a Release push run at the chosen SHA. Ordinary pushes skip `owner-approval`.
+2. Agent watches [replay, preflight and migration](#what-it-does). Match the pending files and starting heads to the record. Never cancel during migration.
+3. **13 only.** Agent runs the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) as soon as the migration commits and again minutes later. Record results and follow up on every row. Hold `ready` imports and imports `paused` in phase `apply` for the check after staff set the zones.
+4. Agent verifies [the gates and fingerprint](#what-it-does) passed and matches `Recorded expected heads` to both target heads.
+5. Agent checks [the build plan, staged IDs, health and route probes](#what-it-does) for every selected app. **13 only.** Expect all three.
+6. Agent matches each [live promotion](#if-a-promotion-fails-part-way) to its staged ID. With paths off, expect admin, missionary, then donor among selected apps.
+7. With [job registration](#what-it-does) enabled, agent looks for `Job functions registered` after an admin build. If recovery skipped a promoted admin and registration is enabled, [dispatch again with `apps: all`](#if-a-promotion-fails-part-way).
+
+**Right after**
+
+1. A person or an agent with test logins [signs in first](#switching-it-on) and records landings, tenant scope and feeds on all three domains.
+2. **13 only.** The same tester checks [Monthly gifts, Wallet and stop controls](#before-upgrading-from-release-13) with an affected test login if available. Record the result or leave the check open.
+3. **13 only.** Authorized staff [set verified issuer zones](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000) with reasons. Agent immediately repeats the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) before imports resume. Check for missing zones and undated gifts.
+4. **13 only.** Agent checks [adopted payments](#a-signed-payment-success-after-adoption-al-2671-fr-121) and [new dating facts](#how-each-gifts-date-was-decided-al-573-20270271020000). Refer unresolved cases to finance.
+5. Agent completes [step 7 checks 2–9](#switching-it-on), verifies [hosts](#the-core-surface-hosts) and [Site counts](#site-presentations-wp6-rest-pull-request-1), and records both verifier results and the Inngest inventory.
+6. A person checks [Eve access](#switching-it-on) against all four responses in step 7. **13 only.** Confirm [email remains off](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
+
+**Within the next days**
+
+1. **13 only.** Agent with owner-supplied database access runs both [full giving backfills](#donor-giving-backfill), donors then months. Require `coverage: complete` for all organizations on each pass.
+2. **13 only.** Staff [resolve any remaining issuer zones](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000) and confirm the missing-zone query returns no rows. Repeat the future-gift check for each newly set zone before resuming imports.
+3. Agent [refreshes development](#switching-it-on) and verifies each alias serves its new ID with healthy heads.
+4. Agent reviews schedule results, [Giving readiness](#when-a-giving-contract-check-fails-al-695) and [posting and receipt queues](#turns-for-due-gifts-and-receipt-files-al-2671-fr-33-20270315010000). Record failures and outstanding work.
+5. **13 only.** Agent checks [import purge reports](#import-file-and-staging-purge-al-2671-20270258010000). Leave deletion off. Only the owner may enable it after at least seven days and all three confirmations.
+6. Agent updates the public [implementation record](../audits/core-crm-cms-database-implementation-record.md) with only the run ID, commit, heads, outcomes and open checks. Keep tenant and deployment IDs, counts of people or gifts, backup gaps and setting values private.
+
 ## Release 11 domain preflight and read-back
+
+**The release 11 cutover is complete. Do not repeat the global sign-out. Keep using the host comparison and read-back in step 2.**
 
 1. **Before release**, inventory the assigned domains on the donor, admin and missionary Vercel projects in each target environment. Compare them with the approved Core surface and operations names and the website names and states in `site_domains`. Account for reserved names and deployment aliases. Stop for an unknown assignment, unproved ownership or a DNS mismatch. Confirm inactive and unregistered organization names return 404. Keep onboarding closed for every organization, including operators.
 2. **Before starting the production release**, verify the presence and server-only scope of `SUPABASE_SECRET_KEY` on all three projects without reading its value into the log. Keep `CORE_SERVE_UNDER_PATHS` off and the provider's “Password changed” notification off. Compare the configured app origins with the approved environment inventory. The migration `20261212010100_n5_2_core_link_hosts.sql` creates an empty mapping table, and the release fills it: `migrate` takes the three production hosts from `scripts/release/core-surface-hosts.json`, refuses a missing or invalid entry before it migrates anything, writes the three rows right after `supabase db push` and reads them back. Unless the table then holds exactly those three pairs, `release-database` fails and `release-deploy`, which needs it, never starts ([The Core surface hosts](#the-core-surface-hosts)). The operator still checks two things. Before the push, compare the file's `production` entry with the production domains assigned to the donor, admin and missionary Vercel projects: the step can only check the form of a name, not that it is the right one. After the release, read the mapping back with this read-only check:
@@ -24,7 +74,143 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
 5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
+## Before upgrading from release 13
+
+Run these counts as `postgres` before starting the release command or a
+recovery dispatch. Skip the first two once their respective migrations
+have committed. Keep checking the third while release 13 can serve donors.
+
+**Decide before starting.** The command pushes automatically after its gates.
+Allow about an hour for the two local checks ([step 4](#switching-it-on)),
+then time for runners and replay. The counts can already be an hour old
+at the push. Record when you counted. Choose a quiet period that covers
+the migration and allow for delays. There is no approval pause. Agree with
+the owner in advance which changes the decision covers or defer.
+
+Repeat all three counts during the local checks. If stored keys appear,
+the window is no longer quiet or the owner's decision no longer covers the
+result, stop before the push. Press Ctrl+C in the release session. Verify
+that the command and its `git push` and `ci:preflight` processes have exited.
+Compare `git ls-remote origin refs/heads/production` with the recorded SHA.
+If it moved or you cannot confirm the stop, check Release in GitHub Actions
+immediately. Follow any run that started. Never cancel during migration.
+
+```sql
+SELECT count(*) AS organizations_with_keys
+FROM public.tenants
+WHERE stripe_secret_key IS NOT NULL
+   OR stripe_publishable_key IS NOT NULL
+   OR stripe_webhook_secret IS NOT NULL;
+
+SELECT count(*) AS open_monthly_tasks
+FROM public.mission_control_tasks
+WHERE created_by_kind = 'system' AND status IN ('open', 'in_progress')
+  AND source_module = 'payments' AND issue_type LIKE 'recurring%'
+  AND issue_type <> 'recurring_request_unconfirmed';
+
+SELECT count(*) AS gifts_awaiting_proof,
+       count(DISTINCT (tenant_id, donor_id))
+         FILTER (WHERE donor_id IS NOT NULL) AS affected_donors
+FROM public.recurring_groups
+WHERE needs_proof;
+```
+
+- Require zero organizations with stored keys. Otherwise stop and have the
+  owner secure and remove the values, then count again. Record no values.
+  The job has no early check. By the time `20270320010000` refuses even
+  an empty string (`55000`), the monthly gifts change in `20270311020000`
+  has committed. A refusal leaves release 13 serving the changed list.
+  Act immediately. Check the [ledger and the file's commit check](#if-the-migration-committed-but-its-ledger-row-is-missing).
+  Once the refusal and rollback of that file are confirmed, have the owner
+  clear the cause, confirm zero and start a fresh [Release dispatch](#dispatched-operations)
+  from `production` with the same app selection. Verify the new donor build serves.
+- Use the second count to choose a quiet window for `20270357364050`.
+  It updates follow-ups while blocking writes to the recurring gift and task
+  tables and reads of the attention list. Its five-second lock timeout bounds
+  acquisition only. The migration header gives the measurements.
+- The third query counts gifts awaiting proof and the donors linked to
+  them, counting each donor once per organization. For a donor with a gift
+  awaiting proof, `20270311020000` departs from
+  [ADR-0226, decision 3](../adr/0226-one-release-job-environment-marker-and-repair-not-reset.md#decision).
+  Zero `gifts_awaiting_proof` means nobody is affected at that moment.
+  **Even at zero, stop for the owner's explicit decision before the push.**
+  New gifts can arrive before the new donor app serves.
+  Record whether the owner accepts the risk of interruption or defers
+  for a compatible change.
+  From the moment `20270311020000` commits until the new donor app serves, and
+  again after a donor app rollback to release 13, those donors can lose
+  access to their monthly gifts. Release 13 expects an amount, currency
+  and lines on every gift. It rejects the whole page when it reads the
+  shorter row for a gift awaiting proof, even in the extra row it reads
+  to check for another page.
+  - On a first load, “We couldn’t load monthly gifts” means none of the
+    list appears. A failed refresh can leave earlier details on screen.
+    If a later page fails, donors keep the pages already loaded and see
+    “We couldn’t load more monthly gifts.” They cannot reach later pages.
+  - Both Monthly gifts and Wallet use this list. Release 13 has no other
+    stop control for a gift the list cannot show. Tell the people who
+    answer donors what to expect and flag any stop requests for staff.
+    A display failure does not stop a charge.
+  - Keep this window short. Follow the job's promotion order and do not
+    leave the donor app on release 13. Check the list and stop controls
+    after promotion.
+- Check [gift staging volume](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000)
+  and list imports in progress before release.
+
+  ```sql
+  SELECT count(*) FROM public.staged_gifts;
+
+  SELECT tenant_id, id, state, phase
+    FROM private.import_batches
+   WHERE state IN ('uploading', 'validating', 'ready', 'committing', 'reversing', 'paused')
+   ORDER BY tenant_id, id;
+  ```
+
+  For a large staging table, choose a quieter window. Wait for any batch
+  that is `committing` or `reversing` to finish. A committing batch posts
+  its future gifts and is absent from the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000).
+  Ask organizations to hold imports that are `ready`, or `paused` in phase
+  `apply`, until their issuer zones are set and the query has cleared
+  those imports on the new schema. Once started or resumed, either one
+  posts its future gifts.
+
+  For each legal entity, have its issuer verify the tax time zone before release.
+  The column arrives with this upgrade.
+
+- Compared with release 13, `migration-expand-only.mjs` flags five lock risks in four files
+  (`20270259010000`, `20270268160500`, `20270276060000`, `20270312030000`)
+  that each took under half a second in local rehearsal and fall outside
+  the release check in CI because it compares with `origin/develop`.
+- Check email channels with this query in any SQL client. For each enabled,
+  unpaused channel, follow [the Eve pause procedure](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
+  Repeat the query to confirm the pauses. If any enabled channel remains
+  unpaused, require proof of the emergency stop before proceeding.
+
+  ```sql
+  SELECT tenant_id, enabled, paused
+    FROM public.eve_notification_channel_configs
+   WHERE channel = 'email'
+   ORDER BY tenant_id;
+  ```
+
+- Record as `t` or `f` whether `EVE_GITHUB_TENANT_ID` on the admin project
+  names the first organization, `00000000-0000-0000-0000-000000000001`.
+  If Vercel hides the value, record it as unknown and treat it as `t`.
+  Release 13 refuses that id, so with it Eve's notification job, monitors
+  and GitHub tools never started. Builds with
+  [#4128](https://github.com/Asymmetric-al/core/pull/4128) accept every id that Core makes. If the answer is `t`,
+  those parts can start when `apps/admin` is promoted. Ask the owner whether
+  they should start. Clear the setting before the release command if they
+  should stay off. Pausing the channels stops only
+  the notifications.
+- With any organization there, Eve could not post a review on GitHub before
+  [#4135](https://github.com/Asymmetric-al/core/pull/4135), because the database refused the review's run. Builds
+  with it post reviews when the GitHub channel is configured and Eve's release
+  and kill switches allow it.
+
 ## Batch tenant keys, donor key, and donation outbox preflight
+
+**Completed in release 11. Skip these one-time checks on a database already at that release or later.**
 
 For an existing database, run these read-only checks before the push to
 `production` or manual dispatch that will first apply the migrations.
@@ -533,7 +719,7 @@ file applied and not recorded, and the next run applies it again (see
    `scripts/release/route-probe.mjs`); any answer the probe counts as a
    failure stops promotion. See
    [If the route probe stops a promotion](#if-the-route-probe-stops-a-promotion).
-   Promotion does not rebuild. A failed build or check promotes nothing.
+   Promotion does not rebuild. A failed build or check promotes nothing. If that leaves release 13 serving donor, act on the [monthly gifts exception](#before-upgrading-from-release-13) immediately.
    Promotion is one call per app, one after the other, so it is not all or nothing. The order follows the release's `CORE_SERVE_UNDER_PATHS`: on, donor, admin, missionary; off, admin, missionary, donor, so a dashboard is never live as on behind a donor that is off. With the switch on, donor is promoted first, and a dashboard answers `403` to a stamp of a version it does not verify; so a change of the front stamp's version takes two releases: the dashboards verify the new version in the first, donor signs it in the second. See [If a promotion fails part way](#if-a-promotion-fails-part-way).
    After each promotion, and before the next app is promoted, that app's
    production domain must serve the promoted deployment ID, commit, expected
@@ -573,6 +759,7 @@ file applied and not recorded, and the next run applies it again (see
    anew with operation `release` and `apps: all`. A dispatch with
    `apps: changed` finds admin already serving the commit, skips it, skips the
    registration with it, and ends green with the jobs not registered.
+   The same can happen [after a partial promotion](#if-a-promotion-fails-part-way).
 
 ### Serving under paths
 
@@ -723,7 +910,8 @@ check promotes nothing."):
 
 - the database is migrated;
 - every production domain serves the build it served before;
-- every migration is expand-only, so those builds keep working.
+- check for the [release 13 monthly gifts exception](#before-upgrading-from-release-13).
+  If it applies, restore service promptly by getting the new donor app live.
 
 1. Read the named routes in the log. Ask them again by hand against the staged
    deployment with the command above. The job logs each staged deployment ID;
@@ -745,9 +933,10 @@ check promotes nothing."):
 
 The job promotes the apps one after the other, and promotes the next only once the last is seen live in the release's switch state. A failed promotion, or a promoted app not seen live, promotes nothing more; the job exits with 'promotion stopped part way:' naming the apps promoted (with deployment IDs), the app that failed ('not promoted', or 'outcome unknown' after a timeout or transport failure, or 'promoted <ID>, not seen live' when its production domain did not serve that deployment within the live check's bound) and the apps not attempted. An app promoted and not seen live may serve either deployment: check it as the recovery below checks every app the failed run promoted. If the promotion of a later
 app fails, the apps promoted before it serve the new commit and the rest the
-previous one. The database is already migrated, and every migration is safe
-for the release still running (plan 7.4: expand, then contract), so each app
-still works. To recover, dispatch **Release** anew from branch `production` (do not use
+previous one. The database is already migrated. The
+[release 13 monthly gifts exception](#before-upgrading-from-release-13)
+continues until the new donor app serves. Recover promptly. Do not roll
+back a partial promotion. To recover, dispatch **Release** anew from branch `production` (do not use
 **Re-run all jobs** or **Re-run failed jobs** on the failed run: a re-run keeps
 its original commit and inputs, and neither the workflow nor `releaseSha`
 refuses a commit that is no longer `production`'s head) with operation
@@ -762,16 +951,29 @@ deployment ID the failed run logged for it, and that its
 `<prefix>/api/health/migrations` response (with that project's
 `x-vercel-protection-bypass` header) is `ok` with the expected Supabase project
 ref and commit; if that check cannot be made, fix the cause and dispatch with
-`apps: all`, which builds, promotes and live-checks every app. Before every release,
+`apps: all`, which builds, promotes and live-checks every app.
+
+If the failed run promoted admin and recovery skipped it, neither run
+registered the new jobs. A green recovery run does not prove registration.
+With registration enabled, wait until all planned promotions are live,
+then dispatch **Release** again from `production` with operation `release` and
+`apps: all`. Require `Job functions registered` and verify the inventory
+in [step 7](#switching-it-on).
+
+Before every release,
 note for each app the deployment ID its production domain currently serves
 (the `plan` step logs the deployment ID each production domain serves; or read it from `https://<domain><prefix>/api/health/migrations` with that project's `x-vercel-protection-bypass` header). If
-the second dispatch fails too, do not blindly roll back to "the previous
-production deployment": for an app promoted by both runs of the same commit,
-its previous deployment is the first failed attempt, not what served before
-the release. Either return each app to the pre-release deployment ID you noted
-before the first dispatch, or go forward (fix the cause and release again) if
-the pre-release deployment's credentials no longer work — after a credential
-rotation, revoked credentials on the pre-release deployment will not work.
+a recovery dispatch fails too, fix the cause and go forward. The previous
+deployment may itself be a failed attempt.
+
+**Instant Rollback** is an emergency option for an application defect
+after a completed promotion. It has never been exercised on these projects
+under the release job. Use only the recorded pre-release ID of a build
+known to work with the current database, credentials and switch state.
+Respect the rollback floors below and in [step 7](#switching-it-on).
+Returning donor to release 13 would bring back the monthly gifts failure.
+If compatibility is uncertain or credentials have changed and no longer
+work, fix forward. An application rollback leaves the database in place.
 
 Serving under paths: a stop while the switch is being turned on or off leaves the apps in two states, and each direction leaves its own. Turning it on promotes donor first, so a stop leaves donor new and on in front of a dashboard that is old and off: the organization's domain then does not serve that dashboard's path, while the off dashboard still answers on its own address. Turning it off promotes the dashboards first, so a stop after admin leaves admin new and off behind a donor that is old and on, and missionary old and on. Check each app's reported state against these before a recovery dispatch. Dispatch again with the same `apps` value: `plan` builds all three in the release's state whenever any app differs, so the skip check above applies only when every app already reports that state. To abandon a switch-on, set `CORE_SERVE_UNDER_PATHS` to `0` (the GitHub variable and the three projects) and dispatch; `plan` reads the donor as on and builds all three off, dashboards first. Never roll back one app by hand to a deployment of the other switch state. With the switch on, a dashboard is never rolled back to a build that does not verify the version donor signs: the front goes back first.
 
@@ -1811,6 +2013,40 @@ act in is then refused by Storage, and the route answers `502` ("Image
 upload failed.", `uploadOnce` in `packages/api/src/upload/image.ts`), exactly as
 before the migration with the first release's apps.
 
+### Rollback order for CRM notes and search
+
+Roll back search without accents (`20270357366401`) last. Before it, roll back
+each of these that is in effect, in this order:
+
+1. person-record notes (`20270357366546`);
+2. search page limits (`20270357366544`);
+3. the Imports list outcomes (`20270357366526`), only if add-only imports is to
+   be rolled back too;
+4. add-only imports (`20270357366525`), only if it is to be rolled back too;
+5. task search without accents (`20270357366405`).
+
+No rollback stops if step 3 is left out, but the Imports list
+(`public.read_data_imports`) then fails on every call, because it reads columns
+that no longer exist.
+
+The rollback of `20270357366401` stops with `Roll back the task search first`
+while the task search is in effect, and with `Unexpected definition of
+crm_notes_page` while the notes version is in effect. Keep both checks in
+place. It does not check for search page limits or add-only imports. If it runs
+before them:
+
+- the rollback of `20270357366544` fails, because `authz.search_term` no longer
+  exists. Applying `20270357366401` again on its own then brings two searches
+  back without their page limits;
+- the rollback of `20270357366525` succeeds, but puts back an import review
+  reader (`tenant_guard.read_import_review_rows`) that calls the missing
+  function.
+
+These results come from local runs (PostgreSQL 17, all 658 migrations, at most
+one test organization). The six migrations rolled back in the order above without an
+error. Applied again in the opposite order, they left the same schema and grants
+as before.
+
 ### Applying a migration again after a rollback
 
 After a migration's Down has run on a hosted database, the schema is back
@@ -2491,9 +2727,8 @@ nothing, an invitation reports "not mailed" and a change of e-mail answers
 
 **Where the names come from.** `scripts/release/core-surface-hosts.json`,
 keyed by the release environment (`RELEASE_ENVIRONMENT`), not by the
-database's marker: both hosted databases are marked `disposable` until WP11,
-and only the release environment says which deployment, and so which names,
-serves the database. A host changes only through a reviewed commit to that
+database's marker. Production uses shared development until WP11. Preview
+uses the separate disposable project. A host changes only through a reviewed commit to that
 file. Each value is a bare, lower-case host name as the table stores it: no
 scheme, port, path or trailing dot. Each fully qualified name has at most 253
 characters. Each DNS label has 1 to 63 lower-case letters, digits or interior
@@ -2667,6 +2902,8 @@ on that one row (`UPDATE public.donors SET tenant_id = '<tenant_id>'::uuid, mini
 
 ### Constraining worker keys on five tables (WP5: `20270176010000` and `20270176020000`)
 
+**Expansion and validation completed in release 11. The later contract check is separate.**
+
 `20270176010000_wp5_worker_keys_expand.sql` ends trigger-based worker-key
 derivation on `donors`, `posts`, `follows`, `follower_requests`, and
 `missionary_tasks`: under `lock_timeout = '5s'`, it refuses with `23502` (hint
@@ -2736,6 +2973,8 @@ fresh release run.
 
 ### Eve retention commands (AL-2681 pull request A: `20261224010000`)
 
+**Completed in release 11. The transition below is historical.**
+
 `20261224010000_eve_retention_human_commands.sql` makes storing an Eve replay
 artifact and setting or clearing a retention hold human commands under
 `eve.manage`, and drops the service-key functions that did them. Until
@@ -2760,6 +2999,8 @@ For a release that carries it:
   header.
 
 ### Eve notification settings commands (AL-2681 pull request B: `20261224020000`)
+
+**Completed in release 11. The transition below is historical.**
 
 `20261224020000_eve_notification_settings_commands.sql` makes saving an Eve
 notification channel or recipient a human command under `eve.manage`, and
@@ -2794,6 +3035,8 @@ For a release that carries it:
   header.
 
 ### Eve answers only a verified operator (AL-2910: `20270145010000`)
+
+**The transition from release 10 to 11 is complete. Skip the stop and restore unless the [Eve email procedure](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000) requires an emergency stop. The admin rollback floor still applies.**
 
 `20270145010000_al2910_eve_operator_only.sql` makes the 34 tenant Eve human
 commands and reads answer only a verified platform operator on an aal2 session
@@ -2830,7 +3073,7 @@ Release 11 requires both the Core surface-host repair (AL-2671) and AL-2910.
 The admin rollback floor is the first build containing #3136 (develop merge
 `53d8facd85`). Release 10 (`992a0536e`) exempts emergency-off from the
 operator check and sends it through the service client. While that admin
-still serves, its HTTP exposure matches today's production. Once this
+still serves, its HTTP exposure matches release 10. Once this
 migration commits, the compatibility RPC refuses the old admin-role stop,
 even for an operator using that old route. The service-key branch used by
 the checked operator path remains available for M-6.
@@ -3220,13 +3463,13 @@ the checked operator path remains available for M-6.
 
 - Between this migration's commit and the admin's promotion, the serving
   build (`992a0536e`) still serves Eve to every tenant administrator, as
-  production does today. Its Eve routes act through the service client, so
+  production did in release 10. Its Eve routes act through the service client, so
   these migrations' operator checks do not reach them; the app checks the
   administrator flag, and the operator list only for the governance change.
   The difference between the release-10 database and the migrated one, for
   every function and table that build's Eve code uses, is this:
   - **Eve settings** (`/settings/eve`) opens, and all but one of its panels
-    read what they read today. That is the governance state with the 20
+    read what they read in release 10. That is the governance state with the 20
     latest run summaries across organizations, launch readiness, retention,
     engineering monitors, admin memory, model policy and the approval budget.
     Every table they read keeps `service_role`'s `SELECT`, and they name
@@ -3237,7 +3480,7 @@ the checked operator path remains available for M-6.
     `service_role` lost `INSERT` on `eve_notification_channel_configs`, so
     the request fails and the panel shows its load error instead of the
     notification settings and records.
-  - These writes still succeed. Each runs the same function body as today,
+  - These writes still succeed. Each runs the same function body as in release 10,
     with an empty search path, and the helpers it calls answer a
     service-client call as they do today:
     - admin memory: create, edit, delete and auto-save;
@@ -3254,7 +3497,7 @@ the checked operator path remains available for M-6.
     - its emergency off and clear: `set_eve_release_safety_control` takes
       `super_admin` only and has no clear.
 
-  Nothing in that window goes beyond today's production, and some of it is
+  Nothing in that window goes beyond release 10, and some of it is
   refused. To close Eve to tenant administrators for the window anyway, the
   operator may block `/settings/eve` and `/api/admin/eve/` on the admin
   domain at the edge from dispatch until promotion, then lift the block.
@@ -3301,9 +3544,8 @@ For a release that carries it:
   `enabled` `t` and `paused` `f`: until `apps/admin` is promoted, the older
   build still mails notices through an organization's connection. A verified
   operator holding that organization's administrator row selects **Pause** in
-  **Eve Operations**. Confirm with the channel query of
-  [the section on the verified operator](#eve-answers-only-a-verified-operator-al-2910-20270145010000)
-  that no email channel is left unpaused, and let a notification sweep that is
+  **Eve Operations**. Confirm with the [email query](#before-upgrading-from-release-13)
+  that no enabled email channel is left unpaused, and let a notification sweep that is
   already running finish. A pause does not advance Eve's governance state, so
   Discord and the active launch go on.
 - **After promotion**, leave them paused until task 2.1a of
@@ -3331,6 +3573,8 @@ For a release that carries it:
   This build's worker cannot read a notice from a database without the new key.
 
 ### Member comments (AL-2671)
+
+**Expansion shipped in release 11 and the contract in release 13. Keep the rollback limits below.**
 
 **Expansion only in the first release.** Ship
 `20270158000000_al2671_comment_reader_expand.sql` with the donor and missionary
@@ -3467,9 +3711,44 @@ the reason:
 2. The hosted signed-upload link lifetime is comfortably under 24 hours (the
    storage service's default is 7,200 seconds; see below).
 3. The report of the runs since the promotion has been reviewed: `purge.due`
-   lists what the first runs will delete, and `purge.failed` is 0. No command
-   places a hold yet, so any batch that must be kept is held first, by a
-   reviewed statement that sets its `held`.
+   lists what the first runs will delete, and `purge.failed` is 0. A Legal
+   hold on the whole ministry stops the purge for every batch of that ministry.
+   `purge.due`, `purge.total` and the query for late batches below do not read
+   this hold. They still list that ministry's batches, and the purge passes over
+   them. The database command is `public.place_import_legal_hold`. It refuses
+   the SQL editor's `postgres` role: a signed-in tenant administrator of that
+   ministry must call it through the Data API, with the ministry's ID in the
+   `x-asym-tenant` request header (and the assignment's ID in
+   `x-asym-assignment` if that person has more than one assignment there). The
+   call needs all six arguments: `p_tenant_id` (the same ministry ID),
+   `p_operation_id` (a new UUID), `p_scope` (`ministry`), `p_import_id` (`null`),
+   `p_reason` (`litigation`, `regulator` or `audit`) and `p_review_on` (a date
+   after today). The hold is in place when the answer's `outcome` is `recorded`.
+   A repeated call with the same operation ID answers `existing`: the hold is
+   then in place only if `released` in the answer's `hold` is `null`. With
+   `review_date_passed` nothing is held. The app route for this command refuses
+   every request until the Data Tools permissions are delivered. No command holds
+   one batch, so a single batch that must be kept is held first, by a reviewed
+   statement that sets its `held`, which the SQL editor can run. Place either
+   hold before the run that would take the batch. A run that has already claimed a
+   batch deletes none of its rows once the hold is recorded, but it can still
+   remove that batch's uploaded file in the seconds that follow.
+   The batch does not show that: its `purged_at` stays empty, and its
+   `purge_problem` keeps what an earlier attempt left there. A batch of more
+   than 10,000 rows also takes several runs, and its file goes in the first
+   step. So if deletion is on when a hold is placed, or was on before, wait a
+   minute, list every batch of the ministry that a run has taken and not
+   finished, and check in storage that each file is still there. Report a
+   missing file to the person who asked for the hold:
+
+   ```sql
+   SELECT id, object_key, purge_tried_at, purge_problem
+     FROM private.import_batches
+    WHERE tenant_id = '<ministry ID>'
+      AND purged_at IS NULL
+      AND purge_tried_at IS NOT NULL
+    ORDER BY purge_tried_at DESC;
+   ```
 
 ```sql
 SELECT private.set_import_purge_deletes(true, '<why deletion is turned on now>');
@@ -3485,8 +3764,8 @@ SELECT deletes, changed_at, changed_by, reason FROM private.import_purge_setting
 ```
 
 The file and the staged rows are kept at least until the batch's `purge_at`,
-which the import commands set, and are deleted by the first run after it once
-deletion is on:
+which the import commands set. Once deletion is on, the runs after that date
+delete them, unless the batch or its ministry is held:
 
 | Batch                                                   | File and staged rows can be deleted from                |
 | ------------------------------------------------------- | ------------------------------------------------------- |
@@ -3510,8 +3789,10 @@ again, and the Imports page shows it as Discarded. From 7 days before its
 date, the page shows the date from which it can be discarded if nothing
 changes; resuming a paused check restarts its 14 days. A running batch, and a
 batch paused while importing or reversing, is never purged: its file may still
-be needed to finish or reverse it. A batch whose `held` is set is never purged;
-once the hold is released the next run purges it. No command sets a hold yet.
+be needed to finish or reverse it. A batch whose `held` is set is never purged.
+Once the hold is released, a run with deletion on can purge it as soon as its
+`purge_at` has passed. No command sets that hold yet. A Legal hold on the whole
+ministry stops the purge of all its batches until it is released.
 
 The Imports page says only when a file and its rows can be deleted at the
 earliest, that deletion may come later, and that a held import, or one paused
@@ -3582,19 +3863,27 @@ not checked again: not when the rest of its file is checked, and not when the
 file is imported. Run this read-only query right after the migration, as role
 `postgres`. It uses the file check's own rule, so it needs the migration. Run it
 again a few minutes later: a part of a file that was being checked while the
-migration committed can still join the list. After that only a gift that was
-imported before and is checked again can, and it posts nothing. An import that is
-already `committing` is not listed, and its future gifts are posted:
+migration committed can still join the list.
+
+On the upgrade from release 13, `legal_entities.tax_time_zone` starts
+`NULL`. Until staff save the issuer's zone, `import_gift_date_in_future`
+uses UTC+14. A date already reached there may still be tomorrow for that
+issuer. Repeat the query immediately after saving each zone and before
+organizations commit `ready` imports or resume imports `paused` in phase
+`apply`. Keep affected imports on hold and follow the instructions below.
+An import already `committing` is absent from the list and its future gifts
+are posted.
 
 ```sql
-SELECT b.state, r.tenant_id, r.batch_id, count(*) AS future_gifts
+SELECT b.state, r.tenant_id, r.batch_id, b.phase, count(*) AS future_gifts,
+       max(r.payload->>'gift_date') AS latest_date
   FROM private.import_batches AS b
   JOIN private.import_rows AS r ON r.tenant_id = b.tenant_id AND r.batch_id = b.id
- WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase = 'validate'))
+ WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase IN ('validate', 'apply')))
    AND r.kind = 'gift'
    AND tenant_guard.import_gift_date_in_future(
          r.tenant_id, (r.payload->>'legal_entity_id')::uuid, (r.payload->>'gift_date')::date)
- GROUP BY 1, 2, 3;
+ GROUP BY 1, 2, 3, 4;
 ```
 
 For each import it lists:
@@ -3603,12 +3892,19 @@ For each import it lists:
   same file, which checks every row again and refuses the future gifts. The old
   import does not block the new one, and the purge deletes its rows after 14
   days.
-- `validating` or `paused`: change nothing in the database. Tell the organization
-  now that this file must be checked again. Its check can still end as `ready`,
-  because the rows already checked keep their result. Run the query again until
-  its check has ended. If it is then `ready`, do the same as above. If it was
-  rejected or discarded, it is no longer listed and nothing of it can be
-  imported.
+- `paused` in phase `apply`: ask the organization not to resume it yet. It can
+  resume once `latest_date` has been reached in the issuer's zone. If a date is
+  wrong, finance decides before anybody resumes or stops the import. Gifts it
+  already posted stay and are part of the count. **Stop this import** is final:
+  it archives the people this import added and nothing else uses, and a new
+  import refuses their old IDs and email addresses. Start a new import only
+  after this one shows **Stopped**.
+- `validating`, or `paused` in phase `validate`: change nothing in the database.
+  Tell the organization now that this file must be checked again. Its check can
+  still end as `ready`, because the rows already checked keep their result. Run
+  the query again until its check has ended. If it is then `ready`, do the same
+  as above. If it was rejected or discarded, it is no longer listed and nothing
+  of it can be imported.
 
 If the connection is lost, follow `Recovery` in the file's header. A second run
 stops at its first check and changes nothing.
@@ -3761,9 +4057,10 @@ The audit entry then names the person who closed the case. A gift
 that a refund or a lost dispute already closed also takes its date. It stays
 closed, and it has the date if the refund fails or the dispute is won.
 
-Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
-two concurrent dismissals can each see the other case as open and leave the
-gift undated.
+`tenant_guard.resolve_parked_provider_work` requires `READ COMMITTED` and
+refuses any other transaction isolation level with SQLSTATE `25001`
+(`read_committed_required`). Every product path uses the default
+`READ COMMITTED`.
 
 The migration does not apply a success processed before it. Redelivery returns
 `no_change`. A new time zone, a repeated decision, a failed refund or a won
@@ -3831,8 +4128,13 @@ Read a gift without a row as follows:
 - not posted, `staged_gifts.gift_date` empty: the gift is **blocked**, for the
   reasons in the section above.
 
-This read-only check after the release answers no rows. Set `release_time` to
-the time this migration was applied:
+Expect no rows. In the Release migration log, find the line
+`Applying migration 20270271020000` and take the UTC timestamp of the line
+after it: the job starts the next file, or ends the push, only once this one
+has committed. A gift posted before that moment can have no row and is not a
+fault. In psql, set `release_time` to that timestamp. In another SQL client,
+replace `:'release_time'` with it in single quotes. Refer any returned gifts
+to finance for review.
 
 ```sql
 SELECT p.tenant_id, p.id
@@ -3896,18 +4198,24 @@ For receipt files, `due` counts only receipts that already have a row in
 `public.gift_receipt_files`. A trigger makes that row when the receipt is
 issued. For receipts it missed, the first claim of each run makes up to 200
 rows, oldest receipt first. While more than 200 are missing, a run can report
-`due` 0 and leave some for the next one. This counts the receipts still
-without a row:
+`due` 0 and leave some for the next one. After `20270357210000`, a receipt
+waiting for Finance to confirm what the donor received has no layout yet.
+The release 13 worker claims only layouts 1 and 2. Layouts 3 and 4 wait for
+the new worker. This query counts the receipts the claim can still add,
+using the layout for each receipt's disclosure. On a database that has not
+reached `20270357210000`, write `f.facts_version` in place of `f` in both
+calls of `private.receipt_file_template`.
 
 ```sql
 SELECT count(*)
   FROM public.gift_receipt_facts AS f
  WHERE f.fact_reason <> 'void'
+   AND private.receipt_file_template(f) IS NOT NULL
    AND NOT EXISTS (
          SELECT 1 FROM public.gift_receipt_files AS r
           WHERE r.tenant_id = f.tenant_id AND r.facts_id = f.id
             AND (r.status = 'ready'
-                 OR r.template_version = private.receipt_file_template(f.facts_version))
+                 OR r.template_version = private.receipt_file_template(f))
        )
    AND NOT EXISTS (
          SELECT 1 FROM public.gift_receipt_facts AS n
@@ -3935,15 +4243,56 @@ oldest first within an organization. It replaces four functions only, so it
 needs no backfill and takes no table lock. The release before it keeps working
 on the migrated database.
 
-A run still takes at most 25 mails of each kind, every 30 minutes. While more
-than 25 organizations have due mail, a run reaches the 25 whose first due mail
-is oldest. An organization whose mail came later waits until some of those have
-caught up, which can take many runs when each of them has a large backlog.
+A run starts every 30 minutes and sends one mail at a time. It starts no mail
+after 120 seconds. One mail can take about 130 seconds when the provider never
+answers, so a run still ends inside the 300 seconds that Vercel gives a function.
+Only a provider that answers very slowly and also asks for 30 seconds of waiting
+after each try can take longer, up to 210 seconds for one mail. If Vercel cuts a
+run off, a later run takes up the unfinished mail with the same key, so the donor
+gets it once.
+
+There are four kinds of due mail: requests from staff, unfinished mails, receipts
+issued again and new receipts. The run takes them in turn, one of each. The turns
+between organizations hold inside each kind. It asks the database for up to 100
+mails of each kind, and asks again when a list was full. A list of requests holds
+at most 25 (`20270357366571_al2671_short_receipt_request_list.sql`), because being
+listed already counts as one of a request's three tries. Each expired request
+uses one turn too. The sweep counts these in `expired_receipt_requests` so the
+worker can ask again after a full page even if every request on it expired.
+The new sweep gets that count from a separate private function. A sweep that
+started before the migration still gets an array from the original function.
+
+Each organization sends with its own Resend key. After 5 mails in a row that the
+provider did not accept, the run leaves that organization's other mails and goes
+on with the rest. After 25 mails in a row that failed for any organization, the
+run ends. So a broken key or an outage doesn't use up a whole backlog: a mail that
+the provider refused is not sent again by itself.
+
+If an entire page is paused or already tried and no request expired, the run
+stops. Another read can return the same mail or use more tries for requests
+the run cannot send. Mail beyond that page waits for the next run.
+
+The result of the run in Inngest says how many mails were sent (`sent`), and how
+many were listed and not reached (`left`). A later run takes those up. A request
+waits at least 30 minutes for that, and a receipt issued again goes behind the
+others of its organization.
+
+An unexpected preparation error counts as a failure even when the database
+can defer that receipt. If a later sweep fails, the error reports how many
+mails were tried, sent and left on earlier pages. It cannot say how many
+requests the failed sweep listed before the worker lost its answer.
+
+A request that was listed and not reached has used one of its three tries, also
+when the run left it because of a broken key. After the third, about three and a
+half hours after the first, the gift says "the request expired before sending" and
+staff can ask again. Nothing was sent for it.
 
 `rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
-restores the four functions at any time. A later repair that replaces
-`public.mail_delivery_sweep` or one of its three lists must keep the turns, or
-one organization's bulk holds back everyone's mail again.
+restores the four functions at any time. If
+`20270357366571_al2671_short_receipt_request_list.sql` is applied too, take back
+the application first, then run its own rollback, then this one. A later repair
+that replaces `public.mail_delivery_sweep` or one of its three lists must keep the
+turns, or one organization's bulk holds back everyone's mail again.
 
 ### When a Giving contract check fails (AL-695)
 
@@ -4067,8 +4416,9 @@ the invoice it is about is settled. Staff can also close it on the Tasks page wi
 what they found at Stripe. That changes neither the request nor the gift, so the
 list below still shows the request. If the request is sent again after that and
 ends unconfirmed again, in whatever way, the task opens again. After an outage,
-list every one that has not been sent again, with the time the outage began as
-`outage_start`:
+list every one that has not been sent again. In psql, set `outage_start`
+to the timestamp when the outage began, including its offset. In another
+SQL client, replace `:'outage_start'` with that timestamp in single quotes.
 
 ```sql
 SELECT o.tenant_id, o.group_id, o.request_kind, o.status, o.attempts, o.parked_at
@@ -4198,6 +4548,23 @@ export BACKFILL_DATABASE_URL="$DB" BACKFILL_SUPABASE_PROJECT_REF="$PROJECT_REF"
 node scripts/db/backfill-donor-giving.mjs --all-tenants
 ```
 
+The figures in this paragraph are measurements from one local run (PostgreSQL
+17 on loopback, 23 organizations and 411,000 donors, the largest with
+250,000), not a promise. With the gift tables in memory this pass took 35
+minutes and wrote 1.3 GB of WAL, and the final check of the largest
+organization used 268 seconds (the default `--check-timeout` is 600
+seconds). Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
+organization's donors, ran at 51 donors a second against 288. At that rate that
+organization alone would take about 80 minutes. The `--months` pass below took
+37 minutes for that organization under the 1 GB limit, about a minute for each
+month of its gifts. Until the `--months` pass is complete for an organization, its home page
+and Contributions summary use the older readers; at that size those fail, and
+the home page shows no statistics. Until the donor pass is complete, its CRM
+people list uses the older readers when it is sorted by lifetime giving or last
+gift. In this run the lifetime order timed out on its first call even for an
+organization of 7,000 donors. Vacuum `donors` after a bulk change to it: one
+vacuum took the home page's donor count from 249,736 blocks read to 1,650.
+
 Each call to the database is started with psql's `--no-password`, so a
 missing password fails at once instead of waiting at a prompt, and ends after
 `--client-timeout` seconds (900 by default, from 30 to 7200). A call ended
@@ -4221,7 +4588,7 @@ command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
 At the end the script calls `private.record_crm_donor_giving` for each
-organization under `--check-timeout` milliseconds (300000). That function runs
+organization under `--check-timeout` milliseconds (600000). That function runs
 `private.check_donor_giving_coverage` and then checks the CRM list's own rows
 (see below); a row of either table that differs counts as mismatched. The
 script prints counts and IDs only, never a name or an amount. A complete organization prints
@@ -4551,6 +4918,18 @@ session pooler.
 
 ## Database contract
 
+Read `environment` and both entries of `expected_heads` from
+`public.platform_health()`. Release 13 recorded Supabase `20270251010000`
+and Payload `20261125_120829_clean_baseline`. Expect `shared` on development,
+including production domains and `core-development`. Check unfinished
+[Release runs](#dispatched-operations) separately in GitHub Actions.
+
+For ordinary migrations, `scripts/release/lib/release-environment.mjs`
+allows `disposable`, `shared` or `production` in the production environment
+and only `disposable` in preview. Production refuses the preview project
+and preview refuses development. Only the disposable preview database can
+be rebuilt for rehearsal. A recorded head permanently closes `first-rebuild`.
+
 The SQL objects belong to WP1.1 (slice 1.1a, migration
 `platform_schema_marker_and_health`). The release code reaches them only
 through `packages/api/src/health/release-contract.mjs`; tests run against a
@@ -4580,7 +4959,7 @@ After `rollback_20261231030000_wp8c2_refund_events.sql` pauses refunds, run `scr
 
 ## Switching it on
 
-Steps 1–7 describe the first switch-on. Each says how to check it and how to undo it. Steps 1–4 left the June deployments serving; steps 5–6 rebuilt development and changed settings. The production push in step 7 released the new apps. Do not repeat the first rebuild. Use the checkpoint and step 7 checks for later releases; a compatible rollback is not guaranteed.
+Steps 1–7 describe the first switch-on. The undo instructions for steps 1–6 are historical. Keep the environments, credentials and staged deployment settings in place. Steps 1–4 left the June deployments serving; steps 5–6 rebuilt development and changed settings. The production push in step 7 released the new apps. Do not repeat the first rebuild. Use the checkpoint and step 7 checks for later releases; a compatible rollback is not guaranteed.
 
 **Preconditions.** WP1.1 (the health function, marker, reset rule and CMS
 roles) and WP1.2 (Payload as `cms_runtime`, migrating as `cms_owner`) are
@@ -4605,7 +4984,7 @@ below follow those decisions.
    release wait for approval.
    Check: `gh api repos/Asymmetric-al/core/environments/release-owner-approval --jq '[.protection_rules[].type, .deployment_branch_policy]'`
    lists `required_reviewers`; `gh api repos/Asymmetric-al/core/environments/release-production --jq .deployment_branch_policy`.
-   Undo: delete the environments.
+   Keep both environments after switch-on.
 2. **Add the secrets and the variable of `release-production`** from the
    table above. Generate the two CMS passwords and the seeded-login password;
    they are new and used nowhere yet. `RELEASE_DATABASE_URL` ends in
@@ -4627,7 +5006,7 @@ below follow those decisions.
    before it connects.
    Check: `gh secret list --env release-production` shows the five secrets and
    `gh variable list --env release-production` the variable.
-   Undo: delete them.
+   Keep these entries after switch-on.
 3. **Stage production deployments.** Turn off _Auto-assign Custom Production
    Domains_ for admin, donor and missionary (Vercel, Project Settings,
    Environments, Production). This comes before the code ships, because
@@ -4635,12 +5014,12 @@ below follow those decisions.
    requires staged deployments. Before step 7, manual promotion was the emergency path. After switch-on, release through the Release workflow, not by promoting in the dashboard; the one dashboard deployment action left is the Instant Rollback named in the Undo of step 7.
    Check: `bun run verify:deployment-discipline` passes
    `production deployments are staged (custom domains not auto-assigned)`.
-   Undo: turn it back on.
-4. **Ship the code.** Before opening the release source pull request, run `bun run ci:preflight -- --full` once in a built worktree: `bun run release:production` runs one full `ci:preflight` profile (and the pre-push hook runs a second full profile at the push) and builds the apps before unit tests (unlike CI, where `test-unit` runs without prior build artifacts), so build-tree checks such as generated output under `packages/eve-runtime/.output` surface only in a built tree (caught at release 9, #2902). Open a draft `develop`-to-`production` pull request for the source and required checks. Wait for all six required checks on the exact commit: `ci-gate`, `e2e-gate`, `e2e-smoke-gate`, `migrate`, `release-source-gate` and `smoke`. Require SUCCESS for `test-e2e` and `e2e-gate` on the `pull_request` run; a skipped push-run result is not a pass. Never cancel a CI run on a commit that is to be released: GitHub's `production` branch protection refuses the push (`GH006`) while a cancelled check run remains on the commit (release 10 attempt 2). On a push to `develop` the job `e2e-gate` is skipped (its condition in `.github/workflows/ci-integration.yml` admits only a pull request into `production` or a push to `production`), and a skipped check of that name satisfies the branch protection of `production` while the pull request's own run is still running the browser suite. So read the checks on the pull request's own runs: `gh run list --event pull_request --commit <sha> --json workflowName,status,conclusion` must show CI and CI Integration `completed` with conclusion `success`. Do not start the release command while either is queued or in progress, whatever the pull request's merge box shows: the command reads none of the pull request's checks (`scripts/release/production.mjs`). Run `bun run release:production` detached on a quiet machine with no competing heavy work (release 10 failed at load ~48 on 20 cores when unit tests timed out, and passed at load under 12); its fast-forward closes the draft as merged. Do not merge it by hand. The command runs the full `ci:preflight` profile itself and pushes the commit that profile ran on, by its object id, never `HEAD`; right before the push it refuses when `HEAD` is another commit or a tracked file differs. The pre-push hook then runs the full profile a second time before the push leaves the machine, because a push to `production` always gets the full profile: that second run is the check that the tree being pushed is the tree that was tested. On 24 November 2026 the two runs together took about 50 minutes on a developer machine. Start no other heavy job on that machine between the two, and leave the release checkout alone until the push has gone: if it is moved by hand between the command's last check and the hook's run, the hook tests what is checked out while the commit the command named is pushed. Vercel’s Git integration deploys nothing. At switch-on the first push stopped in migration preflight because the database predated WP1: it had neither the health function nor the environment marker. No deployment was created; the domains continued serving their previous builds. That was the expected result before the first rebuild, not the result of an ordinary release.
+   Keep auto-assignment off after switch-on.
+4. **Ship the code.** Before opening the release source pull request, run `bun run ci:preflight -- --full` once in a built worktree: `bun run release:production` runs one full `ci:preflight` profile (and the pre-push hook runs a second full profile at the push) and builds the apps before unit tests (unlike CI, where `test-unit` runs without prior build artifacts), so build-tree checks such as generated output under `packages/eve-runtime/.output` surface only in a built tree (caught at release 9, #2902). Open a draft pull request into `production` from [a branch that stays at the chosen commit of `develop`](production-release.md#standard-path). Wait for all six required checks on the exact commit: `ci-gate`, `e2e-gate`, `e2e-smoke-gate`, `migrate`, `release-source-gate` and `smoke`. Check `release-source-gate` separately on Production Source (`pull_request_target`). Require SUCCESS for `test-e2e`, `test-e2e-cms`, `instant-nav` and `e2e-gate` on the `pull_request` run; a skipped push-run result is not a pass. Never cancel a CI run on a commit that is to be released: GitHub's `production` branch protection refuses the push (`GH006`) while a cancelled check run remains on the commit (release 10 attempt 2). On a push to `develop` the job `e2e-gate` is skipped (its condition in `.github/workflows/ci-integration.yml` admits only a pull request into `production` or a push to `production`), and a skipped check of that name satisfies the branch protection of `production` while the pull request's own run is still running the browser suite. So read the checks on the pull request's own runs: `gh run list --event pull_request --commit <sha> --json workflowName,status,conclusion` must show CI and CI Integration `completed` with conclusion `success`. Do not start the release command while either is queued or in progress, whatever the pull request's merge box shows: the command reads none of the pull request's checks (`scripts/release/production.mjs`). After the [before-release checks](#an-ordinary-release-in-order), run `bun run release:production` in a detached session from a clean `develop` checkout at that commit on a quiet machine with no competing heavy work (release 10 failed at load ~48 on 20 cores when unit tests timed out, and passed at load under 12); its fast-forward closes the draft as merged. Do not merge it by hand. The command runs the full `ci:preflight` profile itself and pushes the commit that profile ran on, by its object id, never `HEAD`; right before the push it refuses when `HEAD` is another commit or a tracked file differs. The pre-push hook then runs the full profile a second time before the push leaves the machine, because a push to `production` always gets the full profile: that second run is the check that the tree being pushed is the tree that was tested. On 24 November 2026 the two runs together took about 50 minutes on a developer machine. Start no other heavy job on that machine between the two, and leave the release checkout alone until the push has gone: if it is moved by hand between the command's last check and the hook's run, the hook tests what is checked out while the commit the command named is pushed. Vercel’s Git integration deploys nothing. **First push only, complete in release 1.** At switch-on the first push stopped in migration preflight because the database predated WP1: it had neither the health function nor the environment marker. No deployment was created; the domains continued serving their previous builds. That was the expected result before the first rebuild, not the result of an ordinary release.
    Judge release readiness by the pull request's own `pull_request` workflow runs (CI and CI Integration) plus `release-source-gate`, never by GitHub's rolled-up status on the commit: a later `push`-event run on `develop` can overwrite a failed or skipped pull-request check with a pass (seen on 23 November 2026 on #2759 at `9a21667c9`). On a release pull request into `production`, `bun run verify:comments` compares against `origin/production`; on the release push it compares against the revision before the push, which is the previous `production` tip. Either way, any comment that reached `develop` before the source comment ban (#2754) fails `lint` on the release pull request and must be removed from `develop` first (seen in #2762).
-   Check: the first push fails in the migrate step with “predates WP1”; Vercel lists no new production deployment for the commit (`vercel list admin --scope asymmetric-al`).
-   Undo: release a revert of the commit.
-5. **The first rebuild of development** (WP1.7). Its input is the census
+   Historical check for release 1 only: the first push fails in the migrate step with “predates WP1”; Vercel lists no new production deployment for the commit (`vercel list admin --scope asymmetric-al`).
+   The release 1 revert applied only before the rebuild. Keep applied migrations in source so replay matches the database. Fix forward.
+5. **The first rebuild of development** (WP1.7, complete in release 1). Do not dispatch it again. Its input is the census
    sign-off, decision D-15 (all hosted data are fixtures). Dispatch
    **Release** with operation `first-rebuild`, environment `production`,
    `census_signoff` a link to the issue, pull request or comment in
@@ -4673,32 +5052,45 @@ below follow those decisions.
    succeeds.
    Undo: none after the reset (forward only, plan 7.5); before it, cancel
    the run.
-6. **Point the applications at rebuilt development.** Change the Production Supabase URL, anon key and service role key together on admin, donor and missionary. The release checks the project ref in `NEXT_PUBLIC_SUPABASE_URL` directly and proves `SUPABASE_SERVICE_ROLE_KEY` by effect through `platform_health` on each staged deployment; it refuses to promote a mismatch. It verifies neither `NEXT_PUBLIC_SUPABASE_ANON_KEY` nor the admin Payload URI/CA pair before promotion. After deployment, sign in on each domain and open Web Studio by hand. Settings do not reach an existing deployment.
+6. **Point the applications at rebuilt development.** This switch was completed in release 1. Change the Production Supabase URL, anon key and service role key together on admin, donor and missionary. The release checks the project ref in `NEXT_PUBLIC_SUPABASE_URL` directly and proves `SUPABASE_SERVICE_ROLE_KEY` by effect through `platform_health` on each staged deployment; it refuses to promote a mismatch. It verifies neither `NEXT_PUBLIC_SUPABASE_ANON_KEY` nor the admin Payload URI/CA pair before promotion. After deployment, sign in on each domain and open Web Studio by hand. Settings do not reach an existing deployment.
 
    - Inspect project entries **and team shared variables**, by name, linked project, target, branch and custom-environment id. Remove project-level `SUPABASE_DB_URL` entries in the dashboard or with `vercel env rm` from a directory linked to the project. Separately unlink any team-shared entry from every application environment it reaches; deleting a project entry does not remove a team link. Four project entries and one shared entry were found at switch-on. An empty `target` does not cancel a custom-environment link. `bun run verify:runtime-connection-strings` (`scripts/verify/runtime-connection-strings.mjs`) reads both project entries (`/v10/projects/<project>/env`) and paginated team-shared variables (`/v1/env`) and must report `READY`; still read back both inventories by name without values when auditing links.
    - In admin Production and `core-development` set `PAYLOAD_DATABASE_URI` to `postgresql://cms_runtime.<ref>:<RELEASE_CMS_RUNTIME_PASSWORD>@<pooler host>:5432/postgres?sslmode=verify-full` (development pooler: `aws-1-us-east-1.pooler.supabase.com`), with no other SSL option. Set `PAYLOAD_DATABASE_SSL_CA` beside it to the project CA certificate, the PEM from its Database settings. A protected deployment refuses a pooler URL without that pair; Web Studio refuses to start while `PAYLOAD_MIGRATION_DATABASE_URI` is set (`apps/admin/src/cms/payload-database-config.ts`). Test one login first. Never put `PAYLOAD_MIGRATION_DATABASE_URI` in the application. For a branch-scoped Preview entry that refuses replacement, verify that the Git branch is gone and has no open PR; remove that entry’s URI and CA rather than leaving the old privileged login. Leave unrelated variables alone.
    - Set `INNGEST_EVENT_KEY` and `INNGEST_SIGNING_KEY` on all three projects in each environment: Inngest Production for Vercel Production, Inngest Development for `core-development`. Keys alone do not register functions. Set donor’s `CMS_BASE_URL` to that environment’s admin origin. Check the app, site and donor origins against the [development addresses](./environments.md#51-canonical-development-urls); no staging aliases.
-   - Set the three GitHub `VERCEL_{ADMIN,DONOR,MISSIONARY}_AUTOMATION_BYPASS_SECRET` entries from the corresponding bypass Vercel exposes to the deployment (`isEnvVar`), not another protection bypass. Separate credential lookup from the input supplying the value. A secret list date, a 200 without detail or a successful probe using a local copy does not verify GitHub’s copy. GitHub secrets cannot be read back. Prove its copies by a workflow that consumes them: the release job checks `status: "ok"`, deployment ID, commit and project ref on each project. In the operator’s detailed health read-back, inspect the disposable marker and both migration heads. Never log the header or its value.
+   - Set the three GitHub `VERCEL_{ADMIN,DONOR,MISSIONARY}_AUTOMATION_BYPASS_SECRET` entries from the corresponding bypass Vercel exposes to the deployment (`isEnvVar`), not another protection bypass. Separate credential lookup from the input supplying the value. A secret list date, a 200 without detail or a successful probe using a local copy does not verify GitHub’s copy. GitHub secrets cannot be read back. Prove its copies by a workflow that consumes them: the release job checks `status: "ok"`, deployment ID, commit and project ref on each project. In the operator’s detailed health read-back, expect the `shared` marker and both migration heads. Never log the header or its value.
    - After the rebuild, update the preferred `QA_PREVIEW_TEST_EMAIL` and `QA_PREVIEW_TEST_PASSWORD` pair for hosted smoke. Do not assume the old fallback login survived the reset. Before deployment correct a bad setting in its original scope; never restore a privileged application login. After promotion use step 7’s recovery boundary.
 
-   **Development checkpoint — before the production push.** For each project request `POST /v13/deployments?teamId=<team-id>&forceNew=1` using the team ID in `TEAM` in `scripts/release/vercel-release.mjs`. Supply the project name and ID, `gitSource` of type `github`, repository id, ref `develop` and exact candidate SHA, `customEnvironmentSlugOrId: core-development` and `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA. Include `gitMetadata` with `commitRef`, `commitSha` and `remoteUrl`; omit `buildMachine` so deployments inherit each Vercel project's configured build machine (admin uses fixed Enhanced 8 vCPU / 16 GB—historically, a standard-machine preview build of the staff app was killed for memory in Next's type check on 24 November 2026—while donor and missionary use Standard). Omit `target` and never call the promote endpoint for a development checkpoint. Wait for READY and read back target null, custom environment, git ref/SHA, deployment id, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); verify the corresponding `development-<app>.asymmetric.al` alias actually serves that id. Read ordinary health and migration health with detail: require the candidate, project, id, disposable marker and both expected heads. Run the three-app hosted smoke and the signed-in checks on rebuilt development. Record evidence with its commit and exceptions; do not pass a rehearsal or a later smoke off as a new full signed-in run. At the first release the full run was at `474c5679f`; the final candidate `e7045ac55` had a separate exact-SHA checkpoint and smoke.
+   **Development checkpoint — before the production push.** This was the order for release 1. For a candidate that needs pending migrations, rehearse on preview and refresh development after production as in step 7. For each project request `POST /v13/deployments?teamId=<team-id>&forceNew=1` using the team ID in `TEAM` in `scripts/release/vercel-release.mjs`. Supply the project name and ID, `gitSource` of type `github`, repository id, ref `develop` and exact candidate SHA, `customEnvironmentSlugOrId: core-development` and `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA. Include `gitMetadata` with `commitRef`, `commitSha` and `remoteUrl`; omit `buildMachine` so deployments inherit each Vercel project's configured build machine (admin uses fixed Enhanced 8 vCPU / 16 GB—historically, a standard-machine preview build of the staff app was killed for memory in Next's type check on 24 November 2026—while donor and missionary use Standard). Omit `target` and never call the promote endpoint for a development checkpoint. Wait for READY and read back target null, custom environment, git ref/SHA, deployment id, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); verify the corresponding `development-<app>.asymmetric.al` alias actually serves that id. Read ordinary health and migration health with detail: require the candidate, project, id, `shared` marker and both expected heads. Run the three-app hosted smoke and the signed-in checks on rebuilt development. Record evidence with its commit and exceptions; do not pass a rehearsal or a later smoke off as a new full signed-in run. At the first release the full run was at `474c5679f`; the final candidate `e7045ac55` had a separate exact-SHA checkpoint and smoke.
 
-   Check: require `Overall: READY` from `bun run verify:runtime-connection-strings`. Inspect both inventories by name: each project entry and each team-shared entry, all linked projects and every environment each entry reaches. Require the development checkpoint’s detailed migration health to identify the deployment, commit, project ref, disposable marker and both heads; a status-only response is not proof.
-   Undo: before release, the previous Production Supabase trio can be restored from the preview project. The old privileged Postgres connection strings are gone for good; do not recreate them. Settings change what users see only after a new deployment. After promotion follow step 7’s recovery boundary.
+   Check: require `Overall: READY` from `bun run verify:runtime-connection-strings`. Inspect both inventories by name: each project entry and each team-shared entry, all linked projects and every environment each entry reaches. Require the development checkpoint’s detailed migration health to identify the deployment, commit, project ref, `shared` marker and both heads; a status-only response is not proof.
+   The release 1 switch is complete. Never restore production settings from disposable preview or recreate the old privileged connections. After promotion follow step 7.
 
 7. **Release.** Note each production domain’s live deployment id first. The checked fast-forward push to `production` **is** the release: it starts the workflow in changed mode. Read the plan. Step 6’s changes must reach all three apps; if any required app would be skipped, use a fresh `release` dispatch at the release commit with `apps: all` and check all three build decisions. Do not rerun an old attempt or use a dashboard redeploy. A second dispatch is unnecessary when the push already builds all three. At switch-on, the June build’s diff overflowed the plan’s buffer: “live commit is not an ancestor” was a misleading reason, although building all three was correct. For a settings-only production change there is no commit or push. Dispatch **Release** anew with operation `release` and `apps: all`; check that the plan logged `build` for admin, donor and missionary and that each production domain serves the ID the run logged.
 
    Check and record all ten results (run the signed-in check first):
 
-   1. Sign in on all three production domains first and check the expected landing, tenant scope, and posts feeds (release 9's ~7-hour posts-feed outage passed every earlier health and gate check and was caught only by the signed-in check after release). For an organization without a stored Stripe key, `GET /api/donor/payment-methods` (and `POST /api/donor/billing-portal`) answering `503` `billing_unavailable` (#2895) is designed and not a failure.
+   1. Sign in on all three production domains first and check the expected landing, tenant scope, and posts feeds (release 9's ~7-hour posts-feed outage passed every earlier health and gate check and was caught only by the signed-in check after release). For a signed-in donor with one matching record, `GET /api/donor/payment-methods` returns the wallet list. `POST /api/donor/billing-portal` still returns `503` `billing_unavailable` by design.
    2. Release succeeded and the plan logged a build for each required app.
-   3. Each production domain’s detailed migration health matches the run’s staged and promoted id, SHA, environment, database ref, marker and both heads.
+   3. Check each production domain’s detailed migration health against its promoted ID and SHA, or its recorded live ID and commit if skipped. Check the switch, project ref, `shared` marker and both recorded heads.
    4. Plain migration health returns only status; ordinary health returns 200 and identifies the healthy Supabase connection and build. With `CORE_SERVE_UNDER_PATHS` on, read a dashboard's ordinary health through the donor front, at `https://donor.asymmetric.al<prefix>/api/health`: its own domain answers an unstamped request there with an empty `403`, and only migration health and the webhooks pass on it (`packages/auth/front.ts`). On the unauthenticated surface, retired `POST /api/webhooks/stripe` on all three domains answers `403` to an originless `POST` (#2892; `404` on `GET`).
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
-   6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
+   6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. It expects the chosen SHA on all three projects. For a skipped app, [check the recorded live build separately](deploy-checklist.md#4-post-deploy-monitoring-within-30-minutes). Then run `bun run verify:deployment-discipline` and confirm production deployments are still staged. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. The first release with #2437 adds `file-cleanup`, every half hour: it deletes the bytes of refused and abandoned private uploads, never those of a kept file. The first release with #1080 adds `settlement-schedule`, at minute 43 of every hour: it returns at once while `SETTLEMENT_EVIDENCE_ENABLED` is not `true`. The first release with `20270357365510` adds `giving-contract-check`, at minute 17 of every hour (see "When a Giving contract check fails"). Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
-   9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Compare the sync for the released commit with `packages/api/src/workflows/serve.ts`. For the first release after release 13, expect 15 functions and three SDK failure handlers. Check all ten schedules, including those whose work is switched off.
+
+      | Trigger                          | Functions                                                                                                                            |
+      | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+      | Every ten minutes and on request | `import-schedule`                                                                                                                    |
+      | Every half hour                  | `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `receipt-file-schedule`, `file-cleanup`                        |
+      | Hourly at minute 17              | `giving-contract-check`                                                                                                              |
+      | Hourly at minute 43              | `settlement-schedule`                                                                                                                |
+      | Every six hours on the hour      | `website-recheck`                                                                                                                    |
+      | Daily at 04:00 UTC               | `media-purge`                                                                                                                        |
+      | Events only                      | `workflow-smoke`, `inbound-email-processing`, `member-invitation-dispatch`, `receipt-resend-dispatch`, `workflow-chunk-continuation` |
+
+      Check the SDK failure handlers for `inbound-email-processing`, `member-invitation-dispatch` and `receipt-resend-dispatch`. The settlement schedule returns at once unless `SETTLEMENT_EVIDENCE_ENABLED` is `true`. See [When a Giving contract check fails](#when-a-giving-contract-check-fails-al-695) for the hourly check. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
+
+   9. While Production reads shared development demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
    10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account whose only live staff assignment is a tenant administrator membership in each case: the probe names no assignment, and Eve's session check (`packages/api/src/eve/session-ownership/identity.ts`) refuses an account with a second live staff assignment as ambiguous before the operator check, so the last row would fail for a reason that is not the operator's. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
 
        ```js
@@ -4719,9 +5111,9 @@ below follow those decisions.
 
        The staff-host refusals exercise the host check, which runs before identity lookup. Use the operations host directly, without the organization front, to exercise the operator check. The final `400` confirms Eve admitted the operator and validated the body before creating a session or spending model time. Any other status or error fails its row. [ADR-0241](../adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md)
 
-   **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production (`pnmlrbgjiqzzsthsoikm` until WP11). Because it shares production's database, a `develop` commit that requires unreleased migrations cannot be proven directly on `core-development`: to prove an unreleased application change there, cherry-pick it onto the released `production` commit on a throwaway proof branch matching the live schema, deploy that branch and SHA to `core-development`, and delete the remote proof branch through the GitHub API rather than `git push --delete` (which invokes the pre-push preflight hook). The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, and `gitMetadata` (omitting `buildMachine` so each deployment inherits its project-configured machine: Enhanced for admin, Standard for donor and missionary). Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA, the deployment ID, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); check that `development-<app>.asymmetric.al` serves that ID. Then read `<prefix>/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the disposable marker and both heads) on each of the three addresses, and `<prefix>/api/health` (require `ok` and the released commit): on each address with the switch off, and with it on on donor's address alone, `https://development-donor.asymmetric.al<prefix>/api/health` for each dashboard, because a dashboard's own address answers an unstamped request for its ordinary health or a page with an empty `403` (only migration health and the webhooks pass there). `<prefix>` is `/admin` on admin and `/missionary` on missionary when `core-development` builds with `CORE_SERVE_UNDER_PATHS=1`, and empty on donor in either mode and on all three with the switch off ([Serving under paths](#serving-under-paths)). No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions. Note also that `core-development`'s branch matcher claims ref `develop` on the Vercel projects: any ad hoc Vercel Preview deployment of a `develop` commit must use a different branch/ref (D-272).
+   **Then refresh the development site.** The custom environment `core-development` of admin, donor and missionary serves the `development-<app>.asymmetric.al` addresses and reads the same database as production (`pnmlrbgjiqzzsthsoikm` until WP11). Because it shares production's database, a `develop` commit that requires unreleased migrations cannot be proven directly on `core-development`: to prove an unreleased application change there, cherry-pick it onto the released `production` commit on a throwaway proof branch matching the live schema, deploy that branch and SHA to `core-development`, and delete the remote proof branch through the GitHub API rather than `git push --delete` (which invokes the pre-push preflight hook). The Release workflow never deploys it: `scripts/release/vercel-release.mjs` makes only production-target deployments. On 25 November 2026, after release 6, it was found serving a build of 22 November, five releases behind its database. After the ten checks, make one deployment of the released commit in `core-development` for each project, with the request of step 6's development checkpoint: ref `develop` and the released SHA (the release command pushes only a commit `develop` contains), `customEnvironmentSlugOrId: core-development`, `build.env.CORE_QA_FORCE_BUILD_SHA` equal to that SHA, and `gitMetadata` (omitting `buildMachine` so each deployment inherits its project-configured machine: Enhanced for admin, Standard for donor and missionary). Send no `target`: the release job's own deployments send `target: "production"`. Never call the promote endpoint (`/v10/projects/<project-id>/promote/<deployment-id>`), which moves the production domains. Change no variable. Wait for READY; read back target null, the custom environment, the ref, the SHA, the deployment ID, `selectionSource: project-setting` (not `deployment-override`), and `purchaseType` matching the project tier (`enhanced` for admin, `standard` for donor and missionary, not `turbo`); check that `development-<app>.asymmetric.al` serves that ID. Then read `<prefix>/api/health/migrations` with the project's `x-vercel-protection-bypass` header (require `ok`, the released commit, the deployment ID, development's project ref, the `shared` marker and both heads) on each of the three addresses, and `<prefix>/api/health` (require `ok` and the released commit): on each address with the switch off, and with it on on donor's address alone, `https://development-donor.asymmetric.al<prefix>/api/health` for each dashboard, because a dashboard's own address answers an unstamped request for its ordinary health or a page with an empty `403` (only migration health and the webhooks pass there). `<prefix>` is `/admin` on admin and `/missionary` on missionary when `core-development` builds with `CORE_SERVE_UNDER_PATHS=1`, and empty on donor in either mode and on all three with the switch off ([Serving under paths](#serving-under-paths)). No script in the repository makes this deployment. `scripts/qa/deploy-hosted-preview.mjs`, whose request it copies, refuses `core-development` and runs only in GitHub Actions. Note also that `core-development`'s branch matcher claims ref `develop` on the Vercel projects: any ad hoc Vercel Preview deployment of a `develop` commit must use a different branch/ref (D-272).
 
-   Undo: there is no safe return to the pre-rebuild June build for this first release. Fix forward. For later releases, the Release workflow cannot return an app to an earlier deployment: it always builds the head of `production`. Return each app to the deployment ID you noted before the release with Vercel _Instant Rollback_ on that deployment, following the [partial-promotion recovery procedure](#if-a-promotion-fails-part-way), only when that build is compatible with the current database (plan 7.4) and never below the first release named under the request-tenant policies above. Also observe the Eve admin floor in [AL-2910](#eve-answers-only-a-verified-operator-al-2910-20270145010000). Otherwise fix forward. Instant Rollback has not yet been exercised on these projects under the release job. Do not undo a rollback from the dashboard’s _Manage_ or with `vercel promote`: Vercel documents that both promote a deployment and re-enable auto-assignment of production domains, which the release job requires off. Leave the rollback in place and release the fix through the Release workflow. That release’s promotion may re-enable auto-assignment as well, so run `bun run verify:deployment-discipline` after it and turn auto-assignment off again if the check reports it on; the next release’s preflight stops while it is on.
+   Undo: there is no safe return to the pre-rebuild June build for this first release. Fix forward. For later releases, the Release workflow cannot return an app to an earlier deployment: it always builds the head of `production`. For a partial promotion, [recover forward](#if-a-promotion-fails-part-way). After successful promotion, use _Instant Rollback_ only under the conditions there and never below the first release named under the request-tenant policies above. Also observe the Eve admin floor in [AL-2910](#eve-answers-only-a-verified-operator-al-2910-20270145010000). Otherwise fix forward. Instant Rollback has not yet been exercised on these projects under the release job. Do not undo a rollback from the dashboard’s _Manage_ or with `vercel promote`: Vercel documents that both promote a deployment and re-enable auto-assignment of production domains, which the release job requires off. Leave the rollback in place and release the fix through the Release workflow. That release’s promotion may re-enable auto-assignment as well, so run `bun run verify:deployment-discipline` after it and turn auto-assignment off again if the check reports it on; the next release’s preflight stops while it is on.
 
 8. **The `preview` Supabase project and release rehearsal.** No third Supabase
    project is created: a third project would raise the Supabase bill. The
@@ -4730,9 +5122,8 @@ below follow those decisions.
 
    - **GitHub environment `release-preview`:** exists with no branch rule and
      no required reviewer (which pull-request runs require; keep those rules
-     open), wired on 29 November 2026 with its six names and rehearsed five
-     times (runs 46233708821, 46372091966, 46382422731, 46405406271, and
-     46459276540). Its six names (one variable and five secrets, listed in
+     open), wired on 29 November 2026 with its six names. Run 50699018334
+     rehearsed release 13 on 21 December. Its six names (one variable and five secrets, listed in
      [Secrets and variables](#secrets-and-variables), never values in source or
      logs) are: `RELEASE_SUPABASE_PROJECT_REF` = `btewedpsxwsjczvmegby`;
      `RELEASE_DATABASE_URL` = that project's session-pooler URI from Database
@@ -4807,11 +5198,11 @@ below follow those decisions.
      Smoke QA_ PR comment (for a labelled migration PR), and left development's
      recorded heads (`platform_health()`) unchanged. With two rehearsals
      triggered together, the second waits behind the first under `queue: max`.
-   - **Undo:** remove `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY` (and any
-     custom environments if later created) or clear `release-preview`. Each
+   - **Undo preview deployments:** unset `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`
+     in the repository and `release-preview`. Keep the environment for rehearsals. Each
      `preview-rebuild` reset of `btewedpsxwsjczvmegby` has no undo.
 
-9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production; the presence of the two Vercel keys does not establish registration. Do not shorten the two half-hour schedules on Free: the enforced 50,000-execution monthly cap can stop every function, including event-driven ones. D-141 in the implementation record gives the arithmetic.
+9. **Optional Inngest registration (on).** `RELEASE_REGISTER_JOB_FUNCTIONS=true` was enabled for the first production release after the recovery schedules were slowed to every 30 minutes. Check the sync in Inngest Production; the presence of the two Vercel keys does not establish registration. Before release, compare the projected usage with the active plan's limit. The ten schedules in step 7 start `144 + 5 × 48 + 2 × 24 + 4 + 1 = 437` runs a day, or 13,110 in 30 days and 13,547 in 31. Allow for steps, retries and events when comparing executions. On Free, the 50,000-execution monthly cap recorded in D-141 can stop every function, including event-driven ones.
 
 **Turning the whole job off.** Disable the workflow
 (`gh workflow disable release.yml`), set `production: true` again in each
@@ -4823,7 +5214,7 @@ reopens D02.
 
 Proved locally (unit and real-stack tests against a disposable Postgres):
 the order check, preflight refusals, heads, marker, SCRAM passwords, the
-fingerprint and gates, the health route's answers, the all-or-nothing deploy
+fingerprint and gates, the health route's answers, staging and sequential promotion
 against a fake Vercel API, the first rebuild's direct reset path and the
 marker check after it, and the workflows' structure. CI's `migrate` job runs,
 in the merge queue, the real-stack suites of every package of the AL-2671
@@ -4862,13 +5253,21 @@ changes a password only when its secret is refused.
 
 Seen on 22 November: first rebuild of development, fingerprint equality with CI, and Vercel staging, health checks and promotion without a rebuild. On development the full signed-in run showed routing, refusal, admin shell equality, caller-token reads, Web Studio origin checks, editor save, Secure cookie and session renewal. Only one missionary tenant was available; the media refresh renewed the session but missed the scorer’s expected status. No Blob upload, hosted rollback, private-schema inspection or operator enrolment/script test ran. See the [implementation record](../audits/core-crm-cms-database-implementation-record.md), D-145.
 
-Still unobserved here: a deployment into the deferred Vercel `preview-database` custom environment (gated behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`), and preview queue contention under GitHub’s `queue: max`. Ordinary hosted pushes with pending SQL and Payload migrations, hosted `preview-database` database rehearsals on `release-preview` (five runs: 46233708821, 46372091966, 46382422731, 46405406271, and 46459276540), the Site presentation sweep, proof-gated Inngest registration, and the Bun/Node runtime guard have now been observed across releases 6 through 10:
+Still unobserved here: a deployment into the deferred Vercel `preview-database` custom environment (gated behind `PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY`), and preview queue contention under GitHub’s `queue: max`. Ordinary hosted pushes with pending SQL and Payload migrations, hosted `preview-database` database rehearsals on `release-preview` (including runs 46233708821, 46372091966, 46382422731, 46405406271, 46459276540 and 50699018334), the Site presentation sweep, proof-gated Inngest registration, and the Bun/Node runtime guard have now been observed through release 13. The [implementation record](../audits/core-crm-cms-database-implementation-record.md) gives the earlier decisions.
 
-- Release 6 (25 November 2026, run 45580217127): applied thirteen SQL migrations (`20261125010000` to `20261126010000`).
+- Release 1 (22 November 2026, `e7045ac55`, run 45043933598) promoted all three apps after the first rebuild.
+- Release 2 (23 November 2026, `c2c8e9173`, run 45136837286) applied the tenant and giving target changes.
+- Release 3 (23 November 2026, `b907962cb`, run 45217733025).
+- Release 4 (24 November 2026, `aac2b6c0f`, run 45313962525).
+- Release 5 (24 November 2026, `ad804bd2c`, run 45389795829).
+- Release 6 (25 November 2026, `142802b34`, run 45580217127): applied thirteen SQL migrations (`20261125010000` to `20261126010000`).
 - Release 7 (28 November 2026, `b0eaaea17`, runs 46123681859 and 46126624727; D-311 to D-313, D-315): applied 36 SQL migrations (`20261126020000` to `20261127070100`) and the forward-only Payload migration `20261125_120829_clean_baseline`, exercised the Site presentation sweep and proof-gated Inngest registration (8 declared functions, 4 half-hour schedules), and verified 23 signed-in pages. Run 46123681859 also exposed the `supabase/setup-cli` Bun 1.3.10 downgrade failure (`SyntaxError: Export named 'argon2Sync' not found in module 'node:crypto'`) during the sweep; PR #2873 pinned Bun last and added the `--runtime` guard.
 - Release 8 (29 November 2026, `bf45f6c62`, run 46195851423; D-328 to D-331): applied 10 SQL migrations (`20261127090000` to `20261127120200`), 0 Payload migrations, ran green in a single run with the `--runtime` guard, and verified 24 signed-in pages via Core sign-in.
 - Release 9 (30 November 2026, `e422ba8cc`, run 46424949834; D-365, D-366): applied 10 SQL migrations (`20261128080000` to `20261129080000`, ledger head `20261129080000` / 216), 0 Payload migrations; went live with 13 route handlers returning an empty 500 on hosting (posts feeds broken for about seven hours until release 10), caught only by the signed-in check after release (21 pass, 2 fail, 1 info).
 - Release 10 (1 December 2026, `992a0536e`, run 46505170775; D-368, D-369): 0 migrations, hosting hotfix (#2908) restoring the posts routes; verified 0 of 230 unauthenticated route 5xx answers and 22 pass, 1 flagged (designed `503 billing_unavailable`), 1 info on the signed-in check.
+- Release 11 (15 December 2026, `a0425e0122`) applied 179 SQL migrations through `20270213010000` in run 49620791835. The staged admin build failed before promotion. A fresh dispatch (49623594962) found none pending and promoted all three apps.
+- Release 12 (17 December 2026, `093a576c44`, run 50049704133) applied 21 SQL migrations through `20270243010000` and promoted all three apps.
+- Release 13 (21 December 2026, `26b4bfb78c`, run 50723257244) applied five SQL migrations through `20270251010000` and promoted all three apps. Releases 11–13 kept Payload at `20261125_120829_clean_baseline` and logged job registration.
 
 Distinguish the still-unobserved items above from the following hosted proofs:
 
@@ -4890,4 +5289,4 @@ Distinguish the still-unobserved items above from the following hosted proofs:
   rebuild. Supabase Auth accepts the Argon2id verifier and refuses the
   published password.
 - Seen: detailed migration health on staged deployments and production domains returned the expected deployment ids, commit, project ref and heads. Without the bypass the public response contained status only.
-- Seen: the dispatched first rebuild waited for approval and skipped deploy; the ordinary push skipped approval and ran both database and deploy. Rejection, fresh approval on an all-jobs rerun, refusal of an earlier attempt’s approval on a failed-jobs rerun, and the marker-change path were not exercised here.
+- Seen: the dispatched first rebuild waited for approval and skipped deploy; the ordinary push skipped approval and ran both database and deploy. Run 50877000460 advanced development to `shared` on 28 December 2026. Rejection, fresh approval on an all-jobs rerun and refusal of an earlier attempt’s approval on a failed-jobs rerun remain unobserved here.

@@ -26,6 +26,8 @@ import { sealedCareFailure } from "./run-change";
 export function CareTextDialog({
   title,
   children,
+  fields,
+  ready,
   label,
   hint,
   problemWith,
@@ -40,6 +42,8 @@ export function CareTextDialog({
 }: {
   title: string;
   children: ReactNode;
+  fields?: ReactNode;
+  ready?: () => boolean;
   label: string;
   hint?: string;
   problemWith: (text: string) => string | null;
@@ -68,6 +72,10 @@ export function CareTextDialog({
     const found = problemWith(text);
     setProblem(found);
     setRefusal(null);
+
+    if (ready?.() === false) {
+      return;
+    }
 
     if (found !== null) {
       field.current?.focus();
@@ -134,6 +142,7 @@ export function CareTextDialog({
               <AlertDescription>{refusal}</AlertDescription>
             </Alert>
           )}
+          {fields}
           <Field data-invalid={problem !== null}>
             <FieldLabel htmlFor={id}>{label}</FieldLabel>
             {oneLine ? (

@@ -873,6 +873,7 @@ export function EveGovernanceView({
         title={UNCONFIRMED_SWITCH}
         write={unconfirmedWrite}
         readFailed={unconfirmedReadFailed}
+        readLabel="Reload kill switches"
         onReadAgain={onRetry}
       />
       {refreshErrorMessage ? (

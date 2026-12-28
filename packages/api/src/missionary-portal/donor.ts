@@ -74,6 +74,8 @@ const donorUpdateSchema = z
     error: "Change at least one field",
   });
 
+const updateAccessSchema = z.strictObject({ removed: z.boolean() });
+
 type DonorActivityType = z.infer<typeof donorActivityTypeSchema>;
 
 type DonorUpdateInput = z.infer<typeof donorUpdateSchema>;
@@ -267,10 +269,40 @@ export function createDonorActivityPost(readAuth = getAuthContext) {
 
 const postActivityHandler = createDonorActivityPost();
 
+export function createDonorUpdateAccessPut(readAuth = getAuthContext) {
+  return withOperation<DonorParams>(
+    async ({ sessionClient, auth, request }, routeContext) => {
+      const params = await routeContext?.params;
+      const donorId = params?.donorId ?? "";
+      const scope = missionaryScope(auth);
+      requireRouteUuid(donorId);
+      const input = updateAccessSchema.parse(await ensureJsonBody(request));
+
+      const result = await sessionClient.rpc("set_partner_update_access", {
+        p_tenant_id: scope.tenantId,
+        p_donor_id: donorId,
+        p_removed: input.removed,
+      });
+
+      assertMutationSucceeded(result, "Unable to change who reads updates");
+
+      return NextResponse.json({ ok: true });
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
+
+const putUpdateAccessHandler = createDonorUpdateAccessPut();
+
 export function PATCH(request: NextRequest, context: DonorParams) {
   return patchDonorHandler(request, context);
 }
 
 export function POST_ACTIVITY(request: NextRequest, context: DonorParams) {
   return postActivityHandler(request, context);
+}
+
+export function PUT_UPDATE_ACCESS(request: NextRequest, context: DonorParams) {
+  return putUpdateAccessHandler(request, context);
 }
