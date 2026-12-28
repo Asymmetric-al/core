@@ -1,4 +1,4 @@
-## AL-609 display roles
+## AL-609 derived display roles
 
 | Function                               | Security | EXECUTE grantees (exact)            |
 | -------------------------------------- | -------- | ----------------------------------- |
