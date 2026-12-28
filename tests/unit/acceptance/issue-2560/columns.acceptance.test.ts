@@ -322,6 +322,21 @@ describe("an identified restriction column", () => {
     );
   });
 
+  it.each(["NO_MAIL", "no_\u200Bmail", "\u200Bno_mail"])(
+    "keeps an exact restriction key through case and format changes in %s",
+    async (header) => {
+      const world = await columnsStage();
+      const record = await named(world, content(header));
+
+      expect
+        .soft((await preparedOf(world, record.id)).columns[2]?.restriction)
+        .toBe("no_mail");
+      await expect(confirmWith(world, record, omitted)).resolves.toEqual(
+        refused,
+      );
+    },
+  );
+
   it("requires confirmation, then lets the existing check decide an unknown value", async () => {
     const world = await columnsStage();
     const record = await named(world, content("no_mail", "XQ"));

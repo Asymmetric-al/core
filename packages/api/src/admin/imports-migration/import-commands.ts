@@ -699,7 +699,7 @@ export function createImportCommands({
         columns: below.columns.map((column, index) => {
           const match = matches[index];
           const earlier = prior.get(`${column.column}:${column.header}`);
-          const header = names[index]?.trim();
+          const header = names[index];
 
           const carried =
             earlier === undefined
@@ -708,8 +708,8 @@ export function createImportCommands({
 
           const restrictionField =
             carried ??
-            (!column.empty && header !== undefined && restrictions.has(header)
-              ? header
+            (!column.empty && header !== undefined
+              ? restrictions.fromHeader(header)
               : undefined);
 
           const isHidden = column.header === columnName(column.column);
