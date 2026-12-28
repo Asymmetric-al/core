@@ -123,7 +123,7 @@ describe("mission control needs attention read model", () => {
     ["recurring_skip_paid", "Paid on a skipped date"],
     ["recurring_pause_paid", "Paid while paused"],
     ["recurring_subscription_conflict", "Monthly gift status"],
-    ["recurring_resume_blocked", "Monthly gift still paused"],
+    ["recurring_resume_blocked", "Monthly gift restart"],
     ["recurring_collection_changed", "Monthly gift changed outside Core"],
     ["recurring_pause_overran", "Monthly gift not taken"],
   ])("names %s and sends it to the monthly gifts", (issue_type, label) => {
