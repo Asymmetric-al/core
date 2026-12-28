@@ -4001,9 +4001,10 @@ The audit entry then names the person who closed the case. A gift
 that a refund or a lost dispute already closed also takes its date. It stays
 closed, and it has the date if the refund fails or the dispute is won.
 
-Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
-two concurrent dismissals can each see the other case as open and leave the
-gift undated.
+`tenant_guard.resolve_parked_provider_work` requires `READ COMMITTED` and
+refuses any other transaction isolation level with SQLSTATE `25001`
+(`read_committed_required`). Every product path uses the default
+`READ COMMITTED`.
 
 The migration does not apply a success processed before it. Redelivery returns
 `no_change`. A new time zone, a repeated decision, a failed refund or a won
@@ -4489,8 +4490,8 @@ The figures in this paragraph are measurements from one local run (PostgreSQL
 17 on loopback, 23 organizations and 411,000 donors, the largest with
 250,000), not a promise. With the gift tables in memory this pass took 35
 minutes and wrote 1.3 GB of WAL, and the final check of the largest
-organization used 268 of the 300 seconds that the default `--check-timeout`
-allows. Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
+organization used 268 seconds (the default `--check-timeout` is 600
+seconds). Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
 organization's donors, ran at 51 donors a second against 288. At that rate that
 organization alone would take about 80 minutes. The `--months` pass below took
 37 minutes for that organization under the 1 GB limit, about a minute for each
@@ -4525,7 +4526,7 @@ command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
 At the end the script calls `private.record_crm_donor_giving` for each
-organization under `--check-timeout` milliseconds (300000). That function runs
+organization under `--check-timeout` milliseconds (600000). That function runs
 `private.check_donor_giving_coverage` and then checks the CRM list's own rows
 (see below); a row of either table that differs counts as mismatched. The
 script prints counts and IDs only, never a name or an amount. A complete organization prints
