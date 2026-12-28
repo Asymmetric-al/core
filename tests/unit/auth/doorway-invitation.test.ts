@@ -1,4 +1,5 @@
 import type { Database } from "@asym/database/types";
+import type { AuthError } from "@supabase/supabase-js";
 import {
   ExpectedOutageError,
   stubIdentityRequests,
@@ -760,6 +761,47 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect((await submit()).status).toBe(303);
     expect(h.release).toHaveBeenCalledWith(`login-password:${USER.id}`, LEASE);
   });
+
+  it.each([
+    ["the first save", "sealed"],
+    ["the save of a page opened before", "open"],
+  ])(
+    "gives the login back after %s when the provider refuses the password, and keeps it reserved when the result isn't known",
+    async (_what, status) => {
+      const { client, open } =
+        status === "open"
+          ? {
+              client: h.auth,
+              open: { status: "open", recipientUserId: USER.id },
+            }
+          : { client: h.verified, open: opening(true) };
+
+      h.open.mockResolvedValue(open);
+      h.auth.getUser.mockResolvedValue({ data: { user: USER }, error: null });
+
+      const answer = (error: Partial<AuthError>) =>
+        client.updateUser.mockResolvedValueOnce({
+          data: { user: null },
+          error,
+        });
+
+      const submit = async () => {
+        h.release.mockClear();
+
+        const { status: code } = await producer().act(
+          context(),
+          form({ step: "password", password: "a long new phrase" }),
+        );
+
+        return { code, releases: h.release.mock.calls.length };
+      };
+
+      answer({ status: 422, code: "weak_password" });
+      await expect(submit()).resolves.toEqual({ code: 422, releases: 1 });
+      answer({ status: 0, name: "AuthRetryableFetchError" });
+      await expect(submit()).resolves.toEqual({ code: 503, releases: 0 });
+    },
+  );
 
   it("asks a login that another page has finished meanwhile to accept, or to sign in first, and keeps the invitation", async () => {
     h.open.mockResolvedValue(opening(false));

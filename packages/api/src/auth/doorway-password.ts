@@ -34,8 +34,8 @@ import type {
 } from "./doorway-page";
 import { landingDigest, openWithLanding, sealWithLanding } from "./link-seal";
 import type { LinkContext } from "./link-seal";
-import { reserveLogin } from "./login-reservation";
-import type { LoginReservation } from "./login-reservation";
+import { reserveLogin, saveLimit } from "./login-reservation";
+import type { LoginReservation, SaveLimit } from "./login-reservation";
 import { PASSWORD_MIN_LENGTH } from "./password";
 import {
   providerUnavailable,
@@ -256,6 +256,37 @@ function refusalOfSave(error: {
   }
 
   return "That password can’t be used. Choose a longer or less common one.";
+}
+
+async function savePassword(
+  client: Supabase,
+  password: string,
+  userId: string,
+  login: LoginReservation | null,
+  limit: SaveLimit,
+) {
+  const write = async () => await client.auth.updateUser({ password });
+
+  if (!login) {
+    return await write();
+  }
+
+  if (!(await login.keep())) {
+    return "lost";
+  }
+
+  login.saveStarted();
+  const answer = await limit.run(write);
+
+  const known = answer.error
+    ? !providerUnavailable(answer.error)
+    : answer.data.user.id === userId;
+
+  if (known) {
+    login.saveAnswered();
+  }
+
+  return answer;
 }
 
 export async function endLandingSession(
@@ -516,6 +547,8 @@ export function passwordLandingProducer(
     password: string,
     credential: string | null,
     confirmed: boolean,
+    login: LoginReservation | null,
+    limit: SaveLimit,
   ): Promise<Response> {
     const held: Session = {
       client: browser,
@@ -536,7 +569,19 @@ export function passwordLandingProducer(
       return refused(context);
     }
 
-    const { data, error } = await browser.auth.updateUser({ password });
+    const saved = await savePassword(
+      browser,
+      password,
+      person.id,
+      login,
+      limit,
+    );
+
+    if (saved === "lost") {
+      return await stillFinishing(context);
+    }
+
+    const { data, error } = saved;
 
     if (error) {
       const reason = refusalOfSave(error);
@@ -568,6 +613,8 @@ export function passwordLandingProducer(
     visitor: string | null,
     recipientUserId: string,
     password: string,
+    reservation: LoginReservation | null,
+    limit: SaveLimit,
   ): Promise<Response> {
     if (!spec.resumesOpened) {
       return await finishHeld(
@@ -577,6 +624,8 @@ export function passwordLandingProducer(
         password,
         null,
         true,
+        reservation,
+        limit,
       );
     }
 
@@ -630,7 +679,8 @@ export function passwordLandingProducer(
     login: LoginReservation | null,
   ): Promise<Response> {
     const visitor = visitorAddress(context.request);
-    const keySet = keySetWatch(visitorForwardingFetch(visitor));
+    const limit = saveLimit(visitorForwardingFetch(visitor));
+    const keySet = keySetWatch(limit.fetch);
     const browser = await createClient(null, { fetch: keySet.fetch });
 
     if (opening.status === "open") {
@@ -640,6 +690,8 @@ export function passwordLandingProducer(
         visitor,
         opening.recipientUserId,
         password,
+        login,
+        limit,
       );
     }
 
@@ -694,6 +746,8 @@ export function passwordLandingProducer(
             password,
             credential,
             false,
+            login,
+            limit,
           );
         }
       }
@@ -790,7 +844,7 @@ export function passwordLandingProducer(
       return response;
     };
 
-    const verified = visitorClient(visitor);
+    const verified = createAnonymousClient({ fetch: limit.fetch });
 
     if (!verified) {
       return doorwayUnavailable(context.recoveryPath);
@@ -821,11 +875,19 @@ export function passwordLandingProducer(
       return refused(context);
     }
 
-    if (login && !(await login.keep())) {
+    const saved = await savePassword(
+      verified,
+      password,
+      person.id,
+      login,
+      limit,
+    );
+
+    if (saved === "lost") {
       return await retryable(await stillFinishing(context));
     }
 
-    const { data, error } = await verified.auth.updateUser({ password });
+    const { data, error } = saved;
     const alreadySaved = login !== null && error?.code === "same_password";
 
     if (error && !alreadySaved) {

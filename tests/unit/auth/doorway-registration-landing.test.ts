@@ -58,10 +58,11 @@ const h = vi.hoisted(() => ({
   tenant: "Harbor Trust",
   names: true,
   down: new Set<string>(),
-  leases: new Map<string, string>(),
+  leases: new Map<string, { token: string; until: number }>(),
   leaseCalls: new Array<string>(),
   applying: vi.fn<() => Promise<void>>(),
   extended: vi.fn<() => Promise<void>>(),
+  saving: vi.fn<() => Promise<void>>(),
   login: { password: "an earlier phrase", name: "Someone" },
 }));
 
@@ -193,15 +194,23 @@ const leaseArgs = z.strictObject({
   p_seconds: z.literal(30).optional(),
 });
 
+const LEASE_MS = 30_000;
+
+function liveLease() {
+  const lease = h.leases.get(LOGIN_LEASE);
+
+  return lease && lease.until > Date.now() ? lease : null;
+}
+
 function reserveRpc() {
   h.leaseCalls.push("reserve");
 
-  if (h.leases.has(LOGIN_LEASE)) {
+  if (liveLease()) {
     return Response.json(null);
   }
 
   const token = crypto.randomUUID();
-  h.leases.set(LOGIN_LEASE, token);
+  h.leases.set(LOGIN_LEASE, { token, until: Date.now() + LEASE_MS });
 
   return Response.json({ account: LOGIN_LEASE, token });
 }
@@ -229,12 +238,16 @@ async function resetRpc() {
 
 async function leaseRpc(step: string, input: unknown) {
   const args = leaseArgs.parse(input);
-  const held = h.leases.get(args.p_account);
+  const lease = liveLease();
   h.leaseCalls.push(step);
 
-  const mine = held === args.p_token;
+  const mine = lease?.token === args.p_token;
 
   if (step === "extend") {
+    if (lease && mine) {
+      lease.until = Date.now() + LEASE_MS;
+    }
+
     await h.extended();
 
     return Response.json(mine);
@@ -369,9 +382,24 @@ async function landingRpc(url: string, body: string) {
   throw new Error("Unexpected protected landing operation");
 }
 
+async function untilGivenUp(work: Promise<void>, signal?: AbortSignal | null) {
+  const givenUp = new Promise<never>((_resolve, reject) => {
+    signal?.addEventListener("abort", () => {
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    });
+  });
+
+  await Promise.race([work, givenUp]);
+}
+
 function provider(
   refuse: string[] = [],
-  options: { down?: string[]; same?: string[]; signInDown?: boolean } = {},
+  options: {
+    down?: string[];
+    same?: string[];
+    stranger?: string[];
+    signInDown?: boolean;
+  } = {},
 ) {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -550,9 +578,14 @@ function provider(
           return Response.json({}, { status: 503 });
         }
 
+        await untilGivenUp(h.saving(), init?.signal);
         h.login.password = typed;
 
-        return Response.json(USER);
+        return Response.json(
+          options.stranger?.includes(typed)
+            ? { ...USER, id: crypto.randomUUID() }
+            : USER,
+        );
       }
 
       if (url.includes("/auth/v1/logout?scope=others")) {
@@ -694,6 +727,7 @@ beforeEach(() => {
     h.claim,
     h.applying,
     h.extended,
+    h.saving,
   ]) {
     fn.mockReset();
   }
@@ -716,6 +750,7 @@ beforeEach(() => {
   h.down.clear();
   h.applying.mockResolvedValue(undefined);
   h.extended.mockResolvedValue(undefined);
+  h.saving.mockResolvedValue(undefined);
   h.login = { password: "an earlier phrase", name: "Someone" };
   h.leases.clear();
   h.leaseCalls.length = 0;
@@ -870,6 +905,8 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
         sealed: written,
       });
       provider();
+      expect(h.leases.size).toBe(outcome === 503 ? 1 : 0);
+      h.leases.clear();
       const retry = await act(landing, STRONG);
       expect(retry.status).toBe(303);
       expect(h.redeem).toHaveBeenCalledOnce();
@@ -1457,6 +1494,142 @@ describe("AL-2671: two submissions for one login", () => {
       "release",
     ]);
     expect(h.leases.size).toBe(0);
+  });
+
+  describe("when the last write or an answer hangs", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ["Date", "performance", "setTimeout", "clearTimeout"],
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    function reopen() {
+      const sealed = h.stash.mock.calls[0]?.[3];
+      assert.isDefined(sealed);
+      h.open.mockResolvedValue({
+        status: "session",
+        recipientUserId: USER.id,
+        sealed,
+      });
+    }
+
+    async function firstTry(password: string) {
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const save = paused(h.saving);
+      const first = act(landing, password);
+      await save.asked;
+      reopen();
+
+      return { first, landing, save };
+    }
+
+    it("gives the save up after 15 seconds and asks a second try to wait; once the reservation has run out, the second try's password is the one that stays", async () => {
+      provider();
+      const { first, landing, save } = await firstTry(STRONG);
+      await vi.advanceTimersByTimeAsync(15_000);
+      h.login.password = STRONG;
+      const waited = await act(landing, OTHER);
+      expect(waited.status).toBe(409);
+      expect(landingCleared(waited)).toBe(false);
+      await expect(waited.text()).resolves.toContain(BUSY);
+      const gaveUp = await first;
+      expect(gaveUp.status).toBe(503);
+      expect(landingCleared(gaveUp)).toBe(false);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await act(landing, OTHER)).status).toBe(303);
+      save.resume();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.login.password).toBe(OTHER);
+    });
+
+    it("writes nothing over a second try's password when the first save stood still longer than the reservation", async () => {
+      provider();
+      const { first, landing, save } = await firstTry(STRONG);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect((await act(landing, OTHER)).status).toBe(303);
+      save.resume();
+      expect((await first).status).toBeGreaterThanOrEqual(400);
+      expect(h.login.password).toBe(OTHER);
+    });
+
+    async function lastRenewal(password: string) {
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      h.extended
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined);
+      const renewal = paused(h.extended);
+      const first = act(landing, password);
+      await renewal.asked;
+      reopen();
+
+      return { first, landing, renewal };
+    }
+
+    it("saves nothing when the last renewal is answered after another page has finished", async () => {
+      provider();
+      const { first, landing, renewal } = await lastRenewal(STRONG);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect((await act(landing, OTHER)).status).toBe(303);
+      renewal.resume();
+      expect((await first).status).toBe(409);
+      expect(h.login.password).toBe(OTHER);
+    });
+
+    it("saves nothing when the last renewal is answered after more than 10 seconds", async () => {
+      provider();
+      const { first, renewal } = await lastRenewal(STRONG);
+      await vi.advanceTimersByTimeAsync(10_001);
+      renewal.resume();
+      expect((await first).status).toBe(409);
+      expect(h.timeline).not.toContain(`save:${STRONG}`);
+      expect(h.leases.size).toBe(0);
+    });
+
+    it("goes on when the answer to the last renewal takes less than 10 seconds", async () => {
+      provider();
+      const { first, renewal } = await lastRenewal(STRONG);
+      await vi.advanceTimersByTimeAsync(9000);
+      renewal.resume();
+      expect((await first).status).toBe(303);
+      expect(h.leases.size).toBe(0);
+    });
+
+    it.each([
+      ["an outage", { down: [STRONG] }],
+      ["another login", { stranger: [STRONG] }],
+    ])(
+      "holds the login after a save answered with %s until the reservation has run out",
+      async (_what, options) => {
+        provider([], options);
+        const landing = newLandingId();
+        h.open.mockResolvedValue(sealedOpening(landing));
+        expect((await act(landing, STRONG)).status).toBe(503);
+        reopen();
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect((await act(landing, OTHER)).status).toBe(409);
+        expect(h.timeline).not.toContain(`save:${OTHER}`);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect((await act(landing, OTHER)).status).toBe(303);
+        expect(h.login.password).toBe(OTHER);
+        expect(h.leases.size).toBe(0);
+      },
+    );
+
+    it("lets the next try in at once after a clear refusal", async () => {
+      provider([WEAK]);
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      expect((await act(landing, WEAK)).status).toBe(422);
+      reopen();
+      expect((await act(landing, STRONG)).status).toBe(303);
+      expect(h.leases.size).toBe(0);
+    });
   });
 
   it("finishes a retry with the password an earlier try has already saved", async () => {

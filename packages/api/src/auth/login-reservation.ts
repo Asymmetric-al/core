@@ -5,10 +5,47 @@ import {
 } from "../identity/protected-links";
 
 const RESERVED_SECONDS = 30;
+const ANSWER_LIMIT_MS = 10_000;
+const SAVE_LIMIT_MS = 15_000;
 
 export interface LoginReservation {
   keep: () => Promise<boolean>;
+  saveStarted: () => void;
+  saveAnswered: () => void;
   release: () => Promise<void>;
+}
+
+export interface SaveLimit {
+  fetch: typeof fetch;
+  run: <T>(save: () => Promise<T>) => Promise<T>;
+}
+
+export function saveLimit(inner?: typeof fetch): SaveLimit {
+  let signal: AbortSignal | null = null;
+
+  return {
+    async fetch(input: RequestInfo | URL, init?: RequestInit) {
+      const limited = signal ? { ...init, signal } : init;
+
+      return inner ? await inner(input, limited) : await fetch(input, limited);
+    },
+    async run(save) {
+      const late = new AbortController();
+
+      const timer = setTimeout(() => {
+        late.abort();
+      }, SAVE_LIMIT_MS);
+
+      signal = late.signal;
+
+      try {
+        return await save();
+      } finally {
+        clearTimeout(timer);
+        signal = null;
+      }
+    },
+  };
 }
 
 export async function reserveLogin(
@@ -21,16 +58,35 @@ export async function reserveLogin(
   }
 
   const { account, token } = lease;
+  let saving = false;
 
   return {
     async keep() {
+      const askedAt = performance.now();
+
       try {
-        return await extendLinkIssuanceLease(account, token, RESERVED_SECONDS);
+        const kept = await extendLinkIssuanceLease(
+          account,
+          token,
+          RESERVED_SECONDS,
+        );
+
+        return kept && performance.now() - askedAt <= ANSWER_LIMIT_MS;
       } catch {
         return false;
       }
     },
+    saveStarted() {
+      saving = true;
+    },
+    saveAnswered() {
+      saving = false;
+    },
     async release() {
+      if (saving) {
+        return;
+      }
+
       try {
         await releaseLinkIssuanceLease(account, token);
       } catch {
