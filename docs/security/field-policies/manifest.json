@@ -5760,6 +5760,38 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "lifecycle_status": {
+        "type": "text",
+        "nullable": false,
+        "default": "'active'::text",
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "tags": {
+        "type": "text[]",
+        "nullable": false,
+        "default": "'{}'::text[]",
+        "category": "security",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "merged_into_party_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "account_links": {
