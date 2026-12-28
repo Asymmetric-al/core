@@ -105,7 +105,9 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION public.missionary_supporter_requests();
 DROP FUNCTION public.missionary_supporter_recurring(uuid, uuid[], integer);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.missionary_supporter_recurring(uuid, uuid[], integer);
+RESET ROLE;
 DROP FUNCTION public.missionary_supporter_monthly(uuid[]);
 DROP FUNCTION public.missionary_supporter_summary(timestamptz, date);
 DROP FUNCTION public.missionary_supporter_gifts(uuid);
