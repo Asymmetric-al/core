@@ -841,6 +841,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
       "public.staged_gifts:status",
     "selected_missionary.profile_id": "missionary profile",
     "start_backfill_donor_avatar.user_id": "public.account_links:user_id",
+    "tenant_login_emails.user_ids": "public.account_links:user_id",
     "tenant_member_profiles.after_membership_id": null,
     "tenant_member_profiles.profile_ids": "missionary profile",
     "tenant_member_profiles.user_ids": "missionary profile:user_id",
@@ -2819,7 +2820,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   }),
 );
 
-export const WORKER_ANSWER_DIFF_ONLY_CEILING = 89;
+export const WORKER_ANSWER_DIFF_ONLY_CEILING = 88;
 
 export async function sweepServiceWorkers(
   sweep: Sweep,

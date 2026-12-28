@@ -2448,6 +2448,13 @@ async function seedOrganization(
     [side.tenant],
   );
   await db.query("SET LOCAL session_replication_role = origin");
+  await db.query(
+    `UPDATE auth.users AS u
+        SET email = $2 || '-' || u.email
+       FROM authz.memberships AS m
+      WHERE m.tenant_id = $1 AND m.user_id = u.id`,
+    [side.tenant, marker.toLowerCase()],
+  );
 
   await db.query(
     `INSERT INTO public.parties
