@@ -1040,6 +1040,7 @@ BEGIN
              OR (donor.ministry_assignment_id IS NOT DISTINCT FROM task.ministry_assignment_id
                  AND donor.id IN (SELECT giver.donor_id
                                     FROM private.worker_named_givers(v_scope.tenant_id, v_scope.worker_id, NULL) AS giver)) AS named
+      OFFSET 0
     ) AS flags
    WHERE task.tenant_id = v_scope.tenant_id
      AND task.ministry_assignment_id = v_scope.worker_id
