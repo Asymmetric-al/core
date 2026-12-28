@@ -407,7 +407,13 @@ describe.skipIf(!ADMIN_URL)(
           [side.tenant],
         );
 
-        state.push([name, readRows(readRow(row).rows)]);
+        const { rows } = readRow(row);
+
+        if (!Array.isArray(rows)) {
+          throw new TypeError("Expected a list of rows");
+        }
+
+        state.push([name, readRows(rows)]);
       }
 
       return Object.fromEntries(state);

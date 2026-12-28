@@ -15,8 +15,11 @@ import {
   asCaller,
   blockedBy,
   endClean,
+  existingDonor,
+  giftIntake,
   IN_MIGRATE_JOB,
   outcomeOf,
+  pay,
   pidOf,
   staff,
 } from "../issue-2681/wp8a-rest2a-harness";
@@ -228,7 +231,9 @@ describe.skipIf(!ADMIN_URL)(
 
     type Step = keyof Started["steps"];
 
-    async function waiting({ gift }: Started) {
+    type Side = Pick<Started, "gift">;
+
+    async function waiting({ gift }: Side) {
       const { rows } = await db.query(
         "select id from public.money_due_work(500) where tenant_id=$1 and kind in ('refund_event','dispute_event')",
         [gift.A.tenant],
@@ -237,7 +242,7 @@ describe.skipIf(!ADMIN_URL)(
       return rows.map(readRowId);
     }
 
-    async function workOff(on: Started) {
+    async function workOff(on: Side) {
       for (let round = 0; round < 12; round += 1) {
         const due = await waiting(on);
 
@@ -277,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
       return sent;
     }
 
-    async function stateOf({ gift }: Started) {
+    async function stateOf({ gift }: Side) {
       const state: [string, ReturnType<typeof readRows>][] = [];
 
       for (const [name, sql] of Object.entries(STATE)) {
@@ -592,6 +597,21 @@ describe.skipIf(!ADMIN_URL)(
         },
       },
       {
+        name: "an amount that is no number",
+        looks: 0,
+        stop: ({ gift }: Started) => kit.refund(gift, { amount: "some" }),
+      },
+      {
+        name: "a missing currency",
+        looks: 0,
+        stop: ({ gift }: Started) => kit.refund(gift, { currency: null }),
+      },
+      {
+        name: "more than was paid",
+        looks: 0,
+        stop: ({ gift }: Started) => kit.refund(gift, { amount: 10_001 }),
+      },
+      {
         name: "a total that names no refund",
         looks: 0,
         stop: async ({ gift }: Started) => {
@@ -600,6 +620,7 @@ describe.skipIf(!ADMIN_URL)(
             id: reference("ch"),
             amount: 10_000,
             amount_refunded: 4000,
+            refunds: { data: [], has_more: true },
           });
 
           await kit.exhaust(sent, "needs_review");
@@ -632,6 +653,78 @@ describe.skipIf(!ADMIN_URL)(
           });
         }),
     );
+
+    it("books a refund from a total that names it and says there are more", () =>
+      inTransaction(async () => {
+        const on = await started();
+        const { gift } = on;
+        await take(on, ["opened"]);
+
+        const sent = await kit.deliver(gift, "charge.refunded", {
+          object: "charge",
+          id: reference("ch"),
+          amount: 10_000,
+          amount_refunded: 9000,
+          refunds: {
+            has_more: true,
+            data: [
+              {
+                object: "refund",
+                id: reference("re"),
+                amount: 7500,
+                currency: "usd",
+                status: "succeeded",
+                payment_intent: gift.pi,
+              },
+            ],
+          },
+        });
+
+        expect(sent.outcome).toBe("needs_review");
+
+        await on.steps.won();
+        await expect(waiting(on)).resolves.toEqual([sent.id]);
+        await kit.run(sent.id);
+        await expect(kit.refundRows(gift)).resolves.toMatchObject([
+          { state: "confirmed", amount: 7500 },
+        ]);
+      }));
+
+    it("returns only the messages of the gift that has its money again", () =>
+      inTransaction(async () => {
+        const on = await started(true);
+        const { gift } = on;
+        const email = `${randomUUID()}@example.test`;
+        await existingDonor(db, gift.A, { name: "Second Giver", email });
+
+        const other = await giftIntake(db, gift.A, {
+          lines: [{ amount: 10_000 }],
+          contact: { email, first: "Second", last: "Giver" },
+        });
+
+        const { pi } = await pay(db, other);
+        const beyond = { ...gift, id: other.donationId, pi };
+        await kit.dispute(beyond, { amount: 5000 });
+        const left = await kit.refund(beyond, { amount: 7500 });
+        const [, returned = ""] = await take(on, ["opened", "refunded"]);
+        const before = await kit.event(left.id);
+        const listed = await kit.stopped(gift.finance, left.id);
+
+        await on.steps.won();
+        await expect(waiting(on)).resolves.toEqual([returned]);
+        await workOff(on);
+
+        await expect(kit.event(left.id)).resolves.toEqual(before);
+        await expect(kit.stopped(gift.finance, left.id)).resolves.toEqual(
+          listed,
+        );
+        await expect(kit.money(gift)).resolves.toMatchObject({
+          refunded: 7500,
+        });
+        await expect(kit.money(beyond)).resolves.toMatchObject({
+          refunded: 0,
+        });
+      }));
 
     describe("on two connections", () => {
       async function committed<T>(client: Client, act: () => Promise<T>) {
@@ -827,6 +920,32 @@ describe.skipIf(!ADMIN_URL)(
         await booked(on, 7500);
       });
 
+      const recordedTotal = async ({ gift }: Started) => {
+        const sent = await kit.deliver(gift, "charge.refunded", {
+          object: "charge",
+          id: reference("ch"),
+          amount: 10_000,
+          amount_refunded: 1000,
+          refunds: {
+            has_more: true,
+            data: [
+              {
+                object: "refund",
+                id: reference("re"),
+                amount: 1000,
+                currency: "usd",
+                status: "succeeded",
+                payment_intent: gift.pi,
+              },
+            ],
+          },
+        });
+
+        await kit.exhaust(sent, "needs_review");
+
+        return sent;
+      };
+
       it.each(["retry", "settle"] as const)(
         "lets a person's %s stand when the release meets it, and the release comes again",
         async (decision) => {
@@ -836,13 +955,7 @@ describe.skipIf(!ADMIN_URL)(
             const fits = await kit.refund(on.gift, { amount: 7500 });
 
             const stopped =
-              decision === "retry"
-                ? fits
-                : await kit.refund(on.gift, {
-                    amount: 100,
-                    currency: "eur",
-                    status: "failed",
-                  });
+              decision === "retry" ? fits : await recordedTotal(on);
 
             return {
               refund: fits.id,
@@ -871,7 +984,9 @@ describe.skipIf(!ADMIN_URL)(
           try {
             await expect(blockedBy(db, pid)).resolves.toBe(true);
             await db.query("select pg_sleep(0.7)");
-            await expect(kit.run(won[0] ?? "")).rejects.toThrow("55P03");
+            await expect(kit.run(won[0] ?? "")).resolves.toEqual({
+              outcome: "waiting_for_lock",
+            });
           } finally {
             await db.query("rollback");
           }
@@ -879,7 +994,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(answerOf(await person).outcome).toBe(
             decision === "retry" ? "retried" : "abandoned",
           );
-          await booked(on, 7500);
+          await committed(db, () => workOff(on));
+          await expect(kit.money(on.gift)).resolves.toMatchObject({
+            refunded: decision === "retry" ? 7500 : 8500,
+          });
           await expect(kit.decisions(decided)).resolves.toHaveLength(1);
           await expect(kit.event(decided)).resolves.toMatchObject({
             status: decision === "retry" ? "processed" : "ignored",
@@ -889,6 +1007,292 @@ describe.skipIf(!ADMIN_URL)(
           });
         },
       );
+
+      const claimed = async (id: string) => {
+        const { rows } = await db.query(
+          "select case when event_type like 'charge.dispute.%' then 'dispute' else 'refund' end lane from public.stripe_connect_events where id=$1",
+          [id],
+        );
+
+        const lane = readText(readRow(rows[0]).lane);
+
+        const claim = await committed(db, () =>
+          kit.service(db, `select public.claim_deferred_${lane}($1) r`, [id]),
+        );
+
+        expect(claim.claimed).toBe(true);
+
+        return () =>
+          kit.service(db, `select public.reduce_deferred_${lane}($1,$2) r`, [
+            id,
+            claim.attempt,
+          ]);
+      };
+
+      const pass = async (id: string) => {
+        await db.query(
+          "update public.stripe_connect_events set next_attempt_at=clock_timestamp()-interval '1 second' where id=$1",
+          [id],
+        );
+      };
+
+      const onLastAttempt = async (id: string) => {
+        await db.query(
+          "update public.stripe_connect_events set process_attempts=max_attempts-1 where id=$1",
+          [id],
+        );
+      };
+
+      const releases = {
+        "a dispute won before the payment was recorded": async () => {
+          const gift = await kit.gift({ paid: false });
+          const id = reference("dp");
+          await kit.dispute(gift, { id, amount: 5000 }, PAID_AT);
+
+          const won = await kit.dispute(
+            gift,
+            { id, amount: 5000, status: "won" },
+            PAID_AT + 60,
+          );
+
+          let { outcome } = won;
+
+          while (outcome === "waiting_for_evidence") {
+            await pass(won.id);
+            ({ outcome } = await kit.run(won.id));
+          }
+
+          expect(outcome).toBe("needs_review");
+          await expect(kit.event(won.id)).resolves.toMatchObject({
+            attempts: 8,
+            budget: 8,
+          });
+          await pay(db, gift.intake, gift.pi);
+
+          return { gift, release: won.id };
+        },
+        "a refund that failed": async () => {
+          const on = await started();
+          await take(on, ["pending"]);
+
+          const { rows } = await db.query(
+            "select refund_id from private.gift_refunds where tenant_id=$1",
+            [on.gift.A.tenant],
+          );
+
+          const release = await kit.send(
+            on.gift,
+            "refund.failed",
+            {
+              object: "refund",
+              id: readText(readRow(rows[0]).refund_id),
+              amount: 7500,
+              status: "failed",
+            },
+            { created: PAID_AT + 900 },
+          );
+
+          await onLastAttempt(release);
+
+          return { gift: on.gift, release };
+        },
+      };
+
+      it.each(Object.entries(releases))(
+        "comes again after %s met a person on its last attempt",
+        async (_, arrange) => {
+          const { gift, release, refund, seen } = await committed(
+            db,
+            async () => {
+              const side = await arrange();
+
+              const stopped = await kit.refund(
+                side.gift,
+                { amount: 7500 },
+                PAID_AT + 30,
+              );
+
+              return {
+                ...side,
+                refund: stopped.id,
+                seen: await kit.stopped(side.gift.finance, stopped.id),
+              };
+            },
+          );
+
+          const reduce = await claimed(release);
+          const last = await kit.event(release);
+          expect(last.attempts).toBe(last.budget);
+
+          const pid = await pidOf(second);
+          await db.query("begin");
+          await db.query(
+            "select id from public.donations where id=$1 for no key update",
+            [gift.id],
+          );
+
+          const person = committed(second, () =>
+            beside.retry(gift.finance, seen),
+          );
+
+          person.catch(() => undefined);
+
+          try {
+            await expect(blockedBy(db, pid)).resolves.toBe(true);
+            await expect(reduce()).resolves.toEqual({
+              outcome: "waiting_for_lock",
+            });
+          } finally {
+            await db.query("commit");
+          }
+
+          expect(answerOf(await person).outcome).toBe("retried");
+          await expect(kit.event(release)).resolves.toMatchObject({
+            status: "deferred",
+            due: false,
+            attempts: last.attempts,
+            budget: readInteger(last.budget) + 1,
+          });
+          await expect(
+            committed(db, () => kit.run(refund)),
+          ).resolves.toMatchObject({ outcome: "needs_review" });
+          await expect(waiting({ gift })).resolves.toEqual([]);
+
+          await pass(release);
+          await committed(db, () => workOff({ gift }));
+
+          const state = await stateOf({ gift });
+          expect(state.messages).not.toContainEqual(
+            expect.objectContaining({ processing_status: "deferred" }),
+          );
+          expect(state.refunds).toContainEqual({
+            state: "confirmed",
+            amount: 7500,
+            posted: false,
+          });
+          await expect(kit.money(gift)).resolves.toMatchObject({
+            refunded: 7500,
+          });
+          await expect(kit.decisions(refund)).resolves.toHaveLength(1);
+        },
+      );
+
+      it("gives the attempt back once when the gift itself stays locked, and nothing to an older claim", async () => {
+        const { on, won } = await disputed([5000]);
+        const [release = ""] = won;
+        await onLastAttempt(release);
+        const reduce = await claimed(release);
+        const { attempts, budget } = await kit.event(release);
+
+        await second.query("begin");
+        await second.query(
+          "select id from public.donations where id=$1 for no key update",
+          [on.gift.id],
+        );
+
+        try {
+          await committed(db, async () => {
+            await db.query("set local lock_timeout='200ms'");
+            await expect(reduce()).resolves.toEqual({
+              outcome: "waiting_for_lock",
+            });
+          });
+        } finally {
+          await second.query("rollback");
+        }
+
+        const returned = await kit.event(release);
+        expect(returned).toMatchObject({
+          due: false,
+          attempts,
+          budget: readInteger(budget) + 1,
+        });
+
+        const again = () =>
+          kit.service(
+            db,
+            "select jsonb_build_object('returned',tenant_guard.return_blocked_attempt($1,$2,$3)) r",
+            [on.gift.A.tenant, release, attempts],
+          );
+
+        await expect(committed(db, reduce)).rejects.toThrow("55000");
+        await expect(committed(db, again)).resolves.toEqual({
+          returned: false,
+        });
+        await pass(release);
+        const reduceAgain = await claimed(release);
+        const newer = await kit.event(release);
+        await expect(committed(db, reduce)).rejects.toThrow("55000");
+        await expect(committed(db, again)).resolves.toEqual({
+          returned: false,
+        });
+        await expect(kit.event(release)).resolves.toEqual(newer);
+        await expect(committed(db, reduceAgain)).resolves.toMatchObject({
+          outcome: "applied",
+        });
+      });
+
+      it("stops giving attempts back when a lock is never released", async () => {
+        const { on, won } = await disputed([5000]);
+        const [release = ""] = won;
+        await db.query(
+          "update public.stripe_connect_events set process_attempts=99,max_attempts=100 where id=$1",
+          [release],
+        );
+        const reduce = await claimed(release);
+        await second.query("begin");
+        await second.query(
+          "select id from public.donations where id=$1 for no key update",
+          [on.gift.id],
+        );
+
+        try {
+          await expect(
+            committed(db, async () => {
+              await db.query("set local lock_timeout='200ms'");
+
+              return await reduce();
+            }),
+          ).rejects.toThrow("55P03");
+        } finally {
+          await second.query("rollback");
+        }
+
+        await pass(release);
+        await expect(
+          committed(db, () => kit.run(release)),
+        ).resolves.toMatchObject({ claimed: false, terminal: true });
+        await expect(
+          committed(db, () => kit.stopped(on.gift.finance, release)),
+        ).resolves.toMatchObject({ id: release });
+      });
+
+      it("does not wait for a person who decides on a message that money cannot help", async () => {
+        const { on, won } = await disputed([5000]);
+
+        const { refund, foreign } = await committed(db, async () => ({
+          refund: (await kit.refund(on.gift, { amount: 7500 })).id,
+          foreign: (await kit.refund(on.gift, { amount: 100, currency: "eur" }))
+            .id,
+        }));
+
+        await second.query("begin");
+
+        try {
+          await second.query(
+            "select id from public.stripe_connect_events where id=$1 for no key update",
+            [foreign],
+          );
+          await expect(
+            committed(db, () => kit.run(won[0] ?? "")),
+          ).resolves.toMatchObject({ outcome: "applied" });
+        } finally {
+          await second.query("rollback");
+        }
+
+        await expect(waiting(on)).resolves.toEqual([refund]);
+        await booked(on, 7500);
+      });
     });
   },
 );
