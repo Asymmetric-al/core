@@ -813,6 +813,232 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("keeps one private CMS receipt across retries, rejects changed details and fences abandonment", async () => {
+      await inTx(async () => {
+        const owner = {
+          sub: id.UStaffA,
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
+        };
+
+        const colleague = {
+          sub: id.UMulti,
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mMultiA },
+        };
+
+        const other = {
+          sub: id.UStaffB,
+          headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mStaffB },
+        };
+
+        const key = randomUUID();
+        const details = { alt: "First image", credit: null, folder: null };
+
+        const start = (alt = details.alt, digest = sampleHashA) =>
+          queryAs(
+            "authenticated",
+            owner,
+            "select public.start_cms_media_upload($1,$2,$3,$4,$5,$6) as receipt",
+            [id.TA, key, 1024, "image/png", digest, { ...details, alt }],
+            { keepWrite: true },
+          );
+
+        const first = await start();
+
+        expect(first.code, first.message).toBeNull();
+        const receipt = readRow(readColumn(first.rows[0], "receipt"));
+        const asset = readText(receipt.assetId);
+        expect(receipt).toMatchObject({
+          outcome: "created",
+          operationId: key,
+          details,
+        });
+        expect(JSON.stringify(receipt)).not.toContain(sampleHashA);
+
+        await expect(start()).resolves.toMatchObject({
+          rows: [{ receipt: { assetId: asset, outcome: "replay" } }],
+        });
+        await expect(start("Another image")).resolves.toMatchObject({
+          rows: [{ receipt: { outcome: "conflict", details } }],
+        });
+        await expect(start(details.alt, sampleHashB)).resolves.toMatchObject({
+          rows: [{ receipt: { outcome: "conflict" } }],
+        });
+
+        const read = (caller: Caller, tenant = id.TA) =>
+          queryAs(
+            "authenticated",
+            caller,
+            "select public.cms_media_uploads($1,$2,null) as entries",
+            [tenant, key],
+          );
+
+        await expect(read(owner)).resolves.toMatchObject({
+          rows: [
+            { entries: [{ assetId: asset, status: "uploading", details }] },
+          ],
+        });
+        await expect(read(colleague)).resolves.toMatchObject({
+          rows: [{ entries: [] }],
+        });
+        await expect(read(other, id.TB)).resolves.toMatchObject({
+          code: "42501",
+        });
+        await expect(read(owner, id.TB)).resolves.toMatchObject({
+          code: "42501",
+        });
+
+        for (const role of ["anon", "authenticated", "service_role"]) {
+          await expect(
+            queryAs(role, owner, "select * from private.cms_media_intakes"),
+          ).resolves.toMatchObject({ code: "42501" });
+        }
+
+        const abandon = (caller: Caller) =>
+          queryAs(
+            "authenticated",
+            caller,
+            "select public.abandon_cms_media_upload($1,$2) as status",
+            [id.TA, key],
+            { keepWrite: true },
+          );
+
+        await expect(abandon(colleague)).resolves.toMatchObject({
+          code: "P0002",
+        });
+        await expect(
+          queryAs(
+            "authenticated",
+            colleague,
+            "select public.delete_media_asset($1,$2)",
+            [id.TA, asset],
+          ),
+        ).resolves.toMatchObject({ code: "42501" });
+        await expect(abandon(owner)).resolves.toMatchObject({
+          rows: [{ status: "deleted" }],
+        });
+        await expect(abandon(owner)).resolves.toMatchObject({
+          rows: [{ status: "deleted" }],
+        });
+        await expect(start()).resolves.toMatchObject({
+          rows: [{ receipt: { outcome: "closed", assetId: asset } }],
+        });
+        await db.query(
+          "update authz.memberships set is_active = false where id = $1",
+          [id.mStaffA],
+        );
+        await expect(read(owner)).resolves.toMatchObject({ code: "42501" });
+        await expect(start()).resolves.toMatchObject({ code: "42501" });
+      });
+    });
+
+    it("refuses mismatched source evidence and late grants without destroying the cleanup fence", async () => {
+      await inTx(async () => {
+        const owner = {
+          sub: id.UStaffA,
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
+        };
+
+        for (const reason of [
+          "size",
+          "type",
+          "source",
+          "expired",
+          "verified",
+        ]) {
+          const key = randomUUID();
+
+          const start = () =>
+            queryAs(
+              "authenticated",
+              owner,
+              "select public.start_cms_media_upload($1,$2,$3,$4,$5,$6) as receipt",
+              [
+                id.TA,
+                key,
+                1024,
+                "image/png",
+                sampleHashA,
+                { alt: "Photo", credit: null, folder: null },
+              ],
+              { keepWrite: true },
+            );
+
+          const first = await start();
+          expect(first.code, first.message).toBeNull();
+
+          const asset = readText(
+            readRow(readColumn(first.rows[0], "receipt")).assetId,
+          );
+
+          if (reason === "expired") {
+            await db.query(
+              "update private.cms_media_intakes set started_at = now() - interval '25 hours', resume_until = now() - interval '1 hour' where asset_id = $1",
+              [asset],
+            );
+          }
+
+          await expect(start()).resolves.toMatchObject({
+            rows: [
+              {
+                receipt: {
+                  outcome: reason === "expired" ? "closed" : "replay",
+                },
+              },
+            ],
+          });
+
+          const check = (role: string) =>
+            queryAs(
+              role,
+              owner,
+              "select public.check_cms_media_source($1,$2,$3,$4,$5,$6,$7) as result",
+              [
+                id.TA,
+                asset,
+                id.UStaffA,
+                id.mStaffA,
+                reason === "size" ? 1025 : 1024,
+                reason === "type" ? "image/jpeg" : "image/png",
+                reason === "source" ? sampleHashB : sampleHashA,
+              ],
+              { keepWrite: true },
+            );
+
+          await expect(check("authenticated")).resolves.toMatchObject({
+            code: "42501",
+          });
+          const checked = await check("service_role");
+
+          expect(checked.code, checked.message).toBeNull();
+          expect(checked.rows).toEqual([{ result: reason }]);
+
+          const read = await queryAs(
+            "authenticated",
+            owner,
+            "select public.cms_media_uploads($1,$2,null) as entries",
+            [id.TA, key],
+          );
+
+          expect(read.rows).toMatchObject([
+            {
+              entries: [
+                {
+                  status:
+                    new Map([
+                      ["verified", "uploading"],
+                      ["expired", "expired"],
+                    ]).get(reason) ?? "failed",
+                  reason: ["verified", "expired"].includes(reason)
+                    ? null
+                    : reason,
+                },
+              ],
+            },
+          ]);
+        }
+      });
+    });
+
     it("runs start_media_upload with strict validation, tenant isolation, status and capability checks", async () => {
       await inTx(async () => {
         const staffA = {
@@ -1648,10 +1874,13 @@ describe.skipIf(!ADMIN_URL)(
         "public.resolve_staff_media_access",
         "public.set_donor_avatar",
         "public.start_donor_avatar_upload",
+        "tenant_guard.abandon_cms_media_upload",
         "tenant_guard.admit_own_media_finalize",
+        "tenant_guard.cms_media_uploads",
         "tenant_guard.contain_media_asset",
         "tenant_guard.delete_media_asset",
         "tenant_guard.start_care_media_upload",
+        "tenant_guard.start_cms_media_upload",
         "tenant_guard.start_media_upload",
         "tenant_guard.start_own_media_upload",
         "tenant_guard.submit_profile_revision",
