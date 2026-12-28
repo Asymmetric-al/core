@@ -3,6 +3,14 @@ import path from "node:path";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import {
+  IDENTIFIER_SOURCE,
+  QUALIFIED_NAME_SOURCE,
+  extractBalancedParens,
+  normalizeQualifiedName,
+  splitTopLevelCommas,
+} from "../lib/sql-signature.mjs";
+import {
+  ALTER_TABLE_RE,
   readSqlComment,
   splitStatementsWithLines,
   stripCommentsAndLiteralsFromSql,
@@ -856,6 +864,112 @@ export function lockTimeoutProblems(sql) {
   return [];
 }
 
+const CONTACT_CUTOFF = "20270357473200";
+
+const PARTY_TABLES = new Set([
+  "parties",
+  "households",
+  "household_members",
+  "org_profiles",
+  "org_contacts",
+  "donors",
+  "missionaries",
+]);
+
+const CREATE_PARTY_TABLE = new RegExp(
+  `^CREATE\\s+(?:(?:GLOBAL\\s+|LOCAL\\s+)?TEMP(?:ORARY)?\\s+|UNLOGGED\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(${QUALIFIED_NAME_SOURCE})\\s*\\(`,
+  "i",
+);
+
+const COLUMN_NAME = new RegExp(`^(${IDENTIFIER_SOURCE})`);
+
+const CONTACT_WORDS =
+  /(?:^|_)(?:e_?mails?|phones?|telephone|tel|cell(?:_?phone)?|mobile|sms|fax|addresses|address|addr|street|city|town|state|province|district|county|country|postal|postcode|zip(?:code)?|post_code|p_?o_?box|unit_number|suite|apartment|apt|web_?site|web_?page|home_?page|web_url|site_url)(?:_|$)/;
+
+function holdsContact(raw) {
+  const words = raw
+    .replaceAll(/([a-z])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .replaceAll(/[^a-z]+/g, "_");
+
+  if (/^do_not_[a-z]+$|_(?:frequency|verified_at)$/.test(words)) {
+    return false;
+  }
+
+  return (
+    CONTACT_WORDS.test(words) ||
+    words === "url" ||
+    /(?:^|_)line[12]$/.test(raw.toLowerCase())
+  );
+}
+
+function contactColumns(text, line) {
+  const alter = ALTER_TABLE_RE.exec(text);
+  const create = CREATE_PARTY_TABLE.exec(text);
+  const name = alter?.[1] ?? create?.[1];
+
+  if (!name) {
+    return [];
+  }
+
+  const table = normalizeQualifiedName(name).split(".").at(-1);
+
+  if (!PARTY_TABLES.has(table)) {
+    return [];
+  }
+
+  const fields =
+    alter?.[2] ??
+    extractBalancedParens(text, create[0].length - 1)?.inner ??
+    "";
+
+  const problems = [];
+
+  for (const clause of splitTopLevelCommas(fields)) {
+    const field = alter
+      ? /^\s*ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([\s\S]+)$/i.exec(
+          clause,
+        )?.[1]
+      : clause.trim();
+
+    const column = COLUMN_NAME.exec(field ?? "")?.[1];
+
+    if (column && holdsContact(column.replaceAll('"', ""))) {
+      problems.push({
+        line,
+        detail: `Phase 9 requirements, section D, "No new inline contact columns, ever". ${table}.${normalizeIdentifier(column)} would store contact data. Use existing contact fields or a separate contact record.`,
+      });
+    }
+  }
+
+  return problems;
+}
+
+export function inlineContactProblems(sql) {
+  const bodies = [];
+  const cleaned = stripCommentsAndLiteralsFromSql(sql, bodies);
+
+  return splitStatementsWithLines(cleaned).flatMap(({ text, line }) => {
+    const body = /^\s*DO\b[^$]*\$(\d+)\$/i.exec(text);
+
+    if (!body) {
+      return contactColumns(text.trim(), line);
+    }
+
+    const block = bodies[Number(body[1])];
+
+    return statements(block.text).flatMap((part) =>
+      contactColumns(
+        part.text.replace(
+          /^[\s\S]*?\b(?:BEGIN|THEN|ELSE|LOOP)\s+(?=(?:ALTER|CREATE)\s+)/i,
+          "",
+        ),
+        block.line + part.line - 1,
+      ),
+    );
+  });
+}
+
 export function checkMigrationFileRules({
   repoRoot = path.resolve(import.meta.dirname, "..", ".."),
   cutoff = RULES_CUTOFF,
@@ -878,6 +992,7 @@ export function checkMigrationFileRules({
     return [
       ...recoveryProblems(sql, name.slice(0, 14)),
       ...lockTimeoutProblems(sql),
+      ...(name.slice(0, 14) > CONTACT_CUTOFF ? inlineContactProblems(sql) : []),
     ]
       .toSorted((a, b) => a.line - b.line)
       .map((problem) => ({ file, ...problem }));

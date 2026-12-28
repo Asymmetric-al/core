@@ -742,6 +742,58 @@ describe("the migration file rules over a migrations directory", () => {
     return { result, errors: errors.join("\n"), logs: logs.join("\n") };
   }
 
+  const contacts = (sql: string, version = "20270357473201") =>
+    repo({ [`${version}_people.sql`]: sql }).result.problems.filter((p) =>
+      p.detail.includes("No new inline contact columns, ever"),
+    );
+
+  it.each([
+    "parties",
+    "households",
+    "household_members",
+    "org_profiles",
+    "org_contacts",
+    "donors",
+    "missionaries",
+  ])("rejects new contact fields on %s even with a marker", (table) => {
+    const sql = `-- EXPAND-EXCEPTION: issue=AL-609 reason=contact
+      ALTER TABLE IF EXISTS ONLY "public"."${table}"
+      ADD COLUMN note text DEFAULT 'email', ADD IF NOT EXISTS "workEmail" text,
+      ADD COLUMN /* nested /* comment */ */ fax_number varchar(19);`;
+
+    expect(contacts(sql).map((p) => p.detail)).toEqual([
+      expect.stringContaining(`${table}.workEmail`),
+      expect.stringContaining(`${table}.fax_number`),
+    ]);
+  });
+
+  it("rejects CREATE TABLE contact columns including postal parts", () => {
+    const sql = `CREATE TABLE IF NOT EXISTS donors (
+        id uuid primary key, note numeric(8,2), check (note in (1,2)),
+        email_normalized text, work_phone text, mobile text, address1 text, street text,
+        city text, state text, postal_code text, zip4 text, country_code text, website text,
+        constraint email unique (id));`;
+
+    expect(contacts(sql)).toHaveLength(11);
+  });
+
+  it("checks static DDL in a migration block and has its own cut-off", () => {
+    const sql = `do $ddl$ begin if true then alter table parties add home_address jsonb; end if; end $ddl$;`;
+    expect(contacts(sql, "20270357473199")).toEqual([]);
+    expect(contacts(sql)).toHaveLength(1);
+  });
+
+  it("permits event times, preferences, non-contact words and other tables", () => {
+    expect(
+      contacts(`-- alter table donors add email text;
+      create table mailing_list(email text);
+      create table parties(emailed_at timestamptz, do_not_email boolean, address_verified_at timestamptz,
+        receipt_email_frequency text, avatar_url text, telephonebook_id uuid, citizenship text);
+      alter table missionaries add constraint fax check (true), add note text default 'alter table donors add phone text';
+      create function sample() returns text language sql as $$ select 'create table org_contacts(phone text)' $$;`),
+    ).toEqual([]);
+  });
+
   it("judges only forward files newer than the cut-off", () => {
     const bare =
       "BEGIN;\nALTER TABLE public.gifts ADD COLUMN note text;\nCOMMIT;\n";
