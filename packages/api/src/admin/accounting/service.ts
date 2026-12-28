@@ -358,7 +358,7 @@ const UNKNOWN_SIGN_IN: ConnectionRefused = {
 
 const commandSchema = z.object({
   expectedRevision: z.number().int().nonnegative(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/u);
@@ -369,7 +369,7 @@ const policyCommandSchema = z.object({
   contentSha256: sha256Schema,
   accepted: z.boolean(),
   reason: z.string().nullable(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const preparationCommandSchema = z.object({
@@ -377,13 +377,13 @@ const preparationCommandSchema = z.object({
   expectedPreparation: z.number().int().nonnegative(),
   attested: z.boolean(),
   attestationSha256: sha256Schema,
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const decisionCommandSchema = z.object({
   preparation: z.number().int().positive(),
   reason: z.string(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const approvalCommandSchema = decisionCommandSchema.extend({
@@ -395,7 +395,7 @@ const mappingCommandSchema = z.object({
   expectedVersion: z.number().int().nonnegative(),
   changes: z.array(mappingChangeSchema),
   reason: z.string().nullable(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const termsCommandSchema = termsChoicesSchema.extend({
@@ -403,7 +403,7 @@ const termsCommandSchema = termsChoicesSchema.extend({
   termsKey: termsKeySchema,
   expectedVersion: z.number().int().nonnegative(),
   reason: z.string(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const accountWords = {
@@ -422,20 +422,20 @@ const accountCommandSchema = z.discriminatedUnion("action", [
     action: z.literal("add"),
     ...accountWords,
     reason: z.string(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
   z.strictObject({
     action: z.literal("change"),
     ...changedAccount,
     ...accountWords,
     reason: z.string(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
   z.strictObject({
     action: z.literal("retire"),
     ...changedAccount,
     reason: z.string(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
 ]);
 
@@ -455,7 +455,7 @@ const designationCommandSchema = z.object({
   decidedBy: z.string().max(1000),
   decidedOn: z.iso.date(),
   reason: z.string(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const releaseCommandSchema = z.object({
@@ -466,7 +466,7 @@ const releaseCommandSchema = z.object({
     .refine((ids) => new Set(ids).size === ids.length),
   reviewSha256: sha256Schema,
   reason: z.string(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const reviewScopeSchema = scopeSchema.extend({
@@ -524,7 +524,7 @@ const previewCommandSchema = z.object({ entry: askedEntrySchema });
 
 const postingCommandSchema = previewCommandSchema.extend({
   previewSha256: sha256Schema,
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const nativeChoicesQuery = z
@@ -553,7 +553,7 @@ const confirmConnectionSchema = z.object({
   provider: providerChoice,
   attemptId: z.guid(),
   candidateId: z.guid().optional(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const chosenConnectionSchema = confirmConnectionSchema.refine(
@@ -622,14 +622,10 @@ function connectionStepOf<Row>(
 ):
   | { readonly outcome: "read"; readonly row: Row }
   | Exclude<ConnectionStepFailed, { outcome: "invalid" | "unavailable" }> {
-  const refusal = refusalOf(data);
+  const refusal = setupRefusalOf(data);
 
   if (refusal) {
     return refusal;
-  }
-
-  if (setupNotStartedRow.safeParse(data).success) {
-    return SETUP_NOT_STARTED;
   }
 
   if (semanticConflictRow.safeParse(data).success) {
@@ -776,9 +772,7 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
       const refusal = refusalOf(data);
@@ -908,19 +902,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const refused = policyRefusedRow.safeParse(data);
@@ -1006,19 +994,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = accountingBooksRow.safeParse(data);
@@ -1114,19 +1096,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = accountingChartRow.safeParse(data);
@@ -1225,19 +1201,13 @@ export function createAccountingOperationsService(
       );
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       if (mappingNotNeededRow.safeParse(data).success) {
@@ -1293,19 +1263,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = accountingPeriodsRow.safeParse(data);
@@ -1510,14 +1474,10 @@ export function createAccountingOperationsService(
         return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       if (entryRefusedRow.safeParse(data).success) {
@@ -1670,14 +1630,10 @@ export function createAccountingOperationsService(
         return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = entryPreviewRow.safeParse(data);
@@ -1727,19 +1683,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = accountingConnectionRow.safeParse(data);
@@ -1984,19 +1934,13 @@ export function createAccountingOperationsService(
       );
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = donorTermsRow.safeParse(data);

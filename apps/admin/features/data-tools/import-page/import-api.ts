@@ -22,6 +22,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 import type { z } from "zod";
 
 import {
+  readRoute,
   RefusedWriteError,
   writeRoute,
   writeRouteWithRefusal,
@@ -119,7 +120,16 @@ export interface ColumnChoice {
 }
 
 export const readKinds = async (signal: AbortSignal) =>
-  await read(`${ROUTE}/import-kinds`, kindsAnswer, signal);
+  await readRoute(
+    () => ownApiFetch(`${ROUTE}/import-kinds`, { signal }),
+    kindsAnswer,
+    { refused: PAGE_WORDS.notLoaded, unread: PAGE_WORDS.notLoaded },
+    (payload) => {
+      const refusal = refusalAnswer.safeParse(payload).data;
+
+      return refusal ? `${refusal.error} ${refusal.nextStep}` : null;
+    },
+  );
 
 export const readImports = async (query: string, signal: AbortSignal) =>
   await read(`${ROUTE}/imports${query}`, listAnswer, signal);

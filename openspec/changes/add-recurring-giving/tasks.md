@@ -1,5 +1,10 @@
 # Tasks
 
+WP12 (#2685, merged on 17 December 2026 in #3275 and #3277) built monthly gifts
+by card on the Phase 16 records, in test mode only. The tasks below cover every
+cadence and method, so each stays open until its remaining scope is proved; none
+is to be built a second time for monthly card gifts.
+
 ## 1. Contract and checkout
 
 - [ ] 1.1 Replace the flat recurring-frequency proposal with the Phase 16

@@ -62,7 +62,9 @@ describe("Contributions needs attention panel", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "Couldn't check Needs attention; open issues may be missing.",
     );
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry Needs attention check" }),
+    );
     expect(onRetry).toHaveBeenCalledOnce();
   });
 

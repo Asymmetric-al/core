@@ -97,12 +97,12 @@ export function readCompilationChanges({
         stdio: ["ignore", "pipe", "pipe"],
       }).split("\0");
 
-    const diff = (range) => [
+    const diff = (...revisions) => [
       "diff",
       "--no-renames",
       "--name-only",
       "-z",
-      range,
+      ...revisions,
       "--",
     ];
 
@@ -110,6 +110,7 @@ export function readCompilationChanges({
 
     if (includeWorkingTree) {
       changes.push(
+        git(diff("--cached", "HEAD")),
         git(diff("HEAD")),
         git(["ls-files", "-z", "--others", "--exclude-standard"]),
       );

@@ -1,4 +1,5 @@
 import { toJsonObject } from "@asym/database/types";
+import { codePointCount } from "@asym/lib/cms/public-menu";
 import { z } from "zod";
 
 import { isInboundTenantActive } from "./inbound-tenant";
@@ -202,20 +203,6 @@ async function dispatchLinkedRequest(
   return { ...result, reused };
 }
 
-function codePointLength(value: string): number {
-  let count = 0;
-
-  for (
-    let index = 0;
-    index < value.length;
-    index += (value.codePointAt(index) ?? 0) > 65_535 ? 2 : 1
-  ) {
-    count += 1;
-  }
-
-  return count;
-}
-
 export async function dispatchInboundMessage(
   client: WorkflowLedgerClient,
   tenantId: string,
@@ -262,7 +249,7 @@ export async function dispatchInboundMessage(
     const providerKey = `inbound-email/${emailId}`;
 
     const key =
-      codePointLength(providerKey) <= 256
+      codePointCount(providerKey) <= 256
         ? providerKey
         : `inbound-email-row/${rowId}`;
 

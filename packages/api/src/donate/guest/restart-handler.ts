@@ -15,7 +15,7 @@ type Dependencies = {
   resolveActor: (request: Request) => Promise<GuestActor | null>;
 };
 
-const bodySchema = z.object({ groupId: z.uuid() });
+const bodySchema = z.object({ groupId: z.guid() });
 
 const answer = (status: number, body: JsonObject) =>
   Response.json(body, { status, headers: SESSION_CACHE_HEADERS });

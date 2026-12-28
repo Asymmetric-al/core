@@ -120,4 +120,60 @@ describe("SearchableSelect", () => {
       screen.getByRole("combobox", { name: "Agent" }).textContent,
     ).toContain("Updated name");
   });
+
+  it("closes an open popup when disabled and stays closed if enabled again", async () => {
+    const onOpenChange = vi.fn<(open: boolean) => void>();
+
+    const { rerender } = render(
+      <SearchableSelect
+        aria-label="Agent"
+        items={items}
+        value="two"
+        onOpenChange={onOpenChange}
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Agent" });
+    fireEvent.click(trigger);
+
+    const search = await screen.findByRole("combobox", {
+      name: "Search Agent",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(search));
+
+    rerender(
+      <SearchableSelect
+        aria-label="Agent"
+        items={items}
+        value="two"
+        disabled
+        onOpenChange={onOpenChange}
+      />,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("combobox", { name: "Search Agent" }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything());
+
+    rerender(
+      <SearchableSelect
+        aria-label="Agent"
+        items={items}
+        value="two"
+        disabled={false}
+        onOpenChange={onOpenChange}
+      />,
+    );
+
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.click(trigger);
+    await expect(
+      screen.findByRole("combobox", { name: "Search Agent" }),
+    ).resolves.toBeTruthy();
+  });
 });

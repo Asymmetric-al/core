@@ -145,15 +145,15 @@ function show() {
       return await answers.policy();
     }
 
-    if (url === `${URL}/books`) {
-      return await answers.books();
-    }
-
     if (url.startsWith(`${URL}/bank?`)) {
       return await answers.bank();
     }
 
     requests(url, init);
+
+    if (url === `${URL}/books`) {
+      return await answers.books();
+    }
 
     return init?.method === "POST"
       ? await answers.write()

@@ -130,7 +130,7 @@ const DOMAIN_ROW_LABELS = new Map<string, string>([
   ["organizations", "Organization"],
   ["churches", "Church"],
   ["households", "Household"],
-  ["pledges", "Pledge"],
+  ["pledges", "Commitment"],
 ]);
 
 export function crmRelationshipDomainLabel(domain: string): string {
@@ -223,10 +223,12 @@ export function crmRelationshipSource(row: CrmRelationshipRow): string {
 
 export function CrmRelationshipName({
   row,
+  rowIndex,
   stretched = false,
   onOpenDetails,
 }: {
   row: CrmRelationshipRow;
+  rowIndex: number;
   stretched?: boolean;
   onOpenDetails: (row: CrmRelationshipRow) => void;
 }) {
@@ -238,8 +240,16 @@ export function CrmRelationshipName({
   );
 
   if (!href) {
+    const label =
+      row.recordKind === "commitment"
+        ? [row.displayName, formatCrmCommitment(row), `result ${rowIndex + 1}`]
+            .filter(Boolean)
+            .join(", ")
+        : undefined;
+
     return (
       <DataGridRowPrimary
+        aria-label={label}
         title={row.displayName}
         className={cn(stretched && "after:absolute after:inset-0")}
         onClick={() => onOpenDetails(row)}
@@ -316,6 +326,7 @@ export function getCrmRelationshipColumns({
             <div className="flex min-w-0 items-center gap-2">
               <CrmRelationshipName
                 row={relationship}
+                rowIndex={row.index}
                 onOpenDetails={onOpenDetails}
               />
               <Badge variant="outline">

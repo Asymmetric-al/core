@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { assert, describe, expect, it, test } from "vitest";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
@@ -36,6 +42,79 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
     await waitFor(() =>
       expect(fetcher.mock.calls.length).toBeGreaterThan(before + 1),
     );
+  });
+
+  it("keeps the last policy after approval when the refresh fails, then removes it and its control on refusal", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    let status = 200;
+
+    const { reads, sent } = stubServer({
+      policies: () =>
+        status === 200
+          ? Response.json({
+              policies: [
+                {
+                  ministry_assignment_id: WORKER,
+                  path: "update",
+                  mode: "automatic",
+                  reason: "Trusted writer",
+                },
+              ],
+            })
+          : Response.json({ error: `Policies ${status}` }, { status }),
+    });
+
+    const policy = /Lee’s updates publish without review/;
+    mount();
+    await screen.findByText(policy);
+    reads.fail = true;
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve Clinic opens" }),
+    );
+    await screen.findByRole("button", { name: "Retry review queue" });
+    expect(sent).toHaveLength(1);
+    expect(screen.getByText("Waiting update")).toBeTruthy();
+    expect(screen.getByText(policy)).toBeTruthy();
+    expect(screen.queryByText("Publication policy unavailable")).toBeNull();
+
+    for (const name of [
+      "Approve Clinic opens",
+      "Don’t approve Clinic opens",
+      "Publication policy for Lee",
+    ]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+
+    expect(sent).toHaveLength(1);
+    reads.fail = false;
+
+    for (const code of [403, 500]) {
+      status = code;
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry publication policies" }),
+      );
+      await screen.findByText(`Policies ${code}`);
+      expect(screen.queryByText(policy)).toBeNull();
+      expect(screen.getByText("Publication policy unavailable")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Publication policy for Lee" }),
+      ).toBeNull();
+      expect(screen.getByText("Waiting update")).toBeTruthy();
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry review queue" }));
+    await screen.findByRole("tab", { name: "All posts", selected: true });
+    fireEvent.click(screen.getByRole("button", { name: "Retry posts" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Approve Clinic opens" }),
+      ).toBeNull(),
+    );
+    expect(
+      screen.getByRole("button", { name: "Withdraw Clinic opens" }),
+    ).toBeTruthy();
+    expect(sent).toHaveLength(1);
   });
 
   it("checks the reason when it is sent: a blank one gets a field error, aria-invalid, its description and focus, and nothing is sent; a reason is sent (WP7 1b, item 1)", async () => {
@@ -247,10 +326,93 @@ describe("Mission Control's review queue (AL-2680, WP7 pull request 1)", () => {
       await sendLast([2, 3, 3]);
     });
 
+    it("never shows another staff member’s cached version when a conflict cannot refresh", async () => {
+      const { dialog, queue, reads, send } = await openRejection();
+      queue.waiting.content_version = 3;
+      getQueryClient().setQueryData(
+        ["moderation", "tenant-a", "user-b", "admin", "admin", "review", 0],
+        {
+          posts: [
+            { ...queue.waiting, content: "<p>Another reader’s copy</p>" },
+          ],
+        },
+      );
+      reads.fail = true;
+      await send([2]);
+      expect(within(dialog).getByRole("alert").textContent).toContain(
+        "The update changed since it was read",
+      );
+      expect(within(dialog).queryByText("Another reader’s copy")).toBeNull();
+      expect(within(dialog).queryByText(CHANGED)).toBeNull();
+    });
+
     it("scrolls inside the viewport, so long changed words leave the reason and the buttons reachable", async () => {
       const { dialog } = await openRejection();
       expect(dialog.className).toContain("overflow-y-auto");
     });
+  });
+
+  it("cannot withdraw a newer post from an outdated list, even from a dialog that was already open", async () => {
+    const { queue, reads, sent } = stubServer();
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "All posts" }));
+    const withdraw = { name: "Withdraw Term two begins" };
+    fireEvent.click(await screen.findByRole("button", withdraw));
+    const dialog = await screen.findByRole("dialog");
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    fireEvent.change(reason, { target: { value: "Shared a location" } });
+    queue.live.content_version = 6;
+    queue.live.content = "<p>Revised update</p>";
+    reads.fail = true;
+    await act(() => getQueryClient().refetchQueries());
+    await screen.findByText("Couldn’t refresh posts");
+    expect(screen.getByText("Live update")).toBeTruthy();
+
+    const submit = within(dialog).getByRole("button", {
+      name: "Withdraw update",
+    });
+
+    const form = submit.closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
+    expect(sent).toHaveLength(0);
+    expect(submit).toHaveProperty("disabled", true);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", withdraw));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    reads.fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry posts" }));
+    await screen.findByText("Revised update");
+    fireEvent.click(screen.getByRole("button", withdraw));
+    await screen.findByRole("dialog");
+    expect(sent).toHaveLength(0);
+  });
+
+  it("never transfers an open withdrawal to another version when the failed list recovers in the background", async () => {
+    const { queue, reads, sent } = stubServer();
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "All posts" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Withdraw Term two begins" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "Shared a location" },
+    });
+    reads.fail = true;
+    await act(() => getQueryClient().refetchQueries());
+    await screen.findByText("Couldn’t refresh posts");
+    queue.live.content_version = 6;
+    queue.live.content = "<p>Revised update</p>";
+    reads.fail = false;
+    await act(() => getQueryClient().refetchQueries());
+    await screen.findByText("Revised update");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Withdraw update" }),
+    );
+    expect(sent).toHaveLength(0);
+    expect(within(dialog).getByRole("status").textContent).toMatch(/close/i);
   });
 
   it("withdraws an approved update from All posts with a reason, and offers no withdrawal on one still waiting there", async () => {
@@ -421,6 +583,48 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
         },
       ]),
     );
+  });
+
+  it("keeps a confirmed policy save visible but read-only until the policies refresh", async () => {
+    identity.capabilities = ["updates.review", "safety.restrict_publication"];
+    const { reads, sent } = stubServer();
+    const editor = { name: "Publication policy for Lee" };
+    const review = { name: "Review each update first" };
+    mount();
+    await screen.findByText(/Lee’s updates publish without review/);
+    fireEvent.click(screen.getByRole("button", editor));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", review));
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
+      target: { value: "New to the field" },
+    });
+    reads.fail = true;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save policy" }),
+    );
+
+    const retry = await screen.findByRole("button", {
+      name: "Retry publication policies",
+    });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent).toHaveLength(1);
+    reads.fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry review queue" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn’t refresh review queue")).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", editor));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Lee’s updates wait for review")).toBeTruthy();
+    fireEvent.click(retry);
+    await waitFor(() => expect(retry.isConnected).toBe(false));
+    fireEvent.click(screen.getByRole("button", editor));
+    const reopened = await screen.findByRole("dialog");
+    expect(
+      within(reopened).getByRole("radio", { ...review, checked: true }),
+    ).toBeTruthy();
+    expect(sent).toHaveLength(1);
   });
 
   it("shows no policy and offers no control while the policies are unknown, and says so when they fail to load (fix round A2)", async () => {

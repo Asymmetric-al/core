@@ -287,11 +287,7 @@ async function renderActivity(detail: CrmDonorDetailResponse) {
 
   const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
   // Wait for the public loading state to finish, including empty responses.
-  await waitFor(() => {
-    if (within(activity).queryByText("Loading donor workflow history...")) {
-      throw new Error("Donor detail is still loading");
-    }
-  });
+  await within(activity).findByRole("group", { name: "Filter timeline" });
 
   return within(activity);
 }
@@ -502,6 +498,55 @@ describe("CRM Activity timeline money display (#1990)", () => {
 
     fireEvent.click(all);
     expect(titles()).toHaveLength(4);
+  });
+
+  it("shows a note written on the record with its title, its words and its day, whether the entry is served as a note or as other activity, and never under Communication", async () => {
+    const { timeline, communication, titles } = await timelineOf(
+      detailWith([
+        message(0, {
+          id: "note:11111111-1111-4111-8111-111111111111",
+          kind: "note",
+          visibility: "restricted",
+          occurredAt: "2026-10-03T09:30:00.000Z",
+          title: "Sealed matter",
+          description: "Zanzibar bequest",
+        }),
+        message(1, {
+          id: "activity:22222222-2222-4222-8222-222222222222",
+          kind: "activity",
+          visibility: "standard",
+          occurredAt: "2026-10-02T09:30:00.000Z",
+          title: "Harvest call",
+          description: "Asked us to ring after the harvest",
+        }),
+        message(2, { title: "Updated receipt" }),
+      ]),
+    );
+
+    expect(
+      timeline
+        .getAllByRole("listitem")
+        .slice(0, 2)
+        .map((item) => [
+          item.querySelector("p")?.textContent,
+          item.querySelector("time")?.textContent,
+        ]),
+    ).toEqual([
+      ["Sealed matter", "Oct 3, 2026"],
+      ["Harvest call", "Oct 2, 2026"],
+    ]);
+    expect(timeline.getByText("Zanzibar bequest")).toBeTruthy();
+    expect(
+      timeline.getByText("Asked us to ring after the harvest"),
+    ).toBeTruthy();
+
+    fireEvent.click(communication);
+
+    expect(titles()).toEqual(["Updated receipt"]);
+    expect(timeline.queryByText("Zanzibar bequest")).toBeNull();
+    expect(
+      timeline.queryByText("Asked us to ring after the harvest"),
+    ).toBeNull();
   });
 
   const gift = (id: string, occurredAt: string): CrmTimelineEntry => ({
