@@ -1,0 +1,16 @@
+-- Keep all records, receipts, audit history and the wider field vocabulary.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = '';
+
+DROP FUNCTION public.create_crm_organization(uuid, uuid, jsonb);
+DROP FUNCTION tenant_guard.create_crm_organization(uuid, uuid, jsonb);
+DROP FUNCTION tenant_guard.create_organization(uuid, text, uuid, text, jsonb);
+DROP FUNCTION private.insert_crm_organization_donor(uuid, uuid, text, text, text, jsonb, text, text);
+DROP FUNCTION tenant_guard.organization_donor_type(text);
+DROP FUNCTION tenant_guard.organization_values(jsonb);
+DROP FUNCTION tenant_guard.organization_patch(jsonb);
+
+REVOKE INSERT (tenant_id, id, org_type, legal_name, ein, is_matching_gift_company) ON public.org_profiles FROM tenant_guard;
+
+COMMIT;

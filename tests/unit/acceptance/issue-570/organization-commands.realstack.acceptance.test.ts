@@ -1,0 +1,172 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { expandStoredValueSpellings } from "../../../../packages/api/src/admin/crm/filter-variants";
+import { ADMIN_URL } from "../issue-2678/harness";
+import { createAsStaff, valuesOf } from "../issue-620/harness";
+import { A, B, migrated } from "./harness";
+import {
+  audit,
+  command,
+  idOf,
+  invalid,
+  refused,
+  staff,
+  writesNothing,
+} from "./commands";
+
+describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
+  const { db, rollback } = migrated();
+
+  const create = (
+    values: Record<string, string | boolean | number | null> = {},
+    operation: string = randomUUID(),
+    tenant = A,
+  ) =>
+    command(
+      db,
+      "create_crm_organization",
+      {
+        p_operation_id: operation,
+        p_organization: { name: "Community", ...values },
+      },
+      tenant,
+    );
+
+  it.each([A, B])(
+    "creates one organization and a donor the old church filter finds in %s",
+    (tenant) =>
+      rollback(async () => {
+        const operation = randomUUID();
+
+        const details = {
+          name: " Community ",
+          org_type: "church",
+          legal_name: " Charity ",
+          ein: "12-3456789",
+          is_matching_gift_company: true,
+          email: " contact@example.test ",
+          phone: " 555 ",
+          address_street: " Lane ",
+          address_country: " GB ",
+        };
+
+        const id = idOf(
+          await create(details, operation, tenant),
+          "organizationId",
+        );
+
+        const { rows } = await db.query<{ id: string }>(
+          `select d.id from donors d join parties p on (p.tenant_id,p.id)=(d.tenant_id,d.party_id)
+ where d.tenant_id=$1 and p.id=$2 and d.type=any($3) and p.party_kind='org' and p.party_kind_source='staff'`,
+          [tenant, id, expandStoredValueSpellings(["church"])],
+        );
+
+        expect(rows).toHaveLength(1);
+        expect(
+          (
+            await db.query(
+              "select name,type,organization,email,phone,address from donors where tenant_id=$1 and id=$2",
+              [tenant, rows[0].id],
+            )
+          ).rows,
+        ).toEqual([
+          {
+            name: "Community",
+            type: "church",
+            organization: "Charity",
+            email: "contact@example.test",
+            phone: "555",
+            address: { street: "Lane", country: "GB" },
+          },
+        ]);
+        await audit(
+          db,
+          id,
+          "organization.create",
+          {
+            display_name: "Community",
+            org_type: "church",
+            legal_name: "Charity",
+            ein: "123456789",
+            is_matching_gift_company: true,
+            email: "contact@example.test",
+            phone: "555",
+            address_street: "Lane",
+            address_country: "GB",
+          },
+          null,
+          "crm_record",
+          tenant,
+        );
+        expect(
+          (
+            await db.query(
+              "select party_id from crm_person_receipts where tenant_id=$1 and identity=$2",
+              [tenant, `crm/${operation}`],
+            )
+          ).rows,
+        ).toEqual([{ party_id: id }]);
+        await writesNothing(db, async () => {
+          await expect(
+            create({ ...details, ein: "123456789" }, operation, tenant),
+          ).resolves.toEqual({
+            outcome: "added",
+            organizationId: id,
+            repeated: true,
+            state: "present",
+          });
+          await expect(create({}, operation, tenant)).resolves.toEqual(
+            refused("identity_used"),
+          );
+          await expect(
+            create({ email: "CONTACT@example.test" }, randomUUID(), tenant),
+          ).resolves.toEqual(refused("email_taken"));
+        });
+      }),
+  );
+
+  it("shares identity with people, validates the whole input, and allows retry after refusal", () =>
+    rollback(async () => {
+      const previous = randomUUID();
+      const operation = randomUUID();
+      await expect(
+        createAsStaff(
+          db,
+          await staff(db),
+          valuesOf({ first_name: "One" }),
+          previous,
+        ),
+      ).resolves.toMatchObject({ data: { outcome: "added" } });
+      await writesNothing(db, async () => {
+        await expect(create({}, previous)).resolves.toEqual(
+          refused("identity_used"),
+        );
+
+        for (const values of [
+          { name: null },
+          { name: "  " },
+          { name: 8 },
+          { name: "x".repeat(201) },
+          { org_type: "company" },
+          { legal_name: "a".repeat(201) },
+          { legal_name: 4 },
+          { ein: 123_456_789 },
+          { ein: "123-456789" },
+          { ein: "12345678a" },
+          { is_matching_gift_company: null },
+          { phone: 5 },
+          { address_zip: true },
+          { address_city: "x".repeat(201) },
+          { email: "bad" },
+          { first_name: "x" },
+          { unrecognized: true },
+        ]) {
+          await expect(
+            create(values, operation),
+            JSON.stringify(values),
+          ).resolves.toEqual(invalid);
+        }
+      });
+      idOf(await create({}, operation), "organizationId");
+    }));
+});

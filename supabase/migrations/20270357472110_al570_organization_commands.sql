@@ -1,0 +1,163 @@
+-- EXPAND-EXCEPTION: Clear default EXECUTE only on new functions. issue=AL-570
+-- Down: rollback_20270357472110_al570_organization_commands.sql
+-- Recovery. Check to_regprocedure('public.set_crm_party_kind(uuid,uuid[],text,text)').
+-- If present, reconcile the committed migration with the ledger. If absent, retry.
+-- Rollback removes the commands and their grants, preserving facts and history.
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = '';
+
+ALTER TABLE public.crm_audit_events VALIDATE CONSTRAINT crm_audit_events_fields_check;
+GRANT INSERT (tenant_id, id, org_type, legal_name, ein, is_matching_gift_company) ON public.org_profiles TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.organization_patch(p_values jsonb)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  v_name text := private.crm_name_text(p_values ->> 'name');
+  v_legal text := private.normalize_safety_text(p_values ->> 'legal_name');
+BEGIN
+  IF jsonb_typeof(p_values) IS DISTINCT FROM 'object' OR p_values = '{}'
+     OR p_values - ARRAY['name','org_type','legal_name','ein','is_matching_gift_company'] <> '{}'
+     OR (p_values ? 'name' AND (jsonb_typeof(p_values -> 'name') <> 'string' OR v_name IS NULL OR char_length(v_name) NOT BETWEEN 1 AND 200))
+     OR p_values ->> 'org_type' NOT IN ('church','school','foundation','business','daf_sponsor','partner','agency')
+     OR jsonb_typeof(p_values -> 'legal_name') NOT IN ('string','null') OR char_length(v_legal) > 200
+     OR jsonb_typeof(p_values -> 'ein') NOT IN ('string','null') OR p_values ->> 'ein' !~ '^[0-9]{2}-?[0-9]{7}$'
+     OR jsonb_typeof(p_values -> 'is_matching_gift_company') <> 'boolean' THEN
+    RETURN NULL;
+  END IF;
+  IF p_values ? 'name' THEN
+    p_values := (p_values - 'name') || jsonb_build_object('display_name',v_name);
+  END IF;
+  IF p_values ? 'legal_name' THEN p_values := p_values || jsonb_build_object('legal_name',v_legal); END IF;
+  IF p_values ? 'ein' THEN p_values := p_values || jsonb_build_object('ein',replace(p_values ->> 'ein','-','')); END IF;
+  RETURN p_values;
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.organization_patch(jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.organization_patch(jsonb) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.organization_values(p_values jsonb)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  v_keys text[] := ARRAY['email','phone','address_street','address_street2','address_city','address_state','address_zip','address_country'];
+  v_profile jsonb;
+  v_contact jsonb;
+BEGIN
+  IF jsonb_typeof(p_values) IS DISTINCT FROM 'object' OR NOT p_values ? 'name' THEN RETURN NULL; END IF;
+  v_profile := tenant_guard.organization_patch(p_values - v_keys);
+  IF v_profile IS NULL THEN RETURN NULL; END IF;
+  SELECT private.crm_person_values(COALESCE(jsonb_agg(jsonb_build_object('field',key,'value',value)),'[]'))
+    INTO v_contact FROM jsonb_each(p_values) WHERE key = ANY(v_keys);
+  IF v_contact -> 'refused' IS DISTINCT FROM '[]'::jsonb THEN RETURN NULL; END IF;
+  RETURN '{"org_type":null,"legal_name":null,"ein":null,"is_matching_gift_company":false}'::jsonb
+    || v_profile || (v_contact -> 'person');
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.organization_values(jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.organization_values(jsonb) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.organization_donor_type(p_type text)
+RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT CASE WHEN p_type IN ('church','foundation') THEN p_type ELSE 'organization' END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.organization_donor_type(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.organization_donor_type(text) TO tenant_guard;
+
+-- Like insert_crm_donor, keep the e-mail column out of the guard's grants.
+CREATE FUNCTION private.insert_crm_organization_donor(
+  p_tenant_id uuid, p_party_id uuid, p_name text, p_email text, p_phone text, p_address jsonb,
+  p_type text, p_organization text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  PERFORM private.require_entered_crm(p_tenant_id);
+  INSERT INTO public.donors (tenant_id,party_id,name,email,phone,address,type,organization)
+  VALUES (p_tenant_id,p_party_id,p_name,p_email,p_phone,p_address,p_type,p_organization);
+END;
+$$;
+REVOKE ALL ON FUNCTION private.insert_crm_organization_donor(uuid, uuid, text, text, text, jsonb, text, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.insert_crm_organization_donor(uuid, uuid, text, text, text, jsonb, text, text) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.create_organization(
+  p_tenant_id uuid, p_identity text, p_actor_profile_id uuid, p_source_surface text, p_organization jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $$
+DECLARE
+  v_answer jsonb;
+  v_id uuid;
+  v_email text := p_organization ->> 'email';
+  v_name text := p_organization ->> 'display_name';
+  v_type text := p_organization ->> 'org_type';
+  v_legal text := p_organization ->> 'legal_name';
+  v_constraint text;
+BEGIN
+  IF p_actor_profile_id IS NULL THEN RAISE insufficient_privilege; END IF;
+  v_answer := tenant_guard.party_receipt_answer(p_tenant_id,p_identity,p_organization,'organizationId');
+  IF v_answer IS NOT NULL THEN RETURN v_answer; END IF;
+  IF v_email IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext('donor_email_writer'),hashtext(p_tenant_id::text || ':' || private.crm_email_key(v_email)));
+    IF private.crm_address_now(p_tenant_id,v_email,NULL,NULL,NULL) <> 'free' THEN
+      RETURN '{"outcome":"refused","code":"email_taken"}'::jsonb;
+    END IF;
+  END IF;
+  BEGIN
+    INSERT INTO public.parties (tenant_id,display_name,party_kind,party_kind_source)
+    VALUES (p_tenant_id,v_name,'org',CASE WHEN p_identity LIKE 'import/%' THEN 'import' ELSE 'staff' END)
+    RETURNING id INTO v_id;
+    INSERT INTO public.org_profiles (tenant_id,id,org_type,legal_name,ein,is_matching_gift_company)
+    VALUES (p_tenant_id,v_id,v_type,v_legal,p_organization ->> 'ein',(p_organization ->> 'is_matching_gift_company')::boolean);
+    PERFORM private.insert_crm_organization_donor(p_tenant_id,v_id,v_name,v_email,p_organization ->> 'phone',
+      NULLIF(jsonb_strip_nulls(jsonb_build_object(
+        'street',p_organization -> 'address_street','street2',p_organization -> 'address_street2',
+        'city',p_organization -> 'address_city','state',p_organization -> 'address_state',
+        'zip',p_organization -> 'address_zip','country',p_organization -> 'address_country')),'{}'),
+      tenant_guard.organization_donor_type(v_type),v_legal);
+  EXCEPTION WHEN unique_violation THEN
+    GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+    IF v_constraint IS DISTINCT FROM 'donors_tenant_email_normalized_uidx' THEN RAISE; END IF;
+    RETURN '{"outcome":"refused","code":"email_taken"}'::jsonb;
+  END;
+  PERFORM tenant_guard.party_audit(p_tenant_id,p_actor_profile_id,p_source_surface,'organization.create',v_id,NULL,p_organization);
+  INSERT INTO public.crm_person_receipts (tenant_id,identity,values_digest,party_id)
+  VALUES (p_tenant_id,p_identity,encode(sha256(convert_to(p_organization::text,'UTF8')),'hex'),v_id);
+  RETURN jsonb_build_object('outcome','added','organizationId',v_id,'repeated',false,'state','present');
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.create_organization(uuid, text, uuid, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.create_organization(uuid, text, uuid, text, jsonb) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.create_crm_organization(p_tenant_id uuid, p_operation_id uuid, p_organization jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_values jsonb;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+  v_values := tenant_guard.organization_values(p_organization);
+  IF p_operation_id IS NULL OR v_values IS NULL THEN
+    RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
+  END IF;
+  RETURN tenant_guard.create_organization(v_ctx.tenant_id,'crm/' || p_operation_id,private.caller_profile_id(),'crm_record',v_values);
+END;
+$$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.create_crm_organization(uuid, uuid, jsonb) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.create_crm_organization(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.create_crm_organization(uuid, uuid, jsonb) TO authenticated;
+
+CREATE FUNCTION public.create_crm_organization(p_tenant_id uuid, p_operation_id uuid, p_organization jsonb)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT tenant_guard.create_crm_organization(p_tenant_id, p_operation_id, p_organization);
+$$;
+REVOKE ALL ON FUNCTION public.create_crm_organization(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_crm_organization(uuid, uuid, jsonb) TO authenticated;
+
+COMMIT;
