@@ -329,6 +329,115 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
     },
   );
 
+  it("counts every storable ASCII character and hard Unicode pairs as People does", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    s.offer(CRM_PEOPLE_FIELDS);
+
+    const { id } = await toReview(
+      s,
+      "first_name,last_name,email\nAna,Smith,ana@example.org",
+      1,
+      [
+        { column: 1, field: "first_name" },
+        { column: 2, field: "last_name" },
+        { column: 3, field: "email" },
+      ],
+    );
+
+    const hard = [
+      "A",
+      "a",
+      "Anna Marie",
+      "  Anna Morris",
+      "Anna  Marie",
+      "Anna  ",
+      "Jean\u00A0Luc",
+      "Jean\u2007Luc",
+      "Jean\u202FLuc",
+      " Jean  \tLuc\n",
+      "İ",
+      "ı",
+      "Å",
+      "Å",
+      "José",
+      "José",
+      "Ａｎｎｅ",
+      "ﬁ",
+      "ﬀ",
+      "Ⅲ",
+      "⑤",
+      "K",
+      "Å",
+      "가",
+      "가",
+      "Σ",
+      "ß",
+      "a\u200Bb",
+      "a\u200Cb",
+      "a\u200Db",
+      "a\uFEFFb",
+      "a\u202Eb",
+      "a\u2060b",
+      "a\u00ADb",
+      "a\u034Fb",
+      "a\uFE0Fb",
+      "a\u2800b",
+      "a\u3000b",
+      "a\u000Bb",
+    ];
+
+    const pairs = 127 + hard.length;
+
+    await db.query(
+      `with samples as (
+         select 'X' || chr(code) || 'Y' as raw from generate_series(1,127) code
+         union all select unnest($2::text[])
+       ), numbered as (
+         select row_number() over ()::integer as n, raw from samples
+       ), people as (
+         select n, raw as first_name, n || raw || '@example.org' as email from numbered
+       ), both_forms as (
+         select n * 2 as pos, first_name, email from people
+         union all
+         select n * 2 + 1, private.crm_folded_text(first_name),
+                public.normalize_email(private.normalize_safety_text(email)) from people
+       )
+       insert into public.imports_migration_staged_rows
+         (tenant_id, environment, import_id, plan_revision, row_number, position, planned, content, retention_class)
+       select tenant_id, environment, import_id, plan_revision, pos + 1, pos, planned,
+              jsonb_set(jsonb_set(jsonb_set(content, '{ordinal}', to_jsonb(pos + 1)),
+                '{effects,0,value}', to_jsonb(first_name)), '{effects,2,value}', to_jsonb(email)),
+              retention_class
+         from public.imports_migration_staged_rows cross join both_forms
+        where import_id = $1 and position = 1`,
+      [id, hard],
+    );
+
+    await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject({
+      confirm: `Add ${pairs + 1} people`,
+    });
+
+    for (const field of ["last_name", "email"]) {
+      await expect(
+        asked(db, world.staffOf(world.A), "count_data_import_people", {
+          p_tenant_id: world.A,
+          p_import_id: id,
+          p_left_out_fields: [field],
+        }),
+      ).resolves.toMatchObject({
+        data: {
+          people: {
+            new: (field === "email" ? 2 * pairs : pairs) + 1,
+            updates: 0,
+            not_writable: 0,
+          },
+        },
+      });
+    }
+  });
+
   it("finds an import that has no plan yet, with nobody to write", async () => {
     const world = await makeWorld();
     const s = await columnsStage(world);
