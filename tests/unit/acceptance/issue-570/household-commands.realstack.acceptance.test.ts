@@ -230,4 +230,76 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
         });
       });
     }));
+
+  it("changes only the requested household fields and requires an open head", () =>
+    rollback(async () => {
+      const member = await party(db);
+      const id = idOf(await createHousehold(db, [member]), "householdId");
+
+      const update = (
+        values: Record<string, string | boolean | null>,
+        householdId = id,
+      ) =>
+        command(db, "update_crm_household", {
+          p_household_id: householdId,
+          p_values: values,
+        });
+
+      const fields = {
+        name: "  New  ",
+        head_party_id: member,
+        include_in_greeting: false,
+        include_in_name: true,
+      };
+
+      await expect(update(fields)).resolves.toEqual({ outcome: "changed" });
+      await audit(
+        db,
+        id,
+        "household.update",
+        {
+          display_name: "New",
+          head_party_id: member,
+          include_in_greeting: false,
+        },
+        {
+          display_name: "The family",
+          head_party_id: null,
+          include_in_greeting: true,
+        },
+      );
+      await writesNothing(db, async () => {
+        await expect(update(fields)).resolves.toEqual({ outcome: "unchanged" });
+
+        for (const values of [
+          {},
+          { name: null },
+          { name: "   " },
+          { name: "a".repeat(201) },
+          { include_in_name: "true" },
+          { include_in_greeting: null },
+          { head_party_id: "bad" },
+          { members: true },
+        ]) {
+          await expect(update(values)).resolves.toEqual(invalid);
+        }
+
+        await expect(update(fields, member)).resolves.toEqual(
+          refused("not_a_household"),
+        );
+        await expect(update({ head_party_id: id })).resolves.toEqual(
+          refused("not_a_person", id),
+        );
+      });
+      await expect(update({ head_party_id: null })).resolves.toEqual({
+        outcome: "changed",
+      });
+      expect(
+        (
+          await db.query("select head_party_id from households where id=$1", [
+            id,
+          ])
+        ).rows,
+      ).toEqual([{ head_party_id: null }]);
+    }));
 });

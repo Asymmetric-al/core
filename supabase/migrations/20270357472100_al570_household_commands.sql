@@ -417,4 +417,92 @@ $$;
 REVOKE ALL ON FUNCTION public.create_crm_household(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.create_crm_household(uuid, uuid, jsonb) TO authenticated;
 
+GRANT UPDATE (head_party_id, include_in_name, include_in_greeting, updated_at) ON public.households TO tenant_guard;
+
+-- Compare only the keys supplied. JSON null is an explicit request to clear a value.
+CREATE FUNCTION tenant_guard.party_changes(p_before jsonb, p_patch jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT jsonb_object_agg(key,value) FROM jsonb_each(p_patch)
+   WHERE value IS DISTINCT FROM p_before -> key;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.party_changes(jsonb, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.party_changes(jsonb, jsonb) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.update_crm_household(p_tenant_id uuid, p_household_id uuid, p_values jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_head uuid;
+  v_name text;
+  v_code text;
+  v_before jsonb;
+  v_patch jsonb;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+  v_name := private.crm_name_text(p_values ->> 'name');
+  IF p_household_id IS NULL OR jsonb_typeof(p_values) IS DISTINCT FROM 'object' OR p_values = '{}'
+     OR p_values - ARRAY['name','head_party_id','include_in_name','include_in_greeting'] <> '{}'
+     OR (p_values ? 'name' AND (jsonb_typeof(p_values -> 'name') <> 'string' OR v_name IS NULL OR char_length(v_name) NOT BETWEEN 1 AND 200))
+     OR jsonb_typeof(p_values -> 'include_in_name') <> 'boolean'
+     OR jsonb_typeof(p_values -> 'include_in_greeting') <> 'boolean'
+     OR jsonb_typeof(p_values -> 'head_party_id') NOT IN ('string','null')
+     OR NOT pg_input_is_valid(p_values ->> 'head_party_id','uuid') THEN
+    RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
+  END IF;
+  v_head := (p_values ->> 'head_party_id')::uuid;
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id,ARRAY[p_household_id,v_head]);
+  v_code := tenant_guard.party_problem(p_tenant_id,p_household_id,'household');
+  IF v_code IS NOT NULL THEN RETURN jsonb_build_object('outcome','refused','code',v_code); END IF;
+  SELECT jsonb_build_object('display_name',p.display_name,'head_party_id',h.head_party_id,
+      'include_in_name',h.include_in_name,'include_in_greeting',h.include_in_greeting)
+    INTO v_before FROM public.households h JOIN public.parties p USING (tenant_id,id)
+   WHERE h.tenant_id = p_tenant_id AND h.id = p_household_id;
+  IF NOT FOUND THEN RETURN '{"outcome":"refused","code":"not_found"}'::jsonb; END IF;
+  IF v_head IS NOT NULL THEN
+    v_code := tenant_guard.party_problem(p_tenant_id,v_head,'person');
+    IF v_code IS NOT NULL OR NOT EXISTS (SELECT FROM public.household_members
+      WHERE tenant_id = p_tenant_id AND household_id = p_household_id AND member_party_id = v_head
+        AND ended_at IS NULL AND started_at <= clock_timestamp()) THEN
+      RETURN jsonb_build_object('outcome','refused','code',COALESCE(v_code,'head_not_a_member'),'personId',v_head);
+    END IF;
+  END IF;
+  v_patch := p_values - 'name';
+  IF p_values ? 'name' THEN v_patch := v_patch || jsonb_build_object('display_name',v_name); END IF;
+  IF p_values ? 'head_party_id' THEN v_patch := v_patch || jsonb_build_object('head_party_id',v_head); END IF;
+  v_patch := tenant_guard.party_changes(v_before,v_patch);
+  IF v_patch IS NULL THEN RETURN '{"outcome":"unchanged"}'::jsonb; END IF;
+  IF v_patch ? 'display_name' THEN
+    UPDATE public.parties SET display_name = v_name, updated_at = clock_timestamp()
+     WHERE tenant_id = p_tenant_id AND id = p_household_id;
+  END IF;
+  IF v_patch - 'display_name' <> '{}' THEN
+    UPDATE public.households
+       SET head_party_id = CASE WHEN v_patch ? 'head_party_id' THEN v_head ELSE head_party_id END,
+           include_in_name = COALESCE((v_patch ->> 'include_in_name')::boolean,include_in_name),
+           include_in_greeting = COALESCE((v_patch ->> 'include_in_greeting')::boolean,include_in_greeting),
+           updated_at = clock_timestamp()
+     WHERE tenant_id = p_tenant_id AND id = p_household_id;
+  END IF;
+  PERFORM tenant_guard.party_audit(p_tenant_id,private.caller_profile_id(),'crm_record','household.update',p_household_id,
+    (SELECT jsonb_object_agg(k,v_before -> k) FROM jsonb_object_keys(v_patch) k),v_patch);
+  RETURN '{"outcome":"changed"}'::jsonb;
+END;
+$$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb) TO authenticated;
+
+CREATE FUNCTION public.update_crm_household(p_tenant_id uuid, p_household_id uuid, p_values jsonb)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT tenant_guard.update_crm_household(p_tenant_id, p_household_id, p_values);
+$$;
+REVOKE ALL ON FUNCTION public.update_crm_household(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.update_crm_household(uuid, uuid, jsonb) TO authenticated;
+
 COMMIT;

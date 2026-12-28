@@ -3,6 +3,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+DROP FUNCTION public.update_crm_household(uuid, uuid, jsonb);
+DROP FUNCTION tenant_guard.update_crm_household(uuid, uuid, jsonb);
+DROP FUNCTION tenant_guard.party_changes(jsonb, jsonb);
 DROP FUNCTION public.create_crm_household(uuid, uuid, jsonb);
 DROP FUNCTION tenant_guard.create_crm_household(uuid, uuid, jsonb);
 DROP FUNCTION tenant_guard.create_household(uuid, text, uuid, text, jsonb);
@@ -127,5 +130,6 @@ REVOKE EXECUTE ON FUNCTION private.record_party_kind(uuid, uuid, text, text, tex
 REVOKE INSERT (tenant_id, display_name, party_kind, party_kind_source), UPDATE (party_kind, party_kind_source) ON public.parties FROM tenant_guard;
 REVOKE SELECT (tenant_id, id, head_party_id, include_in_name, include_in_greeting), INSERT (tenant_id, id, head_party_id, include_in_name, include_in_greeting) ON public.households FROM tenant_guard;
 REVOKE SELECT (tenant_id, id, household_id, member_party_id, started_at, ended_at), INSERT (tenant_id, household_id, member_party_id, role, include_in_name, include_in_greeting, started_at) ON public.household_members FROM tenant_guard;
+REVOKE UPDATE (head_party_id, include_in_name, include_in_greeting, updated_at) ON public.households FROM tenant_guard;
 
 COMMIT;
