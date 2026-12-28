@@ -7,8 +7,10 @@ ALTER TABLE public.donor_merge_candidates
   ADD CONSTRAINT donor_merge_candidates_confidence_check CHECK (confidence IN ('possible','low'));
 DROP FUNCTION public.scan_crm_duplicates_now(uuid, integer);
 DROP FUNCTION public.scan_crm_duplicates(uuid, integer);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.scan_crm_duplicates_now(uuid, integer);
 DROP FUNCTION tenant_guard.scan_crm_duplicates(uuid, uuid, integer);
+RESET ROLE;
 DROP FUNCTION private.scan_crm_duplicates(uuid, integer);
 DROP FUNCTION private.crm_duplicate_pairs(uuid, integer);
 DROP FUNCTION private.crm_declared_separate(uuid, uuid, uuid);
