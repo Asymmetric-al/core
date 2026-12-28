@@ -139,7 +139,10 @@ describe.skipIf(!ADMIN_URL)(
             create policy acc3934 on public.donors for select to authenticated using (${TENANT} and (select private.acc3934_flagged()));
             create policy acc3934 on public.funds for select to authenticated using (${TENANT} and (select private.acc3934_clean()));`),
         ),
-      ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+      ).toEqual([
+        "DIRECT_READ_WIDENED donors",
+        "POLICY_SUPER_ADMIN_BRANCH donors",
+      ]);
     });
 
     it("fails a write policy that calls the staff-read helper, and a staff-wide read on the bare staff check", () => {
