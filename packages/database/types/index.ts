@@ -88,6 +88,38 @@ export {
 
 export type { CrmSearchGroup, CrmSearchRecord } from "./crm-search";
 
+export {
+  duplicateAddressSchema,
+  duplicateConfidenceSchema,
+  duplicateGivingTotalSchema,
+  duplicateHouseholdSchema,
+  duplicateKindFilterSchema,
+  duplicateOriginSchema,
+  duplicatePairDetailSchema,
+  duplicatePairSideDetailSchema,
+  duplicatePairSideSummarySchema,
+  duplicatePairSummarySchema,
+  duplicatePairsPageSchema,
+  duplicateScanResponseSchema,
+  duplicateSideGivingSchema,
+} from "./crm-duplicates";
+
+export type {
+  DuplicateAddress,
+  DuplicateConfidence,
+  DuplicateGivingTotal,
+  DuplicateHousehold,
+  DuplicateKindFilter,
+  DuplicateOrigin,
+  DuplicatePairDetail,
+  DuplicatePairSideDetail,
+  DuplicatePairSideSummary,
+  DuplicatePairSummary,
+  DuplicatePairsPage,
+  DuplicateScanResponse,
+  DuplicateSideGiving,
+} from "./crm-duplicates";
+
 export type { CrmGridRow, AdminCrmListResponse } from "./crm-grid";
 
 export type {

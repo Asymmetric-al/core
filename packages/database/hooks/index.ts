@@ -39,6 +39,16 @@ export {
 } from "./admin-crm-party-views";
 
 export {
+  ADMIN_CRM_DUPLICATES_QUERY_KEY,
+  ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY,
+  useCrmDuplicatePair,
+  useCrmDuplicatePairs,
+  useRunCrmDuplicateScan,
+  type DuplicatePairsListQuery,
+  type DuplicateScanOutcome,
+} from "./admin-crm-duplicates";
+
+export {
   ImportRequestError,
   importApi,
   importBatchIsActive,
