@@ -62,7 +62,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.organization_values(jsonb) TO tenant_guar
 CREATE FUNCTION tenant_guard.organization_donor_type(p_type text)
 RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
 AS $$
-  SELECT CASE WHEN p_type IN ('church','foundation') THEN p_type ELSE 'organization' END;
+  SELECT COALESCE(tenant_guard.stored_organization_type(p_type),'organization');
 $$;
 REVOKE ALL ON FUNCTION tenant_guard.organization_donor_type(text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.organization_donor_type(text) TO tenant_guard;
@@ -348,7 +348,11 @@ DECLARE
   v_id uuid;
   v_code text;
   v_kind text;
+  v_stored text;
+  v_type text;
   v_legal text;
+  v_before jsonb;
+  v_after jsonb;
   v_result jsonb;
   v_records jsonb;
 BEGIN
@@ -375,22 +379,36 @@ BEGIN
       SELECT FROM public.missionaries WHERE tenant_id = p_tenant_id AND party_id = v_id)) THEN
       v_result := '{"outcome":"refused","code":"kind_is_set"}';
     ELSE
+      -- The first change to an imported party also locks its import binding.
+      SELECT type, NULLIF(btrim(organization),'') INTO v_stored, v_legal FROM public.donors
+       WHERE tenant_id = p_tenant_id AND party_id = v_id FOR UPDATE;
+      v_type := tenant_guard.stored_organization_type(v_stored);
+      v_before := '{"party_kind":null}';
+      v_after := jsonb_build_object('party_kind',p_kind);
       IF p_kind = 'org' THEN
-        SELECT NULLIF(btrim(organization),'') INTO v_legal FROM public.donors
-         WHERE tenant_id = p_tenant_id AND party_id = v_id FOR UPDATE;
-        PERFORM private.record_party_kind(p_tenant_id,v_id,'org','staff',p_org_type,v_legal);
-        UPDATE public.parties SET updated_at = clock_timestamp() WHERE tenant_id = p_tenant_id AND id = v_id;
-        UPDATE public.donors SET type = tenant_guard.organization_donor_type(p_org_type),
+        v_type := COALESCE(p_org_type,NULLIF(v_type,'organization'));
+        v_after := v_after || jsonb_build_object('org_type',v_type,'legal_name',v_legal);
+      ELSE
+        IF v_type IS NOT NULL THEN
+          v_before := v_before || jsonb_build_object('org_type',v_stored);
+          v_after := v_after || '{"org_type":null}'::jsonb;
+        END IF;
+        v_type := NULL;
+        v_legal := NULL;
+      END IF;
+
+      PERFORM private.record_party_kind(p_tenant_id,v_id,p_kind,'staff',v_type,v_legal);
+      UPDATE public.parties SET updated_at = clock_timestamp() WHERE tenant_id = p_tenant_id AND id = v_id;
+      IF p_kind = 'org' THEN
+        UPDATE public.donors SET type = tenant_guard.organization_donor_type(v_type),
           organization = v_legal, updated_at = clock_timestamp()
          WHERE tenant_id = p_tenant_id AND party_id = v_id
-           AND (type,organization) IS DISTINCT FROM (tenant_guard.organization_donor_type(p_org_type),v_legal);
-        PERFORM tenant_guard.party_audit(p_tenant_id,v_actor,'crm_list','party.kind_set',v_id,
-          '{"party_kind":null}',jsonb_build_object('party_kind','org','org_type',p_org_type,'legal_name',v_legal));
+           AND (type,organization) IS DISTINCT FROM (tenant_guard.organization_donor_type(v_type),v_legal);
       ELSE
-        PERFORM tenant_guard.document_person(p_tenant_id,v_id,'staff',v_actor,'crm_list');
         UPDATE public.donors SET type = 'individual', updated_at = clock_timestamp()
          WHERE tenant_id = p_tenant_id AND party_id = v_id AND type IS DISTINCT FROM 'individual';
       END IF;
+      PERFORM tenant_guard.party_audit(p_tenant_id,v_actor,'crm_list','party.kind_set',v_id,v_before,v_after);
       v_result := '{"outcome":"changed"}';
     END IF;
     v_records := v_records || (jsonb_build_object('partyId',v_id) || v_result);

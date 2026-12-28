@@ -166,10 +166,22 @@ RETURNS void LANGUAGE sql SECURITY INVOKER SET search_path = ''
 AS $$
   SELECT p.id FROM public.parties p
    WHERE p.tenant_id = p_tenant_id AND p.id = ANY(p_ids)
-   ORDER BY p.id FOR UPDATE;
+   ORDER BY EXISTS (SELECT FROM public.missionaries m
+                     WHERE m.tenant_id = p.tenant_id AND m.party_id = p.id), p.id
+   FOR UPDATE OF p;
 $$;
 REVOKE ALL ON FUNCTION tenant_guard.lock_crm_parties(uuid, uuid[]) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.lock_crm_parties(uuid, uuid[]) TO tenant_guard;
+
+-- The same stored words and normalization as private.fill_party_kinds.
+CREATE FUNCTION tenant_guard.stored_organization_type(p_type text)
+RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT CASE WHEN word IN ('church','foundation','organization') THEN word END
+    FROM (SELECT lower(btrim(p_type)) AS word) normalized;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.stored_organization_type(text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.stored_organization_type(text) TO tenant_guard;
 
 CREATE FUNCTION tenant_guard.party_problem(p_tenant_id uuid, p_id uuid, p_kind text)
 RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
@@ -177,12 +189,18 @@ AS $$
 DECLARE
   v_kind text;
   v_closed boolean;
+  v_stored text;
 BEGIN
   SELECT party_kind, merged_into_party_id IS NOT NULL OR lifecycle_status = 'archived' OR import_archived_at IS NOT NULL
     INTO v_kind, v_closed FROM public.parties WHERE tenant_id = p_tenant_id AND id = p_id;
   IF NOT FOUND THEN RETURN 'not_found'; END IF;
   IF v_closed THEN RETURN 'record_closed'; END IF;
   IF p_kind = 'person' AND v_kind <> 'person' THEN RETURN 'not_a_person'; END IF;
+  IF p_kind = 'person' AND v_kind IS NULL THEN
+    SELECT tenant_guard.stored_organization_type(type) INTO v_stored
+      FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = p_id FOR UPDATE;
+    IF v_stored IS NOT NULL THEN RETURN 'not_a_person'; END IF;
+  END IF;
   IF p_kind = 'household' AND v_kind IS DISTINCT FROM 'household' THEN RETURN 'not_a_household'; END IF;
   IF p_kind = 'org' AND v_kind IS DISTINCT FROM 'org' THEN RETURN 'not_an_organization'; END IF;
   RETURN NULL;
@@ -457,6 +475,9 @@ BEGIN
     RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
   END IF;
   v_head := (p_values ->> 'head_party_id')::uuid;
+  IF v_head IS NOT NULL AND pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Household membership requires read committed' USING ERRCODE = '25001';
+  END IF;
   PERFORM tenant_guard.lock_crm_parties(p_tenant_id,ARRAY[p_household_id,v_head]);
   v_code := tenant_guard.party_problem(p_tenant_id,p_household_id,'household');
   IF v_code IS NOT NULL THEN RETURN jsonb_build_object('outcome','refused','code',v_code); END IF;

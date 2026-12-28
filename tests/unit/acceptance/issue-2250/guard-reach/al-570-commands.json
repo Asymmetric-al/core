@@ -19,6 +19,7 @@
     "tenant_guard.party_audit(uuid,uuid,text,text,uuid,jsonb,jsonb) EXECUTE",
     "tenant_guard.party_changes(jsonb,jsonb) EXECUTE",
     "tenant_guard.party_problem(uuid,uuid,text) EXECUTE",
-    "tenant_guard.party_receipt_answer(uuid,text,jsonb,text) EXECUTE"
+    "tenant_guard.party_receipt_answer(uuid,text,jsonb,text) EXECUTE",
+    "tenant_guard.stored_organization_type(text) EXECUTE"
   ]
 }
