@@ -41,8 +41,9 @@ The donor must still belong to that party and batch. A new import records an
 explicit individual just before inserting the binding so it can still be
 reversed.
 
-The [fill](../ops/release-job.md#fill-existing-party-kinds) gives ministry
-assignments precedence over creation receipts and both precedence over donor
+In both the [fill](../ops/release-job.md#fill-existing-party-kinds) and the
+donor insert trigger, a ministry assignment takes precedence over a donor type.
+The fill checks creation receipts after ministry assignments and before donor
 types. It skips untouched reversible imports because updating the party
 would mark it used. After use or reversal, it reads imported donor types only
 from the matching sealed row. If the sealed row has expired and been
@@ -52,9 +53,11 @@ donor trigger records later `type` and `party_id` updates in
 edit or move as creation-time evidence. Removing a sealed row never changes
 a kind already recorded. A subsequent relationship or profile edit counts
 as use.
+
 When a record has no kind and its donor type says church, foundation or
-organization, staff must explicitly classify it as a person before making it
-a member, head or contact.
+organization, the member, head and contact commands return `not_a_person`
+even for a ministry worker. Staff must first record the person explicitly
+with `set_crm_party_kind`.
 
 ## Boundaries
 
@@ -165,7 +168,11 @@ takes the same address lock as gift settlement. All commands use
 `tenant_guard.lock_crm_parties` for the party lock order. It locks parties
 without a worker record first, then workers, each in ascending UUID order
 with `FOR UPDATE`. A giver who is also a worker can still deadlock with a
-settling gift. PostgreSQL rolls back one transaction in full.
+settling gift. Commands lock a party before its donor, while
+`tenant_guard.post_import_gift` locks the donor first. The fill defaults to
+`--batch-size 1` and retries `40P01`, but larger batches lock parties in
+plain ID order and can deadlock with a command. In each case PostgreSQL
+rolls back one transaction in full.
 
 Commands recheck the parties under lock. They lock a donor before writing
 anything that could mark its import as used. Adding or ending a membership
