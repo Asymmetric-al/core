@@ -1,8 +1,8 @@
 import { foldForSearch } from "@asym/lib/search-text";
 
+import type { SupportTicketListReadModel } from "@asym/api/admin/support/loaders";
 import type {
   SupportContact,
-  SupportHubReadModel,
   SupportQueueSummary,
   SupportTicket,
   SupportTicketFilter,
@@ -92,7 +92,7 @@ export function filterSupportTickets(
 }
 
 export function deriveSupportQueueSummaries(
-  model: SupportHubReadModel,
+  model: SupportTicketListReadModel,
   _nowInput: string | Date = model.generatedAt,
 ): SupportQueueSummary[] {
   return model.queues.map((queue) => {

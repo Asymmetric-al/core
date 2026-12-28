@@ -353,6 +353,7 @@ export function LocationsWorkspace({
                 ? {
                     title: "Locations could not load",
                     message: "Check your connection and try again.",
+                    retryLabel: "Try again",
                     onRetry: () => runDetached(refetch()),
                   }
                 : null

@@ -38,6 +38,7 @@ import {
 import { contributionDetailQueryKey } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { useAdminContributions } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
+import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 
 const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
@@ -242,6 +243,104 @@ function fetchMockForShell(
       json: async () => ({ contribution: detail, requestId: "req-shell" }),
     };
   });
+}
+
+function crmGift(
+  status: "needs_review" | "posted",
+  receiptStatus = "not_sent",
+) {
+  const detail = makeDetail();
+
+  const stagedGift = {
+    ...detail.stagedGift,
+    id: "00000000-0000-4000-8000-0000000000ab",
+    status,
+    receiptStatus,
+    giftDate: detail.gift.date,
+    updatedAt: "2026-05-01T00:00:00.000Z",
+  };
+
+  const isPostedLineBasedGift = status === "posted";
+
+  return {
+    ...detail,
+    shared: { ...detail.shared, postingState: status, receiptStatus },
+    receipt: { ...detail.receipt, status: receiptStatus },
+    stagedGift,
+    revision: status,
+    isLineBasedGift: true,
+    isPostedLineBasedGift,
+    actionAvailability: buildContributionActionAvailability({
+      stagedGift,
+      isLineBasedGift: true,
+      isPostedLineBasedGift,
+      paymentStatus: detail.payment.status,
+    }),
+  };
+}
+
+async function submitCrmOperation(
+  actionType: "approve_staged_gift" | "resend_receipt",
+  before: ReturnType<typeof makeDetail>,
+  after: ReturnType<typeof makeDetail>,
+  result: Omit<ReturnType<typeof wholeActionResult>, "canonicalContribution">,
+  onRowRefresh?: () => Promise<void>,
+) {
+  let contribution = before;
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    value: async (url: string) => {
+      if (url.includes("/actions")) {
+        contribution = after;
+
+        const canonicalContribution = {
+          ...after,
+          receiptDelivery: undefined,
+          receiptState: undefined,
+        };
+
+        return Response.json(
+          {
+            result: { ...result, canonicalContribution },
+            requestId: "req-action",
+          },
+          { status: actionType === "approve_staged_gift" ? 200 : 202 },
+        );
+      }
+
+      return Response.json({ contribution, requestId: "req-detail" });
+    },
+  });
+
+  const view = render(
+    <QueryProvider>
+      <ContributionOperationShell
+        open
+        onClose={vi.fn<() => void>()}
+        operation={OPERATION_DEFINITIONS[actionType]}
+        donationId={DONATION_ID}
+        sourceSurface="donor_crm_record"
+        onRowRefresh={onRowRefresh}
+      />
+    </QueryProvider>,
+  );
+
+  fireEvent.click(
+    await view.findByRole("button", {
+      name:
+        actionType === "approve_staged_gift"
+          ? "Approve and post gift"
+          : "Resend receipt",
+    }),
+  );
+  await view.findByTestId("operation-result-panel");
+  await waitFor(() =>
+    expect(
+      getQueryClient().getQueryData(contributionDetailQueryKey(DONATION_ID)),
+    ).toMatchObject({ revision: after.revision }),
+  );
+
+  return view;
 }
 
 function observeDialogSizes() {
@@ -904,6 +1003,126 @@ describe("ContributionOperationShell", () => {
     await expect(view.findByLabelText("Amount (GBP)")).resolves.toBeTruthy();
     expect(view.queryByLabelText("Amount (USD)")).toBeNull();
   });
+
+  it.each([
+    { idempotentReplay: false, headline: "Gift approved and posted." },
+    {
+      idempotentReplay: true,
+      headline: "Gift was already approved and posted.",
+    },
+  ])(
+    "shows the posted gift after the CRM approval refresh ($headline)",
+    async ({ idempotentReplay, headline }) => {
+      const postedId = "00000000-0000-4000-8000-0000000000ac";
+
+      const view = await submitCrmOperation(
+        "approve_staged_gift",
+        crmGift("needs_review"),
+        crmGift("posted"),
+        { auditEventId: postedId, idempotentReplay, taskIds: [] },
+      );
+
+      expect(view.getByRole("status").textContent).toBe(headline);
+      expect(view.getByText(`Posted gift ID: ${postedId}`)).toBeTruthy();
+      expect(view.queryByText(/audit event/i)).toBeNull();
+      expect(view.queryByRole("note")).toBeNull();
+    },
+  );
+
+  it("keeps the posted gift and the CRM refresh warning together", async () => {
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    const view = await submitCrmOperation(
+      "approve_staged_gift",
+      crmGift("needs_review"),
+      crmGift("posted"),
+      {
+        auditEventId: "00000000-0000-4000-8000-0000000000ac",
+        idempotentReplay: false,
+        taskIds: [],
+      },
+      async () => {
+        throw new Error("CRM gift history refresh failed");
+      },
+    );
+
+    const warning = await view.findByRole("alert");
+    expect(warning.textContent).toMatch(/displayed gift data may be stale/i);
+    expect(view.getByRole("status").textContent).toBe(
+      "Gift approved and posted.",
+    );
+    expect(view.queryByRole("note")).toBeNull();
+  });
+
+  it.each([
+    {
+      state: "queued",
+      headline: /^Receipt queued\./,
+      idempotentReplay: false,
+    },
+    {
+      state: "not_due",
+      headline:
+        /^Receipt request already recorded\. Current receipt v3 is not due\./,
+      idempotentReplay: true,
+    },
+  ] as const)(
+    "keeps the CRM receipt request visible after refresh reports $state",
+    async ({ state, headline, idempotentReplay }) => {
+      const dispatchId = "00000000-0000-4000-8000-0000000000ad";
+      const parent = "00000000-0000-4000-8000-000000000121";
+
+      const receiptState = {
+        factsVersion: 2,
+        receiptNumber: 12,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        reason: null,
+      };
+
+      const view = await submitCrmOperation(
+        "resend_receipt",
+        {
+          ...crmGift("posted", "sent"),
+          receiptAttempt: { id: parent, status: "sent" },
+          receiptState: { ...receiptState, state: "sent", attemptId: parent },
+        },
+        {
+          ...crmGift("posted", idempotentReplay ? "not_sent" : "pending"),
+          revision: state,
+          receiptState: {
+            ...receiptState,
+            state,
+            factsVersion: idempotentReplay ? 3 : 2,
+          },
+        },
+        {
+          auditEventId: dispatchId,
+          idempotentReplay,
+          taskIds: [],
+          ...(idempotentReplay && {
+            receiptRequest: { state, factsVersion: 3 },
+          }),
+          providerOutcome: idempotentReplay
+            ? {
+                provider: "resend",
+                status: "recorded",
+                referenceId: null,
+                errorCode: null,
+              }
+            : { provider: "resend", status: "queued", referenceId: dispatchId },
+        },
+      );
+
+      expect(view.getByRole("status").textContent).toMatch(headline);
+      expect(view.queryByRole("note")).toBeNull();
+      expect(
+        view.queryByText(/sending is unavailable|none can be sent/i),
+      ).toBeNull();
+      expect(view.getByText(`Receipt request ID: ${dispatchId}`)).toBeTruthy();
+      expect(view.queryByText(/provider reference|audit event/i)).toBeNull();
+    },
+  );
 
   it("pins the CRM confirmation to the version and parent the operator reviewed", async () => {
     const parent = "00000000-0000-4000-8000-000000000121";

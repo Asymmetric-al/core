@@ -18,7 +18,10 @@ import {
   vi,
 } from "vitest";
 
-import { GivingTrendCard } from "../../../../apps/admin/features/mission-control/components/giving-trend-card";
+import {
+  GivingTrendCard,
+  mixedCurrencyNotice,
+} from "../../../../apps/admin/features/mission-control/components/giving-trend-card";
 
 import type {
   GivingTrend,
@@ -219,6 +222,17 @@ describe("GivingTrendCard", () => {
     await expect(screen.findByText("November 2025")).resolves.toBeTruthy();
     fireEvent.keyDown(chart, { key: "ArrowRight" });
     await expect(screen.findByText("December 2025")).resolves.toBeTruthy();
+  });
+
+  it("keeps the card's notice export and names three currencies in the supplied order", () => {
+    expect(
+      mixedCurrencyNotice(
+        { currency: null, currencies: ["KWD", "CAD", "JPY"] },
+        "net giving",
+      ),
+    ).toBe(
+      "Gifts in this period are in more than one currency (KWD, CAD and JPY), so net giving can't be added together.",
+    );
   });
 
   it("says when currencies are mixed instead of charting a sum", () => {

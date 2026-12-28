@@ -576,6 +576,20 @@ test("switches from List to Map to place a pin and clears pick mode on List or t
   expect(place.getAttribute("aria-pressed")).toBe("false");
 });
 
+test("offers the same Try again action in Map and List when locations fail to load", async () => {
+  queryState.isError = true;
+  render(<LocationsPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(refetch).toHaveBeenCalledOnce();
+
+  const list = screen.getByRole("tab", { name: "List" });
+  fireEvent.mouseDown(list);
+  fireEvent.click(list);
+  const panel = await screen.findByRole("tabpanel", { name: "List" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Try again" }));
+  expect(refetch).toHaveBeenCalledTimes(2);
+});
+
 test("shows map loading, a retryable failure and the first-location action", async () => {
   queryState.isLoading = true;
   const { rerender } = render(<LocationsPage />);
