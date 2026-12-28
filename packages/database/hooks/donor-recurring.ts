@@ -30,8 +30,8 @@ const pageSchema = z.object({
   commitments: z.array(z.unknown()),
   nextCursor: z
     .union([
-      z.uuid(),
-      z.templateLiteral([z.enum(["current", "history"]), ":", z.uuid()]),
+      z.guid(),
+      z.templateLiteral([z.enum(["current", "history"]), ":", z.guid()]),
     ])
     .nullable(),
 });
@@ -170,17 +170,17 @@ export function useMonthlyPauseReview<T>(
 
 const restartTarget = z.union([
   z.object({ fundId: z.guid(), missionaryId: z.never().optional() }),
-  z.object({ missionaryId: z.uuid(), fundId: z.never().optional() }),
+  z.object({ missionaryId: z.guid(), fundId: z.never().optional() }),
 ]);
 
 const restartSchema = z.discriminatedUnion("state", [
   z.object({
     state: z.enum(["running", "stopping", "unresolved"]),
-    groupId: z.uuid(),
+    groupId: z.guid(),
   }),
   z.object({
     state: z.literal("ready"),
-    groupId: z.uuid(),
+    groupId: z.guid(),
     stoppedOn: z.iso.date(),
     currency: z.literal("usd"),
     coverFees: z.boolean(),
@@ -188,8 +188,8 @@ const restartSchema = z.discriminatedUnion("state", [
     hadFinalDate: z.boolean(),
     restartedAs: z.array(
       z.object({
-        groupId: z.uuid(),
-        startedFrom: z.uuid(),
+        groupId: z.guid(),
+        startedFrom: z.guid(),
         startedOn: z.iso.date(),
         state: z.enum(["running", "unconfirmed"]),
         targets: z.array(z.guid()),
@@ -249,7 +249,7 @@ export function useMonthlyRestart(groupId: string, userId: string) {
 }
 
 const setupSchema = z.object({
-  setupId: z.uuid(),
+  setupId: z.guid(),
   setupIntentId: z.string(),
   account: z.string(),
   clientSecret: z.string(),

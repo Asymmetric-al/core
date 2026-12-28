@@ -60,11 +60,11 @@ const summarySchema = z.object({
 });
 
 const activeImportSchema: z.ZodType<ActiveImport> = z.object({
-  batch_id: z.uuid().nullable(),
+  batch_id: z.guid().nullable(),
 });
 
 const statusSchema: z.ZodType<Status> = z.object({
-  batch_id: z.uuid(),
+  batch_id: z.guid(),
   state: z.enum([
     "uploading",
     "validating",
@@ -121,7 +121,7 @@ const statusSchema: z.ZodType<Status> = z.object({
 });
 
 const signedUploadSchema: z.ZodType<SignedUpload> = z.object({
-  batch_id: z.uuid(),
+  batch_id: z.guid(),
   signedUrl: z.url({ protocol: /^https?$/ }),
 });
 
