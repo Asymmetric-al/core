@@ -118,9 +118,13 @@ describe("inbound routing history in workflow summaries", () => {
       state: "processing",
     };
 
-    const startsLinked = ["messages", "audit", "live", "dangling"].includes(
-      when,
-    );
+    const startsLinked = [
+      "messages",
+      "audit",
+      "live",
+      "dangling",
+      "hidden after link",
+    ].includes(when);
 
     const inbound = {
       tenant_id: "tenant-1",
@@ -128,6 +132,25 @@ describe("inbound routing history in workflow summaries", () => {
       routing_failure_dispatch_id: null,
       support_message_id: startsLinked ? "message-1" : "withdrawn",
     };
+
+    const emails = [
+      inbound,
+      {
+        ...inbound,
+        tenant_id: "tenant-2",
+        support_message_id: "withdrawn",
+      },
+      {
+        ...inbound,
+        id: otherEmail,
+        routing_failure_dispatch_id: otherRunId,
+        support_message_id: when === "second withdrawal" ? "withdrawn" : null,
+      },
+    ];
+
+    if (when === "hidden before mail" || when === "pending while hidden") {
+      emails.shift();
+    }
 
     let pages = 0;
     let auditPages = 0;
@@ -153,23 +176,13 @@ describe("inbound routing history in workflow summaries", () => {
                   },
                 ]
               : [],
-          email_inbound_messages: [
-            inbound,
-            {
-              ...inbound,
-              tenant_id: "tenant-2",
-              support_message_id: "withdrawn",
-            },
-            {
-              ...inbound,
-              id: otherEmail,
-              routing_failure_dispatch_id: otherRunId,
-              support_message_id:
-                when === "second withdrawal" ? "withdrawn" : null,
-            },
-          ],
+          email_inbound_messages: emails,
         },
         (table) => {
+          if (table === "support_messages" && when === "hidden after link") {
+            emails.shift();
+          }
+
           if (table === "support_audit_log") {
             auditPages += 1;
           }
@@ -185,6 +198,10 @@ describe("inbound routing history in workflow summaries", () => {
         },
         async () => {
           pages += 1;
+
+          if (when === "pending while hidden") {
+            return Response.json([attachment]);
+          }
 
           if (pages === 1) {
             return Response.json([attachment, later, first]);
@@ -219,7 +236,24 @@ describe("inbound routing history in workflow summaries", () => {
     return { read: () => summaries(client), pages: () => pages };
   }
 
-  it.each(["before audit", "audit", "messages"])(
+  it("accepts a still private pending email after one summary refresh", async () => {
+    const request = handoverRead("pending while hidden");
+    const response = await request.read();
+    const body = workflowSummariesAnswerSchema.parse(await response.json());
+
+    expect(body.summaries).toMatchObject([
+      { dispatchRequestId: retryId, state: "processing", lastErrorCode: null },
+    ]);
+    expect(request.pages()).toBe(2);
+  });
+
+  it.each([
+    "before audit",
+    "audit",
+    "messages",
+    "hidden before mail",
+    "hidden after link",
+  ])(
     "uses a fresh page when a handover overlaps the read at %s",
     async (when) => {
       const request = handoverRead(when);
@@ -460,7 +494,7 @@ describe("inbound routing history in workflow summaries", () => {
 
     return createFakeSupabaseClient(async (input) => {
       const { pathname, searchParams } = postgrestRequestUrl(input);
-      const probe = searchParams.get("support_message_id") === "eq.withdrawn";
+      const probe = searchParams.get("select") === "id,support_message_id";
 
       if (
         phase === "concurrent outage" &&

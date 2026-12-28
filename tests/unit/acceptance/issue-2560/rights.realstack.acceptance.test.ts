@@ -501,7 +501,7 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
     ).resolves.toEqual({ data: { outcome: "not_found" } });
   });
 
-  it("counts every row that names a restriction as one that can't be written, when the check stored no yes or no", async () => {
+  it("counts no new person without a field everybody needs, and no row that names a restriction when the check stored no yes or no", async () => {
     const world = await makeWorld();
     await turnOn(world);
     const s = stage(world);
@@ -528,11 +528,11 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
       { column: 2, field: "no_mail" },
     ]);
 
-    const count = async () =>
+    const count = async (field = "no_mail") =>
       await callAs(db, world.staffOf(world.A), "count_data_import_people", {
         p_tenant_id: world.A,
         p_import_id: id,
-        p_left_out_fields: ["no_mail"],
+        p_left_out_fields: [field],
       });
 
     await db.query("begin");
@@ -540,6 +540,9 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
     try {
       await expect(count()).resolves.toMatchObject({
         data: { people: { new: 1, updates: 0, not_writable: 1 } },
+      });
+      await expect(count("first_name")).resolves.toMatchObject({
+        data: { people: { new: 0, updates: 0, not_writable: 2 } },
       });
       await db.query("reset role");
       await db.query(

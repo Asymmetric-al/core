@@ -17,7 +17,6 @@ import type {
   ImportStagedPlanReview,
   ImportTextErrorCode,
   ImportTextOptions,
-  ImportTextPartOptions,
   ImportTextResult,
   ImportTextRow,
   ImportTextSeparator,
@@ -355,7 +354,7 @@ export async function openCleanFile(
 const readFrom = (
   accepted: ImportFileAccepted,
   source: CleanFile["source"],
-  options: ImportTextPartOptions,
+  options: Parameters<typeof readTextInParts>[1],
 ) => readTextInParts(source(), options, accepted.target);
 
 export const chosenEncoding = ({
@@ -402,9 +401,8 @@ async function readAll(
   const read = await readRowFacts(
     readFrom(accepted, source, {
       separator,
-      headerRow: 0,
+      headerRow: "discover",
       encoding,
-      findingHeader: true,
     }),
     {
       accepted,

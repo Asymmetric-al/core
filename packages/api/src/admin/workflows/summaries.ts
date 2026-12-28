@@ -57,6 +57,13 @@ const SUBJECTS_WITH_A_RECORDED_OUTCOME = new Set([
 const FINISHED_RUN_MARKERS = [
   {
     workflowName: "email/inbound-email.process.requested",
+    code: "inbound_routing_unconfirmed",
+    state: "unconfirmed",
+    reason:
+      "The record does not show which run delivered this email or opened its routing review.",
+  },
+  {
+    workflowName: "email/inbound-email.process.requested",
     code: "attachment_retry_unconfirmed_available",
     state: "unconfirmed",
     reason: "Retry outcome unknown. Attachments are available now.",
@@ -217,13 +224,14 @@ async function readPage(
     routingUnavailable: unavailable ? (true as const) : undefined,
     routingError: unavailable,
     withdrawn: inbound instanceof Error ? undefined : inbound.withdrawn,
+    hidden: inbound instanceof Error ? undefined : inbound.hidden,
   };
 }
 
 async function loadSummaries(client: RequestSessionClient, tenantId: string) {
   const page = await readPage(client, tenantId);
 
-  if (!page.withdrawn || page.withdrawn.size === 0) {
+  if ((page.withdrawn?.size ?? 0) === 0 && (page.hidden?.size ?? 0) === 0) {
     return page;
   }
 

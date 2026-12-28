@@ -83,7 +83,11 @@ export function createImportFileJob({
     heldToken?: number,
   ) => {
     if (reason !== carrier.mismatchReason) {
-      await stopFileRead(client, ref, { code: reason }, heldToken);
+      const stop = await stopFileRead(client, ref, { code: reason }, heldToken);
+
+      if (heldToken !== undefined && stop === "lease_lost") {
+        await stopFileRead(client, ref, { code: reason });
+      }
     }
 
     return stopped(reason);

@@ -112,17 +112,27 @@ export function HeaderRow({
   });
 
   const { isPending, status } = start;
-  const stale = refusalOf(start.error)?.code === "changed_elsewhere";
+
+  const stale =
+    refusalOf(start.error)?.code === "changed_elsewhere" ? start.error : null;
+
+  const [refreshed, setRefreshed] = useState<Error | null>(null);
+  const refreshing = stale !== null && refreshed !== stale;
 
   useEffect(() => {
-    if (stale) {
-      runDetached(
-        client.invalidateQueries({
-          queryKey: importKey(view.id, view.hidden),
-          exact: true,
-        }),
-      );
+    if (stale === null) {
+      return;
     }
+
+    const refresh = async () => {
+      await client.invalidateQueries({
+        queryKey: importKey(view.id, view.hidden),
+        exact: true,
+      });
+      setRefreshed(stale);
+    };
+
+    runDetached(refresh());
   }, [client, stale, view.id, view.hidden]);
 
   useEffect(() => {
@@ -153,11 +163,12 @@ export function HeaderRow({
     found !== undefined ||
     (!isPending && (isUnread || file.otherSeparator));
 
-  const loading = isPending ? (
-    <div role="status" aria-label={PAGE_WORDS.loading}>
-      <Skeleton className="h-40 w-full" />
-    </div>
-  ) : null;
+  const loading =
+    isPending || refreshing ? (
+      <div role="status" aria-label={PAGE_WORDS.loading}>
+        <Skeleton className="h-40 w-full" />
+      </div>
+    ) : null;
 
   const headerAt = found?.findIndex(({ row }) => row === headerRow) ?? -1;
 
@@ -170,7 +181,7 @@ export function HeaderRow({
         </p>
       ) : (
         <Problem
-          error={isTold ? null : start.error}
+          error={isTold || refreshing ? null : start.error}
           otherwise={PAGE_WORDS.notLoaded}
         >
           {start.error !== null && isOutage(start.error) ? (
