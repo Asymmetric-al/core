@@ -43,11 +43,10 @@
       closed effects, and the Support Cost Accounting Candidate Handoff create
       no D18 source, Posting Intent, Accounting Release, delivery artifact, or
       provider operation. Prove D20 cannot duplicate Phase 20 D19 processor-cost
-      attribution or its Processor Cost Attribution Manifest, and add no D20
-      posting recipe or adapter in this phase. Add a D21 rejection fixture
-      proving Phase 13 retains the original noncash Contribution, Phase 15
-      retains canonical asset-lot/disposition source truth, and the Phase 15
-      disposition plus derivative D21 realization, Realized Support Basis,
+      attribution, and add no D20 posting recipe or adapter in this phase. Add a
+      D21 rejection fixture proving Phase 13 retains the original noncash
+      Contribution, Phase 15 retains canonical asset-lot/disposition source
+      truth, and the Phase 15 disposition plus derivative D21 realization, Realized Support Basis,
       close-covered Field Account effect, and corrections remain
       accounting-dark without a separately certified exactly-one-source
       contract. Prove no posting, artifact, adapter, Expected Bank Arrival, or
@@ -259,23 +258,18 @@
       cash-claimant-return, expense-advance-return, and cause-linked-correction
       families; require the exact source-owned return family rather than
       inferring it, and preserve the two return occurrences independently.
-- [ ] 8.3 Add organization-absorbed processor costs by default and the optional
-      fee-cover-first designation-borne uncovered-cost mode with immutable
-      same-currency largest-remainder allocation evidence, central expense
-      fallback, and missing-mapping readiness block. The central target stays
-      required under the optional mode, because exempt shares and ineligible
-      costs go there; the covered cost follows the fee-cover purpose. Prove a
-      refund of fee cover in cents: lines of 1,000, 3,000 and 3,000, the last
-      two for one Fund, with 230 of cover and a cost of 233. A refund of 29
-      (4, 12, 12 and 1 of cover) turns the uncovered 1/1/1 into 0/2/2, only the
-      difference is released, and a refund that fails restores it once.
-      Explicitly reject
-      brokerage, liquidation, appraisal, valuation, custody, transfer, sale,
-      and other noncash-disposition costs from D19 and from Phase 21 D20.
+- [ ] 8.3 Book every exact processor cost once as an expense of the organization
+      through the central target, with a missing-mapping readiness block, and
+      keep every gift whole. Prove it without a donor's fee and with a fee below,
+      equal to, and above the cost, and through a refund that the processor keeps
+      its fee on. Prove that a cost without an exact source link opens an
+      exception. Explicitly reject brokerage, liquidation, appraisal, valuation,
+      custody, transfer, sale, and other noncash-disposition costs from D19 and
+      from Phase 21 D20.
 - [ ] 8.4 Add quiet local/home-currency settlement by default, exact provider
       conversion evidence, ordinary Stripe/payout-bank/provider currency
-      equality, one-currency effect/release/plan/package/arrival/match/
-      allocation invariants, and proof-gated retained foreign-settlement lanes.
+      equality, one-currency effect/release/plan/package/arrival/match
+      invariants, and proof-gated retained foreign-settlement lanes.
 
 ## 9. Finance Workspace And Operations
 

@@ -727,8 +727,9 @@ phase (14–21, 33, 35) writes to or reads from this spine.
   payment-method disclosure, live-connected to `tenant_fee_cover_config` with
   debit/prepaid auto-downgrade to optional — clarified 2026-11-30) as a separate
   ledger line with deterministic correction allocation, cart remembered across
-  sessions. Phase 20 D19 alone governs attribution of exact uncovered processor
-  cost.
+  sessions. The fee goes to the Legal Entity's Processing Fee Fund from checkout
+  on. Phase 20 D19 alone governs the processor's exact cost, which is always the
+  organization's.
 - **Recurring-intent handoff** — the Phase 13 cart may accept recurring intent
   beside one-time lines and persist the one accepted checkout command, but it
   does not own recurring execution topology. Phase 16 owns donor-initiated
@@ -773,9 +774,9 @@ creation, and every money-writing entry point.
 
 **Grooming resolution and remaining downstream questions.** Phase 13 resolves
 Stripe topology as Connect direct charges on tenant-owned connected accounts
-and removes tenant secret-key storage. Phase 20 D19 resolves processor-cost
-attribution as organization-borne by default with one prospective,
-fee-cover-first Designation-borne uncovered-cost mode. Phase 20 D20 resolves
+and removes tenant secret-key storage. Phase 20 D19 resolves every
+processor cost as an expense of the organization: a gift stays whole in its Fund,
+and the fee a donor pays goes to a Fund of its own. Phase 20 D20 resolves
 accounting as local/home-currency settlement by default from exact Stripe
 balance-transaction facts, with retained foreign settlement available only
 through a proof-gated lane; Phase 24 still owns activation of additional donor
@@ -1288,8 +1289,8 @@ cause-linked compensating releases remain independently truthful.
 
 Tenants control release cadence, mapping, supported carrier roles, destination,
 and certified artifact shape through one quiet Ready for Accounting workspace.
-Organization-absorbed processor costs are the default, with one prospective
-fee-cover-first uncovered-cost attribution mode. Local settlement currency
+Every processor cost is an expense of the organization and never reduces a gift;
+the fee a donor pays has a Fund of its own. Local settlement currency
 matching the QBO home or Xero base currency is the default; retained foreign
 settlement lanes require explicit end-to-end proof. Phase 21 later owns expense
 reports and supplies only an immutable Approved Expense Snapshot plus
@@ -1588,12 +1589,9 @@ immutable coverage. Final accounting delivery and reconciliation stay in Phase
   availability claim. Staff activate through one production-shaped preview;
   tenants choose a bounded honest missionary presentation without hiding a
   nonzero assessment.
-- **Optional processor-cost effect**: Phase 20 D19 never silently changes a
-  Field Account. If a tenant separately enables a compatible Phase 21 policy,
-  it consumes the exact immutable Processor Cost Attribution Manifest once,
-  records a distinct Field Account entry, and cannot allocate across currencies
-  or charge the same provider cost twice. Processor cost is never an
-  Administrative Assessment Profile component or part of its assessable base.
+- **No processor-cost effect**: a missionary's Field Account never bears a
+  processor cost (Phase 20 D19). It is never an Administrative Assessment Profile
+  component or part of its assessable base.
 - **Optional Organization Support Cost Applications**: Phase 21 D20 is an
   absent-unless-enabled residual lane for exact source-final, purpose-compatible
   organization services and direct costs whose canonical semantic family is
@@ -6189,7 +6187,7 @@ Phases 15, 16 and 21 feed it when they ship, with offline gifts and their deposi
 
 #### What it covers
 
-- **First release — one U.S. dollar entity's books for a year, closed in Core:** starting the ledger as an act of finance; a starter chart by account role, with Giving's Funds; fiscal periods, soft and hard close, year end and reopening with a reason; entries that balance for the entity and within every Fund and never change; gifts, refunds, disputes, fees under both of Phase 20's policies ([AL-1099](https://github.com/Asymmetric-al/core/issues/1099), [AL-1100](https://github.com/Asymmetric-al/core/issues/1100)) and payouts through the shared release fence; opening, manual, reversing and imported entries; releases from restriction; exact bank reconciliation on Phase 20's imported statement rows; and the trial balance, Financial Position and Activities by Fund, with drill-down and an auditor's export.
+- **First release — one U.S. dollar entity's books for a year, closed in Core:** starting the ledger as an act of finance; a starter chart by account role, with Giving's Funds; fiscal periods, soft and hard close, year end and reopening with a reason; entries that balance for the entity and within every Fund and never change; gifts, refunds, disputes, the processor's fees ([AL-1099](https://github.com/Asymmetric-al/core/issues/1099)) and payouts through the shared release fence; opening, manual, reversing and imported entries; releases from restriction; exact bank reconciliation on Phase 20's imported statement rows; and the trial balance, Financial Position and Activities by Fund, with drill-down and an auditor's export.
 - **Later parts of the same change:** payables and withholding, card clearing on Phase 21's card rows, outgoing and foreign grants, installments and discounts of promises to give, shared costs, Functional Expenses, Cash Flows, issued statements, mid-year openings, leaving and coming back, and what agents may prepare.
 
 <a id="phase-49-boundaries-and-guardrails"></a>

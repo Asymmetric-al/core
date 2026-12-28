@@ -178,7 +178,7 @@ code and the open pull requests again, because Core moves every day.
 3. Core's own ledger beside them. #1062 and #1063 first get a dated note: a release to Core's own ledger needs #1052, #1053 and
    the release fence, and no provider connection or provider plan. Without it, Core's ledger would wait for a QuickBooks connection.
 4. The first release ends with the sample year (#3702, task 18.1). The year needs all of these first: corrected gifts (#1090,
-   #1091), processor costs shared by the funds (#1100, because the year changes to them on 1 July), entries by hand that name what
+   #1091), processor costs, all paid by the one fund that Finance names (#1099), entries by hand that name what
    they are about, promises, late gifts, loans between funds, and the words a donor to a missionary agrees to (#695).
 
 **Field accounts**
