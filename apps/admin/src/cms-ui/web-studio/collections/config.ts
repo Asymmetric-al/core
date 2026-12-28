@@ -24,7 +24,6 @@ export type WebStudioCollectionConfig = {
   createLabel: string;
   createHref?: string;
   description: string;
-  editDescription: string;
   hasDrafts: boolean;
   hasVersions: boolean;
   listPath: string;
@@ -46,8 +45,6 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
     createLabel: "New media record",
     description:
       "Alt text, credit and folder for the images used across the public site.",
-    editDescription:
-      "Media records hold editorial details only; images are added through Core.",
     hasDrafts: false,
     hasVersions: false,
     icon: ImageIcon,
@@ -62,8 +59,6 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
   navigation: {
     createLabel: "New navigation",
     description: "Menus and links for the public site.",
-    editDescription:
-      "Navigation arrays and row controls remain Payload form widgets inside the shared editor shell.",
     hasDrafts: false,
     hasVersions: false,
     icon: LayoutList,
@@ -79,8 +74,6 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
     createLabel: "New page",
     createHref: "/web-studio/pages/new-from-template",
     description: "Site pages with drafts and publishing.",
-    editDescription:
-      "Pages keep Payload draft, publish, and Lexical form behavior while the shared document shell owns framing.",
     hasDrafts: true,
     hasVersions: true,
     icon: FileText,
