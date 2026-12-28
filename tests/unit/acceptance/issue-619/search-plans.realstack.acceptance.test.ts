@@ -117,8 +117,11 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
         await db.query(
           `insert into public.donors(tenant_id,party_id,email,mobile)
            select tenant_id,id,id||'@quillmail.example','9818276654'
-           from public.parties where tenant_id=$1`,
-          [other],
+           from public.parties where tenant_id=$1
+           union all
+           select tenant_id,id,id||'@example.test','555111'||right(display_name,6)
+           from public.parties where tenant_id=$2 and display_name like 'Small %'`,
+          [other, id.TB],
         );
         await db.query("set local session_replication_role = origin");
         await db.query(
@@ -214,7 +217,11 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
                 line.includes(`Bitmap Index Scan on crm_search_${index}_idx`),
               );
 
-            expect(scans.length, term).toBeGreaterThan(0);
+            const populationLabel = tenant === id.TA ? "100k" : "20k";
+            expect(
+              scans.length,
+              `${term} in ${populationLabel}`,
+            ).toBeGreaterThan(0);
 
             for (const scan of scans) {
               expect(scan, term).toContain("actual rows=0");
