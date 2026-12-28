@@ -10488,7 +10488,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/filing-scenarios.ts",
     "scope": "test",
-    "line": 49,
+    "line": 54,
     "column": 48,
     "kind": "call",
     "name": "caller",
@@ -10641,7 +10641,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 551,
+    "line": 577,
     "column": 47,
     "kind": "call",
     "name": "caller",
@@ -10650,7 +10650,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 814,
+    "line": 840,
     "column": 26,
     "kind": "call",
     "name": "clientOf",
@@ -10659,7 +10659,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 829,
+    "line": 855,
     "column": 34,
     "kind": "call",
     "name": "clientOf",
