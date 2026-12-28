@@ -67,17 +67,21 @@ BEGIN
        WHERE v_worker IS NOT NULL AND l.tenant_id = p_tenant_id AND l.status = 'active' AND NOT l.is_fee_cover
          AND (l.missionary_id = v_worker OR l.fund_id = ANY(v_funds))
     )
-    SELECT d.id, a.id AS party_id
+    SELECT d.id, a.id AS party_id, scope.level
       FROM possible x
       JOIN public.donors d ON d.tenant_id = p_tenant_id AND d.id = x.id
       JOIN public.parties a ON a.tenant_id = p_tenant_id AND a.id = d.party_id
+      CROSS JOIN LATERAL (SELECT CASE WHEN a.merged_into_party_id IS NULL THEN a.security_level
+              WHEN a.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) n) THEN a.security_level
+              ELSE 'restricted' END AS level) scope
      WHERE d.id = v_self OR (
        (p_after_key IS NULL OR ('supports:' || a.id || ':' || p_party_id) COLLATE "C" > p_after_key)
-       AND (p_plain IS NULL OR authz.search_matches(authz.staff_party_name(a.display_name,a.public_alias,a.security_level),p_plain,p_pattern))
+       AND (p_plain IS NULL OR authz.search_matches(authz.staff_party_name(a.display_name,a.public_alias,scope.level),p_plain,p_pattern))
      )
      ORDER BY a.id
   LOOP
-    CONTINUE WHEN private.donor_is_restricted_by_id(p_tenant_id,v_giver.id) IS NOT FALSE;
+    CONTINUE WHEN v_giver.level NOT IN ('standard','sensitive')
+      OR private.donor_is_restricted_by_id(p_tenant_id,v_giver.id) IS NOT FALSE;
     v_named := private.donor_chose_anonymity_by_id(p_tenant_id,v_giver.id) IS FALSE;
     v_legacy := ARRAY(
       SELECT d.id FROM public.donations d
@@ -113,22 +117,34 @@ BEGIN
                 WHERE x.tenant_id = c.tenant_id AND x.cohort_id = c.id AND x.is_current)
           AND coalesce(private.recurring_schedule_facts(c.tenant_id,c.id,schedule.due) #>> '{pause,state}', '')
               IN ('', 'failed', 'requested')
+      ), posted AS MATERIALIZED (
+        -- Match staff_giving_report_snapshot. Untouched lines are positive by
+        -- constraint. An entry or successor requires the full revision fold.
+        SELECT pg.id, pg.is_anonymous,
+          EXISTS (SELECT FROM public.posted_gift_entries e
+                   WHERE e.tenant_id = p_tenant_id AND e.posted_gift_id = pg.id)
+          OR EXISTS (SELECT FROM public.posted_gift_successors s
+                      WHERE s.tenant_id = p_tenant_id AND s.posted_gift_id = pg.id) AS touched
+          FROM public.posted_gifts pg
+         WHERE pg.tenant_id = p_tenant_id AND pg.donor_id = v_giver.id
+           AND pg.gift_date BETWEEN v_today - 364 AND v_today AND (v_unnamed OR v_named)
       ), facts AS (
         SELECT l.missionary_id, l.fund_id FROM private.staff_report_legacy_lines(p_tenant_id, v_legacy) l
          WHERE l.cents > 0 AND (v_unnamed OR (v_named AND NOT private.contribution_is_anonymous(p_tenant_id,l.donation_id,l.is_anonymous)))
         UNION ALL
-        -- Same effective lines and anonymity as posted_gift_effective_lines_for_staff.
-        -- Check the assignment once per page, not again for every giver.
-        SELECT l.missionary_id, l.fund_id
-          FROM public.posted_gifts pg
+        SELECT l.missionary_id, l.fund_id FROM posted pg
+          JOIN public.posted_gift_lines l ON l.tenant_id = p_tenant_id AND l.posted_gift_id = pg.id
+         WHERE NOT pg.touched AND NOT l.is_fee_cover AND (v_unnamed OR pg.is_anonymous IS FALSE)
+        UNION ALL
+        SELECT l.missionary_id, l.fund_id FROM posted pg
           CROSS JOIN LATERAL (
             SELECT cur.missionary_id, cur.fund_id FROM private.posted_gift_current_lines cur
-             WHERE cur.tenant_id = pg.tenant_id AND cur.posted_gift_id = pg.id
+             WHERE cur.tenant_id = p_tenant_id AND cur.posted_gift_id = pg.id
                AND cur.effective_amount_cents > 0 AND (v_unnamed OR cur.is_anonymous IS FALSE)
+             -- Keep the revision fold local to this gift.
              LIMIT ALL
           ) l
-         WHERE pg.tenant_id = p_tenant_id AND pg.donor_id = v_giver.id
-           AND pg.gift_date BETWEEN v_today - 364 AND v_today AND (v_unnamed OR v_named)
+         WHERE pg.touched
         UNION ALL
         SELECT l.missionary_id, l.fund_id FROM healthy h
           JOIN public.recurring_lines l ON l.tenant_id = p_tenant_id AND l.group_id = h.id
@@ -144,7 +160,10 @@ BEGIN
         JOIN public.parties b ON b.tenant_id = m.tenant_id AND b.id = m.party_id
        WHERE v_giver.id IS DISTINCT FROM v_self OR (
          (p_after_key IS NULL OR ('supports:' || p_party_id || ':' || b.id) COLLATE "C" > p_after_key)
-         AND (p_plain IS NULL OR authz.search_matches(authz.staff_party_name(b.display_name,b.public_alias,b.security_level),p_plain,p_pattern))
+         AND (p_plain IS NULL OR authz.search_matches(authz.staff_party_name(b.display_name,b.public_alias,
+          CASE WHEN b.merged_into_party_id IS NULL THEN b.security_level
+              WHEN b.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) n) THEN b.security_level
+              ELSE 'restricted' END),p_plain,p_pattern))
        )
        ORDER BY m.party_id
     LOOP
@@ -242,7 +261,10 @@ BEGIN
     END IF;
     IF v_plain IS NOT NULL AND NOT EXISTS (
       SELECT FROM public.parties p WHERE p.tenant_id = p_tenant_id AND p.id = p_party_id
-       AND authz.search_matches(authz.staff_party_name(p.display_name,p.public_alias,p.security_level),v_plain,v_pattern)
+       AND authz.search_matches(authz.staff_party_name(p.display_name,p.public_alias,
+          CASE WHEN p.merged_into_party_id IS NULL THEN p.security_level
+              WHEN p.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) n) THEN p.security_level
+              ELSE 'restricted' END),v_plain,v_pattern)
     ) THEN v_support_plain := v_plain; END IF;
   END IF;
 
@@ -252,13 +274,21 @@ BEGIN
       CASE e.provenance WHEN 'stored' THEN t.inverse_label WHEN 'derived_household' THEN 'Has member'
            WHEN 'derived_org_contact' THEN 'Has contact' ELSE 'Supported by' END AS inverse_label,
       coalesce(r.is_primary,false) AS is_primary,
-      authz.staff_party_name(a.display_name,a.public_alias,a.security_level) AS from_name,
+      authz.staff_party_name(a.display_name,a.public_alias,scope.from_level) AS from_name,
       a.party_kind AS from_kind, ao.org_type AS from_org_type,
-      authz.staff_party_name(b.display_name,b.public_alias,b.security_level) AS to_name,
+      authz.staff_party_name(b.display_name,b.public_alias,scope.to_level) AS to_name,
       b.party_kind AS to_kind, bo.org_type AS to_org_type
     FROM private.crm_relationship_edges(p_tenant_id,p_party_id,v_take,v_support_key,v_support_plain,v_pattern) e
     JOIN public.parties a ON a.tenant_id = e.tenant_id AND a.id = e.from_party_id
     JOIN public.parties b ON b.tenant_id = e.tenant_id AND b.id = e.to_party_id
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN a.merged_into_party_id IS NULL THEN a.security_level
+              WHEN a.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) n) THEN a.security_level
+              ELSE 'restricted' END AS from_level,
+             CASE WHEN b.merged_into_party_id IS NULL THEN b.security_level
+              WHEN b.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) n) THEN b.security_level
+              ELSE 'restricted' END AS to_level
+    ) scope
     LEFT JOIN public.org_profiles ao ON ao.tenant_id = a.tenant_id AND ao.id = a.id
     LEFT JOIN public.org_profiles bo ON bo.tenant_id = b.tenant_id AND bo.id = b.id
     LEFT JOIN public.crm_relationships r ON r.tenant_id = e.tenant_id
@@ -267,7 +297,7 @@ BEGIN
     WHERE e.tenant_id = p_tenant_id AND (p_type_keys IS NULL OR e.type_key = ANY(p_type_keys))
       -- A relative's name can identify a protected person even beside an alias.
       AND (e.type_key NOT IN ('family','household_member') OR
-           (a.security_level IN ('standard','sensitive') AND b.security_level IN ('standard','sensitive')))
+           (scope.from_level IN ('standard','sensitive') AND scope.to_level IN ('standard','sensitive')))
       AND (p_state = 'all' OR (p_state = 'current' AND (e.started_at IS NULL OR e.started_at <= now())
         AND (e.ended_at IS NULL OR e.ended_at > now())) OR (p_state = 'ended' AND e.ended_at <= now()))
   )
