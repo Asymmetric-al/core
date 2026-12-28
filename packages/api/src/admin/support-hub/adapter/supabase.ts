@@ -576,45 +576,63 @@ async function tenantSnapshot(): Promise<TenantSnapshot> {
   };
 }
 
-async function loadConversationContext() {
+function readConversationLabelJoins(conversationId?: string) {
   const { scope, supabase } = tenantScope();
 
-  const [snapshot, joins] = await Promise.all([
-    tenantSnapshot(),
-    readEveryRow(
-      (from, to) =>
-        supabase
-          .from("support_conversation_labels")
-          .select("*")
-          .eq("tenant_id", scope)
-          .order("created_at", { ascending: true })
-          .order("conversation_id", { ascending: true })
-          .order("label_id", { ascending: true })
-          .range(from, to),
-      "support_conversation_labels.select",
-    ),
-  ]);
+  return readEveryRow((from, to) => {
+    let query = supabase
+      .from("support_conversation_labels")
+      .select("*")
+      .eq("tenant_id", scope);
 
-  const labelsById = new Map<string, SupportLabel[]>();
+    if (conversationId !== undefined) {
+      query = query.eq("conversation_id", conversationId);
+    }
+
+    return query
+      .order("created_at", { ascending: true })
+      .order("conversation_id", { ascending: true })
+      .order("label_id", { ascending: true })
+      .range(from, to);
+  }, "support_conversation_labels.select");
+}
+
+function groupConversationLabels(
+  joins: readonly Tables<"support_conversation_labels">[],
+  labelMap: ReadonlyMap<string, SupportLabel>,
+) {
+  const byConversation = new Map<string, SupportLabel[]>();
 
   for (const join of joins) {
-    const label = snapshot.labels.get(join.label_id);
+    const label = labelMap.get(join.label_id);
 
     if (!label) {
       continue;
     }
 
-    const current = labelsById.get(join.conversation_id) ?? [];
+    const current = byConversation.get(join.conversation_id) ?? [];
 
     if (current.includes(label)) {
       continue;
     }
 
     current.push(label);
-    labelsById.set(join.conversation_id, current);
+    byConversation.set(join.conversation_id, current);
   }
 
-  return { snapshot, labelsById };
+  return byConversation;
+}
+
+async function loadConversationContext(conversationId?: string) {
+  const [snapshot, joins] = await Promise.all([
+    tenantSnapshot(),
+    readConversationLabelJoins(conversationId),
+  ]);
+
+  return {
+    snapshot,
+    labelsById: groupConversationLabels(joins, snapshot.labels),
+  };
 }
 
 function normalizeConversationSubject(
@@ -687,7 +705,7 @@ async function hydrateConversation(
     return null;
   }
 
-  const { snapshot, labelsById } = await loadConversationContext();
+  const { snapshot, labelsById } = await loadConversationContext(row.id);
 
   return toConversation(row, snapshot, labelsById.get(row.id) ?? []);
 }
