@@ -17,6 +17,7 @@ import type {
 
 export const PAGE_LAYOUT_BLOCK_SLUGS = {
   callToAction: "call-to-action",
+  cards: "cards",
   faq: "faq",
   hero: "hero",
   impactStats: "impact-stats",
@@ -210,6 +211,43 @@ const pageLayoutBlocks: Block[] = [
     ],
   },
   {
+    slug: PAGE_LAYOUT_BLOCK_SLUGS.cards,
+    labels: { singular: "Cards", plural: "Cards" },
+    fields: [
+      { name: "heading", type: "text" },
+      {
+        name: "introduction",
+        type: "textarea",
+        admin: { description: "Introduce the cards in up to 300 characters." },
+      },
+      {
+        name: "items",
+        type: "array",
+        label: "Cards",
+        labels: { singular: "Card", plural: "Cards" },
+        required: true,
+        minRows: 1,
+        maxRows: 12,
+        admin: {
+          description:
+            "Add up to 12 cards. Each can link to a page or website.",
+        },
+        fields: [
+          { name: "title", type: "text", required: true },
+          { name: "text", type: "textarea", required: true },
+          { name: "buttonLabel", label: "Link label", type: "text" },
+          { name: "buttonHref", label: "Link address", type: "text" },
+          {
+            name: "openInNewTab",
+            label: "Open in a new tab",
+            type: "checkbox",
+            defaultValue: false,
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: PAGE_LAYOUT_BLOCK_SLUGS.faq,
     labels: {
       singular: "FAQ",
@@ -224,6 +262,7 @@ const pageLayoutBlocks: Block[] = [
         name: "items",
         type: "array",
         required: true,
+        admin: { description: "Add up to 30 questions." },
         fields: [
           {
             name: "question",
@@ -254,6 +293,7 @@ const pageLayoutBlocks: Block[] = [
         name: "items",
         type: "array",
         required: true,
+        admin: { description: "Add up to 8 numbers." },
         fields: [
           {
             name: "label",
@@ -263,6 +303,10 @@ const pageLayoutBlocks: Block[] = [
           {
             name: "value",
             type: "text",
+            admin: {
+              description:
+                "Visitors see the number you write here, without any calculation from gifts or people.",
+            },
             required: true,
           },
           {

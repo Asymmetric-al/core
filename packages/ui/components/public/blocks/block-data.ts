@@ -27,6 +27,8 @@ export interface RawBlock {
   readonly buttonLabel?: unknown;
   readonly buttonHref?: unknown;
   readonly openInNewTab?: unknown;
+  readonly text?: unknown;
+  readonly introduction?: unknown;
   readonly items?: unknown;
   readonly question?: unknown;
   readonly answer?: unknown;
@@ -75,11 +77,13 @@ export interface CallToActionBlockData {
 }
 
 export interface FaqBlockData {
+  current?: boolean;
   heading: string | null;
   items: { question: string | null; answer: string | null }[];
 }
 
 export interface ImpactStatsBlockData {
+  current?: boolean;
   heading: string | null;
   items: {
     value: string | null;
@@ -165,8 +169,31 @@ export function parseCallToActionBlock(raw: RawBlock): CallToActionBlockData {
   };
 }
 
+export type CardsBlockData = ReturnType<typeof parseCardsBlock>;
+
+export function parseCardsBlock(raw: RawBlock) {
+  return {
+    heading: readText(raw, "heading"),
+    introduction: readText(raw, "introduction"),
+    items: readItems(raw).map((item) => {
+      const label = readText(item, "buttonLabel");
+      const href = readPublicLinkAddress(readString(item, "buttonHref"));
+
+      return {
+        title: readText(item, "title"),
+        text: readText(item, "text"),
+        action:
+          label && href
+            ? { label, href, openInNewTab: item.openInNewTab === true }
+            : null,
+      };
+    }),
+  };
+}
+
 export function parseFaqBlock(raw: RawBlock): FaqBlockData {
   return {
+    current: raw.schemaVersion === 1 || undefined,
     heading: readText(raw, "heading"),
     items: readItems(raw).map((item) => ({
       question: readText(item, "question"),
@@ -177,6 +204,7 @@ export function parseFaqBlock(raw: RawBlock): FaqBlockData {
 
 export function parseImpactStatsBlock(raw: RawBlock): ImpactStatsBlockData {
   return {
+    current: raw.schemaVersion === 1 || undefined,
     heading: readText(raw, "heading"),
     items: readItems(raw).map((item) => ({
       value: readText(item, "value"),

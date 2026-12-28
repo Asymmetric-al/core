@@ -318,6 +318,28 @@ const FILLED_BLOCKS = {
     },
     expectText: ["Call headline", "Call copy", "Call button"],
   },
+  cards: {
+    block: {
+      blockType: "cards",
+      heading: "Our partners",
+      introduction: "Find a project",
+      items: [
+        {
+          title: "Together",
+          text: "Read our story",
+          buttonLabel: "Learn more",
+          buttonHref: "/story",
+        },
+      ],
+    },
+    expectText: [
+      "Our partners",
+      "Find a project",
+      "Together",
+      "Read our story",
+      "Learn more",
+    ],
+  },
   faq: {
     block: {
       blockType: "faq",
@@ -537,6 +559,37 @@ describe("Web Studio private preview page", () => {
       expect(screen.queryByRole("button", { name: "Closed" })).toBeNull();
       expect(screen.getByRole("button", { name: "Partner" })).toBeTruthy();
       expect(screen.queryByText(note)).toBeNull();
+    });
+
+    it("removes only the closed card link and keeps the neighboring card", async () => {
+      openFunds = new Set([OTHER_FUND]);
+      fixture.findByID.mockResolvedValue({
+        ...draft(),
+        layout: [
+          {
+            blockType: "cards",
+            items: [
+              {
+                title: "Closed",
+                text: "A",
+                buttonLabel: "Give",
+                buttonHref: "/give",
+              },
+              {
+                title: "Open",
+                text: "B",
+                buttonLabel: "Help",
+                buttonHref: `/checkout?fund_id=${OTHER_FUND}`,
+              },
+            ],
+          },
+        ],
+      });
+      await renderPreview();
+      expect(screen.getByText("Closed")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Give" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Help" })).toBeTruthy();
+      expect([...fundReads].sort()).toEqual([FUND, OTHER_FUND].sort());
     });
 
     it("hides every button to a closed fund, however it is written, and keeps the block and the other buttons", async () => {

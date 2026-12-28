@@ -1,3 +1,4 @@
+import { serializePageForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
@@ -724,6 +725,56 @@ describe.skipIf(!ADMIN_URL)(
         await db.end().catch(() => undefined);
       }
     }, 60_000);
+
+    it("refuses a protected name anywhere in a card and a closed fund even without client reference hints", async () => {
+      const site = await newSite("cards");
+      const slug = "cards";
+      const fund = randomUUID();
+      await newWorker({ name: "Briar Raven", level: "restricted" });
+      await db.query(
+        "insert into public.funds (id, tenant_id, legal_entity_id, name, is_active) values ($1, $2, $2, 'Reading', false)",
+        [fund, id.TA],
+      );
+
+      const submit = async (item: JsonBodyObject) => {
+        const { body } = serializePageForPublish(
+          {
+            title: "Library",
+            slug,
+            layout: [
+              {
+                blockType: "cards",
+                items: [{ title: "Books", text: "Our library", ...item }],
+              },
+            ],
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        );
+
+        return await publish({ site, page: { slug, body } });
+      };
+
+      for (const item of [
+        { title: "Briar Raven" },
+        { text: "By Briar Raven" },
+        { buttonLabel: "Visit Briar Raven", buttonHref: "https://example.org" },
+      ]) {
+        const { result } = await submit(item);
+        expect(result.ok).toBe(false);
+        expect(result.code).toBe("42501");
+        expect(result.message).not.toMatch(/Briar|Raven/i);
+      }
+
+      const closed = await submit({
+        buttonLabel: "Support",
+        buttonHref: `/checkout?fund_id=${fund}`,
+      });
+
+      expect(closed.result.ok).toBe(false);
+      expect(closed.result.message).toMatch(/fund/i);
+      const safe = await submit({});
+      expect(safe.result.ok, safe.result.message).toBe(true);
+    });
 
     describe("the fold: vertical tab, form feed and next line delimit words (Unicode White_Space)", () => {
       it.each([

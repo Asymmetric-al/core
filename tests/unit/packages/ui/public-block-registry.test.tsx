@@ -77,6 +77,21 @@ const EXAMPLE_BLOCKS = {
     buttonHref: "https://example.org/more",
     openInNewTab: true,
   },
+  cards: {
+    blockType: "cards",
+    heading: "Projects",
+    introduction: "How to help",
+    items: [
+      {
+        title: "Water",
+        text: "A well",
+        buttonLabel: "Get involved",
+        buttonHref: "/join",
+        openInNewTab: true,
+      },
+      { title: "Books", text: "A library" },
+    ],
+  },
   faq: {
     blockType: "faq",
     heading: "Questions",
@@ -101,6 +116,15 @@ const EXPECTED_TEXT: Record<keyof typeof EXAMPLE_BLOCKS, string[]> = {
   "rich-text": ["Rich text heading", "Rich text body"],
   "media-feature": ["Feature title", "Feature body", "Feature caption"],
   "call-to-action": ["Call headline", "Call copy", "Read more"],
+  cards: [
+    "Projects",
+    "How to help",
+    "Water",
+    "A well",
+    "Get involved",
+    "Books",
+    "A library",
+  ],
   faq: ["Questions", "Where do gifts go?", "To the field."],
   "impact-stats": ["Our impact", "40", "Countries", "Served"],
   testimonial: ["“They changed our town.”", "A. Partner", "Pastor"],
@@ -132,6 +156,67 @@ describe("public block registry", () => {
       }
     },
   );
+
+  it("uses a list, nested headings and safe links in cards", () => {
+    render(
+      <>
+        {renderPublicBlocks(
+          [
+            EXAMPLE_BLOCKS.cards,
+            {
+              blockType: "cards",
+              items: [
+                {
+                  title: "No heading",
+                  text: "安全",
+                  buttonLabel: "Unsafe",
+                  buttonHref: "data:text/html,hello",
+                },
+              ],
+            },
+          ],
+          { keyPrefix: "page", surface },
+        )}
+      </>,
+    );
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(
+      screen.getByRole("heading", { name: "Water", level: 3 }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "No heading", level: 2 }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Get involved" })
+        .getAttribute("data-new-tab"),
+    ).toBe("yes");
+    expect(screen.queryByText("Unsafe")).toBeNull();
+  });
+
+  it("retains the original FAQ HTML and gives new questions native keyboard controls", () => {
+    const original = {
+      blockType: "faq",
+      items: [{ question: "When?", answer: "Today." }],
+    };
+
+    const { container } = render(
+      <>
+        {renderPublicBlocks([original, { ...original, schemaVersion: 1 }], {
+          keyPrefix: "page",
+          surface,
+        })}
+      </>,
+    );
+
+    expect(container.firstElementChild?.outerHTML).toBe(
+      '<section class="rounded-lg border border-border bg-card p-6"><div class="space-y-4"><div class="space-y-1"><h3 class="font-semibold">When?</h3><p class="text-muted-foreground">Today.</p></div></div></section>',
+    );
+    expect(container.querySelector("details summary")?.textContent).toBe(
+      "When?",
+    );
+    expect(container.querySelector("details p")?.textContent).toBe("Today.");
+  });
 
   it("passes published hero and feature asset IDs and their alt text to the surface", () => {
     const assetId = "00000000-0000-4000-8000-0000000000af";

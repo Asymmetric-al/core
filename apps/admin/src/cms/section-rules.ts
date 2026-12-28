@@ -4,6 +4,7 @@ import {
   isString,
 } from "../../lib/value-guards";
 
+import { repeaterProblem, savedRows } from "./page-repeaters";
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 import type { DocumentRule } from "./tenancy/tenant-scoped";
 
@@ -40,14 +41,19 @@ export function sectionProblem(block: JsonBodyObject, index: number) {
   return null;
 }
 
-export const sectionRule: DocumentRule = ({ merged }) => {
-  if (!isJsonBodyArray(merged.layout)) {
+export function sectionRefusals(
+  layout: JsonBodyValue,
+  previous?: JsonBodyValue,
+) {
+  if (!isJsonBodyArray(layout)) {
     return [];
   }
 
   const ids = new Set<string>();
 
-  return merged.layout.flatMap((block: JsonBodyValue, index) => {
+  const saved = savedRows(previous);
+
+  return layout.flatMap((block: JsonBodyValue, index) => {
     if (!isJsonBodyRecord(block)) {
       return [];
     }
@@ -73,6 +79,23 @@ export const sectionRule: DocumentRule = ({ merged }) => {
       ids.add(block.id);
     }
 
+    const problem = repeaterProblem(
+      block,
+      isString(block.id) ? saved.get(block.id) : undefined,
+    );
+
+    if (problem) {
+      return [
+        {
+          path: problem.field ? `${path}.${problem.field}` : path,
+          message: problem.message,
+        },
+      ];
+    }
+
     return [];
   });
-};
+}
+
+export const sectionRule: DocumentRule = ({ merged, originalDoc }) =>
+  sectionRefusals(merged.layout, originalDoc?.layout);

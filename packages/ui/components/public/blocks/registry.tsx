@@ -2,6 +2,7 @@ import { isText } from "../../../lib/guards";
 import {
   isRawBlock,
   parseCallToActionBlock,
+  parseCardsBlock,
   parseFaqBlock,
   parseHeroBlock,
   parseImpactStatsBlock,
@@ -12,6 +13,7 @@ import {
 import type { RawBlock } from "./block-data";
 import {
   CallToActionSection,
+  CardsSection,
   FaqSection,
   HeroSection,
   ImpactStatsSection,
@@ -52,6 +54,7 @@ export const publicBlockRegistry = {
   "rich-text": defineBlock(parseRichTextBlock, RichTextSection),
   "media-feature": defineBlock(parseMediaFeatureBlock, MediaFeatureSection),
   "call-to-action": defineBlock(parseCallToActionBlock, CallToActionSection),
+  cards: defineBlock(parseCardsBlock, CardsSection),
   faq: defineBlock(parseFaqBlock, FaqSection),
   "impact-stats": defineBlock(parseImpactStatsBlock, ImpactStatsSection),
   testimonial: defineBlock(parseTestimonialBlock, TestimonialSection),

@@ -25,6 +25,7 @@ import {
   menuLengthProblem,
   WRITE_VISIBLE_TEXT,
 } from "./tenancy/navigation-rules";
+import { projectCards, repeaterProblem } from "./page-repeaters";
 import { sectionProblem, unsupportedSection } from "./section-rules";
 import { navigationLinkLabel } from "./tenancy/refusal";
 
@@ -509,7 +510,12 @@ function serializeBlock(
     throw new Error(unsupportedSection(""));
   }
 
-  const problem = sectionProblem(block, index);
+  const problem =
+    sectionProblem(block, index) ??
+    repeaterProblem(
+      block,
+      block.schemaVersion === undefined ? block : undefined,
+    )?.message;
 
   if (problem) {
     throw new Error(problem);
@@ -673,6 +679,27 @@ function serializeBlock(
       };
     }
 
+    case "cards": {
+      const cards = projectCards(block, ctx.subject);
+
+      for (const item of cards.items) {
+        collectAddressRefs(
+          item.buttonHref,
+          `Card "${item.title}"`,
+          ctx.ownHosts,
+          ctx.pageIdByPath,
+          ctx.sitePageSubjects,
+          ctx.workerIds,
+          ctx.fundIds,
+          ctx.referencedPagePaths,
+          ctx.sources,
+          ctx.selfPath,
+        );
+      }
+
+      return cards;
+    }
+
     case "faq": {
       const rawItems = isJsonBodyArray(block.items) ? block.items : [];
 
@@ -688,6 +715,7 @@ function serializeBlock(
       });
 
       return {
+        schemaVersion: 1,
         blockType: "faq",
         heading: optionalText(block.heading),
         items,
@@ -711,6 +739,7 @@ function serializeBlock(
       });
 
       return {
+        schemaVersion: 1,
         blockType: "impact-stats",
         heading: optionalText(block.heading),
         items,

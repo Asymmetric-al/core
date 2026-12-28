@@ -899,6 +899,54 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("saves cards in page versions and refuses unsafe links or longer lists without writing a version", async () => {
+        const doc = await s.page(A, siteA.id);
+
+        const update = async (layout: JsonBodyObject[]) =>
+          await s.actor.actorUpdate(await s.reqFor(editorA), {
+            collection: "pages",
+            id: doc.id,
+            draft: true,
+            data: { layout },
+          });
+
+        const card = {
+          title: "Reading",
+          text: "Help at the library",
+          buttonLabel: "More",
+          buttonHref: "/about",
+        };
+
+        const saved = await update([{ blockType: "cards", items: [card] }]);
+        expect(saved).toMatchObject({
+          layout: [{ blockType: "cards", items: [card] }],
+        });
+        const before = await versionsOf(doc.id);
+
+        for (const section of [
+          {
+            blockType: "cards",
+            items: [{ ...card, buttonHref: "data:text/html,unsafe" }],
+          },
+          {
+            blockType: "impact-stats",
+            items: Array.from({ length: 9 }, () => ({
+              label: "Books",
+              value: "10",
+            })),
+          },
+          {
+            blockType: "faq",
+            items: [{ question: "Why?", answer: "a".repeat(2001) }],
+          },
+        ]) {
+          const outcome = await s.settle(update([section]));
+          expect(outcome).toMatchObject({ ok: false, status: 400 });
+        }
+
+        await expect(versionsOf(doc.id)).resolves.toBe(before);
+      });
+
       it("a relationship node to own media is kept as written in a draft", async () => {
         const saved = await s.payload.update(
           asA({

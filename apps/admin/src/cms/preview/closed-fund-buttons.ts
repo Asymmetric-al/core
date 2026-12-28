@@ -38,6 +38,10 @@ function mapButtonAddresses(
       return block;
     }
 
+    if (block.blockType === "cards" && isJsonBodyArray(block.items)) {
+      return { ...block, items: mapButtonAddresses(block.items, change) };
+    }
+
     const changed = BUTTON_ADDRESSES.flatMap((field) => {
       const href = block[field];
 

@@ -9,6 +9,7 @@ import {
   isString,
 } from "../../../lib/value-guards";
 
+import { projectCards, repeaterProblem } from "../page-repeaters";
 import { sectionProblem, unsupportedSection } from "../section-rules";
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
 import type { SerializedPublicMedia } from "@asym/api/cms/public";
@@ -149,7 +150,12 @@ function serializePublicBlock(
   const base = readBlockBase(value);
   const blockType = readRequiredString(value.blockType);
 
-  const problem = sectionProblem(value, index);
+  const problem =
+    sectionProblem(value, index) ??
+    repeaterProblem(
+      value,
+      value.schemaVersion === undefined ? value : undefined,
+    )?.message;
 
   if (problem) {
     return { ...base, previewProblem: problem };
@@ -211,8 +217,13 @@ function serializePublicBlock(
       };
     }
 
+    case "cards": {
+      return { ...base, ...projectCards(value, pageContext) };
+    }
+
     case "faq": {
       return {
+        schemaVersion: 1,
         ...base,
         heading: readOptionalString(value.heading),
         items: isJsonBodyArray(value.items)
@@ -227,6 +238,7 @@ function serializePublicBlock(
 
     case "impact-stats": {
       return {
+        schemaVersion: 1,
         ...base,
         heading: readOptionalString(value.heading),
         items: isJsonBodyArray(value.items)
