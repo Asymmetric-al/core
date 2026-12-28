@@ -59,7 +59,7 @@ function reads(source: string, path: string) {
   const aliases = new Map<string, string>();
 
   const rpcAliases = new Map<string, string>();
-  const donorQuery = /\.from\(\s*["']donors["']/;
+  const donorQuery = /\.from\(\s*["'`]donors["'`]/;
 
   function resolve(node: ts.Node) {
     const text = node.getText(file);
@@ -233,12 +233,12 @@ function reads(source: string, path: string) {
 
     if (
       ts.isStringLiteralLike(node) &&
-      /(?:\b(?:from|join)\s+(?:public\.)?donors\b|\bdonors(?:!\w+)?(?:\s*\(|\.\w)|\bname,.*email,.*(?:type|organization|spouse)\s*,)/i.test(
+      /(?:\b(?:from|join)\s+(?:public\.)?donors\b|\bdonors(?:!\w+)*(?:\s*\(|\.\w)|\bname,.*email,.*(?:type|organization|spouse)\s*,)/i.test(
         node.text,
       ) &&
       !donorQuery.test(node.parent.getText(file))
     ) {
-      if (/\bdonors(?:!\w+)?\s*\(\s*\*/i.test(node.text)) {
+      if (/\bdonors(?:!\w+)*\s*\(\s*\*/i.test(node.text)) {
         fields.push("*");
       }
 
@@ -274,6 +274,16 @@ test.each([
     "type",
   ],
   ['client.from("gifts").select("donors (*)")', "*"],
+  [
+    'client.from("gifts").select("donors!key!inner(organization)")',
+    "organization",
+  ],
+  ['client.from("gifts").select("donors!key!inner(*)")', "*"],
+  ['client.from(`donors`).select("id, type")', "type"],
+  [
+    'const source = client.from(`donors`); source.select("organization")',
+    "organization",
+  ],
   ['type D = Tables<"donors">', "donors row type"],
   ['type D = Database["public"]["Tables"]["donors"]["Row"]', "donors row type"],
 
@@ -305,7 +315,7 @@ test("explicit projections exclude legacy columns", () => {
   ).toEqual([]);
 });
 
-test("inventories named donor reads in application code, excluding arbitrary aliases and destructured parameters", () => {
+test('inventories named donor reads in application code. Cannot see aliases built elsewhere, destructured parameters, an embed under another name (donor:donor_id(...)), or Database[...]["Returns"].', () => {
   const actual: string[] = [];
 
   for (const path of globSync(

@@ -68,6 +68,35 @@ const readers = {
     "The existing command accepts earlier payloads. The route no longer forwards these fields.",
 };
 
+function hasJsonBuildObjectAlias(sql: string, alias: string) {
+  for (const match of sql.matchAll(/\bjsonb?_build_object\s*\(/g)) {
+    let depth = 1;
+    let start = match.index + match[0].length;
+
+    for (let i = start; i < sql.length && depth > 0; i += 1) {
+      const char = sql[i];
+
+      if (char === "(") {
+        depth += 1;
+      } else if (char === ")") {
+        depth -= 1;
+
+        if (depth === 0 && sql.slice(start, i).trim() === alias) {
+          return true;
+        }
+      } else if (char === "," && depth === 1) {
+        if (sql.slice(start, i).trim() === alias) {
+          return true;
+        }
+
+        start = i + 1;
+      }
+    }
+  }
+
+  return false;
+}
+
 describe.skipIf(!ADMIN_URL)("AL-2279 live donor field inventory", () => {
   const { db, rollback } = migrated();
 
@@ -128,14 +157,16 @@ describe.skipIf(!ADMIN_URL)("AL-2279 live donor field inventory", () => {
         const whole = [...aliases].some(
           (alias) =>
             sql.includes(`${alias}.*`) ||
-            sql.replaceAll(/\s+/g, "").includes(`row_to_json(${alias})`) ||
-            sql.replaceAll(/\s+/g, "").includes(`to_jsonb(${alias})`),
+            new RegExp(
+              `\\b(?:row_to_json|to_jsonb?|jsonb?_agg)\\s*\\(\\s*(?:distinct\\s+)?${alias}\\s*(?:[),]|order\\b)`,
+            ).test(sql) ||
+            hasJsonBuildObjectAlias(sql, alias),
         );
 
         if (
           rows ||
           whole ||
-          /\bselect\s+\*\s+from\s+(?:public\.)?donors\b|\bdonors%rowtype|\bexecute\b/i.test(
+          /\bselect\s+(?:distinct\s+)?(?:(?:(?!\bfrom\b)[^;])*?,\s*)?\*(?:\s*,(?:(?!\bfrom\b)[^;])*?)?(?:\s+into\s+(?:strict\s+)?[\w.,\s]+?)?\s+from\s+(?:public\.)?donors\b|(?<!\b(?:alter|create|drop|truncate|lock|on)\s+)\btable\s+(?:only\s+)?(?:public\.)?donors\b|\bdonors%rowtype|\bexecute\b/i.test(
             sql,
           )
         ) {
@@ -154,7 +185,14 @@ describe.skipIf(!ADMIN_URL)("AL-2279 live donor field inventory", () => {
       await db.query(`
         create function private.probe_rowtype() returns void language plpgsql as $$declare d public.donors%rowtype; begin return; end$$;
         create function private.probe_star() returns setof public.donors language sql as $$select d.* from public.donors d$$;
+        create function private.probe_select_into() returns void language plpgsql as $$declare v record; begin select * into v from public.donors limit 1; end$$;
+        create function private.probe_comma_star() returns void language plpgsql as $$begin perform 1 from (select 1, * from public.donors) x; end$$;
+        create function private.probe_table() returns void language plpgsql as $$begin perform 1 from (table public.donors) x; end$$;
         create function private.probe_json() returns setof jsonb language sql as $$select to_jsonb(d) from public.donors d$$;
+        create function private.probe_to_json() returns setof json language sql as $$select to_json(d) from public.donors d$$;
+        create function private.probe_jsonb_agg() returns jsonb language sql as $$select jsonb_agg(d) from public.donors d$$;
+        create function private.probe_json_agg() returns json language sql as $$select json_agg(d) from public.donors d$$;
+        create function private.probe_jsonb_build_object() returns setof jsonb language sql as $$select jsonb_build_object('donor', d) from public.donors d$$;
         create function private.probe_row() returns setof json language sql as $$select row_to_json(d) from public.donors d$$;
         create function private.probe_call() returns setof text language sql as $$select d.type from private.crm_people_by_email(null,null) d$$;
         create function private.probe_partner() returns setof text language sql as $$select d.organization from public.missionary_own_partners() d$$;
@@ -170,7 +208,14 @@ describe.skipIf(!ADMIN_URL)("AL-2279 live donor field inventory", () => {
         expect.arrayContaining([
           "private.probe_rowtype",
           "private.probe_star",
+          "private.probe_select_into",
+          "private.probe_comma_star",
+          "private.probe_table",
           "private.probe_json",
+          "private.probe_to_json",
+          "private.probe_jsonb_agg",
+          "private.probe_json_agg",
+          "private.probe_jsonb_build_object",
           "private.probe_row",
           "private.probe_call",
           "private.probe_partner",
@@ -183,7 +228,7 @@ describe.skipIf(!ADMIN_URL)("AL-2279 live donor field inventory", () => {
       );
     }));
 
-  it("accounts for each remaining database reader of legacy donor fields", async () => {
+  it("accounts for each remaining database reader of legacy donor fields. Cannot see a row variable filled first and handed on later, to_jsonb(NEW) in a trigger, or schemas outside the five inspected.", async () => {
     await expect(inventory()).resolves.toEqual(Object.keys(readers).sort());
   });
 });
