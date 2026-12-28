@@ -95,6 +95,7 @@ async function signInForTenantSearch(
 const CRM_LOCAL_SURFACES = [
   {
     path: "/crm/notes",
+    tab: "",
     heading: "CRM Notes",
     emptyState: /No CRM notes/i,
     rows: [],
@@ -102,17 +103,11 @@ const CRM_LOCAL_SURFACES = [
   },
   {
     path: "/crm/relationships",
-    heading: "CRM Relationships",
-    emptyState: /Sam Ortiz/,
-    rows: [
-      {
-        recordId: "21000000-0000-0000-0000-000000000002",
-        recordKind: "missionary",
-        displayName: "Sam Ortiz",
-      },
-    ],
-    reason:
-      " (D-18, AL-2678: the seed's fixture worker Sam Ortiz holds a missionary record in the second organization, so its one relationship row is his, not the empty state)",
+    tab: "?tab=commitments",
+    heading: "CRM relationships",
+    emptyState: /No commitments/,
+    rows: [],
+    reason: " (commitments only)",
   },
 ] as const;
 
@@ -187,6 +182,7 @@ test.describe("CRM on the caller's session", () => {
       emptyState,
       heading,
       path,
+      tab,
       rows: expectedRows,
       reason,
     } of CRM_LOCAL_SURFACES) {
@@ -201,12 +197,13 @@ test.describe("CRM on the caller's session", () => {
             response.request().method() === "GET",
         );
 
-        await page.goto(`/${SECOND}${path}`);
+        await page.goto(`/${SECOND}${path}${tab}`);
         const reply = await rows;
         expect(reply.status()).toBe(200);
         expect(await reply.json()).toMatchObject({
           configured: true,
           mode: "local",
+          tab,
           rows: expectedRows,
         });
         await page.waitForLoadState("domcontentloaded");

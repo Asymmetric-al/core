@@ -241,7 +241,7 @@ const TABLE_ROUTES: readonly {
   {
     path: "/crm/relationships",
     name: "CRM Relationships",
-    crmApi: "/api/admin/crm/relationships",
+    crmApi: "/api/admin/crm/relationship-edges",
   },
   { path: "/contributions", name: "Contributions" },
   { path: "/tasks", name: "Tasks" },
