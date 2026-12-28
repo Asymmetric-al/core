@@ -27,7 +27,7 @@ const readers = {
     "CRM detail and merge candidates still use organization labels.",
   "packages/api/src/admin/crm/model.ts: organization, type":
     "CRM grid rows still display both legacy fields.",
-  "packages/api/src/admin/crm/service.ts: crm_donor_rows.*, crm_donor_text_page.*, crm_donors_list.*, organization, search_crm_donors.*, type":
+  "packages/api/src/admin/crm/service.ts: crm_donor_rows.*, crm_donor_text_page.*, crm_donors_list.*, organization, organization, search_crm_donors.*, type, type":
     "The current CRM list still selects both legacy fields.",
 };
 
@@ -68,7 +68,18 @@ function reads(source: string, path: string) {
   }
 
   function recordColumns(node?: ts.Node) {
-    const value = node ? resolve(node) : "*";
+    let value = node ? resolve(node) : "*";
+
+    if (node && ts.isTemplateExpression(node)) {
+      value = [
+        node.head.text,
+        ...node.templateSpans.flatMap((span) => [
+          resolve(span.expression),
+          span.literal.text,
+        ]),
+      ].join("");
+    }
+
     fields.push(...(value.match(/\b(?:organization|spouse|type)\b|\*/g) ?? []));
   }
 
@@ -227,6 +238,10 @@ function reads(source: string, path: string) {
       ) &&
       !donorQuery.test(node.parent.getText(file))
     ) {
+      if (/\bdonors(?:!\w+)?\s*\(\s*\*/i.test(node.text)) {
+        fields.push("*");
+      }
+
       fields.push(
         ...(node.text.match(/\b(?:organization|spouse|type)\b/g) ?? []),
       );
@@ -254,6 +269,11 @@ test.each([
   ],
   ['client.rpc("crm_donors_list").select("name,type")', "type"],
   ['client.from("gifts").select("donors (organization)")', "organization"],
+  [
+    `const fields = "type"; client.rpc("crm_donors_by_giving").select(\`ready, \${fields}\`)`,
+    "type",
+  ],
+  ['client.from("gifts").select("donors (*)")', "*"],
   ['type D = Tables<"donors">', "donors row type"],
   ['type D = Database["public"]["Tables"]["donors"]["Row"]', "donors row type"],
 
