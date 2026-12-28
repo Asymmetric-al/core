@@ -231,13 +231,25 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     ["done", "completed", null],
     ["attention", "needs_attention", "email_taken"],
     ["stopped", "stopped", "cancelled_by_person"],
+    ["file changed", "stopped", "file_not_safe"],
     ["failed", "failed", "repeated_failure"],
   ] as const)(
     "shows the stored import end in the run view for %s",
     async (path, state, code) => {
-      const { world, member, one } = await running();
+      const { world, member, one, two } = await running(
+        path === "file changed" ? 2 : 1,
+      );
 
-      if (path === "stopped") {
+      if (path === "file changed") {
+        await committed(press(member, one, "cancel"));
+        await committed(
+          service("stop_import_job", {
+            p_dispatch_request_id: await requestOf(two),
+            p_only_waiting: true,
+            p_code: "file_not_safe",
+          }),
+        );
+      } else if (path === "stopped") {
         await committed(press(member, one, "cancel"));
       } else {
         const { held, read, save } = await claimed(world, one);
@@ -274,13 +286,18 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         }
       }
 
+      const id = path === "file changed" ? two : one;
+
+      await expect(storedImport(id)).resolves.toMatchObject({
+        status: state === "completed" ? "done" : state,
+      });
       await db.query("begin");
       await callAs(db, member, "admin_workflow_run_summaries", {});
       await db.query("set local role authenticated");
 
       const { rows } = await db.query(
         "select state, last_error_code from public.admin_workflow_run_summaries() where subject_type = 'import' and subject_id = $1",
-        [one],
+        [id],
       );
 
       await db.query("rollback");

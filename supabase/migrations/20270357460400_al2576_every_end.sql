@@ -115,8 +115,11 @@ ALTER TABLE public.imports_migration_imports
              ELSE finished_at IS NULL
            END);
 
+-- Existing outcomes all receive false, so the check already holds without a scan under the lock.
 ALTER TABLE public.imports_migration_row_outcomes
-  ADD COLUMN saved_with_kept boolean NOT NULL DEFAULT false CHECK (NOT saved_with_kept OR outcome = 'kept');
+  ADD COLUMN saved_with_kept boolean NOT NULL DEFAULT false,
+  ADD CONSTRAINT imports_migration_outcomes_saved_with_kept_check
+    CHECK (NOT saved_with_kept OR outcome = 'kept') NOT VALID;
 
 ALTER TABLE public.imports_migration_import_steps
   DROP CONSTRAINT imports_migration_import_steps_step_check,
@@ -2937,7 +2940,9 @@ BEGIN
       LEFT JOIN LATERAL (
         SELECT i.status,
                CASE WHEN i.importing_stopped IN ('cancelled_by_person', 'stopped_by_person', 'authority_lost',
-                       'not_switched_on', 'check_out_of_date', 'repeated_failure', 'write_not_confirmed')
+                       'not_switched_on', 'switch_unknown', 'check_out_of_date', 'changed_elsewhere',
+                       'file_not_safe', 'file_infected', 'upload_out_of_date', 'file_too_large',
+                       'file_type_not_readable', 'repeated_failure', 'write_not_confirmed')
                     THEN i.importing_stopped
                     WHEN i.status = 'needs_attention' AND i.importing_stopped IS NULL THEN (
                       SELECT o.reason_code
