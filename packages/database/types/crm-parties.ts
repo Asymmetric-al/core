@@ -183,35 +183,41 @@ export const partyFacetsSchema = z.strictObject({
 
 export type PartyFacets = z.infer<typeof partyFacetsSchema>;
 
-export interface PartyListRow {
-  id: string;
-  donorId: string | null;
-  displayName: string;
-  kind: z.infer<typeof partyKindSchema>;
-  orgType: z.infer<typeof partyOrgTypeSchema> | null;
-  lifecycleStatus: z.infer<typeof partyLifecycleSchema>;
-  tags: string[] | null;
-  email: string | null;
-  phone: string | null;
-  location: string | null;
-  hasLogin: boolean;
-  isWorker: boolean;
-  workerId: string | null;
-  householdPartyId: string | null;
-  householdName: string | null;
-  memberCount: number | null;
-  contactCount: number | null;
-  lastTouchAt: string;
-  createdAt: string;
-  nextTaskSummary: null;
-}
+const text = z.string().nullable();
 
-export interface PartyListResponse {
-  rows: PartyListRow[];
-  hasMore: boolean;
-  nextCursor: string | null;
-  limit: number;
-}
+export const partyPageSchema = z.strictObject({
+  rows: z.array(
+    z.strictObject({
+      id: z.string(),
+      donorId: text,
+      displayName: partyTextSchema,
+      kind: partyKindSchema,
+      orgType: partyOrgTypeSchema.nullable(),
+      lifecycleStatus: partyLifecycleSchema,
+      tags: z.array(z.string()).nullable(),
+      email: text,
+      phone: text,
+      location: text,
+      hasLogin: z.boolean(),
+      isWorker: z.boolean(),
+      workerId: text,
+      householdPartyId: text,
+      householdName: text,
+      memberCount: z.number().int().nonnegative().nullable(),
+      contactCount: z.number().int().nonnegative().nullable(),
+      lastTouchAt: z.string(),
+      createdAt: z.string(),
+      nextTaskSummary: z.null(),
+    }),
+  ),
+  hasMore: z.boolean(),
+  nextCursor: text,
+  limit: z.number().int().positive(),
+});
+
+export type PartyListResponse = z.infer<typeof partyPageSchema>;
+
+export type PartyListRow = PartyListResponse["rows"][number];
 
 export const partyViewTableSchema = z.enum([
   "crm.records",
