@@ -15,6 +15,7 @@ import {
   INVALID_SAVE_KEY,
   SAVED_DOCUMENT_GONE,
   SAVE_KEY_USED,
+  SAVE_IN_PROGRESS,
   saveKeySchema,
   WEB_STUDIO_SAVE_KEY_HEADER,
   WEB_STUDIO_ACKNOWLEDGED_AT_HEADER,
@@ -80,6 +81,7 @@ class ReplayedSaveError extends Error {
 
 function refuse(
   reason:
+    | typeof SAVE_IN_PROGRESS
     | typeof SAVE_KEY_USED
     | typeof SAVED_DOCUMENT_GONE
     | typeof INVALID_SAVE_KEY
@@ -133,6 +135,10 @@ async function recordedDocument(
   args: Write["args"],
 ) {
   const receipt = await lockSaveReceipt(req, command);
+
+  if (receipt === "busy") {
+    refuse(SAVE_IN_PROGRESS);
+  }
 
   if (!receipt) {
     return null;

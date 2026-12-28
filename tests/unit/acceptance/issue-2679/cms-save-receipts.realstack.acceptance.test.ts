@@ -36,6 +36,28 @@ describe("AL-1347 Web Studio save receipts", () => {
       await s?.cleanup();
     });
 
+    async function race(
+      send: () => ReturnType<CmsStack["restAs"]>,
+      count: number,
+    ) {
+      const replies = await Promise.all(Array.from({ length: count }, send));
+      expect(replies.some((reply) => reply.status < 300)).toBe(true);
+
+      for (const [index, reply] of replies.entries()) {
+        if (reply.status !== 503) {
+          continue;
+        }
+
+        expect(reply.json).toMatchObject({
+          errors: [{ data: { code: "save_in_progress" } }],
+        });
+
+        replies[index] = await send();
+      }
+
+      return replies;
+    }
+
     it("returns the original page after a lost answer without writing another version", async () => {
       const key = randomUUID();
       const data = { site, title: "Welcome", slug: randomUUID() };
@@ -49,7 +71,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           { headers: { [KEY]: key } },
         );
 
-      const answers = await Promise.all(Array.from({ length: 10 }, create));
+      const answers = await race(create, 10);
       const first = answers[0];
 
       for (const reply of answers) {
@@ -100,6 +122,57 @@ describe("AL-1347 Web Studio save receipts", () => {
       field: string,
     ) => readText(readColumn(answer.json, "doc", field));
 
+    it("answers immediately and quietly while another save holds the key", async () => {
+      const key = randomUUID();
+      const data = menu();
+      const logged = vi.spyOn(s.payload.logger, "error");
+
+      await s.admin.query("begin");
+      await s.admin.query(
+        "select pg_advisory_xact_lock(hashtextextended($1, 0))",
+        [`${tenant}:${key}`],
+      );
+
+      const pending = s.restAs(
+        ana,
+        "POST",
+        "/web-studio/api/navigation",
+        data,
+        { headers: { [KEY]: key } },
+      );
+
+      const timeout = Promise.withResolvers<null>();
+      const timer = setTimeout(() => timeout.resolve(null), 2000);
+
+      try {
+        const reply = await Promise.race([pending, timeout.promise]);
+
+        expect(reply).toMatchObject({
+          status: 503,
+          json: { errors: [{ data: { code: "save_in_progress" } }] },
+        });
+        expect(logged).not.toHaveBeenCalled();
+      } finally {
+        clearTimeout(timer);
+        logged.mockRestore();
+        await s.admin.query("rollback");
+        const reply = await pending;
+
+        if (reply.status === 201) {
+          s.created.push(["navigation", docField(reply, "id")]);
+        }
+      }
+
+      await expect(receipts(key)).resolves.toHaveLength(0);
+
+      const documents = await s.admin.query(
+        "select id from cms.navigation where label=$1",
+        [data.label],
+      );
+
+      expect(documents.rows).toHaveLength(0);
+    });
+
     it("serializes ten callers and a second copy of the same menu", async () => {
       const key = randomUUID();
       const data = menu();
@@ -109,7 +182,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           headers: { [KEY]: key },
         });
 
-      const answers = await Promise.all(Array.from({ length: 10 }, create));
+      const answers = await race(create, 10);
       const first = answers[0];
 
       expect(first?.status, JSON.stringify(first?.json)).toBe(201);
@@ -167,7 +240,12 @@ describe("AL-1347 Web Studio save receipts", () => {
             { headers: { [KEY]: key, [LOADED]: readText(page.updatedAt) } },
           );
 
-        const [first, next] = await Promise.all([send(), send()]);
+        const [first, next] = await race(send, 2);
+
+        if (!first) {
+          throw new Error("Missing first answer");
+        }
+
         expect(first.status, JSON.stringify(first.json)).toBe(200);
         expect(next).toEqual(first);
         const saved = await versions(page.id);
@@ -391,7 +469,12 @@ describe("AL-1347 Web Studio save receipts", () => {
         vi.stubGlobal("fetch", subjectRead);
 
         try {
-          const [first, next] = await Promise.all([send(), send()]);
+          const [first, next] = await race(send, 2);
+
+          if (!first) {
+            throw new Error("Missing first answer");
+          }
+
           expect(first.status, JSON.stringify(first.json)).toBe(200);
           expect(next).toEqual(first);
           const id = readText(first.json?.id);

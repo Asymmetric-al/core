@@ -7,6 +7,12 @@ export const WEB_STUDIO_ACKNOWLEDGED_AT_HEADER =
 
 export const saveKeySchema = z.guid().lowercase();
 
+export const SAVE_IN_PROGRESS = {
+  status: 503,
+  data: { code: "save_in_progress" },
+  message: "This save is still in progress. Try again shortly.",
+} as const;
+
 export const SAVE_KEY_USED = {
   status: 409,
   data: { code: "save_key_used" },

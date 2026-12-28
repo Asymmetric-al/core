@@ -652,9 +652,13 @@ export async function lockSaveReceipt(
 ) {
   const { db } = await saveTransaction(req);
 
-  await db.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`${tenant}:${key}`}, 0))`,
+  const lock = await db.execute(
+    sql`select pg_try_advisory_xact_lock(hashtextextended(${`${tenant}:${key}`}, 0)) as acquired`,
   );
+
+  if (lock.rows[0]?.acquired !== true) {
+    return "busy";
+  }
 
   const { rows } = await db.execute(sql`
     select actor, content_digest as digest, document_id as id, saved_at as "savedAt"
