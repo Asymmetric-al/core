@@ -709,7 +709,6 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
         { field: "cf_blood_type", proposedAs: "suggested" },
         { field: null, reason: "not_needed" },
         { field: null, reason: "not_needed" },
-        { field: null, empty: true },
       ]);
 
       const plans = await planOf(id);

@@ -304,20 +304,23 @@ describe("#2558 what the background read finds below each possible row of names"
     );
   });
 
-  it("leaves a column without a name and without a value out of the refused ones", async () => {
+  it("leaves a column without a name and without a value out of the stored ones", async () => {
     const { headerReads } = await readInBackground(
       "SSN,Name,,\nx,Ana,1,\ny,Ben,2,",
     );
 
     expect(headerReads[0]).toMatchObject({
       columns: [
-        { refused: { kind: "ssn", because: "name" } },
-        { header: "Name" },
-        { empty: false, refused: { kind: "ssn", because: "around" } },
-        { empty: true },
+        { column: 1, refused: { kind: "ssn", because: "name" } },
+        { column: 2, header: "Name" },
+        {
+          column: 3,
+          empty: false,
+          refused: { kind: "ssn", because: "around" },
+        },
       ],
     });
-    expect(headerReads[0]).not.toHaveProperty("columns.3.refused");
+    expect(headerReads[0]).toHaveProperty("columns.length", 3);
   });
 
   it("keeps its lease while it judges the rows, after the last byte is read", async () => {

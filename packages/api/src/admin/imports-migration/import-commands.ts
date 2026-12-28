@@ -708,11 +708,11 @@ export function createImportCommands({
           ? await readHeadings(
               file,
               { headerRow, separator, encoding },
-              below.columns.length,
+              below.columns.at(-1)?.column ?? 0,
             )
-          : below.columns.map(({ header }) => header);
+          : undefined;
 
-      if ("outcome" in names) {
+      if (names !== undefined && "outcome" in names) {
         return names;
       }
 
@@ -746,10 +746,13 @@ export function createImportCommands({
       }
 
       const namesForMatching = below.columns.map(
-        ({ headingDigest, header }, index) =>
-          sheet !== undefined && header === columnName(index + 1)
-            ? (labels.get(headingDigest ?? "") ?? "")
-            : (names[index] ?? ""),
+        ({ column, headingDigest, header }) => {
+          if (sheet !== undefined && header === columnName(column)) {
+            return labels.get(headingDigest ?? "") ?? "";
+          }
+
+          return names === undefined ? header : (names[column - 1] ?? "");
+        },
       );
 
       const matches = matchHeaders(

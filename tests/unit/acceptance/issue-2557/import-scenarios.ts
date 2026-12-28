@@ -134,7 +134,7 @@ export function describeImports(
           { row: 1, cells: ["Export of 1 May"] },
           {
             row: 2,
-            cells: ["First name", "Last Name", "Email", "Shoe size", ""],
+            cells: ["First name", "Last Name", "Email", "Shoe size"],
           },
           { row: 3 },
           { row: 4 },
@@ -168,7 +168,6 @@ export function describeImports(
               },
               { column: 3, header: "Email", proposed: "email", field: null },
               { column: 4, header: "Shoe size", proposed: null, field: null },
-              { column: 5, header: "", empty: true, proposed: null },
             ],
           },
         },

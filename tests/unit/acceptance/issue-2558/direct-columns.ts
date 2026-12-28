@@ -66,6 +66,16 @@ export async function readDirectly(
   const all = await readBelow(bytes, { ...options, headerRow: 0 }, profile);
   const offered = (all?.rows ?? []).slice(0, 10);
 
+  const populated = new Set<number>();
+
+  for (const { cells } of all?.rows ?? []) {
+    for (const [index, cell] of cells.entries()) {
+      if (cell.trim() !== "") {
+        populated.add(index + 1);
+      }
+    }
+  }
+
   const mayBeRefused = offered.map(({ cells }, place) =>
     createNumberTest(
       new Set(
@@ -132,30 +142,36 @@ export async function readDirectly(
       return {
         row,
         rowCount: read.text.rowCount,
-        columns: read.text.columns.map(
+        columns: read.text.columns.flatMap(
           ({ ordinal, header: _, ...column }, index) => {
+            if (!populated.has(ordinal)) {
+              return [];
+            }
+
             const found = findings.found(ordinal);
 
-            return {
-              ...column,
-              column: ordinal,
-              header: kept[index] ?? `Column ${ordinal}`,
-              found: isBare(index) ? withoutExamples(found) : found,
-              examples: isBare(index)
-                ? []
-                : read.rows
-                    .flatMap(({ ordinal: at, cells }) => {
-                      const cell = (cells[ordinal - 1] ?? "").trim();
+            return [
+              {
+                ...column,
+                column: ordinal,
+                header: kept[index] ?? `Column ${ordinal}`,
+                found: isBare(index) ? withoutExamples(found) : found,
+                examples: isBare(index)
+                  ? []
+                  : read.rows
+                      .flatMap(({ ordinal: at, cells }) => {
+                        const cell = (cells[ordinal - 1] ?? "").trim();
 
-                      return cell === "" ||
-                        holdsIdentifier(cell) !== undefined ||
-                        mayHaveMoved(cell, at)
-                        ? []
-                        : [cell];
-                    })
-                    .slice(0, 3)
-                    .map(cutOff),
-            };
+                        return cell === "" ||
+                          holdsIdentifier(cell) !== undefined ||
+                          mayHaveMoved(cell, at)
+                          ? []
+                          : [cell];
+                      })
+                      .slice(0, 3)
+                      .map(cutOff),
+              },
+            ];
           },
         ),
       };

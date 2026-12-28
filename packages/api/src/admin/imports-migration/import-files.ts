@@ -18,6 +18,7 @@ import type {
   ImportTextErrorCode,
   ImportTextOptions,
   ImportTextResult,
+  ImportTextRow,
   ImportTextSeparator,
 } from "@asym/lib/import/text";
 
@@ -39,17 +40,19 @@ import { listSheets, readSheet, readSheetFacts } from "./import-workbook";
 import type { SheetOptions, WorkbookCode } from "./import-workbook";
 import type { OutcomeCode } from "./outcome-codes";
 import { readRowFacts } from "./row-facts";
+import type { Read } from "./row-facts";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
 export const PROFILE = "staff-import";
 
-type ReaderCode = ImportTextErrorCode | WorkbookCode;
+type ReaderCode = ImportTextErrorCode | WorkbookCode | "first_rows_too_large";
 
 type Keep = (() => Promise<void>) | undefined;
 
 const READER_CODES = {
   encoding_unknown: "file_not_readable",
+  first_rows_too_large: "first_rows_too_large",
   rows_exceeded: "file_over_limits",
   slots_exceeded: "file_over_limits",
   cell_exceeded: "file_over_limits",
@@ -359,12 +362,10 @@ export const chosenEncoding = ({
 }: Pick<StoredFile, "encoding">): ImportTextOptions["encoding"] =>
   encoding === "windows-1252" ? encoding : undefined;
 
-async function inItsEncoding<Value>(
+async function inItsEncoding<Value, Code extends string>(
   { stored, isChanged, isWorkbook }: CleanFile,
-  read: (
-    encoding: ImportTextOptions["encoding"],
-  ) => Promise<ImportTextResult<Value>>,
-): Promise<ImportTextResult<Value>> {
+  read: (encoding: ImportTextOptions["encoding"]) => Promise<Read<Value, Code>>,
+): Promise<Read<Value, Code>> {
   const known = chosenEncoding(stored);
   const first = await read(known);
 
@@ -394,7 +395,7 @@ async function readAll(
   { accepted, source, keep }: CleanFile,
   separator: ImportTextSeparator,
   encoding: ImportTextOptions["encoding"],
-): Promise<ImportTextResult<FileFacts>> {
+): Promise<Read<FileFacts, ImportTextErrorCode | "first_rows_too_large">> {
   const samples = new Map<string, string>();
 
   const read = await readRowFacts(
@@ -436,7 +437,9 @@ async function readAll(
 async function readWith(
   file: CleanFile,
   encoding: ImportTextOptions["encoding"],
-): Promise<ImportTextResult<FileFacts | null>> {
+): Promise<
+  Read<FileFacts | null, ImportTextErrorCode | "first_rows_too_large">
+> {
   const { accepted, source, stored } = file;
 
   const separator =
@@ -464,6 +467,7 @@ const onlySheet = (sheets: readonly FileSheet[]): number | undefined => {
 const ANOTHER_SHEET_MAY_FIT: ReadonlySet<ReaderCode> = new Set([
   "cell_exceeded",
   "columns_exceeded",
+  "first_rows_too_large",
   "row_exceeded",
   "rows_exceeded",
   "slots_exceeded",
@@ -587,7 +591,11 @@ export async function readHeadings(
 
   const names = read.value.find(({ ordinal }) => ordinal === headerRow)?.cells;
 
-  return names?.length === width ? names : refuse("file_not_safe");
+  return names !== undefined &&
+    names.length >= width &&
+    names.slice(width).every((cell) => cell.trim() === "")
+    ? names
+    : refuse("file_not_safe");
 }
 
 async function* sheetOf(
@@ -690,6 +698,35 @@ const firstRows = async (
     : read;
 };
 
+function activeStartColumns(
+  rows: readonly ImportTextRow[],
+  columnEnds: readonly number[] | undefined,
+): readonly number[] {
+  if (columnEnds !== undefined) {
+    const active: number[] = [];
+
+    for (const [index, end] of columnEnds.entries()) {
+      if (end > 0) {
+        active.push(index);
+      }
+    }
+
+    return active;
+  }
+
+  const seen = new Set<number>();
+
+  for (const { cells } of rows) {
+    for (const [index, cell] of cells.entries()) {
+      if (cell.trim() !== "") {
+        seen.add(index);
+      }
+    }
+  }
+
+  return [...seen].sort((left, right) => left - right);
+}
+
 async function readStart(
   { accepted, source, stored }: CleanFile,
   asked: ImportTextSeparator | undefined,
@@ -719,7 +756,26 @@ async function readStart(
     return read;
   }
 
-  const shown = hideLongNumbers(read.value.map(({ cells }) => cells));
+  const active = activeStartColumns(
+    read.value,
+    proposal.value === stored.separator ? stored.columnEnds : undefined,
+  );
+
+  const shown = hideLongNumbers(
+    read.value.map(({ cells }) => {
+      const kept: string[] = [];
+
+      for (const index of active) {
+        if (index >= cells.length) {
+          break;
+        }
+
+        kept.push(cells[index] ?? "");
+      }
+
+      return kept;
+    }),
+  );
 
   return {
     ok: true,

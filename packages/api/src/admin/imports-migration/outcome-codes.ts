@@ -231,6 +231,11 @@ export const OUTCOMES = {
     reason: "This file holds more than we can take at once.",
     nextStep: "Split the file into smaller files.",
   },
+  first_rows_too_large: {
+    status: 422,
+    reason: "The first rows of this file hold too much to read at once.",
+    nextStep: "Make the first rows of your file smaller.",
+  },
   separator_needed: {
     status: 409,
     reason: "We couldn't tell what separates the values in this file.",

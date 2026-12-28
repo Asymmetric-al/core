@@ -728,7 +728,6 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         { column: 2, field: "last_name" },
         { column: 3, field: "email" },
         { column: 4, field: null },
-        { column: 5, field: null },
       ],
     });
   });
