@@ -30,19 +30,21 @@ repository's apps, packages, database objects, and security boundaries.
   one `UNION ALL` relationship read surface with provenance, and the frozen
   derived-roles view.
 - Deliver kind-scoped Mission Control staff lists (`/crm/people`,
-  `/crm/households`, `/crm/organizations`) with search, filters, URL state, and
-  parameterized keyset pagination, plus side-by-side duplicate review over
-  `donor_merge_candidates` without merging.
+  `/crm/households`, `/crm/organizations`, `/crm/churches`) with search,
+  filters, URL state, and parameterized keyset pagination, one global CRM
+  search, and side-by-side duplicate review over `donor_merge_candidates`
+  without merging.
+- Complete the route family with the per-kind detail pages and `@drawer` shell,
+  party-keyed notes and activity, the relationship and task queues, and governed
+  list export.
 
-**Non-Goals (not built in this stretch of work):**
+**Non-Goals:**
 
 - Merge execution, replayable undo, or shell purge (governed by ADR-0216).
 - Account claiming and legacy invitations (governed by ADR-0213 and ADR-0215).
 - Multi-participant Ministry Assignments (governed by ADR-0136 and ADR-0237).
 - Dropping legacy `donors` columns (`type`, `organization`, `spouse`, `notes`,
   `missionary_id`) or `donor_activities`.
-- The per-kind person/record detail page + `@drawer` shell, party-keyed
-  `crm_notes` reshape, and `crm_activity_events` timeline.
 - Phase 37 shared `groups` / `group_memberships`, Phase 11 custom fields and
   tag taxonomy, and Phase 27 cultivation stages.
 
@@ -59,7 +61,9 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   kind-matched composite foreign key `(tenant_id, id, party_kind)`.
 - **"Not known" `party_kind` (`NULL`):** `party_kind` is nullable (`TEXT` +
   `CHECK (party_kind IN ('person', 'household', 'org'))`). A trigger prevents
-  changing `party_kind` once it is non-null. Merge and redirect constraints and
+  changing `party_kind` once it is non-null, and refuses `'household'` on a row
+  that already exists. A household is therefore always created as one, and no
+  concurrent write can leave a donor or worker on a household. Merge and redirect constraints and
   commands refuse any party with `party_kind IS NULL` as source or target.
 - **Donor binding:** `donors.party_id` (`NOT NULL`, composite same-tenant FK)
   stays the sole donor-to-party link; a constraint trigger refuses binding a
@@ -92,13 +96,13 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
 - **Database types/hooks (`packages/database/`):** generated database types
   (`bun run db:types`) and route-backed hooks; no browser database client.
 - **Admin UI (`apps/admin/app/(app)/crm/`):** `/crm/people`, `/crm/households`,
-  `/crm/organizations` (using shared `@asym/ui` `base-maia` / `DataTableResponsive`
+  `/crm/organizations`, `/crm/churches` (the organization list with `org_type`
+  pinned to church), and the global CRM search palette (using shared `@asym/ui` `base-maia` / `DataTableResponsive`
   primitives, URL-as-state, Next.js App Router layout + Suspense), and
   `/crm/duplicates` side-by-side comparison view without merge actions.
-- **Planned for later slices:** `/crm/churches` pinned view, `/crm/tasks`,
-  per-kind detail routes + `@drawer` record shell, party-keyed `crm_notes`
-  reshape, `crm_activity_events` timeline, Cmd-K `pg_trgm` search, and governed
-  list CSV export (ADR-0212).
+- **Later tasks of this change:** per-kind detail routes + `@drawer` record
+  shell, party-keyed `crm_notes`, the `crm_activity_events` timeline,
+  `/crm/relationships`, `/crm/tasks`, and governed list CSV export (ADR-0212).
 
 ### 3. Security boundaries
 
@@ -128,7 +132,7 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   `(tenant_id, to_party_id)` indexes and keyset pagination.
 - **Coexistence with legacy `donors` columns** -> Legacy columns (`type`,
   `organization`, `spouse`, `notes`, `missionary_id`) remain untouched during
-  this stretch so live missionary-portal and receipt paths do not break; new
+  this change so live missionary-portal and receipt paths do not break; new
   party-spine reads treat `parties.party_kind` and subtype tables as
   authoritative once populated.
 

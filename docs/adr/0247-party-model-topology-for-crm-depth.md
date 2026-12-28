@@ -4,7 +4,9 @@
 [Phase 9 PRD](../prds/sitestacker-parity/phase-09-full-crm-depth-relationship-graph.md) section F1),
 incorporating the 17 November 2026 amendment to
 [ADR-0213](./0213-profile-claim-anchor-and-reserved-person-foundation.md) and
-the owner's ruling of 28 December 2026 on unknown `party_kind`.
+the owner's
+[ruling of 28 December 2026](https://github.com/Asymmetric-al/core/issues/570#issuecomment-8153288183)
+on unknown `party_kind`.
 
 This record states target intent. It does not say that planned schema or UI is
 built. On `develop` today, `public.parties` (without `party_kind`, lifecycle
@@ -76,6 +78,9 @@ topology rulings.
   - `party_kind` may be `NULL`, meaning the kind is **not known**.
   - Only a documented fact fills `party_kind`, never a guess from a default.
   - Once `party_kind` is set to a non-null value, it never changes.
+  - A household is created as a household. A record that already exists never
+    becomes one, because every such record is somebody's donor or worker record,
+    and a household is a group of people that neither gives nor works.
   - A party whose `party_kind` is `NULL` can be neither merged nor redirected
     (refused as either source or surviving target).
 - **Shared-PK subtypes for households and organizations.** Planned `households`
@@ -211,11 +216,6 @@ topology and are never weakened:
   socket.
 - **Export governance.** List CSV export routes through ADR-0212 (one export
   policy, shared `csvSafeCell`, consent gate, and audit).
-- **Explicitly deferred (not built in this stretch of work).** Merging, undoing,
-  purging, claiming, invitations, ministry assignments, removing legacy `donors`
-  columns (`type`, `organization`, `spouse`, `notes`, `missionary_id`), the
-  person page, party-keyed notes reshape, and activity timeline remain planned
-  for later slices.
 
 ## Best-practice grounding and rejected alternatives
 

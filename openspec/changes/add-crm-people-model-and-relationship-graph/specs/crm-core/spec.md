@@ -51,7 +51,7 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 
 ### Requirement: Party Kind May Remain Not Known Until Documented
 
-`parties.party_kind` MUST admit `'person'`, `'household'`, `'org'`, or `NULL` (not known), with `'group'` reserved and rejected. Only a documented fact MUST set `party_kind`, never a guess from a default. Once set to a non-null value, `party_kind` MUST NOT change. A party whose kind is not known MUST NOT be merged or redirected as either source or surviving target.
+`parties.party_kind` MUST admit `'person'`, `'household'`, `'org'`, or `NULL` (not known), with `'group'` reserved and rejected. Only a documented fact MUST set `party_kind`, never a guess from a default. Once set to a non-null value, `party_kind` MUST NOT change, and an existing record MUST NOT become a household. A party whose kind is not known MUST NOT be merged or redirected as either source or surviving target.
 
 #### Scenario: Undocumented record keeps party_kind as not known
 
@@ -63,9 +63,16 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 #### Scenario: Documented classification sets party_kind once and makes it immutable
 
 - GIVEN a party has `party_kind IS NULL`
-- WHEN an authorized guarded command records a documented fact setting `party_kind` to `'person'`, `'household'`, or `'org'`
+- WHEN an authorized guarded command records a documented fact setting `party_kind` to `'person'` or `'org'`
 - THEN the classification is stored
 - AND any subsequent update attempting to change `party_kind` to another value or back to `NULL` is rejected
+
+#### Scenario: Existing record never becomes a household
+
+- GIVEN a party already exists, with or without a known kind
+- WHEN a write attempts to set its `party_kind` to `'household'`
+- THEN the write is rejected
+- AND a household exists only when its party and its `households` row are created together
 
 #### Scenario: Unclassified party cannot be merged or redirected
 
@@ -126,14 +133,14 @@ Stored relationships MUST use one canonical time-bound row per edge in `crm_rela
 
 ### Requirement: Possible Duplicates Are Shown Side By Side Without Merging
 
-Possible duplicate donor pairs MUST be stored in `donor_merge_candidates` within one tenant; `crm_merge_candidates` MUST NOT be extended. Staff MUST be able to inspect candidate pairs side by side with match signals inside their tenant without executing a merge, undo, or purge in this stretch. Candidate pairs MUST never auto-merge or span tenants.
+Possible duplicate donor pairs MUST be stored in `donor_merge_candidates` within one tenant; `crm_merge_candidates` MUST NOT be extended. Staff MUST be able to inspect candidate pairs side by side with match signals inside their tenant without executing a merge, undo, or purge. Candidate pairs MUST never auto-merge or span tenants.
 
 #### Scenario: Staff compares possible duplicate pairs side by side without merging
 
 - GIVEN tenant A has an open `donor_merge_candidates` pair with match signals
 - WHEN an authorized staff member of tenant A opens duplicate review
 - THEN both candidate records and their differing fields and match signals are displayed side by side
-- AND no merge, undo, or shell purge executes in this stretch of work
+- AND no merge, undo, or shell purge executes from this review
 
 #### Scenario: Unclassified candidate record is flagged as not mergeable
 

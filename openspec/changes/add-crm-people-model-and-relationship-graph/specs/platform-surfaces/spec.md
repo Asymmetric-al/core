@@ -30,7 +30,7 @@ Mission Control MUST provide the `/crm` route family with kind-scoped lists (`/c
 - GIVEN a tenant has open `donor_merge_candidates` pairs
 - WHEN authorized staff opens `/crm/duplicates`
 - THEN each candidate pair displays side-by-side record details and match signals within the tenant
-- AND no merge, undo, or shell purge executes from this surface in this stretch of work
+- AND no merge, undo, or shell purge executes from this surface
 
 #### Scenario: Excluded routes, deferred routes, and legacy donor URLs are not served as aliases
 
@@ -43,3 +43,20 @@ Mission Control MUST provide the `/crm` route family with kind-scoped lists (`/c
 - GIVEN a signed-in donor or missionary uses the donor portal or missionary workspace
 - WHEN that user navigates their surface
 - THEN staff CRM lists, relationships, staff notes, and duplicate queues are unavailable on that surface
+
+### Requirement: One Global Search Finds Every CRM Record
+
+Mission Control MUST offer one global CRM search over party names and donor email and phone. Results MUST be grouped by kind, MUST stay inside the caller's tenant, and MUST NOT show a field the caller cannot read on the record itself.
+
+#### Scenario: Staff finds a record of any kind through global search
+
+- GIVEN a tenant has people, households, organizations, and parties of unknown kind
+- WHEN authorized staff enters at least two characters of a name, or of a donor's email or phone
+- THEN matching parties of the caller's tenant are returned grouped by kind, with unknown kinds in a group of their own
+- AND no result or snippet contains Member Care content, giving-derived facts, or a field the caller cannot read on the record itself
+
+#### Scenario: Special characters and small typing errors still find the record
+
+- GIVEN a tenant has a record named `Smith, Jr. (Bob) 100%` and one named `John Miller`
+- WHEN authorized staff searches for `Jr. (Bob) 100%` or for `Jhon Miller`
+- THEN the first search matches the characters literally and the second still finds `John Miller`

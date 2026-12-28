@@ -157,9 +157,9 @@ questions**. Benchmark source root: `https://sitestacker.training`.
   and Cmd-K search are unbuilt. The historical May 2026 `phase-05` file records
   an earlier Twenty-era slice and is not Phase 9 build evidence.
 - **Status update discipline:** Built-vs-planned flips happen **at build time**
-  per the Phase 0 Built/Live/Confirmed discipline, with the final flip to
-  `Built` evidenced by the Phase 9 evidence file (#624). Documentation work
-  (#605) marks nothing as `Built`.
+  per the Phase 0 Built/Live/Confirmed discipline, and the final flip to `Built`
+  needs recorded build and verification evidence. Documentation work (#605) marks
+  nothing as `Built`.
 - **Depends on:** #1; Phase 4 isolation plumbing + A9 merge contract; Phase 7
   party spine (as amended by Phase 9 section C2); Phase 3 projection/export
   floor. Phase 8 is a soft dependency (Audit-tab operations socket only).
@@ -170,10 +170,10 @@ questions**. Benchmark source root: `https://sitestacker.training`.
   [ADR-0247](../../adr/0247-party-model-topology-for-crm-depth.md), and the
   active OpenSpec change above. Historical pre-Phase-9 note:
   `docs/ops/phase-evidence/2026-05-14_phase-05_crm-domain-workflows.md`. Build
-  and live evidence remain pending (#624).
+  and live evidence remain pending.
 - **Open questions:** none at the party-topology or relationship-type level
   (settled by the Phase 9 PRD, ADR-0247, and the 28 December 2026 ruling on
-  unknown `party_kind`). Implementation and #624 evidence remain pending.
+  unknown `party_kind`). Implementation and its evidence remain pending.
 
 ### 3. Custom CRM fields & configurable entities
 
