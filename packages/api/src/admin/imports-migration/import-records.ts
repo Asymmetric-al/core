@@ -62,6 +62,8 @@ const importSchema = z
     name: z.string(),
     status: z.enum(IMPORT_STATUSES),
     revision: z.int().positive(),
+    updated_at: z.string().optional(),
+    edited_plan_revision: z.int().positive().nullable().optional(),
     file_id: z.guid().nullable(),
     file_name: z.string().nullable(),
     file_type: z.enum(FILE_TYPES).nullable(),
@@ -105,6 +107,7 @@ const importSchema = z
     name: row.name,
     status: row.status,
     revision: row.revision,
+    ...(row.updated_at && { updatedAt: row.updated_at }),
     file:
       row.file_id === null || row.file_type === null
         ? undefined
@@ -115,6 +118,9 @@ const importSchema = z
         ? undefined
         : {
             revision: row.plan_revision,
+            ...(row.edited_plan_revision === row.plan_revision && {
+              needsCheck: true,
+            }),
             rows: row.row_count ?? 0,
             new: row.new_count ?? 0,
             updates: row.update_count ?? 0,
@@ -182,6 +188,7 @@ export const mappingSchema = z
   .object({
     version: z.int().positive(),
     header_row: z.int().positive(),
+    has_edits: z.boolean().optional(),
     separator: z.enum(SEPARATORS).nullable(),
     text_encoding: z.literal("windows-1252").nullable(),
     sheet: z.int().positive().nullish(),
@@ -191,7 +198,14 @@ export const mappingSchema = z
   })
   .transform((row, context) => {
     const { version, header_row: headerRow, columns, confirmed } = row;
-    const shared = { version, headerRow, columns, confirmed };
+
+    const shared = {
+      version,
+      headerRow,
+      columns,
+      confirmed,
+      ...(row.has_edits && { hasEdits: true }),
+    };
 
     if (row.separator !== null) {
       return {
@@ -458,7 +472,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       ),
 
     recordColumns: async (
-      target: EditTarget,
+      target: EditTarget & { readonly resetEdits?: boolean | undefined },
       {
         columns,
         ...mapping
@@ -480,7 +494,9 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_header_row: mapping.headerRow,
               p_separator: mapping.separator ?? null,
               p_text_encoding: mapping.encoding ?? null,
-              p_columns: sentColumns(columns),
+              p_columns: target.resetEdits
+                ? { resetEdits: true, columns: sentColumns(columns) }
+                : sentColumns(columns),
               p_confirmed: mapping.confirmed,
               p_source_namespace_id: sourceNamespaceId ?? null,
             }),

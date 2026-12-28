@@ -34,8 +34,22 @@ const sourceSchema = z.object({
   tenant_id: z.guid(),
   file_id: z.guid(),
   file_type: z.enum(FILE_TYPES),
+  edit_source: z.string().nullable(),
   decisions_from: row.nullable(),
   mapping: mappingSchema,
+});
+
+const editsSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  cells: z.array(
+    z.object({
+      row,
+      column: row,
+      value: z.string().nullable(),
+      original: z.string().nullable(),
+    }),
+  ),
 });
 
 const rowsSchema = z.object({
@@ -212,6 +226,20 @@ export function openPlanChunk(
     );
 
   return {
+    readEdits: async (afterRow: number, afterColumn: number) =>
+      planAnswer(
+        editsSchema,
+        await client.rpc(
+          "read_import_cell_edits",
+          rpcArgs("read_import_cell_edits", {
+            ...held,
+            p_after_row: afterRow,
+            p_after_column: afterColumn,
+          }),
+        ),
+        tenantId,
+      ),
+
     readSource: async () =>
       planAnswer(sourceSchema, await readChunk(), tenantId),
 

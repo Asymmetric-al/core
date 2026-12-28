@@ -43,7 +43,9 @@ import type {
 import type { FileStart } from "./import-files";
 import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
+import type { EditResult } from "./plan-edits";
 import type { Refused } from "./source-binding-ports";
+import type { ImportsOperationContext } from "./with-imports-operation";
 import { sendJob } from "./telemetry";
 
 export interface ImportHandlerPorts extends ImportCommandPorts {
@@ -96,6 +98,7 @@ const wrongName = (fileName: Json | undefined) => {
 
 type Refusable =
   | CommandResult
+  | EditResult
   | DecidedResult
   | JobResult
   | ConfirmResult
@@ -315,6 +318,7 @@ function shownImport(
             new: plan.new,
             updates: plan.updates,
             needsFixing: plan.needsFixing,
+            ...(plan.needsCheck && { needsCheck: true }),
           },
     whatChanged:
       whatChanged === undefined
@@ -358,6 +362,7 @@ const shownRow =
   (hidden: boolean) =>
   ({
     cells,
+    repairs,
     match,
     changes,
     reason,
@@ -368,6 +373,7 @@ const shownRow =
     ...row
   }: RowsView["rows"][number]): RowsAnswer["rows"][number] => ({
     ...row,
+    ...(!hidden && repairs && { repairs }),
     cells: hidden || cells === undefined ? null : [...cells],
     problems: problems.map((problem) => ({ ...problem })),
     reason: reason ?? null,
@@ -612,6 +618,7 @@ export function createImportHandlers({
 
       return answerWith({
         hidden,
+        ...(!page.seesCells && { cellsWithheld: true as const }),
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
         notOpen: page.notOpen === undefined ? null : { ...page.notOpen },
@@ -621,6 +628,64 @@ export function createImportHandlers({
             choices: choices?.map((choice) => ({ ...choice })) ?? null,
           })) ?? null,
       } satisfies RowsAnswer);
+    },
+
+    async downloadRows(
+      asked: ReviewRequest,
+      audit: ImportsOperationContext["audit"],
+    ): Promise<NextResponse> {
+      const { request, subject } = asked;
+
+      if (await hidesValues(request, subject)) {
+        throw refusal("access_refused");
+      }
+
+      const result = await commands.downloadRows(
+        asked,
+        { ...(await givenIn(request)), importId: foundImport(request) },
+        audit,
+        request.signal,
+      );
+
+      if (result.outcome === "refused") {
+        throw refusal(result.code);
+      }
+
+      return new NextResponse(result.stream, {
+        headers: {
+          "cache-control": "private, no-store",
+          "content-type":
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "content-disposition": 'attachment; filename="import-rows.xlsx"',
+          "x-content-type-options": "nosniff",
+        },
+      });
+    },
+
+    async editRows(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      if (await hidesValues(asked.request, asked.subject)) {
+        throw refusal("access_refused");
+      }
+
+      const result = await commands.editRows(
+        asked,
+        { ...(await givenIn(asked.request)), importId },
+        asked.request.signal,
+      );
+
+      requireAccepted(result);
+
+      return answerWith({
+        importId: result.import.id,
+        revision: result.import.revision,
+        changed: result.changed,
+        ...(result.overBudget && { overBudget: true }),
+        ...(result.operationRevision !== undefined && {
+          operationRevision: result.operationRevision,
+        }),
+      });
     },
 
     async decide(asked: ReviewRequest): Promise<NextResponse> {

@@ -48,6 +48,7 @@ function FileNews({
   onReadAgain,
 }: Pick<PreparedStepProps, "busy"> & {
   file: PreparedFile;
+
   advice: NonNullable<PreparedFile["advice"]>;
   onReadAgain: () => void;
 }) {
@@ -86,12 +87,16 @@ export function FileStep({
   ...step
 }: PreparedStepProps & {
   file: PreparedFile;
+  reading: boolean;
+  revalidate: () => void;
+  onRowAccess: (current: boolean) => void;
   kept: RowDraft | undefined;
   onKeep: (row: RowDraft) => void;
   onReplace: () => void;
 }) {
   const { view, busy, change } = step;
   const { advice, letters, separator, sheet, sheets, state, summary } = file;
+  const [preview, setPreview] = useState(false);
   const fit = `${file.id}/${sheet}`;
   const [picked, setPicked] = useState({ fit, sheet: sheet ?? undefined });
   const chosen = picked.fit === fit ? picked.sheet : (sheet ?? undefined);
@@ -99,6 +104,12 @@ export function FileStep({
 
   const asksForSheet =
     !isUnderWay(file) && (sheets.length > 1 || state === "sheet_needed");
+
+  const asksForRows =
+    (state === "read" && letters === null && chosen === (sheet ?? undefined)) ||
+    file.otherSeparator;
+
+  const visible = !step.reading && !view.hidden && (!asksForRows || preview);
 
   const readAgain = (other?: number) => {
     if (!busy) {
@@ -126,7 +137,7 @@ export function FileStep({
         <p className="min-w-0 text-sm wrap-anywhere">
           <span className="font-medium">{FILE_WORDS.yourFile}</span>{" "}
           <span className="text-muted-foreground">
-            {file.name ?? FILE_WORDS.hiddenName}
+            {(visible ? file.name : null) ?? FILE_WORDS.hiddenName}
           </span>
         </p>
         <Button
@@ -162,10 +173,12 @@ export function FileStep({
           onRead={readAgain}
         />
       ) : null}
-      <IdReport
-        report={step.prepared.idReport ?? []}
-        workbook={file.sheet !== null}
-      />
+      {visible ? (
+        <IdReport
+          report={step.prepared.idReport ?? []}
+          workbook={file.sheet !== null}
+        />
+      ) : null}
       {letters === null ? null : (
         <FileLetters
           samples={letters.samples}
@@ -178,13 +191,11 @@ export function FileStep({
           }}
         />
       )}
-      {(state === "read" &&
-        letters === null &&
-        chosen === (sheet ?? undefined)) ||
-      file.otherSeparator ? (
+      {asksForRows ? (
         <HeaderRow
           key={`${fit}/${separator}`}
           {...step}
+          onPreview={setPreview}
           file={file}
           kept={kept}
           onKeep={onKeep}

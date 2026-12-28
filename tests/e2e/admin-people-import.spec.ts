@@ -1070,9 +1070,15 @@ test("offers no Confirm while a row needs fixing, and takes another file", async
   await confirmEach(page);
   await page.getByRole("link", { name: "1 row needs fixing" }).click();
   await expect(heading(page, "Needs fixing")).toBeFocused();
+  await expect(page.getByRole("grid", { name: "Problem cells" })).toContainText(
+    "A required value is missing.",
+  );
   await expect(
-    page.getByRole("list", { name: "Needs fixing" }).getByRole("listitem"),
-  ).toContainText("Last name: A required value is missing.");
+    button(
+      page,
+      "All like this. Leave out all rows with this problem in Last name, column 2",
+    ),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: /^Add / })).toHaveCount(0);
   await check(page);
 
@@ -1918,3 +1924,38 @@ test("shows the sheets and what an Excel file holds at every width", async ({
   await checkEachLook(page, "excel-read");
   expect(imports().failures).toEqual([]);
 });
+
+for (const width of [1280, 768, 320]) {
+  test(`#2567 corrects and replaces problem cells by keyboard at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      "First name,Last name,Email\nAna,Reyes,a@b@org\nBen,Okoro,c@b@org",
+    );
+    await confirmEach(page);
+    await press(page, page.getByRole("link", { name: "2 rows need fixing" }));
+    await expect(heading(page, "Needs fixing")).toBeFocused();
+    await check(page);
+    await press(page, page.getByRole("gridcell", { name: "a@b@org" }));
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type("ana@example.org");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("gridcell", { name: "ana@example.org" }),
+    ).toBeFocused();
+    await tabTo(page, page.getByRole("textbox", { name: "Find", exact: true }));
+    await page.keyboard.type("@b@");
+    await tabTo(page, page.getByRole("textbox", { name: "Replace with" }));
+    await page.keyboard.type("@");
+    await press(page, button(page, "Count changes"));
+    await press(page, button(page, "Replace in 1 cell"));
+    await expect(page.getByRole("gridcell", { name: "c@org" })).toBeVisible();
+    await check(page);
+    await press(page, button(page, "Check the rows again"));
+    await expect(button(page, "Add 2 people")).toBeVisible();
+  });
+}

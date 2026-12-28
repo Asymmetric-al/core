@@ -8,6 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -631,6 +632,47 @@ describe("#2568 the results of an import that updates people", () => {
 });
 
 describe("#2557 the rows of the file", () => {
+  it("rechecks the filename when Back restores a cached File step", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: 60_000 } },
+    });
+
+    const page = (mode: "hidden" | "visible") => (
+      <NuqsTestingAdapter>
+        <QueryClientProvider client={client}>
+          <Activity mode={mode}>
+            <ImportSteps importId={ID} hidden={false} />
+          </Activity>
+        </QueryClientProvider>
+      </NuqsTestingAdapter>
+    );
+
+    shows(WITH_FILE);
+    showsFile({
+      separator: ",",
+      rows: [{ row: 1, cells: ["Email"], count: 1 }],
+    });
+    const view = render(page("visible"));
+    await pass();
+    expect(screen.getByText(FILE_NAME)).toBeDefined();
+    view.rerender(page("hidden"));
+    const latest = Promise.withResolvers<Response>();
+    replies.set("GET", async () => await latest.promise);
+    view.rerender(page("visible"));
+    expect(screen.queryByText(FILE_NAME)).toBeNull();
+    await pass();
+    expect(screen.queryByText(FILE_NAME)).toBeNull();
+    latest.resolve(
+      answer({
+        ...WITH_FILE,
+        prepared: { file: { name: null }, mapping: null, fields: FIELDS },
+      }),
+    );
+    await pass();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+    expect(screen.getByRole("radio", { name: "Row 1" })).toBeDefined();
+  });
+
   it("offers no row to use before the separator is known", async () => {
     shows({
       ...WITH_FILE,

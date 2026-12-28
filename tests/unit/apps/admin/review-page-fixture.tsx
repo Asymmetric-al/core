@@ -305,13 +305,12 @@ export const pass = async (ms = 100) => {
   });
 };
 
-export const openReview = async (
+export const mountReview = async (
   server: ReviewServer,
   search = "",
   hidden = false,
 ) => {
   const client = getQueryClient();
-  client.clear();
   render(
     <NuqsTestingAdapter
       searchParams={search}
@@ -326,6 +325,15 @@ export const openReview = async (
     </NuqsTestingAdapter>,
   );
   await pass();
+};
+
+export const openReview = async (
+  server: ReviewServer,
+  search = "",
+  hidden = false,
+) => {
+  getQueryClient().clear();
+  await mountReview(server, search, hidden);
 };
 
 export const startReadingAgain = () => {

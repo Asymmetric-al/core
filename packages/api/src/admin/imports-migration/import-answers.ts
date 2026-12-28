@@ -54,6 +54,19 @@ export type KindsAnswer = z.output<typeof kindsAnswer>;
 
 export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
+export const editedAnswer = savedAnswer.extend({
+  changed: count,
+  overBudget: z.boolean().optional(),
+  operationRevision: row.optional(),
+});
+
+export const editRefusalAnswer = z.object({
+  error: z.string(),
+  code: z.string(),
+  nextStep: z.string(),
+  present: z.object({ changedAt: z.iso.datetime({ offset: true }) }).optional(),
+});
+
 export type SavedAnswer = z.output<typeof savedAnswer>;
 
 export const confirmedAnswer = savedAnswer.extend({ started: z.boolean() });
@@ -93,6 +106,7 @@ const columnRulesSchema = z.object({
 
 const mappingSchema = z.object({
   version: row.optional(),
+  hasEdits: z.boolean().optional(),
   headerRow: row,
   separator: separatorSchema.nullable(),
   sheet: row.nullable(),
@@ -221,6 +235,7 @@ export const importAnswer = z.object({
       new: count,
       updates: count,
       needsFixing: count,
+      needsCheck: z.boolean().optional(),
     })
     .nullable(),
   overrides: z
@@ -337,6 +352,7 @@ export type ProblemsAnswer = z.output<typeof problemsAnswer>;
 const notOpenSchema = z.object({ rows: count, label: z.string() });
 
 export const rowsAnswer = z.object({
+  cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
   rows: z.array(
     z.object({
@@ -345,6 +361,17 @@ export const rowsAnswer = z.object({
       cells: z
         .array(z.object({ column: row, label: z.string(), value: z.string() }))
         .nullable(),
+      excluded: z.boolean().optional(),
+      repairs: z
+        .array(
+          z.object({
+            column: row,
+            label: z.string(),
+            code: z.string(),
+            value: z.string().nullable(),
+          }),
+        )
+        .optional(),
       problems: z.array(adviceSchema.extend({ label: z.string() })),
       reason: adviceSchema.extend({ code: z.string() }).nullable(),
       address: adviceSchema.optional(),

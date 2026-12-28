@@ -436,6 +436,7 @@ export interface ImportView {
   readonly prepared:
     | {
         readonly file: FileView | undefined;
+        readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
         readonly mapping: MappingView | undefined;
         readonly fields: readonly (Pick<
@@ -474,6 +475,13 @@ type Offered = Omit<MadeDecision, "id">;
 export interface RowView {
   readonly row: number;
   readonly group: ReviewGroup;
+  readonly excluded?: boolean;
+  readonly repairs?: {
+    column: number;
+    label: string;
+    code: string;
+    value: string | null;
+  }[];
   readonly cells:
     | readonly {
         readonly column: number;
@@ -537,6 +545,7 @@ interface ReasonView {
 }
 
 export interface RowsView {
+  readonly seesCells: boolean;
   readonly outcome: "found";
   readonly rows: readonly RowView[];
   readonly nextAfterRow: number | undefined;
@@ -1067,6 +1076,18 @@ function rowView(
   return {
     row: row.row,
     group: row.group,
+    ...(mayDecide && row.excluded && { excluded: true }),
+    ...(mayDecide &&
+      row.group === "needs_fixing" &&
+      row.fixable !== undefined && {
+        repairs: row.problems.map(({ code, field, column }) => ({
+          code,
+          column,
+          label: labelOf(field, column),
+          value:
+            row.fixable?.find((cell) => cell.column === column)?.value ?? null,
+        })),
+      }),
     cells: seesCells
       ? row.cells.map(({ field, column, value }) => ({
           column,
@@ -1211,7 +1232,7 @@ export function createImportQueries({
   openReview = openImportReview,
   switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
-  const { decide } = createDataToolsAccess(access);
+  const { decide, maySeeFileName } = createDataToolsAccess(access);
 
   const refusedFor = async (
     subject: AccessSubject,
@@ -1595,7 +1616,8 @@ export function createImportQueries({
       : undefined;
 
     return {
-      fileName: file?.name,
+      hasFile: file !== undefined,
+      fileName: file && (await maySeeFileName(subject)) ? file.name : null,
       mapping:
         mapping === null
           ? undefined
@@ -1738,6 +1760,15 @@ export function createImportQueries({
 
     const { import: record, mapping } = found;
     const { plan, kind, confirmed } = record;
+
+    if (confirmed) {
+      const denied = await refusedFor(subject, "imports.view");
+
+      if (denied) {
+        return denied;
+      }
+    }
+
     const status = shownStatus(record);
     const prepare = await readRight(subject, "imports.prepare");
 
@@ -1768,6 +1799,7 @@ export function createImportQueries({
     const ready =
       !confirmed &&
       plan !== undefined &&
+      !plan.needsCheck &&
       plan.new + plan.updates > 0 &&
       plan.needsFixing === 0 &&
       plan.groups.needs_decision === 0;
@@ -2066,6 +2098,14 @@ export function createImportQueries({
         return found;
       }
 
+      if (found.confirmed) {
+        const denied = await refusedFor(subject, "imports.view");
+
+        if (denied) {
+          return denied;
+        }
+      }
+
       const holdsMovedRows =
         seesCells &&
         found.listed.some(({ row }) => row.problems.some(isMovedRow));
@@ -2110,6 +2150,7 @@ export function createImportQueries({
 
       return {
         outcome: "found",
+        seesCells,
         rows: found.listed.map(({ row, sights }) =>
           rowView(
             row,
@@ -2132,7 +2173,7 @@ export function createImportQueries({
       given: Json,
     ): Promise<OutcomeView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedOneImport(subject);
+      const refused = await refusedFor(subject, "imports.view");
 
       if (refused !== undefined) {
         return refused;

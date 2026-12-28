@@ -20,6 +20,7 @@ import {
   countsOf,
   decide,
   householdRows,
+  editRows,
   isChecked,
   NO_CHECK,
   NO_PLAN,
@@ -133,6 +134,7 @@ const UNLEASED = new Set([
 const PLAN_COMMANDS = new Set([
   "read_import_plan_job",
   "read_import_plan_chunk",
+  "read_import_cell_edits",
   "open_import_plan",
   "stage_import_plan_rows",
   "record_import_plan_rows",
@@ -150,6 +152,7 @@ const REVIEW_COMMANDS = new Set([
   "read_import_review_records",
   "read_import_review_rows",
   "decide_import_review_rows",
+  "edit_import_problem_rows",
 ]);
 
 const CLAIMS = new Set([
@@ -300,6 +303,18 @@ export function memoryWorld(
   const confirmations = new Set<string>();
   const firstImporter = new Set<string>();
   const turns: Stored[] = [];
+
+  const editReceipts = new Map<
+    string,
+    {
+      request: string;
+      revision: number;
+      changed: number;
+      actor: string;
+      action: string;
+      importId: string;
+    }
+  >();
 
   const people = new Map([
     [switches.A, person],
@@ -939,16 +954,53 @@ export function memoryWorld(
 
     const operation = text.parse(args.p_operation_id);
 
-    const saved = (outcome: string, decided: number): Answer => ({
+    const saved = (
+      outcome: string,
+      decided: number,
+      operationRevision?: number,
+    ): Answer => ({
       data: {
         outcome,
         tenant_id: tenant,
         import: { ...stored.row },
         decided,
+        changed: decided,
+        ...(operationRevision && { operationRevision }),
       },
     });
 
+    const changes =
+      args.p_action === "replace"
+        ? z
+            .object({ request: z.json(), cells: z.array(z.json()) })
+            .parse(args.p_changes)
+        : undefined;
+
+    const fingerprint = JSON.stringify([
+      user,
+      stored.row.id,
+      args.p_plan_revision,
+      args.p_expected_revision,
+      args.p_action,
+      changes?.request ?? args.p_changes,
+    ]);
+
+    const stale = {
+      data: {
+        outcome: "changed_elsewhere",
+        changed_at: new Date().toISOString(),
+      },
+    };
+
     if (steps.has(operation)) {
+      if (name === "edit_import_problem_rows") {
+        const receipt = editReceipts.get(operation);
+
+        return receipt?.request === fingerprint
+          ? saved("existing", receipt.changed, receipt.revision)
+          : stale;
+      }
+
       return saved(
         "existing",
         stored.decisions.filter(({ operation_id: made }) => made === operation)
@@ -957,6 +1009,65 @@ export function memoryWorld(
     }
 
     const plan = stored.plans.get(stored.row.plan_revision ?? 0);
+
+    if (name === "edit_import_problem_rows" && plan !== undefined) {
+      if (args.p_action === "undo") {
+        const { undoOperationId } = z
+          .object({ undoOperationId: z.guid() })
+          .parse(args.p_changes);
+
+        const prior = editReceipts.get(undoOperationId);
+
+        if (
+          !prior ||
+          prior.revision !== stored.row.revision ||
+          prior.actor !== user ||
+          prior.importId !== stored.row.id ||
+          !["fix", "replace"].includes(prior.action)
+        ) {
+          return stale;
+        }
+      }
+
+      const changed = editRows(
+        stored,
+        plan,
+        changes ? { ...args, p_changes: changes.cells } : args,
+      );
+
+      if (changed === 0) {
+        return {
+          data: {
+            outcome: "changed_elsewhere",
+            changed_at: new Date().toISOString(),
+          },
+        };
+      }
+
+      const dirty = ["fix", "replace", "undo", "restore"].includes(
+        text.parse(args.p_action),
+      );
+
+      change(stored, operation, {
+        ...countsOf(plan),
+        ...(dirty && {
+          edited_plan_revision: whole.parse(args.p_plan_revision),
+        }),
+      });
+
+      const { revision, id } = stored.row;
+      editReceipts.set(operation, {
+        request: fingerprint,
+        revision,
+        changed,
+        actor: user,
+        action: text.parse(args.p_action),
+        importId: id,
+      });
+
+      return saved("recorded", changed, revision);
+    }
+
     const decided = decide(stored, args, user);
 
     if (plan === undefined || decided === undefined) {
@@ -1940,6 +2051,10 @@ export function memoryWorld(
     }
 
     if (name === "record_data_import_file") {
+      stored.edits = [];
+      stored.lastEdit = [];
+      stored.excluded.clear();
+
       return change(stored, operation, {
         ...planGone(row),
         ...NO_CHECK,
@@ -1967,6 +2082,17 @@ export function memoryWorld(
       throw new Error("A mapping has a separator or a sheet");
     }
 
+    const reset = z
+      .object({ resetEdits: z.literal(true), columns: z.array(z.json()) })
+      .safeParse(args.p_columns);
+
+    if ((stored.edits.length || stored.excluded.size) && !reset.success) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    stored.edits = [];
+    stored.lastEdit = [];
+    stored.excluded.clear();
     mappings.push({
       file_id: row.file_id,
       version: mappings.length + 1,
@@ -1975,7 +2101,7 @@ export function memoryWorld(
       text_encoding: args.p_text_encoding ?? null,
       sheet: sheet?.ordinal ?? null,
       sheet_name: sheet?.name ?? null,
-      columns: args.p_columns ?? null,
+      columns: reset.success ? reset.data.columns : (args.p_columns ?? null),
       confirmed: args.p_confirmed ?? null,
     });
 
@@ -2004,6 +2130,8 @@ export function memoryWorld(
         row.needs_fixing_count === 0 &&
         row.needs_decision_count === 0;
 
+      const mapping = mappings[(row.mapping_version ?? 0) - 1];
+
       return {
         outcome: "found",
         import: { ...row },
@@ -2013,7 +2141,12 @@ export function memoryWorld(
         people: isCounted && plan !== undefined ? peopleIn(plan) : null,
         waits_for: waitsFor(stored),
         check_opened: plans.has(row.checking_revision ?? 0),
-        mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
+        mapping: mapping
+          ? {
+              ...mapping,
+              has_edits: stored.edits.length > 0 || stored.excluded.size > 0,
+            }
+          : null,
         left_out_fields: [...stored.leftOut.values()].map((left) => ({
           ...left,
         })),
@@ -2103,6 +2236,9 @@ export function memoryWorld(
         },
         mappings: [],
         plans: new Map(),
+        edits: [],
+        lastEdit: [],
+        excluded: new Set(),
         decisions: [],
         outcomes: new Map(),
         duplicates: new Map(),

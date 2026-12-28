@@ -517,6 +517,7 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
   });
 
   it("refuses its rollback over an Excel file, and else leaves nothing behind", async () => {
+    await db.query(migration("rollback_20270357460600_al2567_plan_edits.sql"));
     const rollback = migration(`rollback_${FORWARD}`);
 
     const closed = async (expected: number) => {

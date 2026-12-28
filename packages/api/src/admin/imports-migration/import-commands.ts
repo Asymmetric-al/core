@@ -46,6 +46,10 @@ import type {
 } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
 import { CHOICE_WORDS, columnName, lockedColumnLabel } from "./import-words";
+import { editProblemRows, editRowsSchema } from "./plan-edits";
+import type { EditResult } from "./plan-edits";
+import { downloadSchema, streamFileRows } from "./row-download";
+import type { ImportsOperationContext } from "./with-imports-operation";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch } from "./record-sight";
@@ -122,15 +126,17 @@ const startSchema = z.strictObject({
   kind: z.enum(IMPORT_KINDS),
 });
 
+const remap = { ...edit, resetEdits: z.literal(true).optional() };
+
 const headerSchema = z.union([
   z.strictObject({
-    ...edit,
+    ...remap,
     headerRow: z.int().positive(),
     separator: z.enum(SEPARATORS),
     sheet: z.undefined().optional(),
   }),
   z.strictObject({
-    ...edit,
+    ...remap,
     headerRow: z.int().positive(),
     separator: z.undefined().optional(),
     sheet: z.int().positive(),
@@ -138,7 +144,7 @@ const headerSchema = z.union([
 ]);
 
 const columnsSchema = z.strictObject({
-  ...edit,
+  ...remap,
   columns: z.array(
     z.strictObject({
       column: z.int().positive(),
@@ -584,6 +590,13 @@ export function createImportCommands({
       return await requestCheck(caller, opened, "changed_elsewhere");
     }
 
+    if (
+      found.import.plan?.revision === planRevision &&
+      found.import.plan.needsCheck
+    ) {
+      return refuse("check_out_of_date");
+    }
+
     const code = await isCurrent(caller, opened, planRevision);
 
     if (code !== undefined && code !== "check_out_of_date") {
@@ -639,6 +652,10 @@ export function createImportCommands({
       }
 
       const { headerRow, separator, sheet, ...target } = opened.request;
+
+      if (opened.found.mapping?.hasEdits && !target.resetEdits) {
+        return refuse("request_refused");
+      }
 
       const { confirmed, revision } = opened.found.import;
 
@@ -818,6 +835,10 @@ export function createImportCommands({
         ...target
       } = opened.request;
 
+      if (opened.found.mapping?.hasEdits && !target.resetEdits) {
+        return refuse("request_refused");
+      }
+
       const { mapping } = opened.found;
 
       if (mapping === null) {
@@ -934,6 +955,64 @@ export function createImportCommands({
       return requested.outcome === "refused"
         ? requested
         : withJob(requested, checkOf(requested.import));
+    },
+
+    async downloadRows(
+      caller: ReviewCaller,
+      given: Json,
+      audit?: ImportsOperationContext["audit"],
+      signal?: AbortSignal,
+    ) {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        downloadSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      if (!audit) {
+        return refuse("request_refused");
+      }
+
+      return await streamFileRows(
+        openReview(caller.assignment),
+        opened.found.import,
+        opened.found.mapping,
+        opened.request,
+        audit,
+        async () => await checkAccess(caller.subject, "imports.prepare"),
+        signal,
+      );
+    },
+
+    async editRows(
+      caller: ReviewCaller,
+      given: Json,
+      signal?: AbortSignal,
+    ): Promise<EditResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        editRowsSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      return await editProblemRows(
+        openReview(caller.assignment),
+        opened.found.import,
+        opened.found.mapping,
+        opened.request,
+        async () => await checkAccess(caller.subject, "imports.prepare"),
+        signal,
+      );
     },
 
     async decideRow(caller: ReviewCaller, given: Json): Promise<DecidedResult> {

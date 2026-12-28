@@ -58,12 +58,14 @@ export function useDecisions({
   refresh,
   countAgain,
   onDecide,
+  onRowAccess,
 }: {
   view: ImportAnswer;
   hold: () => void;
   refresh: () => Promise<void>;
   countAgain: () => Promise<void>;
   onDecide: () => void;
+  onRowAccess: (current: boolean) => void;
 }) {
   const client = useQueryClient();
   const announce = useStatusAnnouncer();
@@ -78,6 +80,8 @@ export function useDecisions({
 
   const change = useImportChange<DecidedAnswer>({
     onOutOfDate: countAgain,
+    importId: view.id,
+    onRowAccess,
     onFailed: () => {
       runDetached(countAgain());
     },

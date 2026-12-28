@@ -446,9 +446,22 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       ]);
     });
 
+    const withEdit = async (id: string) => {
+      await db.query(
+        `with edit as (
+           insert into ${T("plan_edits")} (tenant_id,environment,import_id,revision,row_number,column_number,file_id,plan_revision,edit_kind,actor_id,operation_id,retention_class)
+           select tenant_id,environment,id,revision,2,2,file_id,plan_revision,'fix',gen_random_uuid(),gen_random_uuid(),'run_evidence'
+             from ${T("imports")} where id=$1 returning *
+         ) insert into ${T("plan_edit_values")}
+           select tenant_id,environment,import_id,revision,row_number,column_number,'','Reyes','digest','plan_edit_cell_values' from edit`,
+        [id],
+      );
+    };
+
     const draftWithEverything = async () => {
       const { world } = await setup();
       const { id } = await toReview(stage(world), peopleFile(2), 1);
+      await withEdit(id);
       await db.query(
         `insert into ${T("plan_decisions")} (tenant_id, environment, import_id, plan_revision, row_number, revision, choice, reason_code, actor_id, operation_id, retention_class)
          select tenant_id, environment, import_id, plan_revision, row_number, 1, 'leave_out', 'not_needed', gen_random_uuid(), gen_random_uuid(), 'run_staging'
@@ -481,6 +494,16 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
     const FULL_ARTIFACTS = new Map([
       ["imports", draftWithEverything],
       ["uploads", fullUpload],
+      [
+        "plan_edit_values",
+        async () => {
+          const { world } = await setup();
+          const { id } = await finishedImport(world);
+          await withEdit(id);
+
+          return { tenantId: world.A, id };
+        },
+      ],
     ]);
 
     const deletions = async () => {

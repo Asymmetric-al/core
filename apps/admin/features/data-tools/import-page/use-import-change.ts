@@ -6,7 +6,7 @@ import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
 
-import { isOutOfDate, refusalOf } from "./import-api";
+import { changedAt, importScope, isOutOfDate, refusalOf } from "./import-api";
 import { isWithdrawn } from "./polling";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -29,6 +29,7 @@ export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
     readonly fileId: string;
     readonly separator?: Separator;
   };
+  readonly requiresRun?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
@@ -36,13 +37,19 @@ export const changeProblem = (error: Error | null): string =>
   isUnknownOutcome(error) ? PAGE_WORDS.notKnown : PAGE_WORDS.notDone;
 
 export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
+  importId,
   onSaved,
   onOutOfDate,
   onFailed,
+  onRowAccess,
+  onRunRefused,
 }: {
+  importId?: string;
   onSaved?: (saved: Answer) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
+  onRowAccess?: (current: boolean) => void;
+  onRunRefused?: () => void;
 }) {
   const known = useRef<{
     readonly request: ImportChange<Answer>;
@@ -50,6 +57,8 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   }>(null);
 
   return useMutation({
+    ...(importId && { mutationKey: importScope(importId) }),
+    gcTime: 0,
     mutationFn: async (asked: ImportChange<Answer>) => {
       if (known.current?.request.same !== asked.same) {
         known.current = { request: asked, ids: [] };
@@ -62,7 +71,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     },
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
-    onError: async (error) => {
+    onError: async (error, { requiresRun }) => {
       const partlySaved = (known.current?.ids.length ?? 0) > 1;
 
       if (!isUnknownOutcome(error)) {
@@ -70,6 +79,23 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
       }
 
       if (
+        requiresRun &&
+        refusalOf(error)?.code === "access_refused" &&
+        onRunRefused
+      ) {
+        onRunRefused();
+
+        return;
+      }
+
+      if (isWithdrawn(error) && onRowAccess) {
+        onRowAccess(false);
+
+        return;
+      }
+
+      if (
+        changedAt(error) !== undefined ||
         partlySaved ||
         known.current?.request.resume ||
         isWithdrawn(error) ||

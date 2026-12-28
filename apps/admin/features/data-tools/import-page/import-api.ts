@@ -1,6 +1,8 @@
 import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
 import {
   confirmedAnswer,
+  editedAnswer,
+  editRefusalAnswer,
   decidedAnswer,
   ENDS_THE_UPLOAD,
   FILE_BUCKET,
@@ -349,11 +351,13 @@ export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,
   headerRow: number,
   place: ReadPlace,
+  resetEdits = false,
 ) =>
   await post(`${importRoute(importId)}/header-row`, {
     ...edit,
     headerRow,
     ...place,
+    ...(resetEdits && { resetEdits }),
   });
 
 export const confirmColumns = async (
@@ -361,10 +365,12 @@ export const confirmColumns = async (
   columns: readonly ColumnChoice[],
   source: ImportSource | undefined,
   addressService: boolean | undefined,
+  resetEdits = false,
 ) =>
   await post(`${importRoute(importId)}/columns`, {
     ...edit,
     columns,
+    ...(resetEdits && { resetEdits }),
     addressService,
     ...(source !== undefined && { source }),
   });
@@ -429,3 +435,40 @@ const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
 
 export const isOutOfDate = (error: Error | null): boolean =>
   OUT_OF_DATE.has(refusalOf(error)?.code);
+
+export type RowEdit =
+  | { action: "fix"; row: number; column: number; seen: string; value: string }
+  | {
+      action: "replace";
+      column: number;
+      find: string;
+      replacement: string;
+      whole: boolean;
+      matchCase: boolean;
+      preview: boolean;
+    }
+  | { action: "exclude" | "restore"; row: number }
+  | { action: "excludeGroup"; column: number; problem: string }
+  | { action: "undo"; undoOperationId: string };
+
+export const editRows = async (
+  { importId, ...edit }: Edit,
+  planRevision: number,
+  request: RowEdit,
+) =>
+  await writeRouteWithRefusal(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/edits`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...request, ...edit, planRevision }),
+      }),
+    editedAnswer,
+    editRefusalAnswer,
+    CHANGE_FAILED,
+  );
+
+export const changedAt = (error: Error | null) =>
+  error instanceof RefusedWriteError
+    ? editRefusalAnswer.safeParse(error.payload).data?.present?.changedAt
+    : undefined;

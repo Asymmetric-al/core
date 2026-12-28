@@ -5,6 +5,7 @@ import type { Page, Route as PlaywrightRoute } from "@playwright/test";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
 import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
@@ -39,6 +40,7 @@ import { createImportPlanJob } from "../../../packages/api/src/admin/imports-mig
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
+import { dataToolsModule } from "../../unit/acceptance/issue-2548/data-tools-module";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
 import {
   checkRows as checkAgain,
@@ -50,7 +52,7 @@ import {
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
-import { setScenario, signedInPerson } from "./data-tools";
+import { PERSONAS, setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import { serveExcelReader } from "./excel-reader";
 import { TENANTS } from "./tenant-address";
@@ -78,6 +80,7 @@ const ROUTES = {
   "POST plan": checkRows,
   "GET rows": readRows,
   "POST decisions": decideRows,
+  "POST edits": editRows,
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
@@ -104,6 +107,7 @@ const routeName = z.enum([
   "POST plan",
   "GET rows",
   "POST decisions",
+  "POST edits",
   "GET problems",
   "POST confirm",
   "POST end",
@@ -235,6 +239,17 @@ export async function serveImports(
 
   await turnOn(s.world);
 
+  const access = dataToolsModule({ ownerGroups: {}, now: new Date() });
+  const { level, permissions } = PERSONAS[persona];
+
+  if (level) {
+    access.grantLevel(PROFILE, level, { tenantId: TENANTS.demo });
+  }
+
+  for (const permission of permissions) {
+    access.grant(PROFILE, permission, { tenantId: TENANTS.demo });
+  }
+
   const box = s.planBox;
   const waiting: (() => Promise<boolean>)[] = [];
   const holding = { checks: false, files: false };
@@ -247,12 +262,13 @@ export async function serveImports(
   const job = createPeopleImportJob({
     owners: s.owners,
     sources: bound.sources,
-    access: s.ports.access,
+    access: access.ports,
     registry: REGISTRY,
   });
 
   const ports = {
     ...s.ports,
+    access: access.ports,
     hidesValues: async (request: NextRequest) =>
       await Promise.resolve(request.cookies.has(HIDE_VALUES_COOKIE)),
     later: (task: () => Promise<boolean>) => {

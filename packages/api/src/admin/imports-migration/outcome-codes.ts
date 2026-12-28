@@ -226,6 +226,11 @@ export const OUTCOMES = {
     reason: "We couldn't read the text in this file.",
     nextStep: "Save the file again as CSV UTF-8.",
   },
+  download_over_limit: {
+    status: 422,
+    reason: "This download has more than 1,000,000 rows.",
+    nextStep: "Filter the rows first, then download again.",
+  },
   file_over_limits: {
     status: 422,
     reason: "This file holds more than we can take at once.",

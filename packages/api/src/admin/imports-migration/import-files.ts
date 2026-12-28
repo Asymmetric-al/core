@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
-import { HEADER_ROWS_OFFERED, hideLongNumbers } from "@asym/lib/import/cells";
+import {
+  HEADER_ROWS_OFFERED,
+  hideLongNumbers,
+  holdsIdentifier,
+} from "@asym/lib/import/cells";
 import { checkImportFile, importProfiles } from "@asym/lib/import/profiles";
 import type {
   ImportFileAccepted,
@@ -16,6 +20,8 @@ import {
 import type {
   ImportStagedPlanReview,
   ImportTextErrorCode,
+  ImportTextRow,
+  ImportRowGroup,
   ImportTextOptions,
   ImportTextResult,
   ImportTextSeparator,
@@ -612,24 +618,97 @@ async function* sheetOf(
   );
 }
 
+export interface EditedCell {
+  readonly row: number;
+  readonly column: number;
+  readonly value: string | null;
+  readonly original: string | null;
+}
+
+type Edits = () => AsyncIterable<EditedCell>;
+
+type ReadGroup =
+  | { readonly ok: true; readonly value: ImportRowGroup }
+  | { readonly ok: false; readonly code: ReaderCode };
+
+async function* correctedRows(
+  groups: AsyncIterable<ReadGroup>,
+  edits: Edits,
+): AsyncGenerator<ReadGroup, void> {
+  const stream = edits()[Symbol.asyncIterator]();
+
+  try {
+    let next = await stream.next();
+
+    for await (const group of groups) {
+      if (!group.ok || group.value.kind === "end") {
+        yield group.ok && !next.done
+          ? { ok: false, code: "review_stale" }
+          : group;
+
+        return;
+      }
+
+      const rows: ImportTextRow[] = [];
+
+      for (const row of group.value.rows) {
+        if (next.done || next.value.row > row.ordinal) {
+          rows.push(row);
+          continue;
+        }
+
+        const cells = [...row.cells];
+
+        while (!next.done && next.value.row <= row.ordinal) {
+          const edit = next.value;
+
+          if (
+            edit.row !== row.ordinal ||
+            edit.value === null ||
+            edit.original !== (row.cells[edit.column - 1] ?? "") ||
+            holdsIdentifier(edit.value) !== undefined
+          ) {
+            yield { ok: false, code: "review_stale" };
+
+            return;
+          }
+
+          while (cells.length < edit.column) {
+            cells.push("");
+          }
+
+          cells[edit.column - 1] = edit.value;
+          next = await stream.next();
+        }
+
+        rows.push({ ...row, cells });
+      }
+
+      yield { ok: true, value: { kind: "rows", rows } };
+    }
+  } finally {
+    await stream.return?.();
+  }
+}
+
 export const planFile = async (
   file: CleanFile,
   { headerRow, sheet, separator, encoding }: ImportMapping,
   review: ImportStagedPlanReview,
-) => {
-  if (sheet !== undefined) {
-    return await planInParts<ReaderCode>(
-      () => sheetOf(file, { sheet: sheet.ordinal, headerRow }),
-      review,
-    );
-  }
+  edits?: Edits,
+) =>
+  await planInParts<ReaderCode>(() => {
+    const groups =
+      sheet === undefined
+        ? readFrom(file.accepted, file.source, {
+            separator,
+            headerRow,
+            encoding,
+          })
+        : sheetOf(file, { sheet: sheet.ordinal, headerRow });
 
-  return await planInParts<ReaderCode>(
-    () =>
-      readFrom(file.accepted, file.source, { separator, headerRow, encoding }),
-    review,
-  );
-};
+    return edits === undefined ? groups : correctedRows(groups, edits);
+  }, review);
 
 export const requiredKeys = ({ fields }: PeopleFieldCatalog) =>
   fields.flatMap(({ key, required }) => (required ? [key] : []));

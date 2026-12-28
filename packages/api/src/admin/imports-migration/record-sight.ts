@@ -117,13 +117,15 @@ export async function readDuplicateSights(
 }
 
 export const isListed = (
-  row: Pick<ReviewRow, "reason_code" | "record_id"> & {
+  row: Pick<ReviewRow, "reason_code" | "record_id" | "excluded"> & {
     readonly group?: ReviewRow["group"] | undefined;
   },
   sights: Sights,
 ): boolean =>
   seesMatch(row, sights) &&
-  (row.group !== "left_out" || row.reason_code !== null);
+  (row.group !== "left_out" ||
+    row.reason_code !== null ||
+    row.excluded === true);
 
 type Review = ReturnType<typeof createReviewRecords>;
 

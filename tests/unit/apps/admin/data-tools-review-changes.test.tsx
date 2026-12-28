@@ -609,7 +609,10 @@ describe("#2561 values hidden in another tab", () => {
     expect(server.askedFor("GET rows").length).toBeGreaterThan(known);
 
     server.shows(importWith({ new: 5 }));
+    server.on("GET rows", () => answer(pageOf([plainRow(3, "new")])));
     await readAgain();
+    expect(rowNamed(3).textContent).toContain("row3@example.org");
+    expect(document.body.textContent).not.toContain("row2@example.org");
     expect(screen.getByRole("textbox", { name: SEARCH })).toHaveProperty(
       "value",
       "",

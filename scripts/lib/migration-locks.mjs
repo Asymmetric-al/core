@@ -171,6 +171,10 @@ export const LARGE_TABLES = Object.freeze({
     "one row per chunk of every long import or send, kept with its result",
   "public.imports_migration_staged_rows":
     "one row per file row of every checked import plan, up to millions in one file",
+  "public.imports_migration_plan_edits":
+    "one entry per cell correction or deliberate row exclusion",
+  "public.imports_migration_plan_edit_values":
+    "one pair of values per corrected cell until retention removes it",
   "public.imports_migration_plan_decisions":
     "one row per decision about a file row of a checked import plan",
   "public.imports_migration_held_rows":

@@ -147,6 +147,29 @@ export const rows = withImportsOperation(
     }),
 );
 
+export const downloadRows = withImportsOperation(
+  async ({ auth, request, sessionClient, audit }) =>
+    await handlers().downloadRows(
+      {
+        subject: accessSubject(auth),
+        assignment: reviewPerson(auth),
+        request,
+        client: sessionClient,
+      },
+      audit,
+    ),
+);
+
+export const editRows = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().editRows({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const decide = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().decide({

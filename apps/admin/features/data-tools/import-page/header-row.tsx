@@ -19,7 +19,7 @@ import {
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useId, useRef, useState } from "react";
 
 import {
   confirmHeaderRow,
@@ -30,8 +30,15 @@ import {
   refusalOf,
 } from "./import-api";
 import type { RowDraft } from "./kept-step";
-import { Choice, Notice, Problem, SubmitButton, TryAgain } from "./parts";
-import { askAgain } from "./polling";
+import {
+  ResetEdits,
+  Choice,
+  Notice,
+  Problem,
+  SubmitButton,
+  TryAgain,
+} from "./parts";
+import { askAgain, isWithdrawn } from "./polling";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
 import { runDetached } from "@/lib/detached";
 
@@ -46,20 +53,31 @@ const SEPARATORS: readonly (readonly [Separator, string])[] = [
 const isBeingChecked = (error: Error | null) =>
   refusalOf(error)?.code === "file_being_checked";
 
-const startOf = ({ cells, count }: FileStartAnswer["rows"][number]) =>
-  cells === null
+const startOf = (
+  { cells, count }: FileStartAnswer["rows"][number],
+  hide: boolean,
+) =>
+  hide || cells === null
     ? `${valuesIn(count)}. ${PAGE_WORDS.hiddenValues}.`
     : cells.join(" | ");
 
 export function HeaderRow({
   view,
   prepared,
+  reading,
+  revalidate,
+  onRowAccess,
+  onPreview,
   busy,
   change,
   file,
   kept,
   onKeep,
 }: PreparedStepProps & {
+  reading: boolean;
+  revalidate: () => void;
+  onRowAccess: (current: boolean) => void;
+  onPreview: (visible: boolean) => void;
   file: PreparedFile;
   kept: RowDraft | undefined;
   onKeep: (row: RowDraft) => void;
@@ -83,7 +101,20 @@ export function HeaderRow({
         : undefined,
   };
 
+  const [reviewed, setReviewed] = useState<number>();
+  const resetEdits = mapping?.hasEdits === true && reviewed === view.revision;
+  const needsReview = mapping?.hasEdits === true && !resetEdits;
+
   const [missing, setMissing] = useState(false);
+  const previewed = useRef(false);
+
+  const checkPreviewAccess = () => {
+    if (previewed.current) {
+      revalidate();
+    }
+
+    previewed.current = true;
+  };
 
   const start = useQuery({
     queryKey: [
@@ -94,8 +125,10 @@ export function HeaderRow({
       chosen,
       file.sheet,
     ],
-    queryFn: async ({ signal }) =>
-      await readFileStart(
+    queryFn: async ({ signal }) => {
+      checkPreviewAccess();
+
+      return await readFileStart(
         {
           importId: view.id,
           fileId: file.id,
@@ -104,8 +137,10 @@ export function HeaderRow({
         },
         chosen,
         signal,
-      ),
+      );
+    },
     gcTime: 0,
+    refetchOnMount: "always",
     retry: askAgain,
     refetchInterval: ({ state }) =>
       isBeingChecked(state.error) ? CHECK_AGAIN_MS : false,
@@ -141,7 +176,31 @@ export function HeaderRow({
 
   const separator = chosen ?? start.data?.separator ?? null;
   const beingChecked = isBeingChecked(start.error);
-  const found = start.isError ? undefined : start.data?.rows;
+
+  const withdrawn =
+    isWithdrawn(start.error) ||
+    (!view.hidden &&
+      start.data?.rows.some((row) => row.cells === null) === true);
+
+  const current = start.isSuccess && start.fetchStatus === "idle" && !withdrawn;
+
+  useLayoutEffect(() => {
+    if (withdrawn) {
+      previewed.current = false;
+    }
+
+    if (withdrawn || current) {
+      onRowAccess(!withdrawn);
+    }
+  }, [current, onRowAccess, withdrawn]);
+
+  useLayoutEffect(() => {
+    onPreview(current);
+
+    return () => onPreview(false);
+  }, [current, onPreview]);
+  const found = current ? start.data.rows : undefined;
+  const hide = view.hidden || reading;
   const known = file.state === "stopped" ? tried : file.separator;
   const isOther = separator !== null && separator !== known;
   const hasRows = found !== undefined && found.length > 0;
@@ -191,7 +250,7 @@ export function HeaderRow({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (busy || isPending) {
+            if (busy || isPending || needsReview || !current) {
               return;
             }
 
@@ -244,6 +303,7 @@ export function HeaderRow({
                   },
                   headerRow,
                   place,
+                  resetEdits,
                 ),
             });
           }}
@@ -306,12 +366,20 @@ export function HeaderRow({
                 <ul className="flex flex-col gap-1 text-muted-foreground">
                   {found.map((each) => (
                     <li key={each.row} className="line-clamp-2 wrap-anywhere">
-                      {startOf(each)}
+                      {startOf(each, hide)}
                     </li>
                   ))}
                 </ul>
               </section>
-              <SubmitButton busy={busy}>
+              {mapping?.hasEdits ? (
+                <ResetEdits
+                  checked={resetEdits}
+                  onChange={(checked) =>
+                    setReviewed(checked ? view.revision : undefined)
+                  }
+                />
+              ) : null}
+              <SubmitButton busy={busy} waits={needsReview}>
                 {FILE_WORDS.otherSeparator}
               </SubmitButton>
             </>
@@ -346,7 +414,7 @@ export function HeaderRow({
                       key={each.row}
                       id={`${id}-row-${each.row}`}
                       value={`${each.row}`}
-                      hint={startOf(each)}
+                      hint={startOf(each, hide)}
                       shortHint
                     >
                       {rowName(each.row)}
@@ -366,7 +434,17 @@ export function HeaderRow({
                   )}
                 </p>
               )}
-              <SubmitButton busy={busy}>{FILE_WORDS.takeRow}</SubmitButton>
+              {mapping?.hasEdits ? (
+                <ResetEdits
+                  checked={resetEdits}
+                  onChange={(checked) =>
+                    setReviewed(checked ? view.revision : undefined)
+                  }
+                />
+              ) : null}
+              <SubmitButton busy={busy} waits={needsReview}>
+                {FILE_WORDS.takeRow}
+              </SubmitButton>
             </>
           )}
         </form>
