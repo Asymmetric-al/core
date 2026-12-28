@@ -5421,6 +5421,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/integration/api-contract/gift-state.live.test.ts",
+    "scope": "test",
+    "line": 549,
+    "column": 29,
+    "kind": "call",
+    "name": "signIn",
+    "database": "generated"
+  },
+  {
     "file": "tests/integration/api-contract/imported-gift-corrections.live.test.ts",
     "scope": "test",
     "line": 24,
