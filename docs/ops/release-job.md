@@ -2026,23 +2026,30 @@ before the migration with the first release's apps.
 Roll back search without accents (`20270357366401`) last. Before it, roll back
 each of these that is in effect, in this order:
 
-1. person-record notes (`20270357366546`);
-2. search page limits (`20270357366544`);
-3. the Imports list outcomes (`20270357366526`), only if add-only imports is to
+1. the support source search (`20270357366585`);
+2. the note author on a person's record (`20270357366584`);
+3. person-record notes (`20270357366546`);
+4. search page limits (`20270357366544`);
+5. the Imports list outcomes (`20270357366526`), only if add-only imports is to
    be rolled back too;
-4. add-only imports (`20270357366525`), only if it is to be rolled back too;
-5. task search without accents (`20270357366405`).
+6. add-only imports (`20270357366525`), only if it is to be rolled back too;
+7. task search without accents (`20270357366405`).
 
-No rollback stops if step 3 is left out, but the Imports list
+The rollback of `20270357366546` stops with `Unexpected definition of
+public.staff_donor_activities` while step 2 is left out.
+
+No rollback stops if step 5 is left out, but the Imports list
 (`public.read_data_imports`) then fails on every call, because it reads columns
 that no longer exist.
 
 The rollback of `20270357366401` stops with `Roll back the task search first`
 while the task search is in effect, and with `Unexpected definition of
 crm_notes_page` while the notes version is in effect. Keep both checks in
-place. It does not check for search page limits or add-only imports. If it runs
-before them:
+place. It does not check for the support source search, search page limits or
+add-only imports. If it runs before them:
 
+- the list of support sources (`public.read_field_support_sources`) fails on
+  every call, because it calls the missing functions;
 - the rollback of `20270357366544` fails, because `authz.search_term` no longer
   exists. Applying `20270357366401` again on its own then brings two searches
   back without their page limits;
@@ -2050,9 +2057,9 @@ before them:
   reader (`tenant_guard.read_import_review_rows`) that calls the missing
   function.
 
-These results come from local runs (PostgreSQL 17, all 658 migrations, at most
-one test organization). The six migrations rolled back in the order above without an
-error. Applied again in the opposite order, they left the same schema and grants
+These results come from local runs (PostgreSQL 17, all 660 migrations, at most
+one test organization). The eight migrations rolled back in the order above without
+an error. Applied again in the opposite order, they left the same schema and grants
 as before.
 
 ### Applying a migration again after a rollback
