@@ -19,6 +19,8 @@ export { useAdminCrmSearch, rememberCrmRecord } from "./admin-crm-search";
 
 export { useCrmParties, useCrmPartyFacets } from "./admin-crm-parties";
 
+export { useCrmPartyViews, PartyViewError } from "./admin-crm-party-views";
+
 export {
   ImportRequestError,
   importApi,

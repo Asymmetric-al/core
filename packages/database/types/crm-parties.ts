@@ -280,21 +280,39 @@ export const partyViewTableSchema = z.enum([
 
 export type PartyViewTableId = z.infer<typeof partyViewTableSchema>;
 
-export type PartyView = {
-  id: string;
-  name: string;
-  updatedAt: string;
-  isSystem: boolean;
-  systemKey: string | null;
-  position: number | null;
-} & (
-  | { definition: PartyDefinition; visibility: "private"; viewType: "table" }
-  | { definition: null; code: "view_unusable"; error: string }
-);
+const partyViewHeader = z.object({
+  id: z.guid(),
+  name: z.string(),
+  updatedAt: z.iso.datetime({ offset: true }),
+  isSystem: z.boolean(),
+  systemKey: z.string().nullable(),
+  position: z.int().nullable(),
+});
 
-export interface PartyViewsResponse {
-  tableId: PartyViewTableId;
-  views: PartyView[];
-  defaultViewId: string;
-  canManageTenantDefaults: boolean;
-}
+export const partyViewSchema = z.union([
+  partyViewHeader.extend({
+    definition: partyDefinitionSchema.refine(
+      (definition) => definition.viewType === "table",
+    ),
+    visibility: z.literal("private"),
+    viewType: z.literal("table"),
+  }),
+  partyViewHeader.extend({
+    definition: z.null(),
+    code: z.literal("view_unusable"),
+    error: z.string(),
+  }),
+]);
+
+export type PartyView = z.infer<typeof partyViewSchema>;
+
+export const partyViewsResponseSchema = z.object({
+  tableId: partyViewTableSchema,
+  views: z.array(partyViewSchema),
+  defaultViewId: z.guid(),
+  userDefaultViewId: z.guid().nullable(),
+  tenantDefaultViewId: z.guid().nullable(),
+  canManageTenantDefaults: z.boolean(),
+});
+
+export type PartyViewsResponse = z.infer<typeof partyViewsResponseSchema>;
