@@ -10,6 +10,8 @@ import { ChevronLeft } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 
 import { WithdrawnPages } from "./restriction-pages";
+import { UpdateReaders } from "./update-readers";
+import { UPDATES_CAPABILITY } from "./update-readers-api";
 import { AliasCheckFailed, AliasWarningNotice } from "./worker-alias";
 import {
   ConfirmLevelDialog,
@@ -135,12 +137,14 @@ function WorkerDetails({
   worker,
   canChange,
   canInvite,
+  canReview,
   read,
   securityHeld,
 }: {
   worker: Worker;
   canChange: boolean;
   canInvite: boolean;
+  canReview: boolean;
   read: ReadSource;
   securityHeld: boolean;
 }) {
@@ -183,6 +187,13 @@ function WorkerDetails({
       ) : (
         <p className="text-sm text-muted-foreground">{NOT_PERMITTED_TEXT}</p>
       )}
+      {canReview ? (
+        <UpdateReaders
+          key={`readers-${worker.assignmentId}`}
+          assignmentId={worker.assignmentId}
+          workerName={worker.displayName}
+        />
+      ) : null}
     </div>
   );
 }
@@ -279,6 +290,7 @@ export function WorkerRecord() {
         worker={worker}
         canChange={canChange}
         canInvite={canInvite}
+        canReview={capabilities.includes(UPDATES_CAPABILITY)}
         read={query}
         securityHeld={securityHeld}
       />

@@ -16,6 +16,13 @@ import {
 } from "./helpers/request-scope-reads";
 import type { Person } from "./helpers/request-scope-reads";
 
+import {
+  startCaseFromHandover,
+  cleanUpHandover,
+  prepareHandover,
+  expectAccessible as expectHandoverAccessible,
+} from "./support-handover";
+
 const env = readAuthMailEnv();
 const runTag = randomUUID().slice(0, 6);
 const workerId = randomUUID();
@@ -476,5 +483,32 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
     await expect(colleague).toHaveURL(/\/care$/);
     await expect(colleague.getByText(directReason)).toBeVisible();
     await expect(notice).toHaveCount(0);
+  });
+});
+
+test.describe("A Support conversation handed to Member Care (AL-2899)", () => {
+  test.beforeAll(prepareHandover);
+
+  test.afterAll(cleanUpHandover);
+
+  test("leaves Support for good, on every open window, and reaches a carer who starts a case from it", async ({
+    browser,
+  }) => {
+    const {
+      carer,
+      purpose: handoverPurpose,
+      subject,
+      words,
+    } = await startCaseFromHandover(browser);
+
+    await expect(carer).toHaveURL(/\/care\/cases\/[0-9a-f-]{36}$/);
+    await expect(carer.getByText(handoverPurpose)).toBeVisible();
+    await expectHandoverAccessible(carer, "case");
+    await carer.getByRole("link", { name: new RegExp(subject) }).click();
+    await expect(carer.getByText(words)).toBeVisible();
+    await expect(
+      carer.getByRole("link", { name: handoverPurpose }),
+    ).toBeVisible();
+    await expectHandoverAccessible(carer, "intake-of-case");
   });
 });

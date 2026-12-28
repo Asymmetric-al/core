@@ -389,28 +389,6 @@ export async function retrieveInboundBody(
   const parsedText = received.data.text?.trim() ?? "";
   const parsedHtml = received.data.html?.trim() ?? null;
 
-  if (!parsedText && !parsedHtml) {
-    await client.rpc(
-      "inbound_email_record_body",
-      rpcArgs("inbound_email_record_body", {
-        p_expected_tenant_id: row.tenant_id,
-        p_inbound_email_id: row.id,
-        p_status: "attempt_failed",
-        p_attempts: attempts,
-        p_parsed_text: null,
-        p_parsed_html: null,
-        p_message_id_header: null,
-        p_in_reply_to_header: null,
-        p_references_headers: null,
-        p_error: "provider returned empty body",
-      }),
-    );
-
-    throw new Error(
-      "inbound_body_retrieval_failed: provider returned empty body",
-    );
-  }
-
   const headers = received.data.headers ?? null;
 
   const messageIdHeader =
@@ -427,24 +405,32 @@ export async function retrieveInboundBody(
     ? referencesHeader.split(/\s+/).filter(Boolean)
     : row.references_headers;
 
+  const empty = !parsedText && !parsedHtml;
+
   const updated = await client.rpc(
     "inbound_email_record_body",
     rpcArgs("inbound_email_record_body", {
       p_expected_tenant_id: row.tenant_id,
       p_inbound_email_id: row.id,
-      p_status: "available",
+      p_status: empty ? "attempt_failed" : "available",
       p_attempts: attempts,
-      p_parsed_text: parsedText,
-      p_parsed_html: parsedHtml,
+      p_parsed_text: empty ? null : parsedText,
+      p_parsed_html: empty ? null : parsedHtml,
       p_message_id_header: messageIdHeader,
       p_in_reply_to_header: inReplyToHeader,
       p_references_headers: referencesHeaders,
-      p_error: null,
+      p_error: empty ? "provider returned empty body" : null,
     }),
   );
 
   if (updated.error) {
-    throw new Error(`inbound_body_persist_failed: ${updated.error.message}`);
+    throw new Error("inbound_body_persist_failed");
+  }
+
+  if (empty) {
+    throw new Error(
+      "inbound_body_retrieval_failed: provider returned empty body",
+    );
   }
 
   return { status: "available", attempts };
@@ -884,15 +870,14 @@ export async function routeReadyInboundEmail(
 }
 
 /**
- * Body retrieval exhaustion: automatic attempts stopped without success. The
- * placeholder stays visible for audit and authorized staff retry; it still
- * must not become an empty Support Hub message.
+ * Exhaustion ends retrieval. The database routes the failure to Care or
+ * leaves the placeholder with Support for an authorized retry.
  */
 export async function markInboundBodyRetrievalFailed(
   client: InboundWorkflowClient,
   input: { tenantId: string; inboundEmailRowId: string },
 ): Promise<void> {
-  await client.rpc(
+  const { error } = await client.rpc(
     "inbound_email_record_body",
     rpcArgs("inbound_email_record_body", {
       p_expected_tenant_id: input.tenantId,
@@ -907,6 +892,10 @@ export async function markInboundBodyRetrievalFailed(
       p_error: null,
     }),
   );
+
+  if (error) {
+    throw new Error("inbound_body_failure_record_failed");
+  }
 }
 
 export const INBOUND_ROUTING_FAILED = "inbound_routing_failed";

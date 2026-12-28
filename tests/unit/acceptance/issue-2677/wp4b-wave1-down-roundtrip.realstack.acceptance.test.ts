@@ -287,7 +287,8 @@ describe.skipIf(!ADMIN_URL)(
                AND (p.proname LIKE 'support_%' OR p.proname LIKE 'inbound_email_%')
                AND p.proname NOT IN (
                  'inbound_email_record_routing_failure',
-                 'support_retry_inbound_routing'
+                 'support_retry_inbound_routing',
+                 'support_conversation_was_transferred'
                )) AS tg_fns,
            (SELECT count(*)::int FROM public.field_policies
              WHERE record_type = 'support_hub_report_buckets' AND tenant_id IS NULL) AS fp_rows,
@@ -314,7 +315,8 @@ describe.skipIf(!ADMIN_URL)(
                AND (p.proname LIKE 'support_%' OR p.proname LIKE 'inbound_email_%')
                AND p.proname NOT IN (
                  'inbound_email_record_routing_failure',
-                 'support_retry_inbound_routing'
+                 'support_retry_inbound_routing',
+                 'support_conversation_was_transferred'
                )) AS tg_fns,
            (SELECT count(*)::int FROM public.field_policies
              WHERE record_type = 'support_hub_report_buckets' AND tenant_id IS NULL) AS fp_rows,
