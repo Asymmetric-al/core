@@ -75,7 +75,9 @@ AS $rows$
               WHEN p.import_archived_at IS NOT NULL THEN 'archived'
               ELSE p.lifecycle_status END,
          CASE WHEN shown.named THEN p.tags END,
-         (SELECT d.id FROM public.donors AS d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id),
+         CASE WHEN shown.named THEN
+           (SELECT d.id FROM public.donors AS d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id)
+         END,
          CASE WHEN shown.named THEN
            (SELECT d.email FROM public.donors AS d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id)
          END,

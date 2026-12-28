@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import {
   ADMIN_URL,
@@ -321,6 +322,78 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
         ),
       ).resolves.toEqual([{ n: 500 }]);
     }));
+
+  it.each([
+    ["standard", null, true],
+    ["sensitive", null, true],
+    ["restricted", "First alias", false],
+    ["restricted", null, false],
+    ["high_risk", "Second alias", false],
+    ["high_risk", null, false],
+  ] as const)(
+    "links donors only for visible names at %s with alias %s in both tenants and plans",
+    (level, alias, visible) =>
+      rollback(async () => {
+        const id = fixtureIds();
+        await db.query(fixtureSql(id));
+        const as = keepAs(db, id);
+
+        for (const [tenant, claims, worker, assignment] of [
+          [id.TA, caller(id, "US", "mS", "TA"), id.pMA, id.mA],
+          [id.TB, caller(id, "UBS", "mBS", "TB"), id.pMB, id.mB],
+        ] as const) {
+          const source = await party(db, "person", tenant);
+          const survivor = await party(db, "person", tenant);
+          const sourceDonor = randomUUID();
+          const workerDonor = randomUUID();
+          await db.query(
+            `insert into donors(tenant_id,id,party_id,email) values
+             ($1,$2,$3,'source@unit.test'), ($1,$4,$5,'worker@unit.test')`,
+            [tenant, sourceDonor, source, workerDonor, worker],
+          );
+          await db.query(
+            "update parties set merged_into_party_id=$2 where id=$1",
+            [source, worker],
+          );
+
+          for (const target of [null, survivor]) {
+            await db.query(
+              "alter table public.parties disable trigger parties_alias_check",
+            );
+            await db.query(
+              "update parties set security_level=$2,public_alias=$3,merged_into_party_id=$4 where id=$1",
+              [worker, level, alias, target],
+            );
+            await db.query(
+              "alter table public.parties enable trigger parties_alias_check",
+            );
+
+            for (const join of [false, true]) {
+              const result = await as(
+                "authenticated",
+                claims,
+                `select party_id,donor_id,worker_id from public.crm_party_rows('${tenant}',null,${join})
+                 where party_id in ('${source}','${worker}') order by is_worker`,
+              );
+
+              expect(result.code, result.message).toBeNull();
+              expect(result.rows).toEqual([
+                {
+                  party_id: source,
+                  donor_id: visible ? sourceDonor : null,
+                  worker_id: null,
+                },
+                {
+                  party_id: worker,
+                  donor_id: visible ? workerDonor : null,
+                  worker_id: assignment,
+                },
+              ]);
+            }
+          }
+        }
+      }),
+  );
 
   it("returns identical rows and touch order with both plans in each selected tenant", () =>
     rollback(async () => {

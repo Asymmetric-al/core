@@ -29,6 +29,7 @@ The response contains `rows`, `limit`, `hasMore` and `nextCursor`. The server re
 ## Visible data
 
 - The list shows, sorts and searches only the first 200 characters of each party’s display name.
+- `donorId` is null when a person has no donor record or the list hides their own name.
 - `authz.staff_party_name` supplies the shown name, including the household name. For protected parties, only the alias or “Name withheld” participates in name sorting, paging and search. Email, phone, location and tags are null. These rows contribute no tags to facets.
 - Search checks only the phone shown. The first number left after trimming whitespace wins, in order of phone, mobile and work phone. Search also checks an organization’s legal name when its name is visible.
 - A general list shows no household connection for a protected person. The person’s household ID and name are null, and the household’s count includes only members whose names are visible. The household keeps its own row and remains searchable by its own shown name. Other members keep their connections.
