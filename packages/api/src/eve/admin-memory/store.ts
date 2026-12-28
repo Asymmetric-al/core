@@ -13,9 +13,9 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const entryRowSchema = z.object({
-  id: z.uuid(),
-  tenant_id: z.uuid(),
-  owner_profile_id: z.uuid(),
+  id: z.guid(),
+  tenant_id: z.guid(),
+  owner_profile_id: z.guid(),
   scope_type: z.literal("admin_private"),
   category: z.enum(EVE_ADMIN_MEMORY_CATEGORIES),
   title: z.string(),
@@ -29,15 +29,15 @@ const entryRowSchema = z.object({
 });
 
 const historyRowSchema = z.object({
-  id: z.uuid(),
-  entry_id: z.uuid(),
+  id: z.guid(),
+  entry_id: z.guid(),
   version: z.number().int().positive(),
   action: z.enum(["created", "updated", "deleted"]),
   category: z.enum(EVE_ADMIN_MEMORY_CATEGORIES),
   title: z.string(),
   content: z.string(),
   source: z.enum(["manual", "auto_save"]),
-  changed_by_profile_id: z.uuid(),
+  changed_by_profile_id: z.guid(),
   changed_at: z.string(),
 });
 
