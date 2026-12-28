@@ -142,13 +142,28 @@ type Field = "address" | "title" | "start" | "disposition";
 
 type Errors = Partial<Record<Field, string>>;
 
+type DialogState = Partial<Editing> & { open: boolean; opening: number };
+
+function opened(target: Partial<Editing>) {
+  return ({ opening }: DialogState): DialogState => ({
+    ...target,
+    open: true,
+    opening: opening + 1,
+  });
+}
+
 function VideoTools() {
   const [editor] = useLexicalComposerContext();
   const editable = useLexicalEditable();
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
-  const [dialog, setDialog] = useState<Partial<Editing> | null>(null);
-  const { video, nodeKey } = dialog ?? {};
+
+  const [dialog, setDialog] = useState<DialogState>({
+    open: false,
+    opening: 0,
+  });
+
+  const { video, nodeKey } = dialog;
   const [errors, setErrors] = useState<Errors>({});
 
   useEffect(
@@ -156,7 +171,7 @@ function VideoTools() {
       editor.registerCommand(
         EDIT_VIDEO,
         (target) => {
-          setDialog(target);
+          setDialog(opened(target));
 
           return true;
         },
@@ -180,7 +195,7 @@ function VideoTools() {
   }
 
   function close() {
-    setDialog(null);
+    setDialog((current) => ({ ...current, open: false }));
     setErrors({});
   }
 
@@ -265,11 +280,12 @@ function VideoTools() {
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => setDialog({})}
+        className="mb-2"
+        onClick={() => setDialog(opened({}))}
       >
         Add video
       </Button>
-      <Dialog open={dialog !== null} onOpenChange={close}>
+      <Dialog open={dialog.open} onOpenChange={close}>
         <DialogContent scrollable>
           <DialogHeader>
             <DialogTitle>{video ? "Edit video" : "Add video"}</DialogTitle>
@@ -279,6 +295,7 @@ function VideoTools() {
             </DialogDescription>
           </DialogHeader>
           <form
+            key={dialog.opening}
             ref={form}
             noValidate
             className="flex flex-col gap-3"
@@ -293,7 +310,7 @@ function VideoTools() {
               {...field("address")}
               type="url"
               autoComplete="off"
-              defaultValue={video && videoUrls(video).watch}
+              defaultValue={video && videoUrls({ ...video, start: 0 }).watch}
               required
             />
             {error("address")}
@@ -310,11 +327,10 @@ function VideoTools() {
               type="number"
               min={0}
               max={VIDEO_START_LIMIT}
-              defaultValue={video?.start}
+              defaultValue={video?.start === 0 ? "" : video?.start}
             />
             {error("start")}
             <RadioGroup
-              key={nodeKey ?? "new"}
               {...field("disposition")}
               aria-label="Access to the spoken words"
               defaultValue={video?.disposition}

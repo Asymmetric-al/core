@@ -81,8 +81,8 @@ function videoIdentity(url: URL) {
     const parts =
       host === "player.vimeo.com"
         ? /^\/video\/(\d+)$/.exec(path)
-        : (/^\/(\d+)(?:\/([a-f0-9]+))?$/i.exec(path) ??
-          /^\/(?:manage\/videos|channels\/[\w-]+|groups\/[\w-]+\/videos|showcase\/\d+\/video)\/(\d+)$/.exec(
+        : (/^\/(?:manage\/videos\/)?(\d+)(?:\/([a-f0-9]+))?$/i.exec(path) ??
+          /^\/(?:channels\/[\w-]+|groups\/[\w-]+\/videos|showcase\/\d+\/video)\/(\d+)$/.exec(
             path,
           ));
 

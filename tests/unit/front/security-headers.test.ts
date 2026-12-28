@@ -229,7 +229,9 @@ describe("the one header list", () => {
       "/",
       "/our-work/reading",
       "/give",
+      "/give/",
       "/missionaries",
+      "/missionaries/",
     ]) {
       const headers = headersFor(rules, address);
 

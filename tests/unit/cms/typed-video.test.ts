@@ -38,6 +38,7 @@ describe("typed video", () => {
     ["https://youtube.com/live/Qx9_rBdf-H0#t=83", youtube],
     ["https://www.youtube-nocookie.com/embed/Qx9_rBdf-H0?start=83", youtube],
     ["https://vimeo.com/123456789/aabbcc1234#t=1m23s", vimeo],
+    ["https://vimeo.com/manage/videos/123456789/aabbcc1234#t=83s", vimeo],
     ["https://player.vimeo.com/video/123456789?h=aabbcc1234#t=83s", vimeo],
     [
       "https://www.youtube.com/watch?v=Qx9_rBdf-H0&list=PL3A5&index=3&pp=ygUH&t=83s",

@@ -550,6 +550,22 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
 
       expect(contacts).toEqual([]);
       await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      const change = body.getByRole("button", { name: "Edit video" });
+      const link = edit.getByRole("textbox", { name: "Video link" });
+      const seconds = edit.getByRole("spinbutton");
+      await change.press("Enter");
+      await expect(link).toHaveValue(
+        "https://www.youtube.com/watch?v=Qx9_rBdf-H0",
+      );
+      await seconds.clear();
+      await seconds.press("Enter");
+      await change.press("Enter");
+      await expect(seconds).toHaveValue("");
+      await link.fill("https://youtu.be/Qx9_rBdf-H0?t=45");
+      await link.press("Enter");
+      await change.press("Enter");
+      await expect(seconds).toHaveValue("45");
+      await page.keyboard.press("Escape");
       await body.getByRole("button", { name: "Remove video" }).press("Enter");
       await expect(editor).toBeFocused();
       await expect(label).toHaveCount(0);

@@ -72,7 +72,7 @@ export const POLICY_PAGES = Object.freeze({
 });
 
 const VIDEO_PAGES =
-  "/((?!(?:admin|api|auth|care|checkout|choose-organization|cookies|donor-dashboard|forgot-password|funds|help|home|index|invite|lang|login|maplibre|missionary|no-access|operator|privacy|projects|register|sign|terms|web-studio|workers)(?:/|$)|(?:give|missionaries)/)[a-z0-9/-]*)";
+  "/((?!(?:admin|api|auth|care|checkout|choose-organization|cookies|donor-dashboard|forgot-password|funds|help|home|index|invite|lang|login|maplibre|missionary|no-access|operator|privacy|projects|register|sign|terms|web-studio|workers)(?:/|$)|(?:give|missionaries)/.+)[a-z0-9/-]*)";
 
 const VIDEO_PLAYERS = Object.freeze({
   "frame-src": ["https://www.youtube-nocookie.com", "https://player.vimeo.com"],
