@@ -433,54 +433,128 @@ describe("inbound routing history in workflow summaries", () => {
     ]);
   });
 
-  it.each([
+  const unavailableReads = [
     ["email_inbound_messages", "initial"],
     ["email_inbound_messages", "withdrawal"],
     ["support_inbound_routing_reviews", "pending"],
     ["support_audit_log", "history"],
     ["support_messages", "delivery"],
-  ])(
+  ] as const;
+
+  function interruptedRouting(
+    table: string,
+    phase: string,
+    includeGiving: boolean,
+    status = 400,
+  ) {
+    const run = {
+      ...rows[0],
+      dispatch_request_id: firstId,
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      subject_id: messageEmail,
+      state: "processing",
+      last_error_code: null,
+    };
+
+    return createFakeSupabaseClient(async (input) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const probe = searchParams.get("support_message_id") === "eq.withdrawn";
+
+      if (
+        phase === "concurrent outage" &&
+        pathname !== `/rest/v1/${table}` &&
+        [
+          "/rest/v1/support_audit_log",
+          "/rest/v1/support_inbound_routing_reviews",
+        ].includes(pathname)
+      ) {
+        return new Response(null, { status: 400 });
+      }
+
+      if (
+        pathname === `/rest/v1/${table}` &&
+        probe === (phase === "withdrawal")
+      ) {
+        return status === 404
+          ? new Response(null, { status })
+          : Response.json({ message: "private database details" }, { status });
+      }
+
+      if (pathname === "/rest/v1/email_inbound_messages") {
+        return Response.json([
+          { id: messageEmail, support_message_id: "message-1" },
+        ]);
+      }
+
+      if (pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
+        return Response.json(includeGiving ? [run, ...rows] : [run]);
+      }
+
+      return Response.json([]);
+    });
+  }
+
+  it.each(unavailableReads)(
     "rejects a failed %s %s read instead of showing the email as processing",
     async (table, phase) => {
-      const client = createFakeSupabaseClient(async (input) => {
-        const { pathname, searchParams } = postgrestRequestUrl(input);
-        const probe = searchParams.get("support_message_id") === "eq.withdrawn";
-
-        if (
-          pathname === `/rest/v1/${table}` &&
-          probe === (phase === "withdrawal")
-        ) {
-          return Response.json(
-            { message: "private database details" },
-            { status: 400 },
-          );
-        }
-
-        if (pathname === "/rest/v1/email_inbound_messages") {
-          return Response.json([
-            { id: messageEmail, support_message_id: "message-1" },
-          ]);
-        }
-
-        return Response.json(
-          pathname === "/rest/v1/rpc/admin_workflow_run_summaries"
-            ? [
-                {
-                  ...rows[0],
-                  product_area: "email",
-                  workflow_name: "email/inbound-email.process.requested",
-                  subject_type: "email_inbound_message",
-                  subject_id: "11111111-1111-4111-8111-111111111111",
-                  state: "processing",
-                },
-              ]
-            : [],
-        );
-      });
-
+      const client = interruptedRouting(table, phase, false);
       await expect(summaries(client)).rejects.toThrow(
         new Error(`workflow_summaries_failed: ${table}`),
       );
+    },
+  );
+
+  it.each(unavailableReads)(
+    "does not return a partial page after a %s %s refusal",
+    async (table, phase) => {
+      await expect(
+        summaries(interruptedRouting(table, phase, true, 403)),
+      ).rejects.toMatchObject({ status: 403 });
+    },
+  );
+
+  it.each(["support_inbound_routing_reviews", "support_audit_log"])(
+    "honours a %s refusal even if the other concurrent lookup fails",
+    async (table) => {
+      const client = interruptedRouting(table, "concurrent outage", true, 403);
+      await expect(summaries(client)).rejects.toMatchObject({ status: 403 });
+    },
+  );
+
+  it.each(unavailableReads)(
+    "reports a bodyless 404 from %s %s without discarding the giving row",
+    async (table, phase) => {
+      const response = await summaries(
+        interruptedRouting(table, phase, true, 404),
+      );
+
+      const body = workflowSummariesAnswerSchema.parse(await response.json());
+      expect(body.routingUnavailable).toBe(true);
+      expect(body.summaries.map((row) => row.dispatchRequestId)).toEqual([
+        "dispatch-1",
+      ]);
+    },
+  );
+
+  it.each(unavailableReads)(
+    "keeps the giving failure and its notification when %s %s is unavailable",
+    async (table, phase) => {
+      const client = interruptedRouting(table, phase, true);
+      const response = await summaries(client);
+      const body = workflowSummariesAnswerSchema.parse(await response.json());
+
+      expect(body.routingUnavailable).toBe(true);
+      expect(body.summaries).toMatchObject([
+        {
+          dispatchRequestId: "dispatch-1",
+          state: "failed",
+          notification: { level: "urgent" },
+        },
+      ]);
+      expect(body.counts).toEqual({ urgent: 1, visible: 0 });
+      expect(JSON.stringify(body)).not.toContain(messageEmail);
     },
   );
 
