@@ -20,7 +20,7 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 1. Agent picks a commit on `develop`, lists its pending migrations and [pins the source branch](production-release.md#standard-path) to that SHA.
 2. Agent [rehearses the SHA](#pull-requests-that-carry-a-migration) and records the database rehearsal pass naming it.
 3. Agent runs [full preflight in a built checkout](#switching-it-on). After exit 0, open the draft into `production` and verify all six checks at that SHA. Check `release-source-gate` on `pull_request_target`. Require successful CI and CI Integration runs on `pull_request`, including `test-e2e`, `test-e2e-cms`, `instant-nav` and `e2e-gate`.
-4. Agent compares [Core hosts](#the-core-surface-hosts), [release settings](#what-it-does), [Site presentations](#site-presentations-wp6-rest-pull-request-1) and [deployment prerequisites](deploy-checklist.md#1-pre-deploy). Record matches and any exceptions.
+4. Agent compares [Core hosts](#the-core-surface-hosts), [release settings](#what-it-does), [Site presentations](#site-presentations-wp6-rest-pull-request-1) and [deployment prerequisites](deploy-checklist.md#1-pre-deploy). Run the [settings check against the live commit](deploy-checklist.md#1-pre-deploy). Record matches and any exceptions.
 5. Agent notes the [newest restorable backup and how far back it reaches](deploy-checklist.md#1-pre-deploy) and compares [scheduled runs](#switching-it-on) with the plan's limit. If no usable backup exists or it is older than the owner accepts, stop for the owner's decision.
 6. **13 only.** A person verifies [each issuer's tax time zone](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000) and records the source for each.
 7. **13 only.** Agent checks [staging volume, active imports and Eve settings](#before-upgrading-from-release-13). Wait for import commits and reversals to finish. Record the workload and the owner's choice for Eve. Apply that choice before starting the command.
@@ -33,7 +33,7 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 
 1. Agent starts [`bun run release:production`](production-release.md#what-the-release-command-enforces). **13 only.** [Repeat the three counts](#before-upgrading-from-release-13) during local checks and stop before the push if the conditions no longer hold. Confirm a Release push run at the chosen SHA. Ordinary pushes skip `owner-approval`.
 2. Agent watches [replay, preflight and migration](#what-it-does). Match the pending files and starting heads to the record. Never cancel during migration.
-3. **13 only.** Agent runs the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) as soon as the migration commits and again minutes later. Record results and follow up on every row. Hold `ready` imports for the check after staff set the zones.
+3. **13 only.** Agent runs the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000) as soon as the migration commits and again minutes later. Record results and follow up on every row. Hold `ready` imports and imports `paused` in phase `apply` for the check after staff set the zones.
 4. Agent verifies [the gates and fingerprint](#what-it-does) passed and matches `Recorded expected heads` to both target heads.
 5. Agent checks [the build plan, staged IDs, health and route probes](#what-it-does) for every selected app. **13 only.** Expect all three.
 6. Agent matches each [live promotion](#if-a-promotion-fails-part-way) to its staged ID. With paths off, expect admin, missionary, then donor among selected apps.
@@ -169,8 +169,10 @@ WHERE needs_proof;
   For a large staging table, choose a quieter window. Wait for any batch
   that is `committing` or `reversing` to finish. A committing batch posts
   its future gifts and is absent from the [future-gift query](#import-explanations-and-gifts-dated-in-the-future-al-2671-20270357338000).
-  Ask organizations to hold ready imports until their issuer zones are
-  set and the query has cleared those imports on the new schema.
+  Ask organizations to hold imports that are `ready`, or `paused` in phase
+  `apply`, until their issuer zones are set and the query has cleared
+  those imports on the new schema. Once started or resumed, either one
+  posts its future gifts.
 
   For each legal entity, have its issuer verify the tax time zone before release.
   The column arrives with this upgrade.
@@ -3867,19 +3869,20 @@ On the upgrade from release 13, `legal_entities.tax_time_zone` starts
 `NULL`. Until staff save the issuer's zone, `import_gift_date_in_future`
 uses UTC+14. A date already reached there may still be tomorrow for that
 issuer. Repeat the query immediately after saving each zone and before
-organizations commit `ready` imports. Keep affected imports on hold and
-follow the instructions below. An import already `committing` is absent
-from the list and its future gifts are posted.
+organizations commit `ready` imports or resume imports `paused` in phase
+`apply`. Keep affected imports on hold and follow the instructions below.
+An import already `committing` is absent from the list and its future gifts
+are posted.
 
 ```sql
-SELECT b.state, r.tenant_id, r.batch_id, count(*) AS future_gifts
+SELECT b.state, r.tenant_id, r.batch_id, b.phase, count(*) AS future_gifts
   FROM private.import_batches AS b
   JOIN private.import_rows AS r ON r.tenant_id = b.tenant_id AND r.batch_id = b.id
- WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase = 'validate'))
+ WHERE (b.state IN ('validating', 'ready') OR (b.state = 'paused' AND b.phase IN ('validate', 'apply')))
    AND r.kind = 'gift'
    AND tenant_guard.import_gift_date_in_future(
          r.tenant_id, (r.payload->>'legal_entity_id')::uuid, (r.payload->>'gift_date')::date)
- GROUP BY 1, 2, 3;
+ GROUP BY 1, 2, 3, 4;
 ```
 
 For each import it lists:
@@ -3888,12 +3891,16 @@ For each import it lists:
   same file, which checks every row again and refuses the future gifts. The old
   import does not block the new one, and the purge deletes its rows after 14
   days.
-- `validating` or `paused`: change nothing in the database. Tell the organization
-  now that this file must be checked again. Its check can still end as `ready`,
-  because the rows already checked keep their result. Run the query again until
-  its check has ended. If it is then `ready`, do the same as above. If it was
-  rejected or discarded, it is no longer listed and nothing of it can be
-  imported.
+- `paused` in phase `apply`: ask the organization not to resume it. They choose
+  **Stop this import** and start a new import with the same file, which checks
+  every row again and refuses the future gifts. Gifts it already posted stay and
+  are part of the count. Refer those dated in the future to finance.
+- `validating`, or `paused` in phase `validate`: change nothing in the database.
+  Tell the organization now that this file must be checked again. Its check can
+  still end as `ready`, because the rows already checked keep their result. Run
+  the query again until its check has ended. If it is then `ready`, do the same
+  as above. If it was rejected or discarded, it is no longer listed and nothing
+  of it can be imported.
 
 If the connection is lost, follow `Recovery` in the file's header. A second run
 stops at its first check and changes nothing.
@@ -4117,10 +4124,13 @@ Read a gift without a row as follows:
 - not posted, `staged_gifts.gift_date` empty: the gift is **blocked**, for the
   reasons in the section above.
 
-Expect no rows. In psql, set `release_time` to the UTC timestamp on
-the `Applying migration 20270271020000` line of the Release migration log.
-In another SQL client, replace `:'release_time'` with that timestamp in
-single quotes. Refer any returned gifts to finance for review.
+Expect no rows. In the Release migration log, find the line
+`Applying migration 20270271020000` and take the UTC timestamp of the line
+after it: the job starts the next file, or ends the push, only once this one
+has committed. A gift posted before that moment can have no row and is not a
+fault. In psql, set `release_time` to that timestamp. In another SQL client,
+replace `:'release_time'` with it in single quotes. Refer any returned gifts
+to finance for review.
 
 ```sql
 SELECT p.tenant_id, p.id
