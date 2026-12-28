@@ -1,6 +1,10 @@
 "use client";
 
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import { z } from "zod";
 import { useMemo } from "react";
@@ -116,11 +120,13 @@ export function useCrmParties(
   query: PartyListQuery,
   earlier: (string | null)[] = [],
 ) {
+  const queryClient = useQueryClient();
+  const queryKey = [...ADMIN_CRM_RECORDS_QUERY_KEY, "listing", query] as const;
   const first: PagePosition = { after: query.after, earlier };
 
   const result = useInfiniteQuery({
     ...useListLoadOptions(ADMIN_CRM_RECORDS_QUERY_KEY),
-    queryKey: [...ADMIN_CRM_RECORDS_QUERY_KEY, "listing", query],
+    queryKey,
     initialPageParam: first,
     gcTime: query.after ? 0 : undefined,
     select: withPositions,
@@ -180,7 +186,30 @@ export function useCrmParties(
 
   const loadEarlier = () => {
     if (result.hasPreviousPage && !result.isFetching && !failure.blocking) {
-      runDetached(result.fetchPreviousPage({ cancelRefetch: false }));
+      runDetached(
+        (async () => {
+          const fetched = await result.fetchPreviousPage({
+            cancelRefetch: false,
+          });
+
+          const pages = fetched.data?.pages;
+          const starts = fetched.data?.pageStarts;
+
+          if (
+            !fetched.isError &&
+            pages &&
+            starts &&
+            pages.length > 1 &&
+            pages[0]?.nextCursor !== starts[1]
+          ) {
+            await queryClient.refetchQueries({
+              queryKey,
+              exact: true,
+              type: "active",
+            });
+          }
+        })(),
+      );
     }
   };
 

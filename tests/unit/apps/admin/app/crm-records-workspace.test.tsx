@@ -798,16 +798,17 @@ test.each([1440, 390])(
     );
 
     const request = show([partyRow], "", "all", async (params) => {
-      const row =
-        params.get("after") === cursor(20)
-          ? partyRow
-          : { ...partyRow, id: "preceding", displayName: "Previous" };
+      const nextWindow = params.get("after") === cursor(20);
+
+      const row = nextWindow
+        ? partyRow
+        : { ...partyRow, id: "preceding", displayName: "Previous" };
 
       return Response.json({
         rows: [row],
         limit: 50,
-        hasMore: false,
-        nextCursor: null,
+        hasMore: !nextWindow,
+        nextCursor: nextWindow ? null : cursor(20),
       });
     });
 

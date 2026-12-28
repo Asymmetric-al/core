@@ -402,4 +402,53 @@ describe("CRM parties", () => {
     expect(result.current.refreshError).toBeNull();
     expect(seen.slice(beforeRetry)).toEqual(["page-1"]);
   });
+
+  it("reloads the window from the earlier page when a new row shifts its seam", async () => {
+    const names = Array.from(
+      { length: 100 },
+      (_, index) => `Row ${String(index + 1).padStart(3, "0")}`,
+    );
+
+    vi.stubGlobal("fetch", async (url: string) => {
+      const after = new URL(url, "http://localhost").searchParams.get("after");
+      const start = after ? names.indexOf(after) + 1 : 0;
+      const slice = names.slice(start, start + 50);
+      const hasMore = start + 50 < names.length;
+
+      return Response.json({
+        rows: slice.map((name) => ({
+          ...partyRow,
+          id: name,
+          displayName: name,
+        })),
+        limit: 50,
+        hasMore,
+        nextCursor: hasMore ? (slice.at(-1) ?? null) : null,
+      });
+    });
+
+    const { result } = renderHook(
+      () => useCrmParties({ ...partyQuery, after: "Row 050" }, [null]),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.rows).toHaveLength(50));
+    expect(result.current.rows[0]?.id).toBe("Row 051");
+
+    names.splice(10, 0, "Row 010 new");
+
+    act(() => result.current.loadEarlier());
+    await waitFor(() =>
+      expect(result.current.rows.map((row) => row.id)).toEqual(
+        names.slice(0, 100),
+      ),
+    );
+    expect(result.current.hasMore).toBe(true);
+
+    act(() => result.current.loadMore());
+    await waitFor(() =>
+      expect(result.current.rows.map((row) => row.id)).toEqual(names),
+    );
+    expect(new Set(result.current.rows.map((row) => row.id)).size).toBe(101);
+  });
 });
