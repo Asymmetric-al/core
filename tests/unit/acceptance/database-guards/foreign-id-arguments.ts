@@ -717,6 +717,7 @@ const VALUES = new Map<string, Json>(
     "crm_party_facets.kind": null,
     "crm_party_facets.org_type": null,
     "crm_party_rows.join_touch": true,
+    "crm_relationship_list.state": "all",
     "decide_follower_request.operation": "update",
     "decide_follower_request.status": "approved",
     "invite_worker.display_name": null,
