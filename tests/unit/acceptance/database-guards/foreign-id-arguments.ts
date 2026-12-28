@@ -714,6 +714,8 @@ const VALUES = new Map<string, Json>(
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",
     "crm_donors_by_giving.sort": "total_given",
+    "crm_party_facets.kind": null,
+    "crm_party_facets.org_type": null,
     "crm_party_rows.join_touch": true,
     "decide_follower_request.operation": "update",
     "decide_follower_request.status": "approved",

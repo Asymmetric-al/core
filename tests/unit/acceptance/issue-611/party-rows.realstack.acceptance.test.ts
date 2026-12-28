@@ -15,6 +15,12 @@ import {
   joinHousehold,
 } from "../issue-570/harness";
 
+import { readColumn, readText } from "../../../fixtures/pg-results";
+import {
+  encodePartyCursor,
+  parsePartyQuery,
+} from "../../../../packages/api/src/admin/crm/parties/query";
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -685,6 +691,105 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
           tags: ["open"],
         },
       ]);
+    }));
+
+  it("keeps rows, facets, counts and filtered pages independent of sealed care cases and private notes", () =>
+    seeded(async (id, staff) => {
+      const home = await household(db, id.TA);
+      const org = await party(db, "org", id.TA);
+
+      await db.query(
+        "insert into org_profiles(tenant_id,id,org_type) values($1,$2,'school')",
+        [id.TA, org],
+      );
+      await db.query(
+        "insert into org_contacts(tenant_id,org_party_id,contact_party_id,started_at) values ($1,$2,$3,now())",
+        [id.TA, org, id.pMA],
+      );
+      await db.query(joinHousehold, [
+        id.TA,
+        home,
+        id.pM2,
+        "2020-01-01",
+        null,
+        null,
+      ]);
+      await db.query(
+        "update parties set security_level='restricted',public_alias='00 Public' where id=$1",
+        [id.pMA],
+      );
+
+      const source = `public.crm_party_rows('${id.TA}')`;
+      const filtered = `select * from ${source} where has_login`;
+      const order = "order by display_name,party_id limit 2";
+
+      async function snapshot(care: boolean) {
+        await db.query(
+          "update authz.memberships set staff_role=$1 where id=$2",
+          [care ? "member_care" : "development", id.mS],
+        );
+        await expect(
+          staff(
+            "select authz.assignment_holds('admin.crm.manage') crm,authz.assignment_holds('care.access') care",
+          ),
+        ).resolves.toEqual([{ crm: true, care }]);
+
+        const rows = await staff(`select * from ${source} order by party_id`);
+
+        const facets = await staff(
+          `select public.crm_party_facets('${id.TA}',null,null) facets`,
+        );
+
+        const counts =
+          await staff(`select count(*)::int total,count(*) filter (where has_login)::int filtered,
+            sum(member_count)::int members,sum(contact_count)::int contacts from ${source}`);
+
+        expect(counts).toEqual([
+          { total: 7, filtered: 5, members: 1, contacts: 1 },
+        ]);
+
+        const first = await staff(`${filtered} ${order}`);
+        expect(first[0]).toMatchObject({
+          party_id: id.pMA,
+          display_name: "00 Public",
+        });
+
+        const after = encodePartyCursor(
+          "all",
+          { field: "name", dir: "asc" },
+          readText(readColumn(first[1], "party_id")),
+          readText(readColumn(first[1], "display_name")),
+        );
+
+        const { cursor } = parsePartyQuery(new URLSearchParams({ after }));
+        const value = db.escapeLiteral(readText(cursor?.value));
+        const key = db.escapeLiteral(readText(cursor?.id));
+
+        const next = await staff(
+          `${filtered} and (display_name,party_id) > (${value},${key}) ${order}`,
+        );
+
+        expect(next).toHaveLength(2);
+
+        return { rows, facets, counts, first, after, next };
+      }
+
+      const before = await snapshot(false);
+      await expect(snapshot(true)).resolves.toEqual(before);
+      await expect(
+        db.query(
+          "insert into private.sealed_care_cases(tenant_id,missionary_id,created_by,request_id,purpose) values ($1,$2,$3,gen_random_uuid(),'Confidential case')",
+          [id.TA, id.mA, id.US],
+        ),
+      ).resolves.toMatchObject({ rowCount: 1 });
+      await expect(
+        db.query(
+          "insert into public.member_care_private_notes(tenant_id,missionary_id,author_user_id,content) values ($1,$2,$3,'Confidential note')",
+          [id.TA, id.mA, id.US],
+        ),
+      ).resolves.toMatchObject({ rowCount: 1 });
+      await expect(snapshot(false)).resolves.toEqual(before);
+      await expect(snapshot(true)).resolves.toEqual(before);
     }));
 
   it("requires the CRM capability in SQL for both reads", () =>
