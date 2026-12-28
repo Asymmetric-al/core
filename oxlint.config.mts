@@ -760,6 +760,7 @@ const runtimeEnv: { reason: string; names: string[] }[] = [
       "PDF_STUDIO_*",
       "RECEIPT_FILE_RENDERING_ENABLED",
       "SETTLEMENT_EVIDENCE_ENABLED",
+      "CRM_DUPLICATE_SCAN_ENABLED",
       "STRIPE_*",
       "TURNSTILE_SECRET_KEY",
       "UNSCANNED_FILE_UPLOADS_ENABLED",

@@ -312,6 +312,15 @@
       "follow_up": "#2261"
     },
     {
+      "file": "packages/api/src/workflows/functions/duplicate-scan.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [8],
+      "path_ref": "AL-513 duplicate search",
+      "reason": "D-513, Phase 4 duplicate search, 28 December 2026. One worker client calls only crm_duplicate_scans_due and scan_crm_duplicates. The former supplies opaque scan IDs. The latter enters the organization stored on that anchor and files review pairs under forced row security. No table access, no person in the result and no database call until CRM_DUPLICATE_SCAN_ENABLED is true.",
+      "follow_up": "#513"
+    },
+    {
       "file": "packages/api/src/workflows/functions/giving-contract-check.ts",
       "kind": "workflow_admin_wrapper",
       "count": 1,

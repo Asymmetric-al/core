@@ -265,6 +265,7 @@
     "./cms/media/finalize": "./src/cms/media/finalize.ts",
     "./cms/media/contain": "./src/cms/media/contain.ts",
     "./cms/media/delete": "./src/cms/media/delete.ts",
+    "./identity/dedupe/route": "./src/identity/dedupe/route.ts",
     "./identity/staff-refusal": "./src/identity/staff-refusal.ts",
     "./cms/publish/fulfil": "./src/cms/publish/fulfil.ts",
     "./cms/publish/page-publication": "./src/cms/publish/page-publication.ts",
