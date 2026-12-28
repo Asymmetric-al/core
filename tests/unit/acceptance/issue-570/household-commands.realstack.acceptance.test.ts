@@ -553,6 +553,17 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
           [A, member],
         );
         const owner = await staff(db);
+        const membership = randomUUID();
+        await db.query(
+          "insert into household_members(tenant_id,id,household_id,member_party_id,started_at) values ($1,$2,$3,$4,$5)",
+          [A, membership, house, await party(db, "person"), start],
+        );
+        await expect(
+          callAs(db, owner, "end_crm_household_member", {
+            p_tenant_id: A,
+            p_membership_id: membership,
+          }),
+        ).resolves.toMatchObject({ code: "25001" });
         await expect(
           callAs(db, owner, "add_crm_household_member", {
             p_tenant_id: A,

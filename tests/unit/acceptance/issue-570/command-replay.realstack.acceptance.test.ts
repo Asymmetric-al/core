@@ -1,3 +1,12 @@
+import { readRowId } from "../../../fixtures/pg-results";
+import {
+  giftIntake,
+  pay,
+  person as giftGiver,
+  requiredFixture,
+  seedTwoTenants,
+  uniqueEmail,
+} from "../issue-2681/wp8a-rest1-harness";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { Client } from "pg";
@@ -9,7 +18,13 @@ import { ADMIN_URL, backendPid, migration } from "../issue-2678/harness";
 import { openMailReplay } from "../issue-2681/wp8b-mail-migration-replay";
 import { blockedOrSettled } from "../shared/postgres";
 import { A, household, party, worker } from "./harness";
-import { command, createHousehold, idOf, refused } from "./commands";
+import {
+  bindImportedDonor,
+  command,
+  createHousehold,
+  idOf,
+  refused,
+} from "./commands";
 
 const files = ["al570_household_commands", "al570_organization_commands"].map(
   (s) => path.basename(migration(s)),
@@ -275,4 +290,270 @@ describe.skipIf(!ADMIN_URL)("AL-570 concurrent commands and rollback", () => {
     });
     await expect(read(events)).resolves.toEqual(kept);
   });
+
+  it.each([
+    "set_crm_party_kind",
+    "create_crm_household",
+    "add_crm_organization_contact",
+  ] as const)(
+    "%s lets a settling gift lock the giver before a lower-ID worker",
+    async (name) => {
+      await db.query("begin");
+      const { A: side } = await seedTwoTenants(db);
+      const owner = await addMember(db, side.tenant);
+      const giver = await giftGiver(db, side, { link: true, donor: true });
+      const high = requiredFixture(giver.party);
+      const low = `00000000-0000-4000-8000-${randomUUID().slice(-12)}`;
+      expect(low.localeCompare(high)).toBeLessThan(0);
+      await db.query(
+        "insert into parties(tenant_id,id,display_name,security_level,security_level_source) values($1,$2,'Field','standard','manual')",
+        [side.tenant, low],
+      );
+
+      const missionary = readRowId(
+        (
+          await db.query(
+            "insert into missionaries(tenant_id,party_id,legal_entity_id) values($1,$2,$3) returning id",
+            [side.tenant, low, side.entity],
+          )
+        ).rows[0],
+      );
+
+      const args = {
+        set_crm_party_kind: {
+          p_party_ids: `{${low},${high}}`,
+          p_kind: "person",
+        },
+        create_crm_household: {
+          p_operation_id: randomUUID(),
+          p_household: {
+            name: "Family",
+            members: [{ party_id: low }, { party_id: high }],
+          },
+        },
+        add_crm_organization_contact: {
+          p_organization_id: high,
+          p_person_id: low,
+        },
+      };
+
+      if (name === "add_crm_organization_contact") {
+        await db.query(
+          "select private.record_party_kind($1,$2,'org','staff',null,null)",
+          [side.tenant, high],
+        );
+      }
+
+      const intake = await giftIntake(db, side, {
+        actor: { user: giver.user, email: giver.email, confirmed: true },
+        lines: [{ missionary, amount: 5000 }],
+      });
+
+      await db.query("commit");
+      await first.query("begin");
+      await first.query("select id from parties where id=$1 for update", [
+        high,
+      ]);
+      await late.query("begin");
+      const holder = await backendPid(first);
+      const waiter = await backendPid(late);
+
+      const answer = callAs(late, owner, name, {
+        p_tenant_id: side.tenant,
+        ...args[name],
+      });
+
+      await expect(blockedOrSettled(db, answer, waiter, holder)).resolves.toBe(
+        true,
+      );
+      const { outcome } = await pay(first, intake);
+      await first.query("commit");
+      expect(outcome).toMatchObject({
+        outcome: "applied",
+        effect: "succeeded",
+        status: "completed",
+      });
+      await expect(answer).resolves.toMatchObject({
+        data: { outcome: name === "set_crm_party_kind" ? "done" : "added" },
+      });
+    },
+  );
+
+  it("an organization waits on the settling gift's email lock before checking the address", async () => {
+    await db.query("begin");
+    const { A: side } = await seedTwoTenants(db);
+    const owner = await addMember(db, side.tenant);
+    const email = uniqueEmail();
+    const intake = await giftIntake(db, side, { contact: { email } });
+    await db.query("commit");
+    await first.query("begin");
+    expect((await pay(first, intake)).outcome).toMatchObject({
+      outcome: "applied",
+      effect: "succeeded",
+    });
+    await late.query("begin");
+    const waiter = await backendPid(late);
+    const holder = await backendPid(first);
+
+    const answer = callAs(late, owner, "create_crm_organization", {
+      p_tenant_id: side.tenant,
+      p_operation_id: randomUUID(),
+      p_organization: { name: "Foundation", email },
+    });
+
+    await expect(blockedOrSettled(db, answer, waiter, holder)).resolves.toBe(
+      true,
+    );
+
+    const waiting = await db.query(
+      "select locktype from pg_locks where pid=$1 and not granted",
+      [waiter],
+    );
+
+    await first.query("commit");
+    await expect(answer).resolves.toEqual({ data: refused("email_taken") });
+    expect(waiting.rows).toEqual([{ locktype: "advisory" }]);
+  });
+
+  const organization = async () => {
+    await db.query("begin");
+
+    const id = idOf(
+      await command(db, "create_crm_organization", {
+        p_operation_id: randomUUID(),
+        p_organization: { name: "Charity" },
+      }),
+      "organizationId",
+    );
+
+    await db.query("commit");
+
+    return id;
+  };
+
+  it("rechecks an organization archived while a profile edit waits", async () => {
+    const id = await organization();
+    await first.query("begin");
+    await first.query(
+      "update parties set lifecycle_status='archived' where id=$1",
+      [id],
+    );
+    await expect(
+      racing("update_crm_organization", {
+        p_organization_id: id,
+        p_values: { is_matching_gift_company: true },
+      }),
+    ).resolves.toEqual({ data: refused("record_closed") });
+  });
+
+  it("rechecks a person archived while adding an organization contact", async () => {
+    const org = await organization();
+    const person = await party(db, "person");
+    await first.query("begin");
+    await first.query(
+      "update parties set lifecycle_status='archived' where id=$1",
+      [person],
+    );
+    await expect(
+      racing("add_crm_organization_contact", {
+        p_organization_id: org,
+        p_person_id: person,
+      }),
+    ).resolves.toEqual({ data: refused("record_closed", person) });
+  });
+
+  it("rejects a new head whose membership ended after the snapshot", async () => {
+    const home = await household(db);
+    const person = await party(db, "person");
+    await first.query("begin");
+
+    const membership = idOf(
+      await command(first, "add_crm_household_member", join(home, person)),
+      "membershipId",
+    );
+
+    await first.query("commit; begin");
+    await late.query("begin isolation level repeatable read");
+    await expect(
+      late.query(
+        "select id from household_members where id=$1 and ended_at is null",
+        [membership],
+      ),
+    ).resolves.toMatchObject({ rowCount: 1 });
+    await expect(
+      command(first, "end_crm_household_member", {
+        p_membership_id: membership,
+      }),
+    ).resolves.toEqual({ outcome: "changed", headCleared: false });
+    await first.query("commit");
+    await expect(
+      callAs(late, second, "update_crm_household", {
+        p_tenant_id: A,
+        p_household_id: home,
+        p_values: { head_party_id: person },
+      }),
+    ).resolves.toMatchObject({ code: "25001" });
+  });
+
+  it.each(["update_crm_organization", "set_crm_party_kind"])(
+    "%s waits for the imported donor before touching its binding",
+    async (name) => {
+      const org = name === "update_crm_organization";
+      const id = org ? await organization() : await party(db);
+
+      if (!org) {
+        await db.query(
+          "insert into donors(tenant_id,party_id) values ($1,$2)",
+          [A, id],
+        );
+        await db.query("update donors set type='Church' where party_id=$1", [
+          id,
+        ]);
+      }
+
+      await bindImportedDonor(db, id);
+      await first.query("begin");
+      await first.query("select id from donors where party_id=$1 for update", [
+        id,
+      ]);
+      await late.query("begin");
+      const holder = await backendPid(first);
+      const waiter = await backendPid(late);
+
+      const args = org
+        ? { p_organization_id: id, p_values: { name: "Revised" } }
+        : { p_party_ids: `{${id}}`, p_kind: "person" };
+
+      const answer = callAs(late, second, name, { p_tenant_id: A, ...args });
+      await expect(blockedOrSettled(db, answer, waiter, holder)).resolves.toBe(
+        true,
+      );
+
+      try {
+        await expect(
+          db.query(
+            "select party_id from private.import_bindings where party_id=$1 and touched_at is null for update nowait",
+            [id],
+          ),
+        ).resolves.toMatchObject({ rowCount: 1 });
+        await first.query(
+          "update donors set phone='5551234567' where party_id=$1",
+          [id],
+        );
+      } finally {
+        await first.query("commit");
+        await answer;
+      }
+
+      await expect(answer).resolves.toEqual({
+        data: org
+          ? { outcome: "changed" }
+          : { outcome: "done", records: [{ partyId: id, outcome: "changed" }] },
+      });
+      expect(
+        (await late.query("select phone from donors where party_id=$1", [id]))
+          .rows,
+      ).toEqual([{ phone: "5551234567" }]);
+    },
+  );
 });

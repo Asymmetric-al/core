@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { expandStoredValueSpellings } from "../../../../packages/api/src/admin/crm/filter-variants";
 import { ADMIN_URL } from "../issue-2678/harness";
 import { createAsStaff, valuesOf } from "../issue-620/harness";
-import { A, B, denied, kindOf, migrated, party } from "./harness";
+import { A, B, denied, household, kindOf, migrated, party } from "./harness";
 import {
   audit,
   command,
@@ -639,5 +639,250 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
           )
         ).rows,
       ).toHaveLength(3);
+    }));
+
+  it("opens a new contact after the previous one ended", () =>
+    rollback(async () => {
+      const org = idOf(await create(), "organizationId");
+      const person = await party(db);
+
+      const add = (p_started_at: string) =>
+        command(db, "add_crm_organization_contact", {
+          p_organization_id: org,
+          p_person_id: person,
+          p_started_at,
+        });
+
+      const first = idOf(await add("2020-01-01"), "contactId");
+      await expect(
+        command(db, "end_crm_organization_contact", {
+          p_contact_id: first,
+          p_ended_at: "2021-01-01",
+        }),
+      ).resolves.toEqual({ outcome: "changed" });
+      const next = idOf(await add("2022-01-01"), "contactId");
+      expect(next).not.toBe(first);
+      await audit(db, next, "organization.contact_add", {
+        org_party_id: org,
+        contact_party_id: person,
+        started_at: "2022-01-01T00:00:00+00:00",
+      });
+      expect(
+        (
+          await db.query(
+            "select id, ended_at is null as active from org_contacts where org_party_id=$1 order by started_at",
+            [org],
+          )
+        ).rows,
+      ).toEqual([
+        { id: first, active: false },
+        { id: next, active: true },
+      ]);
+    }));
+
+  it("repairs only supplied donor copies even when the official values are unchanged", () =>
+    rollback(async () => {
+      const id = idOf(
+        await create({ legal_name: "Official", org_type: "school" }),
+        "organizationId",
+      );
+
+      await db.query(
+        "update donors set name='Prior',organization='Other',type='church' where party_id=$1",
+        [id],
+      );
+
+      const update = (p_values: Arguments) =>
+        command(db, "update_crm_organization", {
+          p_organization_id: id,
+          p_values,
+        });
+
+      const saved = async () =>
+        (
+          await db.query(
+            "select name,organization,type from donors where party_id=$1",
+            [id],
+          )
+        ).rows;
+
+      const official = async () =>
+        (
+          await db.query(
+            "select p.updated_at::text as party,o.updated_at::text as profile from parties p join org_profiles o using(tenant_id,id) where id=$1",
+            [id],
+          )
+        ).rows;
+
+      const initial = await official();
+      await expect(update({ name: "Community" })).resolves.toEqual({
+        outcome: "changed",
+      });
+      await expect(saved()).resolves.toEqual([
+        { name: "Community", organization: "Other", type: "church" },
+      ]);
+      await audit(
+        db,
+        id,
+        "organization.update",
+        { display_name: "Community" },
+        { display_name: "Prior" },
+      );
+
+      const values = {
+        name: "Community",
+        legal_name: "Official",
+        org_type: "school",
+      };
+
+      await expect(update(values)).resolves.toEqual({ outcome: "changed" });
+      await expect(saved()).resolves.toEqual([
+        { name: "Community", organization: "Official", type: "organization" },
+      ]);
+      await audit(
+        db,
+        id,
+        "organization.update",
+        { legal_name: "Official", org_type: "organization" },
+        { legal_name: "Other", org_type: "church" },
+      );
+      await expect(official()).resolves.toEqual(initial);
+      await writesNothing(db, async () => {
+        await expect(update(values)).resolves.toEqual({ outcome: "unchanged" });
+      });
+    }));
+
+  it("advances updated_at only on the rows that change, including a newly recorded kind", () =>
+    rollback(async () => {
+      const age = async (
+        table:
+          | "parties"
+          | "households"
+          | "household_members"
+          | "org_profiles"
+          | "org_contacts"
+          | "donors",
+        id: string,
+      ) => {
+        const key = table === "donors" ? "party_id" : "id";
+        const row = `tenant_id=$1 and ${key}=$2`;
+        await expect(
+          db.query(`update ${table} set updated_at='2000-01-01' where ${row}`, [
+            A,
+            id,
+          ]),
+        ).resolves.toMatchObject({ rowCount: 1 });
+
+        return async () => {
+          const result = await db.query(
+            `select updated_at >= transaction_timestamp() as moved from ${table} where ${row}`,
+            [A, id],
+          );
+
+          expect(result.rows, table).toEqual([{ moved: true }]);
+        };
+      };
+
+      const person = await party(db);
+      const explicit = await party(db);
+      const org = idOf(await create(), "organizationId");
+      const home = await household(db);
+      const personChanged = await age("parties", person);
+      const kindChanged = await age("parties", explicit);
+      const householdChanged = await age("households", home);
+      const profileChanged = await age("org_profiles", org);
+      const donorChanged = await age("donors", org);
+
+      const member = idOf(
+        await command(db, "add_crm_household_member", {
+          p_household_id: home,
+          p_person_id: person,
+        }),
+        "membershipId",
+      );
+
+      const contact = idOf(
+        await command(db, "add_crm_organization_contact", {
+          p_organization_id: org,
+          p_person_id: person,
+        }),
+        "contactId",
+      );
+
+      const membershipChanged = await age("household_members", member);
+      const contactChanged = await age("org_contacts", contact);
+
+      const set = (p_kind: string) =>
+        command(db, "set_crm_party_kind", {
+          p_party_ids: `{${explicit}}`,
+          p_kind,
+        });
+
+      const update = (legal_name: string) =>
+        command(db, "update_crm_organization", {
+          p_organization_id: org,
+          p_values: { legal_name },
+        });
+
+      const head = (head_party_id: string) =>
+        command(db, "update_crm_household", {
+          p_household_id: home,
+          p_values: { head_party_id },
+        });
+
+      const endMember = (p_ended_at: string | null) =>
+        command(db, "end_crm_household_member", {
+          p_membership_id: member,
+          p_ended_at,
+        });
+
+      const endContact = (p_ended_at: string | null) =>
+        command(db, "end_crm_organization_contact", {
+          p_contact_id: contact,
+          p_ended_at,
+        });
+
+      await personChanged();
+      await expect(set("org")).resolves.toEqual({
+        outcome: "done",
+        records: [{ partyId: explicit, outcome: "changed" }],
+      });
+      await kindChanged();
+      await expect(update("Official")).resolves.toEqual({ outcome: "changed" });
+      await profileChanged();
+      await donorChanged();
+      await expect(head(person)).resolves.toEqual({ outcome: "changed" });
+      await householdChanged();
+      await writesNothing(db, async () => {
+        await expect(set("org")).resolves.toMatchObject({
+          records: [{ outcome: "unchanged" }],
+        });
+        await expect(set("person")).resolves.toMatchObject({
+          records: [refused("kind_is_set")],
+        });
+        await expect(update("Official")).resolves.toEqual({
+          outcome: "unchanged",
+        });
+        await expect(update("x".repeat(201))).resolves.toEqual(invalid);
+        await expect(head(person)).resolves.toEqual({ outcome: "unchanged" });
+        await expect(head(org)).resolves.toEqual(refused("not_a_person", org));
+        await expect(endMember("2001-01-01")).resolves.toEqual(invalid);
+        await expect(endContact("2001-01-01")).resolves.toEqual(invalid);
+      });
+      await expect(endMember(null)).resolves.toEqual({
+        outcome: "changed",
+        headCleared: true,
+      });
+      await membershipChanged();
+      await expect(endContact(null)).resolves.toEqual({ outcome: "changed" });
+      await contactChanged();
+      await writesNothing(db, async () => {
+        await expect(endMember(null)).resolves.toEqual({
+          outcome: "unchanged",
+        });
+        await expect(endContact(null)).resolves.toEqual({
+          outcome: "unchanged",
+        });
+      });
     }));
 });

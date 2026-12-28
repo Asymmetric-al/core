@@ -132,3 +132,21 @@ export async function audit(
     },
   ]);
 }
+
+export async function bindImportedDonor(db: Client, id: string) {
+  const owner = await staff(db);
+  const batch = randomUUID();
+  await db.query(
+    `insert into private.import_batches(tenant_id,id,source,request_id,object_key,created_by,actor_id,assignment_id,state,committed_at)
+     values($1::uuid,$2::uuid,'legacy',$3,$1::uuid::text || '/' || $2::uuid::text || '/input.ndjson',$4,$4,$5,'committed',now())`,
+    [A, batch, randomUUID(), owner.user, owner.assignment],
+  );
+
+  const binding = await db.query(
+    `insert into private.import_bindings(tenant_id,source,external_id,kind,row_hash,batch_id,row_no,target_id,party_id)
+     select tenant_id,'legacy',id::text,'donor',repeat('a',64),$2,1,id,party_id from donors where tenant_id=$1 and party_id=$3`,
+    [A, batch, id],
+  );
+
+  expect(binding.rowCount).toBe(1);
+}
