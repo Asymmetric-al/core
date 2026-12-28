@@ -10533,7 +10533,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 405,
+    "line": 406,
     "column": 30,
     "kind": "call",
     "name": "caller",
@@ -10542,7 +10542,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 494,
+    "line": 496,
     "column": 34,
     "kind": "call",
     "name": "caller",
@@ -10551,7 +10551,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 890,
+    "line": 892,
     "column": 11,
     "kind": "call",
     "name": "failingAt",
@@ -10560,7 +10560,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 1054,
+    "line": 1056,
     "column": 13,
     "kind": "call",
     "name": "failingAt",
@@ -10569,7 +10569,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 1300,
+    "line": 1302,
     "column": 19,
     "kind": "call",
     "name": "failingAt",
@@ -10578,7 +10578,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 1394,
+    "line": 1396,
     "column": 40,
     "kind": "call",
     "name": "caller",
@@ -10587,7 +10587,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 1396,
+    "line": 1398,
     "column": 24,
     "kind": "call",
     "name": "clientOf",
@@ -10596,7 +10596,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 1436,
+    "line": 1438,
     "column": 30,
     "kind": "call",
     "name": "caller",
@@ -10605,7 +10605,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 1461,
+    "line": 1463,
     "column": 34,
     "kind": "call",
     "name": "caller",
@@ -10614,7 +10614,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job-scenarios.ts",
     "scope": "test",
-    "line": 1467,
+    "line": 1469,
     "column": 32,
     "kind": "call",
     "name": "caller",
