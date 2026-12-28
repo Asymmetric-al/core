@@ -283,6 +283,162 @@ describe("the website's claim link (plan 5.2: the claim page offers the claim an
   });
 });
 
+describe("the website's own links name the website, and Core decides about the way back when the visitor follows them (FR-218)", () => {
+  const link = (host: string, to: "portal" | "claim") => {
+    const href = handOff.websiteAccountHref({
+      host,
+      siteId: SITE_A,
+      to,
+      home: handOff.websiteHomeName(host),
+      env: { NEXT_PUBLIC_DONOR_URL: `https://${CORE}` },
+    });
+
+    assert.isNotNull(href);
+    const { pathname, search } = new URL(href);
+
+    return `${pathname}${search}`;
+  };
+
+  const follow = async (path: string) =>
+    await handOff.handOffGET(get(CORE, path));
+
+  const wayBack = async (response: Response) =>
+    await handOff.readEntryGiving(
+      get(CORE, "/auth/claim", cookiePair(response)),
+    );
+
+  it.each([
+    ["portal", "/donor-dashboard"],
+    ["claim", "/auth/claim"],
+  ] as const)(
+    "carries the live home page to %s after one check at the click, and none for the link",
+    async (to, location) => {
+      const path = link(A_NAME, to);
+      expect(state.clients).toEqual([]);
+
+      const response = await follow(path);
+      expectCoreRedirect(response, location);
+      expect(state.pageReads).toEqual([{ p_host: A_NAME, p_path: "/" }]);
+      await expect(wayBack(response)).resolves.toEqual({
+        host: A_NAME,
+        href: `https://${A_NAME}/`,
+      });
+    },
+  );
+
+  it.each([
+    [
+      "the home page is withdrawn",
+      () => {
+        state.liveTenant = null;
+      },
+    ],
+    [
+      "the home page belongs to another organization",
+      () => {
+        state.liveTenant = "00000000-0000-0000-0000-000000000002";
+      },
+    ],
+    [
+      "public releases are switched off",
+      () => {
+        vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+      },
+    ],
+    [
+      "the name moved to another Site",
+      () => {
+        state.answer = () => ({
+          data: [{ tenant_id: TENANT_A, host_admitted: false }],
+          error: null,
+        });
+      },
+    ],
+    [
+      "the page check is unavailable",
+      () => {
+        state.pageReadFails = true;
+      },
+    ],
+  ])(
+    "goes on with the entry Site and no way back when %s after the link was shown",
+    async (_label, change) => {
+      const path = link(A_NAME, "claim");
+      change();
+
+      const response = await follow(path);
+      expectCoreRedirect(response, "/auth/claim");
+      expect(cookiePair(response)).toBe(
+        `${handOff.ENTRY_SITE_COOKIE}=v1.${SITE_A}.`,
+      );
+    },
+  );
+
+  it("follows a home page published after the link was shown", async () => {
+    state.liveTenant = null;
+    const path = link(A_NAME, "claim");
+    state.liveTenant = TENANT_A;
+
+    await expect(wayBack(await follow(path))).resolves.toEqual({
+      host: A_NAME,
+      href: `https://${A_NAME}/`,
+    });
+  });
+
+  it("binds nothing when the database cannot check the Site", async () => {
+    const path = link(A_NAME, "portal");
+    state.answer = () => ({ data: null, error: { message: "down" } });
+
+    const response = await follow(path);
+    expectCoreRedirect(response, "/donor-dashboard");
+    expect(entryCookie(response)).toBeNull();
+    expect(state.pageReads).toEqual([]);
+  });
+
+  it.each([
+    ["public releases are off", A_NAME, "false"],
+    ["the name has a port", `${A_NAME}:3000`, "true"],
+    ["the name ends in a dot", `${A_NAME}.`, "true"],
+  ])("names no website when %s", (_label, host, releases) => {
+    vi.stubEnv("PUBLIC_RELEASES_ENABLED", releases);
+    expect(link(host, "portal")).toBe(
+      `/auth/hand-off?site=${SITE_A}&to=portal`,
+    );
+  });
+
+  it.each([
+    ["another organization's website", [B_NAME]],
+    ["an address instead of a name", [`https://${A_NAME}/`]],
+    ["a name with a path", [`${A_NAME}/about-us`]],
+    ["a name with a port", [`${A_NAME}:3000`]],
+    ["a name with user details", [`someone@${A_NAME}`]],
+    ["two names", [A_NAME, A_NAME]],
+    ["nothing", [""]],
+  ])("takes no way back from %s", async (_label, names) => {
+    const params = new URLSearchParams({ site: SITE_A, to: "claim" });
+
+    for (const name of names) {
+      params.append("home", name);
+    }
+
+    const response = await follow(`/auth/hand-off?${params.toString()}`);
+    expectCoreRedirect(response, "/auth/claim");
+    expect(state.pageReads).toEqual([]);
+    expect(cookiePair(response)).toBe(
+      `${handOff.ENTRY_SITE_COOKIE}=v1.${SITE_A}.`,
+    );
+  });
+
+  it("still shows Core's error page for a refused return address beside the name", async () => {
+    const response = await follow(
+      `${handOffPath(SITE_A, `https://${B_NAME}/about`, "claim")}&home=${A_NAME}`,
+    );
+
+    expectCoreRedirect(await continueWithoutReturn(response), "/auth/claim");
+    expect(state.pageReads).toEqual([]);
+  });
+});
+
 describe("the return URL is checked raw, before parsing", () => {
   it.each([
     RETURN,

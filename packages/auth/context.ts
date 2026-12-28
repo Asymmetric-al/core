@@ -1,5 +1,6 @@
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 import {
+  accessTokenOfCookies,
   sessionCookieClient,
   sessionCookiePolicyForHeaders,
   sessionCookiePolicyForRequest,
@@ -51,6 +52,7 @@ import {
   createRpcAssignmentReader,
   createRpcSuspendedDonorAssignmentReader,
 } from "./principal/reader";
+import { shareReadInRender } from "./principal/render-reader";
 import {
   cannotBeAToken,
   providerDidNotAnswer,
@@ -309,7 +311,7 @@ async function createAuthContextClient(
       return null;
     }
 
-    return ports.openSession(
+    const session = ports.openSession(
       url,
       key,
       sessionCookieClient(policy, {
@@ -319,6 +321,16 @@ async function createAuthContextClient(
         },
       }).options,
     );
+
+    return request
+      ? session
+      : {
+          ...session,
+          assignments: shareReadInRender(
+            session.assignments,
+            accessTokenOfCookies(policy, cookieStore.getAll()),
+          ),
+        };
   } catch (error) {
     unstable_rethrow(error);
 
