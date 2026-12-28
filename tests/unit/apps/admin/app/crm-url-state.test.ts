@@ -1,107 +1,82 @@
 import { describe, expect, it } from "vitest";
-
 import {
-  crmUrlStateKey,
-  readCrmUrlState,
-  writeCrmUrlState,
-} from "../../../../../apps/admin/app/(app)/crm/crm-url-state";
+  createLoader,
+  createSerializer,
+} from "../../../../../apps/admin/node_modules/nuqs/dist/index.js";
+import {
+  listParsers,
+  listState,
+  listDelta,
+} from "../../../../../apps/admin/app/(app)/crm/list-address";
 
-describe("CRM list URL state", () => {
-  it("reads the defaults from an empty address", () => {
-    expect(readCrmUrlState(new URLSearchParams())).toEqual({
-      columnFilters: [],
-      sorting: [{ id: "lastTouchAt", desc: true }],
-      view: "table",
-    });
-  });
+const read = createLoader(listParsers);
+const write = createSerializer(listParsers);
 
-  it("round-trips search, filters, sort and the board view", () => {
-    const state = {
-      columnFilters: [
-        { id: "displayName", value: "hale" },
-        { id: "recordType", value: ["individual", "church"] },
-        { id: "lifecycleStatus", value: ["at_risk"] },
-        { id: "tags", value: ["board", "major donor"] },
-        { id: "portalAccessLabel", value: ["linked"] },
+describe("CRM list addresses", () => {
+  it("round-trips literal punctuation, nested filters, order and cursor, ignoring unrelated fields", () => {
+    const q = String.raw`Smith, Jr. (Bob) 100% _\ "'; --`;
+
+    const filter = {
+      and: [
+        {
+          or: [
+            { field: "tags", op: "any", value: [q] },
+            { field: "kind", op: "in", value: [null] },
+          ],
+        },
       ],
-      sorting: [{ id: "lifetimeGiving", desc: false }],
-      view: "kanban" as const,
     };
 
-    const params = writeCrmUrlState(new URLSearchParams(), state);
-
-    expect(params.get("q")).toBe("hale");
-    expect(params.getAll("recordType")).toEqual(["individual", "church"]);
-    expect(params.get("sort")).toBe("lifetimeGiving");
-    expect(params.get("dir")).toBe("asc");
-    expect(params.get("view")).toBe("board");
-    expect(readCrmUrlState(params)).toEqual(state);
-  });
-
-  it("leaves defaults out and keeps the donor and gift parameters", () => {
-    const params = writeCrmUrlState(
-      new URLSearchParams(
-        "donor=d-1&gift=g-1&email=a%40b.org&q=old&sort=displayName&dir=asc&view=board",
-      ),
-      readCrmUrlState(new URLSearchParams()),
-    );
-
-    expect(params.toString()).toBe("donor=d-1&gift=g-1");
-  });
-
-  it("reads a Support Hub email link as the search", () => {
-    expect(
-      readCrmUrlState(new URLSearchParams("email=+alice%40example.org+"))
-        .columnFilters,
-    ).toEqual([{ id: "displayName", value: "alice@example.org" }]);
-  });
-
-  it("lets a later search win over the email link", () => {
-    expect(
-      readCrmUrlState(new URLSearchParams("email=alice%40example.org&q=hale"))
-        .columnFilters,
-    ).toEqual([{ id: "displayName", value: "hale" }]);
-  });
-
-  it("folds the email link into q when the list is written", () => {
-    const address = new URLSearchParams("donor=d-1&email=alice%40example.org");
-
-    expect(writeCrmUrlState(address, readCrmUrlState(address)).toString()).toBe(
-      "donor=d-1&q=alice%40example.org",
-    );
-  });
-
-  it("drops a blank search and empty filters", () => {
-    const params = writeCrmUrlState(new URLSearchParams(), {
-      columnFilters: [
-        { id: "displayName", value: "   " },
-        { id: "recordType", value: [] },
-      ],
-      sorting: [],
-      view: "table",
+    const address = write("?donor=123&gift=456&scope=all", {
+      q,
+      filter: JSON.stringify(filter),
+      sort: "lastTouchAt:desc",
+      after: "YQ",
+      view: "board",
     });
 
-    expect(params.toString()).toBe("");
+    expect(listState("churches", read(address))).toEqual({
+      scope: "churches",
+      search: q,
+      filters: filter,
+      sort: { field: "lastTouchAt", dir: "desc" },
+      after: "YQ",
+    });
+    expect(address).toContain("donor=123&gift=456");
   });
 
-  it("ignores unknown sorts, directions and filter fields", () => {
-    expect(
-      readCrmUrlState(
-        new URLSearchParams("sort=email&dir=sideways&view=grid&color=red"),
-      ),
-    ).toEqual(readCrmUrlState(new URLSearchParams()));
-    expect(
-      readCrmUrlState(new URLSearchParams("sort=displayName&dir=sideways"))
-        .sorting,
-    ).toEqual([{ id: "displayName", desc: true }]);
+  it("only writes changes and distinguishes clearing a kind default from restoring it", () => {
+    const people = listState("people", read(""));
+    expect(people.filters).toEqual({
+      and: [{ field: "lifecycleStatus", op: "in", value: ["active"] }],
+    });
+    expect(write(listDelta(people))).toBe("");
+    const all = listState("all", read(""));
+    expect(all.filters).toEqual({ and: [] });
+    expect(write(listDelta(all))).toBe("");
+    const cleared = { ...people, filters: all.filters };
+    expect(listState("people", read(write(listDelta(cleared))))).toEqual(
+      cleared,
+    );
   });
 
-  it("gives equal states one key, whatever else is in the address", () => {
-    const a = readCrmUrlState(new URLSearchParams("q=hale&donor=d-1"));
-    const b = readCrmUrlState(new URLSearchParams("q=hale"));
-    expect(crmUrlStateKey(a)).toBe(crmUrlStateKey(b));
-    expect(crmUrlStateKey(a)).not.toBe(
-      crmUrlStateKey(readCrmUrlState(new URLSearchParams())),
+  it.each([
+    "?view=board&sort=lifetimeGiving&tag=old&status=new&portal=linked",
+    "?filter=%7B&after=$&sort=constructor:desc",
+    `?sort=kind:sideways&filter=${encodeURIComponent('{"and":[{"field":"care","op":"is","value":true}]}')}`,
+  ])("safely opens old or unknown state %s", (url) => {
+    expect(listState("people", read(url))).toEqual(
+      listState("people", read("")),
+    );
+  });
+
+  it("uses a Support email unless replaced, and never restores it after clearing", () => {
+    const old = "?email=+alice%40example.org+&donor=123";
+    const state = listState("all", read(old));
+    expect(state.search).toBe("alice@example.org");
+    expect(listState("all", read(`${old}&q=hale`)).search).toBe("hale");
+    expect(write(old, listDelta({ ...state, search: "  " }))).toBe(
+      "?donor=123",
     );
   });
 });
