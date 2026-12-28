@@ -458,7 +458,7 @@ Outside this exception, a package that adds a human entry point, a worker entry 
 
 ## Relationship graph (AL-608)
 
-[The graph reader](function-execute-grants/al-608-relationship-graph.md) checks the staff assignment, organization and `admin.crm.manage`. It reads support only for one party and only with `contributions.view_detail`. It excludes protected givers, respects giver anonymity and searches only the names that `authz.staff_party_name` shows. The graph confers no permissions. The guard gains no grants.
+[The graph reader](function-execute-grants/al-608-relationship-graph.md) checks the staff assignment, organization and `admin.crm.manage`. It reads support only for one party and only with `contributions.view_detail`. It excludes protected givers, respects giver anonymity and searches only the names that `authz.staff_party_name` shows. If either party is protected, including through a merge, the reader omits household and family links from both ends before pagination. The graph confers no permissions. The guard gains no grants.
 
 ## Party kinds and relationships (AL-570)
 

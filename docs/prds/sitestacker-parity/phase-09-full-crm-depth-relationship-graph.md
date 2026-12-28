@@ -394,13 +394,19 @@ outright. Ten moving parts:
   are never stored. The grant rules prohibit staff access to views and
   #3859 restricts direct reads of giver IDs. The function checks the current
   organization, staff assignment and `admin.crm.manage`. It searches only
-  the names displayed by `authz.staff_party_name`.
+  the names displayed by `authz.staff_party_name`. Search terms have a
+  100-character limit. Each query parameter may appear once. The server
+  rejects unknown parameters and caps positive page sizes at 100.
+  A merged party can be named only when the whole chain can be named.
   If either party is protected, omit family and household links from both
   ends before pagination, and apply the same rule to any future type that
   discloses kinship. Other links use the alias or “Name withheld”.
   Support requires one party and `contributions.view_detail`. The response
   reports `supportsIncluded`. Protected givers are always omitted. Anonymous
-  giving follows the staff giving readers. Exclude hidden pairs before
+  giving follows the staff giving readers, including giver preferences.
+  Names and kinship follow the party's security level. Giving also uses
+  `public.donor_is_restricted_party` to check every linked party.
+  Exclude hidden pairs before
   counting or choosing a cursor. The policy resolves both parties without
   the 100-gift limit or raw worker grouping in `buildSupportSummary`. (D2.)
 
@@ -641,11 +647,17 @@ outright. Ten moving parts:
   after corrections and reversals, from today minus 364 days through today
   in UTC. Resolve a line to its own worker or the worker of its fund.
   The person record uses only the direct worker for older gifts.
-  Current recurring intent includes a proven, active monthly gift with
-  confirmed control and no pause, or an active older pledge whose next
-  payment is due today or later and whose end date has not passed.
-  A fixed-total pledge needs explicit qualification. No field marks one
-  as qualifying today. Promises never enter cash-received totals.
+  A monthly gift must be active and proven, with a next payment date.
+  Use its newest cohort only. It must be managed in test mode, on a
+  connected account with a schedule. At least one current leg must
+  exist and each needs a subscription. A requested pause still counts
+  until it takes effect. Paused gifts and uncertain control do not count.
+  Older pledges give no proof of control. No field marks a qualifying
+  fixed-total pledge today. Promises never enter cash-received totals.
+  An unreadable correction stops the support read. An ended-only list
+  or a type filter that excludes support skips giving entirely.
+  A stored link is open when its start is absent or has arrived and its
+  end is absent or still in the future.
 - **B4 — Derived-roles view.** Frozen output contract
   `(party_id, role_key, since/until, provenance)`; schema-shape-tested.
 - **B5 — Header/overview read model.** The A10 header contract in one query
@@ -854,7 +866,7 @@ one each):**
 
 | Launch type(s)                                                                      | Disposition                                                                                                                                      |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| donor/church/household supports missionary or project (covers 3)                    | **Derived** (`supports_policy_v1` over the ledger)                                                                                               |
+| giver supports missionary (v1 covers missionary recipients only)                    | **Derived** (`supports_policy_v1` over the ledger)                                                                                               |
 | person belongs to household                                                         | **Derived** (`household_members`)                                                                                                                |
 | contact/signer for church, org, foundation (covers 3)                               | **Derived** (`org_contacts`)                                                                                                                     |
 | person belongs to church (member/attender via `relationship_role`)                  | **Stored seed**                                                                                                                                  |
