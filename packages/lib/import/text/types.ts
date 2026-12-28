@@ -108,6 +108,7 @@ export interface ImportTextRow {
   readonly malformedColumns: readonly number[];
   readonly paddedColumns?: readonly number[] | undefined;
   readonly partialDates?: readonly number[] | undefined;
+  readonly errorColumns?: readonly number[] | undefined;
 }
 
 export interface ImportText {
@@ -205,6 +206,7 @@ export interface ImportPlanProblem {
     | "missing_value"
     | "number_for_word"
     | "shifted_row"
+    | "spreadsheet_error"
     | "totals_row";
   readonly column: number;
   readonly field: string | null;

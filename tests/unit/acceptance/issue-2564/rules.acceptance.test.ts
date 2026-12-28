@@ -268,6 +268,140 @@ describe("#2564 dates of a workbook", () => {
     ]);
   });
 
+  it("reports a formula in a partial-date column as unread date, not partial_date", async () => {
+    const planned = await planOf(
+      {
+        styles: DATE_STYLES,
+        sheets: [
+          {
+            rows: [
+              row(1, text("A1", "Name"), text("B1", "Born")),
+              row(
+                2,
+                text("A2", "Ada"),
+                '<c r="B2" s="2"><f>TODAY()</f><v>45352</v></c>',
+              ),
+            ].join(""),
+          },
+        ],
+      },
+      ["name", "born"],
+    );
+
+    await expect(rowsIn(planned)).resolves.toMatchObject([
+      {
+        disposition: "needs_correction",
+        problems: [{ code: "date_not_read", column: 2, value: "=TODAY()" }],
+      },
+    ]);
+  });
+
+  it("catches leading-zero padding on conditional formats with a text section", async () => {
+    const planned = await planOf(
+      {
+        styles:
+          '<numFmts count="1"><numFmt numFmtId="170" formatCode="[&lt;=99999]00000;00000-0000;@"/></numFmts><cellXfs><xf/><xf numFmtId="170"/></cellXfs>',
+        sheets: [
+          {
+            rows: [
+              row(1, text("A1", "Name"), text("B1", "Id")),
+              row(2, text("A2", "Ada"), '<c r="B2" s="1"><v>100000</v></c>'),
+            ].join(""),
+          },
+        ],
+      },
+      ["name", "id"],
+    );
+
+    await expect(rowsIn(planned)).resolves.toMatchObject([
+      {
+        disposition: "needs_correction",
+        effects: [],
+        problems: [{ code: "lost_zeros", column: 2, value: "100000" }],
+      },
+    ]);
+  });
+
+  it("sends Excel error cells in matched columns to Needs fixing, ignores them in left-out columns, and keeps typed #N/A as text", async () => {
+    const planned = await planOf(
+      {
+        sheets: [
+          {
+            rows: [
+              row(
+                1,
+                text("A1", "Name"),
+                text("B1", "Email"),
+                text("C1", "Extra"),
+              ),
+              row(
+                2,
+                text("A2", "Ada"),
+                '<c r="B2" t="e"><v>#N/A</v></c>',
+                text("C2", "ok"),
+              ),
+              row(
+                3,
+                text("A3", "Bo"),
+                '<c r="B3" t="e"><v>#REF!</v></c>',
+                text("C3", "ok"),
+              ),
+              row(
+                4,
+                text("A4", "Cy"),
+                text("B4", "cy@example.org"),
+                '<c r="C4" t="e"><v>#VALUE!</v></c>',
+              ),
+              row(5, text("A5", "#N/A"), text("B5", "na@example.org")),
+            ].join(""),
+          },
+        ],
+      },
+      ["name", "email", null],
+    );
+
+    await expect(rowsIn(planned)).resolves.toMatchObject([
+      {
+        ordinal: 2,
+        disposition: "needs_correction",
+        effects: [],
+        problems: [
+          {
+            code: "spreadsheet_error",
+            field: "email",
+            column: 2,
+            value: "#N/A",
+          },
+        ],
+      },
+      {
+        ordinal: 3,
+        disposition: "needs_correction",
+        effects: [],
+        problems: [
+          {
+            code: "spreadsheet_error",
+            field: "email",
+            column: 2,
+            value: "#REF!",
+          },
+        ],
+      },
+      {
+        ordinal: 4,
+        disposition: "proposed",
+        effects: [{ value: "Cy" }, { value: "cy@example.org" }],
+        problems: [],
+      },
+      {
+        ordinal: 5,
+        disposition: "proposed",
+        effects: [{ value: "#N/A" }, { value: "na@example.org" }],
+        problems: [],
+      },
+    ]);
+  });
+
   it.each(DATE_FORMATS)("reads an ISO date in a column of %s", (format) => {
     expect(readDate("2024-01-31", format)).toBe("2024-01-31");
     expect(readDate("2024-01-31T18:00:00", format)).toBe("2024-01-31");

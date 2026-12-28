@@ -243,6 +243,7 @@ export const PROBLEM_CODES = [
   "scientific_id",
   "scientific_number",
   "shifted_row",
+  "spreadsheet_error",
   "totals_row",
   "unusable_id",
   "value_not_accepted",
