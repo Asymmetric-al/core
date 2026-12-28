@@ -112,7 +112,7 @@ function donor(index: number, anonymous = false): Donor {
     id: `donor-${index}`,
     name: `Partner ${String(index).padStart(2, "0")}`,
     initials: "PT",
-    type: "Individual",
+    type: "Person",
     status: "Active",
     total_given: 100,
     last_gift_date: null,

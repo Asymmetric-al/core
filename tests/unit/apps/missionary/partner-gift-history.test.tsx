@@ -160,6 +160,7 @@ function workspaceClient({
         : withPostedGift.map((donor_id) => ({ donor_id })),
     ],
     ["rpc/missionary_own_legacy_gifts", older === "unavailable" ? [] : older],
+    ["rpc/missionary_partner_kinds", []],
     ["rpc/missionary_removed_update_readers", []],
     ["rpc/missionary_own_pledge_rows", []],
     [

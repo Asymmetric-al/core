@@ -813,7 +813,7 @@ function partner(
   id: string,
   name: string,
   fixture: {
-    type: "Individual" | "Organization" | "Church";
+    type: "Person" | "Organization" | "Church";
     status: "Active" | "Lapsed" | "New" | "At Risk";
     frequency: RecurringGift["frequency"];
     last_gift_date: string | null;
@@ -861,7 +861,7 @@ function partner(
 
 const PARTNERS = [
   partner("partner-avery", "Avery Brooks", {
-    type: "Individual",
+    type: "Person",
     status: "Active",
     frequency: "Monthly",
     last_gift_date: `${YEAR}-03-01`,
@@ -892,7 +892,7 @@ const PARTNERS = [
   }),
   // The stored frequency still says Monthly, but no pledge is active.
   partner("partner-morgan", "Morgan Lee", {
-    type: "Individual",
+    type: "Person",
     status: "Lapsed",
     frequency: "Monthly",
     last_gift_date: `${YEAR - 1}-06-01`,

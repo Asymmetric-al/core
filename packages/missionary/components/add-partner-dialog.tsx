@@ -33,9 +33,10 @@ export interface AddPartnerDialogProps {
 }
 
 const PARTNER_TYPE_OPTIONS = [
-  { label: "Individual", value: "Individual" },
-  { label: "Organization", value: "Organization" },
+  { label: "Person", value: "Person" },
   { label: "Church", value: "Church" },
+  { label: "Organization", value: "Organization" },
+  { label: "I don't know yet", value: "Individual" },
 ] as const;
 
 function AddPartnerButton({
@@ -188,9 +189,9 @@ export function AddPartnerDialog({
             <form.AppField name="type">
               {(field) => (
                 <field.SelectField
-                  label="Partner type"
+                  label="Who is this partner?"
                   options={PARTNER_TYPE_OPTIONS}
-                  placeholder="Select type"
+                  placeholder="Choose one"
                 />
               )}
             </form.AppField>
@@ -228,7 +229,7 @@ export function AddPartnerDialog({
 
             <form.Subscribe
               selector={(state) => ({
-                canSubmit: state.canSubmit,
+                canSubmit: state.canSubmit && state.values.type !== null,
                 isSubmitting: state.isSubmitting,
               })}
             >

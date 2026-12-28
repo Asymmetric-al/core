@@ -118,12 +118,23 @@ async function chooseExpectedGiving(label: string) {
   await waitFor(() => expect(expectedGivingShown()).toBe(label));
 }
 
-async function fillValidFields(name = "Fixture partner") {
+async function choosePartner(label: string) {
+  const kind = screen.getByRole("combobox", { name: "Who is this partner?" });
+  expect(kind.textContent).toContain("Choose one");
+  fireEvent.click(kind);
+  const option = await screen.findByRole("option", { name: label });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+  await waitFor(() => expect(kind.textContent).toContain(label));
+}
+
+async function fillValidFields(name = "Fixture partner", choice = "Person") {
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
   fireEvent.change(screen.getByLabelText("Location"), {
     target: { value: "Fixture location" },
   });
   await chooseExpectedGiving("Monthly");
+  await choosePartner(choice);
 }
 
 async function submit() {
@@ -231,6 +242,23 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(dialog.textContent ?? "").not.toMatch(/e-?mail|staff|admin/i);
   });
 
+  it("cannot send the form with the partner question unanswered", async () => {
+    render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
+    const dialog = await openDialog();
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Partner Pat" },
+    });
+    fireEvent.change(screen.getByLabelText("Location"), {
+      target: { value: "Denver" },
+    });
+    await chooseExpectedGiving("Monthly");
+    const form = dialog.querySelector("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
+    await screen.findByText("Choose who this partner is");
+    expect(boundary.fetch).not.toHaveBeenCalled();
+  });
+
   it("starts with no expected frequency, says it is the missionary's expectation and not a gift, and adds nobody until one is chosen (FR-99; red: Monthly already filled in)", async () => {
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     const dialog = await openDialog();
@@ -249,6 +277,7 @@ describe("AddPartnerDialog public form behavior", () => {
     fireEvent.change(screen.getByLabelText("Location"), {
       target: { value: "Fixture location" },
     });
+    await choosePartner("Church");
     const form = dialog.querySelector("form");
     assert.isNotNull(form);
     fireEvent.submit(form);
@@ -260,12 +289,15 @@ describe("AddPartnerDialog public form behavior", () => {
   it("lets a missionary who doesn't know say so, in the one value the command keeps for it (FR-99)", async () => {
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     await openDialog();
-    await fillValidFields("Unknown habits partner");
+    await fillValidFields("Unknown habits partner", "I don't know yet");
     await chooseExpectedGiving("Irregular or not known");
     boundary.fetch.mockResolvedValueOnce(answer(201, ADDED));
     await submit();
     await waitFor(() => expect(boundary.fetch).toHaveBeenCalledOnce());
-    expect(sent(0).body).toMatchObject({ frequency: "Irregular" });
+    expect(sent(0).body).toMatchObject({
+      frequency: "Irregular",
+      type: "Individual",
+    });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await openDialog();
     expect(expectedGivingShown()).toBe("Choose one");
@@ -289,7 +321,7 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(call.body).toEqual({
       name: "Command partner",
       phone: null,
-      type: "Individual",
+      type: "Person",
       frequency: "Monthly",
       location: "Fixture location",
     });

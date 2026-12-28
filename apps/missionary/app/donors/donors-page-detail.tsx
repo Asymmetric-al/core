@@ -45,6 +45,7 @@ import {
   Plus,
   Pencil,
   User,
+  Users,
   ArrowLeft,
   Briefcase,
   ChevronLeft,
@@ -223,8 +224,21 @@ function DonorTypeIcon({ type }: { type: string }) {
     return <Building2 className="size-3" />;
   }
 
+  if (type === "Household") {
+    return <Users className="size-3" />;
+  }
+
   return <User className="size-3" />;
 }
+
+const organizationLabels = new Map([
+  ["school", "School"],
+  ["foundation", "Foundation"],
+  ["business", "Business"],
+  ["daf_sponsor", "DAF sponsor"],
+  ["partner", "Partner"],
+  ["agency", "Agency"],
+]);
 
 function DonorDetailIdentity({
   backButtonRef,
@@ -264,12 +278,19 @@ function DonorDetailIdentity({
             <MapPin className="size-3 shrink-0" />
             {selectedDonor.location || "Unknown"}
           </span>
-          {selectedDonor.type ? (
+          {selectedDonor.is_anonymous ? null : (
             <span className="flex items-center gap-1">
-              <DonorTypeIcon type={selectedDonor.type} />
-              {selectedDonor.type}
+              {selectedDonor.type ? (
+                <DonorTypeIcon type={selectedDonor.type} />
+              ) : null}
+              {selectedDonor.type ?? "Kind not known"}
+              {selectedDonor.type === "Organization" &&
+              selectedDonor.org_type &&
+              organizationLabels.has(selectedDonor.org_type)
+                ? ` (${organizationLabels.get(selectedDonor.org_type)})`
+                : null}
             </span>
-          ) : null}
+          )}
         </div>
         {selectedDonor.updates_removed ? (
           <p className="flex items-center gap-1 text-sm text-muted-foreground">

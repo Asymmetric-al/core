@@ -131,6 +131,16 @@ async function fill(page: Page, partner: typeof first) {
     await dialog.getByLabel("Phone").fill(partner.phone);
   }
 
+  const kind = dialog.getByRole("combobox", { name: "Who is this partner?" });
+  await expect(kind).toContainText("Choose one");
+  await kind.click();
+  await page
+    .getByRole("option", {
+      name: partner === first ? "Person" : "I don't know yet",
+      exact: true,
+    })
+    .click();
+
   const frequency = dialog.getByRole("combobox", {
     name: "Expected giving frequency",
   });
@@ -371,6 +381,12 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
         is_anonymous: false,
       },
     ]);
+    await page.getByText(first.name).first().click();
+    await expect(page.getByText("Person", { exact: true })).toBeVisible();
+    await page.getByText(second.name).first().click();
+    await expect(
+      page.getByText("Kind not known", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByText(second.name).first()).toBeVisible();
     await expect(page.getByText("Anonymous partner")).toHaveCount(0);
     await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0);
