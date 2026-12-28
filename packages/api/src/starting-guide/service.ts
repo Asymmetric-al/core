@@ -69,19 +69,19 @@ const NOT_PERMITTED: NotPermitted = { outcome: "not_permitted" };
 const saveSchema = z.strictObject({
   draft: guideContentSchema,
   expectedRevision: z.number().int().nonnegative(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const changeSchema = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("publish"),
     expectedRevision: z.number().int().nonnegative(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
   z.strictObject({
     action: z.literal("disable"),
     releaseNumber: z.number().int().positive(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
 ]);
 

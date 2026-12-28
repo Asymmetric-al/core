@@ -7,7 +7,11 @@ export function reviewFocus({
   region: () => HTMLElement | null;
   dialogOpen: () => boolean;
 }) {
-  let acted: { id: string | undefined; index: number } | null = null;
+  let acted: {
+    id: string | undefined;
+    index: number;
+    page: string | undefined;
+  } | null = null;
 
   const cards = () => [
     ...(region()?.querySelectorAll<HTMLElement>("[data-review-card]") ?? []),
@@ -20,7 +24,7 @@ export function reviewFocus({
       return;
     }
 
-    const { id, index } = acted;
+    const { id, index, page } = acted;
     acted = null;
 
     if (!focusIsLost()) {
@@ -28,10 +32,11 @@ export function reviewFocus({
     }
 
     const left = cards();
+    const adjacent = left[Math.min(index, left.length - 1)];
 
     const card =
       left.find((item) => item.dataset.reviewCard === id) ??
-      left[Math.min(index, left.length - 1)];
+      (adjacent?.dataset.reviewPage === page ? adjacent : undefined);
 
     focusOn(
       card?.querySelector<HTMLElement>("[role='heading']") ??
@@ -44,7 +49,11 @@ export function reviewFocus({
       const card = from?.closest<HTMLElement>("[data-review-card]");
 
       acted = card
-        ? { id: card.dataset.reviewCard, index: cards().indexOf(card) }
+        ? {
+            id: card.dataset.reviewCard,
+            index: cards().indexOf(card),
+            page: card.dataset.reviewPage,
+          }
         : null;
     },
     settled: () => {

@@ -23,7 +23,7 @@ export const eveKillSwitchMutationSchema = z
   .strict();
 
 const mutationResultSchema = z.object({
-  auditId: z.uuid(),
+  auditId: z.guid(),
   changed: z.boolean(),
   enabled: z.boolean(),
   killSwitchState: eveKillSwitchStateSchema,
