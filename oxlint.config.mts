@@ -634,7 +634,7 @@ const importTiers: Reasoned[] = [
     },
   },
   ...each(
-    "Design 4.3 (AL-609): authorization code cannot import display reads. Keep the source, test and Payload import restrictions in the same order.",
+    "AL-609: authorization code cannot import display reads and retains the source, test and Payload restrictions in the same order.",
     [
       {
         files: authorization.map((area) => `${area}/${source}`),
