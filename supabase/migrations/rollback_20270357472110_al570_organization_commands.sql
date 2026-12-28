@@ -3,6 +3,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+DROP FUNCTION public.add_crm_organization_contact(uuid, uuid, uuid, timestamptz);
+DROP FUNCTION tenant_guard.add_crm_organization_contact(uuid, uuid, uuid, timestamptz);
 DROP FUNCTION public.update_crm_organization(uuid, uuid, jsonb);
 DROP FUNCTION tenant_guard.update_crm_organization(uuid, uuid, jsonb);
 DROP FUNCTION public.create_crm_organization(uuid, uuid, jsonb);
@@ -15,5 +17,6 @@ DROP FUNCTION tenant_guard.organization_patch(jsonb);
 
 REVOKE INSERT (tenant_id, id, org_type, legal_name, ein, is_matching_gift_company) ON public.org_profiles FROM tenant_guard;
 REVOKE SELECT (tenant_id, id, org_type, legal_name, ein, is_matching_gift_company), UPDATE (org_type, legal_name, ein, is_matching_gift_company, updated_at) ON public.org_profiles FROM tenant_guard;
+REVOKE SELECT (tenant_id, id, org_party_id, contact_party_id, started_at, ended_at), INSERT (tenant_id, org_party_id, contact_party_id, started_at) ON public.org_contacts FROM tenant_guard;
 
 COMMIT;

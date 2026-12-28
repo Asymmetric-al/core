@@ -226,4 +226,60 @@ $$;
 REVOKE ALL ON FUNCTION public.update_crm_organization(uuid, uuid, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.update_crm_organization(uuid, uuid, jsonb) TO authenticated;
 
+GRANT SELECT (tenant_id, id, org_party_id, contact_party_id, started_at, ended_at), INSERT (tenant_id, org_party_id, contact_party_id, started_at) ON public.org_contacts TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.add_crm_organization_contact(
+  p_tenant_id uuid, p_organization_id uuid, p_person_id uuid, p_started_at timestamptz DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_actor uuid;
+  v_code text;
+  v_id uuid;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+  IF p_organization_id IS NULL OR p_person_id IS NULL OR NOT isfinite(p_started_at) OR p_started_at > clock_timestamp() THEN
+    RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
+  END IF;
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id,ARRAY[p_organization_id,p_person_id]);
+  v_code := tenant_guard.party_problem(p_tenant_id,p_organization_id,'org');
+  IF v_code IS NOT NULL THEN RETURN jsonb_build_object('outcome','refused','code',v_code); END IF;
+  IF NOT EXISTS (SELECT FROM public.org_profiles WHERE tenant_id = p_tenant_id AND id = p_organization_id) THEN
+    RETURN '{"outcome":"refused","code":"not_found"}'::jsonb;
+  END IF;
+  v_code := tenant_guard.party_problem(p_tenant_id,p_person_id,'person');
+  IF v_code IS NOT NULL THEN
+    RETURN jsonb_build_object('outcome','refused','code',v_code,'personId',p_person_id);
+  END IF;
+  SELECT id INTO v_id FROM public.org_contacts
+   WHERE tenant_id = p_tenant_id AND org_party_id = p_organization_id AND contact_party_id = p_person_id AND ended_at IS NULL;
+  IF FOUND THEN RETURN jsonb_build_object('outcome','unchanged','contactId',v_id); END IF;
+
+  v_actor := private.caller_profile_id();
+  p_started_at := COALESCE(p_started_at,clock_timestamp());
+  PERFORM tenant_guard.document_person(p_tenant_id,p_person_id,'staff',v_actor,'crm_record');
+  INSERT INTO public.org_contacts (tenant_id,org_party_id,contact_party_id,started_at)
+  VALUES (p_tenant_id,p_organization_id,p_person_id,p_started_at) RETURNING id INTO v_id;
+  PERFORM tenant_guard.party_audit(p_tenant_id,v_actor,'crm_record','organization.contact_add',v_id,NULL,
+    jsonb_build_object('org_party_id',p_organization_id,'contact_party_id',p_person_id,'started_at',p_started_at));
+  RETURN jsonb_build_object('outcome','added','contactId',v_id);
+END;
+$$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.add_crm_organization_contact(uuid, uuid, uuid, timestamptz) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.add_crm_organization_contact(uuid, uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.add_crm_organization_contact(uuid, uuid, uuid, timestamptz) TO authenticated;
+
+CREATE FUNCTION public.add_crm_organization_contact(
+  p_tenant_id uuid, p_organization_id uuid, p_person_id uuid, p_started_at timestamptz DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT tenant_guard.add_crm_organization_contact(p_tenant_id, p_organization_id, p_person_id, p_started_at);
+$$;
+REVOKE ALL ON FUNCTION public.add_crm_organization_contact(uuid, uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.add_crm_organization_contact(uuid, uuid, uuid, timestamptz) TO authenticated;
+
 COMMIT;

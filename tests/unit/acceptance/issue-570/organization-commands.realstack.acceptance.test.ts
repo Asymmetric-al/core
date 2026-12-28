@@ -263,4 +263,50 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
         },
       ]);
     }));
+
+  it("adds a contact once per pair and records only identifiers and dates", () =>
+    rollback(async () => {
+      const id = idOf(await create(), "organizationId");
+      const person = await party(db);
+
+      const add = (
+        p_person_id: string,
+        p_organization_id = id,
+        p_started_at: string | null = "2022-01-01T00:00:00Z",
+      ) =>
+        command(db, "add_crm_organization_contact", {
+          p_person_id,
+          p_organization_id,
+          p_started_at,
+        });
+
+      const contactId = idOf(await add(person), "contactId");
+      await audit(
+        db,
+        person,
+        "party.kind_set",
+        { party_kind: "person" },
+        { party_kind: null },
+      );
+      await audit(db, contactId, "organization.contact_add", {
+        org_party_id: id,
+        contact_party_id: person,
+        started_at: "2022-01-01T00:00:00+00:00",
+      });
+      await writesNothing(db, async () => {
+        await expect(add(person)).resolves.toEqual({
+          outcome: "unchanged",
+          contactId,
+        });
+        await expect(add(id)).resolves.toEqual(refused("not_a_person", id));
+        await expect(add(person, person)).resolves.toEqual(
+          refused("not_an_organization"),
+        );
+        await expect(add(person, id, "2999-01-01")).resolves.toEqual(invalid);
+      });
+      idOf(
+        await add(person, idOf(await create(), "organizationId"), null),
+        "contactId",
+      );
+    }));
 });
