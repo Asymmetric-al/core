@@ -1,0 +1,295 @@
+import { NextRequest } from "next/server";
+import { afterAll, assert, beforeAll, expect, test, vi } from "vitest";
+import { z } from "zod";
+import {
+  createTenantFixture,
+  membershipIdForRole,
+  removeTenantFixture,
+} from "./fixtures";
+import type { TenantFixture } from "./fixtures";
+import { adminDatabase, claimsOfUser, describeLive } from "./live-stack";
+import { mintToken } from "./tokens";
+import { GET as list } from "../../../apps/admin/app/api/admin/crm/parties/route";
+import { GET as facets } from "../../../apps/admin/app/api/admin/crm/parties/facets/route";
+import type pg from "pg";
+
+const page = z.object({
+  rows: z.array(
+    z.looseObject({
+      id: z.string(),
+      displayName: z.string(),
+      kind: z.string().nullable(),
+      nextTaskSummary: z.null(),
+    }),
+  ),
+  nextCursor: z.string().nullable(),
+  hasMore: z.boolean(),
+});
+
+const name = "Smith, Jr. (Bob) 100%";
+const punctuation = String.raw`a.eq.b),or(\_ "%'; --`;
+
+describeLive("AL-611 party routes through PostgREST", (stack) => {
+  let db: pg.Client;
+  let tenant: TenantFixture;
+  let token: string;
+  let assignment: string;
+  let ids: string[];
+
+  beforeAll(async () => {
+    db = await adminDatabase(stack);
+    tenant = await createTenantFixture(db, "PartyLists");
+    const { tenantId, userId, partyId } = tenant;
+    assignment = await membershipIdForRole(db, userId, tenantId, "staff");
+    token = mintToken(await claimsOfUser(db, userId), stack.jwtSecret);
+
+    const people = await db.query<{ id: string }>(
+      `insert into public.parties(tenant_id,display_name,party_kind,party_kind_source,tags)
+    select $1,$2,'person','staff',array[$3::text] from generate_series(1,5) returning id`,
+      [tenantId, name, punctuation],
+    );
+
+    ids = people.rows.map((r) => r.id).toSorted();
+    await db.query(
+      `insert into public.parties(tenant_id,display_name,party_kind,party_kind_source)
+    values ($1,$2,'person','staff'), ($1,'Smith, Jr. (Bob) 100x','person','staff'), ($1,'Anonymous',null,null), ($1,'Church','org','staff'), ($1,'School','org','staff')`,
+      [tenantId, punctuation],
+    );
+    await db.query(
+      `insert into public.org_profiles(tenant_id,id,org_type)
+    select tenant_id,id,lower(display_name) from public.parties where tenant_id=$1 and party_kind='org'`,
+      [tenantId],
+    );
+    await db.query(
+      "update parties set display_name='ZZ Hidden',public_alias='00 Public',security_level='restricted',tags='{private}' where id=$1",
+      [partyId],
+    );
+
+    const send = fetch;
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const req = new Request(input, init);
+        const url = new URL(req.url);
+
+        if (url.pathname === "/auth/v1/user") {
+          return Response.json({ id: userId });
+        }
+
+        assert.isTrue(url.pathname.startsWith("/rest/v1/"), url.pathname);
+
+        return send(
+          url.href.replace(`${url.origin}/rest/v1`, stack.postgrestUrl),
+          req,
+        );
+      },
+    );
+  });
+
+  afterAll(async () => {
+    vi.unstubAllGlobals();
+
+    if (tenant) {
+      await db.query("delete from public.org_profiles where tenant_id=$1", [
+        tenant.tenantId,
+      ]);
+      assert.deepEqual(await removeTenantFixture(db, tenant), []);
+    }
+
+    await db.end();
+  });
+
+  function request(
+    params: Record<string, string>,
+    route = list,
+    role = "staff",
+    membership = assignment,
+  ) {
+    return route(
+      new NextRequest(
+        `https://admin.asymmetric.al/api/admin/crm/parties${route === facets ? "/facets" : ""}?${new URLSearchParams(params)}`,
+        {
+          headers: {
+            authorization: `Bearer ${token}`,
+            "x-asym-tenant": tenant.tenantId,
+            "x-asym-assignment": membership,
+            "x-asym-role-class": role,
+          },
+        },
+      ),
+    );
+  }
+
+  async function read(params: Record<string, string>) {
+    const response = await request(params);
+    const body: unknown = await response.json();
+    expect(response.status, JSON.stringify(body)).toBe(200);
+
+    return page.parse(body);
+  }
+
+  test("seeks tied literal names in either direction without skipping or reusing a party", async () => {
+    for (const dir of ["asc", "desc"]) {
+      const params = { q: name, scope: "people", dir, limit: "2" };
+      const first = await read(params);
+
+      const second = await read({
+        ...params,
+        after: z.string().parse(first.nextCursor),
+      });
+
+      const third = await read({
+        ...params,
+        after: z.string().parse(second.nextCursor),
+      });
+
+      expect(
+        [...first.rows, ...second.rows, ...third.rows].map((r) => r.id),
+      ).toEqual(dir === "asc" ? ids : ids.toReversed());
+      expect(third.nextCursor).toBeNull();
+      expect(third.hasMore).toBe(false);
+    }
+  });
+
+  test("applies nested filters and literal array operands without widening the church scope", async () => {
+    const filter = JSON.stringify({
+      or: [
+        {
+          and: [
+            { field: "tags", op: "any", value: [punctuation] },
+            { field: "worker", op: "is", value: false },
+          ],
+        },
+        { field: "kind", op: "in", value: ["household"] },
+      ],
+    });
+
+    expect((await read({ filter })).rows.map((r) => r.id)).toEqual(ids);
+    expect((await read({ scope: "churches", filter })).rows).toEqual([]);
+    expect(
+      (await read({ scope: "churches" })).rows.map((r) => r.displayName),
+    ).toEqual(["Church"]);
+    expect(
+      (await read({ q: punctuation })).rows.map((r) => r.displayName),
+    ).toEqual([punctuation]);
+    await expect(
+      (await request({ scope: "churches" }, facets)).json(),
+    ).resolves.toEqual({
+      kinds: ["org"],
+      orgTypes: ["church"],
+      lifecycleStatuses: ["active"],
+      tags: [],
+    });
+  });
+
+  test("uses only the alias in name order and cursor, and rejects replay into another scope or order", async () => {
+    const first = await read({ scope: "people", limit: "1", q: "Public" });
+    expect(first.rows).toMatchObject([
+      {
+        displayName: "00 Public",
+        tags: null,
+        email: null,
+        phone: null,
+        location: null,
+        id: tenant.partyId,
+      },
+    ]);
+    const ordered = await read({ scope: "people", limit: "1" });
+    expect(ordered.rows[0]?.id).toBe(tenant.partyId);
+    const after = z.string().parse(ordered.nextCursor);
+    expect(JSON.parse(Buffer.from(after, "base64url").toString())).toEqual({
+      id: tenant.partyId,
+      scope: "people",
+      field: "name",
+      direction: "asc",
+      value: "00 Public",
+    });
+    expect((await read({ q: "ZZ Hidden" })).rows).toEqual([]);
+
+    for (const params of [
+      { scope: "all", after },
+      { scope: "people", sort: "kind", after },
+      { scope: "people", dir: "desc", after },
+    ] as const) {
+      expect((await request(params)).status).toBe(400);
+    }
+  });
+
+  test("keeps null kinds last and seeks inside them", async () => {
+    for (const dir of ["asc", "desc"]) {
+      const full = await read({ sort: "kind", dir });
+      expect(full.rows.slice(-2).map((row) => row.kind)).toEqual([null, null]);
+
+      const params = {
+        sort: "kind",
+        dir,
+        limit: "1",
+        filter: JSON.stringify({
+          and: [{ field: "kind", op: "in", value: [null] }],
+        }),
+      };
+
+      const first = await read(params);
+
+      const second = await read({
+        ...params,
+        after: z.string().parse(first.nextCursor),
+      });
+
+      expect(second.rows[0]?.kind).toBeNull();
+      expect(second.rows[0]?.id).not.toBe(first.rows[0]?.id);
+      expect(second.nextCursor).toBeNull();
+    }
+  });
+
+  test("walks every sort in both directions including the transition to unknown kinds", async () => {
+    for (const sort of [
+      "kind",
+      "createdAt",
+      "lastTouchAt",
+      "lifecycleStatus",
+      "name",
+    ]) {
+      for (const dir of ["asc", "desc"]) {
+        const full = await read({ sort, dir });
+        const first = await read({ sort, dir, limit: "4" });
+
+        const second = await read({
+          sort,
+          dir,
+          limit: "4",
+          after: z.string().parse(first.nextCursor),
+        });
+
+        const third = await read({
+          sort,
+          dir,
+          limit: "4",
+          after: z.string().parse(second.nextCursor),
+        });
+
+        expect([...first.rows, ...second.rows, ...third.rows]).toEqual(
+          full.rows,
+        );
+        expect(third.nextCursor).toBeNull();
+      }
+    }
+  });
+
+  test("refuses both endpoints on non-staff assignments", async () => {
+    for (const role of ["donor", "missionary"] as const) {
+      const member = await membershipIdForRole(
+        db,
+        tenant.userId,
+        tenant.tenantId,
+        role,
+      );
+
+      for (const handler of [list, facets]) {
+        const response = await request({}, handler, role, member);
+
+        expect(response.status).toBe(403);
+      }
+    }
+  });
+});

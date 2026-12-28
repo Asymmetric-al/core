@@ -225,7 +225,7 @@ describe("party continuation", () => {
       { dir: "x" },
       { filter: "{" },
       { filter: "null" },
-    ]) {
+    ] as const) {
       expect(() => parsePartyQuery(new URLSearchParams(params))).toThrow(Error);
     }
   });

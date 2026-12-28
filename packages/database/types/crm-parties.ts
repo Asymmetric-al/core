@@ -41,6 +41,11 @@ export const partySortSchema = z.strictObject({
   dir: z.enum(["asc", "desc"]),
 });
 
+export const partyTextSchema = z
+  .string()
+  .min(1)
+  .refine((value) => !value.includes("\0") && !/\p{Surrogate}/u.test(value));
+
 const inclusion = z.enum(["in", "notIn"]);
 
 const predicate = z.discriminatedUnion("field", [
@@ -62,14 +67,7 @@ const predicate = z.discriminatedUnion("field", [
   z.strictObject({
     field: z.literal("tags"),
     op: z.enum(["any", "none"]),
-    value: z
-      .array(
-        z
-          .string()
-          .min(1)
-          .refine((tag) => !tag.includes("\0")),
-      )
-      .min(1),
+    value: z.array(partyTextSchema).min(1),
   }),
   z.strictObject({
     field: z.enum(["portal", "worker"]),

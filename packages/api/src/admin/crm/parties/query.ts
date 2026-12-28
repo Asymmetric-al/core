@@ -4,6 +4,7 @@ import {
   partyLifecycleSchema,
   partyScopeSchema,
   partySortSchema,
+  partyTextSchema,
 } from "@asym/database/types";
 import type { PartyScope, PartySort } from "@asym/database/types";
 import { z } from "zod";
@@ -13,13 +14,8 @@ import { ApiHttpError } from "../../../shared/api-http-error";
 
 const instant = z.iso.datetime({ offset: true });
 
-const text = z
-  .string()
-  .min(1)
-  .refine((value) => !value.includes("\0") && value.isWellFormed());
-
 const cursorValues = {
-  name: text,
+  name: partyTextSchema,
   kind: partyKindSchema,
   lifecycleStatus: partyLifecycleSchema,
   createdAt: instant,
@@ -106,7 +102,7 @@ export function parsePartyQuery(params: URLSearchParams) {
   return {
     scope,
     sort,
-    search: search ? text.parse(search) : null,
+    search: search ? partyTextSchema.parse(search) : null,
     filters: parseFilters(params.get("filter")),
     cursor: parseAfter(params.get("after"), scope, sort),
     limit: parseLimit(params.get("limit")),

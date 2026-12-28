@@ -65,21 +65,21 @@ function inclusion(
 function predicate({ field, op, value }: PartyPredicate): string {
   const column = columns[field];
 
-  if (op === "any" || op === "none") {
+  if (field === "tags") {
     const array = quote(`{${value.map(quote).join(",")}}`);
 
     return `tags.${op === "none" ? "not." : ""}ov.${array}`;
+  }
+
+  if (field === "kind" || field === "orgType" || field === "lifecycleStatus") {
+    return inclusion(column, value, op === "notIn");
   }
 
   if (op === "is") {
     return `${column}.eq.${quote(String(value))}`;
   }
 
-  if (op === "after" || op === "before") {
-    return `${column}.${op === "after" ? "gt" : "lt"}.${quote(value)}`;
-  }
-
-  return inclusion(column, value, op === "notIn");
+  return `${column}.${op === "after" ? "gt" : "lt"}.${quote(value)}`;
 }
 
 function filterLogic(filter: PartyFilter): string {

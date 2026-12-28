@@ -26,6 +26,7 @@ export {
   partyOrgTypeSchema,
   partyScopeSchema,
   partySortSchema,
+  partyTextSchema,
 } from "./crm-parties";
 
 export type {
