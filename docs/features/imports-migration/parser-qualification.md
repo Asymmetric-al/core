@@ -149,11 +149,15 @@ before 4 GB instead.
   a column outside the template "00123" became the number 123. Entering
   "=SUM(A1:A2)" again gave text.
 - **LibreOffice 26.2.7.3**, 28 December 2026, with the files of `write-samples.mts`.
-  Both opened, with the same one difference in 30 values. Values were entered with
+  Both opened, with the same one difference, now in 32 values. A cell with 300 lines
+  and a cell of 32,767 characters that ends in an escaped carriage return were the
+  same, character for character. Values were entered with
   the program's own input command, as a person types them: "=SUM(A1:A2)", "=1+1",
   "00123" and "-25.00" in a cell with the formula protection, and "00123",
   "03/04/2019", "02134" and "=1+1" in empty template rows 2, 5,001 and 1,048,576. All
-  stayed text. A copy saved by LibreOffice held no formula either.
+  stayed text. A copy saved by LibreOffice held no formula either. In that copy one
+  more value differed: the text `_x005F_x000D_` had become `_x000D_`. LibreOffice
+  loses the escape when it saves; the writer's own file holds it.
 - **Compared with what Microsoft and Google document**, 28 December 2026. This is
   reading, not a test in the programs:
   - [MS-OI29500, 18.2.27](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/7821b8f6-672a-4f05-bc0f-33b818210695):
@@ -180,4 +184,4 @@ before 4 GB instead.
     that begins with an apostrophe;
   - still text for "00123", "03/04/2019" and "=1+1" typed into an empty row;
   - a cell with more than 253 line feeds, and a cell of 32,767 characters that needs
-    `_xHHHH_`.
+    `_xHHHH_`. The download file holds both, in its last two rows.
