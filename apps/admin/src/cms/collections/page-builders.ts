@@ -5,7 +5,7 @@ import {
   coreRichTextDocumentSchema,
   prepareDraftEditor,
 } from "../rich-text-document-schema";
-import { PAGE_LAYOUT_BLOCK_SLUGS } from "../section-rules";
+import { checkSectionTypes, PAGE_LAYOUT_BLOCK_SLUGS } from "../section-rules";
 import { idOf } from "../tenancy/reference-guard";
 
 import type {
@@ -337,6 +337,7 @@ export function createPageLayoutField(name = "layout"): Field {
     name,
     type: "blocks",
     blocks: pageLayoutBlocks,
+    hooks: { beforeValidate: [checkSectionTypes] },
     labels: {
       singular: "Layout section",
       plural: "Layout sections",

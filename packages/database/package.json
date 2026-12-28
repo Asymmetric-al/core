@@ -148,6 +148,10 @@
       "types": "./types/index.ts",
       "default": "./types/index.ts"
     },
+    "./cms-text": {
+      "types": "./cms-text.ts",
+      "default": "./cms-text.ts"
+    },
     "./sealed-care": {
       "types": "./sealed-care.ts",
       "default": "./sealed-care.ts"

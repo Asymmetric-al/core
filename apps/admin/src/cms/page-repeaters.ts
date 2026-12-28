@@ -1,3 +1,4 @@
+import { hasVisibleText } from "@asym/database/cms-text";
 import { codePointCount } from "@asym/lib/cms/public-menu";
 import { resolvePublicCmsCtaHref } from "@asym/lib/cms/public-page";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
@@ -13,9 +14,8 @@ import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 
 const optional = z.string().nullish();
 
-const required = z
-  .string()
-  .refine((value) => value.trim().length > 0, "Write some visible text.");
+const blank = "Write some visible text.";
+const required = z.string({ error: blank }).refine(hasVisibleText, blank);
 
 const meta = {
   id: optional,
@@ -38,11 +38,11 @@ const card = z
       return;
     }
 
-    if (!item.buttonLabel?.trim()) {
+    if (!hasVisibleText(item.buttonLabel ?? "")) {
       ctx.addIssue({
         code: "custom",
         path: ["buttonLabel"],
-        message: "Write a label for the link.",
+        message: blank,
       });
     }
 
@@ -92,7 +92,7 @@ const limits = {
   cards: {
     name: "Cards",
     rows: 12,
-    fields: { title: 120, text: 600, buttonLabel: 120 },
+    fields: { title: 120, text: 600, buttonLabel: 120, buttonHref: 2048 },
   },
   faq: { name: "FAQ", rows: 30, fields: { question: 300, answer: 2000 } },
   "impact-stats": {
@@ -120,6 +120,14 @@ function size(value: JsonBodyValue) {
   return isString(value) ? codePointCount(value) : 0;
 }
 
+function fieldName(field: string) {
+  if (field === "buttonHref") {
+    return "link address";
+  }
+
+  return field === "buttonLabel" ? "link label" : field;
+}
+
 export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
   const type = block.blockType;
 
@@ -143,9 +151,14 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
         ? issue.message
         : "Use only the fields shown in this section.";
 
+    const message =
+      issue?.message === blank
+        ? `${fieldName(String(issue.path.at(-1)))} — ${blank}`
+        : reason;
+
     return {
       field: issue?.path.join(".") ?? "",
-      message: `${name} — ${reason}`,
+      message: `${name} — ${message}`,
     };
   }
 
@@ -191,11 +204,9 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
 
     for (const [field, max] of Object.entries(fields)) {
       if (size(row[field]) > Math.max(max, size(existing?.[field]))) {
-        const label = field === "buttonLabel" ? "link label" : field;
-
         return {
           field: `items.${index}.${field}`,
-          message: `Keep the ${label} in ${name} item ${index + 1} to ${max} characters or fewer.`,
+          message: `Keep the ${fieldName(field)} in ${name} item ${index + 1} to ${max} characters or fewer.`,
         };
       }
     }

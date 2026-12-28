@@ -6,6 +6,8 @@ import {
 
 import { repeaterProblem, savedRows } from "./page-repeaters";
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
+import { refuse } from "./tenancy/refusal";
+import type { FieldHookArgs, TypeWithID } from "payload";
 import type { DocumentRule } from "./tenancy/tenant-scoped";
 
 export const PAGE_LAYOUT_BLOCK_SLUGS = {
@@ -23,6 +25,28 @@ const sectionTypes = new Set<string>(Object.values(PAGE_LAYOUT_BLOCK_SLUGS));
 
 export function unsupportedSection(name: string) {
   return `Web Studio cannot show the "${name || "unnamed"}" section. Replace it with a supported section or remove it before publishing.`;
+}
+
+export function checkSectionTypes({
+  req,
+  value,
+}: FieldHookArgs<TypeWithID, JsonBodyValue>) {
+  if (isJsonBodyArray(value)) {
+    for (const [index, block] of value.entries()) {
+      const type =
+        isJsonBodyRecord(block) && isString(block.blockType)
+          ? block.blockType
+          : "";
+
+      if (!sectionTypes.has(type)) {
+        refuse(req, "pages", [
+          { path: `layout.${index}`, message: unsupportedSection(type) },
+        ]);
+      }
+    }
+  }
+
+  return value;
 }
 
 const layoutFields = [
@@ -114,5 +138,8 @@ export function sectionRefusals(
   });
 }
 
-export const sectionRule: DocumentRule = ({ merged, originalDoc }) =>
-  sectionRefusals(merged.layout, originalDoc?.layout);
+export const sectionRule: DocumentRule = ({ merged, operation, originalDoc }) =>
+  sectionRefusals(
+    merged.layout,
+    operation === "update" ? originalDoc?.layout : undefined,
+  );

@@ -71,6 +71,54 @@ describe("Page sections", () => {
   });
 
   it.each([
+    ["cards", card, "title"],
+    ["cards", card, "text"],
+    ["faq", faq, "question"],
+    ["faq", faq, "answer"],
+    ["impact-stats", number, "label"],
+    ["impact-stats", number, "value"],
+  ] as const)(
+    "names a blank or invisible field in %s %j %s",
+    (blockType, row, field) => {
+      for (const blank of [null, undefined, "  ", "\u200B\u2060\uFE0F\u3164"]) {
+        const section = { blockType, items: [{ ...row, [field]: blank }] };
+        expect(sectionRefusals([section])).toEqual([
+          {
+            path: `layout.0.items.0.${field}`,
+            message: expect.stringMatching(
+              new RegExp(`${field}.*Write some visible text`, "i"),
+            ),
+          },
+        ]);
+        expect(() => publish(section)).toThrow(/Write some visible text/);
+      }
+    },
+  );
+
+  it("distinguishes unknown fields from blank link labels", () => {
+    const errors = (extra: JsonBodyObject) =>
+      sectionRefusals([{ blockType: "cards", items: [{ ...card, ...extra }] }]);
+
+    expect(errors({ unknown: "yes" })[0]?.message).toContain(
+      "Use only the fields shown in this section.",
+    );
+    expect(
+      errors({ buttonHref: "/about", buttonLabel: "\u200B" })[0]?.message,
+    ).toMatch(/link label.*Write some visible text/i);
+  });
+
+  it("limits a card address to 2048 characters", () => {
+    const errors = (extra: JsonBodyObject) =>
+      sectionRefusals([{ blockType: "cards", items: [{ ...card, ...extra }] }]);
+
+    const link = { buttonLabel: "Read", buttonHref: `/${"a".repeat(2047)}` };
+    expect(errors(link)).toEqual([]);
+    expect(
+      errors({ ...link, buttonHref: `${link.buttonHref}a` })[0]?.message,
+    ).toContain("2048");
+  });
+
+  it.each([
     { title: " " },
     { text: "" },
     { title: "a".repeat(121) },

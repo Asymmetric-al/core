@@ -1,3 +1,7 @@
+import {
+  sectionRule,
+  unsupportedSection,
+} from "../../../../apps/admin/src/cms/section-rules";
 import { isCallable } from "../../../../apps/admin/lib/value-guards";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
@@ -898,6 +902,136 @@ describe.skipIf(!ADMIN_URL)(
           });
         });
       });
+
+      async function historicalLayout(id: string, layout: JsonBodyObject[]) {
+        const versions = await s.payload.findVersions(
+          asA({
+            collection: "pages",
+            where: { parent: { equals: id } },
+            depth: 0,
+            limit: 1,
+          }),
+        );
+
+        const version = readRowId(versions.docs[0]);
+
+        await s.payload.db.updateVersion({
+          collection: "pages",
+          id: version,
+          versionData: { version: { tenant: A, site: siteA.id, layout } },
+        });
+
+        return version;
+      }
+
+      it("enforces the FAQ limit on create even when Payload passes the source to the section rule", async () => {
+        const doc = {
+          layout: [
+            {
+              blockType: "faq",
+              id: "source",
+              items: Array.from({ length: 31 }, () => ({
+                question: "Where?",
+                answer: "Here.",
+              })),
+            },
+          ],
+        };
+
+        const input = {
+          req: await s.reqFor(editorA),
+          data: doc,
+          merged: doc,
+          originalDoc: doc,
+          tenant: A,
+          asActor: true,
+        };
+
+        const update = await sectionRule({ ...input, operation: "update" });
+        const create = await sectionRule({ ...input, operation: "create" });
+        expect(update).toEqual([]);
+        expect(create).toEqual([
+          { path: "layout.0.items", message: "Use up to 30 items in FAQ." },
+        ]);
+      });
+
+      it("refuses a real duplicate that keeps an oversized original FAQ", async () => {
+        const doc = await s.page(A, siteA.id);
+
+        const layout = [
+          {
+            blockType: "faq",
+            id: "aaaaaaaaaaaaaaaaaaaaaaaa",
+            items: Array.from({ length: 31 }, () => ({
+              question: "Where?",
+              answer: "Here.",
+            })),
+          },
+        ];
+
+        await historicalLayout(doc.id, layout);
+
+        const source = await s.payload.findByID(
+          asA({ collection: "pages", id: doc.id, draft: true, depth: 0 }),
+        );
+
+        expect(source.layout).toMatchObject(layout);
+
+        await expect(
+          s.payload.create(
+            asA({
+              collection: "pages",
+              draft: true,
+              duplicateFromID: doc.id,
+              data: {
+                site: siteA.id,
+                title: "FAQ copy",
+                slug: "faq-copy",
+                family: "standard",
+              },
+            }),
+          ),
+        ).rejects.toMatchObject({
+          data: {
+            errors: [
+              { path: "layout.0.items", message: "Use up to 30 items in FAQ." },
+            ],
+          },
+        });
+      });
+
+      it.each(["save", "restore"])(
+        "names the unknown section and how to repair it on %s",
+        async (operation) => {
+          const doc = await s.page(A, siteA.id);
+          const layout = [{ blockType: "carousel" }];
+
+          const refusal = {
+            data: {
+              errors: [
+                { path: "layout.0", message: unsupportedSection("carousel") },
+              ],
+            },
+          };
+
+          const write =
+            operation === "save"
+              ? s.actor.actorUpdate(await s.reqFor(editorA), {
+                  collection: "pages",
+                  id: doc.id,
+                  draft: true,
+                  data: { layout },
+                })
+              : s.payload.restoreVersion(
+                  asA({
+                    collection: "pages",
+                    id: await historicalLayout(doc.id, layout),
+                  }),
+                );
+
+          await expect(write).rejects.toMatchObject(refusal);
+        },
+      );
 
       it("saves cards in page versions and refuses unsafe links or longer lists without writing a version", async () => {
         const doc = await s.page(A, siteA.id);
