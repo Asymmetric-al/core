@@ -1,3 +1,10 @@
+import {
+  declaration,
+  uploadDetails,
+  uploadStatus,
+} from "@asym/api/cms/media/receipt";
+import type { UploadStatus } from "@asym/api/cms/media/receipt";
+import { getDocumentScope } from "@asym/database/document-scope";
 import { withAppBasePath } from "@asym/database/app-base-path";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
@@ -146,6 +153,199 @@ const jsonPost = (body: JsonBodyValue): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+export type RecoveryEntry = Omit<UploadStatus, "status"> & {
+  status: UploadStatus["status"] | "added" | "conflict";
+  saved?: MediaDetails;
+};
+
+function operationStorageKey() {
+  const scope = getDocumentScope();
+
+  return scope
+    ? `web-studio.upload.${scope.tenantId}.${scope.userId}.${scope.assignmentId}`
+    : null;
+}
+
+export function rememberUpload(operationId?: string) {
+  try {
+    const key = operationStorageKey();
+
+    if (!key) {
+      return null;
+    }
+
+    if (operationId) {
+      localStorage.setItem(key, operationId);
+    }
+
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function forgetUpload(operationId: string | null) {
+  try {
+    const key = operationStorageKey();
+
+    if (key && operationId && localStorage.getItem(key) === operationId) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    return false;
+  }
+
+  return true;
+}
+
+const recordSchema = z.object({
+  id: mediaId,
+  alt: z.string(),
+  credit: z.string().nullish(),
+  folder: z.string().nullish(),
+});
+
+async function libraryEntries(ids: string[]) {
+  const query = new URLSearchParams({
+    "where[id][in]": ids.join(","),
+    depth: "0",
+    limit: String(ids.length),
+  });
+
+  const response = await fetch(
+    withAppBasePath(`/web-studio/api/media?${query}`),
+    { cache: "no-store", credentials: "same-origin" },
+  );
+
+  if (!response.ok) {
+    throw new Error("We can’t check the library right now.");
+  }
+
+  const { docs } = z
+    .object({ docs: z.array(recordSchema) })
+    .parse(await response.json());
+
+  return new Map(
+    docs.map((doc) => [
+      doc.id,
+      { alt: doc.alt, credit: doc.credit ?? null, folder: doc.folder ?? null },
+    ]),
+  );
+}
+
+export async function readUploads(): Promise<RecoveryEntry[]> {
+  const response = await ownApiFetch("/api/cms/media/status", {
+    method: "GET",
+    signal: AbortSignal.timeout(20_000),
+  });
+
+  if (!response.ok) {
+    throw new Error("We can’t check your uploads right now.");
+  }
+
+  const { uploads } = z
+    .object({ uploads: z.array(uploadStatus).max(100) })
+    .parse(await response.json());
+
+  const ready = uploads
+    .filter((item) => item.status === "ready")
+    .map((item) => item.assetId);
+
+  const library = ready.length
+    ? await libraryEntries(ready)
+    : new Map<string, MediaDetails>();
+
+  const last = rememberUpload();
+  const entries: RecoveryEntry[] = [];
+
+  for (const item of uploads) {
+    const saved = library.get(item.assetId);
+
+    if (saved) {
+      if (item.operationId && item.operationId === last) {
+        const changed =
+          item.details &&
+          (item.details.alt !== saved.alt ||
+            item.details.credit !== saved.credit ||
+            item.details.folder !== saved.folder);
+
+        entries.push({
+          ...item,
+          saved,
+          status: changed ? "conflict" : "added",
+          next: "none",
+        });
+      }
+
+      continue;
+    }
+
+    if (!item.registered || item.status === "ready") {
+      entries.push(item);
+    }
+  }
+
+  return entries;
+}
+
+export async function abandonUpload(operationId: string) {
+  const response = await ownApiFetch(
+    "/api/cms/media/abandon",
+    jsonPost({ operationId }),
+  );
+
+  if (!response.ok) {
+    throw new Error("We couldn’t confirm whether the upload stopped.");
+  }
+
+  return z.object({ status: z.string() }).parse(await response.json()).status;
+}
+
+function describeDetails(details: MediaDetails) {
+  return [
+    details.alt,
+    details.credit ?? "No credit",
+    details.folder ?? "No folder",
+  ].join(" · ");
+}
+
+async function uploadRefusal(response: Response, fallback: string) {
+  if (response.status === 409) {
+    const side = z.union([declaration, uploadDetails]);
+
+    const conflict = await parseAnswer(
+      response.clone(),
+      z.object({ original: side, requested: side }),
+    );
+
+    if (conflict) {
+      const describe = (entry: z.infer<typeof side>) =>
+        "details" in entry
+          ? `${entry.mimeType} · ${entry.byteSize} bytes · ${describeDetails(entry.details)}`
+          : describeDetails(entry);
+
+      return `The file or its details changed. Saved — ${describe(conflict.original)}. You chose — ${describe(conflict.requested)}. Nothing was replaced.`;
+    }
+  }
+
+  return await messageOf(response, fallback);
+}
+
+async function sourceDigest(file: File) {
+  const bytes = await file.arrayBuffer();
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+
+  return Array.from(new Uint8Array(hash), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+type SendOptions = {
+  operationId: string;
+  signal?: AbortSignal;
+  stage?: (message: string) => void;
+};
+
 export async function registerUploadedMedia(
   assetId: string,
   details: MediaDetails,
@@ -170,7 +370,7 @@ export async function registerUploadedMedia(
 
   if (!response.ok) {
     return notAdded(
-      await messageOf(response, "We could not confirm the library entry."),
+      await uploadRefusal(response, "We could not confirm the library entry."),
     );
   }
 
@@ -185,9 +385,62 @@ export async function registerUploadedMedia(
   return { ok: true, id: added.id };
 }
 
+export async function finishUpload(
+  assetId: string,
+  details: MediaDetails,
+  options?: SendOptions,
+): Promise<MediaUploadOutcome> {
+  options?.stage?.("Checking the uploaded image…");
+
+  const finalized = await attempt(() =>
+    ownApiFetch("/api/cms/media/finalize", {
+      ...jsonPost({ assetId }),
+      signal: options?.signal,
+    }),
+  );
+
+  if (!finalized) {
+    return {
+      ok: false,
+      stage: "finalize",
+      assetId,
+      message: `The image could not be checked. ${NO_CONNECTION}`,
+    };
+  }
+
+  if (!finalized.ok) {
+    return {
+      ok: false,
+      stage: "finalize",
+      assetId,
+      message: await messageOf(finalized, "The image could not be checked."),
+    };
+  }
+
+  const answer = await parseAnswer(
+    finalized,
+    z.object({ asset: z.object({ id: mediaId, status: z.literal("ready") }) }),
+  );
+
+  if (answer?.asset.id !== assetId || options?.signal?.aborted) {
+    return {
+      ok: false,
+      stage: "finalize",
+      assetId,
+      message:
+        "We couldn’t confirm that this image is ready. Check your uploads.",
+    };
+  }
+
+  options?.stage?.("Adding the image to the library…");
+
+  return await registerUploadedMedia(assetId, details);
+}
+
 export async function uploadMediaFile(
   file: File,
   details: MediaDetails,
+  options?: SendOptions,
 ): Promise<MediaUploadOutcome> {
   if (!MEDIA_UPLOAD_TYPES.includes(file.type)) {
     return {
@@ -211,18 +464,38 @@ export async function uploadMediaFile(
     return { ok: false, stage: "start", message: detailsError };
   }
 
+  const { operationId = crypto.randomUUID(), signal, stage } = options ?? {};
+  stage?.("Checking the image…");
+  const sha256 = await sourceDigest(file).catch(() => null);
+
+  if (!sha256 || signal?.aborted) {
+    return {
+      ok: false,
+      stage: "start",
+      message: "We couldn’t read the image. Choose the file again.",
+    };
+  }
+
+  rememberUpload(operationId);
+
   const start = await attempt(() =>
-    ownApiFetch(
-      "/api/cms/media/start",
-      jsonPost({ byteSize: file.size, mimeType: file.type }),
-    ),
+    ownApiFetch("/api/cms/media/start", {
+      ...jsonPost({
+        operationId,
+        sha256,
+        details,
+        byteSize: file.size,
+        mimeType: file.type,
+      }),
+      signal,
+    }),
   );
 
   if (!start) {
     return {
       ok: false,
       stage: "start",
-      message: `The upload could not start. ${NO_CONNECTION}`,
+      message: `We couldn’t confirm whether the upload started. ${NO_CONNECTION}`,
     };
   }
 
@@ -230,7 +503,10 @@ export async function uploadMediaFile(
     return {
       ok: false,
       stage: "start",
-      message: await messageOf(start, "The upload could not start."),
+      message: await uploadRefusal(
+        start,
+        "We couldn’t confirm whether the upload started.",
+      ),
     };
   }
 
@@ -240,17 +516,20 @@ export async function uploadMediaFile(
     return {
       ok: false,
       stage: "start",
-      message: "The upload could not start. Try again.",
+      message: "We couldn’t confirm whether the upload started. Try again.",
     };
   }
 
   const { assetId, signedUrl } = started;
+
+  stage?.("Sending the image…");
 
   const stored = await attempt(() =>
     fetch(signedUrl, {
       method: "PUT",
       headers: { "content-type": file.type },
       body: file,
+      signal,
     }),
   );
 
@@ -259,33 +538,12 @@ export async function uploadMediaFile(
       ok: false,
       stage: "upload",
       assetId,
-      message: "The file could not be stored. Try again.",
+      message:
+        "We couldn’t confirm whether the image arrived. Check your uploads.",
     };
   }
 
-  const finalized = await attempt(() =>
-    ownApiFetch("/api/cms/media/finalize", jsonPost({ assetId })),
-  );
-
-  if (!finalized) {
-    return {
-      ok: false,
-      stage: "finalize",
-      assetId,
-      message: `The image could not be checked. ${NO_CONNECTION}`,
-    };
-  }
-
-  if (!finalized.ok) {
-    return {
-      ok: false,
-      stage: "finalize",
-      assetId,
-      message: await messageOf(finalized, "The image could not be checked."),
-    };
-  }
-
-  return await registerUploadedMedia(assetId, details);
+  return await finishUpload(assetId, details, options);
 }
 
 export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {

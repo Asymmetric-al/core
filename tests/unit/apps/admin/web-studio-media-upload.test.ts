@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { File as NodeFile } from "node:buffer";
+import { webcrypto } from "node:crypto";
 import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { cleanup, render } from "@testing-library/react";
 import { createElement } from "react";
@@ -76,6 +78,8 @@ beforeEach(() => {
 
     return documentFetch(input, init);
   });
+  vi.stubGlobal("File", NodeFile);
+  vi.stubGlobal("crypto", webcrypto);
   vi.stubGlobal("fetch", request);
   window.history.replaceState(null, "", scope.addressPrefix);
   render(createElement(DocumentScopeProvider, { scope, children: null }));
@@ -160,6 +164,9 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     assert.isDefined(firstCall);
     const startBody = z.string().parse(firstCall[1].body);
     expect(JSON.parse(startBody)).toEqual({
+      operationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      details,
       byteSize: 4,
       mimeType: "image/jpeg",
     });
@@ -253,6 +260,46 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     expect(unsupported.message).toMatch(/JPEG, PNG or WebP/);
     expect(mediaRequests).not.toHaveBeenCalled();
     expect(documentFetch).not.toHaveBeenCalled();
+  });
+
+  it("reuses the same operation after a lost reply and never stores a name, text, digest or upload address", async () => {
+    const operationId = crypto.randomUUID();
+    const file = photo();
+    happyPath();
+    mediaRequests.mockRejectedValueOnce(new TypeError("connection lost"));
+    await expect(
+      uploadMediaFile(file, details, { operationId }),
+    ).resolves.toMatchObject({ ok: false, stage: "start" });
+    await expect(
+      uploadMediaFile(file, details, { operationId }),
+    ).resolves.toMatchObject({ ok: true });
+
+    const starts = mediaRequests.mock.calls
+      .filter(([path]) => path.endsWith("/start"))
+      .map(([, init]) => JSON.parse(z.string().parse(init.body)));
+
+    expect(starts).toEqual([
+      expect.objectContaining({ operationId }),
+      expect.objectContaining({ operationId }),
+    ]);
+    expect(starts[0]).toEqual(starts[1]);
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(
+      /well|tok|signedUrl|sha256/i,
+    );
+  });
+
+  it("does not register an unrelated or unreadable finalize answer", async () => {
+    happyPath();
+    mediaRequests
+      .mockResolvedValueOnce(json(201, { assetId: ASSET, signedUrl: SIGNED }))
+      .mockResolvedValueOnce(
+        json(200, { asset: { id: scope.tenantId, status: "ready" } }),
+      );
+    await expect(uploadMediaFile(photo(), details)).resolves.toMatchObject({
+      ok: false,
+      stage: "finalize",
+    });
+    expect(documentFetch).toHaveBeenCalledOnce();
   });
 
   it("stops when Storage refuses the bytes", async () => {

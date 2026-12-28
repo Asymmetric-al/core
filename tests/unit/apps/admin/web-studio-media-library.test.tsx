@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,10 +20,12 @@ import type {
   uploadMediaFile,
   registerUploadedMedia,
   deleteMediaFile,
+  readUploads,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
 
 const adapter = {
   upload: vi.fn<typeof uploadMediaFile>(),
+  read: vi.fn<typeof readUploads>(),
   register: vi.fn<typeof registerUploadedMedia>(),
   remove: vi.fn<typeof deleteMediaFile>(),
 };
@@ -31,6 +34,7 @@ const ASSET = "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f";
 
 beforeEach(() => {
   adapter.upload.mockReset();
+  adapter.read.mockReset().mockResolvedValue([]);
   adapter.register.mockReset();
   adapter.remove.mockReset();
 });
@@ -49,6 +53,7 @@ function openUpload(
 ) {
   render(
     <MediaUploadButton
+      read={adapter.read}
       upload={adapter.upload}
       register={adapter.register}
       onUploaded={onUploaded}
@@ -69,6 +74,43 @@ function fill({ file = photo(), alt = "A new well" } = {}) {
 }
 
 describe("the media library's upload control (WP6 rest, pull request 2)", () => {
+  it("finds the original details after remount and only adds the missing library record", async () => {
+    const details = { alt: "Across the river", credit: "Team", folder: null };
+    adapter.read.mockResolvedValue([
+      {
+        assetId: ASSET,
+        operationId: crypto.randomUUID(),
+        details,
+        startedAt: new Date().toISOString(),
+        resumeUntil: null,
+        status: "ready",
+        registered: false,
+        reason: null,
+        next: "library",
+        byteSize: 50,
+        mimeType: "image/jpeg",
+      },
+    ]);
+    adapter.register.mockResolvedValueOnce({ ok: true, id: ASSET });
+    const onUploaded = openUpload();
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Finish adding" }),
+    );
+    await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(ASSET));
+    expect(adapter.register).toHaveBeenCalledExactlyOnceWith(ASSET, details);
+    expect(adapter.upload).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unavailable check distinct from an empty list", async () => {
+    adapter.read.mockRejectedValue(new Error("offline"));
+    openUpload();
+    await expect(
+      screen.findByText(/can’t check your uploads right now/),
+    ).resolves.toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
+  });
+
   it("is a named button that opens a form with a named file field and alt text", async () => {
     openUpload();
     await expect(
@@ -116,11 +158,15 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
       busy.hasAttribute("disabled") ||
         busy.getAttribute("aria-disabled") === "true",
     ).toBe(true);
-    expect(adapter.upload).toHaveBeenCalledWith(expect.any(File), {
-      alt: "A new well",
-      credit: null,
-      folder: null,
-    });
+    expect(adapter.upload).toHaveBeenCalledWith(
+      expect.any(File),
+      {
+        alt: "A new well",
+        credit: null,
+        folder: null,
+      },
+      expect.objectContaining({ operationId: expect.any(String) }),
+    );
     finish({ ok: true, id: ASSET });
     await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(ASSET));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -136,7 +182,9 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     const onUploaded = openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+    await expect(
+      within(screen.getByRole("dialog")).findByRole("alert"),
+    ).resolves.toHaveProperty(
       "textContent",
       expect.stringContaining("Image exceeds 25 megapixel limit"),
     );
@@ -305,7 +353,9 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    await expect(screen.findByRole("alert")).resolves.toHaveProperty(
+    await expect(
+      within(screen.getByRole("alertdialog")).findByRole("alert"),
+    ).resolves.toHaveProperty(
       "textContent",
       expect.stringContaining("Forbidden"),
     );
@@ -319,7 +369,9 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
     openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
+    await expect(
+      within(screen.getByRole("dialog")).findByRole("alert"),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Upload" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -361,7 +413,9 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    await expect(screen.findByRole("alert")).resolves.toBeTruthy();
+    await expect(
+      within(screen.getByRole("alertdialog")).findByRole("alert"),
+    ).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Delete" }).hasAttribute("disabled"),
     ).toBe(false);
@@ -497,7 +551,11 @@ describe("the delete dialog says what is true at each stage (WP7 item zero, #283
       );
       fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
       fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-      const alert = await screen.findByRole("alert");
+
+      const alert = await within(screen.getByRole("alertdialog")).findByRole(
+        "alert",
+      );
+
       expect(alert.textContent).toContain("Image deletion could not finish");
       expect(alert.textContent).toContain(message);
       expect(alert.textContent).not.toContain("The image was not deleted");

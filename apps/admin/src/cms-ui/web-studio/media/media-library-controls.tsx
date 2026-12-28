@@ -1,5 +1,6 @@
 "use client";
 
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   Alert,
   AlertDescription,
@@ -32,11 +33,15 @@ import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useRefusalFocus } from "@asym/ui/hooks";
 import { ShieldAlert, Trash2, Upload } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { runDetached } from "../../../../lib/detached";
 import { isString } from "../../../../lib/value-guards";
 import {
+  abandonUpload,
+  finishUpload,
+  forgetUpload,
+  readUploads,
   containMediaFile,
   deleteMediaFile,
   mediaAddress,
@@ -46,11 +51,14 @@ import {
   uploadMediaFile,
 } from "./media-upload";
 
+import { UploadRecovery } from "./upload-recovery";
+
 import type { JsonBodyObject } from "../../../../lib/value-guards";
 import type {
   MediaDeleteOutcome,
   MediaDetails,
   MediaUploadOutcome,
+  RecoveryEntry,
 } from "./media-upload";
 import type { SubmitEvent } from "react";
 
@@ -64,7 +72,7 @@ type Field = "file" | "alt" | "credit" | "folder";
 
 const FIELDS: Field[] = ["file", "alt", "credit", "folder"];
 
-const NOT_UPLOADED = "The image was not uploaded. Try again.";
+const NOT_UPLOADED = "We couldn’t confirm the upload. Check again.";
 
 const trimmedOrNull = (value: string) => {
   const text = value.trim();
@@ -93,9 +101,11 @@ async function settled(
 export function MediaUploadButton({
   onUploaded,
   upload = uploadMediaFile,
+  read = readUploads,
   register = registerUploadedMedia,
 }: {
   upload?: typeof uploadMediaFile;
+  read?: typeof readUploads;
   register?: typeof registerUploadedMedia;
   onUploaded: (id: string) => void;
 }) {
@@ -131,7 +141,68 @@ export function MediaUploadButton({
   const [credit, setCredit] = useState("");
   const [folder, setFolder] = useState("");
 
-  const showPending = pending.length > 0 && !uploadAnother;
+  const [entries, setEntries] = useState<RecoveryEntry[]>([]);
+  const [unavailable, setUnavailable] = useState(false);
+  const [progress, setProgress] = useState("");
+  const announce = useStatusAnnouncer();
+  const [key, setKey] = useState<string | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const revision = useRef(0);
+
+  const refresh = useCallback(async () => {
+    const version = ++revision.current;
+
+    try {
+      const uploads = await read();
+
+      if (revision.current === version) {
+        setEntries(uploads);
+        setUnavailable(false);
+        setPending((items) =>
+          items.filter(
+            (item) => !uploads.some((entry) => entry.assetId === item.assetId),
+          ),
+        );
+      }
+    } catch {
+      if (revision.current === version) {
+        setUnavailable(true);
+        setEntries([]);
+      }
+    }
+  }, [read]);
+
+  useEffect(() => {
+    const cancel = () => {
+      revision.current++;
+      controller.current?.abort();
+    };
+
+    const recheck = () => runDetached(refresh());
+
+    const initial = window.setTimeout(recheck, 0);
+    window.addEventListener("online", recheck);
+    window.addEventListener("focus", recheck);
+
+    return () => {
+      window.clearTimeout(initial);
+      cancel();
+      window.removeEventListener("online", recheck);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (progress) {
+      announce(progress);
+    }
+  }, [announce, progress]);
+
+  const unfinished =
+    pending.length + entries.filter((entry) => entry.next !== "none").length;
+
+  const showPending =
+    (pending.length > 0 || entries.length > 0) && !uploadAnother;
 
   const refusal = useRefusalFocus<HTMLDivElement>(
     pending[0]?.message ?? failure,
@@ -145,6 +216,7 @@ export function MediaUploadButton({
   }, [uploadAnother, fileId]);
 
   const reset = () => {
+    setKey(null);
     setUploadAnother(false);
     setFieldErrors({});
     setFailure(null);
@@ -155,12 +227,23 @@ export function MediaUploadButton({
   };
 
   const finish = (outcome: MediaUploadOutcome, details: MediaDetails) => {
+    const paused = controller.current?.signal.aborted;
+    controller.current = null;
+    setProgress("");
     setOperation(null);
 
     if (outcome.ok) {
       setPending((items) =>
         items.filter((item) => item.assetId !== outcome.id),
       );
+      revision.current++;
+      setEntries((items) =>
+        items.filter((item) => item.assetId !== outcome.id),
+      );
+      forgetUpload(
+        entries.find((item) => item.assetId === outcome.id)?.operationId ?? key,
+      );
+      announce("Image added to the library.");
       reset();
       setOpen(false);
       onUploaded(outcome.id);
@@ -169,6 +252,8 @@ export function MediaUploadButton({
     }
 
     const { assetId, message } = outcome;
+    setUploadAnother(false);
+    runDetached(refresh());
 
     if (outcome.stage === "register" && assetId) {
       reset();
@@ -180,13 +265,17 @@ export function MediaUploadButton({
       return;
     }
 
-    setFailure(message);
+    setFailure(
+      paused
+        ? "Sending paused. Check your uploads before continuing."
+        : message,
+    );
   };
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (busy || showPending) {
+    if (busy || showPending || controller.current) {
       return;
     }
 
@@ -219,7 +308,84 @@ export function MediaUploadButton({
     }
 
     setOperation("upload");
-    finish(await settled(() => upload(file, details), null), details);
+    const operationId = key ?? crypto.randomUUID();
+    setKey(operationId);
+    const active = new AbortController();
+    controller.current = active;
+
+    const options = {
+      operationId,
+      signal: active.signal,
+      stage: setProgress,
+    };
+
+    finish(await settled(() => upload(file, details, options), null), details);
+  };
+
+  const resume = async (
+    entry: RecoveryEntry,
+    details: MediaDetails,
+    selected: File | null,
+  ) => {
+    if (busy || controller.current) {
+      return;
+    }
+
+    setOperation(entry.assetId);
+    setFailure(null);
+    const active = new AbortController();
+    controller.current = active;
+
+    const options = {
+      operationId: entry.operationId ?? entry.assetId,
+      signal: active.signal,
+      stage: setProgress,
+    };
+
+    const send = async () => {
+      if (entry.status === "ready") {
+        setProgress("Adding the image to the library…");
+
+        return await register(entry.assetId, details);
+      }
+
+      if (entry.status === "uploaded") {
+        return await finishUpload(entry.assetId, details, options);
+      }
+
+      if (!selected || !entry.operationId) {
+        throw new Error("Choose the original image.");
+      }
+
+      return await upload(selected, details, options);
+    };
+
+    finish(await settled(send, null), details);
+  };
+
+  const abandon = async (entry: RecoveryEntry) => {
+    if (!entry.operationId || busy) {
+      return;
+    }
+
+    setOperation(entry.assetId);
+    setFailure(null);
+
+    try {
+      const state = await abandonUpload(entry.operationId);
+      announce(
+        state === "deleted"
+          ? "Upload stopped."
+          : "The upload changed. Check its status.",
+      );
+    } catch {
+      setFailure(
+        "We couldn’t confirm whether the upload stopped. Check again.",
+      );
+    }
+
+    await refresh();
+    setOperation(null);
   };
 
   const retry = async (item: Pending) => {
@@ -269,7 +435,8 @@ export function MediaUploadButton({
           <Button size="sm">
             <Upload aria-hidden="true" />
             Upload image
-            {pending.length ? ` (${pending.length} unfinished)` : ""}
+            {unfinished ? ` (${unfinished} unfinished)` : ""}
+            {!unfinished && entries.length > 0 ? " · Recent uploads" : ""}
           </Button>
         }
       />
@@ -280,45 +447,84 @@ export function MediaUploadButton({
             event.preventDefault();
             runDetached(submit(event));
           }}
-          className="flex flex-col gap-4"
+          className="flex min-w-0 flex-col gap-4"
         >
           <DialogHeader>
             <DialogTitle>Upload image</DialogTitle>
             <DialogDescription>
               {showPending
-                ? "Retry without uploading again. You can close this dialog and return while you stay on this page."
+                ? "Your recent uploads. You can return here to finish adding an image."
                 : "A JPEG, PNG or WebP image up to 15 MB and 25 megapixels. Visitors can see it once a page that uses it is published."}
             </DialogDescription>
           </DialogHeader>
+          {progress ? <p className="text-sm">{progress}</p> : null}
+          {unavailable ? (
+            <Alert>
+              <AlertTitle>We can’t check your uploads right now.</AlertTitle>
+              <AlertDescription>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => runDetached(refresh())}
+                >
+                  Check again
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {failure ? (
+            <Alert ref={refusal} variant="destructive" tabIndex={-1}>
+              <AlertTitle>Check your upload</AlertTitle>
+              <AlertDescription className="wrap-anywhere">
+                {failure}
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {showPending ? (
-            pending.map((item, index) => (
-              <Alert
-                key={item.assetId}
-                ref={index === 0 ? refusal : undefined}
-                variant="destructive"
-                tabIndex={index === 0 ? -1 : undefined}
-              >
-                <AlertTitle>Finish adding this stored image</AlertTitle>
-                <AlertDescription>
-                  <p className="wrap-anywhere" id={item.assetId}>
-                    {item.details.alt}
-                  </p>
-                  <p>{item.message}</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    aria-describedby={item.assetId}
-                    onClick={() => runDetached(retry(item))}
-                  >
-                    {operation === item.assetId ? (
-                      <Spinner aria-hidden="true" />
-                    ) : null}
-                    {operation === item.assetId ? "Adding…" : "Try again"}
-                  </Button>
-                </AlertDescription>
-              </Alert>
-            ))
+            <>
+              {entries.map((item) => (
+                <UploadRecovery
+                  key={item.assetId}
+                  item={item}
+                  busy={busy}
+                  retainedFile={key && item.operationId === key ? file : null}
+                  continueUpload={(details, selected) =>
+                    runDetached(resume(item, details, selected))
+                  }
+                  stop={() => runDetached(abandon(item))}
+                  check={() => runDetached(refresh())}
+                />
+              ))}
+              {pending.map((item, index) => (
+                <Alert
+                  key={item.assetId}
+                  ref={index === 0 ? refusal : undefined}
+                  variant="destructive"
+                  tabIndex={index === 0 ? -1 : undefined}
+                >
+                  <AlertTitle>Finish adding this stored image</AlertTitle>
+                  <AlertDescription>
+                    <p className="wrap-anywhere" id={item.assetId}>
+                      {item.details.alt}
+                    </p>
+                    <p>{item.message}</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      aria-describedby={item.assetId}
+                      onClick={() => runDetached(retry(item))}
+                    >
+                      {operation === item.assetId ? (
+                        <Spinner aria-hidden="true" />
+                      ) : null}
+                      {operation === item.assetId ? "Adding…" : "Try again"}
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ))}
+            </>
           ) : (
             <>
               <div className="flex flex-col gap-2">
@@ -327,9 +533,10 @@ export function MediaUploadButton({
                   {...fieldProps("file")}
                   type="file"
                   accept={MEDIA_UPLOAD_TYPES.join(",")}
-                  onChange={(event) =>
-                    setFile(event.currentTarget.files?.[0] ?? null)
-                  }
+                  onChange={(event) => {
+                    setKey(null);
+                    setFile(event.currentTarget.files?.[0] ?? null);
+                  }}
                 />
                 {fieldError("file")}
               </div>
@@ -360,15 +567,18 @@ export function MediaUploadButton({
                 />
                 {fieldError("folder")}
               </div>
-              {failure ? (
-                <Alert ref={refusal} variant="destructive" tabIndex={-1}>
-                  <AlertTitle>The image was not uploaded</AlertTitle>
-                  <AlertDescription>{failure}</AlertDescription>
-                </Alert>
-              ) : null}
             </>
           )}
           <DialogFooter>
+            {busy && progress === "Sending the image…" ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => controller.current?.abort()}
+              >
+                Pause sending
+              </Button>
+            ) : null}
             <DialogClose
               disabled={busy}
               render={<Button type="button" variant="outline" />}
