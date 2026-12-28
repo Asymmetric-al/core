@@ -17,7 +17,11 @@ export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinit
 
 export { useAdminCrmSearch, rememberCrmRecord } from "./admin-crm-search";
 
-export { useCrmParties, useCrmPartyFacets } from "./admin-crm-parties";
+export {
+  useCrmParties,
+  useCrmPartyFacets,
+  useSetCrmPartyKind,
+} from "./admin-crm-parties";
 
 export {
   ADMIN_CRM_TASKS_QUERY_KEY,

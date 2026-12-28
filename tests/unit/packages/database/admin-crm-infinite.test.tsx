@@ -3,7 +3,10 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 
-import { useCrmParties } from "../../../../packages/database/hooks/admin-crm-parties";
+import {
+  useCrmParties,
+  useSetCrmPartyKind,
+} from "../../../../packages/database/hooks/admin-crm-parties";
 import type { PartyListQuery } from "../../../../packages/database/hooks/admin-crm-parties";
 import { useGridStaging } from "../../../../packages/database/hooks/use-grid-staging";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -450,5 +453,41 @@ describe("CRM parties", () => {
       expect(result.current.rows.map((row) => row.id)).toEqual(names),
     );
     expect(new Set(result.current.rows.map((row) => row.id)).size).toBe(101);
+  });
+
+  it("refills an emptied page of unknown records when more are available", async () => {
+    const id = crypto.randomUUID();
+
+    const query = {
+      ...partyQuery,
+      filters: { and: [{ field: "kind", op: "in", value: [null] }] },
+    } satisfies PartyListQuery;
+
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(page(id, "more"))
+      .mockResolvedValueOnce(
+        Response.json({
+          outcome: "done",
+          records: [{ partyId: id, outcome: "changed" }],
+        }),
+      )
+      .mockResolvedValueOnce(page("next"));
+
+    vi.stubGlobal("fetch", request);
+
+    const { result } = renderHook(
+      () => ({ list: useCrmParties(query), save: useSetCrmPartyKind() }),
+      { wrapper: QueryProvider },
+    );
+
+    await waitFor(() => expect(result.current.list.rows[0]?.id).toBe(id));
+    await act(async () => {
+      await result.current.save.mutateAsync({
+        query,
+        input: { kind: "person", partyIds: [id] },
+      });
+    });
+    await waitFor(() => expect(result.current.list.rows[0]?.id).toBe("next"));
   });
 });
