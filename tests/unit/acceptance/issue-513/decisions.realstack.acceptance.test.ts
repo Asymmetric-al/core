@@ -359,4 +359,55 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
         expect.objectContaining({ signals: ["same_address", "same_name"] }),
       ]);
     }));
+
+  it.each([
+    "different number",
+    "restricted",
+    "archived",
+    "withdrawn",
+    "merged",
+  ])(
+    "does not count a hidden 51st person against 50 visible people (%s)",
+    (reason) =>
+      rollback(async () => {
+        const tenant = await organization(db);
+
+        const visible = await addPerson(db, tenant, {
+          ...person,
+          address: null,
+        });
+
+        for (let i = 1; i < 50; i++) {
+          await addPerson(db, tenant, {
+            name: i === 1 ? person.name : `Else ${i}`,
+            phone: person.phone,
+          });
+        }
+
+        const hidden = await addPerson(db, tenant, {
+          name: person.name,
+          phone: reason === "different number" ? "6505555555" : person.phone,
+          status: reason === "archived" ? "archived" : "active",
+        });
+
+        if (reason === "merged") {
+          await mergeInto(db, tenant, hidden, visible);
+        } else if (reason === "withdrawn") {
+          await db.query(
+            "update public.parties set import_archived_at=now() where id=$1",
+            [hidden],
+          );
+        } else if (reason !== "archived") {
+          await db.query(
+            "update public.parties set security_level='restricted',public_alias='Alias' where id=$1",
+            [hidden],
+          );
+        }
+
+        await due(db);
+        await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+          filed(0, 1),
+        );
+      }),
+  );
 });

@@ -40,4 +40,47 @@ describe.skipIf(!ADMIN_URL)("AL-513 nightly search", () => {
       }),
     90_000,
   );
+
+  it.each(["couples", "switchboards", "unique contacts", "decided pairs"])(
+    "scans %s within one bounded statement",
+    (distribution) =>
+      rollback(async () => {
+        const tenant = await organization(db);
+        const size = distribution === "switchboards" ? 4000 : 20_000;
+        await db.query("set local session_replication_role=replica");
+        await db.query(
+          `with people as (
+           insert into public.parties (tenant_id,display_name,party_kind,party_kind_source)
+           select $1,i::text,'person','staff' from generate_series(0,$2::int-1) i
+           returning id,display_name
+         ), numbered as (select id,display_name::int i from people)
+         insert into public.donors(tenant_id,party_id,name,type,phone,address)
+         select $1,id,case when $3='decided pairs' then 'Sam '||(i/2) else 'Person'||i||' Family'||(i/2) end,
+                'individual',case when $3='switchboards' then '555'||lpad((i/50)::text,7,'0') end,
+                case when $3<>'switchboards' then jsonb_build_object(
+                  'street','Street '||(case when $3='unique contacts' then i else i/2 end),'zip','001') end
+           from numbered`,
+          [tenant, size, distribution],
+        );
+
+        if (distribution === "decided pairs") {
+          await db.query(
+            `insert into public.donor_merge_candidates(tenant_id,existing_donor_id,incoming_donor_id,confidence)
+           select $1,(members)[1],(members)[2],'low' from (
+             select array_agg(id) as members from public.donors where tenant_id=$1 group by name
+           ) groups`,
+            [tenant],
+          );
+        }
+
+        await db.query(
+          "set local session_replication_role=origin; analyze public.donors; analyze public.parties; analyze public.donor_merge_candidates",
+        );
+        await due(db);
+        const id = await anchor(db, tenant);
+        await db.query("set local statement_timeout='20s'");
+        await expect(scan(db, id)).resolves.toEqual(filed());
+      }),
+    120_000,
+  );
 });

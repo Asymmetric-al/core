@@ -14,7 +14,7 @@ RETURNS boolean
 LANGUAGE sql IMMUTABLE PARALLEL SAFE SECURITY INVOKER
 SET search_path = ''
 AS $$
-  WITH names AS (
+  WITH names AS MATERIALIZED (
     SELECT private.crm_folded_text(p_a) AS a, private.crm_folded_text(p_b) AS b
   ), words AS (
     SELECT pg_catalog.split_part(a, ' ', 1) AS first_a, pg_catalog.split_part(b, ' ', 1) AS first_b,
@@ -137,6 +137,15 @@ $$;
 REVOKE ALL ON FUNCTION private.crm_declared_separate(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.crm_declared_separate(uuid, uuid, uuid) TO tenant_guard;
 
+-- Keep each person's matching keys together through the visibility checks.
+-- Each bounded group then has everything it needs to compare its members.
+CREATE TYPE private.crm_scan_key AS (kind text, value text, zip text, marked boolean);
+CREATE TYPE private.crm_scan_member AS (
+  id uuid, party_id uuid, party_kind text, person boolean, name text, marked boolean
+);
+REVOKE ALL ON TYPE private.crm_scan_key, private.crm_scan_member FROM PUBLIC, anon, authenticated, service_role;
+GRANT USAGE ON TYPE private.crm_scan_key, private.crm_scan_member TO tenant_guard;
+
 -- Only the columns the guard may read go into the name projection. A bounded
 -- group of distinct people is the unit of comparison, even for a switchboard.
 CREATE FUNCTION private.crm_duplicate_pairs(p_tenant_id uuid, p_limit integer)
@@ -171,48 +180,58 @@ AS $$
     SELECT id, 'mailbox', email, NULL, false FROM holders WHERE email IN (SELECT email FROM markers)
     UNION ALL
     SELECT id, 'mailbox', email, NULL, true FROM markers
-  ), groups AS MATERIALIZED (
-    SELECT kind, pg_catalog.array_agg(DISTINCT id) AS members,
-           pg_catalog.array_agg(id) FILTER (WHERE marked) AS sharers
-      FROM keys GROUP BY kind, value, zip HAVING pg_catalog.count(DISTINCT id) > 1
-  ), implicated AS MATERIALIZED (
-    SELECT DISTINCT pg_catalog.unnest(members) AS id FROM groups
-     WHERE pg_catalog.cardinality(members) <= 50
-  ), eligible AS MATERIALIZED (
-    SELECT d.id, d.party_id
-      FROM implicated AS i JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = i.id
+  ), shared AS (
+    SELECT id, kind, value, zip, pg_catalog.bool_or(marked) AS marked,
+           pg_catalog.count(*) OVER (PARTITION BY kind, value, zip) AS usage
+      FROM keys GROUP BY id, kind, value, zip
+  ), implicated AS (
+    SELECT id, pg_catalog.array_agg(ROW(kind,value,zip,marked)::private.crm_scan_key) AS contacts
+      FROM shared WHERE usage > 1 GROUP BY id
+  ), visible AS MATERIALIZED (
+    SELECT d.id, d.party_id, i.contacts, p.party_kind,
+           COALESCE(p.party_kind = 'person', d.type = 'individual') AS person
+      FROM implicated AS i
+      JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = i.id
+      JOIN public.parties AS p ON p.tenant_id = p_tenant_id AND p.id = d.party_id
      WHERE private.crm_person_state(p_tenant_id, d.party_id) = 'present'
-       AND NOT private.donor_is_restricted_by_id(p_tenant_id, i.id)
+       AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id)
   ), people AS MATERIALIZED (
-    SELECT d.id, d.party_id, p.party_kind,
-           COALESCE(p.party_kind = 'person', d.type = 'individual') AS person,
+    SELECT v.*,
            private.crm_folded_text(private.crm_present_name(pg_catalog.jsonb_populate_record(
              NULL::public.donors, pg_catalog.jsonb_build_object('name',d.name,'organization',d.organization)))) AS name
-      FROM eligible AS e
-      JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = e.id
-      JOIN public.parties AS p ON p.tenant_id = p_tenant_id AND p.id = e.party_id
-  ), matched AS (
-    SELECT x.id AS a, y.id AS b,
-           pg_catalog.bool_or(g.kind = 'mailbox') AS mailbox,
-           pg_catalog.bool_or(g.kind = 'phone') AS phone,
-           pg_catalog.bool_or(g.kind = 'address') AS address
+      FROM visible AS v
+      JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = v.id
+  ), groups AS MATERIALIZED (
+    SELECT k.kind, pg_catalog.array_agg(ROW(p.id,p.party_id,p.party_kind,p.person,p.name,k.marked)
+                                       ::private.crm_scan_member) AS members
+      FROM people AS p CROSS JOIN LATERAL pg_catalog.unnest(p.contacts) AS k
+     WHERE p.name IS NOT NULL
+     GROUP BY k.kind,k.value,k.zip HAVING pg_catalog.count(*) > 1
+  ), evidence AS (
+    SELECT l.id AS a,r.id AS b,g.kind,l.name = r.name AS same_name
       FROM groups AS g
-      CROSS JOIN LATERAL pg_catalog.unnest(g.members) AS x(id)
-      CROSS JOIN LATERAL pg_catalog.unnest(g.members) AS y(id)
-     WHERE pg_catalog.cardinality(g.members) <= 50 AND x.id < y.id
-       AND (g.kind <> 'mailbox' OR x.id = ANY(g.sharers) OR y.id = ANY(g.sharers))
-     GROUP BY x.id, y.id
-  ), scored AS (
-    SELECT m.*, l.name = r.name AS same_name
-      FROM matched AS m
-      JOIN people AS l ON l.id = m.a
-      JOIN people AS r ON r.id = m.b
-     WHERE l.party_id <> r.party_id AND l.name IS NOT NULL AND r.name IS NOT NULL
+      CROSS JOIN LATERAL pg_catalog.unnest(g.members) AS l
+      CROSS JOIN LATERAL pg_catalog.unnest(g.members) AS r
+     WHERE pg_catalog.cardinality(g.members) <= 50 AND l.id < r.id
+       AND l.party_id <> r.party_id
        AND (l.party_kind IS NULL OR r.party_kind IS NULL OR l.party_kind = r.party_kind)
-       AND (l.name = r.name OR ((m.phone OR m.address) AND l.person AND r.person
-            AND private.crm_similar_names(l.name, r.name)))
-       AND NOT EXISTS (SELECT FROM private.crm_duplicate_decisions(p_tenant_id) AS d WHERE d.a = m.a AND d.b = m.b)
-       AND NOT private.crm_declared_separate(p_tenant_id, m.a, m.b)
+       AND (g.kind <> 'mailbox' OR l.marked OR r.marked)
+       AND (l.name = r.name OR (l.person AND r.person
+            AND pg_catalog.left(l.name,1) = pg_catalog.left(r.name,1)
+            AND pg_catalog.split_part(l.name,' ',-1) = pg_catalog.split_part(r.name,' ',-1)
+            AND (pg_catalog.split_part(l.name,' ',1) = pg_catalog.split_part(r.name,' ',1)
+              OR pg_catalog.length(pg_catalog.split_part(l.name,' ',1)) <= 2
+              OR pg_catalog.length(pg_catalog.split_part(r.name,' ',1)) <= 2)
+            AND private.crm_similar_names(l.name,r.name)))
+    UNION ALL
+    SELECT d.a,d.b,'decided',false FROM private.crm_duplicate_decisions(p_tenant_id) AS d
+  ), scored AS MATERIALIZED (
+    SELECT a,b,pg_catalog.bool_or(kind='mailbox') AS mailbox,
+           pg_catalog.bool_or(kind='phone') AS phone,pg_catalog.bool_or(kind='address') AS address,
+           pg_catalog.bool_or(same_name) AS same_name
+      FROM evidence GROUP BY a,b
+    HAVING NOT pg_catalog.bool_or(kind='decided')
+       AND pg_catalog.bool_or(same_name OR kind <> 'mailbox')
   ), best AS (
     SELECT s.a, s.b,
            CASE WHEN s.same_name AND s.mailbox THEN 'high'
@@ -223,6 +242,7 @@ AS $$
              CASE WHEN s.address THEN 'same_address' END,
              CASE WHEN s.same_name THEN 'same_name' ELSE 'similar_name' END], NULL)) AS signals
       FROM scored AS s
+     WHERE NOT private.crm_declared_separate(p_tenant_id,s.a,s.b)
      ORDER BY (s.same_name AND s.mailbox) DESC, (s.same_name AND s.phone) DESC, s.a, s.b
      LIMIT p_limit + 1
   )

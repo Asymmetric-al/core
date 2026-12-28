@@ -13,6 +13,7 @@ DROP FUNCTION tenant_guard.scan_crm_duplicates(uuid, uuid, integer);
 RESET ROLE;
 DROP FUNCTION private.scan_crm_duplicates(uuid, integer);
 DROP FUNCTION private.crm_duplicate_pairs(uuid, integer);
+DROP TYPE private.crm_scan_key, private.crm_scan_member;
 DROP FUNCTION private.crm_declared_separate(uuid, uuid, uuid);
 DROP FUNCTION private.crm_duplicate_decisions(uuid);
 DROP FUNCTION private.crm_similar_names(text, text);
