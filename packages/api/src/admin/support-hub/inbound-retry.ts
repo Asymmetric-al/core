@@ -10,13 +10,13 @@ import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const retryRequestSchema = z.discriminatedUnion("kind", [
   z.strictObject({
-    inboundEmailRowId: z.uuid(),
+    inboundEmailRowId: z.guid(),
     kind: z.enum(["body", "attachments"]),
   }),
   z.strictObject({
-    inboundEmailRowId: z.uuid(),
+    inboundEmailRowId: z.guid(),
     kind: z.literal("routing"),
-    failedDispatchRequestId: z.uuid(),
+    failedDispatchRequestId: z.guid(),
   }),
 ]);
 

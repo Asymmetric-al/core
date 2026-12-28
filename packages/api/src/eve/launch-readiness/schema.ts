@@ -127,7 +127,7 @@ export const eveLaunchStoredManifestDocumentSchema =
 export const eveLaunchReviewSchema = z
   .object({
     decision: z.enum(["approved", "rejected"]),
-    manifestId: z.uuid(),
+    manifestId: z.guid(),
     reviewerRole: z.enum(["release", "security"]),
     summary: eveLaunchSafeTextSchema,
   })
@@ -137,7 +137,7 @@ export const eveLaunchPermissionMutationSchema = z
   .object({
     enabled: z.boolean(),
     permission: z.enum(["release.review", "release.activate"]),
-    profileId: z.uuid(),
+    profileId: z.guid(),
     reason: eveLaunchSafeTextSchema,
   })
   .strict();

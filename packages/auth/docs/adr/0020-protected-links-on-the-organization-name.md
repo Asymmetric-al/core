@@ -419,6 +419,26 @@ link of the same kind for the address replaced it as any other.
    a link to giving, with no exception for how the person arrived. A website
    whose name has a port, as local stacks have, has no address to carry.
 
+## Amendment of 2026-12-28: Core checks the way back when the visitor follows the link
+
+Point 4 above had the website put its home page in the link as the return URL.
+That changes for the footer's and the not-found page's portal link and for the
+claim link after a gift.
+
+1. **The link names the website.** Such a link carries `home=<name>`, never a
+   return address. Showing it asks nothing about pages, so these links add no
+   availability check to the proxy's. The name is left out while public
+   releases are off and for a name with a port.
+2. **Core decides at the click.** `/auth/hand-off` checks that the name is an
+   active website name of the entry Site's organization and that its home page
+   is live. If both hold, the home page becomes the return URL. If not, or if
+   Core cannot check, the visitor goes on without a way back, as before when
+   the footer left it out. Publishing or withdrawing a home page therefore
+   counts from the next click, also for a page that was already open.
+3. **A return address is still refused aloud.** `return=` keeps its rule: an
+   address Core refuses, or cannot check, shows Core's error page. When a link
+   carries both, `home` is ignored.
+
 ## Consequences
 
 The provider's own mail for public sign-up and recovery stays on until the

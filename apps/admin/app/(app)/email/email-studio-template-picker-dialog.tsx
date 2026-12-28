@@ -1,5 +1,6 @@
 "use client";
 
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -34,6 +35,7 @@ export interface EmailStudioTemplatePickerDialogProps {
   templates: EmailTemplateListEntry[];
   isLoading: boolean;
   isError: boolean;
+  refreshFailed?: boolean;
   onRetry: () => void;
   onSelect: (template: EmailTemplateListEntry) => void;
 }
@@ -44,6 +46,7 @@ export function EmailStudioTemplatePickerDialog({
   templates,
   isLoading,
   isError,
+  refreshFailed,
   onRetry,
   onSelect,
 }: EmailStudioTemplatePickerDialogProps) {
@@ -127,6 +130,16 @@ export function EmailStudioTemplatePickerDialog({
             Choose a saved email template to load into the editor.
           </DialogDescription>
         </DialogHeader>
+        {refreshFailed ? (
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh email templates",
+              message: "This is the last loaded list. It may be out of date.",
+              onRetry,
+            }}
+          />
+        ) : null}
         {content}
       </DialogContent>
     </Dialog>

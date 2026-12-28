@@ -23,7 +23,7 @@ export const libraryService = ({
 export async function resourceIdOf(routeContext?: OperationRouteContext) {
   const params = await routeContext?.params;
 
-  return z.uuid().safeParse(params?.resourceId).data ?? null;
+  return z.guid().safeParse(params?.resourceId).data ?? null;
 }
 
 export const notPermitted = () =>
