@@ -531,9 +531,9 @@ test("Cmd-K finds a misspelled record with the keyboard and resolves recents aga
   await expect(
     page.getByRole("option", { name: /Parker Diaz.*Recent/ }),
   ).toBeVisible();
-  await input.fill("Reed");
+  await input.fill("Walker");
   await expect(
-    page.getByRole("option", { name: /Skyler Reed.*Archived/ }),
+    page.getByRole("option", { name: /Riley Walker.*Archived/ }),
   ).toBeVisible();
   await input.fill("Oak Street");
   const household = page.getByRole("option", { name: "Oak Street Household" });
@@ -572,13 +572,19 @@ test("Cmd-K returns archives and omits merged recent IDs even with a protected s
            ($1,$3,'person','staff',$5,'active',now(),null,default,null),
            ($1,$4,'person','staff',$5,'active',null,$2,default,null),
            ($1,$6,'person','staff',$5,'active',null,null,'restricted','Safe alias'),
-           ($1,$7,'person','staff',$5,'active',null,$6,default,null),
+           ($1,$7,'person','staff',$5,'active',null,null,default,null),
            ($1,$8,'person','staff',$5,'active',null,$7,default,null)`,
       [DEMO, archived, reversed, merged, term, survivor, middle, predecessor],
     ),
   );
 
   try {
+    await withOwner(owner, (db) =>
+      db.query(
+        "update public.parties set merged_into_party_id=$1 where tenant_id=$2 and id=$3",
+        [survivor, DEMO, middle],
+      ),
+    );
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
     await page.goto(`/${DEMO}/`);
     const headers = await documentScopeHeaders(page);
