@@ -1049,7 +1049,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await waitForHydratedControl(control);
       const checked = reviewer.waitForResponse("**/api/cms/media/status");
       await reviewer.evaluate(() => window.dispatchEvent(new Event("focus")));
-      expect(await (await checked).text()).not.toContain(alt);
+      const response = await checked;
+      expect(response.ok()).toBe(true);
+      expect(await response.text()).not.toContain(alt);
       await control.click();
       await expect(reviewer.getByLabel("Image file")).toBeVisible();
       await expect(reviewer.getByText(alt)).toHaveCount(0);

@@ -23,6 +23,7 @@ import type {
   registerUploadedMedia,
   deleteMediaFile,
   readUploads,
+  RecoveryEntry,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
 
 const adapter = {
@@ -462,6 +463,132 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     },
   );
 
+  const failedUpload = (
+    stage: "upload" | "finalize",
+    message: string,
+    own: Pick<RecoveryEntry, "status" | "next">,
+  ) =>
+    adapter.upload.mockImplementationOnce(async (_file, details, options) => {
+      adapter.read.mockResolvedValueOnce([
+        {
+          ...receipt,
+          ...own,
+          details,
+          operationId: options?.operationId ?? null,
+        },
+        unfinished,
+      ]);
+
+      return { ok: false, stage, assetId: ASSET, message };
+    });
+
+  it("keeps what was typed when the server cannot use the picture, and sends the next one as a new upload", async () => {
+    const { uploaded, answer } = await openWhileChecking();
+    failedUpload("finalize", "Image exceeds 25 megapixel limit", {
+      status: "failed",
+      next: "none",
+    });
+    adapter.upload.mockResolvedValueOnce({ ok: true, id: ASSET });
+    fill({ alt: "A new well" });
+    fireEvent.change(screen.getByLabelText("Credit"), {
+      target: { value: "Team" },
+    });
+    answer([unfinished]);
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await screen.findByText("Image exceeds 25 megapixel limit");
+    await screen.findByRole("button", {
+      name: "Upload image (1 unfinished)",
+      hidden: true,
+    });
+    expect(screen.getByText("Image exceeds 25 megapixel limit")).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("Alt text").value).toBe(
+      "A new well",
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Credit").value).toBe(
+      "Team",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(uploaded).toHaveBeenCalledWith(ASSET));
+    expect(adapter.upload.mock.calls[1]?.[2]?.operationId).not.toBe(
+      adapter.upload.mock.calls[0]?.[2]?.operationId,
+    );
+  });
+
+  it("keeps showing the other uploads when a paused one is finished in another tab", async () => {
+    openUpload();
+    await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
+    failedUpload("upload", "Sending paused.", {
+      status: "waiting",
+      next: "send",
+    });
+    fill({ alt: "A new well" });
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    const again = await screen.findByRole("button", { name: "Send again" });
+    expect(again).toHaveProperty("disabled", false);
+    adapter.read.mockResolvedValue([unfinished]);
+    fireEvent(window, new Event("focus"));
+    await waitFor(() => expect(screen.queryByText("A new well")).toBeNull());
+    expect(screen.getByRole("button", { name: "Finish adding" })).toBeTruthy();
+    expect(screen.queryByLabelText("Image file")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Upload another image" }),
+    );
+    expect(screen.getByLabelText<HTMLInputElement>("Alt text").value).toBe("");
+  });
+
+  it("lets go of a picture that another tab added and then deleted", async () => {
+    adapter.read.mockResolvedValueOnce([
+      { ...receipt, status: "ready", next: "library" },
+    ]);
+    adapter.register.mockResolvedValueOnce({
+      ok: false,
+      stage: "register",
+      assetId: ASSET,
+      message: "This image no longer exists.",
+    });
+    openUpload();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Finish adding" }),
+    );
+    await screen.findByText("This image no longer exists.");
+    await screen.findByLabelText("Image file");
+    expect(screen.getByText("This image no longer exists.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Upload image" })).toBeTruthy();
+  });
+
+  it("never shows the refusal of an earlier picture on a form for a new one", async () => {
+    const entry = {
+      ...receipt,
+      status: "conflict",
+      saved: { ...receipt.details, alt: "Edited" },
+      next: "library",
+    } as const;
+
+    adapter.read
+      .mockResolvedValueOnce([entry])
+      .mockResolvedValueOnce([{ ...entry, byteSize: 2_097_152 }]);
+    adapter.register.mockResolvedValueOnce({
+      ok: false,
+      stage: "register",
+      assetId: ASSET,
+      message: "The saved details are different.",
+    });
+    openUpload();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Keep library details" }),
+    );
+    await screen.findByText(/2 MB/);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent(window, new Event("focus"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Upload image" }),
+    );
+    expect(screen.getByLabelText("Image file")).toBeTruthy();
+    expect(screen.queryByText("The saved details are different.")).toBeNull();
+  });
+
   it("keeps a finished notice that arrived behind a form until somebody has seen it", async () => {
     scoped();
     rememberUpload(receipt.operationId);
@@ -697,17 +824,32 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
   });
 
   it("offers to finish a registration that failed after the file was stored, without uploading again", async () => {
-    adapter.upload.mockResolvedValueOnce({
-      ok: false,
-      stage: "register",
-      assetId: ASSET,
-      message: "Something went wrong.",
+    adapter.upload.mockImplementationOnce(async (_file, details, options) => {
+      adapter.read.mockResolvedValueOnce([
+        {
+          ...receipt,
+          details,
+          operationId: options?.operationId ?? null,
+          status: "ready",
+          next: "library",
+        },
+      ]);
+
+      return {
+        ok: false,
+        stage: "register",
+        assetId: ASSET,
+        message: "Something went wrong.",
+      };
     });
     adapter.register.mockResolvedValueOnce({ ok: true, id: ASSET });
     const onUploaded = openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    const finish = await screen.findByRole("button", { name: "Finish adding" });
+    expect(screen.getByText("Something went wrong.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(finish);
     await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(ASSET));
     expect(adapter.register).toHaveBeenCalledWith(ASSET, {
       alt: "A new well",
@@ -719,6 +861,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
 
   it("offers a stored image for retry after the dialog is closed and opened again, and never uploads it twice", async () => {
     scoped();
+    adapter.read.mockRejectedValue(new Error("Offline"));
     adapter.upload.mockImplementationOnce(async (_file, _details, options) => {
       rememberUpload(options?.operationId);
 
@@ -753,6 +896,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
 
   it("keeps a stored image available after closing, even while another upload succeeds", async () => {
     const second = "bae75cd7-9229-46e8-8d5f-e1282f7a99f1";
+    adapter.read.mockRejectedValue(new Error("Offline"));
     adapter.upload
       .mockResolvedValueOnce({
         ok: false,
@@ -891,6 +1035,7 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
   });
 
   it("keeps Try again when the registration retry throws", async () => {
+    adapter.read.mockRejectedValue(new Error("Offline"));
     adapter.upload.mockResolvedValueOnce({
       ok: false,
       stage: "register",

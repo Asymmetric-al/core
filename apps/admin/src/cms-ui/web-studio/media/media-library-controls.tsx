@@ -160,12 +160,18 @@ export function MediaUploadButton({
   const [progress, setProgress] = useState("");
   const announce = useStatusAnnouncer();
   const [key, setKey] = useState<string | null>(null);
+
+  const [sent, setSent] = useState<{
+    operationId: string;
+    file: File | null;
+  } | null>(null);
+
   const controller = useRef<AbortController | null>(null);
   const revision = useRef(0);
   const knownOlderImages = useRef(new Set<string>());
 
   const refresh = useCallback(
-    async (waiting: Pending[] = []) => {
+    async (waiting: Pending[] = [], asked?: string) => {
       if (controller.current) {
         return;
       }
@@ -180,9 +186,12 @@ export function MediaUploadButton({
             uploads.find((entry) => entry.assetId === assetId);
 
           const isGone = (item: Pending) =>
-            item.inLibrary === true && !find(item.assetId);
+            (item.inLibrary === true || item.operationId !== null) &&
+            !find(item.assetId);
 
-          const gone = waiting.find(isGone);
+          const gone = waiting.find(
+            (item) => item.assetId === asked && isGone(item),
+          );
 
           if (gone) {
             setFailure(gone.message);
@@ -246,11 +255,30 @@ export function MediaUploadButton({
       !entries.some((entry) => entry.assetId === item.assetId),
   );
 
-  const isInList =
-    key !== null && entries.some((entry) => entry.operationId === key);
+  const emptyForm = () => {
+    setKey(null);
+    setUploadAnother(false);
+    setFieldErrors({});
+    setFile(null);
+    setAlt("");
+    setCredit("");
+    setFolder("");
+  };
 
-  const isFilling =
-    !isInList && (file !== null || [alt, credit, folder].some(Boolean));
+  const own = busy
+    ? undefined
+    : entries.find((entry) => entry.operationId === key);
+
+  if (key !== null && own) {
+    if (own.next === "none" && own.status !== "added") {
+      setKey(null);
+    } else {
+      setSent({ operationId: key, file });
+      emptyForm();
+    }
+  }
+
+  const isFilling = file !== null || [alt, credit, folder].some(Boolean);
 
   const showsForm = uploadAnother || isFilling;
 
@@ -299,14 +327,9 @@ export function MediaUploadButton({
   }, [uploadAnother, fileId]);
 
   const reset = () => {
-    setKey(null);
-    setUploadAnother(false);
-    setFieldErrors({});
+    emptyForm();
+    setSent(null);
     setFailure(null);
-    setFile(null);
-    setAlt("");
-    setCredit("");
-    setFolder("");
   };
 
   const finish = (
@@ -359,18 +382,17 @@ export function MediaUploadButton({
       ];
 
       setPending(waiting);
-      runDetached(refresh(waiting));
+      runDetached(refresh(waiting, assetId));
 
       return;
     }
 
     if (
       outcome.stage === "start" &&
-      showPending &&
-      key === operationId &&
-      !paused
+      !paused &&
+      sent?.operationId === operationId
     ) {
-      setFile(null);
+      setSent(null);
     }
 
     runDetached(refresh(pending));
@@ -618,7 +640,11 @@ export function MediaUploadButton({
                   key={item.assetId}
                   item={item}
                   busy={busy}
-                  retainedFile={key && item.operationId === key ? file : null}
+                  retainedFile={
+                    sent && item.operationId === sent.operationId
+                      ? sent.file
+                      : null
+                  }
                   continueUpload={(details, selected) =>
                     runDetached(resume(item, details, selected))
                   }
