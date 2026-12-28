@@ -1061,7 +1061,7 @@ export function describeOneHeavyJob(
         });
       });
 
-      it("lets a new Confirm wait, and stores its request", async () => {
+      it("sends a new Confirm's own request while a paused import still writes", async () => {
         const all = setting();
         await begin(all, 1);
         await pausedWhileWriting(all);
@@ -1071,9 +1071,12 @@ export function describeOneHeavyJob(
         expect(late.status).toBe("waiting_to_start");
         await expect(requestsOf(late.id)).resolves.toHaveLength(1);
 
+        if (late.job === undefined) {
+          throw new Error("Confirm did not return its pending request");
+        }
+
+        await sendJob(late.job, all.box.dispatcher);
         await world.work.expireLeases();
-        await scan(world, all.box);
-        keepImports(all);
         await drain(world.work, all.job, all.box);
         await expect(statusOf(all.s, late.id)).resolves.toMatchObject({
           code: "done",

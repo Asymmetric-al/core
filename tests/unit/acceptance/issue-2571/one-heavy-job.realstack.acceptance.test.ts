@@ -35,6 +35,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
+import { describeFiling } from "./filing-scenarios";
 import { describeOneHeavyJob } from "./one-heavy-job-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -97,6 +98,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
   });
 
   describeOneHeavyJob("the shared scenarios", makeWorld);
+  describeFiling(makeWorld);
 
   const committed = async (client: pg.Client, step: Step) => {
     await client.query("begin");
@@ -641,6 +643,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
           where p.proname = any ($1) order by 1`,
         [
           [
+            "import_still_files_duplicates",
             "list_given_up_import_starts",
             "paused_import_still_writes",
             "read_waiting_import",
@@ -662,6 +665,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         { name: "public.request_waiting_import", ...REQUEST_ONLY },
         { name: "public.start_waiting_import", ...REQUEST_ONLY },
         { name: "public.stop_import_job", ...REQUEST_ONLY },
+        { name: "tenant_guard.import_still_files_duplicates", ...nobody },
         { name: "tenant_guard.paused_import_still_writes", ...nobody },
         { name: "tenant_guard.read_waiting_import", ...REQUEST_ONLY },
         { name: "tenant_guard.request_next_import", ...nobody },

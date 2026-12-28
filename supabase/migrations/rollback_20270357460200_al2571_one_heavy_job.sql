@@ -1032,6 +1032,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION tenant_guard.import_still_files_duplicates(uuid);
 DROP FUNCTION tenant_guard.paused_import_still_writes(uuid);
 DROP FUNCTION tenant_guard.running_heavy_job(uuid);
 

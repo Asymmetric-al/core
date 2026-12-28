@@ -649,12 +649,12 @@ export function memoryWorld(
     turns.push(stored);
 
     if (waits) {
-      await requestNext(tenant);
+      const next = await requestNext(tenant);
 
       return {
         outcome: "recorded",
         import: { ...stored.row },
-        request_id: null,
+        request_id: next?.subject_id === row.id ? next.id : null,
       };
     }
 

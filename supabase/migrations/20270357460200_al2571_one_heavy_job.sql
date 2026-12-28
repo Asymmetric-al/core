@@ -13,6 +13,7 @@
 --    name when that person's record is restricted.
 --    tenant_guard.paused_import_still_writes answers for the last batch of such an import:
 --    until its chunk lease ends, nothing else starts and a new Confirm waits.
+--    import_still_files_duplicates also holds the place until filing ends or its request closes.
 -- 3. public.imports_migration_imports: the status waiting_to_start for a confirmed import
 --    whose turn has not come, the status stopped for a waiting import that needs a person,
 --    and started_at, when it began to write.
@@ -182,6 +183,50 @@ ALTER FUNCTION tenant_guard.paused_import_still_writes(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.paused_import_still_writes(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.paused_import_still_writes(uuid) TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.import_still_files_duplicates(p_tenant_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH active AS MATERIALIZED (
+    SELECT CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                THEN r.subject_id::uuid END AS import_id,
+           r.context ->> 'planRevision' AS plan_revision
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.workflow_name = 'workflows/chunk.requested'
+       AND r.subject_type = 'import'
+       AND (r.status IN ('pending', 'processing', 'failed')
+            OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))
+  )
+  SELECT EXISTS (
+    SELECT
+      FROM active AS a
+      JOIN public.imports_migration_imports AS i
+        ON i.tenant_id = p_tenant_id AND i.environment = private.imports_environment()
+       AND i.id = a.import_id AND i.plan_revision::text = a.plan_revision
+      JOIN public.imports_migration_staged_rows AS s
+        ON s.tenant_id = i.tenant_id AND s.environment = i.environment
+       AND s.import_id = i.id AND s.plan_revision = i.plan_revision
+      JOIN public.imports_migration_row_outcomes AS o
+        ON o.tenant_id = s.tenant_id AND o.environment = s.environment
+       AND o.import_id = s.import_id AND o.row_number = s.row_number
+     WHERE i.status IN ('done', 'needs_attention')
+       AND s.planned = 'new' AND s.reason_code IS NOT NULL
+       AND o.outcome = 'added'
+       AND NOT EXISTS (
+         SELECT FROM public.imports_migration_row_duplicates AS d
+          WHERE d.tenant_id = s.tenant_id AND d.environment = s.environment
+            AND d.import_id = s.import_id AND d.row_number = s.row_number));
+$$;
+
+ALTER FUNCTION tenant_guard.import_still_files_duplicates(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_still_files_duplicates(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_still_files_duplicates(uuid) TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
 RETURNS trigger
@@ -382,7 +427,8 @@ BEGIN
 
   IF EXISTS (
     SELECT FROM tenant_guard.running_heavy_job(NEW.tenant_id) AS j WHERE j.import_id IS NOT NULL
-  ) OR tenant_guard.paused_import_still_writes(NEW.tenant_id) THEN
+  ) OR tenant_guard.paused_import_still_writes(NEW.tenant_id)
+    OR tenant_guard.import_still_files_duplicates(NEW.tenant_id) THEN
     RAISE EXCEPTION 'people_import_running' USING ERRCODE = '55000';
   END IF;
 
@@ -814,7 +860,8 @@ BEGIN
        AND i.status = 'waiting_to_start')
     OR EXISTS (
     SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NOT NULL)
-    OR tenant_guard.paused_import_still_writes(v_ctx.tenant_id);
+    OR tenant_guard.paused_import_still_writes(v_ctx.tenant_id)
+    OR tenant_guard.import_still_files_duplicates(v_ctx.tenant_id);
 
   IF (v_waits AND p_may_wait IS NOT TRUE)
      OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NULL) THEN
@@ -875,7 +922,15 @@ BEGIN
   -- An import that waits gets its request when its turn comes. Nothing may be running
   -- while an older one waits, so this asks for that one again.
   IF v_waits THEN
-    PERFORM tenant_guard.request_next_import(v_import.tenant_id);
+    v_request_id := tenant_guard.request_next_import(v_import.tenant_id);
+    -- Confirm can send only its own request. An older waiter has a different subject.
+    IF v_request_id IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.workflow_dispatch_requests AS r
+       WHERE r.tenant_id = v_import.tenant_id AND r.id = v_request_id
+         AND r.subject_id = v_import.id::text
+    ) THEN
+      v_request_id := NULL;
+    END IF;
   ELSE
     INSERT INTO public.workflow_dispatch_requests (
       tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
@@ -1367,7 +1422,8 @@ BEGIN
       v_outcome := 'check_out_of_date';
       PERFORM tenant_guard.stop_import(v_import, v_outcome);
     ELSIF EXISTS (SELECT FROM tenant_guard.running_heavy_job(p_tenant_id))
-       OR tenant_guard.paused_import_still_writes(p_tenant_id) THEN
+       OR tenant_guard.paused_import_still_writes(p_tenant_id)
+       OR tenant_guard.import_still_files_duplicates(p_tenant_id) THEN
       v_outcome := 'other_import_running';
     ELSE
       UPDATE public.imports_migration_imports AS i
