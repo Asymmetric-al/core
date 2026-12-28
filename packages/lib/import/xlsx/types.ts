@@ -101,6 +101,7 @@ export interface ImportWorkbookSelection {
 
 export interface ImportWorkbookOptions extends ImportWorkbookSelection {
   readonly headerRow: number;
+  readonly findingHeader?: boolean | undefined;
 }
 
 export type ImportWorkbookSummary = ImportSheetSummary;

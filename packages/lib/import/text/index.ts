@@ -42,6 +42,7 @@ export type {
   ImportTextFileType,
   ImportTextGroup,
   ImportTextOptions,
+  ImportTextPartOptions,
   ImportTextPartsSource,
   ImportTextResult,
   ImportTextRow,

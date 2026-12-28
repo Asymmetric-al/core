@@ -91,6 +91,10 @@ export interface ImportTextOptions {
   readonly encoding?: "windows-1252" | undefined;
 }
 
+export interface ImportTextPartOptions extends ImportTextOptions {
+  readonly findingHeader?: boolean | undefined;
+}
+
 export interface ImportTextColumn {
   readonly ordinal: number;
   readonly header: string;

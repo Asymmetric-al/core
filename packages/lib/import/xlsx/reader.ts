@@ -197,14 +197,17 @@ function countFormulas(rows: readonly ImportWorkbookRow[]): number {
 
 async function* readGroups(
   source: ImportWorkbookSource,
-  { sheet: ordinal, headerRow }: ImportWorkbookOptions,
+  { sheet: ordinal, headerRow, findingHeader }: ImportWorkbookOptions,
   { target, bounds }: WorkbookProfile,
 ): AsyncGenerator<ImportWorkbookResult<ImportWorkbookGroup>, void> {
   const opened = await openSheet(source, { sheet: ordinal }, bounds);
   const { workbook, sheet, tables } = opened;
   const budgets = createSheetBudgets(bounds);
 
-  const collector = createRowCollector<ImportWorkbookRow>(headerRow, target);
+  const collector = createRowCollector<ImportWorkbookRow>(headerRow, target, {
+    findingHeader,
+  });
+
   let formulaCells = 0;
 
   for await (const rows of completeRows(opened, GROUP_BYTES, bounds, budgets)) {

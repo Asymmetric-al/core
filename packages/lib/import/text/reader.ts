@@ -12,6 +12,7 @@ import type {
   ImportTextFileType,
   ImportTextGroup,
   ImportTextOptions,
+  ImportTextPartOptions,
   ImportTextPartsSource,
   ImportTextResult,
   ImportTextRow,
@@ -239,9 +240,13 @@ type CollectedRows = Omit<
 export function createRowCollector<Row extends ImportTextRow>(
   headerRow: number,
   target: ImportTargetProfile,
+  {
+    findingHeader = false,
+  }: { readonly findingHeader?: boolean | undefined } = {},
 ) {
   const maxRows =
-    target.bounds.maxRows + (headerRow === 0 ? HEADER_ROWS_OFFERED : 0);
+    target.bounds.maxRows +
+    (findingHeader && headerRow === 0 ? HEADER_ROWS_OFFERED : 0);
 
   const filled = new Set<number>();
   const above: (readonly string[])[] = [];
@@ -336,11 +341,11 @@ export function createRowCollector<Row extends ImportTextRow>(
 }
 
 function createRowReader(
-  { separator, headerRow }: ImportTextOptions,
+  { separator, headerRow, findingHeader }: ImportTextPartOptions,
   target: ImportTargetProfile,
 ) {
   const readRecords = createRecordReader(separator, target.bounds);
-  const collector = createRowCollector(headerRow, target);
+  const collector = createRowCollector(headerRow, target, { findingHeader });
 
   return {
     headerFails: collector.headerFails,
@@ -402,7 +407,7 @@ export function readText(
 
 async function* readGroups(
   source: ImportTextPartsSource,
-  options: ImportTextOptions,
+  options: ImportTextPartOptions,
   target: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
   const reader = createRowReader(options, target);
@@ -447,7 +452,7 @@ async function* readGroups(
 
 export function readTextInParts(
   source: ImportTextPartsSource,
-  options: ImportTextOptions,
+  options: ImportTextPartOptions,
   profile: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
   return readGroups(source, options, resolveProfile(profile));

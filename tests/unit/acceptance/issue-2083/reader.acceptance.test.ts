@@ -233,6 +233,27 @@ describe("B1 bounds come from the profile", () => {
     expect(refusal("A,B,C", comma, small)).toBe("columns_exceeded");
   });
 
+  it("holds readText without a header row strictly to maxRows", () => {
+    const small = {
+      ...d17Profile,
+      bounds: { ...d17Profile.bounds, maxRows: 2 },
+    };
+
+    expect(
+      readText(sourceOf("a,1\nb,2\n"), { separator: ",", headerRow: 0 }, small),
+    ).toMatchObject({
+      ok: true,
+      value: { rows: [{ ordinal: 1 }, { ordinal: 2 }] },
+    });
+    expect(
+      readText(
+        sourceOf("a,1\nb,2\nc,3\n"),
+        { separator: ",", headerRow: 0 },
+        small,
+      ),
+    ).toEqual({ ok: false, code: "rows_exceeded" });
+  });
+
   it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
     "refuses to run with a limit of %s",
     (maxRows) => {

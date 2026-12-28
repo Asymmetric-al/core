@@ -11,6 +11,7 @@ import { readTextInParts } from "../../../../packages/lib/import/text";
 import type {
   ImportTargetProfile,
   ImportTextOptions,
+  ImportTextPartOptions,
 } from "../../../../packages/lib/import/text";
 import { partsOf } from "./memory-custody";
 
@@ -25,7 +26,7 @@ const cutOff = (cell: string) => {
 
 const readBelow = async (
   bytes: Uint8Array,
-  options: ImportTextOptions,
+  options: ImportTextPartOptions,
   profile: ImportTargetProfile,
 ) => {
   const source = {
@@ -63,7 +64,12 @@ export async function readDirectly(
   options: Omit<ImportTextOptions, "headerRow">,
   profile: ImportTargetProfile,
 ) {
-  const all = await readBelow(bytes, { ...options, headerRow: 0 }, profile);
+  const all = await readBelow(
+    bytes,
+    { ...options, headerRow: 0, findingHeader: true },
+    profile,
+  );
+
   const offered = (all?.rows ?? []).slice(0, 10);
 
   const populated = new Set<number>();

@@ -64,12 +64,18 @@ describe("#2087 A6 limits, at the limit and one above", () => {
         ],
       });
 
-    await expect(codeOf(lines(11), profile, { headerRow: 0 })).resolves.toBe(
+    await expect(codeOf(lines(1), profile, { headerRow: 0 })).resolves.toBe(
       "read",
     );
-    await expect(codeOf(lines(12), profile, { headerRow: 0 })).resolves.toBe(
+    await expect(codeOf(lines(2), profile, { headerRow: 0 })).resolves.toBe(
       "rows_exceeded",
     );
+    await expect(
+      codeOf(lines(11), profile, { headerRow: 0, findingHeader: true }),
+    ).resolves.toBe("read");
+    await expect(
+      codeOf(lines(12), profile, { headerRow: 0, findingHeader: true }),
+    ).resolves.toBe("rows_exceeded");
     await expect(codeOf(lines(11), profile, { headerRow: 10 })).resolves.toBe(
       "read",
     );

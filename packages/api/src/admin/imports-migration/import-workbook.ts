@@ -122,7 +122,12 @@ export async function readSheetFacts(
   >
 > {
   const read = await readRowFacts(
-    readSheet(accepted, source, { sheet, headerRow: 0 }, keep),
+    readSheet(
+      accepted,
+      source,
+      { sheet, headerRow: 0, findingHeader: true },
+      keep,
+    ),
     {
       accepted,
       keep,
