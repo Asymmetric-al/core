@@ -533,6 +533,32 @@ REVOKE ALL ON FUNCTION tenant_guard.hold_import_file(uuid, uuid, bigint, boolean
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.hold_import_file(uuid, uuid, bigint, boolean) TO tenant_guard;
 
+CREATE FUNCTION tenant_guard.import_file_read_open(
+  p_tenant_id uuid,
+  p_upload_id uuid,
+  p_read_revision integer
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.idempotency_key = 'workflow-chunk/import_file/' || p_upload_id::text || '/'
+                               || p_read_revision::text || '/1'
+       AND (r.status IN ('pending', 'processing')
+            OR (r.status = 'failed' AND r.dispatch_attempts < 10)
+            OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL)));
+$$;
+
+ALTER FUNCTION tenant_guard.import_file_read_open(uuid, uuid, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_file_read_open(uuid, uuid, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_file_read_open(uuid, uuid, integer) TO tenant_guard;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -865,12 +891,7 @@ BEGIN
     'file_id', v_import.file_id,
     'header_counts', COALESCE(v_upload.header_counts, '{}'::jsonb),
     'file', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id),
-    'reading', EXISTS (
-      SELECT FROM public.workflow_dispatch_requests AS r
-       WHERE r.tenant_id = v_upload.tenant_id
-         AND r.idempotency_key = 'workflow-chunk/import_file/' || v_upload.id::text || '/'
-                                 || v_upload.read_revision::text || '/1'
-         AND r.status IN ('pending', 'dispatched')));
+    'reading', tenant_guard.import_file_read_open(v_upload.tenant_id, v_upload.id, v_upload.read_revision));
 END;
 $$;
 

@@ -1924,6 +1924,38 @@ export function describeFileStep(
         await expect(fileOf(s, id)).resolves.toEqual(before);
       });
 
+      it.each([
+        ["failed", 9, true],
+        ["processing", 1, true],
+        ["failed", 10, false],
+        ["dispatched", 1, true],
+      ] as const)(
+        "shows whether a %s request with %i attempts will still run",
+        async (status, dispatch_attempts, open) => {
+          const s = stage(world);
+          const sent = await sendFile(s, target(await start(s)), FILE);
+          const { import: record, job } = accepted(sent);
+
+          if (!job) {
+            throw new Error("No request");
+          }
+
+          await world.work.setRequest(job.dispatchRequestId, {
+            status,
+            dispatch_attempts,
+          });
+
+          if (status === "dispatched") {
+            await world.work.setDeadline(job.dispatchRequestId, -60);
+          }
+
+          await expect(fileOf(s, record.id)).resolves.toMatchObject({
+            state: open ? "waiting" : "stopped",
+            readAgain: !open,
+          });
+        },
+      );
+
       it("offers to read a file again when nobody reads it", async () => {
         const s = stage(world);
         const sent = await sendFile(s, target(await start(s)), FILE);

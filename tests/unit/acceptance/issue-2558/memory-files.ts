@@ -103,6 +103,17 @@ export function memoryFiles(
   const keyOf = (file: FileRow) =>
     `workflow-chunk/import_file/${file.id}/${file.read_revision}/1`;
 
+  const reading = async (file: FileRow) =>
+    (await workflows.requests()).some(
+      (request) =>
+        request.idempotency_key === keyOf(file) &&
+        (request.status === "pending" ||
+          request.status === "processing" ||
+          (request.status === "failed" && request.dispatch_attempts < 10) ||
+          (request.status === "dispatched" &&
+            request.lease_expires_at !== null)),
+    );
+
   const requestIn = async (file: FileRow, statuses: readonly string[]) => {
     const requests = await workflows.requests();
 
@@ -326,9 +337,7 @@ export function memoryFiles(
             .map((header) => [String(header.row), header.rowCount]),
         ),
         file: file === undefined ? null : { ...file },
-        reading:
-          file !== undefined &&
-          (await requestIn(file, ["pending", "dispatched"])) !== null,
+        reading: file !== undefined && (await reading(file)),
       };
     }
 

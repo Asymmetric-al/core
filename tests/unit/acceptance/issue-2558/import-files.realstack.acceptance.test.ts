@@ -1543,6 +1543,11 @@ describe.skipIf(!ADMIN_URL)(
       const { request } = await finishedIn(ask, member, importId);
       await expect(reading()).resolves.toMatchObject({ reading: true });
       await db.query(
+        "update public.workflow_dispatch_requests set status = 'dispatched', lease_expires_at = null where id = $1",
+        [request],
+      );
+      await expect(reading()).resolves.toMatchObject({ reading: false });
+      await db.query(
         "update public.workflow_dispatch_requests set status = 'dead_letter', dead_letter_at = now() where id = $1",
         [request],
       );

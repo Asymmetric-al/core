@@ -351,6 +351,7 @@ AS $$
           AND d.artifact_id = i.file_id);
 $$;
 
+DROP FUNCTION tenant_guard.import_file_read_open(uuid, uuid, integer);
 DROP FUNCTION tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid);
 DROP TABLE public.imports_migration_uploads;
 DROP FUNCTION private.guard_imports_migration_upload();
