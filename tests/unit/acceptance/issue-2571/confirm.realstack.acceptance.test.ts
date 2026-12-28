@@ -203,11 +203,13 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
     });
 
     it("a decision and Confirm: a decision that the page didn't show is never carried out", async () => {
-      const { s, id, member } = await reviewed(["Mailbox", "Fresh"]);
+      const { s, id, member, world } = await reviewed(["Mailbox", "Fresh"]);
+      const colleague = await addMember(db, world.A, { admin: true });
+      const decisionId = randomUUID();
 
       const made = saved(
         await s.commands.decideRow(s.caller(), {
-          operationId: randomUUID(),
+          operationId: decisionId,
           importId: id,
           planRevision: 1,
           row: 2,
@@ -221,7 +223,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
         [id],
       );
 
-      const change = decide(member, id, {
+      const change = decide(colleague, id, {
         p_choice: "add_as_new",
         p_seen_decision: z.object({ revision: z.number() }).parse(rows[0])
           .revision,
@@ -237,7 +239,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
       expect(now).toMatchObject({ confirmed: false, plan: { new: 2 } });
       await expect(
         race(
-          confirm(member, id, now.revision),
+          confirm(colleague, id, now.revision),
           decide(member, id, { p_seen_decision: now.revision }),
         ),
       ).resolves.toMatchObject([RECORDED, CHANGED]);
@@ -245,6 +247,25 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
         confirmed: true,
         plan: { new: 2, groups: { left_out: 0 } },
       });
+
+      const before = await world.recorded();
+      await db.query("begin");
+      await expect(confirm(member, id, made.revision)(db)).resolves.toEqual(
+        CHANGED,
+      );
+      await expect(
+        callAs(db, member, "confirm_data_import", {
+          p_tenant_id: world.A,
+          p_operation_id: decisionId,
+          p_import_id: id,
+          p_plan_revision: 1,
+          p_expected_revision: now.revision,
+          p_may_wait: true,
+          p_left_out_fields: [],
+        }),
+      ).resolves.toEqual({ code: "22023", message: "operation_id_is_used" });
+      await db.query("commit");
+      await expect(world.recorded()).resolves.toEqual(before);
     });
 
     it("a new check and Confirm: only the first one happens", async () => {

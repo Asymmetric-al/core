@@ -35,7 +35,7 @@ import { nextTurn, readInTurn } from "./import-turns";
 import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
-import { askAgain, isWithdrawn, pollEvery } from "./polling";
+import { askForImportAgain, isWithdrawn, pollEvery } from "./polling";
 import { FieldsNotWritten } from "./not-taken";
 import { RefusedNames } from "./refused-names";
 import { Results } from "./results";
@@ -46,6 +46,7 @@ import { useDecisions } from "./use-decisions";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
 import { changeProblem, useImportChange } from "./use-import-change";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 interface Sending {
@@ -503,7 +504,26 @@ function OpenImport({
 
   const refused = refusalOf(change.error)?.code;
   const outOfDate = refused === "check_out_of_date";
-  const keepsChoices = place === "columns" && refused === "changed_elsewhere";
+
+  const keepsChoices =
+    place === "columns" &&
+    refused === "changed_elsewhere" &&
+    change.variables?.same.startsWith("columns/") === true;
+
+  const requested = change.variables?.requestedRead;
+
+  const readRefreshed =
+    refused === "changed_elsewhere" &&
+    requested !== undefined &&
+    prepared?.file?.state === "read" &&
+    prepared.file.id === requested.fileId &&
+    (requested.separator === undefined ||
+      prepared.file.separator === requested.separator);
+
+  const confirmedSince =
+    view.confirmed &&
+    change.variables?.same.startsWith("confirm/") === true &&
+    isUnknownOutcome(change.error);
 
   const step: StepProps = {
     view,
@@ -652,7 +672,11 @@ function OpenImport({
           </>
         ) : null}
         <Problem
-          error={keepsChoices ? null : change.error}
+          error={
+            keepsChoices || readRefreshed || confirmedSince
+              ? null
+              : change.error
+          }
           otherwise={changeProblem(change.error)}
           nextStep={
             outOfDate && prepared === null
@@ -682,7 +706,7 @@ export function ImportSteps({
   const found = useQuery({
     queryKey: importKey(importId, hidden),
     queryFn: async ({ signal }) => await readInTurn(importId, signal),
-    retry: askAgain,
+    retry: askForImportAgain,
     gcTime: 0,
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
   });

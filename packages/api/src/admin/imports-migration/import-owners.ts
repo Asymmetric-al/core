@@ -374,7 +374,6 @@ export interface ImportOwners {
     }>;
     readonly place: (part: FilePart) => Promise<FilePlace>;
     readonly finish: (file: HeldFile) => Promise<SealedFile>;
-    readonly discard: (file: HeldFile) => Promise<void>;
     readonly verdict: (file: HeldFile) => Promise<CustodyVerdict>;
     readonly read: (file: HeldFile) => AsyncIterable<Uint8Array>;
   };

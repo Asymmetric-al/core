@@ -15,15 +15,28 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import {
+  startWaitingImport,
+  stopImport,
+} from "../../../../packages/api/src/admin/imports-migration/import-job-records";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import {
   asService,
   asServiceWithin,
+  databaseWorld,
   LEDGER,
 } from "../issue-2547/database-world";
-import { claimArgs } from "../issue-2547/harness";
+import { claimArgs, clientOf, drain } from "../issue-2547/harness";
 import type { Answer } from "../issue-2547/harness";
-import { stage, toReview, turnOn } from "../issue-2557/harness";
+import { change as changeSwitch } from "../issue-2552/harness";
+import {
+  readImport,
+  stage,
+  startCheck,
+  target,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import { recordArgs } from "../issue-2557/job-scenarios";
 import {
   addBatch,
@@ -35,6 +48,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
+import { describeFiling } from "./filing-scenarios";
 import { describeOneHeavyJob } from "./one-heavy-job-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -96,7 +110,12 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     await Promise.all([db.end(), first.end(), second.end()]);
   });
 
-  describeOneHeavyJob("the shared scenarios", makeWorld);
+  describeOneHeavyJob(
+    "the shared scenarios",
+    makeWorld,
+    ({ A, B }) => databaseWorld(second, A, B).world,
+  );
+  describeFiling(makeWorld, db);
 
   const committed = async (client: pg.Client, step: Step) => {
     await client.query("begin");
@@ -120,13 +139,13 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
   };
 
   const confirm =
-    (member: Member, id: string, revision: number): Step =>
+    (member: Member, id: string, revision: number, plan = 1): Step =>
     async (client) =>
       await callAs(client, member, "confirm_data_import", {
         p_tenant_id: member.tenant,
         p_operation_id: randomUUID(),
         p_import_id: id,
-        p_plan_revision: 1,
+        p_plan_revision: plan,
         p_expected_revision: revision,
         p_may_wait: true,
         p_left_out_fields: [],
@@ -242,11 +261,106 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     await committed(db, await lastRows(all.world, all.one.id));
 
     const start = service("start_waiting_import", {
+      p_expected_tenant_id: all.world.A,
       p_dispatch_request_id: await requestOf(all.two.id),
     });
 
     return { ...all, start };
   };
+
+  describe("while the ministry lock is held", () => {
+    const behindLock = async (
+      tenant: string,
+      action: Step,
+      during: () => Promise<void>,
+    ) => {
+      await first.query("begin");
+      await first.query(
+        "select pg_advisory_xact_lock(hashtextextended('imports_active:' || $1::text, 0))",
+        [tenant],
+      );
+
+      const answer = committed(second, action);
+
+      try {
+        await expect
+          .poll(
+            async () =>
+              (
+                await first.query(
+                  "select 1 from pg_locks where not granted and locktype = 'advisory' and pg_backend_pid() = any(pg_blocking_pids(pid))",
+                )
+              ).rowCount,
+          )
+          .toBeGreaterThan(0);
+        await during();
+      } finally {
+        await first.query("commit");
+      }
+
+      return await answer;
+    };
+
+    it("refuses a check that expires while Confirm waits", async () => {
+      const { world, member, s, one } = await ministry(1);
+      await startCheck(s, target(await readImport(s, one.id)));
+      await db.query(
+        `update ${IMPORTS} set checking_started_at = clock_timestamp() - interval '24 hours' + interval '3 seconds' where id = $1`,
+        [one.id],
+      );
+      await drain(world.work, s.planJob, s.planBox);
+
+      const current = await readImport(s, one.id);
+      const press = confirm(member, one.id, current.revision, 2);
+
+      await expect(
+        behindLock(world.A, press, async () => {
+          await db.query(
+            `select pg_sleep(greatest(0, extract(epoch from (plan_started_at + interval '24 hours' - clock_timestamp())) + 0.1)) from ${IMPORTS} where id = $1`,
+            [one.id],
+          );
+        }),
+      ).resolves.toEqual({ data: { outcome: "check_out_of_date" } });
+      await expect(readImport(s, one.id)).resolves.toMatchObject({
+        status: "ready_to_review",
+        confirmed: false,
+      });
+      await expect(requestsOf(one.id)).resolves.toEqual([]);
+    });
+
+    it.each(["Confirm", "queued start"])(
+      "sees a switch turned off while %s waits",
+      async (kind) => {
+        const waiting = kind === "queued start";
+
+        const {
+          world: active,
+          action,
+          id,
+        } = waiting
+          ? await turnOfTwo().then(({ world, start, two }) => ({
+              world,
+              action: start,
+              id: two.id,
+            }))
+          : await ministry(1).then(({ world, one }) => ({
+              world,
+              action: one.press,
+              id: one.id,
+            }));
+
+        await expect(
+          behindLock(active.A, action, async () => {
+            await changeSwitch(active, active.A, "people_import", false);
+          }),
+        ).resolves.toMatchObject({ data: { outcome: "not_switched_on" } });
+        await expect(storedImport(id)).resolves.toMatchObject({
+          status: waiting ? "waiting_to_start" : "ready_to_review",
+          started_at: null,
+        });
+      },
+    );
+  });
 
   describe("two at the same moment", () => {
     it("two imports are confirmed: one starts and the other waits", async () => {
@@ -322,10 +436,11 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     it.each([true, false])(
       "the pause of an import and a new Confirm (pause first: %s)",
       async (pauseFirst) => {
-        const { one, two } = await ministry(2);
+        const { world, one, two } = await ministry(2);
         await committed(db, one.press);
 
         const pause = service("stop_import_job", {
+          p_expected_tenant_id: world.A,
           p_dispatch_request_id: await requestOf(one.id),
           p_code: "not_switched_on",
           p_only_waiting: false,
@@ -412,7 +527,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
     );
 
     it("two scans ask for a waiting import once", async () => {
-      const { two } = await turnOfTwo();
+      const { world, two } = await turnOfTwo();
       const givenUp = await requestOf(two.id);
 
       await db.query(
@@ -421,6 +536,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       );
 
       const ask = service("request_waiting_import", {
+        p_expected_tenant_id: world.A,
         p_dispatch_request_id: givenUp,
       });
 
@@ -474,6 +590,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       await committed(
         db,
         service("stop_import_job", {
+          p_expected_tenant_id: world.A,
           p_dispatch_request_id: await requestOf(one.id),
           p_code: "not_switched_on",
           p_only_waiting: false,
@@ -642,6 +759,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
           where p.proname = any ($1) order by 1`,
         [
           [
+            "import_still_files_duplicates",
             "list_given_up_import_starts",
             "paused_import_still_writes",
             "read_waiting_import",
@@ -663,6 +781,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         { name: "public.request_waiting_import", ...REQUEST_ONLY },
         { name: "public.start_waiting_import", ...REQUEST_ONLY },
         { name: "public.stop_import_job", ...REQUEST_ONLY },
+        { name: "tenant_guard.import_still_files_duplicates", ...nobody },
         { name: "tenant_guard.paused_import_still_writes", ...nobody },
         { name: "tenant_guard.read_waiting_import", ...REQUEST_ONLY },
         { name: "tenant_guard.request_next_import", ...nobody },
@@ -672,6 +791,71 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         { name: "tenant_guard.stop_import", ...nobody },
         { name: "tenant_guard.stop_import_job", ...REQUEST_ONLY },
       ]);
+    });
+
+    const waitingCommands = [
+      ["read_waiting_import", {}],
+      ["start_waiting_import", {}],
+      ["stop_import_job", { p_code: "authority_lost", p_only_waiting: false }],
+      ["request_waiting_import", {}],
+    ] as const;
+
+    it("cannot stop an import with another ministry's request", async () => {
+      const { world, one } = await ministry(1);
+      await committed(db, one.press);
+
+      const before = await storedImport(one.id);
+
+      const anchor = {
+        tenantId: world.B,
+        dispatchRequestId: await requestOf(one.id),
+      };
+
+      await expect
+        .soft(stopImport(clientOf(world.work), anchor, "authority_lost"))
+        .resolves.toBe(true);
+      await expect(storedImport(one.id)).resolves.toEqual(before);
+    });
+
+    it("cannot start an import with another ministry's request", async () => {
+      const { world, two } = await turnOfTwo();
+      const before = await storedImport(two.id);
+
+      const anchor = {
+        tenantId: world.B,
+        dispatchRequestId: await requestOf(two.id),
+      };
+
+      await expect
+        .soft(startWaitingImport(clientOf(world.work), anchor))
+        .resolves.toBe("refused");
+      await expect(storedImport(two.id)).resolves.toEqual(before);
+    });
+
+    it("treats another ministry's request as unknown in every waiting command", async () => {
+      const { world, two } = await turnOfTwo();
+      const id = await requestOf(two.id);
+
+      await db.query(
+        `update ${LEDGER} set status = 'dead_letter', dead_letter_at = now(), lease_expires_at = null where id = $1`,
+        [id],
+      );
+
+      const before = await world.recorded();
+
+      for (const [name, more] of waitingCommands) {
+        await expect(
+          asService(db, name, {
+            p_expected_tenant_id: world.B,
+            p_dispatch_request_id: id,
+            ...more,
+          }),
+          name,
+        ).resolves.toEqual({ data: { outcome: "unknown_anchor" } });
+      }
+
+      await expect(world.recorded()).resolves.toEqual(before);
+      await expect(requestsOf(two.id)).resolves.toHaveLength(1);
     });
 
     it("knows no request that doesn't exist, and leaves a check of rows alone", async () => {
@@ -684,17 +868,10 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
 
       const check = z.object({ id: z.string() }).parse(rows[0]).id;
 
-      for (const [name, more] of [
-        ["read_waiting_import", {}],
-        ["start_waiting_import", {}],
-        [
-          "stop_import_job",
-          { p_code: "authority_lost", p_only_waiting: false },
-        ],
-        ["request_waiting_import", {}],
-      ] as const) {
+      for (const [name, more] of waitingCommands) {
         const ask = async (request: string): Promise<Answer> =>
           await asService(db, name, {
+            p_expected_tenant_id: world.A,
             p_dispatch_request_id: request,
             ...more,
           });

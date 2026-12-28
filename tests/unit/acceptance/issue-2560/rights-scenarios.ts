@@ -283,20 +283,26 @@ export function describeRights(
       );
     };
 
-    const run = async (
-      id: string,
-      notWritten: readonly string[] = [],
+    const runConfirmed = async (
+      confirmed: Awaited<ReturnType<typeof confirm>>,
       rowsAtOnce?: number,
       work?: World["work"],
     ) => {
-      const confirmed = await confirm(id, notWritten);
-
       if (confirmed.outcome === "refused" || confirmed.job === undefined) {
         throw new Error("Confirm gave no job");
       }
 
       await sendJob(confirmed.job, s.planBox.dispatcher);
       await goOn(rowsAtOnce, work);
+    };
+
+    const run = async (
+      id: string,
+      notWritten: readonly string[] = [],
+      rowsAtOnce?: number,
+      work?: World["work"],
+    ) => {
+      await runConfirmed(await confirm(id, notWritten), rowsAtOnce, work);
     };
 
     const doAgain = async () => {
@@ -1131,7 +1137,7 @@ export function describeRights(
 
           if (another) {
             expect(result).toMatchObject({ started: true });
-            await run(id, ["employer"]);
+            await runConfirmed(result);
             expect(written()).toEqual([["first_name"]]);
             expect(s.crm.asked).toEqual([]);
           } else {
@@ -1391,12 +1397,7 @@ export function describeRights(
         s.answers.mayEdit = locking("employer");
         const confirmed = await confirm(id, ["employer"]);
         s.answers.mayEdit = undefined;
-
-        if (confirmed.outcome === "refused" || confirmed.job === undefined) {
-          throw new Error("Confirm gave no job");
-        }
-
-        await run(id);
+        await runConfirmed(confirmed);
 
         expect(JSON.stringify(s.asked)).not.toContain("side");
       });

@@ -1,4 +1,7 @@
-import type { SavedAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import type {
+  SavedAnswer,
+  Separator,
+} from "@asym/api/admin/imports-migration/import-answers";
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -23,6 +26,10 @@ const SHOWS_OLD: ReadonlySet<string | undefined> = new Set([
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly same: string;
   readonly resume?: boolean;
+  readonly requestedRead?: {
+    readonly fileId: string;
+    readonly separator?: Separator;
+  };
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 

@@ -289,7 +289,7 @@ export function describeConfirm(
         ).resolves.toEqual(refused("request_refused"));
       });
 
-      it("gives the same import to a repeated press, whatever revision it names", async () => {
+      it("replays the same press or the same view, and refuses a different view", async () => {
         const { s, id, record } = await reviewed(["Fresh"]);
 
         const press = {
@@ -304,7 +304,7 @@ export function describeConfirm(
         for (const again of [
           press,
           { ...press, operationId: randomUUID() },
-          { expectedRevision: record.revision + 5 },
+          { ...press, expectedRevision: record.revision + 5 },
         ]) {
           await expect(pressConfirm(s, id, again)).resolves.toMatchObject({
             outcome: "existing",
@@ -312,6 +312,30 @@ export function describeConfirm(
             import: { id: first.import.id, revision: first.import.revision },
           });
         }
+
+        await expect(
+          pressConfirm(s, id, {
+            expectedRevision: record.revision + 5,
+          }),
+        ).resolves.toEqual(CHANGED);
+      });
+
+      it("refuses another import's operation even after both were confirmed", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        const second = await toReview(s, fileOf(["Fresh"]), 1);
+        const operationId = randomUUID();
+        await started(s, id, { operationId });
+        await started(s, second.id);
+
+        const before = await world.recorded();
+
+        await expect(
+          pressConfirm(s, second.id, {
+            operationId,
+            expectedRevision: second.revision,
+          }),
+        ).resolves.toEqual(refused("request_refused"));
+        await expect(world.recorded()).resolves.toEqual(before);
       });
     });
 
@@ -991,6 +1015,25 @@ export function describeConfirm(
     });
 
     describe("who may confirm", () => {
+      it("checks the right again after waiting for the file verdict", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        const before = await world.recorded();
+        const { custody } = s.owners;
+        const verdict = custody.verdict;
+
+        vi.spyOn(custody, "verdict").mockImplementationOnce(async (held) => {
+          s.take("imports.run");
+
+          return await verdict(held);
+        });
+
+        await expect(pressConfirm(s, id)).resolves.toEqual(
+          refused("access_refused"),
+        );
+        await expect(world.recorded()).resolves.toEqual(before);
+        expect(s.asked).toEqual([]);
+      });
+
       it("is said to be unchecked when the right to start can't be read, not to be missing", async () => {
         const { s, id } = await reviewed(["Fresh"]);
 

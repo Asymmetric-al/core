@@ -216,6 +216,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       p_text_encoding: null,
       p_columns: [],
       p_confirmed: true,
+      p_source_namespace_id: null,
     });
 
     return { member, importId };
@@ -252,6 +253,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
           p_text_encoding: null,
           p_columns: [],
           p_confirmed: false,
+          p_source_namespace_id: null,
         },
       ],
       ["open_data_import_plan", { ...edit, p_content: "{}" }],
@@ -435,7 +437,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(world.recorded()).resolves.toEqual(before);
   });
 
-  it("gives no client role a way to a table, and only a signed-in person a function", async () => {
+  it("keeps the tables and public functions closed and the guard commands signed-in only", async () => {
     for (const databaseRole of ["anon", "authenticated", "service_role"]) {
       for (const table of RECORDS) {
         for (const sql of [
@@ -454,8 +456,10 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     }
 
     const { rows } = await db.query(
-      `select r.name as holder, bool_or(has_function_privilege(r.name, p.oid, 'execute')) as any,
-              bool_and(has_function_privilege(r.name, p.oid, 'execute')) as every, count(*)::int as functions
+      `select r.name as holder,
+              count(*) filter (where has_function_privilege(r.name, p.oid, 'execute'))::int as callable,
+              count(*) filter (where n.nspname = 'public' and has_function_privilege(r.name, p.oid, 'execute'))::int as exposed,
+              count(*)::int as functions
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         cross join unnest(array['anon', 'authenticated', 'service_role']) r (name)
         where n.nspname in ('public', 'tenant_guard') and p.proname like '%\\_data\\_import%'
@@ -463,9 +467,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", any: false, every: false, functions: 44 },
-      { holder: "authenticated", any: true, every: true, functions: 44 },
-      { holder: "service_role", any: false, every: false, functions: 44 },
+      { holder: "anon", callable: 0, exposed: 0, functions: 44 },
+      { holder: "authenticated", callable: 22, exposed: 0, functions: 44 },
+      { holder: "service_role", callable: 0, exposed: 0, functions: 44 },
     ]);
   });
 
@@ -632,7 +636,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
   ])(
     "lets %s import be renamed and its file name be forgotten, for good",
     async (_, make) => {
-      const { s, id } = await make();
+      const { s, id, revision } = await make();
 
       await expect(
         attempt(
@@ -659,6 +663,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       const { file_id: fileId } = await rowOf(id);
 
       await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "refused",
+        code: "changed_elsewhere",
+      });
+      await expect(
+        pressConfirm(s, id, { expectedRevision: revision }),
+      ).resolves.toMatchObject({
         outcome: "existing",
         import: {
           name: "Spring people",
@@ -789,9 +799,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     const { id, member, revision } = await reviewed();
     const batch = await addBatch(db, member);
 
-    const press = async () =>
+    const press = async (mayWait: boolean) =>
       await ask(member, "confirm_data_import", {
-        p_may_wait: true,
+        p_may_wait: mayWait,
         p_left_out_fields: [],
         p_operation_id: randomUUID(),
         p_import_id: id,
@@ -806,9 +816,17 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         [batch, state, phase],
       );
 
-    await expect(press()).resolves.toEqual({ outcome: "other_import_running" });
+    await expect(press(false)).resolves.toEqual({
+      outcome: "other_import_running",
+    });
     await expect(move("paused", "apply")).resolves.toBe("");
-    await expect(press()).resolves.toEqual({ outcome: "other_import_running" });
+    await expect(press(false)).resolves.toEqual({
+      outcome: "other_import_running",
+    });
+    await expect(press(true)).resolves.toMatchObject({
+      outcome: "recorded",
+      import: { status: "waiting_to_start", started_at: null },
+    });
     await expect(
       callAs(db, member, "resume_import", {
         p_batch_id: batch,
@@ -817,7 +835,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       }),
     ).resolves.toMatchObject({ data: { state: "committing" } });
     await expect(move("committed", null)).resolves.toBe("");
-    await expect(press()).resolves.toMatchObject({ outcome: "recorded" });
+    await expect(press(true)).resolves.toMatchObject({ outcome: "existing" });
   });
 
   it("never changes a Done import", async () => {
@@ -1198,13 +1216,14 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       }),
     ).resolves.toMatchObject({ outcome: "recorded" });
     await expect(
-      ask(member, "confirm_data_import", {
+      callAs(db, member, "confirm_data_import", {
         p_may_wait: true,
         p_left_out_fields: [],
         ...press,
+        p_tenant_id: member.tenant,
         p_operation_id: id,
       }),
-    ).resolves.toMatchObject({ outcome: "existing" });
+    ).resolves.toEqual({ code: "22023", message: "operation_id_is_used" });
   });
 
   it("keeps the storage contract, and is reached only through its guarded functions", async () => {
@@ -1375,7 +1394,12 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
               ? [{ data: { outcome: "recorded" } }, PEOPLE_IMPORT_RUNNING]
               : [
                   { data: { state: running } },
-                  { data: { outcome: "other_import_running" } },
+                  {
+                    data: {
+                      outcome: "recorded",
+                      import: { status: "waiting_to_start", started_at: null },
+                    },
+                  },
                 ],
           );
         });

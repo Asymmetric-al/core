@@ -8,6 +8,7 @@ import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/o
 import {
   checkRows,
   confirmHeader,
+  previewOf,
   saved,
   start,
   target,
@@ -43,7 +44,7 @@ const firstRows = async (
   const record = saved(await upload(world, await start(world), content));
 
   const read = await world.queries.readFileStart(world.caller(), {
-    importId: record.id,
+    ...previewOf(record),
     ...options,
   });
 

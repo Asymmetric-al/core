@@ -1412,6 +1412,15 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
       const { rows } = await db.query(
         `select pg_get_functiondef('${STATE_GUARD}()'::regprocedure) as body,
+          (select jsonb_agg(pg_get_functiondef(p.oid) order by p.proname)
+             from pg_proc p where p.oid in (
+               'private.imports_deletion_rule_version'::regproc,
+               'tenant_guard.sweep_sources'::regproc,
+               'tenant_guard.list_sweep_artifacts'::regproc,
+               'tenant_guard.sweep_artifact_size'::regproc,
+               'tenant_guard.delete_sweep_piece'::regproc,
+               'tenant_guard.standing_legal_holds'::regproc,
+               'tenant_guard.import_stored_files'::regproc)) as retention_functions,
           (select jsonb_agg(p.field_key || p.surface order by p.field_key, p.surface)
              from public.field_policies p where p.record_type = $1) as fields,
           (select jsonb_agg(pg_get_triggerdef(t.oid) || t.tgenabled::text order by t.tgname)
@@ -1430,6 +1439,46 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
       expect({ ...(await definition()), log: await logRows() }).toEqual(before);
     }, 120_000);
+
+    it("keeps each public Confirm closed through rollback and replay", async () => {
+      const check = async (arity: number) => {
+        const { rows } = await db.query(
+          `select n.nspname as schema, p.pronargs as arity,
+                  has_function_privilege('anon', p.oid, 'execute') as anon,
+                  has_function_privilege('authenticated', p.oid, 'execute') as member,
+                  has_function_privilege('service_role', p.oid, 'execute') as worker
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where p.proname = 'confirm_data_import' order by 1`,
+        );
+
+        expect(rows).toEqual([
+          {
+            schema: "public",
+            arity,
+            anon: false,
+            member: false,
+            worker: false,
+          },
+          {
+            schema: "tenant_guard",
+            arity,
+            anon: false,
+            member: true,
+            worker: false,
+          },
+        ]);
+      };
+
+      await check(6);
+      await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
+      await check(5);
+      await db.query(batch(`rollback_${CONFIRM}`));
+      await check(4);
+      await db.query(batch(CONFIRM));
+      await check(5);
+      await db.query(batch(ONE_HEAVY_JOB));
+      await check(6);
+    });
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
@@ -1593,34 +1642,73 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       },
     );
 
+    const insertConfirmed = async (
+      status: string,
+      beforeMigration: boolean,
+      stopped: string | null,
+    ) => {
+      await db.query(
+        `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
+      );
+      await db.query(
+        `insert into public.${PHASE_30_TABLE_PREFIX}imports
+           (tenant_id, environment, id, kind, name, created_by, retention_class,
+            status, file_name, file_id, file_type, file_bytes, mapping_version, last_plan_revision,
+            plan_revision, plan_started_at, row_count, new_count, needs_fixing_count,
+            confirmed_by, confirmed_at, acting_profile_id, acting_needs, file_sha256, plan_sha256,
+            schema_version, profile_id, profile_version, mapped_fields, finished_at, importing_stopped,
+            written_count, not_written_count${beforeMigration ? "" : ", started_at"})
+         values ($1, 'preview', gen_random_uuid(), 'people_import', 'People import', gen_random_uuid(), 'run_evidence',
+            $2, 'people.csv', gen_random_uuid(), 'csv', 1, 1, 1,
+            1, now(), 1, 1, 0,
+            gen_random_uuid(), now(), gen_random_uuid(), '["x"]', repeat('a', 64), repeat('b', 64),
+            1, 'people', '1', '[]', case when $2 in ('done', 'needs_attention', 'stopped') then now() end, $3,
+            ($2 = 'done')::int, ($2 = 'needs_attention')::int
+            ${beforeMigration ? "" : ", case when $2 in ('importing', 'done', 'needs_attention') then now() end"})`,
+        [A, status, stopped],
+      );
+    };
+
     it.each([
-      ["waits", "waiting_to_start", null, null],
-      ["runs", "importing", "now()", null],
-      ["was stopped before it started", "stopped", null, "check_out_of_date"],
+      ["waiting_to_start", null],
+      ["importing", null],
+      ["stopped", "check_out_of_date"],
+      ["done", null],
+      ["needs_attention", null],
     ] as const)(
-      "the rollback of the one heavy job is refused while an import %s",
-      async (_, status, startedAt, stopped) => {
+      "the rollback of the one heavy job refuses a confirmed import in %s",
+      async (status, stopped) => {
         await db.query(batch(`rollback_${COLUMNS_STEP}`));
-        await db.query(
-          `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
-        );
-        await db.query(
-          `insert into public.${PHASE_30_TABLE_PREFIX}imports
-             (tenant_id, environment, id, kind, name, created_by, retention_class,
-              status, file_name, file_id, file_type, file_bytes, mapping_version, last_plan_revision,
-              plan_revision, plan_started_at, row_count, new_count, needs_fixing_count,
-              confirmed_by, confirmed_at, acting_profile_id, acting_needs, file_sha256, plan_sha256,
-              schema_version, profile_id, profile_version, mapped_fields, started_at, finished_at, importing_stopped)
-           values ($1, 'preview', gen_random_uuid(), 'people_import', 'People import', gen_random_uuid(), 'run_evidence',
-              $2, 'people.csv', gen_random_uuid(), 'csv', 1, 1, 1,
-              1, now(), 1, 1, 0,
-              gen_random_uuid(), now(), gen_random_uuid(), '["x"]', repeat('a', 64), repeat('b', 64),
-              1, 'people', '1', '[]', ${startedAt ?? "null"}, ${stopped === null ? "null" : "now()"}, $3)`,
-          [A, status, stopped],
-        );
+        await insertConfirmed(status, false, stopped);
+
         await expect(
           attempt("postgres", batch(`rollback_${ONE_HEAVY_JOB}`)),
-        ).resolves.toMatchObject({ code: "P0001" });
+        ).resolves.toMatchObject({ code: "55000" });
+        await expect(
+          db.query(
+            `select status, started_at from public.${PHASE_30_TABLE_PREFIX}imports where tenant_id = $1`,
+            [A],
+          ),
+        ).resolves.toMatchObject({ rows: [{ status }] });
+      },
+    );
+
+    it.each(["importing", "done", "needs_attention"])(
+      "the one heavy job migration refuses an earlier confirmed import in %s without changes",
+      async (status) => {
+        await db.query(batch(`rollback_${COLUMNS_STEP}`));
+        await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
+        await insertConfirmed(status, true, null);
+
+        await expect(
+          attempt("postgres", batch(ONE_HEAVY_JOB)),
+        ).resolves.toMatchObject({ code: "23514" });
+        await expect(
+          db.query(
+            `select status, to_jsonb(i) ? 'started_at' as added from public.${PHASE_30_TABLE_PREFIX}imports i where tenant_id = $1`,
+            [A],
+          ),
+        ).resolves.toMatchObject({ rows: [{ status, added: false }] });
       },
     );
 

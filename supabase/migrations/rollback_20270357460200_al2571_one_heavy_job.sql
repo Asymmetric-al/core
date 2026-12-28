@@ -1,6 +1,6 @@
 -- Rollback of 20270357460200_al2571_one_heavy_job.sql.
--- It refuses while an import runs, waits for its turn or was stopped before it started, and
--- while rows are being checked: the earlier functions don't know these states. Roll the
+-- A confirmed import would prevent a later upgrade, so this file refuses with 55000
+-- even if the import ended. It also refuses while rows are being checked. Roll the
 -- application back first, and run this before the rollback of
 -- 20270357460100_al2571_confirm_what_was_seen.sql.
 
@@ -14,27 +14,28 @@ BEGIN
   IF EXISTS (
     SELECT
       FROM public.imports_migration_imports
-     WHERE checking_revision IS NOT NULL
-       AND checking_stopped IS NULL
+     WHERE confirmed_at IS NOT NULL
   ) THEN
-    RAISE EXCEPTION 'The rows of an import are being checked. Let the check end first.';
+    RAISE EXCEPTION 'An import was confirmed. Keep its state and repair forward.'
+      USING ERRCODE = '55000';
   END IF;
 
   IF EXISTS (
     SELECT
       FROM public.imports_migration_imports
-     WHERE status IN ('waiting_to_start', 'importing', 'stopped')
+     WHERE checking_revision IS NOT NULL
+       AND checking_stopped IS NULL
   ) THEN
-    RAISE EXCEPTION 'An import runs, waits or was stopped. Keep its state and repair forward.';
+    RAISE EXCEPTION 'The rows of an import are being checked. Let the check end first.';
   END IF;
 END;
 $unused$;
 
 DROP FUNCTION public.list_given_up_import_starts(integer);
-DROP FUNCTION public.request_waiting_import(uuid);
-DROP FUNCTION public.stop_import_job(uuid, text, boolean);
-DROP FUNCTION public.start_waiting_import(uuid);
-DROP FUNCTION public.read_waiting_import(uuid);
+DROP FUNCTION public.request_waiting_import(uuid, uuid);
+DROP FUNCTION public.stop_import_job(uuid, uuid, text, boolean);
+DROP FUNCTION public.start_waiting_import(uuid, uuid);
+DROP FUNCTION public.read_waiting_import(uuid, uuid);
 DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
@@ -612,7 +613,6 @@ $$;
 ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer) TO authenticated;
 
 CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
 RETURNS integer
@@ -621,7 +621,7 @@ IMMUTABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT 1;
+  SELECT 2;
 $$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
@@ -640,6 +640,11 @@ AS $$
 DECLARE
   v_closed timestamptz := private.imports_tenant_closed_at(p_tenant_id);
 BEGIN
+  IF p_source = 'uploads' THEN
+    RETURN QUERY SELECT * FROM tenant_guard.list_upload_artifacts(p_tenant_id, p_after, p_limit, p_only);
+    RETURN;
+  END IF;
+
   IF p_source <> 'imports' THEN
     RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
   END IF;
@@ -661,6 +666,8 @@ BEGIN
              'committed_at', i.finished_at, 'final_run', false, 'tenant_closed_at', v_closed))
          END,
          CASE
+           WHEN k.artifact_class = 'import_draft'
+                AND tenant_guard.import_draft_file_in_use(i.tenant_id, i.id, i.file_id) THEN 'in_use'
            WHEN k.artifact_class = 'import_draft'
                 AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
                 AND EXISTS (
@@ -1032,6 +1039,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION tenant_guard.import_still_files_duplicates(uuid, uuid);
 DROP FUNCTION tenant_guard.paused_import_still_writes(uuid);
 DROP FUNCTION tenant_guard.running_heavy_job(uuid);
 

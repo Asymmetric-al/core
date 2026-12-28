@@ -21,6 +21,7 @@ import type { RealWorld } from "../issue-2557/real-world";
 import { describeDirectUpload } from "./direct-scenarios";
 import { describeFileStep } from "./file-scenarios";
 import { describeTogether } from "./together-scenarios";
+import { describeUploadRetention } from "./upload-retention";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -67,6 +68,7 @@ describe.skipIf(!ADMIN_URL)("#2558 the File step on a real database", () => {
     return world;
   };
 
+  describeUploadRetention(db);
   describeFileStep("the shared scenarios", makeWorld);
   describeDirectUpload("the shared scenarios of the upload", makeWorld);
   describeTogether("the shared scenarios with add only", makeWorld);

@@ -380,9 +380,18 @@ export function createImportCommands({
       found.import.id,
     );
 
-    return stored.outcome === "refused"
-      ? stored
-      : await openCleanFile(ports, stored.file, fields);
+    if (stored.outcome === "refused") {
+      return stored;
+    }
+
+    if (
+      stored.importRevision !== found.import.revision ||
+      stored.fileId !== (found.import.file?.id ?? null)
+    ) {
+      return refuse("changed_elsewhere");
+    }
+
+    return await openCleanFile(ports, stored.file, fields);
   };
 
   const isCurrent = async (
@@ -567,7 +576,8 @@ export function createImportCommands({
     const answer =
       leftOut.outcome === "refused"
         ? leftOut
-        : await recordConfirm(opened, leftOut.fields);
+        : ((await checkAccess(caller.subject, "imports.run")) ??
+          (await recordConfirm(opened, leftOut.fields)));
 
     return answer.outcome === "refused" && answer.code === "check_out_of_date"
       ? await requestCheck(caller, opened, answer.code)
@@ -608,7 +618,13 @@ export function createImportCommands({
 
       const { headerRow, separator, ...target } = opened.request;
 
-      if (opened.found.import.confirmed) {
+      const { confirmed, revision } = opened.found.import;
+
+      if (target.expectedRevision > revision) {
+        return refuse("changed_elsewhere");
+      }
+
+      if (confirmed || target.expectedRevision !== revision) {
         return await opened.records.recordColumns(target, {
           headerRow,
           separator,

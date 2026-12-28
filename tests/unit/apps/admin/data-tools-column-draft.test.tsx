@@ -355,6 +355,24 @@ describe("#2560 a lost answer while saving columns", () => {
     },
   );
 
+  it("keeps a lost column answer when a colleague confirms another mapping", async () => {
+    await begin();
+    replies.set("POST columns", () => {
+      shows(
+        importAt(8, saved(3), {
+          plan: PLAN,
+          confirmed: true,
+          status: { code: "importing", label: "Importing" },
+        }),
+      );
+
+      return lost();
+    });
+    await press();
+    expect(document.body.textContent).toContain("We didn't get an answer");
+    oneRequest("columns", 3);
+  });
+
   it.each(["columns", "plan"])(
     "repeats the original requests after a refresh and a lost %s answer",
     async (step) => {

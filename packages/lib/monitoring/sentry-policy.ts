@@ -48,8 +48,14 @@ const CARE_RECORD_ADDRESS_PATTERN = new RegExp(
   "gi",
 );
 
+const SIGNED_UPLOAD_PATH = plainOrPercentEncoded(
+  "storage/v1/object/upload/sign/",
+);
+
+const SIGNED_UPLOAD_QUERY = new RegExp(SIGNED_UPLOAD_PATH, "i");
+
 const SIGNED_UPLOAD_PATTERN = new RegExp(
-  `(${plainOrPercentEncoded("storage/v1/object/upload/sign/")})[^\\s"'<>]*`,
+  `(${SIGNED_UPLOAD_PATH})[^\\s"'<>]*`,
   "gi",
 );
 
@@ -207,17 +213,7 @@ function isPlainObject(value: unknown): value is object {
   return proto === Object.prototype || proto === null;
 }
 
-function scrubAccountingQuery({ node }: { node: object }): void {
-  const values: unknown[] = Object.values(node);
-
-  const returned = values.some(
-    (item) => isStringValue(item) && ACCOUNTING_QUERY_PATTERN.test(item),
-  );
-
-  if (!returned) {
-    return;
-  }
-
+function scrubQueryFields({ node }: { node: object }): void {
   for (const key of Object.keys(node)) {
     const descriptor = Object.getOwnPropertyDescriptor(node, key);
 
@@ -233,6 +229,14 @@ export function scrubInviteFragmentsDeep<T extends object>(
   seen = new WeakSet(),
 ): T {
   const stack: { node: object; depth: number }[] = [{ node: value, depth }];
+  const queries = new Set<object>();
+  let signedUpload = false;
+
+  const scrubValue = (text: string) => {
+    signedUpload ||= SIGNED_UPLOAD_QUERY.test(text);
+
+    return scrubText(text);
+  };
 
   while (stack.length > 0) {
     const current = stack.pop();
@@ -248,13 +252,15 @@ export function scrubInviteFragmentsDeep<T extends object>(
         const item: unknown = current.node[i];
 
         if (isStringValue(item)) {
-          current.node[i] = scrubText(item);
+          current.node[i] = scrubValue(item);
         } else if (isNonNullObject(item)) {
           stack.push({ node: item, depth: current.depth + 1 });
         }
       }
     } else if (isPlainObject(current.node)) {
-      scrubAccountingQuery(current);
+      if (Object.keys(current.node).some((key) => QUERY_KEYS.has(key))) {
+        queries.add(current.node);
+      }
 
       for (const key of Object.keys(current.node)) {
         const descriptor = Object.getOwnPropertyDescriptor(current.node, key);
@@ -269,13 +275,26 @@ export function scrubInviteFragmentsDeep<T extends object>(
           if (descriptor.writable === true) {
             Object.defineProperty(current.node, key, {
               ...descriptor,
-              value: scrubText(item),
+              value: scrubValue(item),
             });
           }
         } else if (isNonNullObject(item)) {
           stack.push({ node: item, depth: current.depth + 1 });
         }
       }
+    }
+  }
+
+  for (const node of queries) {
+    const values: unknown[] = Object.values(node);
+
+    if (
+      signedUpload ||
+      values.some(
+        (item) => isStringValue(item) && ACCOUNTING_QUERY_PATTERN.test(item),
+      )
+    ) {
+      scrubQueryFields({ node });
     }
   }
 
@@ -684,6 +703,7 @@ export function getSentryCompatibilityOptions() {
       urlQueryParams: {
         deny: [
           ...sensitiveKeys,
+          "token",
           "payment_intent_client_secret",
           "setup_intent_client_secret",
           "client_secret",

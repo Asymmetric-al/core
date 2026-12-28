@@ -159,7 +159,7 @@ function withFirstRows(
   };
 }
 
-export function createHeaderReads() {
+export function createHeaderReads(maxRows: number) {
   const offered: ImportTextRow[] = [];
   const findings = createColumnsReader(() => ({}));
   const examplesBelow = createExamples();
@@ -249,6 +249,10 @@ export function createHeaderReads() {
     rowCount: number,
     columnEnds: readonly number[],
   ): HeaderRead => {
+    if (rowCount - place - 1 > maxRows) {
+      return { row, code: "file_over_limits" };
+    }
+
     if (
       filledCells(names) === 1 &&
       offered.slice(place + 1).some(({ cells }) => filledCells(cells) > 1)

@@ -203,7 +203,7 @@ export function createFileUploads({
           const part = await readPart(file, from, place.byteLength);
 
           if (part.byteLength !== place.byteLength) {
-            throw new UnknownOutcomeError();
+            throw new FileNotReadAnyMoreError();
           }
 
           requireCurrentSession();

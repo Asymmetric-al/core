@@ -483,7 +483,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     });
   });
 
-  it("is owned by the guard, and only signed-in callers may run it", async () => {
+  it("keeps the guard signed-in only and the public read closed until Phase 12", async () => {
     const { rows } = await db.query(
       `select p.oid::regprocedure::text as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer,
               array(select r from unnest(array['anon', 'authenticated', 'service_role']) as r
@@ -495,7 +495,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     );
 
     expect(rows).toMatchObject([
-      { owner: "postgres", definer: false, callers: ["authenticated"] },
+      { owner: "postgres", definer: false, callers: [] },
       { owner: "tenant_guard", definer: true, callers: ["authenticated"] },
     ]);
   });

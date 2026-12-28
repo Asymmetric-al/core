@@ -320,6 +320,8 @@ DECLARE
   v_waits boolean;
   v_left_out text[];
   v_writable jsonb;
+  v_now timestamptz;
+  v_replay boolean;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -344,17 +346,47 @@ BEGIN
 
   v_key := 'workflow-chunk/import/' || v_import.id::text || '/' || v_import.plan_revision::text || '/1';
 
-  IF v_import.confirmed_at IS NOT NULL AND v_import.plan_revision = p_plan_revision THEN
+  SELECT s.import_id = v_import.id AND s.step = 'import_confirmed'
+    INTO v_replay
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.operation_id = p_operation_id;
+
+  IF FOUND AND NOT v_replay THEN
+    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_import.confirmed_at IS NOT NULL THEN
+    IF v_import.plan_revision IS DISTINCT FROM p_plan_revision
+       OR (v_replay IS NOT TRUE AND NOT EXISTS (
+         SELECT FROM public.imports_migration_import_steps AS s
+          WHERE s.tenant_id = v_ctx.tenant_id
+            AND s.environment = v_environment
+            AND s.import_id = v_import.id
+            AND s.step = 'import_confirmed'
+            AND s.revision - 1 = p_expected_revision
+       )) THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+    END IF;
+
     SELECT r.id
       INTO v_request_id
       FROM public.workflow_dispatch_requests AS r
      WHERE r.tenant_id = v_ctx.tenant_id
        AND r.idempotency_key = v_key
-       AND r.status = 'pending';
+       AND r.status = 'pending'
+       AND (v_import.status <> 'waiting_to_start' OR NOT EXISTS (
+         SELECT FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+          WHERE j.import_id IS NULL));
 
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
   END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
+  v_now := pg_catalog.clock_timestamp();
 
   SELECT s.is_on
     INTO v_on
@@ -375,17 +407,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
-  PERFORM
-    FROM public.imports_migration_import_steps AS s
-   WHERE s.tenant_id = v_ctx.tenant_id
-     AND s.environment = v_environment
-     AND s.operation_id = p_operation_id;
-
-  IF FOUND THEN
-    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
-  END IF;
-
-  IF (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE THEN
+  IF (v_import.plan_started_at >= v_now - interval '24 hours') IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'check_out_of_date');
   END IF;
 
@@ -401,20 +423,16 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_add');
   END IF;
 
-  PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('imports_active:' || v_ctx.tenant_id::text, 0));
-
   v_waits := EXISTS (
     SELECT FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = v_ctx.tenant_id
        AND i.environment = v_environment
        AND i.status = 'waiting_to_start')
-    OR EXISTS (
-    SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NOT NULL)
-    OR tenant_guard.paused_import_still_writes(v_ctx.tenant_id);
+    OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id))
+    OR tenant_guard.paused_import_still_writes(v_ctx.tenant_id)
+    OR tenant_guard.import_still_files_duplicates(v_ctx.tenant_id);
 
-  IF (v_waits AND p_may_wait IS NOT TRUE)
-     OR EXISTS (SELECT FROM tenant_guard.running_heavy_job(v_ctx.tenant_id) AS j WHERE j.import_id IS NULL) THEN
+  IF v_waits AND p_may_wait IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'other_import_running');
   END IF;
 
@@ -462,9 +480,9 @@ BEGIN
 
   UPDATE public.imports_migration_imports AS i
      SET status = CASE WHEN v_waits THEN 'waiting_to_start' ELSE 'importing' END,
-         started_at = CASE WHEN v_waits THEN NULL ELSE pg_catalog.clock_timestamp() END,
+         started_at = CASE WHEN v_waits THEN NULL ELSE v_now END,
          confirmed_by = v_ctx.actor_id,
-         confirmed_at = pg_catalog.clock_timestamp(),
+         confirmed_at = v_now,
          acting_profile_id = v_person_id,
          acting_assignment_id = v_ctx.assignment_id,
          acting_needs = '[{"key": "imports.run"}]'::jsonb,
@@ -481,7 +499,7 @@ BEGIN
                     WITH ORDINALITY AS c (item, place)),
          retention_class = 'run_evidence',
          revision = i.revision + 1,
-         updated_at = pg_catalog.clock_timestamp()
+         updated_at = v_now
    WHERE i.tenant_id = v_import.tenant_id
      AND i.environment = v_import.environment
      AND i.id = v_import.id
@@ -504,7 +522,19 @@ BEGIN
   -- An import that waits gets its request when its turn comes. Nothing may be running
   -- while an older one waits, so this asks for that one again.
   IF v_waits THEN
-    PERFORM tenant_guard.request_next_import(v_import.tenant_id);
+    v_request_id := tenant_guard.request_next_import(v_import.tenant_id);
+    -- Confirm can send only its own request. An older waiter has a different subject.
+    -- While the first importer runs, leave the first send to the recovery scan.
+    IF v_request_id IS NOT NULL AND NOT EXISTS (
+      SELECT FROM public.workflow_dispatch_requests AS r
+       WHERE r.tenant_id = v_import.tenant_id AND r.id = v_request_id
+         AND r.subject_id = v_import.id::text
+         AND NOT EXISTS (
+           SELECT FROM tenant_guard.running_heavy_job(v_import.tenant_id) AS j
+            WHERE j.import_id IS NULL)
+    ) THEN
+      v_request_id := NULL;
+    END IF;
   ELSE
     INSERT INTO public.workflow_dispatch_requests (
       tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
