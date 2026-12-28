@@ -20,7 +20,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import type { Arguments } from "../issue-2552/harness";
 import { holding, holdOf } from "../issue-2555/hold-world";
 import { storageDouble } from "../issue-2555/storage-double";
-import { age, sweeping } from "../issue-2555/sweep-world";
+import { age, answersOf, logOf, sweeping } from "../issue-2555/sweep-world";
 import { saved, stage, turnOn, upload } from "../issue-2557/harness";
 import {
   addMember,
@@ -480,7 +480,7 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
         ).rows;
 
       await age(db, record.id, 15);
-      await sweeps.startDeleting("import_draft");
+      await sweeps.startDeleting("import_draft", "run_staging");
       const hold = holdOf(await holds.placeOn(record.id));
       await sweeps.sweep();
 
@@ -496,6 +496,11 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
         { sheet_name: "Members 😀 2027" },
       ]);
 
+      await expect(answersOf(db, record.id)).resolves.toEqual([
+        "would_delete",
+        "held",
+      ]);
+      await expect(logOf(db, record.id)).resolves.toEqual([]);
       await holds.release(hold.id);
       await sweeps.nextDay();
       await sweeps.sweep();
@@ -507,6 +512,7 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
         header_counts: null,
       });
       await expect(names()).resolves.toEqual([]);
+      await expect(logOf(db, record.id)).resolves.toHaveLength(1);
     });
   });
 
