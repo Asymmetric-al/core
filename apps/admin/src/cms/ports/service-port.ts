@@ -615,11 +615,7 @@ const NEWEST_SAVE = {
   },
 } as const;
 
-export async function lockNewestSave(
-  req: PayloadRequest,
-  collection: SaveCheckedCollection,
-  id: string,
-): Promise<number | null> {
+async function saveTransaction(req: PayloadRequest): Promise<WriteSession> {
   const transactionId = await req.transactionID;
 
   const session: unknown =
@@ -630,6 +626,69 @@ export async function lockNewestSave(
   if (!isWriteSession(session)) {
     throw new Error("A document save runs inside its own transaction.");
   }
+
+  return session;
+}
+
+export type SaveCommand = {
+  tenant: string;
+  key: string;
+  actor: string;
+  operation: "create" | "update" | "restore";
+  collection: SaveCheckedCollection;
+  digest: string;
+};
+
+const receiptSchema = z.object({
+  actor: z.string(),
+  digest: z.string(),
+  id: z.string(),
+  savedAt: z.coerce.date().transform((date) => date.toISOString()),
+});
+
+export async function lockSaveReceipt(
+  req: PayloadRequest,
+  { tenant, key }: SaveCommand,
+) {
+  const { db } = await saveTransaction(req);
+
+  await db.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`${tenant}:${key}`}, 0))`,
+  );
+
+  const { rows } = await db.execute(sql`
+    select actor, content_digest as digest, document_id as id, saved_at as "savedAt"
+      from cms.save_receipts
+     where tenant = ${tenant} and locale = 'en' and save_key = ${key}`);
+
+  return rows.length ? receiptSchema.parse(rows[0]) : null;
+}
+
+export async function insertSaveReceipt(
+  req: PayloadRequest,
+  command: SaveCommand,
+  id: string,
+  savedAt: string,
+) {
+  const { db } = await saveTransaction(req);
+  const { tenant, key, actor, operation, collection, digest } = command;
+
+  const { rows } = await db.execute(sql`
+    insert into cms.save_receipts (tenant, locale, save_key, actor, operation, collection, document_id, content_digest, saved_at)
+    values (${tenant}, 'en', ${key}, ${actor}, ${operation}, ${collection}, ${id}, ${digest}, ${savedAt})
+    on conflict do nothing returning save_key`);
+
+  if (rows.length !== 1) {
+    throw new Error("Could not record the document save.");
+  }
+}
+
+export async function lockNewestSave(
+  req: PayloadRequest,
+  collection: SaveCheckedCollection,
+  id: string,
+): Promise<number | null> {
+  const session = await saveTransaction(req);
 
   await session.db.execute(NEWEST_SAVE[collection].lock(id));
 

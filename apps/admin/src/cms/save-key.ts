@@ -1,0 +1,23 @@
+import { z } from "zod";
+
+export const WEB_STUDIO_SAVE_KEY_HEADER = "x-asym-web-studio-save-key";
+
+export const saveKeySchema = z.guid().lowercase();
+
+export const SAVE_KEY_USED = {
+  status: 409,
+  data: { code: "save_key_used" },
+  message: "This request was already used for a different change.",
+} as const;
+
+export const SAVED_DOCUMENT_GONE = {
+  status: 410,
+  data: { code: "saved_document_gone" },
+  message: "This was saved and has since been deleted.",
+} as const;
+
+export const INVALID_SAVE_KEY = {
+  status: 400,
+  data: { code: "invalid_save_key" },
+  message: "A save needs a valid key and one document.",
+} as const;

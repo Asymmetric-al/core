@@ -1,0 +1,422 @@
+import { createHash } from "node:crypto";
+
+import { APIError, initTransaction, killTransaction } from "payload";
+import { z } from "zod";
+
+import { isString } from "../../../lib/value-guards";
+import { readEditingActor } from "../access/tenant-context";
+import { actorFindOne } from "../ports/actor-port";
+import {
+  insertSaveReceipt,
+  lockSaveReceipt,
+  lockNewestSave,
+} from "../ports/service-port";
+import {
+  INVALID_SAVE_KEY,
+  SAVED_DOCUMENT_GONE,
+  SAVE_KEY_USED,
+  saveKeySchema,
+  WEB_STUDIO_SAVE_KEY_HEADER,
+} from "../save-key";
+import {
+  isSaveCheckedCollection,
+  readInstant,
+  STALE_DOCUMENT_CODE,
+  WEB_STUDIO_LOADED_AT_HEADER,
+} from "../stale-document";
+
+import type { JsonBodyObject } from "../../../lib/value-guards";
+import type { SaveCommand } from "../ports/service-port";
+import type { StaleDocument } from "../stale-document";
+import type {
+  CollectionAfterChangeHook,
+  CollectionAfterErrorHook,
+  CollectionAfterOperationHook,
+  CollectionBeforeOperationHook,
+  PayloadRequest,
+} from "payload";
+
+const write = z.object({
+  operation: z.enum(["create", "update", "restoreVersion"]),
+  args: z.object({
+    id: z.string().optional(),
+    duplicateFromID: z.string().optional(),
+    data: z.unknown().optional(),
+    autosave: z.boolean().optional(),
+    draft: z.boolean().optional(),
+    unpublishAllLocales: z.boolean().optional(),
+    depth: z.number().optional(),
+    where: z.unknown().optional(),
+  }),
+});
+
+type Write = z.infer<typeof write>;
+
+type Pending = { command: SaveCommand; nested: number };
+
+const pending = new WeakMap<PayloadRequest, Pending>();
+export const saveReceiptLoggingLevels = { ReplayedSaveError: false } as const;
+
+class ReplayedSaveError extends Error {
+  override name = "ReplayedSaveError";
+  readonly status: number;
+  readonly response: JsonBodyObject;
+
+  constructor(status: number, response: JsonBodyObject) {
+    super("This save was already recorded.");
+    this.status = status;
+    this.response = response;
+  }
+}
+
+function refuse(
+  reason:
+    | typeof SAVE_KEY_USED
+    | typeof SAVED_DOCUMENT_GONE
+    | typeof INVALID_SAVE_KEY,
+): never {
+  throw new APIError(reason.message, reason.status, reason.data);
+}
+
+function digest(value: string) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function messageFor(
+  req: PayloadRequest,
+  command: SaveCommand,
+  { autosave, draft, duplicateFromID }: Write["args"],
+) {
+  if (command.operation === "create") {
+    const singular =
+      req.payload.collections[command.collection]?.config.labels.singular;
+
+    const label = isString(singular) ? singular : command.collection;
+
+    return req.t(
+      duplicateFromID
+        ? "general:successfullyDuplicated"
+        : "general:successfullyCreated",
+      { label },
+    );
+  }
+
+  if (autosave) {
+    return req.t("version:autosavedSuccessfully");
+  }
+
+  return req.t(
+    draft ? "version:draftSavedSuccessfully" : "general:updatedSuccessfully",
+  );
+}
+
+async function recordedDocument(
+  req: PayloadRequest,
+  command: SaveCommand,
+  args: Write["args"],
+) {
+  const receipt = await lockSaveReceipt(req, command);
+
+  if (!receipt) {
+    return null;
+  }
+
+  if (receipt.actor !== command.actor || receipt.digest !== command.digest) {
+    refuse(SAVE_KEY_USED);
+  }
+
+  const { collection, operation } = command;
+  const { id, savedAt: acknowledgedAt } = receipt;
+
+  const doc = await actorFindOne(req, {
+    collection,
+    where: { id: { equals: id } },
+    draft: true,
+    depth: args.depth ?? req.payload.config.defaultDepth,
+  });
+
+  if (!doc) {
+    refuse(SAVED_DOCUMENT_GONE);
+  }
+
+  if (
+    operation !== "create" &&
+    readInstant(String(doc.updatedAt)) !== Date.parse(acknowledgedAt)
+  ) {
+    const loaded = readInstant(req.headers.get(WEB_STUDIO_LOADED_AT_HEADER));
+
+    const stale: StaleDocument = {
+      code: STALE_DOCUMENT_CODE,
+      collection,
+      id,
+      acknowledgedAt,
+      loadedAt: loaded === null ? null : new Date(loaded).toISOString(),
+      savedAt: String(doc.updatedAt),
+    };
+
+    throw new APIError(
+      "Your change was saved. Someone saved again afterwards. Reload to see the latest changes.",
+      409,
+      stale,
+    );
+  }
+
+  return doc;
+}
+
+const TEMPLATE_DIGEST = "webStudioTemplateDigest";
+
+async function checkTemplate(req: PayloadRequest, command: SaveCommand) {
+  const ownsTransaction = await initTransaction(req);
+
+  try {
+    const doc = await recordedDocument(req, command, { depth: 0 });
+
+    return doc ? Response.json({ id: doc.id, collectionSlug: "pages" }) : null;
+  } finally {
+    if (ownsTransaction) {
+      await killTransaction(req);
+    }
+  }
+}
+
+export async function createWithReceipt(
+  req: PayloadRequest,
+  body: JsonBodyObject,
+  create: () => Promise<Response>,
+) {
+  const key = req.headers.get(WEB_STUDIO_SAVE_KEY_HEADER);
+  const actor = readEditingActor(req);
+
+  if (key === null || !actor) {
+    return create();
+  }
+
+  if (!saveKeySchema.safeParse(key).success) {
+    refuse(INVALID_SAVE_KEY);
+  }
+
+  const command: SaveCommand = {
+    key,
+    actor: actor.userId,
+    tenant: actor.tenantId,
+    collection: "pages",
+    operation: "create",
+    digest: digest(
+      JSON.stringify({
+        collection: "pages",
+        operation: "create",
+        draft: true,
+        template: body,
+      }),
+    ),
+  };
+
+  const prior = await checkTemplate(req, command);
+
+  if (prior) {
+    return prior;
+  }
+
+  req.context[TEMPLATE_DIGEST] = command.digest;
+
+  try {
+    const response = await create();
+
+    return response.ok
+      ? response
+      : ((await checkTemplate(req, command)) ?? response);
+  } catch (error) {
+    if (error instanceof ReplayedSaveError) {
+      return Response.json(error.response, { status: error.status });
+    }
+
+    throw error;
+  } finally {
+    Reflect.deleteProperty(req.context, TEMPLATE_DIGEST);
+  }
+}
+
+async function replay(
+  req: PayloadRequest,
+  command: SaveCommand,
+  args: Write["args"],
+) {
+  const doc = await recordedDocument(req, command, args);
+
+  if (!doc) {
+    return;
+  }
+
+  if (req.context[TEMPLATE_DIGEST] === command.digest) {
+    throw new ReplayedSaveError(200, { id: doc.id, collectionSlug: "pages" });
+  }
+
+  const { operation } = command;
+
+  if (operation === "restore") {
+    throw new ReplayedSaveError(200, {
+      ...doc,
+      message: req.t("version:restoredSuccessfully"),
+    });
+  }
+
+  throw new ReplayedSaveError(
+    operation === "create" && !args.duplicateFromID ? 201 : 200,
+    {
+      doc,
+      message: messageFor(req, command, args),
+    },
+  );
+}
+
+export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
+  const { req, collection, args } = hook;
+  const key = req.headers?.get(WEB_STUDIO_SAVE_KEY_HEADER);
+
+  if (
+    key === null ||
+    key === undefined ||
+    !isSaveCheckedCollection(collection.slug)
+  ) {
+    return args;
+  }
+
+  if (
+    hook.operation !== "create" &&
+    hook.operation !== "update" &&
+    hook.operation !== "restoreVersion"
+  ) {
+    return args;
+  }
+
+  const actor = readEditingActor(req);
+
+  if (!actor) {
+    return args;
+  }
+
+  const outer = pending.get(req);
+
+  if (outer) {
+    outer.nested += 1;
+
+    return args;
+  }
+
+  const parsed = write.safeParse(hook);
+
+  if (!parsed.success) {
+    refuse(INVALID_SAVE_KEY);
+  }
+
+  const input = parsed.data;
+
+  const {
+    id,
+    duplicateFromID,
+    autosave,
+    draft,
+    data,
+    where,
+    unpublishAllLocales,
+  } = input.args;
+
+  if (
+    !saveKeySchema.safeParse(key).success ||
+    where !== undefined ||
+    (input.operation !== "create" && !id)
+  ) {
+    refuse(INVALID_SAVE_KEY);
+  }
+
+  const operation =
+    input.operation === "restoreVersion" ? "restore" : input.operation;
+
+  const collectionName = collection.slug;
+  const templateDigest = req.context[TEMPLATE_DIGEST];
+
+  const command: SaveCommand = {
+    actor: actor.userId,
+    tenant: actor.tenantId,
+    key,
+    operation,
+    collection: collectionName,
+    digest:
+      operation === "create" &&
+      collectionName === "pages" &&
+      isString(templateDigest)
+        ? templateDigest
+        : digest(
+            JSON.stringify({
+              collection: collectionName,
+              operation,
+              id,
+              duplicateFromID,
+              autosave,
+              draft,
+              unpublishAllLocales,
+              loadedAt: req.headers.get(WEB_STUDIO_LOADED_AT_HEADER),
+              data,
+            }),
+          ),
+  };
+
+  await replay(req, command, input.args);
+  pending.set(req, { command, nested: 0 });
+
+  return args;
+};
+
+export const recordSaveReceipt: CollectionAfterChangeHook<{
+  id: string | number;
+}> = async ({ req, doc }) => {
+  const current = pending.get(req);
+
+  if (current && current.nested === 0) {
+    const id = String(doc.id);
+    const latest = await lockNewestSave(req, current.command.collection, id);
+
+    if (latest === null) {
+      throw new Error("The saved document has no saved time.");
+    }
+
+    await insertSaveReceipt(
+      req,
+      current.command,
+      id,
+      new Date(latest).toISOString(),
+    );
+  }
+
+  return doc;
+};
+
+export const finishSaveReceipt: CollectionAfterOperationHook = ({
+  req,
+  operation,
+  result,
+}) => {
+  const current = pending.get(req);
+
+  if (
+    current &&
+    (operation === "create" ||
+      operation === "updateByID" ||
+      operation === "restoreVersion" ||
+      operation === "update")
+  ) {
+    if (current.nested === 0) {
+      pending.delete(req);
+    } else {
+      current.nested -= 1;
+    }
+  }
+
+  return result;
+};
+
+export const answerSaveReceipt: CollectionAfterErrorHook = ({ error }) =>
+  error instanceof ReplayedSaveError
+    ? { status: error.status, response: error.response }
+    : undefined;

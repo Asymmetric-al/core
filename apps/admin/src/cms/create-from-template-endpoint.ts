@@ -13,6 +13,7 @@ import {
   readFund,
   readMissionary,
 } from "./tenancy/core-session";
+import { createWithReceipt } from "./tenancy/save-receipt";
 import { CANONICAL_UUID } from "./tenancy/reference-guard";
 import { normalizeWebAddressSegment as slugifySegment } from "./web-address";
 
@@ -283,6 +284,67 @@ function refusalResponse(cause: unknown): Response | null {
   return null;
 }
 
+async function createFromTemplate(
+  req: PayloadRequest,
+  parsed: ParsedBody,
+): Promise<Response> {
+  if (parsed.slug !== undefined && !slugifySegment(parsed.slug)) {
+    const message = "Enter an address with at least one letter or number.";
+
+    return jsonResponse(
+      { error: message, fieldErrors: { slug: [message] } },
+      400,
+    );
+  }
+
+  const starter = findPageStarter(parsed.starterKey);
+
+  if (!starter) {
+    return jsonResponse({ error: "Starter not found" }, 404);
+  }
+
+  const site = await chooseSite(req, parsed.site);
+
+  if (!site.ok) {
+    return site.response;
+  }
+
+  const target = await resolveTarget(req, starter.family, parsed);
+
+  if (!target.ok) {
+    return target.response;
+  }
+
+  const data: PageCreateFields = {
+    site: site.site,
+    family: starter.family,
+    summary: starter.summary || null,
+    ...target.fields,
+    templateKey: starter.key,
+    layout: starter.layout(),
+    content: createDefaultRichTextValue(),
+    legacyContentFallback: true,
+  };
+
+  try {
+    const doc = await actorCreate(req, {
+      collection: "pages",
+      data,
+      draft: true,
+    });
+
+    return jsonResponse({ id: doc.id, collectionSlug: "pages" });
+  } catch (error) {
+    const response = refusalResponse(error);
+
+    if (response) {
+      return response;
+    }
+
+    throw error;
+  }
+}
+
 export const webStudioCreateFromTemplateEndpoint: Endpoint = {
   method: "post",
   path: "/web-studio/create-from-template",
@@ -303,60 +365,8 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
       return jsonResponse({ error: "Invalid request body" }, 400);
     }
 
-    if (parsed.slug !== undefined && !slugifySegment(parsed.slug)) {
-      const message = "Enter an address with at least one letter or number.";
-
-      return jsonResponse(
-        { error: message, fieldErrors: { slug: [message] } },
-        400,
-      );
-    }
-
-    const starter = findPageStarter(parsed.starterKey);
-
-    if (!starter) {
-      return jsonResponse({ error: "Starter not found" }, 404);
-    }
-
-    const site = await chooseSite(req, parsed.site);
-
-    if (!site.ok) {
-      return site.response;
-    }
-
-    const target = await resolveTarget(req, starter.family, parsed);
-
-    if (!target.ok) {
-      return target.response;
-    }
-
-    const data: PageCreateFields = {
-      site: site.site,
-      family: starter.family,
-      summary: starter.summary || null,
-      ...target.fields,
-      templateKey: starter.key,
-      layout: starter.layout(),
-      content: createDefaultRichTextValue(),
-      legacyContentFallback: true,
-    };
-
-    try {
-      const doc = await actorCreate(req, {
-        collection: "pages",
-        data,
-        draft: true,
-      });
-
-      return jsonResponse({ id: doc.id, collectionSlug: "pages" });
-    } catch (error) {
-      const response = refusalResponse(error);
-
-      if (response) {
-        return response;
-      }
-
-      throw error;
-    }
+    return createWithReceipt(req, parsed, () =>
+      createFromTemplate(req, parsed),
+    );
   },
 };

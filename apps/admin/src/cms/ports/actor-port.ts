@@ -63,7 +63,12 @@ export async function actorFind(
 
 export async function actorFindOne(
   req: PayloadRequest,
-  options: { collection: CollectionSlug; where: Where; draft?: boolean },
+  options: {
+    collection: CollectionSlug;
+    where: Where;
+    draft?: boolean;
+    depth?: number;
+  },
 ): Promise<ActorDocument | null> {
   const [doc] = await actorFind(req, { ...options, limit: 1 });
 

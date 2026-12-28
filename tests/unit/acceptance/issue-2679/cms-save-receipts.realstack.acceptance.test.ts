@@ -1,0 +1,574 @@
+import { randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import { readColumn, readText } from "../../../fixtures/pg-results";
+
+import type { CmsStack, Person } from "./cms-harness";
+
+const LOADED = "x-asym-web-studio-loaded-at";
+const KEY = "x-asym-web-studio-save-key";
+const tenant = randomUUID();
+const site = randomUUID();
+
+describe("AL-1347 Web Studio save receipts", () => {
+  it.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
+    expect(ADMIN_URL).not.toBe("");
+  });
+
+  describe.skipIf(!ADMIN_URL)("through Payload REST and Postgres", () => {
+    let s: CmsStack;
+    let ana: Person;
+    let ben: Person;
+
+    beforeAll(async () => {
+      s = await bootCmsStack();
+      ana = await s.person(tenant);
+      ben = await s.person(tenant);
+      await s.site(tenant, site);
+    }, 120_000);
+
+    afterAll(async () => {
+      await s?.admin.query("delete from cms.save_receipts where tenant=$1", [
+        tenant,
+      ]);
+      await s?.cleanup();
+    });
+
+    it("returns the original page after a lost answer without writing another version", async () => {
+      const key = randomUUID();
+      const data = { site, title: "Welcome", slug: randomUUID() };
+
+      const create = () =>
+        s.restAs(
+          ana,
+          "POST",
+          "/web-studio/api/pages?depth=0&draft=true",
+          data,
+          { headers: { [KEY]: key } },
+        );
+
+      const first = await create();
+
+      expect(first.status, JSON.stringify(first.json)).toBe(201);
+      const id = readText(readColumn(first.json, "doc", "id"));
+      s.created.push(["pages", id]);
+      await expect(create()).resolves.toEqual(first);
+
+      const versions = await s.admin.query(
+        "select id from cms._pages_v where parent_id = $1",
+        [id],
+      );
+
+      expect(versions.rows).toHaveLength(1);
+    });
+
+    const menu = () => ({
+      site,
+      label: randomUUID(),
+      items: [{ label: "Home", href: "https://example.org" }],
+    });
+
+    const receipts = async (key: string) =>
+      (
+        await s.admin.query(
+          "select *, saved_at as stamp from cms.save_receipts where save_key = $1 and tenant = $2",
+          [key, tenant],
+        )
+      ).rows;
+
+    const versions = async (id: string) =>
+      (
+        await s.admin.query(
+          "select id, version_updated_at as saved from cms._pages_v where parent_id=$1 order by latest desc nulls last, updated_at desc",
+          [id],
+        )
+      ).rows;
+
+    const docField = (
+      answer: Awaited<ReturnType<CmsStack["restAs"]>>,
+      field: string,
+    ) => readText(readColumn(answer.json, "doc", field));
+
+    it("serializes ten callers and a second copy of the same menu", async () => {
+      const key = randomUUID();
+      const data = menu();
+
+      const create = () =>
+        s.restAs(ana, "POST", "/web-studio/api/navigation", data, {
+          headers: { [KEY]: key },
+        });
+
+      const answers = await Promise.all(Array.from({ length: 10 }, create));
+      const first = answers[0];
+
+      expect(first?.status, JSON.stringify(first?.json)).toBe(201);
+      const id = readText(readColumn(first?.json, "doc", "id"));
+      s.created.push(["navigation", id]);
+
+      for (const answer of answers) {
+        expect(answer).toEqual(first);
+      }
+
+      const copyKey = randomUUID();
+
+      const copy = () =>
+        s.restAs(
+          ana,
+          "POST",
+          `/web-studio/api/navigation/${id}/duplicate?depth=0`,
+          { label: "Copy" },
+          { headers: { [KEY]: copyKey } },
+        );
+
+      const copied = await copy();
+      expect(copied.status, JSON.stringify(copied.json)).toBe(200);
+      const copiedId = docField(copied, "id");
+      s.created.push(["navigation", copiedId]);
+      expect(copiedId).not.toBe(id);
+      await expect(copy()).resolves.toEqual(copied);
+
+      const rows = await s.admin.query(
+        "select id from cms.navigation where tenant=$1",
+        [tenant],
+      );
+
+      expect(rows.rows).toHaveLength(2);
+    });
+
+    it.each(["autosave", "manual", "restore"])(
+      "records one version for racing %s requests, even when the next replay meets a lock",
+      async (mode) => {
+        const page = await s.page(tenant, site);
+        const before = await versions(page.id);
+        const key = randomUUID();
+        const restore = mode === "restore";
+
+        const path = restore
+          ? `pages/versions/${readText(readColumn(before[0], "id"))}`
+          : `pages/${page.id}`;
+
+        const send = () =>
+          s.restAs(
+            ana,
+            restore ? "POST" : "PATCH",
+            `/web-studio/api/${path}?draft=true&depth=0&autosave=${mode === "autosave"}`,
+            restore ? {} : { title: "A new title" },
+            { headers: { [KEY]: key, [LOADED]: readText(page.updatedAt) } },
+          );
+
+        const [first, next] = await Promise.all([send(), send()]);
+        expect(first.status, JSON.stringify(first.json)).toBe(200);
+        expect(next).toEqual(first);
+        const saved = await versions(page.id);
+        expect(saved).toHaveLength(before.length + 1);
+
+        const time = restore
+          ? readText(first.json?.updatedAt)
+          : docField(first, "updatedAt");
+
+        expect(readColumn(saved[0], "saved")).toEqual(new Date(time));
+        expect(readColumn((await receipts(key))[0], "stamp")).toEqual(
+          new Date(time),
+        );
+
+        await s.payload.db.create({
+          collection: "payload-locked-documents",
+          data: {
+            document: { relationTo: "pages", value: page.id },
+            user: { relationTo: "principal-links", value: ben.id },
+          },
+          req: await s.reqFor(ben),
+        });
+
+        try {
+          await expect(send()).resolves.toEqual(first);
+        } finally {
+          await s.admin.query(
+            "delete from cms.payload_locked_documents where id in (select parent_id from cms.payload_locked_documents_rels where pages_id=$1)",
+            [page.id],
+          );
+        }
+
+        await s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          id: page.id,
+          draft: true,
+          data: { title: "Later" },
+        });
+
+        const stale = await send();
+        expect(stale.status).toBe(409);
+        expect(stale.json).toMatchObject({
+          errors: [{ data: { code: "stale_document", acknowledgedAt: time } }],
+        });
+      },
+    );
+
+    it("hides a used key from another person, another command and revoked access, and scopes it to an organization", async () => {
+      const key = randomUUID();
+      const a = await s.media(tenant);
+      const b = await s.media(tenant);
+      const otherTenant = randomUUID();
+      const other = await s.person(otherTenant);
+      const c = await s.media(otherTenant);
+
+      const save = (
+        actor: Person,
+        id: string,
+        alt = "Caption",
+        signedIn = true,
+      ) =>
+        s.restAs(
+          actor,
+          "PATCH",
+          `/web-studio/api/media/${id}?depth=0`,
+          { alt },
+          { headers: { [KEY]: key }, signedIn },
+        );
+
+      const first = await save(ana, a.id);
+      expect(first.status).toBe(200);
+      await expect(save(ana, a.id)).resolves.toEqual(first);
+
+      for (const answer of [
+        await save(ben, a.id),
+        await save(ana, b.id),
+        await save(ana, a.id, "Other"),
+      ]) {
+        expect(answer.status).toBe(409);
+        expect(answer.json).toMatchObject({
+          errors: [{ data: { code: "save_key_used" } }],
+        });
+        expect(JSON.stringify(answer)).not.toContain(a.id);
+      }
+
+      expect([401, 403]).toContain(
+        (await save({ ...ana, staffRole: null }, a.id)).status,
+      );
+      expect((await save(ana, a.id, "Caption", false)).status).toBe(401);
+      expect((await save(other, c.id)).status).toBe(200);
+      await s.service.serviceDelete(s.payload, {
+        collection: "media",
+        id: a.id,
+      });
+      await expect(save(ana, a.id)).resolves.toMatchObject({
+        status: 410,
+        json: { errors: [{ data: { code: "saved_document_gone" } }] },
+      });
+    });
+
+    it("refuses invalid keys and keyed bulk writes without saving", async () => {
+      const doc = await s.page(tenant, site);
+      const key = randomUUID();
+
+      for (const [path, value] of [
+        [`pages/${doc.id}?draft=true`, "bad"],
+        [`pages?draft=true&where[id][equals]=${doc.id}`, key],
+      ] as const) {
+        const answer = await s.restAs(
+          ana,
+          "PATCH",
+          `/web-studio/api/${path}`,
+          { title: "No" },
+          { headers: { [KEY]: value } },
+        );
+
+        expect(answer.status).toBe(400);
+      }
+
+      await expect(versions(doc.id)).resolves.toHaveLength(1);
+      await expect(receipts(key)).resolves.toHaveLength(0);
+    });
+
+    it.each(["save", "autosave", "restore"])(
+      "a page keeps its kind on %s",
+      async (mode) => {
+        const doc = await s.page(tenant, site);
+        const first = (await versions(doc.id))[0];
+        const version = readText(readColumn(first, "id"));
+        const restore = mode === "restore";
+
+        if (restore) {
+          await s.admin.query(
+            "update cms._pages_v set version_family = 'project' where id=$1",
+            [version],
+          );
+          await s.admin.query(
+            "update cms._pages_v set latest = false where id=$1",
+            [version],
+          );
+        }
+
+        const path = restore ? `pages/versions/${version}` : `pages/${doc.id}`;
+        const key = randomUUID();
+
+        const answer = await s.restAs(
+          ana,
+          restore ? "POST" : "PATCH",
+          `/web-studio/api/${path}?draft=true&autosave=${mode === "autosave"}`,
+          restore ? {} : { family: "project" },
+          { headers: { [KEY]: key, [LOADED]: readText(doc.updatedAt) } },
+        );
+
+        expect(answer.status).toBe(400);
+        expect(JSON.stringify(answer.json)).toContain(
+          "A page keeps the kind it was created with.",
+        );
+        await expect(receipts(key)).resolves.toHaveLength(0);
+        await expect(versions(doc.id)).resolves.toHaveLength(1);
+      },
+    );
+
+    it.each(["standard", "missionary-giving", "project"])(
+      "replays a %s template before checking for an existing subject",
+      async (starterKey) => {
+        const key = randomUUID();
+        const subject = randomUUID();
+
+        const data = {
+          starterKey,
+          site,
+          title: "Welcome",
+          slug: randomUUID(),
+          missionaryId: subject,
+          fundId: subject,
+        };
+
+        const auth = Buffer.from(
+          JSON.stringify({
+            access_token: "local",
+            refresh_token: "local",
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            user: { id: ana.id },
+          }),
+        ).toString("base64url");
+
+        const send = () =>
+          s.restAs(
+            ana,
+            "POST",
+            "/web-studio/api/web-studio/create-from-template",
+            data,
+            {
+              headers: { [KEY]: key },
+              extraCookie: `__Host-sb-example-auth-token=base64-${auth}`,
+            },
+          );
+
+        const subjectRead = vi.fn(async () =>
+          Response.json([
+            { id: subject, public_name: "Welcome", is_active: true },
+          ]),
+        );
+
+        vi.stubGlobal("fetch", subjectRead);
+
+        try {
+          const first = await send();
+          expect(first.status, JSON.stringify(first.json)).toBe(200);
+          const id = readText(first.json?.id);
+          s.created.push(["pages", id]);
+          subjectRead.mockClear();
+          await expect(send()).resolves.toEqual(first);
+          expect(subjectRead).not.toHaveBeenCalledWith(
+            expect.stringContaining("/rpc/"),
+            expect.anything(),
+          );
+          await expect(versions(id)).resolves.toHaveLength(1);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      },
+    );
+
+    it("a create reopens the current page even after another edit, then reports deletion", async () => {
+      const key = randomUUID();
+      const data = { site, slug: randomUUID(), title: "First" };
+
+      const create = () =>
+        s.restAs(ana, "POST", "/web-studio/api/pages?draft=true", data, {
+          headers: { [KEY]: key },
+        });
+
+      const first = await create();
+      const id = docField(first, "id");
+      s.created.push(["pages", id]);
+      await s.service.serviceUpdate(s.payload, {
+        collection: "pages",
+        draft: true,
+        id,
+        data: { title: "Second" },
+      });
+      expect(docField(await create(), "title")).toBe("Second");
+      await s.service.serviceDelete(s.payload, { collection: "pages", id });
+      await expect(create()).resolves.toMatchObject({ status: 410 });
+    });
+
+    it("a taken address, stale base or broken rule consumes no key", async () => {
+      const key = randomUUID();
+      const slug = randomUUID();
+      const page = await s.page(tenant, site, { slug });
+
+      const create = () =>
+        s.restAs(
+          ana,
+          "POST",
+          "/web-studio/api/pages?draft=true",
+          { site, slug, title: "Ready" },
+          { headers: { [KEY]: key } },
+        );
+
+      expect((await create()).status).toBe(400);
+      await expect(receipts(key)).resolves.toHaveLength(0);
+
+      const stale = await s.restAs(
+        ana,
+        "PATCH",
+        `/web-studio/api/pages/${page.id}?draft=true`,
+        { title: "Stale" },
+        { headers: { [KEY]: key, [LOADED]: "2020-01-01T00:00:00.000Z" } },
+      );
+
+      expect(stale.status).toBe(409);
+      await expect(receipts(key)).resolves.toHaveLength(0);
+      await s.service.serviceDelete(s.payload, {
+        collection: "pages",
+        id: page.id,
+      });
+      const first = await create();
+      expect(first.status).toBe(201);
+      s.created.push(["pages", docField(first, "id")]);
+      await expect(create()).resolves.toEqual(first);
+    });
+
+    it("a nested write never claims the outer key and failure before commit rolls both back", async () => {
+      const key = randomUUID();
+      const slug = randomUUID();
+      const data = menu();
+      const hooks = s.payload.collections.pages?.config.hooks.afterChange;
+
+      if (!hooks) {
+        throw new Error("Missing page hooks");
+      }
+
+      const create = () =>
+        s.restAs(
+          ana,
+          "POST",
+          "/web-studio/api/pages?draft=true",
+          { site, slug, title: "Ready" },
+          { headers: { [KEY]: key } },
+        );
+
+      const nested = () =>
+        s.admin.query("select id from cms.navigation where label=$1", [
+          data.label,
+        ]);
+
+      hooks.unshift(async ({ req, doc }) => {
+        await s.actor.actorCreate(req, { collection: "navigation", data });
+
+        return doc;
+      });
+
+      hooks.push(() => {
+        throw new Error("Stop after the receipt was inserted");
+      });
+
+      try {
+        expect((await create()).status).toBe(500);
+        await expect(receipts(key)).resolves.toHaveLength(0);
+        expect((await nested()).rows).toHaveLength(0);
+        expect(
+          (
+            await s.admin.query("select id from cms.pages where slug=$1", [
+              slug,
+            ])
+          ).rows,
+        ).toHaveLength(0);
+      } finally {
+        hooks.pop();
+      }
+
+      try {
+        const first = await create();
+        expect(first.status, JSON.stringify(first.json)).toBe(201);
+        const id = docField(first, "id");
+        s.created.push(["pages", id]);
+        await expect(create()).resolves.toEqual(first);
+        const menus = await nested();
+        expect(menus.rows).toHaveLength(1);
+        s.created.push([
+          "navigation",
+          readText(readColumn(menus.rows[0], "id")),
+        ]);
+        expect(readColumn((await receipts(key))[0], "document_id")).toBe(id);
+      } finally {
+        hooks.shift();
+      }
+    });
+
+    it("keeps only a digest, denies runtime updates and clears at most fifty expired receipts per save", async () => {
+      const key = randomUUID();
+      const data = menu();
+
+      const save = (saveKey: string) =>
+        s.restAs(ana, "POST", "/web-studio/api/navigation", data, {
+          headers: { [KEY]: saveKey },
+        });
+
+      const original = await save(key);
+      const id = docField(original, "id");
+      s.created.push(["navigation", id]);
+      const records = await receipts(key);
+      expect(JSON.stringify(records)).not.toContain(data.label);
+      expect(readColumn(records[0], "content_digest")).toMatch(
+        /^[0-9a-f]{64}$/,
+      );
+      await expect(
+        s.payload.db.pool.query(
+          "update cms.save_receipts set saved_at=now() where save_key=$1",
+          [key],
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+
+      const permissions = await s.admin.query(
+        "select has_table_privilege('cms_runtime','cms.save_receipts','TRUNCATE') as truncate",
+      );
+
+      expect(permissions.rows).toEqual([{ truncate: false }]);
+
+      await s.admin.query(
+        `insert into cms.save_receipts (tenant,save_key,actor,operation,collection,document_id,content_digest,saved_at)
+        select tenant,gen_random_uuid(),actor,case when n<=50 then 'update' when n<=52 then 'restore' else 'create' end,collection,document_id,content_digest,saved_at
+        from cms.save_receipts cross join generate_series(1,53) as n where save_key=$1`,
+        [key],
+      );
+
+      await s.admin.query(
+        "update cms.save_receipts set created_at=now()-interval '3 days' where document_id=$1 and save_key<>$2",
+        [id, key],
+      );
+      await s.admin.query(
+        "update cms.save_receipts set created_at=now()-interval '31 days' where save_key=$1",
+        [key],
+      );
+
+      const counts = async () =>
+        (
+          await s.admin.query(
+            "select count(*)::int as n from cms.save_receipts where document_id=$1",
+            [id],
+          )
+        ).rows;
+
+      s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
+      await expect(counts()).resolves.toEqual([{ n: 4 }]);
+      await expect(receipts(key)).resolves.toHaveLength(0);
+      s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
+      await expect(counts()).resolves.toEqual([{ n: 1 }]);
+    });
+  });
+});

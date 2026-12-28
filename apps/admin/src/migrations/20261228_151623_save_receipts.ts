@@ -5,21 +5,21 @@ import type { MigrateDownArgs, MigrateUpArgs } from "@payloadcms/db-postgres";
 export async function up({ db }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`
    CREATE TABLE "cms"."save_receipts" (
-  	"tenant" text NOT NULL,
-  	"locale" text DEFAULT 'en' NOT NULL,
-  	"save_key" uuid NOT NULL,
-  	"actor" uuid NOT NULL,
-  	"operation" text NOT NULL,
-  	"collection" text NOT NULL,
-  	"document_id" uuid NOT NULL,
-  	"content_digest" text NOT NULL,
-  	"saved_at" timestamp with time zone NOT NULL,
-  	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-  	CONSTRAINT "save_receipts_tenant_locale_save_key_pk" PRIMARY KEY("tenant","locale","save_key"),
-  	CONSTRAINT "save_receipts_tenant_check" CHECK (((tenant IS NOT NULL) AND ((tenant)::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text))),
-  	CONSTRAINT "save_receipts_locale_check" CHECK (locale = 'en'),
-  	CONSTRAINT "save_receipts_operation_check" CHECK (operation in ('create', 'update', 'restore')),
-  	CONSTRAINT "save_receipts_digest_check" CHECK (content_digest ~ '^[0-9a-f]{64}$')
+    "tenant" text NOT NULL,
+    "locale" text DEFAULT 'en' NOT NULL,
+    "save_key" uuid NOT NULL,
+    "actor" uuid NOT NULL,
+    "operation" text NOT NULL,
+    "collection" text NOT NULL,
+    "document_id" uuid NOT NULL,
+    "content_digest" text NOT NULL,
+    "saved_at" timestamp with time zone NOT NULL,
+    "created_at" timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT "save_receipts_tenant_locale_save_key_pk" PRIMARY KEY("tenant","locale","save_key"),
+    CONSTRAINT "save_receipts_tenant_check" CHECK (((tenant IS NOT NULL) AND ((tenant)::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text))),
+    CONSTRAINT "save_receipts_locale_check" CHECK (locale = 'en'),
+    CONSTRAINT "save_receipts_operation_check" CHECK (operation in ('create', 'update', 'restore')),
+    CONSTRAINT "save_receipts_digest_check" CHECK (content_digest ~ '^[0-9a-f]{64}$')
   );
 
   CREATE INDEX "save_receipts_created_at_idx" ON "cms"."save_receipts" USING btree ("created_at");

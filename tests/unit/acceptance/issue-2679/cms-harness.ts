@@ -186,6 +186,7 @@ export async function bootCmsStack() {
     options: {
       tenantHeader?: string;
       signedIn?: boolean;
+      extraCookie?: string;
       headers?: Record<string, string>;
     } = {},
   ) => {
@@ -210,6 +211,10 @@ export async function bootCmsStack() {
     });
 
     const cookies = [`${selection.name}=${selection.value}`];
+
+    if (options.extraCookie) {
+      cookies.push(options.extraCookie);
+    }
 
     if (options.signedIn !== false) {
       cookies.unshift(
