@@ -93,9 +93,33 @@ export const navigation: NavItem[] = [
     items: [
       {
         id: "crm-records",
-        title: "Records",
+        title: "All records",
         href: "/crm",
         keywords: ["contacts", "donors", "churches", "organizations"],
+      },
+      {
+        id: "crm-people",
+        title: "People",
+        href: "/crm/people",
+        requiredCapability: "admin.crm.manage",
+      },
+      {
+        id: "crm-churches",
+        title: "Churches",
+        href: "/crm/churches",
+        requiredCapability: "admin.crm.manage",
+      },
+      {
+        id: "crm-organizations",
+        title: "Organizations",
+        href: "/crm/organizations",
+        requiredCapability: "admin.crm.manage",
+      },
+      {
+        id: "crm-households",
+        title: "Households",
+        href: "/crm/households",
+        requiredCapability: "admin.crm.manage",
       },
       {
         id: "crm-notes",

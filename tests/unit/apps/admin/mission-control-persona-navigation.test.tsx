@@ -276,6 +276,10 @@ describe("Mission Control search for each staff session", () => {
     await expect(results("finance")).resolves.toEqual([
       "Home",
       "CRM",
+      "CRM › People",
+      "CRM › Churches",
+      "CRM › Organizations",
+      "CRM › Households",
       "CRM › Notes",
       "CRM › Relationships",
       "Workers",
