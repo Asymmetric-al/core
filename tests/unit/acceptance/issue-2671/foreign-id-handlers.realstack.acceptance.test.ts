@@ -785,6 +785,14 @@ describe.skipIf(!ADMIN_URL)(
           status: response.status,
           text,
           shown: marksIn(text, [], target, sweep.values.get(target) ?? []),
+          shownOther: options.other
+            ? marksIn(
+                text,
+                [],
+                options.other,
+                sweep.values.get(options.other) ?? [],
+              )
+            : [],
           wrote: [...afterTarget.keys()].filter(
             (table) => beforeTarget.get(table) !== afterTarget.get(table),
           ),
@@ -804,17 +812,17 @@ describe.skipIf(!ADMIN_URL)(
     async function answerTo(
       route: RouteCase,
       own: Organization,
-      target: Organization,
+      foreign: Organization,
       claimed = own,
     ) {
-      const { unexpected, status, shown, wrote } = await runRoute(
+      const { unexpected, status, shown, wrote, wroteOther } = await runRoute(
         route,
         own,
-        target,
-        { claimed },
+        foreign,
+        { claimed, other: own },
       );
 
-      return { unexpected, status, shown, wrote };
+      return { unexpected, status, shown, wrote, wroteOther };
     }
 
     it.each(ROUTES)("$family: $act", LONG, async (route) => {
@@ -824,22 +832,26 @@ describe.skipIf(!ADMIN_URL)(
         [north, south],
         [south, north],
       ] as const) {
-        const mine = await answerTo(route, own, own);
+        const mine = await runRoute(route, own, own, { other: foreign });
         expect(mine.unexpected).toEqual([]);
         expect([200, 201, 202]).toContain(mine.status);
         expect(mine.shown.length + mine.wrote.length).toBeGreaterThan(0);
+        expect(mine.shownOther).toEqual([]);
+        expect(mine.wroteOther).toEqual([]);
 
         await expect(answerTo(route, own, foreign)).resolves.toEqual({
           unexpected: [],
           status: route.foreignStatus ?? 404,
           shown: [],
           wrote: [],
+          wroteOther: [],
         });
         await expect(answerTo(route, own, foreign, foreign)).resolves.toEqual({
           unexpected: [],
           status: 401,
           shown: [],
           wrote: [],
+          wroteOther: [],
         });
       }
     });
@@ -1089,6 +1101,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(ownGrant.wrote).toContain(
             "public.eve_launch_permission_grants",
           );
+          expect(ownGrant.shownOther).toEqual([]);
           expect(ownGrant.wroteOther).toEqual([]);
           expect(ownGrant.seen).toContain(
             "POST /rest/v1/rpc/grant_eve_launch_permission",
@@ -1099,6 +1112,7 @@ describe.skipIf(!ADMIN_URL)(
             status: 404,
             shown: [],
             wrote: [],
+            wroteOther: [],
           });
           await expect(answerTo(route, own, foreign, foreign)).resolves.toEqual(
             {
@@ -1106,6 +1120,7 @@ describe.skipIf(!ADMIN_URL)(
               status: 401,
               shown: [],
               wrote: [],
+              wroteOther: [],
             },
           );
         }
@@ -1219,6 +1234,7 @@ describe.skipIf(!ADMIN_URL)(
             status: 401,
             shown: [],
             wrote: [],
+            wroteOther: [],
           });
           await expect(
             answerTo(postBilling, own, foreign, foreign),
@@ -1227,6 +1243,7 @@ describe.skipIf(!ADMIN_URL)(
             status: 401,
             shown: [],
             wrote: [],
+            wroteOther: [],
           });
         }
       },
