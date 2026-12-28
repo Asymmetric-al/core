@@ -281,6 +281,13 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("crm_donors_list", organization, STAFF),
   read(
+    "crm_party_rows",
+    organization,
+    STAFF,
+    new RegExp(fixtureIds.donorRecord),
+    "donor id",
+  ),
+  read(
     "crm_relationships_page",
     `${organization}, null, null, 'name', false, 0, 50, now()`,
     STAFF,
