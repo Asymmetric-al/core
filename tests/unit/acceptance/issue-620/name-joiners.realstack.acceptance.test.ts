@@ -32,7 +32,6 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
-  AUDIT,
   createAsStaff,
   DONORS,
   PARTIES,
@@ -354,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           valueOf(
             db,
-            `select jsonb_build_object('party', p.display_name, 'donor', d.name, 'audit', concat_ws(' ', e.after_snapshot ->> 'first_name', e.after_snapshot ->> 'last_name')) as value from ${PARTIES} p join ${DONORS} d on d.tenant_id = p.tenant_id and d.party_id = p.id join ${AUDIT} e on e.tenant_id = p.tenant_id and e.resource_id = p.id where p.tenant_id = $1 and p.id = $2`,
+            `select jsonb_build_object('party', p.display_name, 'donor', d.name, 'audit', concat_ws(' ', e.after_snapshot ->> 'first_name', e.after_snapshot ->> 'last_name')) as value from ${PARTIES} p join ${DONORS} d on d.tenant_id = p.tenant_id and d.party_id = p.id cross join lateral private.crm_audit_history(p.tenant_id, 'party', p.id) e where p.tenant_id = $1 and p.id = $2`,
             [tenant, personId],
           ),
         ).resolves.toEqual({
