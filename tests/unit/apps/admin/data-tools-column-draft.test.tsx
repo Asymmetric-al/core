@@ -320,26 +320,34 @@ describe("#2560 a lost answer while saving columns", () => {
     replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
   };
 
-  it.each(["running", "done"])(
+  it.each([
+    [
+      "running",
+      {
+        check: {
+          state: "running",
+          startedAt: "2027-05-01T12:00:00Z",
+          working: true,
+        },
+      },
+    ],
+    ["done", { plan: PLAN }],
+    [
+      "stopped",
+      {
+        check: {
+          state: "stopped",
+          happened: "The file changed.",
+          nextStep: "Check the rows again.",
+        },
+      },
+    ],
+  ] as const)(
     "moves to Review when this mapping's check is %s",
-    async (state) => {
+    async (_, checked) => {
       await begin();
       replies.set("POST plan", () => {
-        shows(
-          importAt(
-            5,
-            saved(2),
-            state === "done"
-              ? { plan: PLAN }
-              : {
-                  check: {
-                    state: "running",
-                    startedAt: "2027-05-01T12:00:00Z",
-                    working: true,
-                  },
-                },
-          ),
-        );
+        shows(importAt(5, saved(2), checked));
 
         return lost();
       });
@@ -352,6 +360,76 @@ describe("#2560 a lost answer while saving columns", () => {
       );
       oneRequest("columns", 3);
       oneRequest("plan", 4);
+    },
+  );
+
+  it("goes straight to Review after a lost save if another tab checked these choices", async () => {
+    await begin();
+    replies.set("POST columns", () => {
+      shows(importAt(5, saved(2), { plan: PLAN }));
+
+      return lost();
+    });
+    await press();
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
+    expect(document.body.textContent).not.toContain(MEANWHILE);
+    oneRequest("columns", 3);
+    expect(requests("plan")).toEqual([]);
+  });
+
+  it("recognizes a check from another tab between losing the save reply and retrying", async () => {
+    await begin();
+    replies.set("POST columns", () => {
+      shows(importAt(4, saved(2)));
+
+      return lost();
+    });
+    await press();
+    expect(document.body.textContent).not.toContain(MEANWHILE);
+
+    replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
+    replies.set("POST plan", () => {
+      shows(importAt(5, saved(2), { plan: PLAN }));
+
+      return refuse("changed_elsewhere");
+    });
+    await press();
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
+    oneRequest("columns", 3);
+    oneRequest("plan", 4);
+  });
+
+  it.each(["columns", "plan"])(
+    "keeps a different saved rule visible after losing the %s answer at the expected version",
+    async (step) => {
+      await begin();
+      replies.set(`POST ${step}`, () => {
+        const other = saved(2);
+        shows(
+          importAt(
+            5,
+            {
+              ...other,
+              columns: other.columns.map((each) =>
+                each.column === 2
+                  ? { ...each, rules: { dateFormat: "month_first" } }
+                  : each,
+              ),
+            },
+            { plan: PLAN },
+          ),
+        );
+
+        return lost();
+      });
+      await press();
+      expectDraft();
+      expect(screen.getByText(MEANWHILE)).toBeDefined();
+      expect(document.body.textContent).toContain("We didn't get an answer");
     },
   );
 
@@ -385,6 +463,7 @@ describe("#2560 a lost answer while saving columns", () => {
       await press();
       expect(document.body.textContent).toContain("We didn't get an answer");
 
+      expect(document.body.textContent).not.toContain(MEANWHILE);
       replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
       replies.set("POST plan", () => {
         shows(importAt(5, saved(2), { plan: PLAN }));

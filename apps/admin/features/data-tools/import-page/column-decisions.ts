@@ -1,9 +1,11 @@
 import {
   columnReference,
+  hasToken,
   repeatedRestrictions,
   risksRestriction,
 } from "@asym/api/admin/imports-migration/column-labels";
 import type { ColumnLabel } from "@asym/api/admin/imports-migration/column-labels";
+import { matchesSourceLabel } from "@asym/api/admin/imports-migration/import-answers";
 import {
   answerUnder,
   chooseFields,
@@ -20,7 +22,7 @@ import {
 
 import { isMissingRule } from "./column-rules";
 import type { RuledColumn } from "./column-rules";
-import type { ColumnChoice, GivenRules } from "./import-api";
+import type { ColumnChoice, GivenRules, ImportSource } from "./import-api";
 import type { ColumnDraft, Decision, Mapping } from "./kept-step";
 import type { Prepared } from "./step-props";
 
@@ -325,4 +327,117 @@ export function choiceFor(decided: DecidedColumn): ColumnChoice {
     rules: rulesSent(decided),
     ...(decision?.way === "field" && { chosen: true }),
   };
+}
+
+function sameSource(
+  sources: Prepared["sources"],
+  source: ImportSource | undefined,
+): boolean {
+  if (source === undefined) {
+    return sources === undefined || sources.chosen === null;
+  }
+
+  if ("id" in source) {
+    return sources?.chosen === source.id;
+  }
+
+  const chosen = sources?.known.find(({ id }) => id === sources.chosen);
+
+  return chosen !== undefined && matchesSourceLabel(source.name, chosen.label);
+}
+
+function sameRules(
+  requested: GivenRules | undefined,
+  current: MappedColumn,
+  previous: MappedColumn,
+  offered: readonly string[] | undefined,
+): boolean {
+  const saved = current.rules;
+  const expected = requested?.blankTokens ?? [];
+  const actual = saved?.blankTokens ?? [];
+
+  const blanks =
+    offered === undefined
+      ? expected
+      : expected.filter((token) => hasToken(offered, token));
+
+  if (
+    saved?.dateFormat !== requested?.dateFormat ||
+    saved?.country !== requested?.country ||
+    actual.length !== blanks.length ||
+    !actual.every((token) => hasToken(blanks, token))
+  ) {
+    return false;
+  }
+
+  const override = requested?.override;
+
+  if (override === undefined) {
+    return saved?.override === undefined;
+  }
+
+  if (saved?.override === undefined) {
+    return false;
+  }
+
+  return "kept" in override
+    ? previous.rules?.override?.reason === saved.override.reason
+    : saved.override.yours && saved.override.reason === override.reason.trim();
+}
+
+export function hasSavedChoices(
+  latest: Prepared | null,
+  previous: Mapping,
+  choices: readonly ColumnChoice[],
+  source: ImportSource | undefined,
+  addressService: boolean | undefined,
+  hidden: boolean,
+): boolean {
+  const mapping = latest?.mapping;
+
+  if (
+    !mapping?.confirmed ||
+    !latest ||
+    previous.version === undefined ||
+    mapping.version !== previous.version + 1 ||
+    mapping.fileId !== previous.fileId ||
+    mapping.headerRow !== previous.headerRow ||
+    mapping.separator !== previous.separator ||
+    mapping.columns.length !== previous.columns.length ||
+    !sameSource(latest.sources, source)
+  ) {
+    return false;
+  }
+
+  const byColumn = new Map(choices.map((choice) => [choice.column, choice]));
+  const fields = new Map(latest.fields.map((field) => [field.key, field]));
+
+  return mapping.columns.every((saved, index) => {
+    const old = previous.columns[index];
+    const requested = byColumn.get(saved.column);
+
+    if (old?.column !== saved.column || old.empty !== saved.empty) {
+      return false;
+    }
+
+    if (requested === undefined) {
+      return saved.empty && saved.field === null;
+    }
+
+    const field = saved.field === null ? undefined : fields.get(saved.field);
+
+    return (
+      saved.field === requested.field &&
+      Boolean(saved.chosen) === Boolean(requested.chosen) &&
+      saved.reason === requested.reason &&
+      saved.fromAddressService ===
+        (field?.address ? addressService : undefined) &&
+      sameRules(
+        requested.rules,
+        saved,
+        old,
+        hidden ? field?.blankTokens : undefined,
+      )
+    );
+  });
 }

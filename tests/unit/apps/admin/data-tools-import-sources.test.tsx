@@ -85,6 +85,8 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
     sources,
     mapping: {
       headerRow: 1,
+      fileId: "file-1",
+      version: confirmed ? 2 : 1,
       separator: ",",
       confirmed,
       columns: FIELDS.map(({ key, label }, index) => ({
@@ -151,6 +153,7 @@ let reads: number;
 let refusal: keyof typeof OUTCOMES;
 let meanwhile: ImportAnswer | undefined;
 let savedAs: ImportAnswer | undefined;
+let lostColumns: boolean;
 let lostPlans: unknown[] | undefined;
 
 const pass = async (ms = 50) => {
@@ -201,6 +204,7 @@ beforeEach(() => {
   refusal = "source_name_not_usable";
   meanwhile = undefined;
   savedAs = undefined;
+  lostColumns = false;
   lostPlans = undefined;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const { pathname } = new URL(
@@ -215,6 +219,10 @@ beforeEach(() => {
 
       if (savedAs !== undefined) {
         view = savedAs;
+
+        if (lostColumns) {
+          throw new TypeError("Failed to fetch");
+        }
 
         return Response.json({ importId: ID, revision: savedAs.revision });
       }
@@ -365,6 +373,53 @@ describe("#2569 the source of the IDs in a file", () => {
     expect(
       screen.queryByRole("textbox", { name: "Name of the system" }),
     ).toBeNull();
+  });
+
+  it("keeps one column operation when its reply with a new source ID was lost", async () => {
+    await open(columnsOf(asking(SITESTACKER)));
+    await useBoth();
+    await choose("Another system");
+    await name("Site Stacker");
+    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    lostColumns = true;
+    lostPlans = [];
+    await check();
+    await pass(5000);
+    await pass();
+    expect
+      .soft(document.body.textContent)
+      .not.toContain("Somebody changed these choices meanwhile.");
+    expect
+      .soft(
+        screen
+          .getByRole("radio", { name: "Sitestacker" })
+          .getAttribute("aria-checked"),
+      )
+      .toBe("true");
+    lostColumns = false;
+    await check();
+    await pass(5000);
+    expect(new Set(sent.map((body) => JSON.stringify(body))).size).toBe(1);
+    expect(sent[0]).toMatchObject({
+      source: { name: "Site Stacker" },
+      expectedRevision: 3,
+    });
+    expect(lostPlans[0]).toMatchObject({ expectedRevision: 4 });
+  });
+
+  it("does not take a different source as its own when the save reply is lost", async () => {
+    await open(columnsOf(asking(SITESTACKER)));
+    await useBoth();
+    await choose("Another system");
+    await name("Old donor list");
+    savedAs = { ...columnsOf(asking(SITESTACKER, KNOWN), true), revision: 4 };
+    lostColumns = true;
+    await check();
+    await pass(5000);
+    await pass();
+    expect(
+      screen.getByText("Somebody changed these choices meanwhile."),
+    ).toBeDefined();
   });
 
   it("retries one check after a saved source name comes back as an ID", async () => {

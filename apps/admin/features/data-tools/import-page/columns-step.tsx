@@ -19,13 +19,14 @@ import {
   canLeaveOut,
   choiceFor,
   decideColumn,
+  hasSavedChoices,
   nameOf,
   openPoints,
 } from "./column-decisions";
 import type { OpenPoint } from "./column-decisions";
 import { IdProblems } from "./id-report";
-import { checkRows, confirmColumns, readImport } from "./import-api";
-import type { ColumnChoice, Edit, GivenRules } from "./import-api";
+import { checkRows, confirmColumns, readImport, refusalOf } from "./import-api";
+import type { ColumnChoice, GivenRules } from "./import-api";
 import type { Decision, KeptColumns, Mapping } from "./kept-step";
 import { LeaveOutSeveral } from "./leave-out-several";
 import { Choice, SubmitButton } from "./parts";
@@ -216,32 +217,6 @@ function controlFor(
   );
 }
 
-async function checkSavedRows(edit: Edit, previousVersion: number | undefined) {
-  try {
-    return await checkRows(edit);
-  } catch (error) {
-    if (!isUnknownOutcome(error) || previousVersion === undefined) {
-      throw error;
-    }
-
-    const latest = await readImport(
-      edit.importId,
-      new AbortController().signal,
-    ).catch(() => undefined);
-
-    if (
-      latest?.prepared?.mapping?.version === previousVersion + 1 &&
-      latest.prepared.mapping.confirmed &&
-      latest.revision > edit.expectedRevision &&
-      (latest.plan !== null || latest.check?.state === "running")
-    ) {
-      return { importId: edit.importId, revision: latest.revision };
-    }
-
-    throw error;
-  }
-}
-
 export function ColumnsStep({
   view,
   prepared,
@@ -387,29 +362,76 @@ export function ColumnsStep({
       same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, originalSource, addressService])}`,
       resume: true,
       carryOut: async (operationId) => {
-        recorded ??= await confirmColumns(
-          {
-            importId: view.id,
-            operationId: operationId(0),
-            expectedRevision: view.revision,
-          },
-          columns,
-          source,
-          addressService,
-        );
-
-        const { importId } = recorded;
+        const importId = view.id;
         const revision = view.revision + 1;
-        partSaved(revision);
 
-        const checked = await checkSavedRows(
-          { importId, operationId: operationId(1), expectedRevision: revision },
-          mapping.version,
-        );
+        try {
+          recorded ??= await confirmColumns(
+            {
+              importId,
+              operationId: operationId(0),
+              expectedRevision: view.revision,
+            },
+            columns,
+            source,
+            addressService,
+          );
+          partSaved(revision);
 
-        allSaved(checked.revision);
+          const checked = await checkRows({
+            importId,
+            operationId: operationId(1),
+            expectedRevision: revision,
+          });
 
-        return checked;
+          allSaved(checked.revision);
+
+          return checked;
+        } catch (error) {
+          if (
+            !isUnknownOutcome(error) &&
+            !(
+              recorded !== undefined &&
+              error instanceof Error &&
+              refusalOf(error)?.code === "changed_elsewhere"
+            )
+          ) {
+            throw error;
+          }
+
+          const latest = await readImport(
+            importId,
+            new AbortController().signal,
+          ).catch(() => undefined);
+
+          if (
+            latest === undefined ||
+            latest.id !== importId ||
+            latest.revision < revision ||
+            !hasSavedChoices(
+              latest.prepared,
+              mapping,
+              columns,
+              source,
+              addressService,
+              latest.hidden,
+            )
+          ) {
+            throw error;
+          }
+
+          if (latest.plan !== null || latest.check !== null) {
+            allSaved(latest.revision);
+
+            return { importId, revision: latest.revision };
+          }
+
+          if (recorded === undefined && latest.revision === revision) {
+            partSaved(revision);
+          }
+
+          throw error;
+        }
       },
     });
   };

@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
 
+export { matchesSourceLabel } from "./source-names";
+
 export const PART_BYTES = 4_194_304;
 
 export const FILE_BUCKET = "staff-import-files";
