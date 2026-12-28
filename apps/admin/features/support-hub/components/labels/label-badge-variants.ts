@@ -10,3 +10,12 @@ export const LABEL_BADGE_VARIANTS = {
   emerald: "success",
   violet: "accent",
 } as const satisfies Record<SupportLabelTone, string>;
+
+export const TONE_DOT_CLASSES: Record<SupportLabelTone, string> = {
+  zinc: "bg-muted-foreground",
+  blue: "bg-info",
+  amber: "bg-warning",
+  rose: "bg-destructive",
+  emerald: "bg-success",
+  violet: "bg-chart-3",
+};

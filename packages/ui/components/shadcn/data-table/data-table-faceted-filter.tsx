@@ -20,8 +20,8 @@ import { InputGroup, InputGroupAddon } from "../input-group";
 import { Separator } from "../separator";
 import { isTextList } from "../../../lib/guards";
 
-import type { Column, RowData } from "./tanstack";
-import type { DataTableFilterOption } from "./types";
+import type { Column, RowData, Table } from "./tanstack";
+import type { DataTableFilterField, DataTableFilterOption } from "./types";
 
 interface DataTableFacetedFilterProps<TData extends RowData, TValue> {
   column?: Column<TData, TValue>;
@@ -167,4 +167,33 @@ export function DataTableFacetedFilter<TData extends RowData, TValue>({
       </ComboboxContent>
     </Combobox>
   );
+}
+
+export function DataTableFacetedFilters<TData extends RowData>({
+  table,
+  filterFields,
+  disabled,
+}: {
+  table: Table<TData>;
+  filterFields: DataTableFilterField<TData>[];
+  disabled: boolean;
+}) {
+  return filterFields.map((field) => {
+    const id = String(field.id);
+    const column = table.getColumn(id);
+
+    if (!column || !field.options) {
+      return null;
+    }
+
+    return (
+      <DataTableFacetedFilter
+        key={id}
+        column={column}
+        title={field.label}
+        options={field.options}
+        disabled={disabled}
+      />
+    );
+  });
 }

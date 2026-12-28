@@ -157,10 +157,4 @@ export function asksForIdentity(error: Error | null) {
   );
 }
 
-export function isNoAccess(error: Error | null) {
-  return (
-    error !== null &&
-    "status" in error &&
-    (error.status === 403 || error.status === 404)
-  );
-}
+export { isNoAccess } from "@/features/mission-control/route-answer";

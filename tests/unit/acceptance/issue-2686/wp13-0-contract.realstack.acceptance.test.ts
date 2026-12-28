@@ -300,11 +300,7 @@ describe.skipIf(!ADMIN_URL)(
         p_request_id: reqId,
       });
 
-      expect(issued.ok).toBe(true);
-
-      if (!issued.ok) {
-        throw new Error(issued.message);
-      }
+      assert.isTrue(issued.ok, issued.ok ? "" : issued.message);
 
       const upload = issued.value;
       await resetRole(db);
@@ -425,11 +421,10 @@ describe.skipIf(!ADMIN_URL)(
           p_batch_id: upload.batch_id,
         });
 
-        expect(dryRunStarted.ok).toBe(true);
-
-        if (!dryRunStarted.ok) {
-          throw new Error(dryRunStarted.message);
-        }
+        assert.isTrue(
+          dryRunStarted.ok,
+          dryRunStarted.ok ? "" : dryRunStarted.message,
+        );
 
         expect(dryRunStarted.value.state).toBe("validating");
         expect(dryRunStarted.value.phase).toBe("validate");
@@ -565,11 +560,7 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Second admin continuing dry run",
         });
 
-        expect(resumed.ok).toBe(true);
-
-        if (!resumed.ok) {
-          throw new Error(resumed.message);
-        }
+        assert.isTrue(resumed.ok, resumed.ok ? "" : resumed.message);
 
         expect(resumed.value.state).toBe("validating");
         expect(resumed.value.phase).toBe("validate");
@@ -643,11 +634,7 @@ describe.skipIf(!ADMIN_URL)(
           p_after: 0,
         });
 
-        expect(status.ok).toBe(true);
-
-        if (!status.ok) {
-          throw new Error(status.message);
-        }
+        assert.isTrue(status.ok, status.ok ? "" : status.message);
 
         expect(status.value.digest).toBe(expectedDigest);
         expect(status.value.expected).toEqual({
@@ -732,11 +719,7 @@ describe.skipIf(!ADMIN_URL)(
           p_eof: true,
         });
 
-        expect(staged.ok).toBe(true);
-
-        if (!staged.ok) {
-          throw new Error(staged.message);
-        }
+        assert.isTrue(staged.ok, staged.ok ? "" : staged.message);
 
         expect(staged.value.state).toBe("ready");
 
@@ -782,11 +765,10 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Approved first import",
         });
 
-        expect(committedStart.ok).toBe(true);
-
-        if (!committedStart.ok) {
-          throw new Error(committedStart.message);
-        }
+        assert.isTrue(
+          committedStart.ok,
+          committedStart.ok ? "" : committedStart.message,
+        );
 
         expect(committedStart.value.state).toBe("committing");
         expect(committedStart.value.cursor).toBe(0);
@@ -943,11 +925,7 @@ describe.skipIf(!ADMIN_URL)(
         for (let loss = 0; loss < 5; loss += 1) {
           const c = await claimImportChunkRpc(db, { p_phase: "validate" });
 
-          expect(c.ok).toBe(true);
-
-          if (!c.ok) {
-            throw new Error(c.message);
-          }
+          assert.isTrue(c.ok, c.ok ? "" : c.message);
 
           expect(c.value?.batch_id).toBe(batchId);
           await db.query(
@@ -1091,11 +1069,7 @@ describe.skipIf(!ADMIN_URL)(
           p_attempt: applyClaim.value.attempt,
         });
 
-        expect(applyDone.ok).toBe(true);
-
-        if (!applyDone.ok) {
-          throw new Error(applyDone.message);
-        }
+        assert.isTrue(applyDone.ok, applyDone.ok ? "" : applyDone.message);
 
         expect(applyDone.value.state).toBe("committed");
 
@@ -1135,11 +1109,10 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Reverse mistaken batch",
         });
 
-        expect(reversedStart.ok).toBe(true);
-
-        if (!reversedStart.ok) {
-          throw new Error(reversedStart.message);
-        }
+        assert.isTrue(
+          reversedStart.ok,
+          reversedStart.ok ? "" : reversedStart.message,
+        );
 
         expect(reversedStart.value.state).toBe("reversing");
         expect(reversedStart.value.cursor).toBe(0);

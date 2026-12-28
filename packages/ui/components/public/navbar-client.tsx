@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  isPlainClick,
   TenantFragmentLink,
   TenantLink as Link,
   useRoutePathname,
@@ -171,6 +172,7 @@ function MenuBar({
   const canShowLinks = navLinks.length <= MOST_LINKS_IN_THE_BAR;
   const available = useRef<HTMLDivElement>(null);
   const links = useRef<HTMLDivElement>(null);
+  const followed = useRef<string>(null);
   const [linksFit, setLinksFit] = useState(true);
 
   const currentPage = (href: string) => {
@@ -214,7 +216,13 @@ function MenuBar({
   }, [canShowLinks]);
 
   return (
-    <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
+    <Sheet
+      open={isMobileMenuOpen}
+      onOpenChange={(open) => {
+        followed.current = null;
+        setIsMobileMenuOpen(open);
+      }}
+    >
       {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
       <header>
         <PublicSkipLink />
@@ -262,6 +270,10 @@ function MenuBar({
             id="mobile-menu"
             side="left"
             className="w-full sm:max-w-none pointer-coarse:[&>button]:min-w-11"
+            finalFocus={() =>
+              followed.current !== window.location.href ||
+              document.querySelector(":target") === null
+            }
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Main navigation</SheetTitle>
@@ -276,7 +288,12 @@ function MenuBar({
                     key={link.href}
                     href={link.href}
                     aria-current={currentPage(link.href)}
-                    onClick={() => setIsMobileMenuOpen(false)}
+                    onClick={(event) => {
+                      followed.current = isPlainClick(event)
+                        ? event.currentTarget.href
+                        : null;
+                      setIsMobileMenuOpen(false);
+                    }}
                     className="text-xl font-bold text-foreground wrap-anywhere py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     {...menuLinkTabProps(link)}
                   >

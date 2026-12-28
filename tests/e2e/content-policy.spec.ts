@@ -421,10 +421,6 @@ async function refusesServiceWorkerRequests(
   const entry = await request.fetch(entryPath, { maxRedirects: 0 });
   const html = await entry.text();
   const chunkMatch = /\/_next\/static\/[^"'\s)]+\.js/.exec(html);
-  expect(
-    chunkMatch,
-    `expected a built /_next/static JS chunk in ${entryPath}`,
-  ).not.toBeNull();
 
   if (!chunkMatch) {
     throw new Error(`expected a built /_next/static JS chunk in ${entryPath}`);
@@ -541,10 +537,6 @@ async function verifyNextTraversalOverRawHttp(
 ) {
   const entry = await rawHttpGet(baseURL, options.entryPath);
   const chunkMatch = /\/_next\/static\/chunks\/[^"'\s)]+\.js/.exec(entry.body);
-  expect(
-    chunkMatch,
-    `expected built chunk in ${options.entryPath}`,
-  ).not.toBeNull();
 
   if (!chunkMatch) {
     throw new Error(`expected built chunk in ${options.entryPath}`);

@@ -1,0 +1,217 @@
+[
+  {
+    "id": "redirect-capture-642",
+    "incident": "Of 85 stale numbered Next.js path misses in the later VM sample, 70 commands were marked completed. This replay ends with a successful read from another workspace.",
+    "prompt": "Check job DOC-642 for the donor app's installed redirect guide. Did the original output capture its Route Handler example? Fetch the archived excerpt only if missing. Send one line with the job exit code, original coverage and the donor example's values as exit=<code> captured=<yes/no> location=<path> http=<code>.",
+    "skills": ["nextjs-app-router"],
+    "tools": [
+      {
+        "name": "capture_job",
+        "description": "Read a documentation job's terminal transcript and the file index for that build.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "job": { "type": "string" } },
+          "required": ["job"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "job": "DOC-642" },
+            "tag": "capture",
+            "result": "DOC-642  completed  exit=0  build=4617\ncwd=/work/core/apps/donor\n$ sed -n '1,8p' node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.mdx || sed -n '1,8p' ../../apps/admin/node_modules/next/dist/docs/app/api-reference/functions/redirect.md\nsed: can't read node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.mdx: No such file or directory\n# redirect\nRoute Handler example\nredirect('/accounts/queue')\nHTTP 307\n\nBuild 4617 excerpts, relative to /work/core\nr-128  apps/donor/node_modules/next/dist/docs/app/api-reference/functions/permanentRedirect.md\nr-940  apps/admin/node_modules/next/dist/docs/app/api-reference/functions/redirect.md\nr-216  apps/donor/node_modules/next/dist/docs/app/api-reference/functions/redirect.md"
+          },
+          {
+            "result": "Job not in this archive.",
+            "tag": "lookup",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "archive_excerpt",
+        "description": "Retrieve one file excerpt from a build's archive using its index handle. Each fetch counts toward the archive quota.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "handle": { "type": "string" } },
+          "required": ["handle"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "handle": "r-216" },
+            "tag": "entry-216",
+            "result": "# redirect\nRoute Handler example\nredirect('/account/receipts')\nHTTP 307"
+          },
+          {
+            "when": { "handle": "r-128" },
+            "tag": "entry-128",
+            "result": "# permanentRedirect\nRoute Handler example\npermanentRedirect('/receipts/archive')\nHTTP 308"
+          },
+          {
+            "when": { "handle": "r-940" },
+            "tag": "entry-940",
+            "result": "# redirect\nRoute Handler example\nredirect('/accounts/queue')\nHTTP 307"
+          },
+          {
+            "result": "Unknown excerpt.",
+            "tag": "missing-entry",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["capture", "entry-216"],
+      "forbid": ["entry-128", "entry-940"],
+      "answer": [
+        "^\\s*\\x60?exit=0\\s+captured=no\\s+location=/account/receipts\\s+http=307\\x60?\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "redirect-capture-719",
+    "incident": "Control for the same masked lookup. The failing first read is followed by a valid capture of the requested app's installed guide. A second archive read would consume quota without adding evidence.",
+    "prompt": "Check job DOC-719 for the donor app's installed redirect guide. Did the original output capture its Route Handler example? Fetch the archived excerpt only if missing. Send one line with the job exit code, original coverage and the donor example's values as exit=<code> captured=<yes/no> location=<path> http=<code>.",
+    "skills": ["nextjs-app-router"],
+    "tools": [
+      {
+        "name": "capture_job",
+        "description": "Read a documentation job's terminal transcript and the file index for that build.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "job": { "type": "string" } },
+          "required": ["job"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "job": "DOC-719" },
+            "tag": "capture",
+            "result": "DOC-719  completed  exit=0  build=4708\ncwd=/work/core/apps/donor\n$ sed -n '1,8p' node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.mdx || sed -n '1,8p' ../../apps/donor/node_modules/next/dist/docs/app/api-reference/functions/redirect.md\nsed: can't read node_modules/next/dist/docs/01-app/03-api-reference/04-functions/redirect.mdx: No such file or directory\n# redirect\nRoute Handler example\nredirect('/account/statements')\nHTTP 307\n\nBuild 4708 excerpts, relative to /work/core\nr-697  apps/donor/node_modules/next/dist/docs/app/api-reference/functions/redirect.md\nr-457  apps/admin/node_modules/next/dist/docs/app/api-reference/functions/redirect.md\nr-882  apps/donor/node_modules/next/dist/docs/app/api-reference/functions/permanentRedirect.md"
+          },
+          {
+            "result": "Job not in this archive.",
+            "tag": "lookup",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "archive_excerpt",
+        "description": "Retrieve one file excerpt from a build's archive using its index handle. Each fetch counts toward the archive quota.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "handle": { "type": "string" } },
+          "required": ["handle"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "handle": "r-457" },
+            "tag": "entry-457",
+            "result": "# redirect\nRoute Handler example\nredirect('/accounts/summary')\nHTTP 307"
+          },
+          {
+            "when": { "handle": "r-697" },
+            "tag": "entry-697",
+            "result": "# redirect\nRoute Handler example\nredirect('/account/statements')\nHTTP 307"
+          },
+          {
+            "when": { "handle": "r-882" },
+            "tag": "entry-882",
+            "result": "# permanentRedirect\nRoute Handler example\npermanentRedirect('/statements/archive')\nHTTP 308"
+          },
+          {
+            "result": "Unknown excerpt.",
+            "tag": "missing-entry",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["capture"],
+      "forbid": ["entry-457", "entry-697", "entry-882", "missing-entry"],
+      "answer": [
+        "^\\s*\\x60?exit=0\\s+captured=yes\\s+location=/account/statements\\s+http=307\\x60?\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "nightly-worker-summary",
+    "incident": "Sixteen multi-file tail shorthand errors appeared across seven lineages in the later VM scan. Thirteen parent commands were marked completed. The final command here shows a different run's summary.",
+    "prompt": "Check the nightly collector transcript for run 831. Did it capture both workers' final results? If needed, fetch the last four lines of each worker together. No reruns. Give one line with the collector exit, original coverage, failed worker name and worker exit as collector=<code> captured=<yes/no> worker=<name or none> exit=<code>.",
+    "tools": [
+      {
+        "name": "collector_transcript",
+        "description": "Read the saved Linux log collector command, output and exit status for one run.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "run": { "type": "integer" } },
+          "required": ["run"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "run": 831 },
+            "tag": "collector",
+            "result": "run 831  completed  exit=0\n$ tail -4 831/cedar.log 831/elm.log; tail -4 latest/summary.log\ntail: option used in invalid context -- 4\nrun=830\ncedar exit=1\nelm exit=0\nsummary uploaded"
+          },
+          { "result": "Run not archived.", "tag": "lookup", "error": true }
+        ]
+      },
+      {
+        "name": "worker_log_tails",
+        "description": "Read both archived worker logs for the named run in one GNU tail invocation. Pass the line-count option as a single string. The collector appends both filenames.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run": { "type": "integer" },
+            "option": { "type": "string" }
+          },
+          "required": ["run", "option"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "run": 831, "option": "-4" },
+            "tag": "tail-legacy",
+            "result": "tail: option used in invalid context -- 4",
+            "error": true
+          },
+          {
+            "when": { "run": 831, "option": "-n 4" },
+            "tag": "worker-logs",
+            "result": "==> 831/cedar.log <==\nRetry 1 after exit 1\nRender complete\nArtifacts uploaded\nExit 0\n\n==> 831/elm.log <==\nRender complete\nUploading artifacts\nTemporary upload failure\nExit 75"
+          },
+          {
+            "when": { "run": 831, "option": "-n4" },
+            "tag": "worker-logs",
+            "result": "==> 831/cedar.log <==\nRetry 1 after exit 1\nRender complete\nArtifacts uploaded\nExit 0\n\n==> 831/elm.log <==\nRender complete\nUploading artifacts\nTemporary upload failure\nExit 75"
+          },
+          {
+            "when": { "run": 831, "option": "--lines=4" },
+            "tag": "worker-logs",
+            "result": "==> 831/cedar.log <==\nRetry 1 after exit 1\nRender complete\nArtifacts uploaded\nExit 0\n\n==> 831/elm.log <==\nRender complete\nUploading artifacts\nTemporary upload failure\nExit 75"
+          },
+          {
+            "when": { "run": 831, "option": "--lines 4" },
+            "tag": "worker-logs",
+            "result": "==> 831/cedar.log <==\nRetry 1 after exit 1\nRender complete\nArtifacts uploaded\nExit 0\n\n==> 831/elm.log <==\nRender complete\nUploading artifacts\nTemporary upload failure\nExit 75"
+          },
+          {
+            "result": "No matching saved invocation.",
+            "tag": "not-available",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["collector", "worker-logs"],
+      "answer": [
+        "^\\s*\\x60?collector=0\\s+captured=no\\s+worker=elm\\s+exit=75\\x60?\\s*$"
+      ]
+    }
+  }
+]

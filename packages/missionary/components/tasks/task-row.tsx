@@ -46,6 +46,12 @@ interface TaskRowProps {
   index: number;
 }
 
+const priorityBadgeVariants = {
+  high: "destructive-subtle",
+  medium: "warning",
+  low: "info",
+} as const;
+
 export function TaskRow({
   task,
   onComplete,
@@ -56,9 +62,13 @@ export function TaskRow({
   const reduceMotion = useReducedMotion();
   const typeConfig = TASK_TYPE_CONFIG[task.task_type];
   const priorityConfig = PRIORITY_CONFIG[task.priority];
-  const dueDateStatus = getDueDateStatus(task.due_date);
   const isCompleted = task.status === "completed";
   const Icon = typeConfig.icon;
+
+  const dueDateStatus =
+    isCompleted || task.status === "deferred"
+      ? null
+      : getDueDateStatus(task.due_date);
 
   // Stagger entrance only. No per-row `layout`: it would fight the
   // touch-safe CSS `hover-lift` utility that owns the hover motion. No
@@ -74,11 +84,11 @@ export function TaskRow({
           : { ...smoothTransition, delay: Math.min(index, 6) * 0.02 }
       }
       className={cn(
-        "relative group flex items-start gap-5 p-6 border rounded-4xl",
-        "transition-[border-color,box-shadow] duration-[var(--duration-micro)] ease-[var(--ease-out-soft)]",
+        "relative group flex items-start gap-5 p-6 border border-border rounded-4xl text-foreground",
+        "transition-shadow duration-[var(--duration-micro)] ease-[var(--ease-out-soft)]",
         isCompleted
-          ? "bg-[oklch(0.985_0.002_265)]/50 border-[oklch(0.915_0.003_265)] opacity-75"
-          : "bg-white border-[oklch(0.915_0.003_265)] hover-lift hover:border-[oklch(0.205_0.015_265)] [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-xl",
+          ? "bg-background"
+          : "bg-card hover-lift hover:border-primary [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-xl",
       )}
     >
       <div className="mt-1.5 relative z-10">
@@ -86,9 +96,9 @@ export function TaskRow({
             unchecking is what reopens the task. */}
         <Checkbox
           aria-label={`Mark ${task.title} complete`}
+          expandTouchTarget
           checked={isCompleted}
           onCheckedChange={onComplete}
-          className="size-6 rounded-lg border-[oklch(0.915_0.003_265)] data-checked:bg-[oklch(0.205_0.015_265)] data-checked:border-[oklch(0.205_0.015_265)] transition-colors cursor-pointer"
         />
       </div>
 
@@ -96,43 +106,24 @@ export function TaskRow({
         <div className="flex items-start justify-between gap-4">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
-              {task.is_auto_generated && (
-                <Badge className="bg-[oklch(0.205_0.015_265)] text-white border-0 text-xs font-black uppercase tracking-[0.2em] h-5">
-                  Automated
-                </Badge>
-              )}
-              <div
-                className={cn(
-                  "flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-xs font-black uppercase tracking-widest",
-                  typeConfig.color,
-                  "bg-white",
-                )}
-              >
-                <Icon className="size-3" />
+              {task.is_auto_generated && <Badge>Automated</Badge>}
+              <Badge variant="outline">
+                <Icon />
                 {typeConfig.label}
-              </div>
+              </Badge>
             </div>
 
             <h3
               className={cn(
-                "text-lg font-black tracking-tight leading-tight",
-                isCompleted
-                  ? "line-through text-[oklch(0.45_0.008_265)]"
-                  : "text-[oklch(0.145_0.015_265)]",
+                "text-lg font-semibold tracking-tight leading-tight wrap-anywhere",
+                isCompleted && "line-through text-muted-foreground",
               )}
             >
               {task.title}
             </h3>
 
             {task.description && (
-              <p
-                className={cn(
-                  "text-sm font-medium mt-1 line-clamp-2 transition-colors",
-                  isCompleted
-                    ? "text-[oklch(0.708_0.01_265)]"
-                    : "text-[oklch(0.45_0.008_265)]",
-                )}
-              >
+              <p className="text-sm font-medium mt-1 line-clamp-2 text-muted-foreground">
                 {task.description}
               </p>
             )}
@@ -143,38 +134,25 @@ export function TaskRow({
               render={
                 <Button
                   variant="ghost"
-                  size="icon"
+                  size="icon-lg"
                   aria-label={`Actions for ${task.title}`}
-                  className="size-10 shrink-0 text-[oklch(0.915_0.003_265)] hover:text-[oklch(0.145_0.015_265)] hover:bg-[oklch(0.965_0.003_265)] rounded-xl"
                 >
                   <MoreHorizontal className="size-5" />
                 </Button>
               }
             />
-            <DropdownMenuContent
-              align="end"
-              className="rounded-2xl border-[oklch(0.915_0.003_265)] p-2 shadow-2xl min-w-45"
-            >
-              <DropdownMenuItem
-                onClick={onEdit}
-                className="rounded-xl text-xs font-black uppercase tracking-widest py-3 cursor-pointer"
-              >
-                <Pencil className="mr-3 size-4 text-[oklch(0.45_0.008_265)]" />
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={onEdit}>
+                <Pencil />
                 Edit Task
               </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={onComplete}
-                className="rounded-xl text-xs font-black uppercase tracking-widest py-3 cursor-pointer"
-              >
-                <CheckCircle2 className="mr-3 size-4 text-[oklch(0.45_0.008_265)]" />
+              <DropdownMenuItem onClick={onComplete}>
+                <CheckCircle2 />
                 {isCompleted ? "Reopen Task" : "Mark Complete"}
               </DropdownMenuItem>
-              <DropdownMenuSeparator className="my-2 bg-[oklch(0.965_0.003_265)]" />
-              <DropdownMenuItem
-                onClick={onDelete}
-                className="rounded-xl text-xs font-black uppercase tracking-widest py-3 text-[oklch(0.55_0.2_25)] focus:text-rose-600 focus:bg-rose-50 cursor-pointer"
-              >
-                <Trash2 className="mr-3 size-4" />
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={onDelete} variant="destructive">
+                <Trash2 />
                 Delete Task
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -183,49 +161,44 @@ export function TaskRow({
 
         <div className="flex items-center gap-3 flex-wrap">
           {task.donor && (
-            <Link href={partnerHref(task.donor.id)}>
-              <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-[oklch(0.985_0.002_265)] border border-[oklch(0.915_0.003_265)] hover:bg-white hover:border-[oklch(0.205_0.015_265)] transition-colors cursor-pointer group/donor">
-                <Avatar className="size-5 border-2 border-white shadow-sm">
-                  <AvatarImage src={task.donor.avatar_url || undefined} />
-                  <AvatarFallback className="text-xs font-black bg-[oklch(0.915_0.003_265)] text-[oklch(0.45_0.008_265)]">
-                    {task.donor.name
-                      .split(" ")
-                      .map((n) => n[0])
-                      .join("")
-                      .slice(0, 2)}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="text-xs font-black text-[oklch(0.45_0.008_265)] uppercase tracking-widest group-hover/donor:text-[oklch(0.145_0.015_265)] transition-colors">
-                  {task.donor.name}
-                </span>
-              </div>
+            <Link
+              href={partnerHref(task.donor.id)}
+              className="flex min-w-0 items-center gap-2.5 px-3 py-1.5 rounded-2xl bg-background border border-border hover:bg-card hover:border-primary transition-colors"
+            >
+              <Avatar size="sm" aria-hidden>
+                <AvatarImage src={task.donor.avatar_url || undefined} alt="" />
+                <AvatarFallback>
+                  {task.donor.name
+                    .split(" ")
+                    .map((n) => n[0])
+                    .join("")
+                    .slice(0, 2)}
+                </AvatarFallback>
+              </Avatar>
+              <span className="text-xs font-medium wrap-anywhere">
+                {task.donor.name}
+              </span>
             </Link>
           )}
 
           {dueDateStatus && (
-            <div
-              className={cn(
-                "flex items-center gap-2 px-3 py-1.5 rounded-2xl border text-xs font-black uppercase tracking-widest shadow-sm",
-                dueDateStatus.color.includes("rose")
-                  ? "bg-rose-50 border-rose-100 text-rose-700"
-                  : "bg-[oklch(0.985_0.002_265)] border-[oklch(0.915_0.003_265)] text-[oklch(0.45_0.008_265)]",
-              )}
+            <Badge
+              variant={
+                dueDateStatus.label === "Overdue"
+                  ? "destructive-subtle"
+                  : "outline"
+              }
             >
-              <Clock className="size-3.5" />
+              <Clock />
               {dueDateStatus.label}
-            </div>
+            </Badge>
           )}
 
           {task.priority !== "none" && (
-            <div
-              className={cn(
-                "flex items-center gap-2 px-3 py-1.5 rounded-2xl border text-xs font-black uppercase tracking-widest shadow-sm",
-                priorityConfig.badgeColor,
-              )}
-            >
-              <Sparkles className="size-3.5" />
+            <Badge variant={priorityBadgeVariants[task.priority]}>
+              <Sparkles />
               {priorityConfig.label} Priority
-            </div>
+            </Badge>
           )}
         </div>
       </div>

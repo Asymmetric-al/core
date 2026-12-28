@@ -161,10 +161,6 @@ const notStarted = () =>
 const invalid = () => json(400, { error: "invalid_request" });
 const challengeFailed = () => json(400, { error: "challenge_failed" });
 
-function clientAddress(request: Request): string | null {
-  return visitorAddress(request);
-}
-
 function refusal(error: GuestRpcError): Response {
   if (error.code === "23505" && error.message === "idempotency_key_reused") {
     return json(409, { error: "idempotency_key_reused" });
@@ -361,7 +357,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     }
 
     const host = rawHost.trim();
-    const address = clientAddress(request);
+    const address = visitorAddress(request);
 
     if (!address) {
       return unavailable();

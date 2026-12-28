@@ -184,7 +184,6 @@ async function recoverOnName(
   expect(path).toBe(`${person.base}/auth/link/${selector}`);
   expect(selector).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const [, verifier] = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(url.hash) ?? [];
-  expect(verifier, "the fragment carries the verifier").toBeTruthy();
 
   if (!verifier) {
     throw new Error("Expected verifier in link hash");

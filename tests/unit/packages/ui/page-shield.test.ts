@@ -11,9 +11,38 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+test("a styled sibling stays hidden even if the theme goes away, until the page is released", async () => {
+  const theme = document.createElement("style");
+  theme.textContent = "main { display: none !important; }";
+  document.head.append(theme);
+  document.body.innerHTML =
+    '<main data-concealed></main><aside style="display: flex"></aside><div class="staff-session-status-portal"></div>';
+
+  const page = document.querySelector("main");
+  const aside = document.querySelector("aside");
+  assert.isNotNull(page);
+  assert.isNotNull(aside);
+  const stop = shieldPageWhile(page, "data-concealed");
+
+  try {
+    theme.remove();
+    expect(getComputedStyle(page).display).toBe("none");
+    expect(getComputedStyle(aside).display).toBe("none");
+    aside.style.display = "grid";
+    expect(getComputedStyle(aside).display).toBe("none");
+    page.removeAttribute("data-concealed");
+    await Promise.resolve();
+    expect(getComputedStyle(page).display).toBe("block");
+    expect(getComputedStyle(aside).display).toBe("grid");
+  } finally {
+    theme.remove();
+    stop();
+  }
+});
+
 test("a late draft is hidden without CSS and only the shield's changes are undone", async () => {
   document.body.innerHTML =
-    '<main data-concealed></main><aside hidden></aside><div class="staff-session-status-portal"></div><div data-staff-session-status></div>';
+    '<main data-concealed></main><aside hidden></aside><div class="staff-session-status-portal"></div>';
 
   const stop = shieldPageWhile(
     document.querySelector("main"),
@@ -30,6 +59,31 @@ test("a late draft is hidden without CSS and only the shield's changes are undon
   expect(draft.hidden).toBe(false);
   expect(document.querySelector("main")?.hidden).toBe(false);
   expect(document.querySelector("aside")?.hidden).toBe(true);
+});
+
+test("nothing beside the cover stays in view, whatever it is marked as", async () => {
+  document.body.innerHTML =
+    '<main data-concealed></main><div class="staff-session-status-portal"></div><div data-staff-session-status>a notice</div>';
+
+  const stop = shieldPageWhile(
+    document.querySelector("main"),
+    "data-concealed",
+  );
+
+  const late = document.createElement("div");
+  late.dataset.staffSessionStatus = "";
+  document.body.append(late);
+  await Promise.resolve();
+
+  const inView = [...document.body.children].filter(
+    (child) => !child.hasAttribute("hidden"),
+  );
+
+  stop();
+  expect(inView.map((child) => child.className)).toEqual([
+    "staff-session-status-portal",
+  ]);
+  expect(late.hidden).toBe(false);
 });
 
 test("the cover does not take the focus back once the page is shown again", async () => {

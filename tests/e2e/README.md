@@ -17,7 +17,7 @@
 
 Find the affected spec and its CI invocation using `docs/ci.md`, “Local checks before a handback”. For example, run the Chromium smoke command with the one spec that drives the changed route.
 
-CI does not run every spec here. `tooling/quality/manual-tests.json` lists each one it leaves out, with the reason and how to run it. `bun run verify:typescript-programs` fails on a test file that no CI step runs and that list does not name, so give a new spec a CI step or an entry there. It also fails on a test that [every CI run skips](../../docs/ai/rules/testing.md#a-test-that-every-ci-run-skips). On `develop`, the `test-e2e` job runs only after a merge, so a failure in it blocks none. A spec that a required job also runs, such as `donate.spec.ts`, still blocks there.
+CI does not run every spec here. `tooling/quality/manual-tests.json` lists each one it leaves out, with the reason and how to run it. `bun run verify:typescript-programs` fails on a test file that no CI step runs and that list does not name, so give a new spec a CI step or an entry there. It also fails on a test that [every CI run skips](../../docs/ai/rules/testing.md#a-test-that-every-ci-run-skips). On `develop`, the extended jobs `test-e2e` and `test-e2e-cms` run after a merge. The merge queue still requires the smoke specs, including `donate.spec.ts`.
 
 Uses `scripts/run-with-ci-env.mjs` so `SKIP_ENV_VALIDATION` and placeholder Supabase URLs apply unless `.env.local` overrides them.
 
@@ -93,8 +93,8 @@ is unset).
   that cover it by path (see "Running E2E tests locally"), `bun run test:a11y`
   or `bun run test:perf`, and run the broad `bun run test:e2e` inventory only
   on a machine you do not share.
-- `test-e2e` runs a bounded list of suites (`docs/ci.md`, "`test-e2e`"), not the broad inventory. On `develop` it runs only after a merge: a failure turns that push's `CI Integration` run red and blocks no merge. On `production`, `e2e-gate` makes it required.
-- On failure, CI uploads the `playwright-smoke-report` artifact (smoke job), or the `playwright-report` and `test-e2e-dev-logs` artifacts (full job, also on cancellation).
+- After smoke passes, `test-e2e` and `test-e2e-cms` run on separate runners. Smoke owns usability, donation and Support Hub. The CMS job runs the portable CMS suite and then Web Studio tenant tests. On `develop` either job can fail the post-merge push. On `production` the gate requires both and `instant-nav`.
+- Failure artifacts are `playwright-smoke-report` for smoke, `playwright-report` and `test-e2e-dev-logs` for the extended app tests, and `test-e2e-cms-report` for CMS. Both extended jobs upload on cancellation too.
 
 ## Deterministic waits
 

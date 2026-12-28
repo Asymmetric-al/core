@@ -34,7 +34,8 @@
     "RUN-036",
     "RUN-037",
     "RUN-038",
-    "RUN-039"
+    "RUN-039",
+    "RUN-040"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -65,6 +66,11 @@
         {
           "file": "packages/email/resend/inbound.ts",
           "symbol": "listReceivedEmails",
+          "kinds": ["provider"]
+        },
+        {
+          "file": "packages/email/resend/prepared.ts",
+          "symbol": "sendPreparedEmail",
           "kinds": ["provider"]
         },
         {
@@ -498,6 +504,11 @@
       "evidence": "specified",
       "places": [
         {
+          "file": "packages/api/src/email/frozen-mail.ts",
+          "symbol": "deliverFrozenMail",
+          "kinds": ["gateway"]
+        },
+        {
           "file": "packages/api/src/email/gateway-core.ts",
           "symbol": "buildMailDependencies",
           "kinds": ["provider"]
@@ -710,6 +721,16 @@
           "file": "supabase/migrations/20261221010200_mail_event_outcomes.sql",
           "symbol": "private.mail_delivery_apply_status",
           "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
+          "symbol": "private.expire_frozen_mail",
+          "kinds": ["table-writer"]
+        },
+        {
+          "file": "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
+          "symbol": "tenant_guard.mail_frozen_claim",
+          "kinds": ["table-writer"]
         }
       ]
     },
@@ -840,6 +861,22 @@
           "file": "scripts/verify/tenant-rls-catalog.mjs",
           "symbol": "RETIRED_RLS_EXCEPTIONS",
           "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-040",
+      "place": "Monthly-gift mailbox proof link that Core sends so a donor can verify an email-matched recurring gift.",
+      "owner": "Donor Portal",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/donor-portal/recurring-proof.ts",
+          "symbol": "liveDependencies",
+          "kinds": ["gateway"]
         }
       ]
     }

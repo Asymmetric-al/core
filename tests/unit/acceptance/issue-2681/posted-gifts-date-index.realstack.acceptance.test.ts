@@ -1,3 +1,4 @@
+import { statements } from "../shared/migration-sql";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
@@ -31,15 +32,6 @@ const COVERING_INDEX = "posted_gifts_report_idx";
 
 const BALANCE =
   "public.posted_gifts_lines_balance, public.posted_gift_lines_balance";
-
-const statements = (sql: string) =>
-  sql
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*--/.test(line))
-    .join("\n")
-    .split(";")
-    .map((statement) => statement.replaceAll(/\s+/g, " ").trim())
-    .filter(Boolean);
 
 type Plan = {
   "Node Type": string;

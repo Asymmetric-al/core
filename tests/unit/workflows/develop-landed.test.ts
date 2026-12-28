@@ -70,7 +70,7 @@ page=$(jq --arg url "$url" --argjson all "$all" --argjson waits "$waits" '
     end
   | map_values(if $all then . else .[:($q.per_page // "30" | tonumber)] end)
 ' "$STUB/state.json") || exit 1
-jq -r "$filter" <<< "$page"
+jq -br "$filter" <<< "$page"
 `;
 
 type Job = { name: string; conclusion: string | null };
@@ -150,7 +150,11 @@ function prove(
       JSON.stringify({ runs, down, backAfter, refused }),
     );
 
-    const result = spawnSync(shell, [...args, "-c", script], {
+    const withStubs = `STUB=$(cd "$STUB" && pwd)
+export PATH="$STUB:$PATH"
+${script}`;
+
+    const result = spawnSync(shell, [...args, "-c", withStubs], {
       encoding: "utf-8",
       env: {
         ...scriptSpawnEnv({
@@ -159,7 +163,6 @@ function prove(
           GH_REPO: REPOSITORY,
           SHA,
         }),
-        PATH: `${stub}:${process.env.PATH}`,
         STUB: stub,
       },
     });
