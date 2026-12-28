@@ -89,9 +89,6 @@ async function read() {
         take: async () => await Promise.resolve({ receivedBytes: 0 }),
         place: async () => await Promise.resolve({ state: "closed" }),
         finish: async () => await Promise.resolve(sealed),
-        discard: async () => {
-          await Promise.resolve();
-        },
         verdict: async () =>
           await Promise.resolve({ state: "clean", ...sealed }),
         read: () => createReadStream(file),

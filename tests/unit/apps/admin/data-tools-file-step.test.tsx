@@ -1274,6 +1274,7 @@ describe("#2558 a file that is there", () => {
             rows: 2,
             columns: 2,
             sheet: "One",
+            formulas: null,
             text: "Unicode (UTF-8)",
           },
         },
@@ -1342,6 +1343,7 @@ describe("#2558 a file that is there", () => {
             lockedFields: [],
             mapping: {
               headerRow: 1,
+              sheet: null,
               confirmed: false,
               columns: [],
               separator: ",",

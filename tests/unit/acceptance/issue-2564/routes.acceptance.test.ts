@@ -220,6 +220,9 @@ describe("#2564 the routes of an Excel file", () => {
       await worked();
     }
 
+    const missing = await ask(readStart, get(`/${importId}/file`));
+    expect(missing.status).toBe(400);
+
     for (const query of [
       `?fileId=${uploadId}&expectedRevision=${(await view(importId)).revision}&sheet=2`,
       `?fileId=${randomUUID()}&expectedRevision=${(await view(importId)).revision}&sheet=3`,

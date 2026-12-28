@@ -513,6 +513,20 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
   it("refuses its rollback over an Excel file, and else leaves nothing behind", async () => {
     const rollback = migration(`rollback_${FORWARD}`);
 
+    const closed = async (expected: number) => {
+      const { rows } = await db.query<{ closed: boolean }>(
+        `select not exists (
+            select 1 from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) acl
+            where acl.grantee <> p.proowner and acl.privilege_type = 'EXECUTE'
+          ) as closed
+          from pg_proc p where p.pronamespace = 'public'::regnamespace
+          and p.proname in ('request_data_import_file_read', 'read_data_import_first_rows')`,
+      );
+
+      expect(rows).toHaveLength(expected);
+      expect(rows.every((row) => row.closed)).toBe(true);
+    };
+
     const names = async () => {
       const { rows } = await db.query<{ name: string }>(
         `select p.oid::regprocedure::text || md5(p.prosrc) || coalesce(p.proacl::text, '') as name
@@ -541,14 +555,17 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
 
     await undone(async () => {
       await db.query("set local search_path = ''");
+      await closed(2);
       const whole = await names();
       await db.query(rollback);
+      await closed(1);
       const earlier = await names();
 
       expect(
         earlier.filter((name) => /first_rows|sheet|formula|xlsx/u.test(name)),
       ).toEqual([]);
       await db.query(migration(FORWARD));
+      await closed(2);
       await expect(names()).resolves.toEqual(whole);
     });
   });

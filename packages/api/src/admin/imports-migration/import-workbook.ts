@@ -119,8 +119,7 @@ export async function readSheetFacts(
   const read = await readRowFacts(
     readSheet(accepted, source, { sheet, headerRow: 0 }, keep),
     {
-      isSheet: true,
-      maxRows: accepted.target.bounds.maxRows,
+      accepted,
       keep,
       uploadId: source.sourceRef,
     },

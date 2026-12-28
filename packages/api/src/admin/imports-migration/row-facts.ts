@@ -1,3 +1,4 @@
+import type { ImportFileAccepted } from "@asym/lib/import/profiles";
 import type { ImportRowGroup } from "@asym/lib/import/text";
 
 import { createHeaderReads } from "./header-reads";
@@ -14,8 +15,7 @@ export interface RowFacts {
 }
 
 interface Reading {
-  readonly isSheet: boolean;
-  readonly maxRows: number;
+  readonly accepted: ImportFileAccepted;
   readonly uploadId?: string | undefined;
   readonly keep?: (() => Promise<void>) | undefined;
   readonly seen?: (cell: string) => void;
@@ -26,7 +26,7 @@ export async function readRowFacts<
   Code extends string,
 >(
   groups: AsyncIterable<Read<Group, Code>>,
-  { isSheet, keep, seen, uploadId, maxRows }: Reading,
+  { accepted, keep, seen, uploadId }: Reading,
 ): Promise<
   Read<
     RowFacts & {
@@ -37,7 +37,7 @@ export async function readRowFacts<
   >
 > {
   const columnEnds: number[] = [];
-  const headers = createHeaderReads({ isSheet, uploadId, maxRows });
+  const headers = createHeaderReads(accepted, uploadId);
 
   const isEnd = (
     group: Group,

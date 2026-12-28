@@ -400,8 +400,7 @@ async function readAll(
   const read = await readRowFacts(
     readFrom(accepted, source, { separator, headerRow: 0, encoding }),
     {
-      isSheet: false,
-      maxRows: accepted.target.bounds.maxRows,
+      accepted,
       keep,
       seen: (cell) => {
         if (

@@ -20,6 +20,7 @@ import type {
   FoundRows,
   RefusedColumn,
 } from "@asym/lib/import/cells";
+import type { ImportFileAccepted } from "@asym/lib/import/profiles";
 import { headedColumns } from "@asym/lib/import/text";
 import type { ImportTextRow } from "@asym/lib/import/text";
 
@@ -238,15 +239,12 @@ export const digestHeading = (uploadId: string, text: string) =>
     .update(plainHeading(text))
     .digest("hex");
 
-export function createHeaderReads({
-  maxRows,
-  isSheet,
-  uploadId,
-}: {
-  readonly isSheet: boolean;
-  readonly maxRows: number;
-  readonly uploadId?: string | undefined;
-}) {
+export function createHeaderReads(
+  accepted: ImportFileAccepted,
+  uploadId?: string,
+) {
+  const isSheet = accepted.type === "xlsx";
+  const { maxRows } = accepted.target.bounds;
   const offered: ImportTextRow[] = [];
   const findings = createColumnsReader(() => ({}));
   const examplesBelow = createExamples();
