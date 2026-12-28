@@ -451,7 +451,9 @@ export function useEndEmergencyAccess() {
 }
 
 export function useReviewEmergencyAccess(reviewId: string) {
-  return useSealedCareWrite(
+  const queryClient = useQueryClient();
+
+  const save = useSealedCareWrite(
     (review: { note: string } | { note: string; sawTakeOver: boolean }) =>
       write(
         "POST",
@@ -460,6 +462,14 @@ export function useReviewEmergencyAccess(reviewId: string) {
         review,
       ),
   );
+
+  return {
+    ...save,
+    newest: () =>
+      queryClient
+        .getQueryData<z.infer<typeof emergencyReviewsSchema>>(REVIEWS_KEY)
+        ?.reviews.find(({ id }) => id === reviewId),
+  };
 }
 
 export function useAddSealedCareEntry(caseId: string) {

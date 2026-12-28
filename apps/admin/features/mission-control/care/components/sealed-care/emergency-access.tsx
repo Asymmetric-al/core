@@ -159,21 +159,18 @@ function ReviewDialog({
   onClose: () => void;
 }) {
   const save = useReviewEmergencyAccess(review.id);
-  const [read, setRead] = useState<EmergencyReview | null>(review);
+  const [read, setRead] = useState(review);
 
   const submit = async (note: string) => {
-    const seen = read ?? review;
-    setRead(seen);
-
     try {
       await save.mutateAsync(
-        seen.taken_over === null
+        read.taken_over === null
           ? { note }
-          : { note, sawTakeOver: seen.taken_over },
+          : { note, sawTakeOver: read.taken_over },
       );
     } catch (error) {
       if (readErrorStatus(error) === 409) {
-        setRead(null);
+        setRead(save.newest() ?? read);
       }
 
       throw error;
@@ -199,7 +196,7 @@ function ReviewDialog({
           Check that the access was needed. One review is enough, and then this
           item goes away for everybody.
         </p>
-        {review.taken_over ? <p>{TOOK_OVER}</p> : null}
+        {read.taken_over ? <p>{TOOK_OVER}</p> : null}
       </div>
     </CareTextDialog>
   );
