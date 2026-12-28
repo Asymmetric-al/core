@@ -666,6 +666,7 @@ export const CHANGES_SOMETHING = {
   correct_posted_gift: "corrects a gift",
   create_accounting_release:
     "fixes which posted gifts of one month go into a legal entity's books and how, and posts one entry for each",
+  create_crm_table_named_view: "saves a personal CRM layout",
   create_field_support_assignment:
     "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
@@ -676,6 +677,7 @@ export const CHANGES_SOMETHING = {
     "decides how gifts under one set of donor terms are recorded in a legal entity's books",
   decide_contribution_change_request: "decides a requested correction",
   decide_follower_request: "decides who may follow a worker",
+  delete_crm_table_named_view: "removes a personal CRM layout",
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
   issue_import_upload: UPLOAD,
@@ -712,6 +714,9 @@ export const CHANGES_SOMETHING = {
   resolve_gift_hold: "settles a hold on a gift",
   resume_recurring_gift: RECURRING,
   review_staged_gift_allocations: "changes where a waiting gift goes",
+  save_crm_tenant_table_default:
+    "changes the organization's default gift history layout",
+  save_crm_user_table_preference: "chooses the caller's CRM layout",
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",
@@ -744,6 +749,7 @@ export const CHANGES_SOMETHING = {
   submit_ministry_update: "hands in an update",
   submit_profile_revision: "hands in a profile",
   support_send_reply: "answers a support conversation",
+  update_crm_table_named_view: "changes a personal CRM layout",
   update_donor_portal_profile: "changes the caller's own profile",
   update_giving_source_code: "changes a source code",
   update_missionary_partner: "changes a worker's partner",

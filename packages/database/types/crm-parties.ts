@@ -204,3 +204,31 @@ export interface PartyListResponse {
   nextCursor: string | null;
   limit: number;
 }
+
+export const partyViewTableSchema = z.enum([
+  "crm.records",
+  "crm.people",
+  "crm.churches",
+  "crm.organizations",
+  "crm.households",
+]);
+
+export type PartyViewTableId = z.infer<typeof partyViewTableSchema>;
+
+export type PartyView = {
+  id: string;
+  name: string;
+  updatedAt: string;
+  isSystem: boolean;
+  systemKey: string | null;
+  position: number | null;
+} & (
+  | { definition: PartyDefinition; visibility: "private"; viewType: "table" }
+  | { definition: null; code: "view_unusable"; error: string }
+);
+
+export interface PartyViewsResponse {
+  tableId: PartyViewTableId;
+  views: PartyView[];
+  defaultViewId: string;
+}

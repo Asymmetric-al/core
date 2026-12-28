@@ -1,5 +1,8 @@
 import { getAuthContext } from "@asym/auth/context";
-import { CRM_GIFT_HISTORY_PAYMENT_FILTERS } from "@asym/database/types";
+import {
+  CRM_GIFT_HISTORY_PAYMENT_FILTERS,
+  partyViewTableSchema,
+} from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -9,6 +12,14 @@ import {
   listCrmNamedViews,
   updateCrmNamedView,
 } from "./named-views";
+import {
+  deletePartyView,
+  listPartyViews,
+  partyPreferenceSchema,
+  partyViewCreateSchema,
+  partyViewUpdateSchema,
+  savePartyView,
+} from "./party-views";
 import { CRM_GIFT_HISTORY_TABLE_ID } from "./row-action";
 import {
   getCrmTablePreferences,
@@ -27,9 +38,8 @@ import { withOperation } from "../../../shared/with-operation";
 import type { OperationRouteContext } from "../../../shared/with-operation";
 import { resolveContributionCapabilities } from "../../contribution-operations/permissions";
 
-const KNOWN_TABLE_IDS = [CRM_GIFT_HISTORY_TABLE_ID] as const;
-
-const tableIdSchema = z.enum(KNOWN_TABLE_IDS);
+const tableIdSchema = z.literal(CRM_GIFT_HISTORY_TABLE_ID);
+const readTableIdSchema = z.union([tableIdSchema, partyViewTableSchema]);
 const profileIdSchema = z.guid();
 
 const columnsSchema = z
@@ -162,12 +172,12 @@ function requireProfileId(profileId: string | null): string {
   return profileId;
 }
 
-function resolveTableId(request: Request): string {
+function resolveTableId(request: Request) {
   const raw =
     new URL(request.url).searchParams.get("tableId") ??
     CRM_GIFT_HISTORY_TABLE_ID;
 
-  const parsed = tableIdSchema.safeParse(raw);
+  const parsed = readTableIdSchema.safeParse(raw);
 
   if (!parsed.success) {
     throw new ApiHttpError(400, `Unknown table id "${raw}".`);
@@ -195,11 +205,13 @@ export const GET = withOperation(
 
       // Same gate PUT_TENANT_DEFAULT enforces (issue #272): visibility of the
       // tenant-default management UI follows the write authority exactly.
-      const canManageTenantDefaults = resolveCanManageCrmTenantDefaults({
-        capabilities: resolveContributionCapabilities(auth),
-        profileId,
-        tenantDefault: preferences.tenantDefault,
-      });
+      const canManageTenantDefaults =
+        preferences.tableId === CRM_GIFT_HISTORY_TABLE_ID &&
+        resolveCanManageCrmTenantDefaults({
+          capabilities: resolveContributionCapabilities(auth),
+          profileId,
+          tenantDefault: preferences.tenantDefault,
+        });
 
       return NextResponse.json({
         ...preferences,
@@ -228,14 +240,18 @@ export function createTablePreferencePut(readAuth: typeof getAuthContext) {
       });
 
       try {
-        const body = savePreferenceSchema.parse(await ensureJsonBody(request));
+        const body = z
+          .union([partyPreferenceSchema, savePreferenceSchema])
+          .parse(await ensureJsonBody(request));
+
         requireProfileId(actor.profileId);
 
         const user = await saveCrmUserTablePreference({
           sessionClient,
           tenantId: actor.tenantId,
           tableId: body.tableId,
-          pinnedActionId: body.pinnedActionId,
+          pinnedActionId:
+            "pinnedActionId" in body ? body.pinnedActionId : undefined,
           settingsPatch: settingsPatchFromBody(body),
         });
 
@@ -343,6 +359,17 @@ export const GET_NAMED_VIEWS = withOperation(
     try {
       const tableId = resolveTableId(request);
 
+      if (tableId !== CRM_GIFT_HISTORY_TABLE_ID) {
+        const result = await listPartyViews({
+          sessionClient,
+          tenantId: actor.tenantId,
+          profileId: requireProfileId(actor.profileId),
+          tableId,
+        });
+
+        return NextResponse.json({ ...result, requestId });
+      }
+
       const views = await listCrmNamedViews({
         sessionClient,
         tenantId: actor.tenantId,
@@ -369,8 +396,20 @@ export function createNamedViewPost(readAuth: typeof getAuthContext) {
       });
 
       try {
-        const body = namedViewCreateSchema.parse(await ensureJsonBody(request));
+        const body = z
+          .union([partyViewCreateSchema, namedViewCreateSchema])
+          .parse(await ensureJsonBody(request));
+
         requireProfileId(actor.profileId);
+
+        if ("definition" in body) {
+          const view = await savePartyView(
+            { sessionClient, tenantId: actor.tenantId },
+            body,
+          );
+
+          return NextResponse.json({ view, requestId });
+        }
 
         const view = await createCrmNamedView({
           sessionClient,
@@ -409,8 +448,21 @@ export const PUT_NAMED_VIEW = withOperation(
 
     try {
       const viewId = await getViewIdFromRouteContext(routeContext);
-      const body = namedViewUpdateSchema.parse(await ensureJsonBody(request));
+
+      const body = z
+        .union([partyViewUpdateSchema, namedViewUpdateSchema])
+        .parse(await ensureJsonBody(request));
+
       requireProfileId(actor.profileId);
+
+      if ("expectedUpdatedAt" in body) {
+        const view = await savePartyView(
+          { sessionClient, tenantId: actor.tenantId },
+          { ...body, viewId },
+        );
+
+        return NextResponse.json({ ok: true, view, requestId });
+      }
 
       const view = await updateCrmNamedView({
         sessionClient,
@@ -457,6 +509,19 @@ export const DELETE_NAMED_VIEW = withOperation(
 
       requireProfileId(actor.profileId);
       const tableId = resolveTableId(request);
+
+      if (tableId !== CRM_GIFT_HISTORY_TABLE_ID) {
+        await deletePartyView({
+          sessionClient,
+          tenantId: actor.tenantId,
+          tableId,
+          viewId,
+          nextDefaultViewId,
+        });
+
+        return NextResponse.json({ ok: true, requestId });
+      }
+
       await deleteCrmNamedView({
         sessionClient,
         tenantId: actor.tenantId,

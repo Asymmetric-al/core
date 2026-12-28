@@ -28,6 +28,7 @@ export {
   partyScopeSchema,
   partySortSchema,
   partyTextSchema,
+  partyViewTableSchema,
 } from "./crm-parties";
 
 export type {
@@ -40,6 +41,9 @@ export type {
   PartyFacets,
   PartyListRow,
   PartyListResponse,
+  PartyView,
+  PartyViewsResponse,
+  PartyViewTableId,
 } from "./crm-parties";
 
 export type { CrmGridRow, AdminCrmListResponse } from "./crm-grid";

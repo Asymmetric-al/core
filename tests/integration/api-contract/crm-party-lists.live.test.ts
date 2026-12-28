@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { afterAll, assert, beforeAll, expect, test, vi } from "vitest";
 import { z } from "zod";
@@ -11,6 +12,18 @@ import { adminDatabase, claimsOfUser, describeLive } from "./live-stack";
 import { mintToken } from "./tokens";
 import { GET as list } from "../../../apps/admin/app/api/admin/crm/parties/route";
 import { GET as facets } from "../../../apps/admin/app/api/admin/crm/parties/facets/route";
+import {
+  GET as getPreference,
+  PUT as putPreference,
+} from "../../../apps/admin/app/api/admin/crm/table-preferences/route";
+import {
+  GET as getViews,
+  POST as createView,
+} from "../../../apps/admin/app/api/admin/crm/table-preferences/views/route";
+import {
+  PUT as updateView,
+  DELETE as deleteView,
+} from "../../../apps/admin/app/api/admin/crm/table-preferences/views/[viewId]/route";
 import type pg from "pg";
 
 const page = z.strictObject({
@@ -596,5 +609,220 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
         [name, tenant.tenantId, ids],
       );
     }
+  });
+
+  const tableId = "crm.people";
+
+  const definition = {
+    version: 1,
+    viewType: "table",
+    columns: ["name", "tags"],
+    sort: [{ field: "name", dir: "asc" }],
+    filters: {
+      and: [
+        {
+          or: [
+            { field: "tags", op: "any", value: [punctuation] },
+            { field: "kind", op: "in", value: ["household"] },
+          ],
+        },
+        { field: "worker", op: "is", value: false },
+      ],
+    },
+  };
+
+  const saved = z.looseObject({
+    id: z.guid(),
+    updatedAt: z.string(),
+    isSystem: z.boolean(),
+    systemKey: z.string().nullable(),
+    definition: z.json(),
+  });
+
+  const viewList = z.object({ defaultViewId: z.guid(), views: z.array(saved) });
+
+  function viewRequest(
+    method: string,
+    body?: JsonObject,
+    path = "/views",
+    table = tableId,
+  ) {
+    return new NextRequest(
+      `https://admin.asymmetric.al/api/admin/crm/table-preferences${path}?tableId=${table}`,
+      {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "x-asym-tenant": tenant.tenantId,
+          "x-asym-assignment": assignment,
+          "x-asym-role-class": "staff",
+          "content-type": "application/json",
+          origin: "https://admin.asymmetric.al",
+        },
+        body: body && JSON.stringify({ tableId, ...body }),
+      },
+    );
+  }
+
+  async function loadViews(table = tableId) {
+    const res = await getViews(viewRequest("GET", undefined, "/views", table));
+    const body: unknown = await res.json();
+    expect(res.status, JSON.stringify(body)).toBe(200);
+
+    return viewList.parse(body);
+  }
+
+  function edit(viewId: string, expectedUpdatedAt: string) {
+    return updateView(
+      viewRequest(
+        "PUT",
+        { expectedUpdatedAt, name: "Renamed" },
+        `/views/${viewId}`,
+      ),
+      { params: Promise.resolve({ viewId }) },
+    );
+  }
+
+  function remove(viewId: string) {
+    return deleteView(viewRequest("DELETE", undefined, `/views/${viewId}`), {
+      params: Promise.resolve({ viewId }),
+    });
+  }
+
+  async function create(viewName: string) {
+    const res = await createView(
+      viewRequest("POST", { name: viewName, definition, position: 4 }),
+    );
+
+    const body: unknown = await res.json();
+    expect(res.status, JSON.stringify(body)).toBe(200);
+
+    return z.object({ view: saved }).parse(body).view;
+  }
+
+  async function refused(response: Response, status: number, code: string) {
+    expect(response.status).toBe(status);
+    await expect(response.json()).resolves.toMatchObject({ code });
+  }
+
+  test("loads each list in system order and treats the first view as its default", async () => {
+    for (const table of [
+      "crm.records",
+      "crm.people",
+      "crm.churches",
+      "crm.organizations",
+      "crm.households",
+    ]) {
+      const { views, defaultViewId } = await loadViews(table);
+      expect(views.map((v) => v.systemKey)).toEqual([
+        "active",
+        "recent",
+        table === "crm.records" ? "unknown" : "archived",
+      ]);
+      expect(defaultViewId).toBe(views[0]?.id);
+      expect(views.every((v) => v.isSystem && v.definition !== null)).toBe(
+        true,
+      );
+    }
+  });
+
+  test("runs a reloaded two-level definition through the list and reconciles both kinds of default", async () => {
+    const initial = await loadViews();
+    const first = saved.parse(initial.views[0]);
+    const recent = saved.parse(initial.views[1]);
+    const own = await create("Nested");
+
+    const stored = saved.parse(
+      (await loadViews()).views.find((v) => v.id === own.id),
+    );
+
+    expect(stored).toMatchObject({
+      definition,
+      isSystem: false,
+      visibility: "private",
+      position: 4,
+    });
+    const loaded = z.object({ filters: z.json() }).parse(stored.definition);
+    expect(
+      (
+        await read({ scope: "people", filter: JSON.stringify(loaded.filters) })
+      ).rows.map((r) => r.id),
+    ).toEqual(ids);
+
+    for (const activeViewId of [recent.id, own.id]) {
+      const choice = await putPreference(
+        viewRequest("PUT", { activeViewId }, ""),
+      );
+
+      expect(choice.status).toBe(200);
+      expect((await loadViews()).defaultViewId).toBe(activeViewId);
+    }
+
+    const prefs = await getPreference(viewRequest("GET", undefined, ""));
+    await expect(prefs.json()).resolves.toMatchObject({
+      canManageTenantDefaults: false,
+      user: { settings: { activeViewId: own.id } },
+    });
+    expect((await edit(own.id, own.updatedAt)).status).toBe(200);
+    await refused(await edit(own.id, own.updatedAt), 409, "view_changed");
+    expect((await remove(own.id)).status).toBe(200);
+    await refused(await edit(own.id, own.updatedAt), 409, "view_changed");
+    expect((await loadViews()).defaultViewId).toBe(first.id);
+  });
+
+  test("rejects system writes, sharing and boards with a typed refusal", async () => {
+    const first = saved.parse((await loadViews()).views[0]);
+    expect(first.isSystem).toBe(true);
+    await refused(await edit(first.id, first.updatedAt), 403, "system_view");
+    await refused(await remove(first.id), 403, "system_view");
+
+    for (const visibility of ["team", "everyone"]) {
+      await refused(
+        await createView(
+          viewRequest("POST", { name: "Shared", definition, visibility }),
+        ),
+        403,
+        "view_sharing_unavailable",
+      );
+    }
+
+    await refused(
+      await createView(
+        viewRequest("POST", {
+          name: "Board",
+          definition: { ...definition, viewType: "board" },
+        }),
+      ),
+      403,
+      "board_unavailable",
+    );
+  });
+
+  test("rejects unsupported filters on write and reports obsolete stored definitions without broadening them", async () => {
+    const obsolete = {
+      ...definition,
+      filters: { and: [{ field: "unavailable", op: "is", value: true }] },
+    };
+
+    expect(
+      (
+        await createView(
+          viewRequest("POST", { name: "Invalid", definition: obsolete }),
+        )
+      ).status,
+    ).toBe(400);
+    const own = await create("Old");
+    await db.query(
+      "update public.crm_table_named_views set settings=$1 where id=$2 and tenant_id=$3",
+      [obsolete, own.id, tenant.tenantId],
+    );
+    const { views } = await loadViews();
+    expect(views).toHaveLength(4);
+    expect(views.find((v) => v.id === own.id)).toMatchObject({
+      definition: null,
+      code: "view_unusable",
+      error: "This view can't be used any more",
+    });
+    expect((await remove(own.id)).status).toBe(200);
   });
 });
