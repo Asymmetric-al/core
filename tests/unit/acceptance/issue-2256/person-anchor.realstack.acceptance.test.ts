@@ -253,6 +253,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     ).toEqual(
       [
         "FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT",
+        "FOREIGN KEY (tenant_id, merged_into_party_id, party_kind) REFERENCES parties(tenant_id, id, party_kind)",
         "PRIMARY KEY (id)",
         "UNIQUE (tenant_id, id)",
         "UNIQUE (tenant_id, id, party_kind)",
