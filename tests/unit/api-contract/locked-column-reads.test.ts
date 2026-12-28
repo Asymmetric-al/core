@@ -10,9 +10,9 @@ import {
 const SERVICE_KEY_CLIENT = "AdminSupabaseClient";
 
 const SERVICE_KEY_READERS = {
-  "packages/api/src/admin/contribution-operations/operations.ts input.supabaseAdmin: null":
+  "packages/api/src/admin/contribution-operations/operations.ts maybeFetchAgreement input.supabaseAdmin: null":
     ["donations.pledge_id", "donor_pledges.stripe_subscription_id"],
-  "packages/api/src/admin/contribution-operations/operations.ts reader: TableReader":
+  "packages/api/src/admin/contribution-operations/operations.ts readDetailDonation reader: TableReader":
     [
       "donations.donor_id",
       "donations.pledge_id",
@@ -21,27 +21,29 @@ const SERVICE_KEY_READERS = {
       "donations.stripe_payment_intent_id",
       "donations.stripe_refund_ids",
     ],
-  "packages/api/src/giving/receipt-attempt.ts client: AdminSupabaseClient": [
-    "email_send_logs.recipient_id",
-  ],
-  "packages/api/src/giving/receipts.ts input.supabaseAdmin: null": [
-    "gift_receipt_facts.fact_reason",
-  ],
-  "packages/api/src/receipt-files/mail-attachment.ts client: AdminSupabaseClient":
+  "packages/api/src/giving/receipt-attempt.ts readGiftReceiptAttempt.read client: AdminSupabaseClient":
+    ["email_send_logs.recipient_id"],
+  "packages/api/src/giving/receipts.ts sendStagedGiftReceipt input.supabaseAdmin: null":
+    ["gift_receipt_facts.fact_reason"],
+  "packages/api/src/receipt-files/mail-attachment.ts currentReceiptPayload client: AdminSupabaseClient":
     [
       "gift_receipt_facts.donor_id",
       "gift_receipt_facts.donor_legal_name",
       "gift_receipt_facts.fact_reason",
     ],
-  "packages/api/src/shared/queries.ts supabase: AdminSupabaseClient": [
-    "donors.*",
-  ],
+  "packages/api/src/receipt-files/mail-attachment.ts pinnedReceiptPayload client: AdminSupabaseClient":
+    [
+      "gift_receipt_facts.donor_id",
+      "gift_receipt_facts.donor_legal_name",
+      "gift_receipt_facts.fact_reason",
+    ],
+  "packages/api/src/shared/queries.ts readOwnDonor supabase: AdminSupabaseClient":
+    ["donors.?"],
 };
 
 const REVIEWED_DYNAMIC_SELECTS = {
-  "packages/api/src/admin/crm/service.ts sessionClient: RequestSessionClient": [
-    "donors.*",
-  ],
+  "packages/api/src/admin/crm/service.ts fetchFilteredDonorRows sessionClient: RequestSessionClient":
+    ["donors.?"],
 };
 
 const columnsIn = (body: string, client = "RequestSessionClient") =>
@@ -52,6 +54,16 @@ const columnsIn = (body: string, client = "RequestSessionClient") =>
 
 describe("the reads of locked columns in one source text", () => {
   it.each([
+    [
+      "an embedded receipt filter",
+      'client.from("posted_gifts").select("id, gift_receipt_facts(id)").eq("gift_receipt_facts.fact_reason", id)',
+      ["gift_receipt_facts.fact_reason"],
+    ],
+    [
+      "a literal wildcard on donors",
+      'client.from("donors").select("*")',
+      ["donors.*"],
+    ],
     [
       "the pending audit details",
       'client.from("audit_logs").select("id, details")',
@@ -83,7 +95,7 @@ describe("the reads of locked columns in one source text", () => {
     [
       "a list that is not static",
       'client.from("posted_gifts").select(id)',
-      ["posted_gifts.*"],
+      ["posted_gifts.?"],
     ],
     [
       "a filter",
@@ -113,7 +125,7 @@ describe("the reads of locked columns in one source text", () => {
     [
       "a select on a query a branch put in a variable",
       'let query; if (id) { query = client.from("donors"); } await query.select(id);',
-      ["donors.*"],
+      ["donors.?"],
     ],
     [
       "an embed",
@@ -154,6 +166,19 @@ describe("the reads of locked columns in one source text", () => {
     expect(columnsIn(body)).toEqual([]);
   });
 
+  it("distinguishes helpers with the same name in different readers", () => {
+    const source = ["first", "second"].map(
+      (name) =>
+        `function ${name}(client) { const read = () => client.from("donors").select("*"); return read(); }`,
+    );
+
+    expect(
+      lockedReadsInSource("pkg/file.ts", source.join("\n")).map(
+        (read) => read.functionName,
+      ),
+    ).toEqual(["first.read", "second.read"]);
+  });
+
   it("names the client and its declared type, and null when the function declares none", () => {
     const body = 'client.from("posted_gifts").select("donor_id")';
 
@@ -166,6 +191,7 @@ describe("the reads of locked columns in one source text", () => {
       {
         file: "pkg/file.ts",
         line: 1,
+        functionName: "a",
         column: "posted_gifts.donor_id",
         receiver: "client",
         client: SERVICE_KEY_CLIENT,
@@ -173,6 +199,7 @@ describe("the reads of locked columns in one source text", () => {
       ...["client", "client", "input.client"].map((receiver, index) => ({
         file: "pkg/file.ts",
         line: index + 2,
+        functionName: ["b", "c", "d"][index],
         column: "posted_gifts.donor_id",
         receiver,
         client: null,
@@ -185,11 +212,11 @@ describe("the reads of locked columns in apps and packages", () => {
   it("are the ones on the service key, and no signed-in session's", () => {
     const readers: Record<string, string[]> = {};
 
-    for (const { file, receiver, client, column } of lockedReads({
+    for (const { file, functionName, receiver, client, column } of lockedReads({
       repoRoot: path.resolve(import.meta.dirname, "../../.."),
       roots: ["apps", "packages"],
     })) {
-      const key = `${file} ${receiver}: ${client}`;
+      const key = `${file} ${functionName} ${receiver}: ${client}`;
       readers[key] = [...new Set([...(readers[key] ?? []), column])].sort();
     }
 

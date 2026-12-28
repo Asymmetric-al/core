@@ -13,6 +13,7 @@ export type LockedColumnRead = {
   file: string;
   line: number;
   column: string;
+  functionName: string | null;
   receiver: string;
   client: string | null;
 };
@@ -102,6 +103,22 @@ function variableHolding({ parent }: ts.Node): string | null {
     ts.isIdentifier(parent.left)
     ? parent.left.text
     : null;
+}
+
+function readerName(call: ts.CallExpression): string | null {
+  const names: string[] = [];
+
+  for (
+    let scope = enclosingFunction(call);
+    ts.isFunctionLike(scope);
+    scope = enclosingFunction(scope)
+  ) {
+    names.unshift(
+      scope.name?.getText() ?? variableHolding(scope) ?? "<anonymous>",
+    );
+  }
+
+  return names.length > 0 ? names.join(".") : null;
 }
 
 function callsOnVariable(end: ts.Node): Call[] {
@@ -273,7 +290,7 @@ export function lockedReadsOfModule(
 
         columns =
           select === null && LOCKED.has(table)
-            ? [`${table}.*`]
+            ? [`${table}.?`]
             : lockedInSelect(table, select ?? "");
       } else if (COLUMN_METHODS.has(method) && argument) {
         columns = lockedInFilter(
@@ -291,6 +308,7 @@ export function lockedReadsOfModule(
           file: module.file,
           line,
           column,
+          functionName: readerName(call),
           receiver: receiver.getText().replaceAll(/\s+/g, ""),
           client,
         });
