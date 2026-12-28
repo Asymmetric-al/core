@@ -2,7 +2,7 @@
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
-import type { z } from "zod";
+import { z } from "zod";
 import { useMemo } from "react";
 import { ownApiFetch } from "@asym/database/own-api";
 import { runDetached } from "../detached";
@@ -57,17 +57,13 @@ async function readParties<T>(
     );
   }
 
-  try {
-    return schema.parse(await response.json());
-  } catch (error) {
-    if (signal.aborted) {
-      throw error;
-    }
+  return schema.parse(await response.json());
+}
 
-    throw new Error("We couldn’t read the records. Try again.", {
-      cause: error,
-    });
-  }
+function displayError(error: Error | null) {
+  return error instanceof SyntaxError || error instanceof z.ZodError
+    ? new Error("We couldn’t read the records. Try again.", { cause: error })
+    : error;
 }
 
 export function useCrmPartyFacets(scope: PartyScope) {
@@ -213,7 +209,7 @@ export function useCrmParties(
     isFetchingMore: result.isFetchingNextPage,
     isUpdating: result.isFetching && !result.isFetchingNextPage,
     isLoading: result.isPending,
-    tableError: failure.blocking,
-    refreshError: failure.retained,
+    tableError: displayError(failure.blocking),
+    refreshError: displayError(failure.retained),
   };
 }
