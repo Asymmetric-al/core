@@ -14,12 +14,12 @@ export const postsQuerySchema = z.object({
   scope: z.enum(["feed", "own"]).default("feed"),
   id: z.preprocess(
     (value) => (value === null ? undefined : value),
-    z.uuid("Invalid post ID").optional(),
+    z.guid("Invalid post ID").optional(),
   ),
 });
 
 export const postIdParamSchema = z.object({
-  postId: z.uuid("Invalid post ID"),
+  postId: z.guid("Invalid post ID"),
 });
 
 /** The update types the composer and both feeds understand. */

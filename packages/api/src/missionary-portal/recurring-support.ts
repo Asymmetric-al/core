@@ -19,7 +19,7 @@ export function supportArgs(tenantId: string, donorIds: string[] | null) {
   });
 }
 
-const donorFilter = z.uuid().nullable();
+const donorFilter = z.guid().nullable();
 
 export const GET = withOperation(
   async ({ auth, request, sessionClient, requestId }) => {

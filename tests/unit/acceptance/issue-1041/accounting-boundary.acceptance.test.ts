@@ -31,6 +31,8 @@ const CORRECTIONS_SERVICE =
 
 const OPENING_SERVICE = "packages/api/src/admin/accounting/opening-service.ts";
 
+const PAYOUTS_SERVICE = "packages/api/src/admin/accounting/payouts-service.ts";
+
 const SETTLEMENT_SERVICE =
   "packages/api/src/admin/accounting/settlement-schedule.ts";
 
@@ -54,6 +56,7 @@ describe("AL-1041: one way in to Accounting", () => {
       ...CORRECTION_CAUSES,
       CORRECTIONS_SERVICE,
       OPENING_SERVICE,
+      PAYOUTS_SERVICE,
       SERVICE,
       SETTLEMENT_SERVICE,
       AGENTS_READS,
@@ -131,6 +134,18 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("withdraw_bank_evidence"',
       '.rpc("check_bank_statement"',
       '.rpc("import_bank_statement"',
+    ]);
+  });
+
+  it("reads payouts through their two commands and writes nothing", () => {
+    const service = read(PAYOUTS_SERVICE);
+
+    expect(service).not.toMatch(
+      /processor_payouts|settlement_[a-z]+|\.from\(/u,
+    );
+    expect(service.match(/\.rpc\(\s*"[a-z_]+"/gu)).toStrictEqual([
+      '.rpc("read_payouts"',
+      '.rpc("read_payout"',
     ]);
   });
 
@@ -261,6 +276,17 @@ describe("AL-1041: one way in to Accounting", () => {
     }
 
     for (const [route, exported] of [
+      ["payouts", "GET"],
+      ["payouts/[payoutId]", "PAYOUT as GET"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(
+        `export { ${exported} } from "@asym/api/admin/accounting/payouts";`,
+      );
+    }
+
+    for (const [route, exported] of [
       ["entries", "GET, POST"],
       ["entries/preview", "PREVIEW as POST"],
       ["entries/[entryId]", "ENTRY as GET"],
@@ -321,6 +347,9 @@ describe("AL-1041: one way in to Accounting", () => {
       "connection-rows.ts",
       "connection-setup.ts",
       "mapping.ts",
+      "payouts.ts",
+      "payouts-answer.ts",
+      "payouts-rows.ts",
       "periods.ts",
       "provider.ts",
       "release-review.ts",
@@ -439,6 +468,17 @@ describe("AL-1041: one way in to Accounting", () => {
       "reports/trial-balance.tsx",
       "reports/use-reports.ts",
       "rule-list.tsx",
+      "settlements/page-client.tsx",
+      "settlements/page.tsx",
+      "settlements/payout-address.ts",
+      "settlements/payout-amount.tsx",
+      "settlements/payout-detail.tsx",
+      "settlements/payout-list.tsx",
+      "settlements/payout-parts.tsx",
+      "settlements/payout-transactions.tsx",
+      "settlements/payout-words.ts",
+      "settlements/payouts-api.ts",
+      "settlements/use-payouts.ts",
       "started-books.tsx",
       "text-field.tsx",
       "use-bank.ts",
@@ -468,6 +508,7 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/opening-answer",
         "@asym/api/admin/accounting/opening-package",
         "@asym/api/admin/accounting/terms-answer",
+        "@asym/api/admin/accounting/payouts-answer",
         "@asym/api/admin/accounting/periods-answer",
         "@asym/api/money",
         "@asym/api/admin/accounting/native-choices",
