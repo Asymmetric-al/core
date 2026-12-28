@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { fileUploadsOpen } from "../../files/uploads-open";
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { createBankEvidenceService } from "./bank-service";
@@ -36,7 +37,10 @@ export const GET = withOperation(
       }
 
       case "found": {
-        return answer({ state: "found", evidence: result.evidence });
+        return answer({
+          state: "found",
+          evidence: { ...result.evidence, filesCanBeAdded: fileUploadsOpen() },
+        });
       }
 
       case "blocked": {

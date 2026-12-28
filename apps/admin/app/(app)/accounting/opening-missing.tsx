@@ -11,7 +11,12 @@ import { counted } from "./bank-words";
 import { ProblemLinks } from "./books-form";
 import { Moment, useDayName } from "./moment";
 import { lineId } from "./opening-lines";
-import { findingWords, fundNames } from "./opening-words";
+import {
+  FILE_HAS_TO_WAIT,
+  findingWords,
+  fundNames,
+  waitsForFile,
+} from "./opening-words";
 
 import type { BooksPreparation } from "@asym/api/admin/accounting/answer";
 import type {
@@ -174,6 +179,9 @@ export function StillMissing({
             message: wordsOf(finding),
           }))}
         />
+        {waitsForFile(findings, review.filesCanBeAdded) ? (
+          <p>{FILE_HAS_TO_WAIT}</p>
+        ) : null}
         {others > 0 ? (
           <p>
             And {counted(others, "other thing")}. Each one stands below at its
