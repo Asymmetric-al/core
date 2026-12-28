@@ -665,7 +665,12 @@ describe("#2557 the rows of the file", () => {
     latest.resolve(
       answer({
         ...WITH_FILE,
-        prepared: { file: { name: null }, mapping: null, fields: FIELDS },
+        prepared: {
+          file: readFile({ name: null }),
+          mapping: null,
+          fields: FIELDS,
+          lockedFields: [],
+        },
       }),
     );
     await pass();

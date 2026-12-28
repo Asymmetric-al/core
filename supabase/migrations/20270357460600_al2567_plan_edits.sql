@@ -81,7 +81,7 @@ CREATE CONSTRAINT TRIGGER imports_migration_require_values
 ALTER TABLE public.imports_migration_plan_edits ENABLE ALWAYS TRIGGER imports_migration_require_values;
 
 COMMENT ON TABLE public.imports_migration_plan_edits IS
-  'People import plan_edits (AL-2567). tenant_guard grants: SELECT, INSERT, DELETE on public.imports_migration_plan_edits';
+  'People import plan_edits (AL-2567). tenant_guard grants: SELECT, INSERT on public.imports_migration_plan_edits';
 ALTER TABLE public.imports_migration_plan_edits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.imports_migration_plan_edits FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.imports_migration_plan_edits FROM PUBLIC, anon, authenticated, service_role;
@@ -111,7 +111,7 @@ CREATE TRIGGER imports_migration_plan_edits_no_truncate BEFORE TRUNCATE ON publi
 ALTER TABLE public.imports_migration_plan_edits ENABLE ALWAYS TRIGGER imports_migration_plan_edits_no_truncate;
 
 COMMENT ON TABLE public.imports_migration_plan_edit_values IS
-  'People import plan_edit_values (AL-2567). tenant_guard grants: SELECT, INSERT, DELETE on public.imports_migration_plan_edit_values';
+  'People import plan_edit_values (AL-2567). tenant_guard grants: SELECT, INSERT on public.imports_migration_plan_edit_values';
 ALTER TABLE public.imports_migration_plan_edit_values ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.imports_migration_plan_edit_values FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.imports_migration_plan_edit_values FROM PUBLIC, anon, authenticated, service_role;
@@ -644,6 +644,9 @@ BEGIN
                   AND d.confirmed_at IS NULL));
 END;
 $function$;
+
+COMMENT ON FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer) IS
+  'The only function that deletes an artifact with a Retention class (AL-2555). tenant_guard grants: DELETE on public.imports_migration_held_rows. tenant_guard grants: DELETE on public.imports_migration_plan_decisions. tenant_guard grants: DELETE on public.imports_migration_staged_rows. tenant_guard grants: DELETE on public.imports_migration_plan_revisions. tenant_guard grants: DELETE on public.imports_migration_mapping_versions. tenant_guard grants: DELETE on public.imports_migration_imports. tenant_guard grants: DELETE on public.imports_migration_plan_edit_values. tenant_guard grants: DELETE on public.imports_migration_plan_edits.';
 
 CREATE OR REPLACE FUNCTION tenant_guard.sweep_answers(p_tenant_id uuid, p_source text, p_after uuid, p_limit integer, p_only uuid)
  RETURNS TABLE(artifact_id uuid, artifact_class public.imports_migration_retention_class, answer text, due_at timestamp with time zone, is_new boolean, seen_class public.imports_migration_retention_class)

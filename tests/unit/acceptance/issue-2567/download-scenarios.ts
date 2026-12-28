@@ -1,5 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
+import {
+  NAMES,
+  THREE_COLUMNS,
+  readSheet,
+  rowsOf,
+  uploadWorkbook,
+} from "../issue-2564/harness";
 import { inspect } from "../issue-2550/harness";
 import {
   MATCHES,
@@ -18,6 +25,84 @@ import { knownPeople, HEADER } from "../issue-2561/people";
 import type { SafeFacts } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 
 export function downloadScenarios(open: () => Promise<World>) {
+  test("a correction belongs to one sheet and its own physical row", async () => {
+    const world = await open();
+    await turnOn(world);
+    const s = stage(world, ["imports.prepare"]);
+
+    const file = await uploadWorkbook(s, {
+      sheets: ["Ana", "Bea"].map((name) => ({
+        name,
+        rows: rowsOf(
+          [NAMES, [name, "", `${name}@file`], ["Cal", "Reyes", "cal@file"]],
+          3,
+        ),
+      })),
+    });
+
+    const review = async (sheet: number) => {
+      const read = saved(
+        await readSheet(s, await readImport(s, file.id), sheet),
+      );
+
+      const named = saved(
+        await s.commands.confirmHeader(s.caller(), {
+          ...target(read),
+          sheet,
+          headerRow: 3,
+          resetEdits: true,
+        }),
+      );
+
+      const mapped = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(named),
+          columns: THREE_COLUMNS,
+        }),
+      );
+
+      return await checkRows(s, target(mapped));
+    };
+
+    const first = await review(1);
+    expect(first.plan).toMatchObject({ needsFixing: 1, new: 1 });
+
+    const fixed = saved(
+      await s.commands.editRows(s.caller(), {
+        ...target(first),
+        planRevision: 1,
+        row: 4,
+        column: 2,
+        action: "fix",
+        seen: "",
+        value: "Chen",
+      }),
+    );
+
+    const again = await checkRows(s, target(fixed));
+    expect(again.plan).toMatchObject({ needsFixing: 0, new: 2 });
+    const second = await review(2);
+    expect(second.plan).toMatchObject({ needsFixing: 1, new: 1 });
+    await expect(
+      s.queries.readRows(s.caller(), {
+        importId: file.id,
+        planRevision: second.plan?.revision ?? 0,
+        afterRow: 0,
+        group: "needs_fixing",
+      }),
+    ).resolves.toMatchObject({
+      rows: [
+        {
+          row: 4,
+          cells: expect.arrayContaining([
+            expect.objectContaining({ value: "Bea" }),
+          ]),
+          repairs: [{ value: "" }],
+        },
+      ],
+    });
+  });
+
   test("Prepare streams only file cells and reasons, audits once and refuses strangers and View", async () => {
     const world = await open();
     await turnOn(world);

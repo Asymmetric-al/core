@@ -1345,6 +1345,9 @@ BEGIN
 END;
 $function$;
 
+COMMENT ON FUNCTION tenant_guard.delete_sweep_piece(uuid, text, uuid, integer) IS
+  'The only function that deletes an artifact with a Retention class (AL-2555). tenant_guard grants: DELETE on public.imports_migration_held_rows. tenant_guard grants: DELETE on public.imports_migration_plan_decisions. tenant_guard grants: DELETE on public.imports_migration_staged_rows. tenant_guard grants: DELETE on public.imports_migration_plan_revisions. tenant_guard grants: DELETE on public.imports_migration_mapping_versions. tenant_guard grants: DELETE on public.imports_migration_imports.';
+
 CREATE OR REPLACE FUNCTION tenant_guard.sweep_answers(p_tenant_id uuid, p_source text, p_after uuid, p_limit integer, p_only uuid)
  RETURNS TABLE(artifact_id uuid, artifact_class public.imports_migration_retention_class, answer text, due_at timestamp with time zone, is_new boolean, seen_class public.imports_migration_retention_class)
  LANGUAGE plpgsql
