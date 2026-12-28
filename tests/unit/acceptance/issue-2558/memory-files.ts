@@ -148,13 +148,21 @@ export function memoryFiles(
     upload: { ...file },
   });
 
-  const start = (args: Arguments, call: FileCall) => {
+  const progress = async (outcome: string, call: FileCall, file: FileRow) => ({
+    ...answer(outcome, call, file),
+    request_id:
+      call.row().file_id === file.id
+        ? await requestIn(file, ["pending"])
+        : null,
+  });
+
+  const start = async (args: Arguments, call: FileCall) => {
     const operation = text.parse(args.p_operation_id);
     const known = files.find((file) => file.operation_id === operation);
     const { id, tenant_id: tenant, revision, confirmed_at: at } = call.row();
 
     if (known !== undefined) {
-      return answer("existing", call, known);
+      return await progress("existing", call, known);
     }
 
     if (revision !== args.p_expected_revision || at !== null) {
@@ -197,7 +205,7 @@ export function memoryFiles(
 
     files.push(file);
 
-    return answer("recorded", call, file);
+    return await progress("recorded", call, file);
   };
 
   const finish = async (args: Arguments, call: FileCall, file: FileRow) => {
@@ -317,7 +325,7 @@ export function memoryFiles(
     call: FileCall,
   ): Promise<Json> => {
     if (name === "start_data_import_upload") {
-      return start(args, call);
+      return await start(args, call);
     }
 
     const row = call.row();
@@ -399,7 +407,7 @@ export function memoryFiles(
           file.received_bytes = received;
         }
 
-        return answer("recorded", call, file);
+        return await progress("recorded", call, file);
       }
 
       case "finish_data_import_upload": {

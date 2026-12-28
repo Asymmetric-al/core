@@ -32,7 +32,7 @@ export function describeUploadRetention(db: Client) {
       await db.query("rollback");
     });
 
-    const setup = async () => {
+    const setup = async (sizeBytes = 12) => {
       const world = await realWorld(db);
       await turnOn(world);
       const s = stage(world);
@@ -46,7 +46,7 @@ export function describeUploadRetention(db: Client) {
       const c = await s.commands.startUpload(s.caller(), {
         ...target(b),
         fileName: "c.csv",
-        sizeBytes: 12,
+        sizeBytes,
         fileType: "csv",
       });
 
@@ -62,7 +62,7 @@ export function describeUploadRetention(db: Client) {
       }
 
       const { address } = part.upload.nextPart;
-      const bytes = new Uint8Array(12).fill(97);
+      const bytes = new Uint8Array(part.upload.nextPart.byteLength).fill(97);
       expect(await s.put(address, bytes)).toBe(200);
       const files = [a.file.id, b.file.id, c.upload.id];
 
@@ -204,6 +204,55 @@ export function describeUploadRetention(db: Client) {
       });
     };
 
+    const endRead = async (file: string | undefined) => {
+      await db.query(
+        "update public.workflow_dispatch_requests set status='dead_letter', dead_letter_at=now() where subject_type='import_file' and subject_id=$1",
+        [file],
+      );
+    };
+
+    it.each(["receiving", "reading", "retrying"])(
+      "keeps an old draft while %s its file",
+      async (action) => {
+        const { world, s, draft, sweeps, files, place } = await setup();
+        await setClock(draft.id, "created_at", 15, 0);
+
+        if (action === "receiving") {
+          await endRead(files[1]);
+          await setClock(place.uploadId, "started_at", 1, -1);
+        } else {
+          await s.commands.cancelUpload(s.caller(), place);
+
+          if (action === "retrying") {
+            await db.query(
+              "update public.workflow_dispatch_requests set status='failed',dispatch_attempts=9 where subject_id=$1",
+              [files[1]],
+            );
+          }
+        }
+
+        const status = async () =>
+          (
+            await db.query(
+              "select answer from tenant_guard.sweep_answers($1,'imports',null,1,$2)",
+              [world.A, draft.id],
+            )
+          ).rows;
+
+        expect(await status()).toEqual([{ answer: "in_use" }]);
+        await sweeps.startDeleting("import_draft");
+        await sweeps.sweep();
+        expect(await status()).toEqual([{ answer: "in_use" }]);
+        expect(await logOf(db, draft.id)).toEqual([]);
+
+        await (action === "receiving"
+          ? setClock(place.uploadId, "started_at", 1, 1)
+          : endRead(files[1]));
+
+        expect(await status()).toEqual([{ answer: "to_delete" }]);
+      },
+    );
+
     it("keeps every file while the import runs", async () => {
       const { world } = await setup();
       const running = await confirmedImport(world, peopleFile(2), 1);
@@ -224,7 +273,11 @@ export function describeUploadRetention(db: Client) {
         let importId = draft.id;
         const unfinished = kind === "unfinished";
 
-        if (unfinished) {
+        if (kind === "draft") {
+          await endRead(files[1]);
+        }
+
+        if (unfinished || kind === "draft") {
           await s.commands.cancelUpload(s.caller(), place);
         }
 
@@ -307,5 +360,19 @@ export function describeUploadRetention(db: Client) {
         ).toEqual([{ id }]);
       },
     );
+
+    it("holds and releases the replaced, current and half-sent files together", async () => {
+      const size = 8 * 1024 * 1024;
+      const { holds, held, draft, bytes } = await setup(size);
+      expect(bytes.length * 2).toBe(size);
+
+      const hold = await holds.placeOn(draft.id);
+      await holds.work(hold);
+      expect(held()).toEqual([true, true, true]);
+      expect(holdOf(hold).files).toBe(3);
+
+      await holds.work(await holds.release(holdOf(hold).id));
+      expect(held()).toEqual([false, false, false]);
+    });
   });
 }

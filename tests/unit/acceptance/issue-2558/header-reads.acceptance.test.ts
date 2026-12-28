@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   openCleanFile,
   readFacts,
+  readFileStart,
+  readHeadings,
 } from "../../../../packages/api/src/admin/imports-migration/import-files";
 import { CARD_NUMBERS } from "../issue-2559/values";
 import { readDirectly } from "./direct-columns";
@@ -87,6 +89,54 @@ const rows = (count: number) =>
   );
 
 describe("#2558 what the background read finds below each possible row of names", () => {
+  it.each(["wide", "blank"])(
+    "finds the same headings after many %s rows as the full read",
+    async (kind) => {
+      const wide = Array.from({ length: 10 }, () => "x".repeat(70_000)).join(
+        ",",
+      );
+
+      const prefix =
+        kind === "wide"
+          ? [wide, wide, wide, ""].join("\n")
+          : "\n".repeat(1_150_000);
+
+      const row = kind === "wide" ? 4 : 1_150_001;
+      const opened = await openFile(`${prefix}Name,Email\nAda,a@example.org\n`);
+      await expect(readFacts(opened)).resolves.toMatchObject({
+        headerReads: expect.arrayContaining([
+          expect.objectContaining({ row, rowCount: 1 }),
+        ]),
+      });
+      await expect(readFileStart(opened, ",")).resolves.toMatchObject({
+        rows: expect.arrayContaining([
+          expect.objectContaining({ row, cells: ["Name", "Email"] }),
+        ]),
+      });
+      await expect(
+        readHeadings(opened, { separator: ",", headerRow: row }, 2),
+      ).resolves.toEqual(["Name", "Email"]);
+    },
+  );
+
+  it("reports a heading over the limit as a limit", async () => {
+    const opened = await openFile("Name,Email\nAda,abc\n");
+    const { accepted } = opened;
+    const { target } = accepted;
+
+    const limited = {
+      ...opened,
+      accepted: {
+        ...accepted,
+        target: { ...target, bounds: { ...target.bounds, maxRowBytes: 8 } },
+      },
+    };
+
+    await expect(
+      readHeadings(limited, { separator: ",", headerRow: 1 }, 2),
+    ).resolves.toMatchObject({ code: "file_over_limits" });
+  });
+
   it("judges the row limit below each possible header", async () => {
     const readAtLimit = async (count: number) => {
       const opened = await openFile(

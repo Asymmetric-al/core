@@ -557,12 +557,16 @@ export function describeImports(
       const sent = await sendFile(s, file, FILE);
       const uploaded = saved(sent);
 
+      await expect(sendFile(s, file, FILE)).resolves.toEqual({
+        ...sent,
+        outcome: "existing",
+      });
+      await readSentFile(s, sent);
       await expect(sendFile(s, file, FILE)).resolves.toMatchObject({
         outcome: "existing",
         import: uploaded,
         job: undefined,
       });
-      await readSentFile(s, sent);
 
       const header = { ...target(uploaded), headerRow: 2, separator: "," };
       const mapped = saved(await commands.confirmHeader(caller(), header));

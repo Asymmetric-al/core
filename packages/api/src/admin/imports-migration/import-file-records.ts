@@ -144,7 +144,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     ) =>
       own(
         answered(
-          uploadSchema,
+          requestedSchema,
           await client.rpc(
             "start_data_import_upload",
             rpcArgs("start_data_import_upload", {
@@ -170,7 +170,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
     ) =>
       own(
         answered(
-          uploadSchema,
+          requestedSchema,
           await client.rpc(
             "record_data_import_upload_part",
             rpcArgs("record_data_import_upload_part", {

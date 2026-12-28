@@ -21,7 +21,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asService, call } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
-import { age, sweeping } from "../issue-2555/sweep-world";
+import { age, editing, sweeping } from "../issue-2555/sweep-world";
 import {
   MATCHES,
   saved,
@@ -488,6 +488,25 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual({
         outcome: "22023 imports: the bytes of a file never change",
       });
+    });
+
+    it("rejects an operation used by an earlier step before taking any bytes", async () => {
+      const { member, importId } = await opened();
+      await expect(
+        ask(
+          member,
+          "start_data_import_upload",
+          startArgs(importId, { p_operation_id: importId }),
+        ),
+      ).resolves.toEqual({ outcome: "22023 operation_id_is_used" });
+      expect(
+        (
+          await db.query(
+            "select id from public.imports_migration_uploads where import_id=$1",
+            [importId],
+          )
+        ).rows,
+      ).toEqual([]);
     });
 
     it("gives a repeated start its first session, and another person none", async () => {
@@ -985,6 +1004,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
         samples: ["José"],
         header_reads: HEADERS,
+        header_counts: { 1: 2 },
       });
       await ask(member, "finish_data_import_upload", { ...next, ...sealed });
 
@@ -993,6 +1013,7 @@ describe.skipIf(!ADMIN_URL)(
         file_sha256: DIGEST,
         samples: null,
         header_reads: null,
+        header_counts: null,
       });
     });
 
@@ -1016,6 +1037,7 @@ describe.skipIf(!ADMIN_URL)(
         import_id: record.id,
         row_count: before.row_count,
         header_reads: null,
+        header_counts: null,
       });
     });
 
@@ -1075,6 +1097,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const {
         header_reads: found,
+        header_counts: counts,
         origin_import_id: origin,
         ...told
       } = await rowOf(upload?.id);
@@ -1082,6 +1105,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(origin).toBe(importId);
 
       expect(found).toBeNull();
+      expect(counts).toBeNull();
       expect(Object.keys(upload ?? {}).toSorted()).toEqual(
         Object.keys(told).toSorted(),
       );
@@ -1130,6 +1154,12 @@ describe.skipIf(!ADMIN_URL)(
       const sweeps = sweeping(db, world);
 
       await age(db, draft.id, 15);
+      await editing(db, ["uploads"], async () => {
+        await db.query(
+          `update ${UPLOADS} set started_at = now() - interval '25 hours' where id = $1`,
+          [open.p_upload_id],
+        );
+      });
       await sweeps.startDeleting("import_draft");
       await sweeps.sweep();
 
@@ -1148,6 +1178,7 @@ describe.skipIf(!ADMIN_URL)(
         import_id: null,
         samples: null,
         header_reads: null,
+        header_counts: null,
       });
       await expect(rowOf(open.p_upload_id)).resolves.toMatchObject({
         import_id: null,
@@ -1180,6 +1211,7 @@ describe.skipIf(!ADMIN_URL)(
         row_count: 3,
         samples: null,
         header_reads: null,
+        header_counts: null,
       });
     });
 

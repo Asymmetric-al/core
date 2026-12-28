@@ -132,6 +132,44 @@ export function describeFileStep(
       return { draft, request, begun, place, askNext, openPlace };
     };
 
+    it("refuses a changed file at its start", async () => {
+      const s = stage(world);
+      const sent = accepted(await upload(s, await start(s), FILE));
+
+      for (const file of s.files.values()) {
+        file.bytes[0] = 88;
+      }
+
+      await expect(
+        s.queries.readFileStart(s.caller(), { importId: sent.import.id }),
+      ).resolves.toEqual(refused("file_not_safe"));
+    });
+
+    it.each(["start", "last part"])(
+      "recovers the pending job after losing the %s reply",
+      async (lost) => {
+        const s = stage(world);
+        const { request, place, askNext } = await begin(s, FILE);
+        const { job } = accepted(await sendRest(s, place, bytesOf(FILE)));
+
+        if (!job) {
+          throw new Error("No job");
+        }
+
+        const retry = async () =>
+          lost === "start"
+            ? await s.commands.startUpload(s.caller(), request)
+            : await askNext();
+
+        expect(accepted(await retry()).job).toEqual(job);
+        await world.work.setRequest(job.dispatchRequestId, {
+          status: "dispatched",
+        });
+        expect(accepted(await retry()).job).toBeUndefined();
+        expect(await world.work.requests()).toHaveLength(1);
+      },
+    );
+
     const queued = async (sent: UploadResult | JobResult) => {
       if (sent.outcome === "refused" || sent.job === undefined) {
         throw new Error("No job was asked for");

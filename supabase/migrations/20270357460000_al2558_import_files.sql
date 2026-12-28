@@ -559,6 +559,31 @@ REVOKE ALL ON FUNCTION tenant_guard.import_file_read_open(uuid, uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.import_file_read_open(uuid, uuid, integer) TO tenant_guard;
 
+CREATE FUNCTION tenant_guard.pending_import_file_read(
+  p_tenant_id uuid,
+  p_upload_id uuid,
+  p_read_revision integer
+)
+RETURNS uuid
+LANGUAGE sql
+STABLE
+STRICT
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT r.id
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.tenant_id = p_tenant_id
+     AND r.idempotency_key = 'workflow-chunk/import_file/' || p_upload_id::text || '/'
+                             || p_read_revision::text || '/1'
+     AND r.status = 'pending';
+$$;
+
+ALTER FUNCTION tenant_guard.pending_import_file_read(uuid, uuid, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.pending_import_file_read(uuid, uuid, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.pending_import_file_read(uuid, uuid, integer) TO tenant_guard;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
@@ -610,7 +635,17 @@ BEGIN
     END IF;
 
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id),
+      'request_id', CASE WHEN v_import.file_id = v_upload.id THEN
+        tenant_guard.pending_import_file_read(v_upload.tenant_id, v_upload.id, v_upload.read_revision) END);
+  END IF;
+
+  IF EXISTS (
+    SELECT FROM public.imports_migration_import_steps AS s
+     WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
+       AND s.operation_id = p_operation_id
+  ) THEN
+    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
   END IF;
 
   IF v_import.revision IS DISTINCT FROM p_expected_revision
@@ -629,7 +664,8 @@ BEGIN
   RETURNING * INTO v_upload;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id),
+    'request_id', NULL);
 END;
 $$;
 
@@ -685,7 +721,9 @@ BEGIN
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id));
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id),
+      'request_id', CASE WHEN v_import.file_id = v_upload.id THEN
+        tenant_guard.pending_import_file_read(v_upload.tenant_id, v_upload.id, v_upload.read_revision) END);
 END;
 $$;
 
@@ -736,13 +774,8 @@ BEGIN
       RAISE EXCEPTION 'imports: the bytes of a file never change' USING ERRCODE = '22023';
     END IF;
 
-    SELECT r.id
-      INTO v_request_id
-      FROM public.workflow_dispatch_requests AS r
-     WHERE r.tenant_id = v_upload.tenant_id
-       AND r.idempotency_key = 'workflow-chunk/import_file/' || v_upload.id::text || '/'
-                               || v_upload.read_revision::text || '/1'
-       AND r.status = 'pending';
+    v_request_id := tenant_guard.pending_import_file_read(
+      v_upload.tenant_id, v_upload.id, v_upload.read_revision);
 
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id),
@@ -990,13 +1023,8 @@ BEGIN
   v_upload := v_held.upload;
 
   IF v_upload.read_operation_id = p_operation_id THEN
-    SELECT r.id
-      INTO v_request_id
-      FROM public.workflow_dispatch_requests AS r
-     WHERE r.tenant_id = v_upload.tenant_id
-       AND r.idempotency_key = 'workflow-chunk/import_file/' || v_upload.id::text || '/'
-                               || v_upload.read_revision::text || '/1'
-       AND r.status = 'pending';
+    v_request_id := tenant_guard.pending_import_file_read(
+      v_upload.tenant_id, v_upload.id, v_upload.read_revision);
 
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'upload', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id),
@@ -1689,6 +1717,33 @@ AS $$
     ARRAY['imports_migration_uploads']);
 $$;
 
+CREATE FUNCTION tenant_guard.import_draft_file_in_use(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_file_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT FROM public.imports_migration_uploads AS u
+     WHERE u.tenant_id = p_tenant_id
+       AND u.environment = private.imports_environment()
+       AND u.import_id = p_import_id
+       AND ((u.state = 'receiving' AND u.started_at + interval '24 hours' > pg_catalog.clock_timestamp())
+            OR (u.id = p_file_id AND u.state IN ('waiting', 'clean')
+                AND u.row_count IS NULL AND u.read_stopped IS NULL
+                AND tenant_guard.import_file_read_open(u.tenant_id, u.id, u.read_revision))));
+$$;
+
+ALTER FUNCTION tenant_guard.import_draft_file_in_use(uuid, uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_draft_file_in_use(uuid, uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_draft_file_in_use(uuid, uuid, uuid) TO tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
   p_tenant_id uuid,
   p_source text,
@@ -1731,6 +1786,8 @@ BEGIN
              'committed_at', i.finished_at, 'final_run', false, 'tenant_closed_at', v_closed))
          END,
          CASE
+           WHEN k.artifact_class = 'import_draft'
+                AND tenant_guard.import_draft_file_in_use(i.tenant_id, i.id, i.file_id) THEN 'in_use'
            WHEN k.artifact_class = 'import_draft'
                 AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
                 AND EXISTS (

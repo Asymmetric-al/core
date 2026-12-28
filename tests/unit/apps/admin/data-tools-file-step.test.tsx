@@ -901,34 +901,43 @@ describe("#2558 sending a file", () => {
     expect(heading("Your file")).not.toBeNull();
   });
 
-  it("asks for the file again when the browser can't read it any more", async () => {
-    const file = new File([new Uint8Array(SIZE)], "families.csv");
-    const whole = file.slice.bind(file);
-    vi.spyOn(file, "slice").mockImplementation((from, to) => {
-      const part = whole(from, to);
+  it.each(["a read error", "a short part"])(
+    "asks for the file again after %s",
+    async (reason) => {
+      const file = new File([new Uint8Array(SIZE)], "families.csv");
+      const whole = file.slice.bind(file);
+      vi.spyOn(file, "slice").mockImplementation((from, to) => {
+        const part = whole(from, to);
 
-      if (from !== 0) {
-        vi.spyOn(part, "arrayBuffer").mockRejectedValue(
-          new DOMException("changed", "NotReadableError"),
-        );
-      }
+        if (from !== 0 && reason === "a short part") {
+          return part.slice(0, part.size - 1);
+        }
 
-      return part;
-    });
-    await open();
-    await giveFile(file);
-    await pass(10_000);
+        if (from !== 0) {
+          vi.spyOn(part, "arrayBuffer").mockRejectedValue(
+            new DOMException("changed", "NotReadableError"),
+          );
+        }
 
-    expect(
-      screen.getAllByText("We can't read this file any more. Choose it again."),
-    ).not.toEqual([]);
-    expect(requests("PUT part")).toHaveLength(1);
-    expect(requests("DELETE file")).toHaveLength(1);
-    expect(says("We can't send right now")).toEqual([]);
-    expect(
-      screen.queryByRole("button", { name: "Continue sending" }),
-    ).toBeNull();
-  });
+        return part;
+      });
+      await open();
+      await giveFile(file);
+      await pass(10_000);
+
+      expect(
+        screen.getAllByText(
+          "We can't read this file any more. Choose it again.",
+        ),
+      ).not.toEqual([]);
+      expect(requests("PUT part")).toHaveLength(1);
+      expect(requests("DELETE file")).toHaveLength(1);
+      expect(says("We can't send right now")).toEqual([]);
+      expect(
+        screen.queryByRole("button", { name: "Continue sending" }),
+      ).toBeNull();
+    },
+  );
 
   it.each([
     "file_incomplete",

@@ -61,7 +61,8 @@ before its first byte arrives and confirm that it is held.
   giving out an address or attaching a file. It checks the draft revision while
   the upload is receiving. If another tab changed the draft, the person must
   start again. A repeat request for a completed upload can still recover the
-  result without starting a second read.
+  result without starting a second read. A repeated start or last part hands
+  the pending request back to the dispatcher while it is still unsent.
 - It gives a place only where the counted bytes end. When the owner answers
   `arrived` or `closed`, it looks once more, and never oftener in one request.
 - Cancel and automatic closure end the upload in the database. They never
@@ -70,7 +71,9 @@ before its first byte arrives and confirm that it is held.
 - It ends the upload when the owner holds fewer bytes than were counted.
 - It reads nothing before a clean verdict on exactly the sealed size, digest and
   generation. It asks for the verdict again before every later read, and compares
-  the digest while it reads.
+  the digest while it reads. The preview rejects any change it detects without
+  reading the whole file because custody keeps sealed bytes fixed and the plan
+  checks the full digest.
 
 ## When the person loses the right
 
@@ -89,6 +92,8 @@ bytes and continue. Otherwise they stay with the unfinished upload until cleanup
 ## When an import or its file is gone
 
 - A hold covers every upload, including replaced and unfinished files.
+- A draft stays in use for the first 24 hours of an open upload, or while
+  its current file is waiting for a read, being read or awaiting a retry.
   The Retention sweep can delete a draft and leave its upload rows. Each keeps
   the original import ID for holds after the live link is cleared. It keeps no name,
   no example and no column heading. An upload that was still being sent is ended,

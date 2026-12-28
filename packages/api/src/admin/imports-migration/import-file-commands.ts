@@ -74,19 +74,6 @@ const stale = ({
 }: Saved & { readonly upload: StoredFile }) =>
   upload.state === "receiving" && upload.importRevision !== record.revision;
 
-const progressOf = ({
-  outcome,
-  import: record,
-  upload,
-}: Saved & {
-  readonly upload: StoredFile;
-}) => ({
-  outcome,
-  import: record,
-  upload: uploadOf(upload),
-  job: undefined,
-});
-
 const readOf = ({
   id,
   readRevision,
@@ -100,6 +87,23 @@ const readOf = ({
         planRevision: readRevision,
         personId: readFor,
       };
+
+const progressOf = (
+  result: Saved & {
+    readonly upload: StoredFile;
+    readonly request_id: string | null;
+  },
+) => ({
+  ...withJob(
+    result,
+    result.upload.rowCount === undefined &&
+      result.upload.stopped === undefined &&
+      (result.upload.state === "waiting" || result.upload.state === "clean")
+      ? readOf(result.upload)
+      : undefined,
+  ),
+  upload: uploadOf(result.upload),
+});
 
 export function createFileCommands(
   openImport: OpenImport,
@@ -219,10 +223,7 @@ export function createFileCommands(
             : (wrong ?? (await files.finish(importId, uploadId, sealed)));
 
         if (finished.outcome !== "refused") {
-          return {
-            ...withJob(finished, readOf(finished.upload)),
-            upload: uploadOf(finished.upload),
-          };
+          return progressOf(finished);
         }
 
         return ENDING.has(finished.code) ? await giveUp(finished) : finished;
