@@ -29,6 +29,7 @@ import {
   withCaller,
 } from "./foreign-id-sweep";
 import {
+  WORKER_ANSWER_DIFF_ONLY_CEILING,
   WORKER_UNREACHED_OWN_CALLS,
   anchorOf,
   emptyWorkerRows,
@@ -561,6 +562,7 @@ describe.skipIf(!ADMIN_URL)(
           "WORKER_NAMED_ROW entries no longer used": [],
           "WORKER_JSON_ANCHOR entries no longer used": [],
           "WORKER_JSON_ARGUMENTS entries no longer used": [],
+          "WORKER_CALL_SETUP entries no longer swept": [],
           "WORKER_WRITES_BY_DESIGN entries no longer exercised": [],
         });
       },
@@ -577,6 +579,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const listed = [...WORKER_UNREACHED_OWN_CALLS.keys()];
+
+        process.stdout.write(
+          `worker sweep own reach: ${workers.ownReached.size}/${swept.size} reached (${workers.ownReachedByEffect.size} wrote or returned own rows, ${workers.ownReachedByAnswerDiff.size} answer-diff only, ceiling ${WORKER_ANSWER_DIFF_ONLY_CEILING}), ${listed.length} unreached\n`,
+        );
 
         expect({
           "reach no own rows and are not listed": [...swept].filter(
@@ -595,6 +601,10 @@ describe.skipIf(!ADMIN_URL)(
           "are listed and now reach own rows": [],
           "are listed and no longer swept": [],
         });
+        expect(
+          workers.ownReachedByAnswerDiff.size,
+          `answer-diff-only reached count (${workers.ownReachedByAnswerDiff.size}) exceeded ceiling (${WORKER_ANSWER_DIFF_ONLY_CEILING})`,
+        ).toBeLessThanOrEqual(WORKER_ANSWER_DIFF_ONLY_CEILING);
       },
       SWEEP_TIMEOUT,
     );

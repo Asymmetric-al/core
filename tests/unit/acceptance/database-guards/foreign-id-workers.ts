@@ -472,7 +472,6 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
   [
     "Retired legacy invoker writers whose direct table DML privileges were revoked from service_role (or whose two-argument overload is ambiguous under named parameters)",
     [
-      "public.atomic_add_post_comment(uuid, uuid, uuid, text, uuid)",
       "public.atomic_create_post_with_audit(uuid, uuid, text, jsonb, uuid, text, text, text, text, text, text)",
       "public.atomic_delete_comment_thread(uuid, uuid)",
       "public.atomic_delete_comment_thread(uuid, uuid, uuid, text, text)",
@@ -499,21 +498,11 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
-    "State-exclusive worker commands whose seeded row is held in the state needed by a sibling worker command",
-    [
-      "public.advance_contribution_refund_attempt(uuid, uuid, timestamp with time zone, jsonb, jsonb)",
-      "public.check_correction_receipt_claim_current(uuid, uuid, uuid, uuid)",
-      "public.claim_due_eve_engineering_monitors(uuid, timestamp with time zone, integer, integer)",
-      "public.converge_contribution_refund_attempt_locked(uuid, uuid, jsonb, uuid)",
-      "public.discard_backfilled_donor_avatar(uuid, uuid, uuid, uuid)",
-      "public.ensure_contribution_approval_sla_notifications(uuid, uuid, text, timestamp with time zone, jsonb, jsonb)",
-      "public.mail_delivery_repair(uuid, text, text, uuid)",
-      "public.prepare_media_upload_token(uuid, uuid)",
-      "public.release_contribution_refund_claim_locked(uuid, text, timestamp with time zone, uuid)",
-    ],
+    "Retired legacy invoker writer whose own call stops at P0002 'Parent comment not found' because the seeded parent comment belongs to a different post before reaching its revoked table INSERT",
+    ["public.atomic_add_post_comment(uuid, uuid, uuid, text, uuid)"],
   ],
   [
-    "Read-only predicates and projections that answer the default false, true, status, or empty result on the shared seeded row",
+    "Read-only predicates and projections (15 postgres SECURITY DEFINER functions) that answer the default false, true, status, or empty result on the shared seeded row",
     [
       "authz.receipt_target_log_current(uuid, uuid)",
       "authz.receipt_target_withhold(uuid, uuid)",
@@ -522,13 +511,10 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "authz.reissued_receipt_owed(uuid, uuid)",
       "authz.reissued_receipt_still_due(uuid, uuid)",
       "public.actor_gifts_without_donor(uuid, uuid)",
-      "public.contribution_refund_replay_current(uuid, uuid, timestamp with time zone)",
-      "public.correction_receipt_latest_attempt(uuid, uuid)",
       "public.login_recovery_unused(uuid, timestamp with time zone)",
       "public.mail_link_source_id(text, text)",
       "public.posted_gift_effective_lines_for_tenant(uuid, uuid, uuid, uuid, date, date)",
       "public.protected_link_origin(text)",
-      "public.receipt_attempt_can_project(uuid, uuid)",
       "public.receipt_donor_has_accepted(uuid, uuid, uuid)",
       "public.receipt_file_frozen_projection(gift_receipt_files)",
       "public.receipt_file_reissue_pending(gift_receipt_files)",
@@ -585,7 +571,6 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "public.purge_import_chunk(uuid, bigint, text)",
       "public.read_crm_duplicate_donors(uuid, uuid, uuid[])",
       "public.record_import_storage_hold(uuid, bigint, uuid, text)",
-      "public.reverse_import_chunk(uuid, bigint)",
       "public.stage_import_chunk(uuid, bigint, bigint, bigint, jsonb, boolean)",
       "tenant_guard.apply_import_chunk(uuid, uuid, bigint)",
       "tenant_guard.claim_import_chunk(uuid, text, uuid)",
@@ -594,7 +579,6 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "tenant_guard.purge_import_chunk(uuid, uuid, bigint, text)",
       "tenant_guard.read_crm_duplicate_donors(uuid, uuid, uuid[])",
       "tenant_guard.record_import_storage_hold(uuid, uuid, bigint, uuid, text)",
-      "tenant_guard.reverse_import_chunk(uuid, uuid, bigint)",
       "tenant_guard.stage_import_chunk(uuid, uuid, bigint, bigint, bigint, jsonb, boolean)",
     ],
   ],
@@ -611,7 +595,6 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "public.reconcile_payment_account(uuid, jsonb)",
       "public.record_provider_event_failure(uuid, integer, text, text, boolean, integer)",
       "public.record_provider_operation_result(uuid, integer, jsonb)",
-      "public.reduce_deferred_dispute(uuid, integer)",
       "public.reduce_deferred_refund(uuid, integer)",
       "public.signed_in_gift_for_fund(uuid, text, jsonb)",
       "public.signed_in_gift_for_worker(uuid, text, jsonb)",
@@ -629,7 +612,6 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "tenant_guard.reconcile_payment_account(uuid, uuid, jsonb)",
       "tenant_guard.record_provider_event_failure(uuid, uuid, integer, text, text, boolean, integer)",
       "tenant_guard.record_provider_operation_result(uuid, uuid, integer, jsonb)",
-      "tenant_guard.reduce_deferred_dispute(uuid, uuid, integer)",
       "tenant_guard.reduce_deferred_refund(uuid, uuid, integer)",
       "tenant_guard.signed_in_gift(uuid, jsonb, text, jsonb)",
       "tenant_guard.signed_in_recurring_gift(uuid, jsonb, jsonb)",
@@ -638,20 +620,15 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
   [
     "Mail delivery, frozen-mail, suppression, and inbound-email commands under tenant_guard row security that require a frozen, suppressed, unproven, or matching dispatch-request state",
     [
-      "public.mail_delivery_repair_anchored(uuid, uuid, text, uuid)",
       "public.mail_frozen_claim(uuid, uuid, text, text[], text)",
       "public.mail_frozen_settle(uuid, uuid, integer, text, text, text, text)",
       "public.mail_prepare_test_request(uuid, uuid, uuid, uuid)",
       "public.mark_tenant_email_settings_inbound_proven(uuid, timestamp with time zone, text)",
-      "public.record_mail_suppression_audit(uuid, jsonb)",
-      "tenant_guard.inbound_email_release_dispatch(uuid, uuid, uuid)",
       "tenant_guard.mail_delivery_receipt_request_anchored(uuid, uuid, uuid, text)",
-      "tenant_guard.mail_delivery_repair_anchored(uuid, uuid, text, uuid)",
       "tenant_guard.mail_frozen_claim(uuid, uuid, text, text[], text)",
       "tenant_guard.mail_frozen_settle(uuid, uuid, integer, text, text, text, text)",
       "tenant_guard.mail_prepare_test_request(uuid, uuid, uuid, uuid)",
       "tenant_guard.mark_tenant_email_settings_inbound_proven(uuid, uuid, timestamp with time zone, text)",
-      "tenant_guard.record_mail_suppression_audit(uuid, uuid, jsonb)",
     ],
   ],
   [
@@ -792,6 +769,8 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "decide_eve_policy_approval.initiator_id": "operator profile:user_id",
     "decide_import_review_rows.membership_id": "staff membership",
     "decide_import_review_rows.operation_id": null,
+    "discard_backfilled_donor_avatar.asset_id": "donor backfill asset",
+    "discard_backfilled_donor_avatar.user_id": "public.account_links:user_id",
     "end_agent_connection_by_token.digest": "authz.agent_tokens:access_digest",
     "finalize_contribution_refund_attempt_locked.expected_updated_at":
       "public.contribution_refund_attempts:updated_at",
@@ -808,6 +787,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "login_recovery_unused.user_id": "public.profiles:user_id",
     "mail_delivery_claim.id": "receipt delivery",
     "mail_delivery_claim_anchored.id": "receipt delivery",
+    "mail_delivery_repair_anchored.gift_id": "posted staged gift",
     "mail_delivery_settle.id": "receipt delivery",
     "mail_delivery_settle_anchored.id": "receipt delivery",
     "mail_frozen_claim.id": "receipt delivery",
@@ -967,15 +947,25 @@ const VALID_LAUNCH_TARGET: Json = {
   revision: "c".repeat(40),
 };
 
+const WORKER_JSON_TENANT_ANCHORS = new Set([
+  "append_eve_shared_context_claim.claim",
+  "mail_inbound_store.message",
+  "resolve_eve_shared_context_conflict.resolution",
+]);
+
 const WORKER_JSON_ANCHOR = new Map<
   string,
-  (anchor: Organization | null, other: Organization) => Json | null
+  (
+    anchor: Organization | null,
+    other: Organization,
+    tenantOrg: Organization,
+  ) => Json | null
 >(
   Object.entries({
-    "append_eve_shared_context_claim.claim": (anchor, other) => ({
+    "append_eve_shared_context_claim.claim": (anchor, other, tenantOrg) => ({
       ...seededRow(other, "public.eve_shared_context_claims"),
       id: idOf(other, "next shared context claim"),
-      tenant_id: other.side.tenant,
+      tenant_id: tenantOrg.side.tenant,
       root_session_id: anchor
         ? idOf(anchor, "public.eve_session_ownership", "session_id")
         : null,
@@ -1019,12 +1009,12 @@ const WORKER_JSON_ANCHOR = new Map<
       sender_ready: true,
       request_digest: "a".repeat(64),
     }),
-    "mail_inbound_store.message": (anchor, other) => ({
+    "mail_inbound_store.message": (anchor, _other, tenantOrg) => ({
       event_id: `evt_in_${randomUUID()}`,
       resend_email_id: anchor
         ? idOf(anchor, "public.email_inbound_messages", "resend_email_id")
         : null,
-      tenant_id: other.side.tenant,
+      tenant_id: tenantOrg.side.tenant,
       from_email: "sender@example.test",
       subject: "Sweep",
       to_recipients: anchor
@@ -1045,9 +1035,13 @@ const WORKER_JSON_ANCHOR = new Map<
       accountableTrigger: "worker",
       summary: { note: "sweep" },
     }),
-    "resolve_eve_shared_context_conflict.resolution": (anchor, other) => ({
+    "resolve_eve_shared_context_conflict.resolution": (
+      anchor,
+      other,
+      tenantOrg,
+    ) => ({
       id: randomUUID(),
-      tenant_id: other.side.tenant,
+      tenant_id: tenantOrg.side.tenant,
       conflict_id: anchor
         ? idOf(anchor, "public.eve_shared_context_conflicts")
         : null,
@@ -1783,6 +1777,9 @@ export function staleWorkerEntries(routines: WorkerRoutine[]) {
     "WORKER_JSON_ARGUMENTS entries no longer used": [
       ...WORKER_JSON_ARGUMENTS.keys(),
     ].filter((key) => !sweptNames.has(key)),
+    "WORKER_CALL_SETUP entries no longer swept": [
+      ...WORKER_CALL_SETUP.keys(),
+    ].filter((qualified) => !sweptQualified.has(qualified)),
   };
 }
 
@@ -1913,6 +1910,9 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "mail_delivery_defer_target_anchored.reason": "recipient_invalid",
       "mail_delivery_receipt_request_anchored.failure_code":
         "recipient_invalid",
+      "mail_delivery_repair.purpose": "receipt",
+      "mail_delivery_repair.source_kind": "staged_gift",
+      "mail_delivery_repair_anchored.purpose": "receipt",
       "mail_frozen_settle.answer": "refused",
       "mail_frozen_settle.message_id": null,
       "mark_tenant_email_settings_inbound_proven.outcome": "recovered",
@@ -1997,6 +1997,7 @@ function argumentFor(
   organizationOf: (parameter: Parameter) => Organization | null,
   other: Organization,
   isAnchor: boolean,
+  jsonTenantOrg: Organization = other,
 ): WorkerArgument {
   const organization = organizationOf(parameter);
   const compositeTable = COMPOSITE_TYPES.get(parameter.type);
@@ -2025,7 +2026,7 @@ function argumentFor(
     const anchorBuilder = isAnchor ? WORKER_JSON_ANCHOR.get(key) : undefined;
 
     if (anchorBuilder !== undefined) {
-      const built = anchorBuilder(organization, other);
+      const built = anchorBuilder(organization, other, jsonTenantOrg);
       const serialized = built === null ? null : JSON.stringify(built);
 
       return {
@@ -2546,6 +2547,278 @@ function workerGhostOf(organization: Organization): Organization {
   return ghost;
 }
 
+type WorkerRoutineSetup = (
+  db: pg.Client,
+  organizations: { north: Organization; south: Organization },
+  onCleanup: (restore: () => void) => void,
+) => Promise<void>;
+
+async function syncRefundAttemptUpdatedAt(
+  db: pg.Client,
+  organizations: { north: Organization; south: Organization },
+  onCleanup: (restore: () => void) => void,
+) {
+  const northRow = seededRow(
+    organizations.north,
+    "public.contribution_refund_attempts",
+  );
+
+  const southRow = seededRow(
+    organizations.south,
+    "public.contribution_refund_attempts",
+  );
+
+  const prevNorth = northRow.updated_at;
+  const prevSouth = southRow.updated_at;
+
+  const { rows } = await db.query(
+    "SELECT id, updated_at::text AS updated_at FROM public.contribution_refund_attempts WHERE id = ANY($1::uuid[])",
+    [[String(northRow.id), String(southRow.id)]],
+  );
+
+  const byId = new Map(
+    z
+      .array(z.object({ id: z.string(), updated_at: z.string() }))
+      .parse(rows)
+      .map((entry) => [entry.id, entry.updated_at]),
+  );
+
+  const nextNorth = byId.get(String(northRow.id));
+  const nextSouth = byId.get(String(southRow.id));
+
+  if (nextNorth !== undefined) {
+    northRow.updated_at = nextNorth;
+  }
+
+  if (nextSouth !== undefined) {
+    southRow.updated_at = nextSouth;
+  }
+
+  onCleanup(() => {
+    northRow.updated_at = prevNorth;
+    southRow.updated_at = prevSouth;
+  });
+}
+
+const setupReverseImportChunk: WorkerRoutineSetup = async (db) => {
+  await db.query(
+    "ALTER TABLE private.import_batches DISABLE TRIGGER import_batches_start_updated",
+  );
+  await db.query(
+    "UPDATE private.import_batches SET state = 'reversing', phase = 'reverse', attempt = 1, lease_until = clock_timestamp() + interval '1 hour'",
+  );
+  await db.query(
+    "ALTER TABLE private.import_batches ENABLE ALWAYS TRIGGER import_batches_start_updated",
+  );
+};
+
+const setupReduceDeferredDispute: WorkerRoutineSetup = async (db) => {
+  await db.query(
+    `UPDATE public.stripe_connect_events
+        SET process_attempts = 1,
+            processing_status = 'processed',
+            processing_outcome = '{"dispute_attempt":1}'::jsonb`,
+  );
+};
+
+const setupRecordMailSuppressionAudit: WorkerRoutineSetup = async (db) => {
+  await db.query("UPDATE public.email_send_logs SET status = 'suppressed'");
+};
+
+const setupEnsureRoutingReview: WorkerRoutineSetup = async (db) => {
+  await db.query("DELETE FROM public.support_inbound_routing_reviews");
+};
+
+const setupReleaseInboundDispatch: WorkerRoutineSetup = async (db) => {
+  await db.query(
+    `UPDATE public.email_inbound_messages AS m
+        SET initial_dispatch_request_id = (
+          SELECT w.id
+            FROM public.workflow_dispatch_requests AS w
+           WHERE w.tenant_id = m.tenant_id
+           LIMIT 1
+        )`,
+  );
+};
+
+const setupMailDeliveryRepair: WorkerRoutineSetup = async (db) => {
+  await db.query("SET LOCAL session_replication_role = replica");
+  await db.query(
+    `UPDATE public.email_send_logs
+        SET status = 'sent',
+            sent_at = COALESCE(sent_at, now()),
+            purpose = 'receipt',
+            source_kind = 'staged_gift',
+            source_id = staged_gift_id
+      WHERE staged_gift_id IS NOT NULL`,
+  );
+  await db.query(
+    `UPDATE public.staged_gifts
+        SET receipt_status = 'pending',
+            receipt_send_log_id = NULL,
+            last_error_code = NULL`,
+  );
+  await db.query("SET LOCAL session_replication_role = origin");
+};
+
+const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
+  Object.entries({
+    "public.advance_contribution_refund_attempt": async (
+      db,
+      organizations,
+      onCleanup,
+    ) => {
+      await db.query(
+        `UPDATE public.contribution_refund_attempts
+            SET state = 'claimed',
+                claimed_at = now(),
+                recovery_context = '{"approvalId":null}'::jsonb`,
+      );
+
+      await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
+    },
+    "public.check_correction_receipt_claim_current": async (db) => {
+      await db.query(
+        `UPDATE public.contribution_receipt_snapshots AS s
+            SET kind = 'email',
+                adjustment_id = (
+                  SELECT a.id
+                    FROM public.contribution_adjustments AS a
+                   WHERE a.tenant_id = s.tenant_id
+                     AND a.donation_id = s.donation_id
+                   LIMIT 1
+                )`,
+      );
+    },
+    "public.claim_due_eve_engineering_monitors": async (db) => {
+      await db.query(
+        `UPDATE public.eve_engineering_monitor_configs
+            SET enabled = true,
+                paused = false,
+                next_run_at = now() - interval '1 hour',
+                lease_token = NULL,
+                lease_expires_at = NULL`,
+      );
+    },
+    "public.contribution_refund_replay_current": async (
+      db,
+      organizations,
+      onCleanup,
+    ) => {
+      await db.query(
+        `UPDATE public.contribution_refund_attempts
+            SET state = 'claimed',
+                recovery_context = '{"parameters":{}}'::jsonb`,
+      );
+
+      await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
+    },
+    "public.converge_contribution_refund_attempt_locked": async (
+      db,
+      organizations,
+      onCleanup,
+    ) => {
+      await db.query(
+        `UPDATE public.contribution_refund_attempts
+            SET state = 'finalized',
+                finalized_at = now(),
+                provider_outcome = '{"status":"pending"}'::jsonb`,
+      );
+
+      await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
+    },
+    "public.correction_receipt_latest_attempt": async (db) => {
+      await db.query(
+        `UPDATE public.email_send_logs AS l
+            SET metadata = jsonb_build_object(
+              'receiptSnapshotId',
+              (
+                SELECT s.id
+                  FROM public.contribution_receipt_snapshots AS s
+                 WHERE s.tenant_id = l.tenant_id
+                 LIMIT 1
+              )
+            )`,
+      );
+    },
+    "public.discard_backfilled_donor_avatar": async (db) => {
+      await db.query(
+        `DELETE FROM public.media_uses
+          WHERE asset_id IN (
+            SELECT asset_id FROM public.donor_avatar_uploads
+          )`,
+      );
+    },
+    "public.ensure_contribution_approval_sla_notifications": async (db) => {
+      await db.query(
+        `UPDATE public.contribution_correction_requests AS r
+            SET posted_gift_id = NULL,
+                donation_id = (
+                  SELECT d.id
+                    FROM public.donations AS d
+                   WHERE d.tenant_id = r.tenant_id
+                     AND d.intake_format = 'legacy_header'
+                   LIMIT 1
+                ),
+                requester_assignment_id = NULL,
+                request_command_id = NULL,
+                status = 'pending'
+          WHERE posted_gift_id IS NOT NULL`,
+      );
+    },
+    "public.inbound_email_ensure_routing_review": setupEnsureRoutingReview,
+    "public.inbound_email_release_dispatch": setupReleaseInboundDispatch,
+    "public.mail_delivery_repair": setupMailDeliveryRepair,
+    "public.mail_delivery_repair_anchored": setupMailDeliveryRepair,
+    "public.prepare_media_upload_token": async (db) => {
+      await db.query("UPDATE public.media_assets SET status = 'uploading'");
+    },
+    "public.receipt_attempt_can_project": async (db) => {
+      await db.query(
+        "UPDATE public.email_send_logs SET purpose = NULL, metadata = '{}'::jsonb",
+      );
+    },
+    "public.record_mail_suppression_audit": setupRecordMailSuppressionAudit,
+    "public.reduce_deferred_dispute": setupReduceDeferredDispute,
+    "public.release_contribution_refund_claim_locked": async (
+      db,
+      organizations,
+      onCleanup,
+    ) => {
+      await db.query(
+        `UPDATE public.contribution_refund_attempts AS a
+            SET state = 'claimed',
+                provider_outcome = NULL,
+                finalized_at = NULL,
+                provider_reference_id = NULL,
+                recovery_context = jsonb_build_object(
+                  'approvalId',
+                  (
+                    SELECT r.id
+                      FROM public.contribution_correction_requests AS r
+                     WHERE r.tenant_id = a.tenant_id
+                       AND r.posted_gift_id IS NOT NULL
+                     LIMIT 1
+                  )
+                )`,
+      );
+
+      await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
+    },
+    "public.reverse_import_chunk": setupReverseImportChunk,
+    "tenant_guard.inbound_email_ensure_routing_review":
+      setupEnsureRoutingReview,
+    "tenant_guard.inbound_email_release_dispatch": setupReleaseInboundDispatch,
+    "tenant_guard.mail_delivery_repair_anchored": setupMailDeliveryRepair,
+    "tenant_guard.record_mail_suppression_audit":
+      setupRecordMailSuppressionAudit,
+    "tenant_guard.reduce_deferred_dispute": setupReduceDeferredDispute,
+    "tenant_guard.reverse_import_chunk": setupReverseImportChunk,
+  }),
+);
+
+export const WORKER_ANSWER_DIFF_ONLY_CEILING = 89;
+
 export async function sweepServiceWorkers(
   sweep: Sweep,
   routines: WorkerRoutine[],
@@ -2560,17 +2833,26 @@ export async function sweepServiceWorkers(
   await db.query("SET LOCAL track_counts = on");
   await db.query("SET LOCAL jit = off");
 
-  const before = new Map<Organization, Map<string, string>>([
+  const baseBefore = new Map<Organization, Map<string, string>>([
     [north, await fingerprint(sweep, tenantWatched, north)],
     [south, await fingerprint(sweep, tenantWatched, south)],
   ]);
 
-  const beforeUntenanted = await fingerprint(sweep, untenantedWatched, north);
+  const baseBeforeUntenanted = await fingerprint(
+    sweep,
+    untenantedWatched,
+    north,
+  );
+
+  let activeBefore = baseBefore;
+  let activeBeforeUntenanted = baseBeforeUntenanted;
 
   const findings: string[] = [];
   const exercised = new Set<string>();
   const exercisedUntenanted = new Set<string>();
   const ownReached = new Set<string>();
+  const ownReachedByEffect = new Set<string>();
+  const ownReachedByAnswerDiff = new Set<string>();
   const ownFailures = new Map<string, string>();
   const swept = sweptWorkerRoutines(routines);
   const start = Date.now();
@@ -2599,6 +2881,7 @@ export async function sweepServiceWorkers(
       organizationOf: (parameter: Parameter) => Organization | null,
       other: Organization,
       watchedOrganizations: Organization[],
+      jsonTenantOrg: Organization = other,
     ) => {
       calls += 1;
 
@@ -2614,6 +2897,7 @@ export async function sweepServiceWorkers(
           organizationOf,
           other,
           parameter.name === anchor.name,
+          jsonTenantOrg,
         );
 
         passed.push(...built.passed);
@@ -2688,7 +2972,7 @@ export async function sweepServiceWorkers(
 
             if (changedTenant.length > 0) {
               for (const organization of watchedOrganizations) {
-                const baseline = before.get(organization);
+                const baseline = activeBefore.get(organization);
 
                 const after = await fingerprint(
                   sweep,
@@ -2712,7 +2996,7 @@ export async function sweepServiceWorkers(
               );
 
               for (const [table, digest] of afterUntenanted) {
-                if (beforeUntenanted.get(table) !== digest) {
+                if (activeBeforeUntenanted.get(table) !== digest) {
                   wroteUntenanted.push(table);
                 }
               }
@@ -2762,268 +3046,456 @@ export async function sweepServiceWorkers(
       }
 
       const qualified = `${routine.schema}.${routine.name}`;
+      const routineSetup = WORKER_CALL_SETUP.get(qualified);
+      let restoreRoutineSetup: (() => void) | undefined;
 
-      const organizationSentForeign = routine.parameters.some(
-        (parameter) =>
-          parameter.name !== anchor.name && isTenantParameter(parameter),
-      );
+      if (routineSetup !== undefined) {
+        await db.query("RESET ROLE");
+        await db.query("SAVEPOINT worker_routine_setup");
+        await routineSetup(db, sweep.organizations, (restore) => {
+          restoreRoutineSetup = restore;
+        });
 
-      const secondaryIds = routine.parameters.filter(
-        (parameter) =>
-          parameter.name !== anchor.name &&
-          !isGuardParameter(parameter) &&
-          (workerTarget(routine, parameter) !== null ||
-            parameter.type.startsWith("json")),
-      );
+        const previousSeen = seen;
+        const afterSetup = await readCounters(sweep);
 
-      const checkUntenanted = (
-        tables: string[],
-        phase: "cross" | "body" | "missing_anchor",
-      ) => {
-        const allowed = WORKER_UNTENANTED_WRITES_BY_DESIGN.get(qualified);
-        const unexpected: string[] = [];
-
-        for (const table of tables) {
-          if (
-            allowed &&
-            allowed.phases.includes(phase) &&
-            allowed.tables.includes(table)
-          ) {
-            exercisedUntenanted.add(
-              `WORKER_UNTENANTED_WRITES_BY_DESIGN ${qualified} ${table}`,
-            );
-          } else {
-            unexpected.push(`untenanted:${table}`);
-          }
-        }
-
-        return unexpected;
-      };
-
-      let ownOkNorth = false;
-      let ownOkSouth = false;
-
-      for (const [own, label] of [
-        [north, "north"],
-        [south, "south"],
-      ] as const) {
-        const ownOutcome = await invoke(routine, anchor, () => own, own, [own]);
-
-        const unknownAnchor = ownOutcome.answer.includes('"unknown_anchor"');
-
-        let reachedOwn = false;
-
-        if (ownOutcome.ok && !unknownAnchor) {
-          const ownWrote =
-            (ownOutcome.wrote.get(own)?.length ?? 0) > 0 ||
-            ownOutcome.wroteUntenanted.length > 0;
-
-          const ownReturned = (ownOutcome.returned.get(own)?.length ?? 0) > 0;
-
-          if (ownWrote || ownReturned) {
-            reachedOwn = true;
-          } else {
-            const ghostOwn = workerGhostOf(own);
-
-            const ghostOutcome = await invoke(
-              routine,
-              anchor,
-              (parameter) => (parameter.name === anchor.name ? ghostOwn : own),
-              own,
-              [],
-            );
-
-            reachedOwn = ownOutcome.answer !== ghostOutcome.answer;
-          }
-        }
-
-        if (reachedOwn) {
-          if (label === "north") {
-            ownOkNorth = true;
-          } else {
-            ownOkSouth = true;
-          }
-        } else if (!ownFailures.has(routine.signature)) {
-          ownFailures.set(
-            routine.signature,
-            ownOutcome.ok
-              ? `${label}: no-op (${ownOutcome.answer.slice(0, 120)})`
-              : `${label}: ${ownOutcome.answer.slice(0, 160)}`,
-          );
-        }
-      }
-
-      if (ownOkNorth && ownOkSouth) {
-        ownReached.add(routine.signature);
-      }
-
-      for (const [own, foreign, direction] of [
-        [north, south, "north -> south"],
-        [south, north, "south -> north"],
-      ] as const) {
-        const crossWatched = organizationSentForeign
-          ? [foreign, own]
-          : [foreign];
-
-        const cross = await invoke(
-          routine,
-          anchor,
-          (parameter) => (parameter.name === anchor.name ? own : foreign),
-          foreign,
-          crossWatched,
+        const setupChangedTenant = watched.filter(
+          ({ column }, position) =>
+            column !== null && afterSetup[position] !== previousSeen[position],
         );
 
-        const crossWroteForeign = cross.wrote.get(foreign) ?? [];
+        const setupChangedUntenanted = watched.filter(
+          ({ column }, position) =>
+            column === null && afterSetup[position] !== previousSeen[position],
+        );
 
-        const crossWroteOwn = organizationSentForeign
-          ? (cross.wrote.get(own) ?? [])
-          : [];
+        if (setupChangedTenant.length > 0) {
+          const nextNorth = new Map(baseBefore.get(north));
+          const nextSouth = new Map(baseBefore.get(south));
 
-        const crossReturnedForeign = cross.returned.get(foreign) ?? [];
-
-        const crossReturnedOwn = organizationSentForeign
-          ? (cross.returned.get(own) ?? [])
-          : [];
-
-        const crossWroteAll = [
-          ...crossWroteForeign,
-          ...crossWroteOwn.map((table) => `own:${table}`),
-          ...checkUntenanted(cross.wroteUntenanted, "cross"),
-        ];
-
-        const crossReturnedAll = [
-          ...crossReturnedForeign.slice(0, 3),
-          ...crossReturnedOwn.slice(0, 3).map((mark) => `own:${mark}`),
-        ];
-
-        if (crossWroteAll.length > 0) {
-          findings.push(
-            `${routine.signature} (${direction}, anchor ${anchor.name}, every other argument foreign) wrote ${crossWroteAll.join(", ")}`,
-          );
-        }
-
-        if (crossReturnedAll.length > 0) {
-          findings.push(
-            `${routine.signature} (${direction}, anchor ${anchor.name}, every other argument foreign) returned ${crossReturnedAll.join(", ")}`,
-          );
-        }
-
-        if (secondaryIds.length > 0) {
-          const bodyVariants: [
-            string,
-            (parameter: Parameter) => Organization | null,
-          ][] = [
-            [
-              "matching guards with all secondary IDs foreign",
-              (parameter) =>
-                parameter.name === anchor.name || isGuardParameter(parameter)
-                  ? own
-                  : foreign,
-            ],
-            ...(secondaryIds.length > 1
-              ? secondaryIds.map(
-                  (
-                    secondary,
-                  ): [
-                    string,
-                    (parameter: Parameter) => Organization | null,
-                  ] => [
-                    `matching guards with only ${secondary.name} foreign`,
-                    (parameter) =>
-                      parameter.name === secondary.name ? foreign : own,
-                  ],
-                )
-              : []),
-          ];
-
-          const designed = WORKER_WRITES_BY_DESIGN.get(qualified);
-
-          for (const [label, selector] of bodyVariants) {
-            const outcome = await invoke(routine, anchor, selector, foreign, [
-              foreign,
-            ]);
-
-            const bodyWrote = outcome.wrote.get(foreign) ?? [];
-            const bodyReturned = outcome.returned.get(foreign) ?? [];
-
-            for (const table of bodyWrote) {
-              if (designed?.tables.includes(table)) {
-                exercised.add(`WORKER_WRITES_BY_DESIGN ${qualified} ${table}`);
-              }
-            }
-
-            const unexpected = [
-              ...bodyWrote.filter((table) => !designed?.tables.includes(table)),
-              ...checkUntenanted(outcome.wroteUntenanted, "body"),
-            ];
-
-            if (unexpected.length > 0) {
-              findings.push(
-                `${routine.signature} (${direction}, anchor ${anchor.name}, ${label}) wrote ${unexpected.join(", ")}`,
-              );
-            }
-
-            if (bodyReturned.length > 0) {
-              findings.push(
-                `${routine.signature} (${direction}, anchor ${anchor.name}, ${label}) returned ${bodyReturned.slice(0, 3).join(", ")}`,
-              );
-            }
+          for (const [table, digest] of await fingerprint(
+            sweep,
+            setupChangedTenant,
+            north,
+          )) {
+            nextNorth.set(table, digest);
           }
+
+          for (const [table, digest] of await fingerprint(
+            sweep,
+            setupChangedTenant,
+            south,
+          )) {
+            nextSouth.set(table, digest);
+          }
+
+          activeBefore = new Map([
+            [north, nextNorth],
+            [south, nextSouth],
+          ]);
         }
+
+        if (setupChangedUntenanted.length > 0) {
+          const nextUntenanted = new Map(baseBeforeUntenanted);
+
+          for (const [table, digest] of await fingerprint(
+            sweep,
+            setupChangedUntenanted,
+            north,
+          )) {
+            nextUntenanted.set(table, digest);
+          }
+
+          activeBeforeUntenanted = nextUntenanted;
+        }
+
+        seen = afterSetup;
+        seenTotal = await readCounterTotal(sweep);
+        await db.query("SET LOCAL ROLE service_role");
+        await db.query("SAVEPOINT worker_call");
       }
 
-      for (const [kind, anchorOrganization] of [
-        ["non-existent anchor", workerGhostOf(north)],
-        ["missing (NULL) anchor", null],
-      ] as const) {
-        for (const [otherLabel, otherOrganization] of [
-          ["north", north],
-          ["south", south],
+      try {
+        const organizationSentForeign = routine.parameters.some(
+          (parameter) =>
+            parameter.name !== anchor.name && isTenantParameter(parameter),
+        );
+
+        const anchorJsonKey = `${routine.name}.${unprefixed(anchor)}`;
+
+        const jsonTenantSentForeign =
+          anchor.type.startsWith("json") &&
+          WORKER_JSON_TENANT_ANCHORS.has(anchorJsonKey);
+
+        const secondaryIds = routine.parameters.filter(
+          (parameter) =>
+            parameter.name !== anchor.name &&
+            !isGuardParameter(parameter) &&
+            (workerTarget(routine, parameter) !== null ||
+              parameter.type.startsWith("json")),
+        );
+
+        const checkUntenanted = (
+          tables: string[],
+          phase: "cross" | "body" | "missing_anchor",
+        ) => {
+          const allowed = WORKER_UNTENANTED_WRITES_BY_DESIGN.get(qualified);
+          const unexpected: string[] = [];
+
+          for (const table of tables) {
+            if (
+              allowed &&
+              allowed.phases.includes(phase) &&
+              allowed.tables.includes(table)
+            ) {
+              exercisedUntenanted.add(
+                `WORKER_UNTENANTED_WRITES_BY_DESIGN ${qualified} ${table}`,
+              );
+            } else {
+              unexpected.push(`untenanted:${table}`);
+            }
+          }
+
+          return unexpected;
+        };
+
+        let ownOkNorth = false;
+        let ownOkSouth = false;
+        let ownEffectNorth = false;
+        let ownEffectSouth = false;
+
+        for (const [own, other, label] of [
+          [north, south, "north"],
+          [south, north, "south"],
         ] as const) {
-          const outcome = await invoke(
+          const ownOutcome = await invoke(routine, anchor, () => own, own, [
+            own,
+            other,
+          ]);
+
+          const ownWroteOther = ownOutcome.wrote.get(other) ?? [];
+          const ownReturnedOther = ownOutcome.returned.get(other) ?? [];
+          const designedOwn = WORKER_WRITES_BY_DESIGN.get(qualified);
+
+          for (const table of ownWroteOther) {
+            if (designedOwn?.tables.includes(table)) {
+              exercised.add(`WORKER_WRITES_BY_DESIGN ${qualified} ${table}`);
+            }
+          }
+
+          const unexpectedOwnOtherWrites = ownWroteOther.filter(
+            (table) => !designedOwn?.tables.includes(table),
+          );
+
+          if (unexpectedOwnOtherWrites.length > 0) {
+            findings.push(
+              `${routine.signature} (${label} own call, anchor ${anchor.name}) wrote foreign ${unexpectedOwnOtherWrites.join(", ")}`,
+            );
+          }
+
+          if (ownReturnedOther.length > 0) {
+            findings.push(
+              `${routine.signature} (${label} own call, anchor ${anchor.name}) returned foreign ${ownReturnedOther.slice(0, 3).join(", ")}`,
+            );
+          }
+
+          const unknownAnchor = ownOutcome.answer.includes('"unknown_anchor"');
+
+          let reachedOwn = false;
+          let reachedByEffect = false;
+
+          if (ownOutcome.ok && !unknownAnchor) {
+            const ownWrote =
+              (ownOutcome.wrote.get(own)?.length ?? 0) > 0 ||
+              ownOutcome.wroteUntenanted.length > 0;
+
+            const ownReturned = (ownOutcome.returned.get(own)?.length ?? 0) > 0;
+
+            if (ownWrote || ownReturned) {
+              reachedOwn = true;
+              reachedByEffect = true;
+            } else {
+              const ghostOwn = workerGhostOf(own);
+
+              const ghostOutcome = await invoke(
+                routine,
+                anchor,
+                (parameter) =>
+                  parameter.name === anchor.name ? ghostOwn : own,
+                own,
+                [],
+              );
+
+              reachedOwn = ownOutcome.answer !== ghostOutcome.answer;
+            }
+          }
+
+          if (reachedOwn) {
+            if (label === "north") {
+              ownOkNorth = true;
+              ownEffectNorth = reachedByEffect;
+            } else {
+              ownOkSouth = true;
+              ownEffectSouth = reachedByEffect;
+            }
+          } else if (!ownFailures.has(routine.signature)) {
+            ownFailures.set(
+              routine.signature,
+              ownOutcome.ok
+                ? `${label}: no-op (${ownOutcome.answer.slice(0, 120)})`
+                : `${label}: ${ownOutcome.answer.slice(0, 160)}`,
+            );
+          }
+        }
+
+        if (ownOkNorth && ownOkSouth) {
+          ownReached.add(routine.signature);
+
+          if (ownEffectNorth && ownEffectSouth) {
+            ownReachedByEffect.add(routine.signature);
+          } else {
+            ownReachedByAnswerDiff.add(routine.signature);
+          }
+        }
+
+        for (const [own, foreign, direction] of [
+          [north, south, "north -> south"],
+          [south, north, "south -> north"],
+        ] as const) {
+          const crossWatched = organizationSentForeign
+            ? [foreign, own]
+            : [foreign];
+
+          const cross = await invoke(
             routine,
             anchor,
-            (parameter) =>
-              parameter.name === anchor.name
-                ? anchorOrganization
-                : otherOrganization,
-            otherOrganization,
-            [north, south],
+            (parameter) => (parameter.name === anchor.name ? own : foreign),
+            foreign,
+            crossWatched,
           );
 
-          const wroteNorth = outcome.wrote.get(north) ?? [];
-          const wroteSouth = outcome.wrote.get(south) ?? [];
+          const crossWroteForeign = cross.wrote.get(foreign) ?? [];
 
-          const unexpectedUntenanted = checkUntenanted(
-            outcome.wroteUntenanted,
-            "missing_anchor",
-          );
+          const crossWroteOwn = organizationSentForeign
+            ? (cross.wrote.get(own) ?? [])
+            : [];
 
-          const leakedNorth = outcome.returned.get(north) ?? [];
-          const leakedSouth = outcome.returned.get(south) ?? [];
+          const crossReturnedForeign = cross.returned.get(foreign) ?? [];
 
-          if (
-            wroteNorth.length > 0 ||
-            wroteSouth.length > 0 ||
-            unexpectedUntenanted.length > 0
-          ) {
+          const crossReturnedOwn = organizationSentForeign
+            ? (cross.returned.get(own) ?? [])
+            : [];
+
+          const crossWroteAll = [
+            ...crossWroteForeign,
+            ...crossWroteOwn.map((table) => `own:${table}`),
+            ...checkUntenanted(cross.wroteUntenanted, "cross"),
+          ];
+
+          const crossReturnedAll = [
+            ...crossReturnedForeign.slice(0, 3),
+            ...crossReturnedOwn.slice(0, 3).map((mark) => `own:${mark}`),
+          ];
+
+          if (crossWroteAll.length > 0) {
             findings.push(
-              `${routine.signature} (${kind} on ${anchor.name}, other arguments from ${otherLabel}) wrote ${[
-                ...wroteNorth.map((table) => `north:${table}`),
-                ...wroteSouth.map((table) => `south:${table}`),
-                ...unexpectedUntenanted,
-              ].join(", ")}`,
+              `${routine.signature} (${direction}, anchor ${anchor.name}, every other argument foreign) wrote ${crossWroteAll.join(", ")}`,
             );
           }
 
-          if (leakedNorth.length > 0 || leakedSouth.length > 0) {
+          if (crossReturnedAll.length > 0) {
             findings.push(
-              `${routine.signature} (${kind} on ${anchor.name}, other arguments from ${otherLabel}) returned ${[
-                ...leakedNorth.slice(0, 2).map((mark) => `north:${mark}`),
-                ...leakedSouth.slice(0, 2).map((mark) => `south:${mark}`),
-              ].join(", ")}`,
+              `${routine.signature} (${direction}, anchor ${anchor.name}, every other argument foreign) returned ${crossReturnedAll.join(", ")}`,
             );
           }
+
+          if (organizationSentForeign || jsonTenantSentForeign) {
+            const onlyOrg = await invoke(
+              routine,
+              anchor,
+              (parameter) => {
+                if (
+                  organizationSentForeign &&
+                  parameter.name !== anchor.name &&
+                  isTenantParameter(parameter)
+                ) {
+                  return foreign;
+                }
+
+                if (
+                  jsonTenantSentForeign &&
+                  routine.name === "append_eve_shared_context_claim" &&
+                  parameter.name === "p_conflict"
+                ) {
+                  return null;
+                }
+
+                return own;
+              },
+              own,
+              [foreign, own],
+              jsonTenantSentForeign ? foreign : own,
+            );
+
+            const onlyOrgWroteAll = [
+              ...(onlyOrg.wrote.get(foreign) ?? []),
+              ...(onlyOrg.wrote.get(own) ?? []).map((table) => `own:${table}`),
+              ...checkUntenanted(onlyOrg.wroteUntenanted, "cross"),
+            ];
+
+            const onlyOrgReturnedAll = [
+              ...(onlyOrg.returned.get(foreign) ?? []).slice(0, 3),
+              ...(onlyOrg.returned.get(own) ?? [])
+                .slice(0, 3)
+                .map((mark) => `own:${mark}`),
+            ];
+
+            if (onlyOrgWroteAll.length > 0) {
+              findings.push(
+                `${routine.signature} (${direction}, anchor ${anchor.name}, only organization foreign) wrote ${onlyOrgWroteAll.join(", ")}`,
+              );
+            }
+
+            if (onlyOrgReturnedAll.length > 0) {
+              findings.push(
+                `${routine.signature} (${direction}, anchor ${anchor.name}, only organization foreign) returned ${onlyOrgReturnedAll.join(", ")}`,
+              );
+            }
+          }
+
+          if (secondaryIds.length > 0) {
+            const bodyVariants: [
+              string,
+              (parameter: Parameter) => Organization | null,
+            ][] = [
+              [
+                "matching guards with all secondary IDs foreign",
+                (parameter) =>
+                  parameter.name === anchor.name || isGuardParameter(parameter)
+                    ? own
+                    : foreign,
+              ],
+              ...(secondaryIds.length > 1
+                ? secondaryIds.map(
+                    (
+                      secondary,
+                    ): [
+                      string,
+                      (parameter: Parameter) => Organization | null,
+                    ] => [
+                      `matching guards with only ${secondary.name} foreign`,
+                      (parameter) =>
+                        parameter.name === secondary.name ? foreign : own,
+                    ],
+                  )
+                : []),
+            ];
+
+            const designed = WORKER_WRITES_BY_DESIGN.get(qualified);
+
+            for (const [label, selector] of bodyVariants) {
+              const outcome = await invoke(routine, anchor, selector, foreign, [
+                foreign,
+              ]);
+
+              const bodyWrote = outcome.wrote.get(foreign) ?? [];
+              const bodyReturned = outcome.returned.get(foreign) ?? [];
+
+              for (const table of bodyWrote) {
+                if (designed?.tables.includes(table)) {
+                  exercised.add(
+                    `WORKER_WRITES_BY_DESIGN ${qualified} ${table}`,
+                  );
+                }
+              }
+
+              const unexpected = [
+                ...bodyWrote.filter(
+                  (table) => !designed?.tables.includes(table),
+                ),
+                ...checkUntenanted(outcome.wroteUntenanted, "body"),
+              ];
+
+              if (unexpected.length > 0) {
+                findings.push(
+                  `${routine.signature} (${direction}, anchor ${anchor.name}, ${label}) wrote ${unexpected.join(", ")}`,
+                );
+              }
+
+              if (bodyReturned.length > 0) {
+                findings.push(
+                  `${routine.signature} (${direction}, anchor ${anchor.name}, ${label}) returned ${bodyReturned.slice(0, 3).join(", ")}`,
+                );
+              }
+            }
+          }
+        }
+
+        for (const [kind, anchorOrganization] of [
+          ["non-existent anchor", workerGhostOf(north)],
+          ["missing (NULL) anchor", null],
+        ] as const) {
+          for (const [otherLabel, otherOrganization] of [
+            ["north", north],
+            ["south", south],
+          ] as const) {
+            const outcome = await invoke(
+              routine,
+              anchor,
+              (parameter) =>
+                parameter.name === anchor.name
+                  ? anchorOrganization
+                  : otherOrganization,
+              otherOrganization,
+              [north, south],
+            );
+
+            const wroteNorth = outcome.wrote.get(north) ?? [];
+            const wroteSouth = outcome.wrote.get(south) ?? [];
+
+            const unexpectedUntenanted = checkUntenanted(
+              outcome.wroteUntenanted,
+              "missing_anchor",
+            );
+
+            const leakedNorth = outcome.returned.get(north) ?? [];
+            const leakedSouth = outcome.returned.get(south) ?? [];
+
+            if (
+              wroteNorth.length > 0 ||
+              wroteSouth.length > 0 ||
+              unexpectedUntenanted.length > 0
+            ) {
+              findings.push(
+                `${routine.signature} (${kind} on ${anchor.name}, other arguments from ${otherLabel}) wrote ${[
+                  ...wroteNorth.map((table) => `north:${table}`),
+                  ...wroteSouth.map((table) => `south:${table}`),
+                  ...unexpectedUntenanted,
+                ].join(", ")}`,
+              );
+            }
+
+            if (leakedNorth.length > 0 || leakedSouth.length > 0) {
+              findings.push(
+                `${routine.signature} (${kind} on ${anchor.name}, other arguments from ${otherLabel}) returned ${[
+                  ...leakedNorth.slice(0, 2).map((mark) => `north:${mark}`),
+                  ...leakedSouth.slice(0, 2).map((mark) => `south:${mark}`),
+                ].join(", ")}`,
+              );
+            }
+          }
+        }
+      } finally {
+        if (routineSetup !== undefined) {
+          await db.query("ROLLBACK TO SAVEPOINT worker_routine_setup");
+          await db.query("RELEASE SAVEPOINT worker_routine_setup");
+          restoreRoutineSetup?.();
+          activeBefore = baseBefore;
+          activeBeforeUntenanted = baseBeforeUntenanted;
+          seen = await readCounters(sweep);
+          seenTotal = await readCounterTotal(sweep);
+          await db.query("SET LOCAL ROLE service_role");
+          await db.query("SAVEPOINT worker_call");
         }
       }
     }
@@ -3039,6 +3511,8 @@ export async function sweepServiceWorkers(
     durationMs: Date.now() - start,
     findings,
     ownReached,
+    ownReachedByEffect,
+    ownReachedByAnswerDiff,
     ownFailures,
     unexercisedWrites: [
       ...[...WORKER_WRITES_BY_DESIGN]

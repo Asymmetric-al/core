@@ -757,9 +757,122 @@ describe.skipIf(!ADMIN_URL)(
           expect(dispatched[0]?.envelope.dispatchRequestId).toBe(
             created.request.id,
           );
+          await expect(
+            fingerprint(sweep, tenantWatched, south),
+          ).resolves.toEqual(beforeSouth);
+
+          const southLinkedInboundId = randomUUID();
+
+          const northCrossInbound = await createOrReuseDispatchRequest(client, {
+            tenantId: north.side.tenant,
+            productArea: "email",
+            workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+            subject: {
+              type: "email_inbound_message",
+              id: southLinkedInboundId,
+            },
+            idempotencyKey: `inbound-email/re_cross_${randomUUID().slice(0, 12)}`,
+          });
+
+          await db.query(
+            `INSERT INTO public.email_inbound_messages
+               (id, tenant_id, resend_email_id, from_email, subject, to_recipients, initial_dispatch_request_id)
+             VALUES ($1, $2, $3, 'giver@example.test', 'South linked to north dispatch', ARRAY['help@south.example.test'], $4)`,
+            [
+              southLinkedInboundId,
+              south.side.tenant,
+              `re_cross_link_${randomUUID().slice(0, 10)}`,
+              northCrossInbound.request.id,
+            ],
+          );
+
+          const crossInboundBeforeSouth = await fingerprint(
+            sweep,
+            tenantWatched,
+            south,
+          );
+
+          const crossInboundOutcome = await dispatchWithWorkClaim(
+            {
+              client,
+              dispatcher: async (input) => {
+                dispatched.push(input);
+
+                return {
+                  dispatched: true,
+                  eventIds: [`evt_${randomUUID()}`],
+                  error: null,
+                };
+              },
+            },
+            northCrossInbound.request,
+            "ledger-cross-inbound-filter-test",
+          );
+
+          expect(crossInboundOutcome.outcome).toBe("already_dispatched");
+          expect(crossInboundOutcome.request.lastErrorCode).toBe(
+            "inbound_dispatch_superseded",
+          );
+          expect(dispatched).toHaveLength(1);
+          await expect(
+            fingerprint(sweep, tenantWatched, south),
+          ).resolves.toEqual(crossInboundBeforeSouth);
+
+          const southUnlinkedInboundId = randomUUID();
+
+          const northCrossResume = await createOrReuseDispatchRequest(client, {
+            tenantId: north.side.tenant,
+            productArea: "email",
+            workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+            subject: {
+              type: "email_inbound_message",
+              id: southUnlinkedInboundId,
+            },
+            idempotencyKey: `inbound-email-resume/${southUnlinkedInboundId}/attempt-1`,
+          });
+
+          await db.query(
+            `INSERT INTO public.email_inbound_messages
+               (id, tenant_id, resend_email_id, from_email, subject, to_recipients, initial_dispatch_request_id)
+             VALUES ($1, $2, $3, 'giver@example.test', 'South unlinked for resume claim', ARRAY['help@south.example.test'], NULL)`,
+            [
+              southUnlinkedInboundId,
+              south.side.tenant,
+              `re_cross_resume_${randomUUID().slice(0, 10)}`,
+            ],
+          );
+
+          const crossResumeBeforeSouth = await fingerprint(
+            sweep,
+            tenantWatched,
+            south,
+          );
+
+          const crossResumeOutcome = await dispatchWithWorkClaim(
+            {
+              client,
+              dispatcher: async (input) => {
+                dispatched.push(input);
+
+                return {
+                  dispatched: true,
+                  eventIds: [`evt_${randomUUID()}`],
+                  error: null,
+                };
+              },
+            },
+            northCrossResume.request,
+            "ledger-cross-resume-filter-test",
+          );
+
+          expect(crossResumeOutcome.outcome).toBe("already_dispatched");
+          expect(crossResumeOutcome.request.lastErrorCode).toBe(
+            "inbound_resume_superseded",
+          );
+          expect(dispatched).toHaveLength(1);
 
           const afterSouth = await fingerprint(sweep, tenantWatched, south);
-          expect(afterSouth).toEqual(beforeSouth);
+          expect(afterSouth).toEqual(crossResumeBeforeSouth);
           expect(requests.unexpected).toEqual([]);
         }),
       60_000,
@@ -963,13 +1076,16 @@ describe.skipIf(!ADMIN_URL)(
           const northDispatchId = randomUUID();
           const southInboundId = randomUUID();
           const southDispatchId = randomUUID();
+          const southLinkedInboundId = randomUUID();
+          const northCrossDispatchId = randomUUID();
 
           await db.query(
             `INSERT INTO public.workflow_dispatch_requests
                (id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status)
              VALUES
                ($1, $2, 'email', $3, 'email_inbound_message', $4, $5, 'dispatched'),
-               ($6, $7, 'email', $3, 'email_inbound_message', $8, $9, 'dispatched')`,
+               ($6, $7, 'email', $3, 'email_inbound_message', $8, $9, 'dispatched'),
+               ($10, $2, 'email', $3, 'email_inbound_message', $11, $12, 'dispatched')`,
             [
               northDispatchId,
               north.side.tenant,
@@ -980,6 +1096,9 @@ describe.skipIf(!ADMIN_URL)(
               south.side.tenant,
               southInboundId,
               `inbound-email-row/${southInboundId}`,
+              northCrossDispatchId,
+              southLinkedInboundId,
+              `inbound-email-row/${southLinkedInboundId}`,
             ],
           );
 
@@ -988,7 +1107,8 @@ describe.skipIf(!ADMIN_URL)(
                (id, tenant_id, resend_email_id, received_via_connection, from_email, subject, to_recipients, initial_dispatch_request_id, body_retrieval_status)
              VALUES
                ($1, $2, $3, true, 'giver@example.test', 'North connected', ARRAY['help@north.example.test'], $4, 'pending'),
-               ($5, $6, $7, true, 'giver@example.test', 'South connected', ARRAY['help@south.example.test'], $8, 'pending')`,
+               ($5, $6, $7, true, 'giver@example.test', 'South connected', ARRAY['help@south.example.test'], $8, 'pending'),
+               ($9, $6, $10, true, 'giver@example.test', 'South linked cross dispatch', ARRAY['help@south.example.test'], $11, 'pending')`,
             [
               northInboundId,
               north.side.tenant,
@@ -998,6 +1118,9 @@ describe.skipIf(!ADMIN_URL)(
               south.side.tenant,
               `re_sconn_${randomUUID().slice(0, 10)}`,
               southDispatchId,
+              southLinkedInboundId,
+              `re_slink_${randomUUID().slice(0, 10)}`,
+              northCrossDispatchId,
             ],
           );
 
@@ -1030,6 +1153,14 @@ describe.skipIf(!ADMIN_URL)(
             });
 
             expect(matchingCrossDispatch).toBe(true);
+
+            const foreignLinkedInboundClaim = await claimInboundRun(client, {
+              tenantId: north.side.tenant,
+              inboundEmailRowId: southLinkedInboundId,
+              dispatchRequestId: northCrossDispatchId,
+            });
+
+            expect(foreignLinkedInboundClaim).toBe(false);
 
             await expect(
               loadInboundEmailForWorkflow(client, {

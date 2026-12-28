@@ -952,6 +952,55 @@ describe.skipIf(!ADMIN_URL)(
             $fn$;
             REVOKE ALL ON FUNCTION public.zz_al2261_untenanted_writer(uuid, uuid) FROM PUBLIC, anon, authenticated;
             GRANT EXECUTE ON FUNCTION public.zz_al2261_untenanted_writer(uuid, uuid) TO service_role;
+
+            CREATE FUNCTION public.zz_al2261_org_hidden_by_second_id(
+              p_tenant_id uuid,
+              p_contact_id uuid,
+              p_task_id uuid
+            )
+            RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $fn$
+            DECLARE
+              v_owner uuid;
+            BEGIN
+              SELECT tenant_id INTO v_owner FROM public.support_contacts WHERE id = p_contact_id;
+              IF v_owner IS NULL OR NOT EXISTS (
+                SELECT 1 FROM public.missionary_tasks WHERE id = p_task_id AND tenant_id = v_owner
+              ) THEN
+                RAISE EXCEPTION 'task_mismatch' USING ERRCODE = '42501';
+              END IF;
+              UPDATE public.support_contacts SET name = 'org-ignored' WHERE id = p_contact_id;
+            END
+            $fn$;
+            REVOKE ALL ON FUNCTION public.zz_al2261_org_hidden_by_second_id(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+            GRANT EXECUTE ON FUNCTION public.zz_al2261_org_hidden_by_second_id(uuid, uuid, uuid) TO service_role;
+
+            CREATE FUNCTION public.zz_al2261_own_writes_all(p_tenant_id uuid, p_contact_id uuid)
+            RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $fn$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM public.support_contacts WHERE id = p_contact_id AND tenant_id = p_tenant_id
+              ) THEN
+                RAISE EXCEPTION 'not_found' USING ERRCODE = '42501';
+              END IF;
+              UPDATE public.support_contacts SET name = 'everyone-tampered';
+            END
+            $fn$;
+            REVOKE ALL ON FUNCTION public.zz_al2261_own_writes_all(uuid, uuid) FROM PUBLIC, anon, authenticated;
+            GRANT EXECUTE ON FUNCTION public.zz_al2261_own_writes_all(uuid, uuid) TO service_role;
+
+            CREATE FUNCTION public.zz_al2261_own_reads_all(p_tenant_id uuid, p_contact_id uuid)
+            RETURNS text LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $fn$
+            BEGIN
+              IF NOT EXISTS (
+                SELECT 1 FROM public.support_contacts WHERE id = p_contact_id AND tenant_id = p_tenant_id
+              ) THEN
+                RAISE EXCEPTION 'not_found' USING ERRCODE = '42501';
+              END IF;
+              RETURN (SELECT string_agg(name || ' ' || email, ',') FROM public.support_contacts);
+            END
+            $fn$;
+            REVOKE ALL ON FUNCTION public.zz_al2261_own_reads_all(uuid, uuid) FROM PUBLIC, anon, authenticated;
+            GRANT EXECUTE ON FUNCTION public.zz_al2261_own_reads_all(uuid, uuid) TO service_role;
           `);
 
           const writeIgnored = await sweepServiceWorkers(sweep, [
@@ -1091,6 +1140,76 @@ describe.skipIf(!ADMIN_URL)(
               (line) =>
                 line.includes("south -> north") &&
                 line.includes("untenanted:auth.users"),
+            ),
+          ).toBe(true);
+
+          const orgHiddenBySecondId = await sweepServiceWorkers(sweep, [
+            {
+              schema: "public",
+              name: "zz_al2261_org_hidden_by_second_id",
+              signature:
+                "public.zz_al2261_org_hidden_by_second_id(uuid, uuid, uuid)",
+              parameters: [
+                { name: "p_tenant_id", type: "uuid", optional: false },
+                { name: "p_contact_id", type: "uuid", optional: false },
+                { name: "p_task_id", type: "uuid", optional: false },
+              ],
+            },
+          ]);
+
+          expect(
+            orgHiddenBySecondId.findings.some(
+              (line) =>
+                line.includes("north -> south") &&
+                line.includes("only organization foreign") &&
+                line.includes("own:public.support_contacts"),
+            ),
+          ).toBe(true);
+          expect(
+            orgHiddenBySecondId.findings.some(
+              (line) =>
+                line.includes("south -> north") &&
+                line.includes("only organization foreign") &&
+                line.includes("own:public.support_contacts"),
+            ),
+          ).toBe(true);
+
+          const ownWritesAll = await sweepServiceWorkers(sweep, [
+            {
+              schema: "public",
+              name: "zz_al2261_own_writes_all",
+              signature: "public.zz_al2261_own_writes_all(uuid, uuid)",
+              parameters: [
+                { name: "p_tenant_id", type: "uuid", optional: false },
+                { name: "p_contact_id", type: "uuid", optional: false },
+              ],
+            },
+          ]);
+
+          expect(
+            ownWritesAll.findings.some(
+              (line) =>
+                line.includes("own call") &&
+                line.includes("wrote foreign public.support_contacts"),
+            ),
+          ).toBe(true);
+
+          const ownReadsAll = await sweepServiceWorkers(sweep, [
+            {
+              schema: "public",
+              name: "zz_al2261_own_reads_all",
+              signature: "public.zz_al2261_own_reads_all(uuid, uuid)",
+              parameters: [
+                { name: "p_tenant_id", type: "uuid", optional: false },
+                { name: "p_contact_id", type: "uuid", optional: false },
+              ],
+            },
+          ]);
+
+          expect(
+            ownReadsAll.findings.some(
+              (line) =>
+                line.includes("own call") && line.includes("returned foreign"),
             ),
           ).toBe(true);
         }),
@@ -1570,7 +1689,321 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(southReviews.rows).toEqual([]);
+
+        const southMailId = randomUUID();
+
+        await db.query(
+          `INSERT INTO public.email_inbound_messages
+             (id, tenant_id, resend_email_id, from_email, subject, to_recipients)
+           VALUES ($1, $2, $3, 'giver@example.test', 'South mail', ARRAY['help@south.example.test'])`,
+          [
+            southMailId,
+            south.side.tenant,
+            `re_south_${randomUUID().slice(0, 12)}`,
+          ],
+        );
+
+        const ownReview = await db.query(
+          "SELECT id FROM public.support_inbound_routing_reviews WHERE tenant_id = $1 AND inbound_email_id = $2",
+          [north.side.tenant, northMailId],
+        );
+
+        const reviewId = z
+          .object({ id: z.string() })
+          .parse(ownReview.rows[0]).id;
+
+        const moveTenant = await asService(
+          db,
+          "UPDATE public.support_inbound_routing_reviews SET tenant_id = $1 WHERE id = $2",
+          [south.side.tenant, reviewId],
+        );
+
+        expect(moveTenant).toMatchObject({
+          ok: false,
+          code: "42501",
+          message: "inbound_email_anchor_not_found",
+        });
+
+        const rebindInbound = await asService(
+          db,
+          "UPDATE public.support_inbound_routing_reviews SET inbound_email_id = $1 WHERE id = $2",
+          [southMailId, reviewId],
+        );
+
+        expect(rebindInbound).toMatchObject({
+          ok: false,
+          code: "42501",
+          message: "inbound_email_anchor_not_found",
+        });
+
+        const unchanged = await db.query(
+          "SELECT tenant_id, inbound_email_id FROM public.support_inbound_routing_reviews WHERE id = $1",
+          [reviewId],
+        );
+
+        expect(unchanged.rows).toEqual([
+          { tenant_id: north.side.tenant, inbound_email_id: northMailId },
+        ]);
       }));
+
+    it("repair 2 and repair 5 locks (two connections, pg_blocking_pids): routing-review trigger locks email_inbound_messages FOR SHARE and attest_eve_launch_runtime locks eve_launch_manifests FOR SHARE", async () => {
+      const a = new pg.Client({ connectionString: ADMIN_URL });
+      const b = new pg.Client({ connectionString: ADMIN_URL });
+      await Promise.all([a.connect(), b.connect()]);
+
+      const pidOf = async (client: pg.Client) =>
+        z
+          .object({ pid: z.number() })
+          .parse((await client.query("SELECT pg_backend_pid() AS pid")).rows[0])
+          .pid;
+
+      const [pidA, pidB] = await Promise.all([pidOf(a), pidOf(b)]);
+
+      const waitBlocked = async (
+        blockedPid: number,
+        blockerPid: number,
+        isSettled: () => boolean,
+      ) => {
+        const deadline = Date.now() + 10_000;
+
+        while (!isSettled() && Date.now() < deadline) {
+          const { rows } = await db.query(
+            "SELECT $2::int = ANY(pg_catalog.pg_blocking_pids($1::int)) AS blocked",
+            [blockedPid, blockerPid],
+          );
+
+          if (z.object({ blocked: z.boolean() }).parse(rows[0]).blocked) {
+            return true;
+          }
+        }
+
+        return false;
+      };
+
+      const tenantNorth = randomUUID();
+      const tenantSouth = randomUUID();
+      const operatorId = randomUUID();
+      const mailId = randomUUID();
+      const auditId = randomUUID();
+      const manifestId = randomUUID();
+      const digestA = "a".repeat(64);
+      const digestB = "b".repeat(64);
+      const rev = "c".repeat(40);
+
+      try {
+        await db.query(
+          `INSERT INTO public.tenants (id, name, slug, status)
+             VALUES ($1, 'AL2261 Lock North', $3, 'active'),
+                    ($2, 'AL2261 Lock South', $4, 'active')`,
+          [
+            tenantNorth,
+            tenantSouth,
+            `al2261-lock-n-${tenantNorth.slice(0, 8)}`,
+            `al2261-lock-s-${tenantSouth.slice(0, 8)}`,
+          ],
+        );
+        await db.query(
+          `INSERT INTO auth.users (id, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, aud, role)
+             VALUES ($1, $2, 'x', now(), '{}', '{}', 'authenticated', 'authenticated')`,
+          [operatorId, `al2261-lock-${operatorId.slice(0, 8)}@example.test`],
+        );
+        await db.query(
+          `INSERT INTO public.profiles (id, user_id, tenant_id, role, first_name, last_name)
+             VALUES ($1, $1, $2, 'admin', 'Lock', 'Operator')
+             ON CONFLICT (id) DO UPDATE
+               SET tenant_id = EXCLUDED.tenant_id,
+                   role = EXCLUDED.role,
+                   first_name = EXCLUDED.first_name,
+                   last_name = EXCLUDED.last_name`,
+          [operatorId, tenantNorth],
+        );
+        await db.query(
+          `INSERT INTO public.eve_audit_events
+             (id, tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
+              initiator_type, initiator_id, policy_id, policy_status, action, result,
+              evidence_summary, change_summary, decision_summary)
+           VALUES ($1::uuid, $2::uuid, $3::text, $3::uuid, 'admin', 'admin',
+                   'authenticated_admin', $3::text, 'eve-launch-v1', 'ready',
+                   'launch.manifest.create', 'succeeded', 'lock test', 'lock test', 'lock test')`,
+          [auditId, tenantNorth, operatorId],
+        );
+        await db.query(
+          `INSERT INTO public.email_inbound_messages
+             (id, tenant_id, resend_email_id, from_email, subject, to_recipients)
+           VALUES ($1, $2, $3, 'giver@example.test', 'Lock mail', ARRAY['help@north.example.test'])`,
+          [mailId, tenantNorth, `re_lock_${mailId.slice(0, 12)}`],
+        );
+        await db.query(
+          `INSERT INTO public.eve_launch_manifests
+             (id, tenant_id, status, deployment_id, revision, migration_version,
+              governance_state_version, policy_version, model_policy_revision,
+              eval_config_revision, environment, content_hash, generated_at,
+              expires_at, document, evaluation, audit_id, created_by_profile_id,
+              retention_expires_at)
+           VALUES ($1, $2, 'active', 'lock-deploy', $3, '20270101000000_lock',
+                   1, 1, $4, $5, 'production', $4, now(),
+                   now() + interval '1 hour', '{"schemaVersion":"eve-launch-manifest-v1"}'::jsonb,
+                   '{"ready":true,"blockers":[]}'::jsonb, $6, $7, now() + interval '30 days')`,
+          [manifestId, tenantNorth, rev, digestA, digestB, auditId, operatorId],
+        );
+
+        await a.query("BEGIN");
+        await a.query("SET LOCAL statement_timeout = '15s'");
+        await a.query(
+          "UPDATE public.email_inbound_messages SET tenant_id = $2 WHERE id = $1",
+          [mailId, tenantSouth],
+        );
+
+        await b.query("BEGIN");
+        await b.query("SET LOCAL statement_timeout = '15s'");
+        await b.query(
+          `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true),
+                  set_config('request.jwt.claim.role', 'service_role', true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('app.current_tenant_id', '', true)`,
+        );
+        await b.query("SET LOCAL ROLE service_role");
+
+        const runSettled = async (
+          sql: string,
+          params: unknown[],
+          onSettled: () => void,
+        ) => {
+          try {
+            await b.query(sql, params);
+
+            return { ok: true as const, code: "", message: "" };
+          } catch (error: unknown) {
+            const parsed = z
+              .object({ code: z.string().optional(), message: z.string() })
+              .parse(error);
+
+            return {
+              ok: false as const,
+              code: parsed.code ?? "",
+              message: parsed.message,
+            };
+          } finally {
+            onSettled();
+          }
+        };
+
+        let reviewSettled = false;
+
+        const reviewCall = runSettled(
+          "SELECT tenant_guard.inbound_email_ensure_routing_review($1::uuid, $2::uuid, 'no_route', '{}'::text[]) AS r",
+          [tenantNorth, mailId],
+          () => {
+            reviewSettled = true;
+          },
+        );
+
+        const reviewBlocked = await waitBlocked(
+          pidB,
+          pidA,
+          () => reviewSettled,
+        );
+
+        await a.query("COMMIT");
+        const reviewResult = await reviewCall;
+        await b.query("ROLLBACK");
+
+        expect(reviewBlocked).toBe(true);
+        expect(reviewResult).toMatchObject({
+          ok: false,
+          code: "42501",
+          message: "inbound_email_anchor_not_found",
+        });
+
+        const storedReviews = await db.query(
+          "SELECT id FROM public.support_inbound_routing_reviews WHERE inbound_email_id = $1",
+          [mailId],
+        );
+
+        expect(storedReviews.rows).toEqual([]);
+
+        await a.query("BEGIN");
+        await a.query("SET LOCAL statement_timeout = '15s'");
+        await a.query("DELETE FROM public.eve_launch_manifests WHERE id = $1", [
+          manifestId,
+        ]);
+
+        await b.query("BEGIN");
+        await b.query("SET LOCAL statement_timeout = '15s'");
+        await b.query(
+          `SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true),
+                  set_config('request.jwt.claim.role', 'service_role', true),
+                  set_config('request.jwt.claim.sub', '', true),
+                  set_config('app.current_tenant_id', '', true)`,
+        );
+        await b.query("SET LOCAL ROLE service_role");
+
+        let attestSettled = false;
+
+        const attestCall = runSettled(
+          "SELECT public.attest_eve_launch_runtime($1::uuid, $2::uuid, $3::uuid, $4::jsonb) AS id",
+          [tenantNorth, manifestId, operatorId, JSON.stringify(VALID_TARGET)],
+          () => {
+            attestSettled = true;
+          },
+        );
+
+        const attestBlocked = await waitBlocked(
+          pidB,
+          pidA,
+          () => attestSettled,
+        );
+
+        await a.query("COMMIT");
+        const attestResult = await attestCall;
+        await b.query("ROLLBACK");
+
+        expect(attestBlocked).toBe(true);
+        expect(attestResult).toMatchObject({
+          ok: false,
+          code: "P0002",
+          message: "missing_eve_launch_manifest",
+        });
+
+        const storedAttestations = await db.query(
+          "SELECT id FROM private.eve_launch_runtime_attestations WHERE manifest_id = $1",
+          [manifestId],
+        );
+
+        expect(storedAttestations.rows).toEqual([]);
+      } finally {
+        await a.query("ROLLBACK").catch(() => undefined);
+        await b.query("ROLLBACK").catch(() => undefined);
+        await Promise.all([endClean(a), endClean(b)]);
+        await db.query(
+          "DELETE FROM private.eve_launch_runtime_attestations WHERE manifest_id = $1",
+          [manifestId],
+        );
+        await db.query(
+          "DELETE FROM public.eve_launch_manifests WHERE id = $1",
+          [manifestId],
+        );
+        await db.query("DELETE FROM public.eve_audit_events WHERE id = $1", [
+          auditId,
+        ]);
+        await db.query(
+          "DELETE FROM public.support_inbound_routing_reviews WHERE inbound_email_id = $1",
+          [mailId],
+        );
+        await db.query(
+          "DELETE FROM public.email_inbound_messages WHERE id = $1",
+          [mailId],
+        );
+        await db.query("DELETE FROM public.profiles WHERE id = $1", [
+          operatorId,
+        ]);
+        await db.query("DELETE FROM auth.users WHERE id = $1", [operatorId]);
+        await db.query(
+          "DELETE FROM public.tenants WHERE id = ANY($1::uuid[])",
+          [[tenantNorth, tenantSouth]],
+        );
+      }
+    }, 60_000);
 
     it(
       "kill switch refusal with an authenticated session persists the blocked audit row on the real database using the session's verified admin identity",
