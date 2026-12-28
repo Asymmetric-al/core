@@ -1,3 +1,5 @@
+import { seedScopeCore } from "./lib/scope-seed.mjs";
+import { readScopeSites } from "./lib/strict-scope.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -152,6 +154,8 @@ async function main() {
     action: "seed local CMS content into",
   });
   await ensurePublicSeedRows();
+  await seedScopeCore(databaseUrl);
+
   const sites = queryJson(SEED_SITES_SQL, { databaseUrl });
 
   const originalCwd = process.cwd();
@@ -167,10 +171,17 @@ async function main() {
   ]);
 
   const payload = await getPayload({ config, importMap: {} });
-  const { seedCmsFixtures } = await import("./lib/cms-fixtures.mjs");
+
+  const { seedCmsFixtures, seedScopeDocuments } =
+    await import("./lib/cms-fixtures.mjs");
 
   try {
     const summary = await seedCmsFixtures(payload, sites);
+
+    await seedScopeDocuments(payload);
+    readScopeSites(databaseUrl);
+    summary["verified scope fixtures"] = "A1, A2, B1";
+
     printSummary(summary);
   } finally {
     await payload.destroy();

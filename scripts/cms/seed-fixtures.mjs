@@ -1,3 +1,5 @@
+import { seedScopeCore } from "./lib/scope-seed.mjs";
+import { readScopeSites } from "./lib/strict-scope.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -23,6 +25,11 @@ async function main() {
     databaseUrl,
     action: "seed CMS fixtures into",
   });
+
+  if (process.env.CMS_LOCAL_STRICT === "1") {
+    await seedScopeCore(databaseUrl);
+  }
+
   const sites = queryJson(SEED_SITES_SQL, { databaseUrl });
 
   if (!Array.isArray(sites) || sites.length === 0) {
@@ -44,10 +51,18 @@ async function main() {
   ]);
 
   const payload = await getPayload({ config, importMap: {} });
-  const { seedCmsFixtures } = await import("./lib/cms-fixtures.mjs");
+
+  const { seedCmsFixtures, seedScopeDocuments } =
+    await import("./lib/cms-fixtures.mjs");
 
   try {
     const summary = await seedCmsFixtures(payload, sites);
+
+    if (process.env.CMS_LOCAL_STRICT === "1") {
+      await seedScopeDocuments(payload);
+      readScopeSites(databaseUrl);
+      summary["verified scope fixtures"] = "A1, A2, B1";
+    }
 
     for (const [key, value] of Object.entries(summary)) {
       process.stdout.write(`[ok] ${key}: ${value}\n`);
