@@ -10,6 +10,7 @@ Confirm accepts the rows omitted at confirmation as its last argument. The seven
 | `private.guard_imports_migration_import()`                                                      | INVOKER  | `postgres` (owner)                      |
 | `private.guard_imports_migration_staged_row()`                                                  | INVOKER  | `postgres` (owner)                      |
 | `private.imports_deletion_rule_version()`                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `public.admin_workflow_run_summaries()`                                                         | DEFINER  | `postgres` (owner), `authenticated`     |
 | `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb)`         | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.end_data_import(uuid, uuid, uuid, text)`                                                | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.give_up_import(uuid, bigint)`                                                           | INVOKER  | `postgres` (owner), `service_role`      |

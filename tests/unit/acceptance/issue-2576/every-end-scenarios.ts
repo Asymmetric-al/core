@@ -60,13 +60,20 @@ export function describeEveryEnd(
       const s = stage(world);
       const people = knownPeople(s);
 
+      const telemetry = {
+        captureMessage: vi.fn(),
+        captureError: vi.fn(),
+        startTrace: () => ({ setAttributes: vi.fn(), end: vi.fn() }),
+      };
+
       const job = createPeopleImportJob({
+        telemetry,
         owners: s.owners,
         access: s.ports.access,
         registry: REGISTRY,
       });
 
-      return { s, people, job, box: outbox() };
+      return { s, people, job, telemetry, box: outbox() };
     };
 
     type Setting = ReturnType<typeof setting>;
@@ -198,8 +205,28 @@ export function describeEveryEnd(
       all.box.events.push(...imports);
     };
 
-    const net = async ({ box }: Setting) =>
+    const expectSignal = (all: Setting, id: string, outcome: string) => {
+      expect(all.telemetry.captureMessage.mock.calls).toEqual([
+        [
+          "M-Q19-3 for engineering_on_call",
+          "warning",
+          {
+            importId: id,
+            tenantId: world.A,
+            outcome,
+            monitorId: "M-Q19-3",
+            owner: "engineering_on_call",
+            comparison: "above",
+            limit: 0,
+            observed: 1,
+          },
+        ],
+      ]);
+    };
+
+    const net = async ({ box, telemetry }: Setting) =>
       await requestWaitingImports({
+        telemetry,
         client: serviceClientOf(world.work),
         dispatcher: box.dispatcher,
       });
@@ -623,6 +650,43 @@ export function describeEveryEnd(
         ).rejects.toThrow();
       };
 
+      it("signals the failure found by the look-up just once", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        all.s.answers.next = () => {
+          throw new Error("No write");
+        };
+
+        await failLast(all);
+        expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
+        await drainAll(all);
+        await net(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "failed",
+          reason: "repeated_failure",
+        });
+        expectSignal(all, id, "repeated_failure");
+      });
+
+      it.each(["done", "stop", "authority lost"])(
+        "raises no failure signal for %s",
+        async (path) => {
+          const all = setting();
+          const id = await confirmFile(all);
+
+          if (path === "stop") {
+            await run(all);
+            await press(all, id, "stop");
+          } else if (path === "authority lost") {
+            all.s.take("imports.run");
+          }
+
+          await drainAll(all);
+          await net(all);
+          expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
+        },
+      );
+
       it("fails at once when no row was handed out, and lets the next one start", async () => {
         const all = setting();
         const one = await confirmFile(all, SMALL);
@@ -637,6 +701,8 @@ export function describeEveryEnd(
         await expect(endOf(all, two)).resolves.toMatchObject({
           status: "done",
         });
+        await net(all);
+        expectSignal(all, one, "repeated_failure");
       });
 
       it("ends after two rounds when the look-up fails as well", async () => {
@@ -658,6 +724,8 @@ export function describeEveryEnd(
         await expect(requestsOf(id)).resolves.toHaveLength(2);
         expect(all.box.events).toEqual([]);
         await expect(net(all)).resolves.toEqual({ requested: 0, failed: 0 });
+        await net(all);
+        expectSignal(all, id, "write_not_confirmed");
       });
 
       it("isn't given up by a pause", async () => {
@@ -782,6 +850,8 @@ export function describeEveryEnd(
           status: "failed",
           reason: "repeated_failure",
         });
+        await net(all);
+        expectSignal(all, two, "repeated_failure");
       });
 
       it("ends the import that runs, also when the scan names a request of an earlier one", async () => {
@@ -1153,6 +1223,8 @@ export function describeEveryEnd(
           reason: "write_not_confirmed",
         });
         await expect(requestsOf(id)).resolves.toHaveLength(2);
+        await net(all);
+        expectSignal(all, id, "write_not_confirmed");
       });
 
       it("closes nothing of a newer delivery, also when that one's lease has ended", async () => {

@@ -50,7 +50,7 @@ import {
 } from "./row-writes";
 import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
-import { createTelemetry, identifier } from "./telemetry";
+import { createTelemetry, identifier, signalImportFailure } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
 import { createWriteGate, writtenAmong } from "./write-gate";
 import type { GateOwners, KnownWrites } from "./write-gate";
@@ -822,6 +822,15 @@ export function createPeopleImportJob({
       ),
     );
 
+    if (!isClosed(settled)) {
+      signalImportFailure(
+        telemetry,
+        work.tenantId,
+        work.subject.id,
+        settled.reason,
+      );
+    }
+
     return {
       stopped: isClosed(settled)
         ? closedReason(settled)
@@ -845,6 +854,10 @@ export function createPeopleImportJob({
         telemetry,
       ),
     );
+
+    if (!isClosed(answer) && answer.outcome === "stopped") {
+      signalImportFailure(telemetry, work.tenantId, work.subject.id, code);
+    }
 
     if (isClosed(answer) || answer.outcome !== "stopping") {
       return { stopped: code, actorId: actingPerson.personId };
@@ -876,7 +889,16 @@ export function createPeopleImportJob({
     sendsWaiting: true,
 
     onGivenUp: async (ref, client, heldToken) => {
-      await giveUpImport(client, ref, heldToken);
+      const failure = await giveUpImport(client, ref, heldToken);
+
+      if (failure !== undefined) {
+        signalImportFailure(
+          telemetry,
+          ref.tenantId,
+          failure.import_id,
+          failure.code,
+        );
+      }
     },
 
     boundaryCheck: async (ref, client) => {

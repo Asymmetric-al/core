@@ -611,6 +611,15 @@ export function memoryWorld(
     return isWritten ? undefined : await requestLookUp(stored);
   };
 
+  const failureOf = ({ row }: Stored) => {
+    const code = row.importing_stopped;
+
+    return row.finished_at !== null &&
+      (code === "repeated_failure" || code === "write_not_confirmed")
+      ? { failure: { import_id: row.id, code } }
+      : {};
+  };
+
   const giveUp = async (stored: Stored): Promise<RequestRow | undefined> => {
     const { row } = stored;
 
@@ -1266,10 +1275,13 @@ export function memoryWorld(
         (running && (await giveUp(running))) ?? (await requestNext(tenant));
 
       return {
-        data:
-          next === undefined
-            ? { outcome: "nothing_to_request", tenant_id: tenant }
-            : { outcome: "requested", tenant_id: tenant, request: next },
+        data: {
+          tenant_id: tenant,
+          ...(running && failureOf(running)),
+          ...(next === undefined
+            ? { outcome: "nothing_to_request" }
+            : { outcome: "requested", request: next }),
+        },
       };
     }
 
@@ -1289,11 +1301,12 @@ export function memoryWorld(
     }
 
     if (name === "give_up_import") {
+      const closed = await closeGivenUp(stored, call, args);
+
       return {
         data: {
-          outcome: (await closeGivenUp(stored, call, args))
-            ? "given_up"
-            : "unchanged",
+          outcome: closed ? "given_up" : "unchanged",
+          ...(closed && failureOf(stored)),
           tenant_id: tenant,
         },
       };

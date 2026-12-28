@@ -12,7 +12,7 @@ import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import { fileSchema } from "./stored-file";
 import type { StoredFile } from "./stored-file";
-import { identifier } from "./telemetry";
+import { identifier, importFailure } from "./telemetry";
 
 const LEASE_LOST_CODE = "55000";
 const LEASE_LOST_MESSAGE = "workflow_chunk_lease_lost";
@@ -83,6 +83,7 @@ const settledSchema = z.object({
 
 const givenUpSchema = z.object({
   outcome: z.enum(["given_up", "unchanged"]),
+  failure: importFailure.optional(),
   tenant_id: z.guid(),
 });
 
@@ -481,8 +482,8 @@ export async function giveUpImport(
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
   heldToken: number | undefined,
-): Promise<void> {
-  answeredOrEnded(
+) {
+  const answer = answeredOrEnded(
     givenUpSchema,
     await client.rpc(
       "give_up_import",
@@ -493,6 +494,8 @@ export async function giveUpImport(
     ),
     tenantId,
   );
+
+  return isUnavailable(answer) ? undefined : answer.failure;
 }
 
 type HeldAnchor = Anchor & { readonly fencingToken: number };

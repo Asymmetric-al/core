@@ -5,6 +5,11 @@ import {
 } from "@asym/lib/monitoring/sentry";
 import { z } from "zod";
 
+import {
+  importFailure,
+  signalImportFailure,
+} from "../admin/imports-migration/telemetry";
+import type { TelemetryPorts } from "../admin/imports-migration/telemetry";
 import type { requireWorkflowAdminClient } from "./admin-client";
 import {
   dispatchLedgerRequest,
@@ -17,6 +22,7 @@ const MINISTRIES_PER_SCAN = 100;
 const ASKED_AT_ONCE = 5;
 
 interface WaitingImportDeps {
+  readonly telemetry?: TelemetryPorts;
   readonly client: ReturnType<typeof requireWorkflowAdminClient>;
   readonly dispatcher?: RequestWorkflowDispatchDeps["dispatcher"];
 }
@@ -24,6 +30,8 @@ interface WaitingImportDeps {
 const answerSchema = z.object({
   outcome: z.enum(["requested", "nothing_to_request", "not_found"]),
   request: workflowDispatchRequestRowSchema.optional(),
+  tenant_id: z.guid().optional(),
+  failure: importFailure.optional(),
 });
 
 export function reportWaitingImportFailure(capture = captureError): void {
@@ -53,7 +61,16 @@ async function requestAgain(
     throw new Error("waiting_import_request_failed");
   }
 
-  const { request } = answerSchema.parse(data);
+  const { request, tenant_id: tenantId, failure } = answerSchema.parse(data);
+
+  if (failure !== undefined && tenantId !== undefined) {
+    signalImportFailure(
+      deps.telemetry,
+      tenantId,
+      failure.import_id,
+      failure.code,
+    );
+  }
 
   if (request === undefined) {
     return "nothing_to_request";

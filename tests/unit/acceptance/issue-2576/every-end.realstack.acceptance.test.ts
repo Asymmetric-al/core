@@ -227,6 +227,67 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     };
   };
 
+  it.each([
+    ["done", "completed", null],
+    ["attention", "needs_attention", "email_taken"],
+    ["stopped", "stopped", "cancelled_by_person"],
+    ["failed", "failed", "repeated_failure"],
+  ] as const)(
+    "shows the stored import end in the run view for %s",
+    async (path, state, code) => {
+      const { world, member, one } = await running();
+
+      if (path === "stopped") {
+        await committed(press(member, one, "cancel"));
+      } else {
+        const { held, read, save } = await claimed(world, one);
+
+        if (path === "failed") {
+          await committed(
+            service("give_up_import", {
+              p_dispatch_request_id: held.p_dispatch_request_id,
+              p_held_token: held.p_fencing_token,
+            }),
+          );
+        } else {
+          await committed(read);
+
+          const refusedRows = FILE_ROWS.map((row) => ({
+            row_number: row,
+            outcome: "not_added",
+            reason_code: "email_taken",
+            added_record_id: null,
+          }));
+
+          await committed(
+            path === "done"
+              ? save
+              : service(
+                  "record_import_outcomes",
+                  recordArgs(
+                    held.p_dispatch_request_id,
+                    held.p_fencing_token,
+                    refusedRows,
+                  ),
+                ),
+          );
+        }
+      }
+
+      await db.query("begin");
+      await callAs(db, member, "admin_workflow_run_summaries", {});
+      await db.query("set local role authenticated");
+
+      const { rows } = await db.query(
+        "select state, last_error_code from public.admin_workflow_run_summaries() where subject_type = 'import' and subject_id = $1",
+        [one],
+      );
+
+      await db.query("rollback");
+      expect(rows).toEqual([{ state, last_error_code: code }]);
+    },
+  );
+
   const ownerWrite =
     (
       world: RealWorld,

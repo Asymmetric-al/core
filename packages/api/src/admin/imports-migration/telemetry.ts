@@ -468,6 +468,33 @@ export function createTelemetry(ports: TelemetryPorts = sentryPorts) {
   };
 }
 
+export const importFailure = z.object({
+  import_id: z.guid(),
+  code: z.enum(["repeated_failure", "write_not_confirmed"]),
+});
+
+export function signalImportFailure(
+  ports: TelemetryPorts | undefined,
+  tenantId: string,
+  importId: string,
+  outcome: OutcomeCode | null,
+): void {
+  if (outcome !== "repeated_failure" && outcome !== "write_not_confirmed") {
+    return;
+  }
+
+  createTelemetry(ports).raiseSignal({
+    monitorId: "M-Q19-3",
+    owner: "engineering_on_call",
+    threshold: { comparison: "above", limit: 0, observed: 1 },
+    facts: {
+      tenantId: identifier(tenantId),
+      importId: identifier(importId),
+      outcome,
+    },
+  });
+}
+
 export function jobPayload(job: z.output<typeof jobSchema>) {
   const { facts, ...envelope } = safe(jobSchema, job);
 

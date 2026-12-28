@@ -11,6 +11,8 @@ export type WorkflowSummaryState =
   | "processing"
   | "retrying"
   | "action_required"
+  | "needs_attention"
+  | "stopped"
   | "handed_off"
   | "unconfirmed"
   | "completed"
