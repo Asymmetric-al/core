@@ -512,10 +512,10 @@ const displayReads = {
   patterns: [
     banned(
       "CRM display roles and relationships never decide access (AL-609).",
-      "**/crm/party-roles",
-      "**/crm/party-roles.*",
-      "**/crm/relationship-edges",
-      "**/crm/relationship-edges.*",
+      "**/party-roles",
+      "**/party-roles.*",
+      "**/relationship-edges",
+      "**/relationship-edges.*",
     ),
   ],
 };
