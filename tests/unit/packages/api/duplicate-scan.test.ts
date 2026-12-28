@@ -78,6 +78,38 @@ describe("AL-513 duplicate scan", () => {
     expect(new Set(step.mock.calls.map(([key]) => key))).toHaveLength(4);
   });
 
+  it("reports a failed scan only after visiting the next organization", async () => {
+    const first = randomUUID();
+    const second = randomUUID();
+    const due = async () => result([{ scan_id: first }, { scan_id: second }]);
+
+    const next = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("private database detail"))
+      .mockResolvedValueOnce(result(batch));
+
+    await expect(
+      runDuplicateScan(run, () => ({ due, next }), true),
+    ).rejects.toThrow(new Error(`duplicate_scan_failed: ${first}`));
+    expect(next.mock.calls).toEqual([
+      [first, 100],
+      [second, 100],
+    ]);
+  });
+
+  it("keeps unfinished and busy scans due without reporting a failure", async () => {
+    const pending = randomUUID();
+    const busy = randomUUID();
+    const due = async () => result([{ scan_id: pending }, { scan_id: busy }]);
+
+    const next = async (id: string) =>
+      result(id === busy ? { busy: true } : { ...batch, more: true });
+
+    await expect(
+      runDuplicateScan(run, () => ({ due, next }), true),
+    ).resolves.toMatchObject({ failed: 0, busy: 1, remaining: 1 });
+  });
+
   it("keeps visiting other organizations when an anchor expires or a batch fails", async () => {
     const ids = [randomUUID(), randomUUID(), randomUUID()];
     const due = async () => result(ids.map((id) => ({ scan_id: id })));
@@ -91,14 +123,7 @@ describe("AL-513 duplicate scan", () => {
 
     await expect(
       runDuplicateScan(run, () => ({ due, next }), true),
-    ).resolves.toEqual({
-      failed: 2,
-      finished: 1,
-      busy: 0,
-      remaining: 0,
-      filed: 12,
-      crowded: 8,
-    });
+    ).rejects.toThrow(new Error(`duplicate_scan_failed: ${ids[0]},${ids[1]}`));
     expect(next).toHaveBeenCalledTimes(4);
   });
 

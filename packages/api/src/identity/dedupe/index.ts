@@ -125,6 +125,8 @@ export async function scanDue(step: Step, store: ScanStore) {
     }),
   );
 
+  const failed: string[] = [];
+
   const totals = {
     failed: 0,
     finished: 0,
@@ -147,7 +149,7 @@ export async function scanDue(step: Step, store: ScanStore) {
     totals.crowded += result.crowded;
 
     if (result.failed) {
-      totals.failed += 1;
+      failed.push(row.scan_id);
     } else if (result.busy) {
       totals.busy += 1;
     } else if (result.more) {
@@ -155,6 +157,10 @@ export async function scanDue(step: Step, store: ScanStore) {
     } else {
       totals.finished += 1;
     }
+  }
+
+  if (failed.length > 0) {
+    throw new Error(`duplicate_scan_failed: ${failed.join(",")}`);
   }
 
   return totals;
