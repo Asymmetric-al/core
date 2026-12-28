@@ -1,9 +1,64 @@
--- AL-625. Restore the reader including accent-insensitive search.
+-- AL-625. Restore public.staff_pledge_givers and public.crm_relationships_page (including accent-insensitive search).
 -- Recovery. CREATE OR REPLACE runs again unchanged. Reapply 20270357475160_al625_commitment_names.sql to restore masking.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+
+CREATE OR REPLACE FUNCTION public.staff_pledge_givers(p_donor_id uuid DEFAULT NULL::uuid)
+ RETURNS TABLE(pledge_id uuid, donor_id uuid, giver_withheld boolean, updated_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant_id uuid := authz.current_tenant_id();
+  v_withheld uuid[] := ARRAY[]::uuid[];
+BEGIN
+  IF v_tenant_id IS NULL OR authz.staff_read() IS NOT TRUE THEN
+    RETURN;
+  END IF;
+
+  IF NOT private.staff_sees_anonymous_giver() THEN
+    v_withheld := ARRAY(
+      WITH anonymous AS MATERIALIZED (
+        SELECT a.pledge_id, a.donation_id
+          FROM private.anonymous_gifts_of_pledges(v_tenant_id, p_donor_id) AS a
+      )
+      SELECT p.id
+        FROM public.donor_pledges AS p
+       WHERE p.tenant_id = v_tenant_id
+         AND p.id IN (SELECT a.pledge_id FROM anonymous AS a)
+         AND NOT EXISTS (
+           SELECT 1
+             FROM public.donations AS d
+            WHERE d.tenant_id = v_tenant_id
+              AND d.pledge_id = p.id
+              AND d.donor_id = p.donor_id
+              AND NOT EXISTS (SELECT 1 FROM anonymous AS a WHERE a.donation_id = d.id)
+         )
+    );
+  END IF;
+
+  IF p_donor_id IS NULL THEN
+    RETURN QUERY
+    SELECT p.id,
+           CASE WHEN w.id IS NULL THEN p.donor_id END,
+           w.id IS NOT NULL,
+           p.updated_at
+      FROM public.donor_pledges AS p
+      LEFT JOIN pg_catalog.unnest(v_withheld) AS w(id) ON w.id = p.id
+     WHERE p.tenant_id = v_tenant_id;
+  ELSE
+    RETURN QUERY
+    SELECT p.id, p.donor_id, FALSE, p.updated_at
+      FROM public.donor_pledges AS p
+     WHERE p.tenant_id = v_tenant_id
+       AND p.donor_id = p_donor_id
+       AND p.id <> ALL (v_withheld);
+  END IF;
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.crm_relationships_page(p_tenant_id uuid, p_search text, p_domains text[], p_sort text, p_descending boolean, p_offset integer, p_limit integer, p_now timestamp with time zone)
  RETURNS jsonb
