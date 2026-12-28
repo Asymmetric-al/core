@@ -624,4 +624,108 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
         });
       }),
   );
+
+  it("writes exactly four events for two members and one new kind, all in the household transaction", () =>
+    rollback(async () => {
+      const a = await party(db);
+      const b = await party(db);
+      const unknown = a < b ? a : b;
+      const known = a < b ? b : a;
+      await db.query(
+        "update parties set party_kind='person',party_kind_source='staff',lifecycle_status='archived' where id=$1",
+        [known],
+      );
+      const operation = randomUUID();
+      const create = () => createHousehold(db, [unknown, known], {}, operation);
+
+      const before = await db.query<{ id: string }>(
+        "select id from crm_audit_events",
+      );
+
+      const events = async () =>
+        (
+          await db.query<{
+            operation: string;
+            resource_type: string;
+            resource_id: string;
+            changed_fields: string[];
+          }>(
+            'select operation,resource_type,resource_id,changed_fields from crm_audit_events where id <> all($1::uuid[]) order by operation collate "C",resource_id',
+            [before.rows.map(({ id }) => id)],
+          )
+        ).rows;
+
+      await expect(create()).resolves.toEqual(refused("record_closed", known));
+      await expect(events()).resolves.toEqual([]);
+      await expect(kindOf(db, unknown)).resolves.toMatchObject([
+        { party_kind: null },
+      ]);
+
+      await db.query(
+        "update parties set lifecycle_status='active' where id=$1",
+        [known],
+      );
+      await db.query("savepoint compound");
+      const home = idOf(await create(), "householdId");
+
+      const members = await db.query<{ id: string; member_party_id: string }>(
+        "select id, member_party_id from household_members where household_id=$1 order by id",
+        [home],
+      );
+
+      expect(members.rows.map((row) => row.member_party_id).sort()).toEqual([
+        unknown,
+        known,
+      ]);
+
+      const expected = [
+        {
+          operation: "household.create",
+          resource_type: "party",
+          resource_id: home,
+          changed_fields: [
+            "display_name",
+            "head_party_id",
+            "include_in_greeting",
+            "include_in_name",
+          ],
+        },
+        ...members.rows.map(({ id }) => ({
+          operation: "household.member_add",
+          resource_type: "relationship",
+          resource_id: id,
+          changed_fields: [
+            "household_id",
+            "include_in_greeting",
+            "include_in_name",
+            "member_party_id",
+            "role",
+            "started_at",
+          ],
+        })),
+        {
+          operation: "party.kind_set",
+          resource_type: "party",
+          resource_id: unknown,
+          changed_fields: ["party_kind"],
+        },
+      ];
+
+      await expect(events()).resolves.toEqual(expected);
+      await expect(create()).resolves.toEqual({
+        outcome: "added",
+        householdId: home,
+        repeated: true,
+        state: "present",
+      });
+      await expect(events()).resolves.toEqual(expected);
+      await db.query("rollback to compound");
+      await expect(events()).resolves.toEqual([]);
+      await expect(kindOf(db, unknown)).resolves.toMatchObject([
+        { party_kind: null },
+      ]);
+      await expect(
+        db.query("select id from households where id=$1", [home]),
+      ).resolves.toMatchObject({ rowCount: 0 });
+    }));
 });
