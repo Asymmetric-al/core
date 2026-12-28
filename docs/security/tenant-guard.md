@@ -466,6 +466,7 @@ Each has `tenant_guard_isolation` and no grant to the guard. Existing table
 readers of `parties` can read its kind and source. Only the owner writes
 those columns. Removing the old `service_role` DELETE on parties also
 prevents deleting a documented kind.
+`tenant_guard` may execute [`authz.staff_party_name(text, text, text)`](function-execute-grants/al-2278-party-lifecycle.md).
 
 - `parties_guard_party_kind` calls `private.guard_party_kind` before an update.
   The three-column unique key makes a kind change conflict with concurrent

@@ -90,12 +90,17 @@ starts empty. Keep contact data out of these fields.
 
 A party starts with a NULL `merged_into_party_id`. Read merged from a non-NULL
 pointer, never from a status. The foreign key matches tenant, survivor ID and
-kind. The source must have a known kind and cannot point to itself. A chain is
-valid. A referenced survivor cannot be deleted. Staff retain the same read
+kind. The source must have a known kind and cannot point to itself. A new
+pointer must name a party that has no pointer of its own. The survivor may
+merge later, forming a chain. It cannot be deleted. A pointer marks an
+imported survivor as used and cannot name a withdrawn import.
+Staff retain the same read
 access to archived, deceased and merged parties in their organization.
 
-A donor redirect also requires two parties of the same known kind. Each
-redirect locks the donors in ID order. Moving a donor checks every redirect
+A merge command locks both parties in ID order and both donors in ID order
+before writing the pointer and the redirect. A donor redirect requires
+READ COMMITTED, two parties of the same known kind and a survivor that
+has no redirect of its own. Moving a donor checks every redirect
 that names it at either end. A fixed transaction snapshot can miss a new
 redirect. At repeatable read or serializable isolation a donor can move only
 between parties of the same known kind. Use read committed for other moves.
