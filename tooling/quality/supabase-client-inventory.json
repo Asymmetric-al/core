@@ -1274,7 +1274,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 585,
+    "line": 634,
     "column": 20,
     "kind": "call",
     "name": "visitorClient",
@@ -1283,7 +1283,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 634,
+    "line": 684,
     "column": 27,
     "kind": "call",
     "name": "createClient",
@@ -1292,10 +1292,10 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 793,
+    "line": 847,
     "column": 22,
     "kind": "call",
-    "name": "visitorClient",
+    "name": "createAnonymousClient",
     "database": "generated"
   },
   {
@@ -13836,7 +13836,7 @@
   {
     "file": "tests/unit/auth/doorway-invitation.test.ts",
     "scope": "test",
-    "line": 183,
+    "line": 184,
     "column": 11,
     "kind": "factory",
     "name": "createClient",
