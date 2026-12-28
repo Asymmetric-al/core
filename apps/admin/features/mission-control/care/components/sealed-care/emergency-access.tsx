@@ -362,7 +362,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
     [],
   );
 
-  const isFetchingReviews = query.fetchStatus !== "idle";
+  const isCheckingReviews = query.isChecking;
 
   const landInReviews = useCallback(
     (from: HTMLElement | null) => {
@@ -378,7 +378,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
         return visibleRetry;
       }
 
-      if (isFetchingReviews) {
+      if (isCheckingReviews) {
         return null;
       }
 
@@ -388,7 +388,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
         ) ?? pageHeading(from ?? rootRef.current)
       );
     },
-    [findVisibleRetry, isFetchingReviews],
+    [findVisibleRetry, isCheckingReviews],
   );
 
   const {
@@ -473,7 +473,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
               ref={retryRef}
               variant="outline"
               size="sm"
-              disabled={retrying || isFetchingReviews}
+              disabled={retrying || isCheckingReviews}
               focusableWhenDisabled
               onClick={retry}
             >
@@ -487,7 +487,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
 
   let notice: ReactElement | null = null;
 
-  if (current && data && isFetchingReviews) {
+  if (current && data && isCheckingReviews) {
     notice = <p role="status">Checking for updated reviews…</p>;
   } else if (refreshError) {
     notice = (
@@ -508,8 +508,8 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
             ref={current ? undefined : retryRef}
             variant="outline"
             size="sm"
-            disabled={retrying || isFetchingReviews}
-            aria-busy={retrying || isFetchingReviews || undefined}
+            disabled={retrying || isCheckingReviews}
+            aria-busy={retrying || isCheckingReviews || undefined}
             focusableWhenDisabled
             onClick={retry}
           >
@@ -519,7 +519,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
         </AlertDescription>
       </Alert>
     );
-  } else if (reviews.length > 0 && data && isFetchingReviews) {
+  } else if (reviews.length > 0 && data && isCheckingReviews) {
     notice = <p role="status">Checking for updated reviews…</p>;
   }
 

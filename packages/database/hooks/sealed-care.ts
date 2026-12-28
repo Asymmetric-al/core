@@ -1,12 +1,15 @@
 "use client";
 
 import {
+  focusManager,
+  hashKey,
+  onlineManager,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
@@ -211,6 +214,7 @@ export function useSealedCarePeople(caseId: string) {
 }
 
 const REVIEWS_KEY = sealedKey("reviews");
+const REVIEWS_HASH = hashKey(REVIEWS_KEY);
 const REVIEWS_INTERVAL_MS = 60_000;
 const REVIEWS_TIMEOUT_MS = 10_000;
 
@@ -239,12 +243,85 @@ async function readReviews(signal: AbortSignal) {
 }
 
 export function useEmergencyReviews({ polled }: { polled: boolean }) {
-  return useQuery({
+  const queryClient = useQueryClient();
+
+  const [checkState, setCheckState] = useState({
+    checking: true,
+    seenFetching: false,
+  });
+
+  const query = useQuery({
     ...useSealedCareRead(REVIEWS_KEY),
     queryKey: REVIEWS_KEY,
     refetchInterval: polled && REVIEWS_INTERVAL_MS,
     queryFn: ({ signal }) => readReviews(signal),
   });
+
+  const isFetching = query.fetchStatus !== "idle";
+
+  if (isFetching && !checkState.seenFetching) {
+    setCheckState((previous) => ({ ...previous, seenFetching: true }));
+  } else if (!isFetching && checkState.seenFetching) {
+    setCheckState({ checking: false, seenFetching: false });
+  }
+
+  const markChecking = useCallback(() => {
+    const active =
+      queryClient.getQueryState(REVIEWS_KEY)?.fetchStatus !== "idle";
+
+    setCheckState({ checking: true, seenFetching: active });
+  }, [queryClient]);
+
+  useEffect(() => {
+    const stops: (() => void)[] = [];
+
+    if (polled) {
+      stops.push(
+        focusManager.subscribe((focused) => {
+          if (focused) {
+            markChecking();
+          }
+        }),
+        onlineManager.subscribe((online) => {
+          if (online) {
+            markChecking();
+          }
+        }),
+        queryClient.getQueryCache().subscribe((event) => {
+          if (
+            event.type === "updated" &&
+            event.action.type === "invalidate" &&
+            event.query.queryHash === REVIEWS_HASH
+          ) {
+            markChecking();
+          }
+        }),
+      );
+    }
+
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  }, [markChecking, polled, queryClient]);
+
+  const { refetch: refetchQuery } = query;
+
+  const refetch: typeof query.refetch = useCallback(
+    (options) => {
+      markChecking();
+
+      return refetchQuery(options);
+    },
+    [markChecking, refetchQuery],
+  );
+
+  return {
+    ...query,
+    refetch,
+    isChecking: isFetching && (!polled || checkState.checking),
+  };
 }
 
 export function useHasEmergencyReviews() {

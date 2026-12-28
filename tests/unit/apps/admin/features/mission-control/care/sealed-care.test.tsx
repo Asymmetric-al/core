@@ -1499,6 +1499,178 @@ describe("emergency access to review (AL-2899)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(refusedTryAgain));
   });
+
+  it("keeps waiting reviews readable and case-link focus intact during a routine 60-second poll", async () => {
+    vi.useFakeTimers();
+    answer(read, { reviews: [takenOver] });
+    show(<EmergencyReviews />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const link = screen.getByRole("link", { name: "Loss" });
+    link.focus();
+
+    let polls = 0;
+    const poll = Promise.withResolvers<Response>();
+    answers.set(read, () => {
+      polls += 1;
+
+      return poll.promise;
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_001);
+    });
+
+    expect(polls).toBe(1);
+    expect(screen.queryByText("Checking for updated reviews…")).toBeNull();
+    expect(screen.getByText(REASON)).toBeTruthy();
+    expect(screen.getByText(/They also took over this case/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Loss" })).toBe(link);
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Review access by Ode Outsider",
+      }).disabled,
+    ).toBe(false);
+    expect(document.activeElement).toBe(link);
+
+    poll.resolve(Response.json({ reviews: [takenOver] }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(document.activeElement).toBe(link);
+  });
+
+  it("keeps an open review dialog readable and submittable during a routine poll, then blocks if the reviewer returns to the tab", async () => {
+    vi.useFakeTimers();
+    answer(read, { reviews: [takenOver] });
+    show(<EmergencyReviews />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    press("Review access by Ode Outsider");
+    const dialog = screen.getByRole("dialog");
+    write("What did you find or do?", "I spoke with Ode.");
+
+    let polls = 0;
+    const poll = Promise.withResolvers<Response>();
+    answers.set(read, () => {
+      polls += 1;
+
+      return poll.promise;
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_001);
+    });
+
+    expect(polls).toBe(1);
+    expect(
+      within(dialog).queryByText("Checking for updated reviews…"),
+    ).toBeNull();
+    expect(dialog.textContent).toContain(
+      "Review emergency access by Ode Outsider",
+    );
+    expect(dialog.textContent).toContain("They also took over this case");
+    expect(
+      within(dialog).getByRole<HTMLButtonElement>("button", {
+        name: "Mark as reviewed",
+      }).disabled,
+    ).toBe(false);
+
+    comeBack();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(
+      within(dialog).getByText("Checking for updated reviews…"),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByRole<HTMLButtonElement>("button", {
+        name: "Mark as reviewed",
+      }).disabled,
+    ).toBe(true);
+
+    poll.resolve(Response.json({ reviews: [takenOver] }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(
+      within(dialog).queryByText("Checking for updated reviews…"),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole<HTMLButtonElement>("button", {
+        name: "Mark as reviewed",
+      }).disabled,
+    ).toBe(false);
+  });
+
+  it("keeps the dialog Retry alert mounted and focused during a routine poll, then switches to checking when Retry is clicked", async () => {
+    vi.useFakeTimers();
+    answer(read, { reviews: [takenOver] });
+    show(<EmergencyReviews />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    press("Review access by Ode Outsider");
+    const dialog = screen.getByRole("dialog");
+
+    answer(read, { error: "x" }, 500);
+    comeBack();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    const retry = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Retry",
+    });
+
+    retry.focus();
+
+    let polls = 0;
+    const poll = Promise.withResolvers<Response>();
+    answers.set(read, () => {
+      polls += 1;
+
+      return poll.promise;
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_001);
+    });
+
+    expect(polls).toBe(1);
+    expect(
+      within(dialog).queryByText("Checking for updated reviews…"),
+    ).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Retry" })).toBe(retry);
+    expect(retry.getAttribute("aria-disabled")).not.toBe("true");
+    expect(document.activeElement).toBe(retry);
+
+    fireEvent.click(retry);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(
+      within(dialog).getByText("Checking for updated reviews…"),
+    ).toBeTruthy();
+
+    poll.resolve(Response.json({ reviews: [takenOver] }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(
+      within(dialog).queryByText("Checking for updated reviews…"),
+    ).toBeNull();
+    expect(dialog.textContent).toContain("They also took over this case");
+  });
 });
 
 describe("the time left (AL-2899)", () => {
