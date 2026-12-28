@@ -994,6 +994,40 @@ describe("DataGridPanel", () => {
       vi.restoreAllMocks();
     });
 
+    it("numbers a virtual table and moves by logical index beyond rendered rows", () => {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(
+        480,
+      );
+
+      const { container } = render(
+        <Grid
+          data={FIRST_PAGE}
+          virtual={{ height: 480, estimateSize: 48, indexedRows: true }}
+        />,
+      );
+
+      const table = screen.getByRole("table");
+      expect(table.getAttribute("aria-rowcount")).toBe("51");
+      expect(screen.queryByRole("grid")).toBeNull();
+      const first = screen.getByRole("button", { name: "Person 1" });
+      expect(first.closest("tr")?.getAttribute("aria-rowindex")).toBe("2");
+      first.focus();
+      fireEvent.keyDown(first, { key: "End", ctrlKey: true });
+
+      const scroller = container.querySelector(
+        '[data-slot="data-grid-table-viewport"]',
+      );
+
+      assert.isNotNull(scroller);
+      fireEvent.scroll(scroller, { target: { scrollTop: 40 * 48 } });
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Person 50" }),
+      );
+      expect(
+        document.activeElement?.closest("tr")?.getAttribute("aria-rowindex"),
+      ).toBe("51");
+    });
+
     it("asks again after the rows are replaced by as many different rows", () => {
       const onFetchMore = vi.fn<() => void>();
       const grid = virtualGrid(onFetchMore);

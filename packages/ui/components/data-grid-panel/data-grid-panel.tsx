@@ -85,6 +85,8 @@ function startsOnRowControl(target: EventTarget | null) {
 
 export interface DataGridPanelVirtualOptions {
   /** Estimated row height in pixels; match the real row to avoid jumps. */
+  indexedRows?: boolean;
+  onFirstVisibleRowChange?: (index: number) => void;
   estimateSize?: number;
   /** Fixed scroll height for the grid body (sticky header scrolls inside). */
   height?: number | string;
@@ -397,6 +399,7 @@ export function DataGridPanel<TData extends object>({
   className,
 }: DataGridPanelProps<TData>) {
   const isMobile = useIsMobile();
+  const [target, setTarget] = useState<number>();
   const hydrated = useIsHydrated();
   const sectionRef = useRef<HTMLElement>(null);
 
@@ -486,6 +489,14 @@ export function DataGridPanel<TData extends object>({
       >
         {virtual ? (
           <DataGridTableVirtual
+            scrollToRowIndex={target}
+            onFirstVisibleRowChange={virtual.onFirstVisibleRowChange}
+            onRowRevealed={(row) => {
+              row
+                .querySelector<HTMLElement>("[data-grid-row-primary]")
+                ?.focus({ preventScroll: true });
+              setTarget(undefined);
+            }}
             height={virtual.height}
             estimateSize={virtual.estimateSize}
             listKey={virtual.listKey}
@@ -516,6 +527,7 @@ export function DataGridPanel<TData extends object>({
       tableLayout={{
         headerBackground: true,
         headerSticky: Boolean(virtual),
+        indexedRows: virtual?.indexedRows,
         ...tableLayout,
       }}
     >
@@ -530,6 +542,10 @@ export function DataGridPanel<TData extends object>({
         }}
         onKeyDown={(event) => {
           handleDataGridRowKeyDown(event, {
+            indexed:
+              virtual?.indexedRows && !showMobileList
+                ? { count: recordCount, reveal: setTarget }
+                : undefined,
             onSelectAll: enableRowSelection
               ? () => table.toggleAllRowsSelected()
               : undefined,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import type { InfiniteData } from "@tanstack/react-query";
 import type { z } from "zod";
 import { useMemo } from "react";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -13,6 +14,7 @@ import type {
   PartyScope,
   PartySort,
   PartyListRow,
+  PartyListResponse,
 } from "../types/crm-parties";
 import { ADMIN_CRM_RECORDS_QUERY_KEY } from "./admin-crm-detail";
 
@@ -90,6 +92,13 @@ function pagePath(
   return `?${params}`;
 }
 
+function withPositions(data: InfiniteData<PartyListResponse, PagePosition>) {
+  return data.pages.map((page, index) => ({
+    rows: page.rows,
+    after: data.pageParams[index]?.after ?? null,
+  }));
+}
+
 export function useCrmParties(query: PartyListQuery) {
   const first: PagePosition = { after: query.after, earlier: [] };
   const listKey = pagePath(query, query.after);
@@ -99,6 +108,7 @@ export function useCrmParties(query: PartyListQuery) {
     queryKey: [...ADMIN_CRM_RECORDS_QUERY_KEY, "listing", query],
     initialPageParam: first,
     maxPages: 20,
+    select: withPositions,
     queryFn: async ({ pageParam, signal }) =>
       await readParties(
         partyPageSchema,
@@ -127,12 +137,12 @@ export function useCrmParties(query: PartyListQuery) {
     const loaded: PartyListRow[] = [];
     const positions: (string | null)[] = [];
 
-    for (const [index, page] of data?.pages.entries() ?? []) {
+    for (const page of data ?? []) {
       for (const row of page.rows) {
         if (!seen.has(row.id)) {
           seen.add(row.id);
           loaded.push(row);
-          positions.push(data?.pageParams[index]?.after ?? null);
+          positions.push(page.after);
         }
       }
     }
