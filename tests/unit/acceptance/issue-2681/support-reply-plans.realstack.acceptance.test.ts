@@ -17,6 +17,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const previous = new Date("2026-01-01T08:00:00Z");
 const received = new Date("2026-01-02T08:00:00Z");
+const human = { "Auto-Submitted": "no" };
 const automatic = { "Auto-Submitted": "auto-replied" };
 
 const report = {
@@ -51,46 +52,60 @@ describe.skipIf(!ADMIN_URL)("Support replies on PostgreSQL", () => {
     }
   });
 
-  it("keeps evidence from an empty body through a headerless retry", async () => {
-    const inboundEmailRowId = randomUUID();
-    const target = { tenantId, inboundEmailRowId };
+  it.each([
+    { empty: [automatic], final: null, kind: "automatic" },
+    { empty: [automatic], final: human, kind: "human" },
+    { empty: [human], final: automatic, kind: "human" },
+    { empty: [automatic, human], final: null, kind: "human" },
+    { empty: [human, automatic], final: null, kind: "human" },
+    { empty: [human], final: report, kind: "delivery_report" },
+    { empty: [report], final: human, kind: "delivery_report" },
+  ])(
+    "records $kind after empty bodies with $empty and a reply with $final",
+    async ({ empty, final, kind }) => {
+      const inboundEmailRowId = randomUUID();
+      const target = { tenantId, inboundEmailRowId };
 
-    await db.query(
-      `insert into public.email_inbound_messages (tenant_id,id,resend_email_id,from_email)
+      await db.query(
+        `insert into public.email_inbound_messages (tenant_id,id,resend_email_id,from_email)
        values ($1,$2,$2::uuid::text,'person@example.org')`,
-      [tenantId, inboundEmailRowId],
-    );
-
-    const retrieve = (text: string, headers: typeof automatic | null) =>
-      retrieveInboundBody(
-        client,
-        {
-          apiKey: "fixture",
-          fetchReceivedEmail: async () => ({
-            success: true,
-            data: { text, headers },
-          }),
-          fetchAttachments: async () => ({ success: true, data: [] }),
-        },
-        target,
+        [tenantId, inboundEmailRowId],
       );
 
-    await expect(retrieve("", automatic)).rejects.toThrow(
-      "provider returned empty body",
-    );
-    await expect(retrieve("Reply", null)).resolves.toMatchObject({
-      status: "available",
-    });
+      const retrieve = (text: string, headers: typeof automatic | null) =>
+        retrieveInboundBody(
+          client,
+          {
+            apiKey: "fixture",
+            fetchReceivedEmail: async () => ({
+              success: true,
+              data: { text, headers },
+            }),
+            fetchAttachments: async () => ({ success: true, data: [] }),
+          },
+          target,
+        );
 
-    const { rows } = await db.query(
-      "select reply_kind, body_retrieval_status from public.email_inbound_messages where id=$1",
-      [inboundEmailRowId],
-    );
+      for (const headers of empty) {
+        await expect(retrieve("", headers)).rejects.toThrow(
+          "provider returned empty body",
+        );
+      }
 
-    expect(rows).toEqual([
-      { reply_kind: "automatic", body_retrieval_status: "available" },
-    ]);
-  });
+      await expect(retrieve("Reply", final)).resolves.toMatchObject({
+        status: "available",
+      });
+
+      const { rows } = await db.query(
+        "select reply_kind, body_retrieval_status from public.email_inbound_messages where id=$1",
+        [inboundEmailRowId],
+      );
+
+      expect(rows).toEqual([
+        { reply_kind: kind, body_retrieval_status: "available" },
+      ]);
+    },
+  );
 
   it("keeps both routing signatures independent of the reply kind", async () => {
     const { rows } = await db.query(
@@ -113,7 +128,7 @@ describe.skipIf(!ADMIN_URL)("Support replies on PostgreSQL", () => {
         { kind: "automatic", headers: automatic, keep: true, customer: false },
         {
           kind: "human",
-          headers: { "Auto-Submitted": "no" },
+          headers: human,
           keep: false,
           customer: true,
         },

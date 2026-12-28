@@ -1536,8 +1536,100 @@ describe("inbound email workflow adapter (#294)", () => {
       { "Auto-Submitted": " Auto-Replied; owner-email=team@example.org" },
       "automatic",
     ],
-    [[{ name: "AUTO-SUBMITTED", value: "auto-generated" }], "automatic"],
-    [{ "Auto-Submitted": "extension-token" }, "automatic"],
+    [[{ name: "AUTO-SUBMITTED", value: "auto-generated" }], null],
+    [{ "Auto-Submitted": "extension-token" }, null],
+    [{ "Auto-Submitted": "false" }, null],
+    [{ "Auto-Submitted": "none" }, null],
+    [
+      { "Auto-Submitted": "auto-generated", "X-Mailer": "Zendesk Mailer" },
+      null,
+    ],
+    [{ "Auto-Submitted": "auto-generated", "Return-Path": "<>" }, "automatic"],
+    [{ "Auto-Submitted": "auto-generated", "return-path": "" }, "automatic"],
+    [
+      {
+        "Auto-Submitted": "auto-generated",
+        "Return-Path": "person@example.org",
+      },
+      null,
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-generated",
+        "Return-Path": "person@example.org",
+        "return-path": "<>",
+      },
+      null,
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Return-Path": "person@example.org",
+        "return-path": "<>",
+      },
+      "automatic",
+    ],
+    [{ "Auto-Submitted": "auto-replied", "X-Autoreply": "yes" }, "automatic"],
+    [{ "Auto-Submitted": "auto-generated", "X-Autoreply": "yes" }, "automatic"],
+    [{ "Auto-Submitted": "no", "X-Autoreply": "yes" }, "human"],
+    [{ "Auto-Submitted": "no", "X-Autorespond": "yes" }, "human"],
+    [{ "Auto-Submitted": "not a token", "X-Autoreply": "yes" }, null],
+    [
+      [
+        { name: "X-Autoreply", value: "no" },
+        { name: "X-Autoreply", value: "yes" },
+      ],
+      null,
+    ],
+    [{ "X-Autorespond": "no", "x-autorespond": "yes" }, null],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "X-Failed-Recipients": "person@example.org",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Content-Type": "message/disposition-notification",
+        "X-Failed-Recipients": "",
+      },
+      "delivery_report",
+    ],
+    [{ "X-Failed-Recipients": "a", "x-failed-recipients": "b" }, null],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type=delivery-status (DSN)",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type = delivery-status",
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type":
+          'multipart/report; report-type = "delivery-status" (DSN)',
+      },
+      "delivery_report",
+    ],
+    [
+      {
+        "Auto-Submitted": "auto-replied",
+        "Content-Type": "multipart/report; report-type=feedback-report",
+      },
+      null,
+    ],
+    [
+      { "Auto-Submitted": "auto-replied", "Content-Type": "multipart/report" },
+      null,
+    ],
     [{ "Auto-Submitted": "No (personal)" }, "human"],
     [{ "X-Autoreply": "YES" }, "automatic"],
     [{ "X-Autorespond": "yes" }, "automatic"],

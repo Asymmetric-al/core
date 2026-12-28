@@ -344,70 +344,101 @@ function replyKind(headers: Json) {
   }
 
   const fields = new Map<string, string>();
+  let repeatedReturnPath = false;
 
   for (const [name, value] of parsed.data) {
     const key = name.toLowerCase();
 
-    if (
-      fields.has(key) &&
-      (key === "auto-submitted" || key === "content-type")
-    ) {
-      return null;
+    if (fields.has(key)) {
+      if (key === "return-path") {
+        repeatedReturnPath = true;
+      } else if (
+        key === "auto-submitted" ||
+        key === "content-type" ||
+        key === "x-autoreply" ||
+        key === "x-autorespond" ||
+        key === "x-failed-recipients"
+      ) {
+        return null;
+      }
     }
 
     fields.set(key, value.trim().toLowerCase());
   }
 
   const contentType = fields.get("content-type");
+  let mime: MIMEType | undefined;
 
-  if (contentType) {
+  if (contentType !== undefined) {
     try {
-      const mime = new MIMEType(contentType.replaceAll(/\r?\n[ \t]+/g, " "));
-
-      const report =
-        mime.essence === "multipart/report"
-          ? mime.params.get("report-type")
-          : null;
-
-      if (
-        mime.essence === "message/delivery-status" ||
-        report === "delivery-status"
-      ) {
-        return "delivery_report";
-      }
-
-      if (
-        mime.essence === "message/disposition-notification" ||
-        report === "disposition-notification"
-      ) {
-        return "automatic";
-      }
+      mime = new MIMEType(
+        contentType
+          .replaceAll(/\r?\n[ \t]+/g, " ")
+          .replaceAll(/\([^()]*\)/g, " ")
+          .replaceAll(/;\s*report-type\s*=\s*/g, ";report-type="),
+      );
     } catch {
       return null;
     }
   }
 
-  const submitted = fields.get("auto-submitted");
+  const report =
+    mime?.essence === "multipart/report"
+      ? mime.params.get("report-type")
+      : null;
 
-  if (submitted !== undefined) {
-    const token = submitted
-      .split(";", 1)[0]
-      ?.replaceAll(/\([^()]*\)/g, " ")
-      .trim();
-
-    if (!token || !/^[!#$%&'*+.\d^_a-z`{|}~-]+$/.test(token)) {
-      return null;
-    }
-
-    if (token !== "no") {
-      return "automatic";
-    }
+  if (
+    mime?.essence === "message/delivery-status" ||
+    report === "delivery-status" ||
+    fields.has("x-failed-recipients")
+  ) {
+    return "delivery_report";
   }
 
-  return fields.get("x-autoreply") === "yes" ||
+  if (
+    mime?.essence === "message/disposition-notification" ||
+    report === "disposition-notification"
+  ) {
+    return "automatic";
+  }
+
+  if (mime?.essence === "multipart/report") {
+    return null;
+  }
+
+  const token = fields
+    .get("auto-submitted")
+    ?.split(";", 1)[0]
+    ?.replaceAll(/\([^()]*\)/g, " ")
+    .trim();
+
+  if (token !== undefined && !/^[!#$%&'*+.\d^_a-z`{|}~-]+$/.test(token)) {
+    return null;
+  }
+
+  if (token === "no") {
+    return "human";
+  }
+
+  if (
+    token === "auto-replied" ||
+    fields.get("x-autoreply") === "yes" ||
     fields.get("x-autorespond") === "yes"
-    ? "automatic"
-    : "human";
+  ) {
+    return "automatic";
+  }
+
+  const returnPath = fields.get("return-path");
+
+  if (
+    token === "auto-generated" &&
+    !repeatedReturnPath &&
+    (returnPath === "<>" || returnPath === "")
+  ) {
+    return "automatic";
+  }
+
+  return token === undefined ? "human" : null;
 }
 
 /**

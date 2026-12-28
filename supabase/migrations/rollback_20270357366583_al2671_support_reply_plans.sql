@@ -49,6 +49,7 @@ BEGIN
       ($old$           parsed_html = p_parsed_html,$old$,
        $new$           reply_kind = CASE
              WHEN 'delivery_report' IN (v_kind, m.reply_kind) THEN 'delivery_report'
+             WHEN 'human' IN (v_kind, m.reply_kind) THEN 'human'
              WHEN 'automatic' IN (v_kind, m.reply_kind) THEN 'automatic'
              ELSE COALESCE(v_kind, m.reply_kind)
            END,
@@ -56,6 +57,7 @@ BEGIN
       ($old$           in_reply_to_header = COALESCE(p_in_reply_to_header, m.in_reply_to_header),$old$,
        $new$           reply_kind = CASE
              WHEN 'delivery_report' IN (v_kind, m.reply_kind) THEN 'delivery_report'
+             WHEN 'human' IN (v_kind, m.reply_kind) THEN 'human'
              WHEN 'automatic' IN (v_kind, m.reply_kind) THEN 'automatic'
              ELSE COALESCE(v_kind, m.reply_kind)
            END,
