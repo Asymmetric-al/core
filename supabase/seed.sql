@@ -1005,6 +1005,8 @@ DECLARE
   stamp constant timestamptz := '2026-12-01T09:00:00Z';
   person_copy constant uuid := 'a6060000-0000-0000-0000-0000000000d1';
   church_copy constant uuid := 'a6060000-0000-0000-0000-0000000000d2';
+  inactive_home constant uuid := 'a6060000-0000-0000-0000-0000000000b2';
+  archived_org constant uuid := 'a6060000-0000-0000-0000-0000000000b3';
   old_home constant uuid := 'a6060000-0000-0000-0000-0000000000f3';
   old_church constant uuid := 'a6060000-0000-0000-0000-0000000000f4';
 BEGIN
@@ -1014,15 +1016,22 @@ BEGIN
       FROM public.donors d WHERE (d.tenant_id, d.party_id) = (p.tenant_id, p.id) AND d.tags IS NOT NULL;
 
     UPDATE public.parties SET lifecycle_status = 'inactive'
-     WHERE id IN ('23000000-0000-0000-0000-000000000008', '24000000-0000-0000-0000-000000000002');
+     WHERE id = '23000000-0000-0000-0000-000000000008';
     UPDATE public.parties SET lifecycle_status = 'archived'
-     WHERE id IN ('23000000-0000-0000-0000-000000000009', '24000000-0000-0000-0000-000000000003');
-    UPDATE public.parties SET lifecycle_status = 'deceased' WHERE id = '23000000-0000-0000-0000-000000000010';
+     WHERE id = '23000000-0000-0000-0000-000000000012';
+    UPDATE public.parties SET lifecycle_status = 'deceased' WHERE id = '23000000-0000-0000-0000-000000000007';
 
     INSERT INTO public.parties (tenant_id, id, display_name, party_kind, party_kind_source, lifecycle_status, created_at, updated_at)
     VALUES (harbor, 'a6060000-0000-0000-0000-0000000000b1', 'Lee Stone', 'person', 'staff', 'deceased', stamp, stamp),
+           (harbor, inactive_home, 'Stone Household', 'household', 'staff', 'inactive', stamp, stamp),
+           (harbor, archived_org, 'Bayview Outreach', 'org', 'staff', 'archived', stamp, stamp),
            (demo, person_copy, 'Casey J. Brooks', 'person', 'staff', 'active', stamp, stamp),
            (demo, church_copy, 'Reese Carter Church', NULL, NULL, 'active', stamp, stamp);
+
+    INSERT INTO public.households (tenant_id, id, created_at, updated_at)
+    VALUES (harbor, inactive_home, stamp, stamp);
+    INSERT INTO public.org_profiles (tenant_id, id, org_type, legal_name, created_at, updated_at)
+    VALUES (harbor, archived_org, 'partner', 'Bayview Outreach', stamp, stamp);
 
     -- The church donor documents the kind and creates its organization profile.
     INSERT INTO public.donors (id, tenant_id, party_id, name, phone, email, type, status, created_at, updated_at)
