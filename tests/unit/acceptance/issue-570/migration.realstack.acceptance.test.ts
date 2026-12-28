@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
+import { HOSTED_DEFAULTS } from "../issue-2674/privileges-harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "../issue-2678/harness";
 import {
   commitImportRpc,
@@ -161,7 +162,8 @@ describe.skipIf(!ADMIN_URL)(
       await expect(catalog()).resolves.toEqual(baseline);
       await db.query("delete from public.donors where party_id=$1", [id]);
       await db.query("delete from public.parties where id=$1", [id]);
-      await db.query(`alter default privileges in schema public grant all on tables to public,anon,authenticated,service_role,tenant_guard;
+      await db.query(readFileSync(HOSTED_DEFAULTS, "utf-8"));
+      await db.query(`alter default privileges grant all on tables to public,tenant_guard;
         alter default privileges in schema private grant execute on functions to public,anon,authenticated,service_role,tenant_guard`);
       apply(files.slice(0, 2));
       apply(files.slice(1));
