@@ -978,6 +978,15 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
+      "AL-2671: all app and package id parsers must accept the full range of PostgreSQL UUIDs.",
+    override: {
+      files: ["apps", "packages"].map((area) => `${area}/${source}`),
+      excludeFiles: tests,
+      rules: { "core/prefer-guid": "error" },
+    },
+  },
+  {
+    reason:
       "AL-2728: only tests may use the seams that build a stand-in reader or swap a resource for a whole async context, so no first-party file outside the test paths uses one except the file that defines it.",
     override: {
       files: ["apps", "packages", "scripts", "tooling"].map(

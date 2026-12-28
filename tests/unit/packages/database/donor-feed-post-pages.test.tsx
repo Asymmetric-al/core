@@ -66,8 +66,8 @@ function respondWith(pages: { id: string }[][]) {
   return fetchMock;
 }
 
-function renderPages() {
-  return renderHook(() => useDonorFeedPostPages(), {
+function renderPages(offset?: number) {
+  return renderHook(() => useDonorFeedPostPages({ offset }), {
     wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
   });
 }
@@ -95,6 +95,26 @@ afterEach(() => {
 });
 
 describe("useDonorFeedPostPages", () => {
+  it("starts and continues at the requested offset independently of the default feed", async () => {
+    const offset = DONOR_FEED_PAGE_SIZE;
+
+    const second = Array.from({ length: DONOR_FEED_PAGE_SIZE }, (_, i) =>
+      post(offset + i),
+    );
+
+    const last = post(offset + DONOR_FEED_PAGE_SIZE);
+
+    respondWith([[post(1)], second, [last]]);
+    const first = renderPages();
+    await waitFor(() => expect(first.result.current.data).toEqual([post(1)]));
+
+    const { result } = renderPages(offset);
+    await waitFor(() => expect(result.current.data).toEqual(second));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.data).toEqual([...second, last]));
+    expect(first.result.current.data).toEqual([post(1)]);
+  });
+
   it("loads the next page from where the last one ended, until a short page", async () => {
     const full = Array.from({ length: DONOR_FEED_PAGE_SIZE }, (_, i) =>
       post(i),

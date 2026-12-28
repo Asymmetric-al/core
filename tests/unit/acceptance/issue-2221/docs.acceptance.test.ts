@@ -117,10 +117,12 @@ describe("#2221 criterion 12: one Live required checks bullet saying it is not r
   });
 
   it("negative: the develop/production required lists do not gain ci-gate-comment", () => {
-    for (const b of bullets(liveRequired()).filter((bullet) =>
-      /^- `(develop|production)` uses/.test(bullet),
-    )) {
-      expect(b).not.toContain("ci-gate-comment");
+    const items = bullets(liveRequired());
+
+    for (const start of ["- `develop` requires ", "- `production` uses "]) {
+      const rules = items.filter((item) => item.startsWith(start));
+      expect(rules, start).toHaveLength(1);
+      expect(rules[0]).not.toContain("ci-gate-comment");
     }
   });
 });

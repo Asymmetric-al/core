@@ -10,12 +10,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { dataTableFeatures, flexRender, useTable } from "./tanstack";
 import type {
   ColumnDef,
-  ColumnFiltersState,
-  SortingState,
-  VisibilityState,
   RowData,
-  RowSelectionState,
-  PaginationState,
   Row,
   Table as DataTableInstance,
   TableOptions,
@@ -45,9 +40,11 @@ import {
 } from "./hooks/use-data-table-state";
 import { useDataTableVirtualization } from "./hooks/use-data-table-virtualization";
 
-import type { UseDataTableStateReturn } from "./hooks/use-data-table-state";
 import type {
-  DataTableControlledState,
+  UseDataTableStateOptions,
+  UseDataTableStateReturn,
+} from "./hooks/use-data-table-state";
+import type {
   DataTableFilterField,
   DataTableConfig,
   DataTableInteractiveRowAction,
@@ -69,7 +66,11 @@ interface EligibleRowSelection extends RowSelection {
   getCanSelect: () => boolean;
 }
 
-function SelectAllPageRowsHeader({ table }: { table: PageRowSelection }) {
+export function SelectAllPageRowsHeader({
+  table,
+}: {
+  table: PageRowSelection;
+}) {
   return (
     <Checkbox
       checked={table.getIsAllPageRowsSelected()}
@@ -104,14 +105,11 @@ function SelectEligibleRowCell({ row }: { row: EligibleRowSelection }) {
 
 const EMPTY_DATA_TABLE_CONFIG: DataTableConfig = {};
 
-export interface DataTableBodyWithTableStateProps<TData extends RowData> {
+interface DataTableViewProps<TData extends RowData> {
   columns: ColumnDef<TData>[];
   data: TData[];
-  filterFields: DataTableFilterField<TData>[];
-  toolbarSearchColumnId?: string;
   searchPlaceholder?: string;
   config?: DataTableConfig;
-  isLoading: boolean;
   pageCount?: number;
   rowCount?: number;
   actionBarActions?: {
@@ -128,7 +126,6 @@ export interface DataTableBodyWithTableStateProps<TData extends RowData> {
   tableClassName?: string;
   emptyState?: React.ReactNode;
   toolbar?: React.ReactNode;
-  tableState: UseDataTableStateReturn;
   /**
    * Unique TanStack Table devtools `key`. When set, the table registers with
    * TanStack Devtools (development builds only; the adapter no-ops in
@@ -137,52 +134,21 @@ export interface DataTableBodyWithTableStateProps<TData extends RowData> {
   devtoolsKey?: string;
 }
 
-const EMPTY_DATA_TABLE_INITIAL_STATE: Record<string, never> = {};
+export interface DataTableBodyWithTableStateProps<
+  TData extends RowData,
+> extends DataTableViewProps<TData> {
+  filterFields: DataTableFilterField<TData>[];
+  isLoading: boolean;
+  tableState: UseDataTableStateReturn;
+  toolbarSearchColumnId?: string;
+}
 
-export type DataTableBodyShellProps<TData extends RowData> = {
-  columns: ColumnDef<TData>[];
-  data: TData[];
-  filterFields?: DataTableFilterField<TData>[];
-  searchColumnId?: string;
-  searchPlaceholder?: string;
-  config?: DataTableConfig;
-  isLoading?: boolean;
-  pageCount?: number;
-  rowCount?: number;
-  onPaginationChange?: (pagination: PaginationState) => void;
-  onSortingChange?: (sorting: SortingState) => void;
-  onFiltersChange?: (filters: ColumnFiltersState) => void;
-  onRowSelectionChange?: (selection: RowSelectionState) => void;
-  onColumnVisibilityChange?: (visibility: VisibilityState) => void;
-  actionBarActions?: {
-    label: string;
-    icon?: React.ComponentType<{ className?: string }>;
-    onClick: (rows: TData[]) => void;
-    variant?: "default" | "destructive";
-  }[];
-  rowActions?: DataTableInteractiveRowAction<TData>[];
-  getRowActionAriaLabel?: (row: Row<TData>) => string;
-  onRowClick?: (row: Row<TData>) => void;
-  state?: DataTableControlledState;
-  getRowId?: TableOptions<TData>["getRowId"];
-  className?: string;
-  tableClassName?: string;
-  emptyState?: React.ReactNode;
-  toolbar?: React.ReactNode;
-  initialState?: {
-    pagination?: PaginationState;
-    sorting?: SortingState;
-    columnFilters?: ColumnFiltersState;
-    columnVisibility?: VisibilityState;
-    rowSelection?: RowSelectionState;
-  };
-  /**
-   * Unique TanStack Table devtools `key`. When set, the table registers with
-   * TanStack Devtools (development builds only; the adapter no-ops in
-   * production).
-   */
-  devtoolsKey?: string;
-};
+export type DataTableBodyShellProps<TData extends RowData> =
+  DataTableViewProps<TData> &
+    Omit<UseDataTableStateOptions, "urlState"> & {
+      filterFields?: DataTableFilterField<TData>[];
+      isLoading?: boolean;
+    };
 
 function DataTableBodyToolbar<TData extends RowData>({
   enableFilters,
@@ -645,135 +611,38 @@ export function DataTableBodyWithTableState<TData extends RowData>({
   );
 }
 
-export function DataTableBody<TData extends RowData>({
-  columns,
-  data,
-  filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS,
-  searchColumnId,
-  searchPlaceholder,
-  config,
-  isLoading = false,
-  pageCount,
-  rowCount,
-  onPaginationChange,
-  onSortingChange,
-  onFiltersChange,
-  onRowSelectionChange,
-  onColumnVisibilityChange,
-  actionBarActions,
-  rowActions,
-  getRowActionAriaLabel,
-  onRowClick,
-  state,
-  getRowId,
-  className,
-  tableClassName,
-  emptyState,
-  toolbar,
-  initialState = EMPTY_DATA_TABLE_INITIAL_STATE,
-  devtoolsKey,
-}: DataTableBodyShellProps<TData>) {
-  const tableState = useDataTableStateCore({
-    initialState,
-    state,
-    onSortingChange,
-    onFiltersChange,
-    onPaginationChange,
-    onRowSelectionChange,
-    onColumnVisibilityChange,
-  });
-
+function renderTableBody<TData extends RowData>(
+  {
+    filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS,
+    isLoading = false,
+    searchColumnId,
+    ...view
+  }: DataTableBodyShellProps<TData>,
+  tableState: UseDataTableStateReturn,
+) {
   return (
     <DataTableBodyWithTableState
-      columns={columns}
-      data={data}
+      {...view}
       filterFields={filterFields}
-      toolbarSearchColumnId={searchColumnId}
-      searchPlaceholder={searchPlaceholder}
-      config={config}
       isLoading={isLoading}
-      pageCount={pageCount}
-      rowCount={rowCount}
-      actionBarActions={actionBarActions}
-      rowActions={rowActions}
-      getRowActionAriaLabel={getRowActionAriaLabel}
-      onRowClick={onRowClick}
-      getRowId={getRowId}
-      className={className}
-      tableClassName={tableClassName}
-      emptyState={emptyState}
-      toolbar={toolbar}
+      toolbarSearchColumnId={searchColumnId}
       tableState={tableState}
-      devtoolsKey={devtoolsKey}
     />
   );
 }
 
-export function DataTableBodyWithUrl<TData extends RowData>({
-  columns,
-  data,
-  filterFields = EMPTY_RESPONSIVE_FILTER_FIELDS,
-  searchColumnId,
-  searchPlaceholder,
-  config,
-  isLoading = false,
-  pageCount,
-  rowCount,
-  onPaginationChange,
-  onSortingChange,
-  onFiltersChange,
-  onRowSelectionChange,
-  onColumnVisibilityChange,
-  actionBarActions,
-  rowActions,
-  getRowActionAriaLabel,
-  onRowClick,
-  state,
-  getRowId,
-  className,
-  tableClassName,
-  emptyState,
-  toolbar,
-  initialState = EMPTY_DATA_TABLE_INITIAL_STATE,
-  devtoolsKey,
-  urlState,
-}: DataTableBodyShellProps<TData> & {
-  urlState: DataTableUrlStateConfig;
-}) {
-  const tableState = useDataTableStateWithUrl({
-    initialState,
-    state,
-    onSortingChange,
-    onFiltersChange,
-    onPaginationChange,
-    onRowSelectionChange,
-    onColumnVisibilityChange,
-    searchColumnId,
-    urlState,
-  });
+export function DataTableBody<TData extends RowData>(
+  props: DataTableBodyShellProps<TData>,
+) {
+  const tableState = useDataTableStateCore(props);
 
-  return (
-    <DataTableBodyWithTableState
-      columns={columns}
-      data={data}
-      filterFields={filterFields}
-      toolbarSearchColumnId={searchColumnId}
-      searchPlaceholder={searchPlaceholder}
-      config={config}
-      isLoading={isLoading}
-      pageCount={pageCount}
-      rowCount={rowCount}
-      actionBarActions={actionBarActions}
-      rowActions={rowActions}
-      getRowActionAriaLabel={getRowActionAriaLabel}
-      onRowClick={onRowClick}
-      getRowId={getRowId}
-      className={className}
-      tableClassName={tableClassName}
-      emptyState={emptyState}
-      toolbar={toolbar}
-      tableState={tableState}
-      devtoolsKey={devtoolsKey}
-    />
-  );
+  return renderTableBody(props, tableState);
+}
+
+export function DataTableBodyWithUrl<TData extends RowData>(
+  props: DataTableBodyShellProps<TData> & { urlState: DataTableUrlStateConfig },
+) {
+  const tableState = useDataTableStateWithUrl(props);
+
+  return renderTableBody(props, tableState);
 }

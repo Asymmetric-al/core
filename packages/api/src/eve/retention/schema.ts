@@ -12,14 +12,14 @@ export const mutateEveRetentionSchema = z.discriminatedUnion("action", [
       action: z.literal("store_artifact"),
       artifactKind: z.enum(eveBodyArtifactKinds),
       content: z.string().min(1).max(5_000_000),
-      runId: z.uuid().optional(),
+      runId: z.guid().optional(),
       redactedSummary: z.string().trim().min(1).max(2000),
     })
     .strict(),
   z
     .object({
       action: z.literal("download_artifact"),
-      artifactId: z.uuid(),
+      artifactId: z.guid(),
     })
     .strict(),
   z
@@ -34,7 +34,7 @@ export const mutateEveRetentionSchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("clear_hold"),
-      holdId: z.uuid(),
+      holdId: z.guid(),
       reason: safeReason,
     })
     .strict(),

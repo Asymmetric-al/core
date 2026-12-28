@@ -68,18 +68,12 @@ if [[ "$mode" == db || "$mode" == reset-db ]]; then
   fi
   # Ordinary db startup preserves investigator changes in an existing database.
   if ! as_postgres psql -h "$state/socket" -p 55432 -d postgres -Atc "SELECT 1 FROM pg_database WHERE datname='core_scanner'" | grep -qx 1; then
+    rm -f "$state/database-ready"
     as_postgres createdb -h "$state/socket" -p 55432 core_scanner
   fi
   if [[ ! -f "$state/database-ready" ]]; then
-    if [[ -d /src/.git ]]; then
-      bash .oss-scanner/run-local.sh normal node scripts/verify/supabase-migrations.mjs > "$state/migrations.log" 2>&1
-    else
-      # The official wrapper restores the exact clone's full .git history.
-      # Standalone images use the real public historical object fetched at
-      # construction for the census's git-show provenance check, never host Git.
-      [[ -d /opt/core-provenance.git ]]
-      bash .oss-scanner/run-local.sh normal env GIT_DIR=/opt/core-provenance.git node scripts/verify/supabase-migrations.mjs > "$state/migrations.log" 2>&1
-    fi
+    [[ -d /src/.git || -d /opt/core-provenance.git ]]
+    bash .oss-scanner/run-local.sh normal node scripts/verify/supabase-migrations.mjs > "$state/migrations.log" 2>&1
     bash .oss-scanner/run-local.sh normal bun run cms:migrate > "$state/payload-migrations.log" 2>&1
     bash .oss-scanner/run-local.sh normal bun run cms:migrate:status >> "$state/payload-migrations.log" 2>&1
     bash .oss-scanner/run-local.sh normal bash -c 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/seed.sql' > "$state/seed.log" 2>&1

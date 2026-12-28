@@ -16,13 +16,13 @@ import { ApiHttpError, logApiError } from "../shared/http-errors";
 import { isText } from "../shared/json-coerce";
 
 const revision = z.int().nonnegative();
-const command = { revision, key: z.uuid() };
-const setupId = z.uuid();
+const command = { revision, key: z.guid() };
+const setupId = z.guid();
 const setupIntentId = z.string().regex(/^seti_[a-zA-Z0-9]+$/);
 
 const prepared = z.object({
   setup_id: setupId,
-  group_id: z.uuid(),
+  group_id: z.guid(),
   provider_account_id: z.string().regex(/^acct_[a-zA-Z0-9]+$/),
   customer_id: z.string().regex(/^cus_[a-zA-Z0-9]+$/),
   livemode: z.literal(false),
@@ -31,16 +31,16 @@ const prepared = z.object({
 
 const answer = z.object({
   outcome: z.string(),
-  group_id: z.uuid(),
+  group_id: z.guid(),
   revision,
-  op_id: z.uuid(),
+  op_id: z.guid(),
   status: z.string().optional(),
   term_rev: z.int().optional(),
   effective_date: z.iso.date().optional(),
   new_total_cents: z.int().positive().optional(),
 });
 
-const pauseAnswer = answer.extend({ op_id: z.uuid().nullable() });
+const pauseAnswer = answer.extend({ op_id: z.guid().nullable() });
 
 const CHANGED = "This gift has changed. Reload before trying again.";
 
@@ -332,7 +332,7 @@ export function donorRecurring({
       const input = z
         .strictObject({
           ...command,
-          lineId: z.uuid(),
+          lineId: z.guid(),
           cents: z.int().positive().max(99_999_999),
           fee: z.int().nonnegative().max(99_999_999),
         })

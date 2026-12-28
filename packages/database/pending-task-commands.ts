@@ -6,7 +6,7 @@ import { PENDING_TASK_COMMANDS_KEY } from "./document-storage-cleanup";
 const pendingTaskCommandSchema = z.object({
   tenantId: z.string(),
   assignmentId: z.string(),
-  key: z.uuid(),
+  key: z.guid(),
   command: z.enum(["create", "update", "delete"]),
   taskId: z.string().nullable(),
   unread: z.number(),

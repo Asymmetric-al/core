@@ -68,7 +68,7 @@ const bulkMoveSchema = z
 
 const retrySchema = z
   .object({
-    batchOperationId: z.uuid(),
+    batchOperationId: z.guid(),
     confirmResolved: z.boolean().optional(),
   })
   .strict();

@@ -169,7 +169,6 @@ function hasScripts(manifest: unknown): manifest is ScriptsManifest {
   );
 }
 
-/** A manifest's `scripts`, keeping only string values. */
 function scriptsOf(manifest: unknown): Record<string, string> {
   if (!hasScripts(manifest)) {
     return {};
@@ -801,7 +800,6 @@ export function classifyTree(
   return entries;
 }
 
-/** Builds the inventory from the tree. */
 export async function buildInventory() {
   const { programs, tracked, trackedSet, members, programsOf } =
     await readTree();

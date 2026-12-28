@@ -76,6 +76,23 @@ function makeRow(
   };
 }
 
+function anonymousMonthlyGift(index: number, amountCents: number) {
+  return makeRow(index, {
+    recordKind: "commitment",
+    recordId: `private-group-${index}`,
+    domain: "pledges",
+    displayName: "Anonymous monthly gift",
+    relationshipKind: "monthly",
+    secondaryLabel: "monthly",
+    primaryContactName: "Anonymous",
+    commitmentAmountCents: amountCents,
+    commitmentCurrency: "USD",
+    commitmentFrequency: "monthly",
+    sourceSystem: "Asym finance summary",
+    authorityScope: "finance_summary",
+  });
+}
+
 const emptyDomainCounts: CrmRelationshipReport["domainCounts"] = {
   people: 0,
   organizations: 0,
@@ -302,6 +319,18 @@ describe("CRM relationships workspace", () => {
     }
   });
 
+  it("describes the search as limited to relationships", () => {
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+    expect(
+      screen.getByRole("searchbox", { name: "Search CRM relationships" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Search relationships and review households, monthly gifts and pledges.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("says in plain words that a relationship's type is not known, and counts it apart from people (AL-3544)", () => {
     seed(
       relationshipsState({
@@ -390,7 +419,7 @@ describe("CRM relationships workspace", () => {
     expect(within(summary).getByText("44")).toBeTruthy();
     expect(
       within(summary).getByText(
-        "19 people, 5 churches, 2 households, 18 pledges",
+        "19 people, 5 churches, 2 households, 18 commitments",
       ),
     ).toBeTruthy();
   });
@@ -433,6 +462,81 @@ describe("CRM relationships workspace", () => {
     expect(viewport?.style.height).toContain("60dvh");
     expect(screen.getByText("50 relationships")).toBeTruthy();
   });
+
+  it("counts a monthly gift as a commitment and keeps its projected name in the table and details", async () => {
+    seed(
+      relationshipsState({
+        relationships: [anonymousMonthlyGift(0, 2000)],
+        report: {
+          totalRows: 1,
+          domainCounts: { ...emptyDomainCounts, pledges: 1 },
+        },
+      }),
+    );
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+    const table = screen.getByRole("table");
+    expect(within(table).queryByText("Pledge")).toBeNull();
+    expect(
+      within(table).getByRole("cell", {
+        name: /Anonymous monthly gift.*Commitment/,
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("1 commitment")).toBeTruthy();
+    fireEvent.click(
+      within(table).getByRole("button", { name: /^Anonymous monthly gift/ }),
+    );
+    await expect(
+      screen.findByRole("dialog", {
+        name: "Anonymous monthly gift",
+        description: "Commitment · Summary from Contributions",
+      }),
+    ).resolves.toBeTruthy();
+  });
+
+  it.each([
+    ["table", 1024],
+    ["list", 390],
+  ] as const)(
+    "distinguishes anonymous gift actions in the %s without identifiers",
+    async (role, width) => {
+      vi.stubGlobal("innerWidth", width);
+      seed(
+        relationshipsState({
+          relationships: [
+            anonymousMonthlyGift(0, 2000),
+            anonymousMonthlyGift(1, 2000),
+            anonymousMonthlyGift(2, 3000),
+          ],
+        }),
+      );
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+      const results = within(screen.getByRole(role));
+      expect(results.queryByRole("link")).toBeNull();
+      expect(results.queryByText("Pledge")).toBeNull();
+      expect(results.getAllByText("Commitment").length).toBeGreaterThanOrEqual(
+        3,
+      );
+
+      for (const name of [
+        "Anonymous monthly gift, $20.00 monthly, result 1",
+        "Anonymous monthly gift, $20.00 monthly, result 2",
+      ]) {
+        expect(results.getByRole("button", { name })).toBeTruthy();
+      }
+
+      fireEvent.click(
+        results.getByRole("button", {
+          name: "Anonymous monthly gift, $30.00 monthly, result 3",
+        }),
+      );
+
+      const dialog = await screen.findByRole("dialog", {
+        name: "Anonymous monthly gift",
+      });
+
+      expect(within(dialog).getByText("$30.00 monthly")).toBeTruthy();
+    },
+  );
 
   it("formats commitments from integer cents", () => {
     seed(
@@ -656,7 +760,9 @@ describe("CRM relationships workspace", () => {
       screen.queryByRole("link", { name: /Okonjo Family Trust pledge/ }),
     ).toBeNull();
     fireEvent.click(
-      screen.getByRole("button", { name: "Okonjo Family Trust pledge" }),
+      screen.getByRole("button", {
+        name: "Okonjo Family Trust pledge, $5,000.00 quarterly, result 1",
+      }),
     );
 
     const dialog = await screen.findByRole("dialog", {
@@ -665,7 +771,30 @@ describe("CRM relationships workspace", () => {
 
     expect(dialog.textContent).toContain("$5,000.00 quarterly");
     expect(dialog.textContent).toContain("Summary from Contributions");
+    expect(within(dialog).getByText("Asym finance summary")).toBeTruthy();
     expect(dialog.textContent).toContain("Okonjo Family Trust");
+  });
+
+  it("opens long relationship details with focus on the dialog and both Close controls available", async () => {
+    const missionary = makeRow(0, {
+      recordKind: "missionary",
+      relationshipKind: "missionary",
+      displayName: "Maya Chen",
+      secondaryLabel: "Missionary",
+      status: null,
+      location: "Northern Thailand and the surrounding districts ".repeat(12),
+    });
+
+    seed(relationshipsState({ relationships: [missionary] }));
+    render(<RelationshipsPage />, { wrapper: QueryProvider });
+    const name = missionary.displayName;
+    fireEvent.click(screen.getByRole("button", { name }));
+    const dialog = await screen.findByRole("dialog", { name });
+
+    await waitFor(() => expect(document.activeElement).toBe(dialog));
+    expect(
+      within(dialog).getAllByRole("button", { name: "Close" }),
+    ).toHaveLength(2);
   });
 
   describe("on a 1440px-wide viewport", () => {
@@ -1012,7 +1141,7 @@ describe("CRM relationships workspace", () => {
 
       expect(
         within(summary).getByText(
-          "46 people, 8 organizations, 4 churches, 6 households, 14 pledges",
+          "46 people, 8 organizations, 4 churches, 6 households, 14 commitments",
         ),
       ).toBeTruthy();
       expect(
@@ -1036,7 +1165,7 @@ describe("CRM relationships workspace", () => {
         "Churches",
         "Not known",
         "Households",
-        "Pledges",
+        "Commitments",
       ]);
     });
 
@@ -1091,12 +1220,12 @@ describe("CRM relationships workspace", () => {
           .getByRole("link", { name: /^Theodore Lindqvist/ })
           .getAttribute("href"),
       ).toBe("/crm?donor=donor-01");
-      expect(pledge.textContent).toContain("Pledge");
+      expect(within(pledge).getByText("Commitment")).toBeTruthy();
       expect(pledge.textContent).toContain("$5,000.00 quarterly");
       expect(within(pledge).queryByRole("link")).toBeNull();
       expect(
         within(pledge).getByRole("button", {
-          name: "Okonjo Family Trust pledge",
+          name: "Okonjo Family Trust pledge, $5,000.00 quarterly, result 2",
         }),
       ).toBeTruthy();
       expect(household.textContent).toContain("2 members");
@@ -1455,7 +1584,7 @@ describe("CRM relationships workspace", () => {
       render(<RelationshipsPage />, { wrapper: QueryProvider });
       expect(screen.getByText("50 of 72 relationships loaded")).toBeTruthy();
 
-      fireEvent.click(screen.getByRole("button", { name: "Pledges" }));
+      fireEvent.click(screen.getByRole("button", { name: "Commitments" }));
 
       await screen.findByText("Updating relationships…");
       expect(screen.queryByText("50 of 72 relationships loaded")).toBeNull();

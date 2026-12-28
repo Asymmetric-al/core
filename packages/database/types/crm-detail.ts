@@ -1,6 +1,7 @@
 import type {
   SharedContributionCorrectionState,
   SharedContributionPaymentStatus,
+  SharedContributionReceiptStatus,
   SharedContributionRefundState,
   SharedContributionRowFields,
 } from "./contribution-shared";
@@ -73,6 +74,7 @@ export interface CrmGiftHistoryRow {
   recordedOutsideAsym?: true;
   voided?: true;
   receiptLabel?: string;
+  receiptDisplayStatus?: SharedContributionReceiptStatus;
 }
 
 export interface CrmTimelineEntry {

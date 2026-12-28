@@ -42,7 +42,7 @@ function assertRouteManageError(
 export const PATCH = withOperation<RouteParams>(
   async ({ sessionClient, auth, request }, routeContext) => {
     const params = routeContext ? await routeContext.params : null;
-    const routeIdParsed = z.uuid().safeParse(params?.routeId);
+    const routeIdParsed = z.guid().safeParse(params?.routeId);
     const parsed = updateRouteSchema.safeParse(await ensureJsonBody(request));
 
     if (!routeIdParsed.success || !parsed.success) {
@@ -75,7 +75,7 @@ export const PATCH = withOperation<RouteParams>(
 export const DELETE = withOperation<RouteParams>(
   async ({ sessionClient, auth }, routeContext) => {
     const params = routeContext ? await routeContext.params : null;
-    const routeIdParsed = z.uuid().safeParse(params?.routeId);
+    const routeIdParsed = z.guid().safeParse(params?.routeId);
 
     if (!routeIdParsed.success) {
       return NextResponse.json({ error: "Invalid route id." }, { status: 400 });
