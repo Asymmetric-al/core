@@ -1345,6 +1345,7 @@ GRANT EXECUTE ON FUNCTION tenant_guard.stop_import_file_read(uuid, uuid, text, b
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+-- Until O102 checks each command's permission, only the owner may call these eight wrappers.
 CREATE FUNCTION public.start_data_import_upload(
   p_tenant_id uuid,
   p_operation_id uuid,
@@ -1368,7 +1369,6 @@ $$;
 ALTER FUNCTION public.start_data_import_upload(uuid, uuid, uuid, integer, text, text, bigint, text, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.start_data_import_upload(uuid, uuid, uuid, integer, text, text, bigint, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.start_data_import_upload(uuid, uuid, uuid, integer, text, text, bigint, text, text) TO authenticated;
 
 CREATE FUNCTION public.record_data_import_upload_part(
   p_tenant_id uuid,
@@ -1389,7 +1389,6 @@ $$;
 ALTER FUNCTION public.record_data_import_upload_part(uuid, uuid, uuid, bigint, bigint) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.record_data_import_upload_part(uuid, uuid, uuid, bigint, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.record_data_import_upload_part(uuid, uuid, uuid, bigint, bigint) TO authenticated;
 
 CREATE FUNCTION public.finish_data_import_upload(
   p_tenant_id uuid,
@@ -1410,7 +1409,6 @@ $$;
 ALTER FUNCTION public.finish_data_import_upload(uuid, uuid, uuid, text, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.finish_data_import_upload(uuid, uuid, uuid, text, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.finish_data_import_upload(uuid, uuid, uuid, text, text) TO authenticated;
 
 CREATE FUNCTION public.cancel_data_import_upload(
   p_tenant_id uuid,
@@ -1429,7 +1427,6 @@ $$;
 ALTER FUNCTION public.cancel_data_import_upload(uuid, uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.cancel_data_import_upload(uuid, uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.cancel_data_import_upload(uuid, uuid, uuid) TO authenticated;
 
 CREATE FUNCTION public.read_data_import_file(
   p_tenant_id uuid,
@@ -1447,7 +1444,6 @@ $$;
 ALTER FUNCTION public.read_data_import_file(uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.read_data_import_file(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_data_import_file(uuid, uuid) TO authenticated;
 
 CREATE FUNCTION public.read_data_import_header(
   p_tenant_id uuid,
@@ -1468,7 +1464,6 @@ $$;
 ALTER FUNCTION public.read_data_import_header(uuid, uuid, uuid, integer, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.read_data_import_header(uuid, uuid, uuid, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.read_data_import_header(uuid, uuid, uuid, integer, integer) TO authenticated;
 
 CREATE FUNCTION public.request_data_import_file_read(
   p_tenant_id uuid,
@@ -1491,7 +1486,6 @@ $$;
 ALTER FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text) TO authenticated;
 
 CREATE FUNCTION public.confirm_data_import_file_encoding(
   p_tenant_id uuid,
@@ -1510,7 +1504,6 @@ $$;
 ALTER FUNCTION public.confirm_data_import_file_encoding(uuid, uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.confirm_data_import_file_encoding(uuid, uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_data_import_file_encoding(uuid, uuid, uuid) TO authenticated;
 
 CREATE FUNCTION public.read_import_file_job(
   p_dispatch_request_id uuid

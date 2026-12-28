@@ -42,6 +42,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
+import { pendingDataTools } from "../shared/data-tools-commands";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -1613,10 +1614,25 @@ describe.skipIf(!ADMIN_URL)(
         return rows;
       };
 
+      const expectClosed = async (installed: number) => {
+        const { rows } = await db.query(
+          `select count(*)::int as installed,
+                  count(*) filter (where has_function_privilege('anon', p.oid, 'execute')
+                                      or has_function_privilege('authenticated', p.oid, 'execute')
+                                      or has_function_privilege('service_role', p.oid, 'execute'))::int as callable
+             from unnest($1::text[]) as s(signature)
+             join pg_proc p on p.oid = to_regprocedure('public.' || s.signature)`,
+          [pendingDataTools],
+        );
+
+        expect(rows).toEqual([{ installed, callable: 0 }]);
+      };
+
       const before = await names();
       expect(before.length).toBeGreaterThan(100);
       await db.query(rollback);
 
+      await expectClosed(pendingDataTools.length - 8);
       const kept = await names();
 
       expect(
@@ -1629,6 +1645,7 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query(withoutTransaction(inMigration(FORWARD)));
       await expect(names()).resolves.toHaveLength(before.length);
+      await expectClosed(pendingDataTools.length);
     });
   },
 );
