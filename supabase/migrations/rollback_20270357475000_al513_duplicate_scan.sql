@@ -14,7 +14,9 @@ RESET ROLE;
 DROP FUNCTION private.scan_crm_duplicates(uuid, integer);
 DROP FUNCTION private.crm_duplicate_pairs(uuid, integer);
 DROP TYPE private.crm_scan_key, private.crm_scan_member;
-DROP FUNCTION private.crm_declared_separate(uuid, uuid, uuid);
+DROP TRIGGER crm_record_separation ON public.crm_shared_mailboxes;
+DROP FUNCTION private.crm_record_separation();
+DELETE FROM public.field_policies WHERE record_type='crm_shared_mailboxes' AND field_key='separate_from';
 DROP FUNCTION private.crm_duplicate_decisions(uuid);
 DROP FUNCTION private.crm_similar_names(text, text);
 DROP FUNCTION public.crm_duplicate_scans_due(integer);
@@ -22,7 +24,7 @@ DROP VIEW public.crm_duplicate_scan_anchors;
 DROP TABLE private.crm_duplicate_scans;
 DROP POLICY tenant_guard_isolation ON public.donor_merge_candidates;
 DROP POLICY tenant_guard_isolation ON public.donor_merge_redirects;
-REVOKE SELECT (created_at) ON public.donors FROM tenant_guard;
+ALTER TABLE public.crm_shared_mailboxes DROP COLUMN separate_from;
 REVOKE SELECT (tenant_id, merged_donor_id, surviving_donor_id) ON public.donor_merge_redirects FROM tenant_guard;
 REVOKE SELECT (tenant_id, existing_donor_id, incoming_donor_id, status, confidence),
        INSERT (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)

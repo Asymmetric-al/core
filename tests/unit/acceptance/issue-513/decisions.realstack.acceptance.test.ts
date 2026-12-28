@@ -272,6 +272,10 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
       const email = "j.hale+gift@example.org";
       const a = await addPerson(db, tenant, { name: person.name });
 
+      if (reason !== "earlier holder") {
+        await share(db, tenant, a, email);
+      }
+
       const b = await addPerson(db, tenant, {
         name:
           { "different name": "J. Hale", "no name": "" }[reason] ?? person.name,
@@ -281,7 +285,9 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
           ] ?? email,
       });
 
-      await share(db, tenant, a, email, reason === "earlier holder" ? 0 : 1);
+      if (reason === "earlier holder") {
+        await share(db, tenant, a, email);
+      }
 
       if (reason === "two markers") {
         await share(db, tenant, b, email, 2);

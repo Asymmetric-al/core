@@ -15074,6 +15074,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "separate_from": {
+        "type": "uuid[]",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "crm_person_receipts": {

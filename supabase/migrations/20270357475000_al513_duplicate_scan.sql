@@ -1,5 +1,6 @@
 -- AL-513. File duplicate pairs for review within one organization.
--- Locks. The new confidence check is a superset. Swap it as metadata only
+-- Locks. The new mailbox column has a constant default and needs no rewrite.
+-- The new confidence check is a superset. Swap it as metadata only
 -- and validate in the next migration after releasing ACCESS EXCLUSIVE.
 -- Recovery. A second run stops at CREATE FUNCTION private.crm_similar_names.
 -- This file committed if true:
@@ -82,7 +83,6 @@ $$;
 REVOKE ALL ON FUNCTION public.crm_duplicate_scans_due(integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.crm_duplicate_scans_due(integer) TO service_role;
 
-GRANT SELECT (created_at) ON public.donors TO tenant_guard;
 GRANT SELECT (tenant_id, merged_donor_id, surviving_donor_id) ON public.donor_merge_redirects TO tenant_guard;
 GRANT SELECT (tenant_id, existing_donor_id, incoming_donor_id, status, confidence),
       INSERT (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
@@ -96,46 +96,60 @@ CREATE POLICY tenant_guard_isolation ON public.donor_merge_candidates FOR ALL TO
 GRANT EXECUTE ON FUNCTION private.crm_folded_text(text), private.crm_present_name(public.donors),
   private.crm_surviving_donor(uuid, uuid) TO tenant_guard;
 
+-- The address lock held by create_person covers this snapshot. Later changes
+-- to the holder cannot change who was reviewed when the marker was written.
+ALTER TABLE public.crm_shared_mailboxes ADD COLUMN separate_from uuid[] NOT NULL DEFAULT '{}';
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT 'crm_shared_mailboxes', 'separate_from', s.surface, false, false, false,
+       'internal'::public.field_sensitivity_category
+  FROM pg_catalog.unnest(ARRAY['mission_control','donor','missionary','public','export']) AS s(surface);
+
+CREATE FUNCTION private.crm_record_separation()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  NEW.separate_from := ARRAY(
+    SELECT DISTINCT (p.person).party_id
+      FROM private.crm_people_at_email(NEW.tenant_id, NEW.email_normalized) AS p
+     WHERE (p.person).tenant_id = NEW.tenant_id AND (p.person).party_id <> NEW.party_id
+     ORDER BY 1);
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.crm_record_separation() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+CREATE TRIGGER crm_record_separation BEFORE INSERT ON public.crm_shared_mailboxes
+  FOR EACH ROW EXECUTE FUNCTION private.crm_record_separation();
+
 CREATE FUNCTION private.crm_duplicate_decisions(p_tenant_id uuid)
 RETURNS TABLE(a uuid, b uuid)
 LANGUAGE sql STABLE SECURITY INVOKER
 SET search_path = ''
 AS $$
   WITH decisions AS MATERIALIZED (
-    SELECT existing_donor_id AS x, incoming_donor_id AS y, status
+    SELECT existing_donor_id AS x, incoming_donor_id AS y, status = 'resolved_rejected' AS follow
       FROM public.donor_merge_candidates
      WHERE tenant_id = p_tenant_id AND incoming_donor_id IS NOT NULL
+    UNION ALL
+    SELECT l.id, r.id, true
+      FROM public.crm_shared_mailboxes AS m
+      CROSS JOIN LATERAL pg_catalog.unnest(m.separate_from) AS earlier(party_id)
+      JOIN public.donors AS l ON l.tenant_id = m.tenant_id AND l.party_id = m.party_id
+      JOIN public.donors AS r ON r.tenant_id = m.tenant_id AND r.party_id = earlier.party_id
+     WHERE m.tenant_id = p_tenant_id
   ), pairs AS (
     SELECT x, y FROM decisions
     UNION ALL
     SELECT private.crm_surviving_donor(p_tenant_id, x), private.crm_surviving_donor(p_tenant_id, y)
-      FROM decisions WHERE status = 'resolved_rejected'
+      FROM decisions WHERE follow AND EXISTS (
+        SELECT FROM public.donor_merge_redirects AS d WHERE d.tenant_id = p_tenant_id AND d.merged_donor_id IN (x,y))
   )
   SELECT LEAST(x,y), GREATEST(x,y) FROM pairs;
 $$;
 REVOKE ALL ON FUNCTION private.crm_duplicate_decisions(uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.crm_duplicate_decisions(uuid) TO tenant_guard;
-
--- Consider every marker of either party, including crowded mailboxes that
--- were not used for matching. Of two markers, the later one settles the pair.
-CREATE FUNCTION private.crm_declared_separate(p_tenant_id uuid, p_a uuid, p_b uuid)
-RETURNS boolean
-LANGUAGE sql STABLE SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT EXISTS (
-    SELECT FROM public.donors AS l
-      JOIN public.crm_shared_mailboxes AS m ON m.tenant_id = l.tenant_id AND m.party_id = l.party_id
-      JOIN public.donors AS r ON r.tenant_id = l.tenant_id AND r.id = CASE WHEN l.id = p_a THEN p_b ELSE p_a END
-     WHERE l.tenant_id = p_tenant_id AND l.id IN (p_a, p_b)
-       AND ((r.created_at <= m.created_at AND private.crm_email_key(r.email_normalized) = m.email_normalized)
-         OR EXISTS (SELECT FROM public.crm_shared_mailboxes AS earlier
-                     WHERE earlier.tenant_id = p_tenant_id AND earlier.party_id = r.party_id
-                       AND earlier.email_normalized = m.email_normalized AND earlier.created_at <= m.created_at))
-  );
-$$;
-REVOKE ALL ON FUNCTION private.crm_declared_separate(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.crm_declared_separate(uuid, uuid, uuid) TO tenant_guard;
 
 -- Keep each person's matching keys together through the visibility checks.
 -- Each bounded group then has everything it needs to compare its members.
@@ -242,7 +256,6 @@ AS $$
              CASE WHEN s.address THEN 'same_address' END,
              CASE WHEN s.same_name THEN 'same_name' ELSE 'similar_name' END], NULL)) AS signals
       FROM scored AS s
-     WHERE NOT private.crm_declared_separate(p_tenant_id,s.a,s.b)
      ORDER BY (s.same_name AND s.mailbox) DESC, (s.same_name AND s.phone) DESC, s.a, s.b
      LIMIT p_limit + 1
   )
@@ -302,7 +315,6 @@ BEGIN
     SELECT p_tenant_id, p.a, p.b, p.confidence, p.signals
       FROM pg_catalog.jsonb_to_recordset(v_rows) AS p(a uuid,b uuid,confidence text,signals jsonb)
      WHERE NOT EXISTS (SELECT FROM private.crm_duplicate_decisions(p_tenant_id) AS d WHERE d.a = p.a AND d.b = p.b)
-       AND NOT private.crm_declared_separate(p_tenant_id, p.a, p.b)
        AND 2 = (SELECT pg_catalog.count(*) FROM public.donors AS d
                  WHERE d.tenant_id = p_tenant_id AND d.id IN (p.a,p.b)
                    AND private.crm_person_state(p_tenant_id, d.party_id) = 'present'
