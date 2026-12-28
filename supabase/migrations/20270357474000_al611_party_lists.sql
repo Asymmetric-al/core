@@ -88,10 +88,10 @@ AS $rows$
          CASE WHEN shown.named THEN
            (SELECT d.location FROM public.donors AS d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id)
          END,
-         -- The keyset condition repeats the flag. Let PostgreSQL cost a
-         -- tenant-wide set instead of a separate lookup for each party.
-         p.id IN (SELECT a.party_id FROM public.account_links AS a WHERE a.tenant_id = p_tenant_id),
-         p.id IN (SELECT w.party_id FROM public.missionaries AS w WHERE w.tenant_id = p_tenant_id),
+         -- PostgREST supplies the tenant as a column. Use the same selected tenant
+         -- here and for merges so PostgreSQL can hash each set once per query.
+         p.id IN (SELECT a.party_id FROM public.account_links AS a WHERE a.tenant_id = (SELECT authz.current_tenant_id())),
+         p.id IN (SELECT w.party_id FROM public.missionaries AS w WHERE w.tenant_id = (SELECT authz.current_tenant_id())),
          (SELECT w.id FROM public.missionaries AS w
            WHERE w.tenant_id = p.tenant_id AND w.party_id = p.id),
          CASE WHEN shown.named THEN
@@ -102,7 +102,7 @@ AS $rows$
          CASE WHEN shown.named THEN
            (SELECT authz.staff_party_name(h.display_name, h.public_alias,
                      CASE WHEN h.merged_into_party_id IS NULL THEN h.security_level
-                          WHEN h.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) AS n)
+                          WHEN h.id IN (SELECT n.id FROM authz.staff_named_merges((SELECT authz.current_tenant_id())) AS n)
                           THEN h.security_level ELSE 'restricted' END)
               FROM public.household_members AS m
               JOIN public.parties AS h ON h.tenant_id = m.tenant_id AND h.id = m.household_id
@@ -117,7 +117,7 @@ AS $rows$
                AND hm.started_at <= pg_catalog.now() AND (hm.ended_at IS NULL OR hm.ended_at > pg_catalog.now())
                AND member.security_level IN ('standard','sensitive')
                AND CASE WHEN member.merged_into_party_id IS NULL THEN true
-                        ELSE member.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) AS n) END)
+                        ELSE member.id IN (SELECT n.id FROM authz.staff_named_merges((SELECT authz.current_tenant_id())) AS n) END)
          END,
          CASE WHEN p.party_kind = 'org' THEN
            (SELECT pg_catalog.count(*) FROM public.org_contacts AS c
@@ -127,13 +127,13 @@ AS $rows$
          GREATEST(p.updated_at, CASE WHEN p_join_touch THEN touch.updated_at ELSE
            (SELECT d.updated_at FROM public.donors AS d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id)
          END), p.created_at
-    FROM public.parties AS p
+    FROM authz.search_term(p_term) AS term
+   CROSS JOIN public.parties AS p
     -- A donor contributes a candidate ID on a contact match and, when
     -- requested, a timestamp. Both uses share one pass over the source.
-    LEFT JOIN (
+    LEFT JOIN LATERAL (
       SELECT donor.tenant_id, donor.party_id, donor.updated_at, hit.found
         FROM public.donors AS donor
-       CROSS JOIN (SELECT s.plain, s.pattern FROM authz.search_term(p_term) AS s OFFSET 0) AS needle
        CROSS JOIN LATERAL (
          SELECT CASE WHEN p_term IS NOT NULL THEN
            authz.staff_party_phone(donor.phone, donor.mobile, donor.work_phone)
@@ -141,8 +141,8 @@ AS $rows$
        ) AS preferred
        CROSS JOIN LATERAL (
          SELECT p_term IS NOT NULL AND (
-           authz.search_matches(donor.email, needle.plain, needle.pattern)
-           OR authz.search_matches(preferred.phone, needle.plain, needle.pattern)
+           authz.search_matches(donor.email, term.plain, term.pattern)
+           OR authz.search_matches(preferred.phone, term.plain, term.pattern)
          ) AS found OFFSET 0
        ) AS hit
        WHERE donor.tenant_id = p_tenant_id AND (p_join_touch OR p_term IS NOT NULL)
@@ -153,7 +153,7 @@ AS $rows$
     -- once per party, including when search_matches is inlined.
    CROSS JOIN LATERAL (
      SELECT CASE WHEN p.merged_into_party_id IS NULL THEN p.security_level
-                 WHEN p.id IN (SELECT n.id FROM authz.staff_named_merges(p_tenant_id) AS n)
+                 WHEN p.id IN (SELECT n.id FROM authz.staff_named_merges((SELECT authz.current_tenant_id())) AS n)
                  THEN p.security_level ELSE 'restricted' END AS level OFFSET 0
    ) AS effective
    CROSS JOIN LATERAL (
@@ -161,7 +161,6 @@ AS $rows$
      SELECT pg_catalog.left(authz.staff_party_name(p.display_name, p.public_alias, effective.level), 200) AS name,
             effective.level IN ('standard', 'sensitive') AS named OFFSET 0
    ) AS shown
-   CROSS JOIN (SELECT s.plain, s.pattern FROM authz.search_term(p_term) AS s OFFSET 0) AS term
    WHERE p.tenant_id = p_tenant_id
      AND (p_term IS NULL OR pg_catalog.char_length(p_term) <= 100)
      AND p.tenant_id = (SELECT authz.current_tenant_id())
@@ -169,13 +168,12 @@ AS $rows$
      AND (SELECT authz.assignment_holds('admin.crm.manage'))
      AND (p_term IS NULL
           OR authz.search_matches(shown.name, term.plain, term.pattern)
-          OR (shown.named AND (touch.found OR p.id IN (
-             SELECT org.id
+          OR (shown.named AND (touch.found OR ((p.party_kind = 'org') IS TRUE AND EXISTS (
+             SELECT 1
                FROM public.org_profiles AS org
-              CROSS JOIN authz.search_term(p_term) AS needle
-              WHERE org.tenant_id = p_tenant_id
-                AND authz.search_matches(org.legal_name, needle.plain, needle.pattern)
-          ))))
+              WHERE org.tenant_id = p.tenant_id AND org.id = p.id
+                AND authz.search_matches(org.legal_name, term.plain, term.pattern)
+          )))))
 $rows$;
 
 CREATE OR REPLACE FUNCTION public.crm_party_facets(p_tenant_id uuid, p_kind text, p_org_type text)

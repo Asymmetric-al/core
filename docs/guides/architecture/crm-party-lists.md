@@ -52,8 +52,8 @@ The response contains `rows`, `limit`, `hasMore` and `nextCursor`. The server re
 
 The tenant, kind and ID index supports ascending kind order with nulls last. The tenant, creation time and ID index supports both time directions. Name order uses the visible name, which can depend on the security level of another party in the merge chain. The list consults `authz.staff_named_merges` only for rows with a survivor pointer.
 
-For ordinary pages, PostgreSQL looks up donor details and household memberships by key after the page limit. Searching combines the matching party IDs from shown names, legal names and donor contacts. The visibility rule applies before a contact or legal name can qualify a row.
+For ordinary pages, PostgreSQL looks up donor details and household memberships by key after the page limit. Search checks the shown name and matching donor contacts. For an organization it also checks the legal name on that organization’s own profile. The visibility rule applies before a contact or legal name can qualify a row.
 
 The third SQL argument, `p_join_touch`, defaults to false. Only the list service sets it to true, for a sort or filter on `lastTouchAt`. This reads donor timestamps in one pass and shares that pass with contact search. Both paths return the later of the required party timestamp and the optional donor timestamp.
 
-The plan tests use a staff assignment with 100,000 parties, 95,000 donors, 10,000 organizations and 4,000 memberships. They check the indexed page lookups, source scans for search, and merge work with zero and 5,000 pointers.
+The plan tests use a staff assignment with 100,000 parties, 95,000 donors, 10,000 organizations and 4,000 memberships. They pass a JSON request body through the same lateral joins as PostgREST and check how often each lookup runs for paging, sorting and search. They also check the indexed page lookups, source scans for search, and merge work with zero and 5,000 pointers.

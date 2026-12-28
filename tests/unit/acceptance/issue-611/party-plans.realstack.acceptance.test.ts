@@ -1,3 +1,4 @@
+import { escapeLiteral } from "pg";
 import { describe, expect, it, test } from "vitest";
 import {
   ADMIN_URL,
@@ -8,7 +9,12 @@ import {
   keepAs,
 } from "../issue-2678/harness";
 import { migrated } from "../issue-570/harness";
-import { readColumn, readText } from "../../../fixtures/pg-results";
+import {
+  readColumn,
+  readInteger,
+  readRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -65,6 +71,58 @@ async function seedDirectory(
   );
 }
 
+function planNodes(value: unknown): ReturnType<typeof readRow>[] {
+  const node = readRow(value);
+  const children = node.Plans ?? [];
+
+  if (!Array.isArray(children)) {
+    throw new TypeError("Expected a list of child plans");
+  }
+
+  return [node, ...children.flatMap(planNodes)];
+}
+
+function expectBoundedLookups(value: unknown, query: string, size: number) {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Expected a PostgreSQL query plan");
+  }
+
+  const nodes = planNodes(readColumn(value[0], "Plan"));
+  expect(nodes[1]?.["Actual Rows"], query).toBe(size);
+
+  const scans = (name: string) =>
+    nodes.filter((node) => node["Function Name"] === name);
+
+  expect(scans("crm_party_rows"), query).toHaveLength(0);
+  expect(
+    scans("search_term").map((node) => node["Actual Loops"]),
+    `${query} search_term`,
+  ).toEqual([1]);
+
+  const walks = scans("staff_named_merges").reduce(
+    (total, node) => total + readInteger(node["Actual Loops"]),
+    0,
+  );
+
+  expect(walks, `${query} staff_named_merges`).toBeLessThanOrEqual(1);
+
+  for (const subplan of nodes.filter(
+    (node) => node["Parent Relationship"] === "SubPlan",
+  )) {
+    const ownProfile = planNodes(subplan).some(
+      (node) =>
+        node["Relation Name"] === "org_profiles" &&
+        node.Alias === "org" &&
+        String(node["Index Cond"]).includes("id = p.id"),
+    );
+
+    expect(
+      subplan["Actual Loops"],
+      `${query} ${readText(subplan["Subplan Name"])}`,
+    ).toBeLessThanOrEqual(ownProfile ? 10_000 : size);
+  }
+}
+
 function expectPage(plan: string, query: string) {
   expect(plan.split("\n")[0], query).toContain("actual rows=51 loops=1");
   expect(plan, query).not.toContain("Function Scan on crm_party_rows");
@@ -117,6 +175,75 @@ describe.skipIf(!ADMIN_URL)("AL-611 party plans", () => {
             .map((row) => readText(readColumn(row, "QUERY PLAN")))
             .join("\n");
         }
+
+        async function explainRequest(
+          query: string,
+          term: string | null = null,
+          joinTouch = false,
+        ) {
+          const payload = JSON.stringify({
+            p_tenant_id: id.TA,
+            p_term: term,
+            ...(joinTouch && { p_join_touch: true }),
+          });
+
+          await db.query(`prepare party_page(json) as
+            with pgrst_source as (
+              select pgrst_call.* from (select $1 as json_data) pgrst_payload,
+              lateral (select * from json_to_record(pgrst_payload.json_data)
+                as _(p_tenant_id uuid, p_term text${joinTouch ? ", p_join_touch boolean" : ""}) limit 1) pgrst_body,
+              lateral public.crm_party_rows(p_tenant_id := pgrst_body.p_tenant_id, p_term := pgrst_body.p_term
+                ${joinTouch ? ", p_join_touch := pgrst_body.p_join_touch" : ""}) pgrst_call)
+            select count(_postgrest_t),json_agg(_postgrest_t) from (
+              select record.* from pgrst_source as record ${query} limit 51 offset 0
+            ) _postgrest_t`);
+
+          try {
+            const result = await as(
+              "authenticated",
+              staff,
+              `explain (analyze,timing off,format json) execute party_page(${escapeLiteral(payload)})`,
+            );
+
+            expect(result.code, result.message).toBeNull();
+            expectBoundedLookups(
+              readColumn(result.rows[0], "QUERY PLAN"),
+              query,
+              term ? 1 : 51,
+            );
+          } finally {
+            await db.query("deallocate party_page");
+          }
+        }
+
+        const byName = "order by display_name,party_id";
+        await explainRequest(byName);
+        await explainRequest(
+          `where display_name > 'Example 000950' or (display_name = 'Example 000950' and party_id > '61100000-0000-4000-8000-000000000950') ${byName}`,
+        );
+
+        for (const flag of ["has_login", "is_worker"]) {
+          const order = `order by ${flag},party_id`;
+          await explainRequest(order);
+          await explainRequest(
+            `where ${flag}>false or (${flag}=false and party_id>'61100000-0000-4000-8000-000000000050') ${order}`,
+          );
+        }
+
+        await explainRequest(
+          `where party_kind='person' ${byName}`,
+          "Example 099995",
+        );
+        await explainRequest(
+          `where party_kind='org' ${byName}`,
+          "Legal Example 099981",
+        );
+        await explainRequest(byName, "Example 099995");
+        await explainRequest(
+          "order by last_touch_at desc,party_id desc",
+          null,
+          true,
+        );
 
         const first = `${rows} order by display_name,party_id`;
         const unmerged = await explain(first);
@@ -181,7 +308,11 @@ describe.skipIf(!ADMIN_URL)("AL-611 party plans", () => {
           expect(search).not.toMatch(/temp (?:read|written)|external merge/);
           expect(search).toContain("search_term");
 
-          for (const source of ["parties", "org_profiles", "donors"]) {
+          expect(search).toMatch(
+            /Index Scan using org_profiles_.* on org_profiles org .*loops=10000\)/,
+          );
+
+          for (const source of ["parties", "donors"]) {
             const scans = search
               .split("\n")
               .filter((line) => line.includes(`Seq Scan on ${source} `));
@@ -200,6 +331,7 @@ describe.skipIf(!ADMIN_URL)("AL-611 party plans", () => {
         await db.query("analyze public.parties");
         const merged = await explain(first);
         expectPage(merged, first);
+        await explainRequest(byName);
         expect(
           merged.match(
             /Function Scan on staff_named_merges .*actual rows=5000 loops=1/g,
