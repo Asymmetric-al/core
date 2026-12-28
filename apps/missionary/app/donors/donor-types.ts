@@ -45,6 +45,7 @@ export interface Donor {
   last_gift_date: string | null;
   last_gift_amount: number | null;
   has_gift_history?: boolean | null;
+  updates_removed?: boolean | null;
   frequency: string;
   email: string;
   phone: string;

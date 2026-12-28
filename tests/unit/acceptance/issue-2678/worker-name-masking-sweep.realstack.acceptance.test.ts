@@ -928,6 +928,12 @@ const SERVES_NO_WORKER_NAME = {
     "donor and commitment ids, amounts and statuses; no name of anyone",
   "public.missionary_partners_with_gifts(uuid[])":
     "the donor ids it was asked about; no name of anyone",
+  "public.missionary_removed_update_readers(uuid[])":
+    "the donor ids it was asked about; no name of anyone",
+  "public.staff_update_readers(uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
+  "private.staff_update_readers(uuid,uuid,boolean,uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
   "public.missionary_named_partners(uuid[])": "donors' names",
   "public.missionary_recent_gifts()":
     "gift and donor ids, dates and amounts; no name of anyone",
