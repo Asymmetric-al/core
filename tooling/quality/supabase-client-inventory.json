@@ -1375,7 +1375,7 @@
   {
     "file": "packages/api/src/auth/website-hand-off.ts",
     "scope": "production",
-    "line": 257,
+    "line": 251,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1384,7 +1384,7 @@
   {
     "file": "packages/api/src/auth/website-hand-off.ts",
     "scope": "production",
-    "line": 664,
+    "line": 665,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
