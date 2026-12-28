@@ -9003,7 +9003,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 1964,
+    "line": 1987,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -10686,7 +10686,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/filing-scenarios.ts",
     "scope": "test",
-    "line": 49,
+    "line": 54,
     "column": 48,
     "kind": "call",
     "name": "caller",
@@ -10839,7 +10839,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 552,
+    "line": 578,
     "column": 47,
     "kind": "call",
     "name": "caller",
@@ -10848,7 +10848,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 815,
+    "line": 841,
     "column": 26,
     "kind": "call",
     "name": "clientOf",
@@ -10857,7 +10857,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 830,
+    "line": 856,
     "column": 34,
     "kind": "call",
     "name": "clientOf",
