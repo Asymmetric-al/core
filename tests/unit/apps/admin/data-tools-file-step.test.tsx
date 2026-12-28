@@ -1295,6 +1295,7 @@ describe("#2558 a file that is there", () => {
                   mapping: {
                     headerRow: 2,
                     separator: ",",
+                    sheet: null,
                     confirmed: false,
                     columns: [],
                   },
