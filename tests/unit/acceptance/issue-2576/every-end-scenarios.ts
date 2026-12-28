@@ -2205,6 +2205,7 @@ export function describeEveryEnd(
         const all = setting();
         const { s } = all;
         const other = all.people.know("Benedict");
+        const { match } = s.answers;
 
         s.answers.match = ({ row }) =>
           row <= uncertain + 1
@@ -2236,6 +2237,7 @@ export function describeEveryEnd(
         }
 
         await confirmReview(all, id);
+        s.answers.match = match;
 
         return { all, id, other };
       };
@@ -2308,7 +2310,17 @@ export function describeEveryEnd(
             await expect(endOf(all, second)).resolves.toMatchObject({
               status: "waiting_to_start",
             });
+            await expect(
+              run(all, firstEvent(all), world.work, LAST_ATTEMPT),
+            ).resolves.toEqual({ outcome: "paused" });
             await takeUpAgain(all);
+
+            const retry = all.box.events.findIndex(
+              ({ data }) => workflowChunkEvent.parse(data).subject.id === id,
+            );
+
+            expect(retry).toBeGreaterThanOrEqual(0);
+            await run(all, all.box.events.splice(retry, 1)[0]);
             await drainAll(all);
             await expect(endOf(all, second)).resolves.toMatchObject({
               status: "done",
@@ -2430,29 +2442,57 @@ export function describeEveryEnd(
         },
       );
 
-      it("ends a filing given up by recovery and signals only once", async () => {
-        const { all, id } = await ready(2);
-        const broken = failingAt("record_import_duplicates");
-
-        for (let attempt = 0; attempt < GIVEN_UP_AFTER; attempt += 1) {
-          await expect(
-            run(all, firstEvent(all), broken, LAST_ATTEMPT),
-          ).rejects.toThrow();
-          await takeUpAgain(all);
-        }
-
-        await expect(requestsOf(id)).resolves.toMatchObject([
-          { status: "dead_letter" },
-        ]);
-        await net(all);
-        await net(all);
-        await unfinished(all, id);
-        expectSignal(all, id, "repeated_failure");
-        await expect(endOf(all, id)).resolves.toMatchObject({
+      it("wakes an older waiter as soon as a replacement filing finishes", async () => {
+        const { all, id } = await ready();
+        const second = await confirmFile(all, SMALL);
+        await run(all);
+        await expect(
+          run(
+            all,
+            firstEvent(all),
+            failingAt("read_import_chunk"),
+            LAST_ATTEMPT,
+          ),
+        ).rejects.toThrow();
+        await expect(requestsOf(second)).resolves.toHaveLength(1);
+        await drainAll(all);
+        await expect(world.duplicates(id)).resolves.toHaveLength(1);
+        await expect(endOf(all, second)).resolves.toMatchObject({
           status: "done",
-          written: 2,
         });
       });
+
+      it.each(["works", "fails"])(
+        "ends a filing given up by recovery and signals only once when the last callback %s",
+        async (result) => {
+          const { all, id } = await ready(2);
+          const broken = failingAt("record_import_duplicates");
+
+          for (let attempt = 0; attempt < GIVEN_UP_AFTER; attempt += 1) {
+            await expect(
+              run(all, firstEvent(all), broken, LAST_ATTEMPT),
+            ).rejects.toThrow();
+            await takeUpAgain(
+              all,
+              result === "fails" && attempt === GIVEN_UP_AFTER - 1
+                ? failingAt("give_up_import")
+                : world.work,
+            );
+          }
+
+          await expect(requestsOf(id)).resolves.toMatchObject([
+            { status: "dead_letter" },
+          ]);
+          await net(all);
+          await net(all);
+          await unfinished(all, id);
+          expectSignal(all, id, "repeated_failure");
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+            written: 2,
+          });
+        },
+      );
     });
 
     describe("clearance", () => {
