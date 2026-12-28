@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { readRows } from "../../../fixtures/pg-results";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { tx } from "../shared/postgres";
 import { createProviderSession } from "../shared/provider-session";
@@ -112,12 +113,14 @@ describe.skipIf(!adminUrl)("AL-2266 tenant tables outside public", () => {
           );
 
           const visible = async () =>
-            (
-              await db.query(
-                "select tenant_id from authz.memberships where tenant_id in ($1,$2)",
-                [a, b],
-              )
-            ).rows;
+            readRows(
+              (
+                await db.query(
+                  "select tenant_id from authz.memberships where tenant_id in ($1,$2)",
+                  [a, b],
+                )
+              ).rows,
+            );
 
           await expect(visible()).resolves.toHaveLength(2);
           await db.query("set local role service_role");
@@ -163,12 +166,14 @@ describe.skipIf(!adminUrl)("AL-2266 tenant tables outside public", () => {
           );
 
           const source = async () =>
-            (
-              await db.query(
-                "select email_source, email_revision::int from private.donor_email_provenance where tenant_id=$1",
-                [a],
-              )
-            ).rows;
+            readRows(
+              (
+                await db.query(
+                  "select email_source, email_revision::int from private.donor_email_provenance where tenant_id=$1",
+                  [a],
+                )
+              ).rows,
+            );
 
           await expect(source()).resolves.toEqual([
             { email_source: "giver", email_revision: 1 },

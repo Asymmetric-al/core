@@ -562,9 +562,13 @@ describe.skipIf(!ADMIN_URL)(
     const cmsFacts = async () => {
       const result = await db.query(`select (${CMS_CATALOG_SQL}) as facts`);
 
-      return evaluateCmsCatalog(
-        z.object({ facts: z.array(z.json()) }).parse(result.rows[0]).facts,
-      );
+      return z
+        .array(failure)
+        .parse(
+          evaluateCmsCatalog(
+            z.object({ facts: z.array(z.json()) }).parse(result.rows[0]).facts,
+          ),
+        );
     };
 
     it.each([
