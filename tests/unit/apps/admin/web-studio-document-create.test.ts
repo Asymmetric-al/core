@@ -188,6 +188,42 @@ describe("Web Studio create requests", () => {
     expect(new Set(calls.slice(4).map((call) => call.key)).size).toBe(3);
   });
 
+  it("bases a correction on our receipt even if the replay shows a newer edit", async () => {
+    const { answer, submit, calls, loseAll } = editor();
+    await loseAll();
+    const later = "2026-12-28T02:00:00.000Z";
+
+    answer
+      .mockResolvedValueOnce(
+        Response.json(
+          { doc: { id, updatedAt: later } },
+          {
+            status: 201,
+            headers: { "x-asym-web-studio-acknowledged-at": updatedAt },
+          },
+        ),
+      )
+      .mockImplementation(async () =>
+        Response.json(
+          { errors: [{ data: { code: "stale_document" } }] },
+          { status: 409 },
+        ),
+      );
+
+    expect((await submit("Two")).status).toBe(409);
+    expect(calls.at(-1)).toMatchObject({
+      method: "PATCH",
+      loaded: updatedAt,
+      body: '{"label":"Two"}',
+    });
+    expect((await submit("Three")).status).toBe(409);
+    expect(calls.at(-1)).toMatchObject({
+      method: "PATCH",
+      loaded: updatedAt,
+      body: '{"label":"Three"}',
+    });
+  });
+
   it("looks up a missing follow-up answer before sending more edits", async () => {
     const { answer, submit, calls, loseAll } = editor();
     await loseAll();

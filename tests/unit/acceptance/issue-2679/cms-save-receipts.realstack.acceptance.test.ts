@@ -427,7 +427,29 @@ describe("AL-1347 Web Studio save receipts", () => {
         id,
         data: { title: "Second" },
       });
+      const repeated = await create();
+      expect(docField(repeated, "title")).toBe("Second");
+      expect(repeated.acknowledgedAt).toBe(docField(first, "updatedAt"));
+
+      const followUp = await s.restAs(
+        ana,
+        "PATCH",
+        `/web-studio/api/pages/${id}?draft=true`,
+        { title: "Unconfirmed edit" },
+        {
+          headers: {
+            [KEY]: randomUUID(),
+            [LOADED]: readText(repeated.acknowledgedAt),
+          },
+        },
+      );
+
+      expect(followUp).toMatchObject({
+        status: 409,
+        json: { errors: [{ data: { code: "stale_document" } }] },
+      });
       expect(docField(await create(), "title")).toBe("Second");
+      await expect(versions(id)).resolves.toHaveLength(2);
       await s.service.serviceDelete(s.payload, { collection: "pages", id });
       await expect(create()).resolves.toMatchObject({ status: 410 });
     });

@@ -17,6 +17,7 @@ import {
   SAVE_KEY_USED,
   saveKeySchema,
   WEB_STUDIO_SAVE_KEY_HEADER,
+  WEB_STUDIO_ACKNOWLEDGED_AT_HEADER,
 } from "../save-key";
 import {
   isSaveCheckedCollection,
@@ -121,6 +122,11 @@ function messageFor(
   );
 }
 
+function acknowledge(req: PayloadRequest, savedAt: string) {
+  req.responseHeaders ??= new Headers();
+  req.responseHeaders.set(WEB_STUDIO_ACKNOWLEDGED_AT_HEADER, savedAt);
+}
+
 async function recordedDocument(
   req: PayloadRequest,
   command: SaveCommand,
@@ -174,6 +180,8 @@ async function recordedDocument(
       data: stale,
     });
   }
+
+  acknowledge(req, acknowledgedAt);
 
   return doc;
 }
@@ -392,12 +400,9 @@ export const recordSaveReceipt: CollectionAfterChangeHook<{
       throw new Error("The saved document has no saved time.");
     }
 
-    await insertSaveReceipt(
-      req,
-      current.command,
-      id,
-      new Date(latest).toISOString(),
-    );
+    const savedAt = new Date(latest).toISOString();
+    await insertSaveReceipt(req, current.command, id, savedAt);
+    acknowledge(req, savedAt);
   }
 
   return doc;

@@ -263,6 +263,7 @@ export async function bootCmsStack() {
     return {
       status: response.status,
       json,
+      acknowledgedAt: response.headers.get("x-asym-web-studio-acknowledged-at"),
       refusal: response.headers.get("x-asym-web-studio-refusal"),
     };
   };

@@ -4,7 +4,10 @@ import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
 import { useEffect, useSyncExternalStore } from "react";
 import { z } from "zod";
 
-import { WEB_STUDIO_SAVE_KEY_HEADER } from "../../../cms/save-key";
+import {
+  WEB_STUDIO_SAVE_KEY_HEADER,
+  WEB_STUDIO_ACKNOWLEDGED_AT_HEADER,
+} from "../../../cms/save-key";
 import { WEB_STUDIO_LOADED_AT_HEADER } from "../../../cms/stale-document";
 
 import type { DocumentScope } from "@asym/database/document-scope";
@@ -159,9 +162,12 @@ async function attempt(
         : null;
     }
 
-    const result = saved.safeParse(json);
+    const { doc } = saved.parse(json);
 
-    return result.success ? { response, doc: result.data.doc } : null;
+    const updatedAt =
+      response.headers.get(WEB_STUDIO_ACKNOWLEDGED_AT_HEADER) ?? doc.updatedAt;
+
+    return { response, doc: documentSchema.parse({ id: doc.id, updatedAt }) };
   } catch {
     return null;
   } finally {

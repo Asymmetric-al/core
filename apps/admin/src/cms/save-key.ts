@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const WEB_STUDIO_SAVE_KEY_HEADER = "x-asym-web-studio-save-key";
 
+export const WEB_STUDIO_ACKNOWLEDGED_AT_HEADER =
+  "x-asym-web-studio-acknowledged-at";
+
 export const saveKeySchema = z.guid().lowercase();
 
 export const SAVE_KEY_USED = {
