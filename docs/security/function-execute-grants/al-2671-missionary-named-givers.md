@@ -16,7 +16,7 @@
 | `public.missionary_supporter_recurring(uuid, uuid[], integer)`        | INVOKER  | `authenticated`, `postgres` (owner)     |
 | `public.signed_in_giver_starts_unnamed(uuid, uuid, uuid)`             | INVOKER  | `postgres` (owner), `service_role`      |
 
-Migration `20270357366592_al2671_missionary_named_givers.sql` adds the first twelve, each with `SET search_path = ''` and revoked by name before any grant. The public readers resolve the caller through `private.require_caller_missionary_worker()`, and the recurring reader through `tenant_guard.begin_human_command`, so the organization and the worker never come from an argument. The seven public definers are on `AUTHENTICATED_DEFINERS`.
+Migration `20270357366593_al2671_missionary_named_givers.sql` adds the first twelve, each with `SET search_path = ''` and revoked by name before any grant. The public readers resolve the caller through `private.require_caller_missionary_worker()`, and the recurring reader through `tenant_guard.begin_human_command`, so the organization and the worker never come from an argument. The seven public definers are on `AUTHENTICATED_DEFINERS`.
 
 - `worker_named_givers` holds the rule: a donor is a named giver of a worker when a posted gift to that worker, or to a fund of theirs, is not anonymous now, has money left, and the donor is not restricted. It answers donor ids and two dates. It is a definer so that `tenant_guard` can ask it for the recurring reader without rights on the gift readers.
 - `worker_seen_donors` answers, of the donor ids it is asked about, those the worker sees by name: a partner assigned to them who shows their name, or a named giver. `missionary_supporter_names` and the two replaced functions below ask it. It is a definer for the same reason.
@@ -32,4 +32,4 @@ It also replaces `public.missionary_monthly_support(uuid[])`, which now counts t
 
 An organization's own rows in `public.field_policies` are dormant: nothing writes them and no reader applies them. Whoever switches them on must also apply them in the six new readers that answer about a person: `missionary_supporters`, `missionary_supporter_names`, `missionary_supporter_recent_gifts`, `missionary_supporter_gifts`, `missionary_supporter_recurring` and `missionary_supporter_requests`.
 
-Migration `20270357366593_al2671_signed_in_giver_name_start.sql` adds `signed_in_giver_starts_unnamed`. The checkout's config route calls it with the login Auth verified. It answers one yes or no about that login's own setting in the organization of the fund or worker, and `NULL` for an unknown fund or worker.
+Migration `20270357366594_al2671_signed_in_giver_name_start.sql` adds `signed_in_giver_starts_unnamed`. The checkout's config route calls it with the login Auth verified. It answers one yes or no about that login's own setting in the organization of the fund or worker, and `NULL` for an unknown fund or worker.
