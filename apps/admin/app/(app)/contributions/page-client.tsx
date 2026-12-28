@@ -18,10 +18,17 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
+import { focusIsLost, focusOn, pageHeading } from "@asym/ui/hooks";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, RotateCw } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { ContributionsBoneyardFallback } from "./boneyard-fallback";
@@ -117,7 +124,7 @@ function ContributionsLoadError({
           <EmptyContent>
             <Button type="button" variant="outline" size="sm" onClick={onRetry}>
               <RotateCw aria-hidden="true" />
-              Retry
+              Retry loading contributions
             </Button>
           </EmptyContent>
         )}
@@ -160,6 +167,7 @@ export function ContributionsWorkspace({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const fundScope = useContributionFundScope(searchParams);
+  const workspaceRef = useRef<HTMLDivElement>(null);
   const jumpTargetRef = useRef<HTMLDivElement>(null);
   const giftParam = searchParams.get("gift");
   // Home links to one needs-attention kind with ?attention=<group key>.
@@ -302,6 +310,24 @@ export function ContributionsWorkspace({
   }, [hasInvalidGiftParam, pathname, router, searchParams]);
 
   const isError = contributionsQuery.isError;
+  const mainBodyHidden = isError || fundScope.isError;
+  const wasMainBodyHiddenRef = useRef(mainBodyHidden);
+
+  useLayoutEffect(() => {
+    const becameHidden = !wasMainBodyHiddenRef.current && mainBodyHidden;
+    wasMainBodyHiddenRef.current = mainBodyHidden;
+
+    if (becameHidden && focusIsLost()) {
+      const workspace = workspaceRef.current;
+
+      focusOn(
+        workspace?.querySelector<HTMLElement>(
+          'section[aria-label="Fund filter"]',
+        ) ?? pageHeading(workspace),
+      );
+    }
+  }, [mainBodyHidden]);
+
   const isPagePending = contributionsQuery.isPending || fundScope.isLoading;
 
   let rawContributionRows: Contribution[] = [];
@@ -347,6 +373,7 @@ export function ContributionsWorkspace({
       density={CONTRIBUTIONS_PAGE_META.density}
     >
       <div
+        ref={workspaceRef}
         data-testid="mc-contributions-live"
         className="flex flex-col gap-1 md:gap-6"
       >
@@ -396,7 +423,7 @@ export function ContributionsWorkspace({
             ) : null}
           </div>
         )}
-        {isError || fundScope.isError ? null : (
+        {mainBodyHidden ? null : (
           <BoneyardSkeleton
             name="admin-contributions-content"
             loading={isPagePending}
@@ -418,6 +445,14 @@ export function ContributionsWorkspace({
               data={contributionRows}
               canUseProviderActions={canUseProviderActions}
               hasFundGifts={(fundScope.gifts?.giftCount ?? 0) > 0}
+              fundRefreshFailed={fundScope.refreshError !== null}
+              onRetryFundRefresh={
+                fundScope.selection
+                  ? () => {
+                      runDetached(fundScope.onRefresh());
+                    }
+                  : undefined
+              }
               isLoading={isPagePending}
               isLoadingOlder={isLoadingOlder}
               loadIssue={loadIssue}

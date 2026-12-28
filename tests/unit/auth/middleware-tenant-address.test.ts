@@ -14,6 +14,7 @@ import {
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import { location } from "./redirect-location";
 
 /**
  * The tenant in the page address (plan 5.2; AL-2675, WP2b). The proxy reads
@@ -155,18 +156,6 @@ function rewriteTarget(response: Response) {
   return value ? new URL(value).pathname + new URL(value).search : null;
 }
 
-function location(response: Response) {
-  const value = response.headers.get("location");
-
-  if (!value) {
-    return null;
-  }
-
-  const url = new URL(value, "http://localhost:3330");
-
-  return url.pathname + url.search;
-}
-
 beforeEach(() => {
   const restorePublicEnv = stubSupabasePublicEnv();
 
@@ -211,15 +200,20 @@ describe("a tenant address: the membership decision before the page shell", () =
     );
   });
 
-  it("refuses a deep link to a tenant the person does not belong to, and switches nothing", async () => {
+  it("refuses a deep link to a tenant the person does not belong to, by page load or by the router's own request, and switches nothing", async () => {
     state.rows = [row(TA, "staff", "finance"), row(TB, "donor")];
 
     for (const tenant of [TB, TC]) {
-      const response = await adminProxy()(request(`/${tenant}/care`));
-      expect(response.status).toBe(307);
-      expect(location(response)).toBe("/no-access");
-      expect(rewriteTarget(response)).toBeNull();
-      expect(forwarded(response, "x-asym-tenant")).toBeNull();
+      for (const headers of [undefined, { rsc: "1" }]) {
+        const response = await adminProxy()(
+          request(`/${tenant}/care`, headers),
+        );
+
+        expect(response.status).toBe(307);
+        expect(location(response)).toBe("/no-access");
+        expect(rewriteTarget(response)).toBeNull();
+        expect(forwarded(response, "x-asym-tenant")).toBeNull();
+      }
     }
   });
 

@@ -183,6 +183,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/reports`                                | Node.js (no `runtime` segment export) | Caller-session figures of the reports (`withOperation`)                 |
 | admin      | `/api/admin/accounting/reports/gaps`                           | Node.js (no `runtime` segment export) | Caller-session counts of what the books wait for (`withOperation`)      |
 | admin      | `/api/admin/accounting/reports/lines`                          | Node.js (no `runtime` segment export) | Caller-session lines behind one figure (`withOperation`)                |
+| admin      | `/api/admin/accounting/payouts`                                | Node.js (no `runtime` segment export) | Caller-session payouts of the processor, list (`withOperation`)         |
+| admin      | `/api/admin/accounting/payouts/[payoutId]`                     | Node.js (no `runtime` segment export) | Caller-session read of what one payout is made of (`withOperation`)     |
 | admin      | `/api/admin/accounting/periods`                                | Node.js (no `runtime` segment export) | Caller-session months of the books, read and change (`withOperation`)   |
 | admin      | `/api/admin/accounting/connection`                             | Node.js (no `runtime` segment export) | Caller-session outside company, read (`withOperation`)                  |
 | admin      | `/api/admin/accounting/connection/begin`                       | Node.js (no `runtime` segment export) | Caller-session start of a provider sign-in (`withOperation`)            |
@@ -358,6 +360,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/workers/[assignmentId]/restrict`                   | Node.js (no `runtime` segment export) | Request-scoped worker safety command                                    |
 | admin      | `/api/admin/workers/[assignmentId]/restrict/preview`           | Node.js (no `runtime` segment export) | Request-scoped list of live pages a restriction would take down         |
 | admin      | `/api/admin/workers/[assignmentId]/reveal`                     | Node.js (no `runtime` segment export) | Request-scoped audited legal-identity reveal                            |
+| admin      | `/api/admin/workers/[assignmentId]/update-readers`             | Node.js (no `runtime` segment export) | Request-scoped readers of a worker's partners-only updates, and removal |
 | admin      | `/api/admin/workers/[assignmentId]/withdrawn-pages`            | Node.js (no `runtime` segment export) | Request-scoped list of pages a restriction took down                    |
 | admin      | `/api/admin/workers/alias-warnings`                            | Node.js (no `runtime` segment export) | Request-scoped alias warnings (Restrict publication)                    |
 | admin      | `/api/admin/workers/fund-names`                                | Node.js (no `runtime` segment export) | Request-scoped fund names to review (Restrict publication)              |
@@ -453,6 +456,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/donor/recurring/[groupId]/pause`                         | Node.js (no `runtime` segment export) | Own monthly gift pause and its review, session client                   |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/confirm`        | Node.js (no `runtime` segment export) | Own monthly gift card change, Stripe SetupIntent, session client        |
 | donor      | `/api/donor/recurring/[groupId]/payment-method/setup`          | Node.js (no `runtime` segment export) | Own monthly gift card setup, Stripe SetupIntent, session client         |
+| donor      | `/api/donor/recurring/[groupId]/proof`                         | Node.js (no `runtime` segment export) | Own monthly gift mailbox proof request, session client                  |
 | donor      | `/api/donor/recurring/[groupId]/resume`                        | Node.js (no `runtime` segment export) | Own monthly gift resume and its review, session client                  |
 | donor      | `/api/donor/recurring/[groupId]/skip`                          | Node.js (no `runtime` segment export) | Own monthly gift skip, session client                                   |
 | donor      | `/api/donor/statements/[year]`                                 | Node.js (no `runtime` segment export) | Owned donor statement download                                          |
@@ -502,6 +506,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/donors/[donorId]`                             | Node.js (no `runtime` segment export) | Missionary partner edit, `@asym/api`                                    |
 | missionary | `/api/missionary/donors/[donorId]/activities`                  | Node.js (no `runtime` segment export) | Missionary donor activity log, `@asym/api`                              |
 | missionary | `/api/missionary/donors/[donorId]/gifts`                       | Node.js (no `runtime` segment export) | One partner's gifts to the missionary, masked, `@asym/api`              |
+| missionary | `/api/missionary/donors/[donorId]/update-access`               | Node.js (no `runtime` segment export) | Remove a partner from partners-only updates, `@asym/api`                |
 | missionary | `/api/missionary/recurring`                                    | Node.js (no `runtime` segment export) | Missionary monthly support, masked donors, `@asym/api`                  |
 | missionary | `/api/missionaries`                                            | Node.js (no `runtime` segment export) | Admin client                                                            |
 | missionary | `/api/missionaries/[id]/metrics`                               | Node.js (no `runtime` segment export) | Admin client                                                            |

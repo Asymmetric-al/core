@@ -111,6 +111,21 @@ describe("requireAdminAccess", () => {
     },
   );
 
+  it("reports Mission Control as unavailable when the membership read failed", async () => {
+    setContext({
+      isAuthenticated: false,
+      userId: "user_signed_in",
+      tenantId: null,
+      role: null,
+      assignmentDenial: "reader_error",
+    });
+
+    await expect(requireAdminAccess("/care")).rejects.toMatchObject({
+      name: "AdminShellUnavailableError",
+      retryable: true,
+    });
+  });
+
   it("sends an authenticated donor to /no-access instead of the admin", async () => {
     setContext({
       isAuthenticated: true,

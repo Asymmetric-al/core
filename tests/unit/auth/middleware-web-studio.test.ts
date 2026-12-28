@@ -11,6 +11,7 @@ import {
   WEB_STUDIO_TENANT_COOKIE,
 } from "../../../packages/auth/web-studio";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import { location } from "./redirect-location";
 
 /**
  * Web Studio in the admin proxy (plan 5.2, "One stated exception: Web
@@ -125,18 +126,6 @@ function request(path: string, headers: Record<string, string> = {}) {
 
 function forwarded(response: Response, name: string) {
   return response.headers.get(`x-middleware-request-${name}`);
-}
-
-function location(response: Response) {
-  const value = response.headers.get("location");
-
-  if (!value) {
-    return null;
-  }
-
-  const url = new URL(value, "http://localhost:3330");
-
-  return url.pathname + url.search;
 }
 
 async function cookieFor(tenantId: string, assignmentId: string) {

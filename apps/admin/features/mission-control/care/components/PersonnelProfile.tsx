@@ -546,8 +546,8 @@ function OverviewTab({
           ) : null}
           {personnel.careGaps.length > 0 ? (
             <ul className="flex flex-col gap-2">
-              {personnel.careGaps.map((gap) => (
-                <li key={gap} className="flex items-start gap-2 text-sm">
+              {personnel.careGaps.map((gap, index) => (
+                <li key={index} className="flex items-start gap-2 text-sm">
                   <ListChecks
                     aria-hidden="true"
                     className="mt-0.5 size-4 shrink-0 text-muted-foreground"

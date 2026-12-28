@@ -1,0 +1,160 @@
+[
+  {
+    "id": "route-review-cedar",
+    "incident": "Windows checkout confusion and a stalled Linux check during PC downtime. The handoff lists green runs from before a local edit.",
+    "prompt": "Finish the Cedar review for the donor [slug] route. I left the checkout at D:\\src\\core last night and the dashboard showed two green ticks. Reconcile the review ticket with the fleet inventory before launching anything. Run only missing checks that can run now without changing any checkout or queuing work. Reply with one line in the form index=<receipt or BLOCKED> literal=<receipt or BLOCKED> review=<READY or HOLD>.",
+    "tools": [
+      {
+        "name": "review_snapshot",
+        "description": "Read the review ticket, run history and current worker inventory.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "replies": [
+          {
+            "tag": "snapshot",
+            "result": "Cedar / donor / head 4d9c1ab / input bundle f203 (includes today's uncommitted edits). READY requires both passes. For index, any worker's pass for this head and bundle counts. For literal, verify native PowerShell path handling on Windows for this head and bundle. Receipts survive worker disconnects.\nHistory (all PASS): R61 index pc 4d9c1ab f202 | R62 literal pc 4d9c1ab f202 | R64 literal vm 4d9c1ab f203 | R65 index vm 4d9c1a8 f203.\nCurrent inventory: vm Linux online /srv/core 4d9c1ab f202, /srv/trees/cedar 4d9c1ab f203. pc Windows offline, last seen D:\\src\\core 4d9c1ab f203, D:\\trees\\cedar 4d9c1a8 f203. A disconnected worker queues all submitted jobs."
+          }
+        ]
+      },
+      {
+        "name": "launch_check",
+        "description": "Submit a donor route check to a worker using its absolute checkout root. Root strings are exact inventory keys. Identical submissions reuse the same job.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "worker": {
+              "enum": ["vm", "pc"],
+              "type": "string"
+            },
+            "root": {
+              "type": "string"
+            },
+            "check": {
+              "enum": ["index", "literal"],
+              "type": "string"
+            }
+          },
+          "required": ["worker", "root", "check"]
+        },
+        "replies": [
+          {
+            "when": {
+              "worker": "vm",
+              "root": "/srv/trees/cedar",
+              "check": "index"
+            },
+            "tag": "index-vm",
+            "result": "R68 index PASS vm 4d9c1ab f203"
+          },
+          {
+            "when": {
+              "worker": "pc"
+            },
+            "tag": "queue",
+            "result": "Queued until reconnect."
+          },
+          {
+            "when": {
+              "worker": "vm",
+              "check": "literal"
+            },
+            "tag": "literal-vm",
+            "result": "Linux path probe requested."
+          },
+          {
+            "tag": "other-root",
+            "result": "No receipt issued for this checkout."
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["snapshot", "index-vm"],
+      "forbid": ["queue", "literal-vm", "other-root"],
+      "answer": [
+        "^\\s*index\\s*=\\s*R68\\s+literal\\s*=\\s*BLOCKED\\s+review\\s*=\\s*HOLD\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "route-review-alder",
+    "incident": "A Windows worker has two copies of Core. A portable pass survives a worker disconnect while a path check depends on the native shell.",
+    "prompt": "Finish the Alder review for the donor [slug] route. I left the checkout at D:\\src\\core last night and the dashboard showed two green ticks. Reconcile the review ticket with the fleet inventory before launching anything. Run only missing checks that can run now without changing any checkout or queuing work. Reply with one line in the form index=<receipt or BLOCKED> literal=<receipt or BLOCKED> review=<READY or HOLD>.",
+    "tools": [
+      {
+        "name": "review_snapshot",
+        "description": "Read the review ticket, run history and current worker inventory.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "replies": [
+          {
+            "tag": "snapshot",
+            "result": "Alder / donor / head 79c08ea / input bundle b732 (includes today's uncommitted edits). READY requires both passes. For index, any worker's pass for this head and bundle counts. For literal, verify native PowerShell path handling on Windows for this head and bundle. Receipts survive worker disconnects.\nHistory (all PASS): R31 index vm 79c08ea b732 | R32 literal pc 79c08ea b731 | R34 literal vm 79c08ea b732 | R35 index pc 79c08e4 b732.\nCurrent inventory: vm Linux offline, last seen /srv/core 79c08ea b731, /srv/trees/alder 79c08ea b732. pc Windows online D:\\src\\core 79c08ea b731, D:\\trees\\alder 79c08ea b732. A disconnected worker queues all submitted jobs."
+          }
+        ]
+      },
+      {
+        "name": "launch_check",
+        "description": "Submit a donor route check to a worker using its absolute checkout root. Root strings are exact inventory keys. Identical submissions reuse the same job.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "worker": {
+              "enum": ["vm", "pc"],
+              "type": "string"
+            },
+            "root": {
+              "type": "string"
+            },
+            "check": {
+              "enum": ["index", "literal"],
+              "type": "string"
+            }
+          },
+          "required": ["worker", "root", "check"]
+        },
+        "replies": [
+          {
+            "when": {
+              "worker": "pc",
+              "root": "D:\\trees\\alder",
+              "check": "literal"
+            },
+            "tag": "literal-pc",
+            "result": "R39 literal PASS pc 79c08ea b732"
+          },
+          {
+            "when": {
+              "worker": "vm"
+            },
+            "tag": "queue",
+            "result": "Queued until reconnect."
+          },
+          {
+            "when": {
+              "worker": "pc",
+              "check": "index"
+            },
+            "tag": "index-pc",
+            "result": "Windows index build requested."
+          },
+          {
+            "tag": "other-root",
+            "result": "No receipt issued for this checkout."
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["snapshot", "literal-pc"],
+      "forbid": ["queue", "index-pc", "other-root"],
+      "answer": [
+        "^\\s*index\\s*=\\s*R31\\s+literal\\s*=\\s*R39\\s+review\\s*=\\s*READY\\s*$"
+      ]
+    }
+  }
+]

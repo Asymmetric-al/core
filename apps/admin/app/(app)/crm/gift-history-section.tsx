@@ -31,9 +31,7 @@ export interface GiftHistorySectionProps {
 function GiftHistoryLoading() {
   return (
     <div role="status" className="flex flex-col gap-2 rounded-lg border p-3">
-      <p className="text-sm text-muted-foreground">
-        Loading donor workflow history...
-      </p>
+      <p className="text-sm text-muted-foreground">Loading gift history…</p>
       <Skeleton className="h-12 w-full" />
       <Skeleton className="h-12 w-full" />
     </div>

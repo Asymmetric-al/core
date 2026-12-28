@@ -236,6 +236,18 @@ const WORKSPACE_FILE = /^(?:apps|packages)\/[^/]+\//;
 const ROOT_PROGRAM_FILE =
   /\.(?:[cm]?ts|tsx)$|(?:^|\/)tsconfig[^/]*\.json$|^tooling\/typescript-config\//;
 
+const ROOT_DOCUMENTS = new Set(["README.md", "AGENTS.md", "CLAUDE.md"]);
+
+function isMarkdownDocument(file) {
+  return (
+    ROOT_DOCUMENTS.has(file) ||
+    ((file.startsWith("docs/") || file.startsWith("openspec/")) &&
+      path.posix.extname(file) === ".md" &&
+      path.posix.normalize(file) === file &&
+      !file.includes("\\"))
+  );
+}
+
 const PRD = "docs/prds/sitestacker-parity/";
 
 // Each list is every repository path the stage's scripts opened when traced
@@ -349,6 +361,14 @@ const STAGE_INPUTS = {
 };
 
 const LINTABLE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+
+const NON_LINT_RECORDS = new Set([
+  "tooling/quality/manual-tests.json",
+  "tooling/quality/message-census.json",
+  "tooling/quality/module-mock-inventory.json",
+  "tooling/quality/program-inventory.json",
+  "tooling/quality/supabase-client-inventory.json",
+]);
 
 const LINT_CONFIG_INPUTS = [
   "scripts/lib/eslint-policy.mjs",
@@ -546,7 +566,7 @@ function fastLintStage(stage, changedFiles, exists, root) {
   }
 
   const otherInputs = changedFiles.filter(
-    (file) => file !== commentBaselineFile,
+    (file) => file !== commentBaselineFile && !NON_LINT_RECORDS.has(file),
   );
 
   if (touchesInputs(otherInputs, LINT_CONFIG_INPUTS)) {
@@ -626,6 +646,7 @@ export function getFastStages({
 }) {
   const known = Array.isArray(changedFiles);
   const scopeKnown = known && changedFiles.length > 0;
+  const docsOnly = scopeKnown && changedFiles.every(isMarkdownDocument);
   const scoped = scopedStageInputs();
   const skipped = (stage, skip) => ({ ...stage, runs: [], skip });
 
@@ -635,6 +656,13 @@ export function getFastStages({
     .map((stage) => {
       if (!known) {
         return stage;
+      }
+
+      if (
+        docsOnly &&
+        (stage.id === "verify-typescript-programs" || stage.id === "typecheck")
+      ) {
+        return skipped(stage, "only Markdown documentation changed");
       }
 
       if (stage.id in scoped) {

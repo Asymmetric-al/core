@@ -107,6 +107,68 @@ async function home(page: Page, width: number, height: number) {
 const top = (element: Locator) =>
   element.evaluate((node) => node.getBoundingClientRect().top);
 
+for (const [tab, reviewState] of [
+  ["Queue", "submitted"],
+  ["All posts", "approved"],
+] as const) {
+  test(`moderation shows the first update in ${tab} on a phone`, async ({
+    page,
+  }) => {
+    const post = {
+      id: "clinic",
+      title: "Clinic opens",
+      content: "<p>We welcomed our first patients.</p>",
+      author: { first_name: "Lee", last_name: "Park", avatar_url: null },
+      status: "published",
+      review_state: reviewState,
+      worker_withheld: false,
+      content_version: 1,
+      post_type: "update",
+      visibility: "public",
+      created_at: "2026-11-10T12:00:00Z",
+    };
+
+    await page.route("**/api/admin/posts?*", (route) => {
+      const { searchParams } = new URL(route.request().url());
+
+      const posts =
+        reviewState === "submitted" || !searchParams.has("reviewState")
+          ? [post]
+          : [];
+
+      return route.fulfill({
+        json: {
+          posts,
+          total: posts.length,
+          stats: { total: 1, flagged: 0, hidden: 0 },
+        },
+      });
+    });
+    await page.route("**/api/admin/comments?*", (route) =>
+      route.fulfill({ json: { comments: [], total: 0 } }),
+    );
+    await page.route("**/api/admin/publication-policies", (route) =>
+      route.fulfill({ json: { policies: [] } }),
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(new URL(demoTenantPath("/feed"), adminBaseURL).href, {
+      waitUntil: "domcontentloaded",
+      timeout: 180_000,
+    });
+    const first = page.getByRole("heading", { level: 3, name: post.title });
+    await expect(first).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByRole("tab", { name: tab })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.evaluate(() => document.fonts.ready);
+    await expect(first).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+  });
+}
+
 test("a phone opens on the first gift and keeps the jump link in reach with a fund selected", async ({
   page,
 }) => {
@@ -284,6 +346,71 @@ test("the gift card keeps fund, amount and receipt in view at narrow widths", as
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
+test("the location table shows the full names of places sharing coordinates", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1120, height: 800 });
+
+  const place = "Harbor Community Development and Health Outreach Center";
+
+  const locations = ["East", "West"].map((wing, index) => ({
+    id: `5b0c3a52-4c1e-4c47-9a39-3f1f5e0b9d1${index}`,
+    tenant_id: "00000000-0000-0000-0000-000000000001",
+    title: `${place} – ${wing}`,
+    lat: -1.3133,
+    lng: 36.7876,
+    type: "project",
+    linked_id: null,
+    summary: null,
+    image_public_id: null,
+    status: "published",
+    sort_key: index,
+    created_at: null,
+    updated_at: null,
+  }));
+
+  await page.route("https://basemaps.cartocdn.com/**", (route) =>
+    route.fulfill({ json: { version: 8, sources: {}, layers: [] } }),
+  );
+  await page.route("**/api/admin/locations", (route) =>
+    route.fulfill({
+      json: { locations, linkedEntities: { missionaries: [], projects: [] } },
+    }),
+  );
+  await page.goto(
+    new URL(demoTenantPath("/mobilize/locations"), adminBaseURL).href,
+  );
+  await expect(
+    page.getByRole("button", { name: "Place on map" }),
+  ).toBeEnabled();
+  await page.getByRole("tab", { name: "List", exact: true }).tap();
+  const table = page.getByRole("table");
+  await expect(table).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const { title } of locations) {
+    const row = table.getByRole("row").filter({ hasText: title });
+    await expect(row.getByText("-1.3133, 36.7876")).toBeVisible();
+    const name = row.getByText(title, { exact: true });
+    await expect(name).toBeVisible();
+    expect(
+      await name.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+
+  const west = table.getByRole("button", {
+    name: `${place} – West`,
+    exact: true,
+  });
+
+  await west.press("Enter");
+  const editor = page.getByRole("dialog", { name: "Edit location" });
+  await expect(editor).toBeVisible();
+  await editor.getByRole("button", { name: "Cancel" }).tap();
+  await expect(editor).toBeHidden();
+  await expect(west).toBeFocused();
+});
+
 test("CRM notes and the location list show full titles on a phone", async ({
   page,
 }) => {
@@ -384,6 +511,66 @@ test("the relationship list shows the first card and loads its second page by to
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(summary).toBeVisible();
   await expect(toggle).toBeHidden();
+});
+
+test("long relationship details open at the title and scroll to Close on a small phone", async ({
+  page,
+}) => {
+  const { endpoints } = buildPopulatedBodies();
+  const initial = endpoints["GET /api/admin/crm/relationships"];
+
+  const missionary = initial.rows.find(
+    (row) => row.recordKind === "missionary" && row.donorId === null,
+  );
+
+  expect(missionary).toBeDefined();
+  const name = "Maya Chen";
+
+  const location =
+    "Chiang Mai, Mae Hong Son, Chiang Rai, Lampang, Lamphun, Phayao, Phrae, Nan and Uttaradit provinces in northern Thailand";
+
+  const rows = initial.rows.map((row) =>
+    row === missionary ? { ...row, displayName: name, location } : row,
+  );
+
+  await page.route(
+    (url) => url.pathname === "/api/admin/crm/relationships",
+    (route) => route.fulfill({ json: { ...initial, rows } }),
+  );
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(
+    new URL(demoTenantPath("/crm/relationships"), adminBaseURL).href,
+  );
+  const trigger = page.getByRole("button", { name, exact: true });
+  await trigger.tap();
+  const dialog = page.getByRole("dialog", { name });
+  await waitForOverlayOpen(dialog);
+  await expect(dialog).toBeFocused();
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("heading", { name })).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(dialog.getByText(location)).toBeVisible();
+
+  const close = dialog
+    .locator('[data-slot="dialog-footer"]')
+    .getByRole("button", { name: "Close" });
+
+  await expect(close).not.toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await expect(close).toBeInViewport({ ratio: 1 });
+  await close.tap();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.tap();
+  await waitForOverlayOpen(dialog);
+  const closeIcon = dialog.locator('[data-slot="dialog-close"]');
+  await expect(closeIcon).toBeInViewport({ ratio: 1 });
+  await closeIcon.tap();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
 });
 
 test("Support search keeps the query visible and shows full assignee options", async ({
@@ -793,11 +980,10 @@ for (const width of [320, 768, 1024]) {
   test(`pending follow-ups keep shortcuts in place at ${width}px`, async ({
     page,
   }) => {
-    let releaseReply: () => void = () => undefined;
-
-    const reply = new Promise<void>((resolve) => {
-      releaseReply = resolve;
-    });
+    const {
+      promise: reply,
+      resolve: releaseReply,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     await page.route(
       "**/api/admin/mission-control/needs-attention",

@@ -33,6 +33,7 @@ import {
   COMMAND_PREAMBLES,
   DEFINER_CALLER_CHECK_EXCEPTIONS_PATH,
   callsApprovedCallerHelper as callsApprovedCallerHelperWithStrip,
+  closingParenthesis,
   countJudgedStoragePolicies,
   definerCallerCheckCounts as countDefinerCallerChecks,
   evaluateDefinerCallerChecks as evaluateDefinerCallerChecksWithStrip,
@@ -169,7 +170,9 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.caller_is_verified_operator()",
   "authz.caller_member_care_tenant_ids()",
   "authz.caller_missionary_ids()",
+  "authz.caller_partner_assignments()",
   "authz.caller_tenant_ids()",
+  "authz.crm_note_author_names()",
   "authz.has_membership(target_tenant uuid, required_roles authz.membership_role[])",
   "authz.has_staff_membership(target_tenant uuid, required_staff_roles authz.staff_role[])",
   "authz.media_asset_candidates(p_asset_id uuid)",
@@ -228,6 +231,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_posted_gift_history(p_date_from date)",
   "public.missionary_posted_lines_page(p_from date, p_after_date date, p_after_gift_id uuid, p_after_line integer, p_take integer)",
   "public.missionary_recent_gifts()",
+  "public.missionary_removed_update_readers(p_donor_ids uuid[])",
   "public.missionary_task_counts(p_day_start timestamp with time zone, p_day_end timestamp with time zone, p_donor_id uuid)",
   "public.missionary_task_page(p_view text, p_day_start timestamp with time zone, p_day_end timestamp with time zone, p_status text, p_type text, p_priority text, p_donor_id uuid, p_search text, p_after jsonb, p_limit integer)",
   "public.missionary_task_sort_key(p_status text, p_task_id uuid, p_before_id uuid, p_after_id uuid)",
@@ -272,6 +276,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_receipt_file_projection(p_contribution_id uuid)",
   "public.staff_resolve_metrics_worker(p_identifier uuid)",
   "public.staff_staged_gift_holds(p_staged_gift_id uuid)",
+  "public.staff_update_readers(p_worker_id uuid, p_search text, p_after_name text, p_after_id uuid, p_limit integer)",
   "public.staff_worker_legacy_gifts(p_worker_id uuid, p_since timestamp with time zone, p_donation_ids uuid[], p_after_created_at timestamp with time zone, p_after_id uuid, p_limit integer)",
   "public.start_donor_avatar_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
   "public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])",
@@ -1387,36 +1392,6 @@ const HUMAN_FIRST_STATEMENT =
 // The operator check is the whole initialiser: `... := platform.require_operator();`.
 const OPERATOR_INITIALISER =
   /(?::=|=|\bDEFAULT\b)\s*platform\.require_operator\s*\(\s*\)\s*;/i;
-
-/**
- * The index of the parenthesis that closes the one at `open`, or -1. String
- * contents are already blank; a quoted identifier is skipped whole.
- */
-function closingParenthesis(text, open) {
-  let depth = 0;
-
-  for (let i = open; i < text.length; i += 1) {
-    const ch = text[i];
-
-    if (ch === '"') {
-      i = text.indexOf('"', i + 1);
-
-      while (i >= 0 && text[i + 1] === '"') {
-        i = text.indexOf('"', i + 2);
-      }
-
-      if (i < 0) {
-        return -1;
-      }
-    } else if (ch === "(") {
-      depth += 1;
-    } else if (ch === ")" && --depth === 0) {
-      return i;
-    }
-  }
-
-  return -1;
-}
 
 /**
  * Whether the outer block of `main` (the text after its BEGIN) has an

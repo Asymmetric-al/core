@@ -15,17 +15,13 @@ export const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 
 export const PROOF_CONFIG = "playwright.n2-on.config.ts";
 
-export const ORGANIZATION_A_SLUG = "give-hope-demo";
-export const ORGANIZATION_B_SLUG = "harbor-light-mission";
 export const PERSON_P_EMAIL = "demo-owner@givehope.test";
-export const PERSON_Q_EMAIL = "member-care@givehope.test";
 export const NAME_A = "give-hope-demo.localhost";
 
 export interface ProofPorts {
   front: number;
   admin: number;
   missionary: number;
-  mail: number;
 }
 
 export function proofPorts(env: NodeJS.ProcessEnv = process.env): ProofPorts {
@@ -35,7 +31,6 @@ export function proofPorts(env: NodeJS.ProcessEnv = process.env): ProofPorts {
     front,
     admin: Number(env.N2_ON_ADMIN_PORT ?? front + 1),
     missionary: Number(env.N2_ON_MISSIONARY_PORT ?? front + 2),
-    mail: Number(env.N2_ON_MAIL_PORT ?? front + 3),
   };
 }
 
@@ -98,7 +93,6 @@ export interface RunSecrets {
   adminStampKey: string;
   missionaryStampKey: string;
   payloadSecret: string;
-  mailEncryptionKey: string;
   password: string;
 }
 
@@ -107,7 +101,6 @@ export function freshSecrets(): RunSecrets {
     adminStampKey: randomBytes(32).toString("hex"),
     missionaryStampKey: randomBytes(32).toString("hex"),
     payloadSecret: randomBytes(32).toString("hex"),
-    mailEncryptionKey: randomBytes(32).toString("hex"),
     password: `N2on-${randomBytes(18).toString("base64url")}`,
   };
 }
@@ -132,9 +125,6 @@ export function appEnvironment(
     PAYLOAD_DATABASE_URI: stack.dbUrl,
     PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
     PAYLOAD_SECRET: secrets.payloadSecret,
-    CMS_BASE_URL: `http://localhost:${ports.admin}/admin`,
-    CMS_WEB_STUDIO_NATIVE_PAGES: "true",
-    CMS_LOCAL_DEFAULT_TENANT_SLUG: "give-hope-demo",
     NEXT_PUBLIC_DONOR_URL: front,
     DONOR_APP_URL: front,
     ALLOW_DEMO_ACCOUNTS: "false",
@@ -143,8 +133,6 @@ export function appEnvironment(
     FRONT_ADMIN_ORIGIN: `http://localhost:${ports.admin}`,
     FRONT_MISSIONARY_ORIGIN: `http://localhost:${ports.missionary}`,
     CORE_LOCAL_NAME_PORT: String(ports.front),
-    RESEND_BASE_URL: `http://localhost:${ports.mail}`,
-    RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
   };
 }
 
@@ -173,7 +161,6 @@ export function serverEnvironment(
 }
 
 export function proofEnvironment(
-  stack: StackValues,
   ports: ProofPorts,
   secrets: RunSecrets,
   base: NodeJS.ProcessEnv = process.env,
@@ -182,12 +169,8 @@ export function proofEnvironment(
     ...testRunEnv({}, base),
     N2_ON_BASE_URL: `http://${NAME_A}:${ports.front}`,
     N2_ON_OPERATIONS_URL: `http://localhost:${ports.admin}`,
-    N2_ON_DB_URL: stack.dbUrl,
+    N2_ON_MISSIONARY_URL: `http://localhost:${ports.missionary}`,
     N2_ON_PASSWORD: secrets.password,
-    N2_ON_MAIL_URL: `http://localhost:${ports.mail}`,
-    N2_ON_RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
-    N2_ON_SUPABASE_URL: stack.apiUrl,
-    N2_ON_REQUIRED: "1",
   };
 }
 
@@ -199,84 +182,18 @@ function sql(dbUrl: string, statement: string): string {
   }).trim();
 }
 
-export interface ProofSeed {
-  tenantA: string;
-  tenantB: string;
-  personP: string;
-  personQ: string;
-}
-
-const SEED_KEYS = [
-  "tenantA",
-  "tenantB",
-  "personP",
-  "personQ",
-] as const satisfies readonly (keyof ProofSeed)[];
-
-const SEED_LOOKUPS: Readonly<
-  Record<keyof ProofSeed, readonly [what: string, sql: string]>
-> = {
-  tenantA: [
-    ORGANIZATION_A_SLUG,
-    `SELECT id FROM public.tenants WHERE slug = '${ORGANIZATION_A_SLUG}'`,
-  ],
-  tenantB: [
-    ORGANIZATION_B_SLUG,
-    `SELECT id FROM public.tenants WHERE slug = '${ORGANIZATION_B_SLUG}'`,
-  ],
-  personP: [
-    PERSON_P_EMAIL,
+export function readPersonId(query: (statement: string) => string): string {
+  const id = query(
     `SELECT id FROM auth.users WHERE email = '${PERSON_P_EMAIL}'`,
-  ],
-  personQ: [
-    PERSON_Q_EMAIL,
-    `SELECT id FROM auth.users WHERE email = '${PERSON_Q_EMAIL}'`,
-  ],
-};
+  ).trim();
 
-export function readProofSeed(query: (statement: string) => string): ProofSeed {
-  const statement = `SELECT ${SEED_KEYS.map((key) => `coalesce((${SEED_LOOKUPS[key][1]})::text, '')`).join(" || '|' || ")}`;
-  const values = query(statement).trim().split("|");
+  if (!id) {
+    throw new Error(
+      `the scratch database has no ${PERSON_P_EMAIL}; reset the stack from the seed`,
+    );
+  }
 
-  const valueFor = (key: keyof ProofSeed): string => {
-    const value = values[SEED_KEYS.indexOf(key)]?.trim();
-
-    if (!value) {
-      throw new Error(
-        `the scratch database has no ${SEED_LOOKUPS[key][0]}; reset the stack from the seed`,
-      );
-    }
-
-    return value;
-  };
-
-  return {
-    tenantA: valueFor("tenantA"),
-    tenantB: valueFor("tenantB"),
-    personP: valueFor("personP"),
-    personQ: valueFor("personQ"),
-  };
-}
-
-export function scratchRowsSql(seed: ProofSeed): string {
-  const rows: readonly [
-    tenant: string,
-    role: string,
-    staffRole: string | null,
-  ][] = [
-    [seed.tenantA, "staff", "finance"],
-    [seed.tenantB, "staff", "development"],
-    [seed.tenantB, "missionary", null],
-  ];
-
-  const values = rows
-    .map(
-      ([tenant, role, staffRole]) =>
-        `('${seed.personP}', '${tenant}', '${role}', ${staffRole ? `'${staffRole}'` : "NULL"}, true, now(), now())`,
-    )
-    .join(", ");
-
-  return `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, created_at, updated_at) VALUES ${values} ON CONFLICT DO NOTHING RETURNING id`;
+  return id;
 }
 
 export interface ProofDatabase {
@@ -285,61 +202,45 @@ export interface ProofDatabase {
 }
 
 export interface Restore {
-  scratchRowIds: string[];
-  passwordHashes: [id: string, hash: string][];
+  password: { userId: string; hash: string } | null;
 }
 
 export function emptyRestore(): Restore {
-  return { scratchRowIds: [], passwordHashes: [] };
+  return { password: null };
 }
 
-export async function prepareRows(
+export async function setProofPassword(
   database: ProofDatabase,
-  seed: ProofSeed,
+  userId: string,
   password: string,
   restore: Restore,
 ): Promise<void> {
-  restore.passwordHashes = database
-    .query(
-      `SELECT id || '|' || encrypted_password FROM auth.users WHERE id IN ('${seed.personP}', '${seed.personQ}') ORDER BY id`,
-    )
-    .split("\n")
-    .filter(Boolean)
-    .map((line): [id: string, hash: string] => {
-      const separator = line.indexOf("|");
+  const hash = database
+    .query(`SELECT encrypted_password FROM auth.users WHERE id = '${userId}'`)
+    .trim();
 
-      if (separator === -1) {
-        throw new Error(
-          "the scratch database returned a password row without its id and hash",
-        );
-      }
-
-      return [line.slice(0, separator), line.slice(separator + 1)];
-    });
-
-  for (const id of database.query(scratchRowsSql(seed)).split("\n")) {
-    if (id) {
-      restore.scratchRowIds.push(id);
-    }
+  if (!hash) {
+    throw new Error(
+      "the scratch database returned no password hash to put back",
+    );
   }
 
-  for (const userId of [seed.personP, seed.personQ]) {
-    await database.setPassword(userId, password);
-  }
+  restore.password = { userId, hash };
+  await database.setPassword(userId, password);
 }
 
-export function restoreRows(database: ProofDatabase, restore: Restore): void {
-  if (restore.scratchRowIds.length > 0) {
-    database.query(
-      `DELETE FROM authz.memberships WHERE id IN (${restore.scratchRowIds.map((id) => `'${id}'`).join(", ")})`,
-    );
+export function restorePassword(
+  database: ProofDatabase,
+  restore: Restore,
+): void {
+  if (restore.password === null) {
+    return;
   }
 
-  for (const [id, hash] of restore.passwordHashes) {
-    database.query(
-      `UPDATE auth.users SET encrypted_password = '${hash.replaceAll("'", "''")}' WHERE id = '${id}'`,
-    );
-  }
+  const { userId, hash } = restore.password;
+  database.query(
+    `UPDATE auth.users SET encrypted_password = '${hash.replaceAll("'", "''")}' WHERE id = '${userId}'`,
+  );
 }
 
 export function finish(restore: () => void, stop: () => void): void {
@@ -763,11 +664,11 @@ export async function main(
   const stack = stackValuesFromStatus(status.stdout ?? "");
   requireDisposableDatabase({
     databaseUrl: stack.dbUrl,
-    action: "write the proof's scratch rows",
+    action: "change the proof's sign-in password",
     psqlBin: "psql",
   });
   const database = stackDatabase(stack);
-  const seed = readProofSeed((statement) => database.query(statement));
+  const personId = readPersonId((statement) => database.query(statement));
   const ports = proofPorts();
   const secrets = freshSecrets();
   const env = appEnvironment(stack, ports, secrets);
@@ -778,34 +679,9 @@ export async function main(
     await build(env, logDir);
   }
 
-  const migrated = await run("bun", ["run", "cms:migrate"], {
-    cwd: REPO_ROOT,
-    env,
-    log: path.join(logDir, "cms-migrate.log"),
-  });
-
-  if (migrated !== 0) {
-    throw new Error(`the CMS migration failed; see ${logDir}`);
-  }
-
-  const seeded = await run("bun", ["run", "cms:local:seed"], {
-    cwd: REPO_ROOT,
-    env,
-    log: path.join(logDir, "cms-seed.log"),
-  });
-
-  if (seeded !== 0) {
-    throw new Error(`the CMS seed failed; see ${logDir}`);
-  }
-
   const servers: ChildProcess[] = [];
   const restore = emptyRestore();
-  await assertPortsFree([
-    ports.front,
-    ports.admin,
-    ports.missionary,
-    ports.mail,
-  ]);
+  await assertPortsFree([ports.front, ports.admin, ports.missionary]);
   const interrupts = holdInterrupts();
 
   try {
@@ -839,7 +715,7 @@ export async function main(
       return interrupted;
     }
 
-    await prepareRows(database, seed, secrets.password, restore);
+    await setProofPassword(database, personId, secrets.password, restore);
 
     if (options.serveOnly) {
       process.stdout.write(
@@ -865,14 +741,14 @@ export async function main(
 
     return await runProofSpecs(
       ["test", "-c", PROOF_CONFIG, ...options.playwrightArgs],
-      proofEnvironment(stack, ports, secrets),
+      proofEnvironment(ports, secrets),
       interrupts,
       watch,
     );
   } finally {
     try {
       finish(
-        () => restoreRows(database, restore),
+        () => restorePassword(database, restore),
         () => {
           for (const server of servers) {
             server.kill("SIGTERM");

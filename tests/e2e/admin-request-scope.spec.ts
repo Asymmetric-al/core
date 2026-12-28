@@ -221,6 +221,23 @@ function trackAssignmentRequests(page: Page, assignmentId: string) {
   return staleRequests;
 }
 
+function trackAssignmentAnswers(page: Page) {
+  const answers: { assignment: string | undefined; status: number }[] = [];
+
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname !== "/api/assignment") {
+      return;
+    }
+
+    answers.push({
+      assignment: response.request().headers()["x-asym-assignment"],
+      status: response.status(),
+    });
+  });
+
+  return answers;
+}
+
 async function triggerSecondTabNavigation(
   page: Page,
   documents: readonly string[],
@@ -378,11 +395,9 @@ test("care data loaded, a switch to the finance assignment, then a late care res
   const finance = requireValue(financeRaw, "finance membership");
   const care = requireValue(careRaw, "care membership");
   const documents = trackDocumentLoads(page);
-  let release!: () => void;
 
-  const late = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: late, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   const seen = await serveScopedMemberCare(
     page,
@@ -601,11 +616,10 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     [second.id]: personnel("Harbor"),
   });
 
-  let releaseSessionReads!: () => void;
-
-  const sessionReadsHeld = new Promise<void>((resolve) => {
-    releaseSessionReads = resolve;
-  });
+  const {
+    promise: sessionReadsHeld,
+    resolve: releaseSessionReads,
+  }: PromiseWithResolvers<void> = Promise.withResolvers();
 
   let heldSessionReads = 0;
   const sessionRead = /\/api\/auth\/session(?:\?|$)/;
@@ -650,11 +664,11 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     answers.set(response.request(), response);
   });
   const later = () => calls.slice(callsBefore);
-  let releaseDocument!: () => void;
 
-  const documentHeld = new Promise<void>((resolve) => {
-    releaseDocument = resolve;
-  });
+  const {
+    promise: documentHeld,
+    resolve: releaseDocument,
+  }: PromiseWithResolvers<void> = Promise.withResolvers();
 
   let heldDocuments = 0;
   const viewsWhileHeld: { people: boolean; notice: boolean }[] = [];
@@ -780,11 +794,9 @@ test("care data on screen, the care row revoked, then the page's delayed request
   const [financeRaw, careRaw] = fixturePerson("twoRows").memberships;
   const finance = requireValue(financeRaw, "finance membership");
   const care = requireValue(careRaw, "care membership");
-  let release!: () => void;
 
-  const late = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: late, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   const scopes = new Map<string, CareScope>([
     [care.id, { tenant: DEMO, rows: personnel("Care") }],
@@ -827,6 +839,91 @@ test("care data on screen, the care row revoked, then the page's delayed request
     await expect(page.getByText(/Care Person/)).toHaveCount(0);
   } finally {
     await restoreRevokedMemberships();
+  }
+});
+
+test("two tabs of one person, one for each role in the organization: each reads under its own role, and when one role is taken away its tab is refused while the other is still served", async ({
+  page,
+}) => {
+  const [financeRaw, careRaw] = fixturePerson("twoRows").memberships;
+  const finance = requireValue(financeRaw, "finance membership");
+  const care = requireValue(careRaw, "care membership");
+  const other = await page.context().newPage();
+  const financeTab = trackAssignmentAnswers(page);
+  const careTab = trackAssignmentAnswers(other);
+
+  await signInAs(page, "admin", "twoRows", baseURL());
+
+  try {
+    await page.goto(tenantPath(DEMO, "/care/directory", "finance"));
+    await other.goto(tenantPath(DEMO, "/care/directory", "member_care"));
+
+    for (const [tab, answers, row] of [
+      [page, financeTab, finance],
+      [other, careTab, care],
+    ] as const) {
+      const before = answers.length;
+      await expect.poll(() => answers.length).toBeGreaterThan(before + 1);
+      expect((await documentScope(tab)).assignment).toBe(row.id);
+      expect(
+        answers.filter(
+          (answer) => answer.assignment !== row.id || answer.status !== 200,
+        ),
+        "the server answers each tab as its own role",
+      ).toEqual([]);
+    }
+
+    const askAsFinance = async () => {
+      const response = await page.request.get(
+        "/api/admin/member-care/dashboard",
+        {
+          headers: { "x-asym-tenant": DEMO, "x-asym-assignment": finance.id },
+        },
+      );
+
+      return {
+        status: response.status(),
+        refused: response.headers()["x-asym-scope-refused"],
+      };
+    };
+
+    expect(await askAsFinance(), "a live role without care access").toEqual({
+      status: 403,
+      refused: undefined,
+    });
+
+    await revokeMembership(page, "admin", "twoRows", finance.id, baseURL());
+
+    expect(await askAsFinance()).toEqual({
+      status: 401,
+      refused: "not_owned_or_inactive",
+    });
+    await expect
+      .poll(
+        () =>
+          financeTab.some(
+            (answer) =>
+              answer.assignment === finance.id && answer.status !== 200,
+          ),
+        "the open tab's own request is no longer served",
+      )
+      .toBe(true);
+
+    const beforeCare = careTab.length;
+    await expect.poll(() => careTab.length).toBeGreaterThan(beforeCare + 1);
+    expect(
+      careTab.filter(
+        (answer) => answer.assignment !== care.id || answer.status !== 200,
+      ),
+      "the other role's tab is served before and after",
+    ).toEqual([]);
+    expect(await documentScope(other)).toEqual({
+      prefix: `/${DEMO}~member_care`,
+      assignment: care.id,
+    });
+  } finally {
+    await restoreRevokedMemberships();
+    await other.close();
   }
 });
 

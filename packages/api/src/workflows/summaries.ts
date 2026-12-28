@@ -1,8 +1,10 @@
-import type { getAdminClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
 
+import { ApiHttpError } from "../shared/api-http-error";
+import { readAllAfterId } from "../shared/read-all-pages";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 
-type SummariesClient = NonNullable<ReturnType<typeof getAdminClient>["client"]>;
+import type { RequestSessionClient } from "../shared/request-session-client";
 
 export type WorkflowSummaryState =
   | "dispatching"
@@ -10,6 +12,7 @@ export type WorkflowSummaryState =
   | "retrying"
   | "action_required"
   | "handed_off"
+  | "unconfirmed"
   | "completed"
   | "failed"
   | "dead_letter";
@@ -27,6 +30,7 @@ export interface WorkflowRunSummary {
   subjectType: string;
   subjectId: string;
   state: WorkflowSummaryState;
+  routingReviewPending?: true;
   attempts: number;
   /** Safe machine code only (e.g. workflow_dispatch_failed); never raw text. */
   lastErrorCode: string | null;
@@ -36,13 +40,30 @@ export interface WorkflowRunSummary {
 
 type OutcomeBySubjectId = Map<string, WorkflowSummaryState>;
 
-export function canProjectInboundRouting(summary: WorkflowRunSummary) {
+const UNFINISHED_STATES = new Set<WorkflowSummaryState>([
+  "processing",
+  "dispatching",
+  "retrying",
+]);
+
+function isRoutingOutcome(
+  state: WorkflowSummaryState | undefined,
+): state is "completed" | "action_required" {
+  return state === "completed" || state === "action_required";
+}
+
+function isInboundEmailRun(summary: WorkflowRunSummary) {
   return (
-    (summary.state === "processing" ||
-      summary.state === "dispatching" ||
-      summary.state === "retrying") &&
+    summary.productArea === "email" &&
     summary.workflowName === EMAIL_INBOUND_PROCESS_EVENT &&
     summary.subjectType === "email_inbound_message"
+  );
+}
+
+export function canProjectInboundRouting(summary: WorkflowRunSummary) {
+  return (
+    (UNFINISHED_STATES.has(summary.state) || isRoutingOutcome(summary.state)) &&
+    isInboundEmailRun(summary)
   );
 }
 
@@ -50,78 +71,315 @@ export function projectInboundRoutingFailure(
   summary: WorkflowRunSummary,
   inbound: Awaited<ReturnType<typeof loadInboundEmailOutcomes>>,
 ): WorkflowRunSummary {
+  const { subjectId, dispatchRequestId } = summary;
+
   if (
-    canProjectInboundRouting(summary) &&
-    inbound.failedDispatches.get(summary.subjectId) ===
-      summary.dispatchRequestId
+    !canProjectInboundRouting(summary) ||
+    (inbound.failedDispatches.get(subjectId) !== dispatchRequestId &&
+      !inbound.failedRuns.has(dispatchRequestId))
   ) {
-    const state = inbound.outcomes.get(summary.subjectId);
+    return summary;
+  }
 
-    if (state === "completed" || state === "action_required") {
-      return { ...summary, state };
-    }
+  const state = inbound.outcomes.get(subjectId);
+  const winner = inbound.winners.get(subjectId);
 
+  if (winner === dispatchRequestId && isRoutingOutcome(state)) {
+    return { ...summary, state, lastErrorCode: null };
+  }
+
+  if (
+    !winner &&
+    !inbound.handedOff.has(dispatchRequestId) &&
+    (isRoutingOutcome(summary.state) || isRoutingOutcome(state))
+  ) {
     return {
       ...summary,
-      state: "failed",
-      lastErrorCode: "inbound_routing_failed",
+      state: "unconfirmed",
+      lastErrorCode: null,
+      ...(state === "action_required" && {
+        routingReviewPending: true as const,
+      }),
     };
   }
 
-  return summary;
+  return {
+    ...summary,
+    state: "failed",
+    lastErrorCode: "inbound_routing_failed",
+  };
 }
 
-export async function loadInboundEmailOutcomes(
-  client: SummariesClient,
+const settlementIds = {
+  inboundEmailId: z.guid(),
+  dispatchRequestId: z.guid(),
+};
+
+const settlementSchema = z.discriminatedUnion("outcome", [
+  z.strictObject({
+    ...settlementIds,
+    outcome: z.literal("completed"),
+    supportMessageId: z.string().min(1),
+  }),
+  z.strictObject({
+    ...settlementIds,
+    outcome: z.literal("action_required"),
+    routingReviewId: z.string().min(1),
+  }),
+]);
+
+const failureIds = z.object({
+  inboundEmailId: z.guid(),
+  dispatchRequestId: z.string().min(1),
+});
+
+const routingAuditSchema = z.discriminatedUnion("verb", [
+  z.object({ verb: z.literal("inbound_routing_failed"), metadata: failureIds }),
+  z.object({
+    verb: z.literal("inbound_routing_retry_requested"),
+    metadata: failureIds,
+  }),
+  z.object({
+    verb: z.literal("inbound_routing_settled"),
+    metadata: settlementSchema,
+  }),
+]);
+
+export function summaryRows<T>(
+  result: { data: T[] | null; status: number; error: { code: string } | null },
+  source: string,
+): T[] {
+  if (!result.error && result.status === 200 && Array.isArray(result.data)) {
+    return result.data;
+  }
+
+  if (
+    result.status === 401 ||
+    ["PGRST301", "PGRST302", "PGRST303"].includes(result.error?.code ?? "")
+  ) {
+    throw new ApiHttpError(401, "Unauthorized.");
+  }
+
+  if (result.status === 403 || result.error?.code === "42501") {
+    throw new ApiHttpError(403, "Forbidden.");
+  }
+
+  throw new Error(`workflow_summaries_failed: ${source}`);
+}
+
+const routingAuditRow = z.object({
+  id: z.guid(),
+  verb: z.enum([
+    "inbound_routing_failed",
+    "inbound_routing_retry_requested",
+    "inbound_routing_settled",
+  ]),
+  metadata: z.object({ inboundEmailId: z.guid() }),
+});
+
+async function readRoutingAudit(
+  client: RequestSessionClient,
+  tenantId: string,
+  subjectIds: string[],
+  since: string,
+) {
+  return await readAllAfterId(async (afterId, pageSize) => {
+    const page = client
+      .from("support_audit_log")
+      .select("id, verb, metadata")
+      .eq("tenant_id", tenantId)
+      .is("conversation_id", null)
+      .gte("created_at", since)
+      .in("verb", routingAuditRow.shape.verb.options)
+      .in("metadata->>inboundEmailId", subjectIds)
+      .order("id")
+      .limit(pageSize);
+
+    const result = await (afterId ? page.gt("id", afterId) : page);
+
+    const data = summaryRows(result, "support_audit_log");
+    let previous = afterId;
+
+    for (const row of data) {
+      const parsed = routingAuditRow.safeParse(row);
+
+      if (
+        !parsed.success ||
+        !subjectIds.includes(parsed.data.metadata.inboundEmailId) ||
+        (parsed.data.verb !== "inbound_routing_settled" &&
+          !failureIds.safeParse(row.metadata).success) ||
+        (previous !== null && row.id <= previous)
+      ) {
+        throw new Error("workflow_summaries_failed: support_audit_log");
+      }
+
+      previous = row.id;
+    }
+
+    return { data, error: null };
+  });
+}
+
+const WITHDRAWN_MESSAGE = "withdrawn";
+
+export async function deferNonRefusal<T>(read: PromiseLike<T>) {
+  try {
+    return await read;
+  } catch (error) {
+    if (error instanceof ApiHttpError) {
+      throw error;
+    }
+
+    return error instanceof Error
+      ? error
+      : new Error("workflow_summaries_failed: inbound routing");
+  }
+}
+
+async function readInboundEmails(
+  client: RequestSessionClient,
   tenantId: string,
   subjectIds: string[],
 ) {
-  const outcomes: OutcomeBySubjectId = new Map();
-  const failedDispatches = new Map<string, string | null>();
+  const result = await client
+    .from("email_inbound_messages")
+    .select(
+      "id, body_retrieval_status, support_message_id, routing_failure_dispatch_id",
+    )
+    .eq("tenant_id", tenantId)
+    .in("id", subjectIds);
 
-  if (subjectIds.length === 0) {
-    return { outcomes, failedDispatches };
-  }
+  const emails = summaryRows(result, "email_inbound_messages");
 
-  const [emailResult, reviewResult] = await Promise.all([
-    client
-      .from("email_inbound_messages")
-      .select(
-        "id, body_retrieval_status, support_message_id, routing_failure_dispatch_id",
-      )
-      .eq("tenant_id", tenantId)
-      .in("id", subjectIds),
-    client
-      .from("support_inbound_routing_reviews")
-      .select("inbound_email_id")
-      .eq("tenant_id", tenantId)
-      .eq("status", "pending")
-      .in("inbound_email_id", subjectIds),
-  ]);
-
-  if (emailResult.error) {
-    throw new Error("workflow_summaries_failed: email_inbound_messages");
-  }
-
-  if (reviewResult.error) {
-    throw new Error(
-      "workflow_summaries_failed: support_inbound_routing_reviews",
-    );
-  }
-
-  const reviewHeld = new Set(
-    (reviewResult.data ?? []).map((review) => review.inbound_email_id),
+  const linked = emails.flatMap((row) =>
+    row.support_message_id && row.support_message_id !== WITHDRAWN_MESSAGE
+      ? [row.support_message_id]
+      : [],
   );
 
-  for (const row of emailResult.data ?? []) {
+  const messageSubjects = new Map<string, string | null>();
+
+  if (linked.length > 0) {
+    const messages = await deferNonRefusal(
+      client
+        .from("support_messages")
+        .select("id, inbound_email_id")
+        .eq("tenant_id", tenantId)
+        .in("id", linked)
+        .then((rows) => summaryRows(rows, "support_messages")),
+    );
+
+    if (messages instanceof Error) {
+      return { emails, messageSubjects: messages };
+    }
+
+    for (const message of messages) {
+      messageSubjects.set(message.id, message.inbound_email_id);
+    }
+  }
+
+  return { emails, messageSubjects };
+}
+
+export async function loadInboundEmailOutcomes(
+  client: RequestSessionClient,
+  tenantId: string,
+  subjectIds: string[],
+  audit?: { since: string; runs: WorkflowRunSummary[] },
+) {
+  const outcomes: OutcomeBySubjectId = new Map();
+  const failedDispatches = new Map<string, string | null>();
+  const failedRuns = new Set<string>();
+  const handedOff = new Set<string>();
+  const winners = new Map<string, string | null>();
+  const withdrawn = new Set<string>();
+  const unavailable = new Map<string, Error>();
+
+  const result = {
+    outcomes,
+    failedDispatches,
+    failedRuns,
+    handedOff,
+    winners,
+    withdrawn,
+    unavailable,
+  };
+
+  if (subjectIds.length === 0) {
+    return result;
+  }
+
+  const [pendingReviews, history] = await Promise.all([
+    deferNonRefusal(
+      client
+        .from("support_inbound_routing_reviews")
+        .select("id, inbound_email_id")
+        .eq("tenant_id", tenantId)
+        .eq("status", "pending")
+        .in("inbound_email_id", subjectIds)
+        .then((reviews) =>
+          summaryRows(reviews, "support_inbound_routing_reviews"),
+        ),
+    ),
+    audit
+      ? deferNonRefusal(
+          readRoutingAudit(client, tenantId, subjectIds, audit.since),
+        )
+      : [],
+  ]);
+
+  if (pendingReviews instanceof Error) {
+    throw pendingReviews;
+  }
+
+  if (history instanceof Error) {
+    throw history;
+  }
+
+  const reviewIds = new Map(
+    pendingReviews.map((review) => [review.inbound_email_id, review.id]),
+  );
+
+  const { emails, messageSubjects } = await readInboundEmails(
+    client,
+    tenantId,
+    subjectIds,
+  );
+
+  const currentIds = new Map<string, string>();
+  const missing: string[] = [];
+
+  for (const row of emails) {
+    if (row.support_message_id === WITHDRAWN_MESSAGE) {
+      withdrawn.add(row.id);
+      continue;
+    }
+
     failedDispatches.set(row.id, row.routing_failure_dispatch_id);
 
+    const reviewId = reviewIds.get(row.id);
+
     if (row.support_message_id) {
+      if (messageSubjects instanceof Error) {
+        unavailable.set(row.id, messageSubjects);
+        continue;
+      }
+
       outcomes.set(row.id, "completed");
-    } else if (reviewHeld.has(row.id)) {
+
+      if (messageSubjects.get(row.support_message_id) === row.id) {
+        currentIds.set(row.id, row.support_message_id);
+      } else if (!messageSubjects.has(row.support_message_id)) {
+        missing.push(row.id);
+      }
+    } else if (reviewIds.has(row.id)) {
       // Held for tenant routing review: the one state in the pipeline that
       // needs a person must never look like routine progress.
       outcomes.set(row.id, "action_required");
+
+      if (reviewId) {
+        currentIds.set(row.id, reviewId);
+      }
     } else if (row.body_retrieval_status === "failed") {
       outcomes.set(row.id, "failed");
     } else {
@@ -129,5 +387,76 @@ export async function loadInboundEmailOutcomes(
     }
   }
 
-  return { outcomes, failedDispatches };
+  if (missing.length > 0) {
+    const probe = await deferNonRefusal(
+      client
+        .from("email_inbound_messages")
+        .select("id")
+        .eq("tenant_id", tenantId)
+        .eq("support_message_id", WITHDRAWN_MESSAGE)
+        .in("id", missing)
+        .then((rows) => summaryRows(rows, "email_inbound_messages")),
+    );
+
+    if (probe instanceof Error) {
+      for (const id of missing) {
+        unavailable.set(id, probe);
+      }
+    } else {
+      for (const row of probe) {
+        withdrawn.add(row.id);
+      }
+    }
+  }
+
+  const runs = new Map(audit?.runs.map((run) => [run.dispatchRequestId, run]));
+
+  for (const row of history) {
+    const parsed = routingAuditSchema.safeParse(row);
+
+    if (!parsed.success) {
+      continue;
+    }
+
+    const { verb, metadata } = parsed.data;
+    const { inboundEmailId, dispatchRequestId } = metadata;
+    const run = runs.get(dispatchRequestId);
+
+    if (run && (!isInboundEmailRun(run) || run.subjectId !== inboundEmailId)) {
+      continue;
+    }
+
+    if (verb === "inbound_routing_failed") {
+      failedRuns.add(dispatchRequestId);
+      continue;
+    }
+
+    if (verb === "inbound_routing_retry_requested") {
+      handedOff.add(dispatchRequestId);
+      continue;
+    }
+
+    const settledId =
+      metadata.outcome === "completed"
+        ? metadata.supportMessageId
+        : metadata.routingReviewId;
+
+    if (
+      metadata.outcome !== outcomes.get(inboundEmailId) ||
+      settledId !== currentIds.get(inboundEmailId)
+    ) {
+      continue;
+    }
+
+    const previous = winners.get(inboundEmailId);
+
+    winners.set(
+      inboundEmailId,
+      previous === undefined || previous === dispatchRequestId
+        ? dispatchRequestId
+        : null,
+    );
+  }
+
+  return result;
 }

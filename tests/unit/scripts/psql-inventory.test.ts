@@ -68,6 +68,14 @@ const SHARED_BUILDERS = PSQL_STARTERS.slice(0, 3);
  * sorted as psqlLines gives them, duplicates kept.
  */
 const PSQL_NAMERS = {
+  "scripts/github/install-postgresql-client.sh": {
+    reason:
+      "asks the shared version checker to test the runner's default client before attempting an install, with no database address",
+    lines: [
+      'import { requirePsqlHonoursRequireAuth } from "./scripts/lib/psql.mjs";',
+      'requirePsqlHonoursRequireAuth({ psqlBin: "psql" });',
+    ],
+  },
   "scripts/platform/operators.mjs": {
     reason:
       "imports the shared connection checker and calls the shared runner with transaction inputs and arguments that never ask for a password (review 4650094359 on #2741: a comment line changed, no psql is started)",
@@ -130,7 +138,7 @@ const PSQL_NAMERS = {
   },
   "scripts/e2e/run-n2-on-proof.mts": {
     reason:
-      "N2 part 2c (AL-2671): imports the loopback check and the shared runner, through which it adds and removes the proof's rows on a local database marked disposable, and names the psql binary the disposable-database check runs; starts no database client of its own",
+      "N2 part 2c (AL-2671): imports the loopback check and the shared runner, through which it reads the proof's person and puts that person's password hash back on a local database marked disposable, and names the psql binary the disposable-database check runs; starts no database client of its own",
     lines: [
       'import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";',
       'psqlBin: "psql",',
@@ -144,7 +152,7 @@ const PSQL_NAMERS = {
   },
   "scripts/e2e/server-env.mjs": {
     reason:
-      "FR-106 (AL-2671): the allowlist of a Playwright run names PSQL_BIN, because the N2 proof's specs run their queries through the shared runner, which reads it; starts no database client",
+      "FR-106 (AL-2671): the allowlist of a Playwright run names PSQL_BIN, the binary the shared runner reads when a spec queries through it; starts no database client",
     lines: ['"PSQL_BIN",'],
   },
   "scripts/cms/lib/migration-target.mjs": {
@@ -387,7 +395,6 @@ function scriptsFilesNamingPsql(dir = "scripts", env = process.env): string[] {
 /** How many times `source` holds the letters psql, in any case. */
 const psqlCount = (source: string) => source.match(/psql/gi)?.length ?? 0;
 
-/** Every line of `source` that holds the letters psql, trimmed and sorted. */
 const psqlLines = (source: string) =>
   source
     .split("\n")

@@ -13,7 +13,15 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
@@ -165,11 +173,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      expect(answer.ok, JSON.stringify(answer)).toBe(true);
-
-      if (!answer.ok) {
-        throw new Error(JSON.stringify(answer));
-      }
+      assert.isTrue(answer.ok, JSON.stringify(answer));
 
       const issued = invitationSchema.parse(answer.r);
       expect(issued.selector).toEqual(expect.any(String));
@@ -204,11 +208,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      expect(answer.ok, JSON.stringify(answer)).toBe(true);
-
-      if (!answer.ok) {
-        throw new Error(JSON.stringify(answer));
-      }
+      assert.isTrue(answer.ok, JSON.stringify(answer));
 
       const issued = invitationSchema.parse(answer.r);
       expect(issued.selector).toEqual(expect.any(String));
@@ -402,11 +402,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      expect(issued.ok, JSON.stringify(issued)).toBe(true);
-
-      if (!issued.ok) {
-        throw new Error(JSON.stringify(issued));
-      }
+      assert.isTrue(issued.ok, JSON.stringify(issued));
 
       const link = invitationSchema.parse(issued.r);
       const first = await committed(user, onThisName, (c) => accept(c, link));

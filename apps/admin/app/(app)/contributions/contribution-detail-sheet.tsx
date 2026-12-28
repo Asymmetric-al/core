@@ -666,7 +666,6 @@ function ContributionDonorSummary({
         </div>
       </div>
 
-      {/* ---- Amount display ---- */}
       <div className="flex flex-col gap-2 rounded-xl border bg-muted/30 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">Amount</p>
@@ -1794,6 +1793,7 @@ export function ContributionDetailSheet({
             title={heldWriteTitle(writeHold.write.thing)}
             write={writeHold.write}
             readFailed={writeHold.readFailed}
+            readLabel="Reload gift details"
             onReadAgain={writeHold.readAgain}
           />
         ) : null}
@@ -1806,6 +1806,20 @@ export function ContributionDetailSheet({
           contribution={contribution}
           unconfirmed={unconfirmed}
         />
+
+        <ContributionDetailsGrid
+          formatDate={formatDate}
+          contribution={contribution}
+          designations={designations}
+          receiptFileVisible={receiptFileVisible}
+          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
+          unconfirmed={unconfirmed}
+        />
+
+        {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
+        <ContributionDesignationsSection designations={designations} />
 
         <ContributionActionsSection
           missingStagedGiftWorkflow={missingStagedGiftWorkflow}
@@ -1827,7 +1841,7 @@ export function ContributionDetailSheet({
           canApproveGift={canApproveGift}
           approveActionPending={approveActionPending}
           onApproveStagedGift={onApproveStagedGift}
-          showRefundAction={showRefundAction}
+          showRefundAction={showRefundAction && !postedChangeIntakeId}
           canRefund={canRefund}
           onRefund={onRefund}
           showLinkDonorAction={showLinkDonorAction}
@@ -1859,20 +1873,6 @@ export function ContributionDetailSheet({
           />
         )}
 
-        <ContributionDetailsGrid
-          formatDate={formatDate}
-          contribution={contribution}
-          designations={designations}
-          receiptFileVisible={receiptFileVisible}
-          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
-          receiptAttempt={receiptAttempt}
-          correctedReceiptPending={correctedReceiptPending}
-          unconfirmed={unconfirmed}
-        />
-
-        {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
-        <ContributionDesignationsSection designations={designations} />
-
         <ContributionNotesSection contribution={contribution} />
 
         {/* ---- Recurring agreement context (ADR-CD-007) ---- */}
@@ -1886,7 +1886,6 @@ export function ContributionDetailSheet({
         {/* ---- Provider proof (ADR-CD-014, role-gated) ---- */}
         <ContributionProviderSection providerProof={providerProof} />
 
-        {/* ---- Metadata ---- */}
         <ContributionMetadataSection
           formatDateTime={formatDateTime}
           contribution={contribution}

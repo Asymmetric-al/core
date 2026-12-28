@@ -564,6 +564,33 @@ describe("a gift that waits for review is a follow-up (FR-68)", () => {
     expect(items.map((item) => item.id)).toEqual(["staged:b-waiting"]);
   });
 
+  it("keeps microsecond precision and offset across the second page when two gifts share updated_at to the microsecond (AL-2671 FR-144)", async () => {
+    const sameMicrosecond = "2026-12-22T02:00:00.123456+00:00";
+    const earlierMicrosecond = "2026-12-22T02:00:00.123455+00:00";
+
+    const { items } = await followUps([
+      ...Array.from({ length: 98 }, (_, index) =>
+        staged(`00-newer-${String(index).padStart(3, "0")}`, {
+          intake_format: "legacy_header",
+          updated_at: "2026-12-22T02:00:00.123457+00:00",
+        }),
+      ),
+      staged("10-page1-same-us", { updated_at: sameMicrosecond }),
+      staged("20-boundary-legacy", {
+        intake_format: "legacy_header",
+        updated_at: sameMicrosecond,
+      }),
+      staged("30-page2-same-us", { updated_at: sameMicrosecond }),
+      staged("40-page2-earlier-us", { updated_at: earlierMicrosecond }),
+    ]).read();
+
+    expect(items.map((item) => item.id)).toEqual([
+      "staged:10-page1-same-us",
+      "staged:30-page2-same-us",
+      "staged:40-page2-earlier-us",
+    ]);
+  });
+
   it("a hundred newer gifts in the older format do not hide one that waits", async () => {
     const { items } = await followUps([
       ...Array.from({ length: 100 }, (_, index) =>
