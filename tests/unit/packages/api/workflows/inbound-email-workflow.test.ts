@@ -1576,6 +1576,20 @@ describe("inbound email workflow adapter (#294)", () => {
     [{ "Auto-Submitted": "not a token", "X-Autoreply": "yes" }, null],
     [
       [
+        { name: "Auto-Submitted", value: "no" },
+        { name: "auto-submitted", value: "auto-replied" },
+      ],
+      null,
+    ],
+    [
+      [
+        { name: "Content-Type", value: "text/plain" },
+        { name: "content-type", value: "message/delivery-status" },
+      ],
+      null,
+    ],
+    [
+      [
         { name: "X-Autoreply", value: "no" },
         { name: "X-Autoreply", value: "yes" },
       ],
