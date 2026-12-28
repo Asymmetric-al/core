@@ -1,3 +1,7 @@
+import {
+  columnReference,
+  repeatedRestriction,
+} from "@asym/api/admin/imports-migration/column-labels";
 import type { ColumnLabel } from "@asym/api/admin/imports-migration/column-labels";
 import {
   answerUnder,
@@ -163,6 +167,21 @@ export function openPoints(
   { fields, lockedFields }: Prepared,
   asks: { readonly address: boolean; readonly source: boolean },
 ): readonly OpenPoint[] {
+  const repeated = repeatedRestriction(
+    decided,
+    ({ column }) => column.restriction,
+  );
+
+  if (repeated !== undefined) {
+    return pointFor("file", repeated, () => {
+      const names = repeated.map(({ column, name }) =>
+        columnReference(column.column, name),
+      );
+
+      return `${names.join(" and ")} ${COLUMN_WORDS.repeatedRestriction}`;
+    });
+  }
+
   const undecided = decided.filter(canLeaveOut);
 
   const restrictions = decided.filter(

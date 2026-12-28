@@ -374,6 +374,39 @@ describe("an identified restriction column", () => {
     },
   );
 
+  it.each([LEAVE_OUT, { field: "no_mail" }])(
+    "requires a corrected file for two nonempty columns locked to the same restriction (%j)",
+    async (choice) => {
+      const world = await columnsStage();
+
+      const record = await named(
+        world,
+        "first_name,last_name,no_mail,no_mail\nAna,Reyes,yes,no",
+      );
+
+      await expect(
+        confirmWith(world, record, [...keep, { column: 4, ...choice }]),
+      ).resolves.toEqual({
+        outcome: "refused",
+        code: "restriction_repeated",
+        present: { columns: [3, 4] },
+      });
+    },
+  );
+
+  it("ignores an empty second column locked to the same restriction", async () => {
+    const world = await columnsStage();
+
+    const record = await named(
+      world,
+      "first_name,last_name,no_mail,no_mail\nAna,Reyes,yes,",
+    );
+
+    await expect(confirmWith(world, record, keep)).resolves.toMatchObject({
+      outcome: "recorded",
+    });
+  });
+
   it("leaves an empty template column alone", async () => {
     const world = await columnsStage();
     const record = await named(world, content("no_mail", ""));

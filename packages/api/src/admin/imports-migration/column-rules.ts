@@ -7,7 +7,7 @@ import {
 } from "@asym/lib/import/cells";
 import type { ColumnWait } from "@asym/lib/import/cells";
 
-import { risksRestriction } from "./column-labels";
+import { repeatedRestriction, risksRestriction } from "./column-labels";
 import type { LeftOutReason } from "./column-labels";
 import type { GivenRules, SentRules } from "./column-schemas";
 import { readAs, restrictionFor, restrictionKeys } from "./column-use";
@@ -243,6 +243,17 @@ export function decidedColumns(
   }
 
   const restrictions = restrictionKeys(fields);
+
+  const repeated = repeatedRestriction(columns, (column) =>
+    restrictionFor(column, restrictions),
+  );
+
+  if (repeated !== undefined) {
+    return {
+      code: "restriction_repeated",
+      present: { columns: repeated.map(({ column }) => column) },
+    };
+  }
 
   const changed = columns.flatMap((column) => {
     const key = restrictionFor(column, restrictions);

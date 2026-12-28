@@ -1,3 +1,4 @@
+import { columnReference } from "@asym/api/admin/imports-migration/column-labels";
 import {
   aboutColumns,
   aboutFields,
@@ -15,7 +16,8 @@ export function RefusedNames({
   error: Error | null;
   mapping: Mapping | null | undefined;
 }) {
-  const present = refusalOf(error)?.present;
+  const refusal = refusalOf(error);
+  const present = refusal?.present;
 
   if (present === undefined || "choice" in present) {
     return null;
@@ -26,7 +28,11 @@ export function RefusedNames({
   const names = columns.map((number) => {
     const found = mapping?.columns.find(({ column }) => column === number);
 
-    return found === undefined ? columnName(number) : nameOf(found);
+    const name = found === undefined ? columnName(number) : nameOf(found);
+
+    return refusal?.code === "restriction_repeated"
+      ? columnReference(number, name)
+      : name;
   });
 
   return (

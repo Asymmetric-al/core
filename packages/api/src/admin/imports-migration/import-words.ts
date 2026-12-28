@@ -517,6 +517,8 @@ export const COLUMN_WORDS = {
     "Confirm each match. You can leave out columns where you see that choice.",
   confirmRestriction: "Confirm the restriction for",
   restrictionLocked: "Ask someone who can edit restrictions to confirm",
+  repeatedRestriction:
+    "hold the same restriction. Keep just one of these columns in the file and choose the file again.",
   keepRestriction: "A restriction must stay with its own field.",
   leaveOut: "Leave out",
   leftOut: "Left out",

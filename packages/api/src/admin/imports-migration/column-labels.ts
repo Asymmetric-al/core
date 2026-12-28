@@ -31,3 +31,39 @@ const OFFERED = new Set(
 
 export const risksRestriction = (token: string): boolean =>
   !isNo(token) && !OFFERED.has(token.trim().toLowerCase());
+
+export function repeatedRestriction<T>(
+  columns: readonly T[],
+  keyOf: (column: T) => string | null | undefined,
+): readonly [T, T] | undefined {
+  const first = new Map<string, T>();
+
+  for (const column of columns) {
+    const key = keyOf(column);
+
+    if (key === undefined || key === null) {
+      continue;
+    }
+
+    const previous = first.get(key);
+
+    if (previous !== undefined) {
+      return [previous, column];
+    }
+
+    first.set(key, column);
+  }
+
+  return undefined;
+}
+
+export function columnReference(column: number, header: string): string {
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  let name = "";
+
+  for (let n = column; n > 0; n = Math.floor((n - 1) / letters.length)) {
+    name = letters.charAt((n - 1) % letters.length) + name;
+  }
+
+  return `${name} (${header})`;
+}

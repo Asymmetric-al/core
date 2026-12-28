@@ -591,6 +591,22 @@ describe("#2560 keeping restrictions in Columns", () => {
     ]);
   });
 
+  it("names both columns locked to the same restriction as soon as Columns opens", async () => {
+    await open(
+      importWith({ fields: [noMail] }, [
+        { ...restriction, column: 3 },
+        { ...restriction, column: 27 },
+      ]),
+    );
+
+    expect(toDo()).toContain(
+      "C (no_mail) and AA (no_mail) hold the same restriction. Keep just one of these columns in the file and choose the file again.",
+    );
+    fireEvent.click(nextButton());
+    await pass();
+    expect(sent).toEqual([]);
+  });
+
   it("only offers confirmation, even with several columns to leave out", async () => {
     await open(importWith({ fields }, [...COLUMNS, restriction]));
     await press("Leave out several columns");

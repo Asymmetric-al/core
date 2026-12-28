@@ -215,6 +215,12 @@ export const OUTCOMES = {
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  restriction_repeated: {
+    status: 409,
+    reason: "Two columns hold the same restriction.",
+    nextStep:
+      "Keep just one of these columns in the file and choose the file again.",
+  },
   restriction_required: {
     status: 409,
     reason: "A restriction must stay with its own field.",
