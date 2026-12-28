@@ -2,11 +2,13 @@ import {
   createCellReading,
   createColumnReader,
   createColumnsReader,
+  createNumberTest,
   DATE_FORMATS,
   filledCells,
   HEADER_ROWS_OFFERED,
   holdsIdentifier,
   keptHeadings,
+  refusedColumns,
   withoutExamples,
 } from "@asym/lib/import/cells";
 import type {
@@ -27,6 +29,7 @@ export interface ReadColumn {
   readonly empty: boolean;
   readonly refused?: RefusedColumn | undefined;
   readonly found: ColumnFindings;
+  readonly examples?: readonly string[] | undefined;
 }
 
 export type HeaderRead = { readonly row: number } & (
@@ -37,6 +40,56 @@ export type HeaderRead = { readonly row: number } & (
 type DateFit = NonNullable<ColumnFindings["dates"]["fits"][DateFormat]>;
 
 type Rows = readonly ImportTextRow[];
+
+const EXAMPLES = 3;
+const LONG_EXAMPLE = /^.{60}(?=.)/su;
+
+const isExample = (cell: string) =>
+  cell.trim() !== "" && holdsIdentifier(cell) === undefined;
+
+const asExample = (cell: string) => {
+  const text = cell.trim().replaceAll(/\s+/gu, " ");
+  const start = LONG_EXAMPLE.exec(text)?.[0];
+
+  return start === undefined ? text : `${start.trimEnd()}…`;
+};
+
+type NumberTest = ReturnType<typeof createNumberTest>;
+
+interface KeptExamples {
+  readonly all: string[];
+  readonly besideProtected: string[];
+}
+
+const NO_EXAMPLES: KeptExamples = { all: [], besideProtected: [] };
+
+function createExamples() {
+  const columns: KeptExamples[] = [];
+
+  return {
+    add(rows: Rows, mayBeProtected: NumberTest): void {
+      for (const { cells } of rows) {
+        for (const [index, cell] of cells.entries()) {
+          columns[index] ??= { all: [], besideProtected: [] };
+          const { all, besideProtected } = columns[index];
+
+          if (besideProtected.length < EXAMPLES && isExample(cell)) {
+            const example = asExample(cell);
+
+            if (all.length < EXAMPLES) {
+              all.push(example);
+            }
+
+            if (!mayBeProtected(cell)) {
+              besideProtected.push(example);
+            }
+          }
+        }
+      }
+    },
+    of: (column: number): KeptExamples => columns[column - 1] ?? NO_EXAMPLES,
+  };
+}
 
 const firstOf = <Found extends FoundRows>(
   whole: Found | null,
@@ -109,8 +162,26 @@ function withFirstRows(
 export function createHeaderReads() {
   const offered: ImportTextRow[] = [];
   const findings = createColumnsReader(() => ({}));
+  const examplesBelow = createExamples();
   const widths = new Set<number>();
   let isMalformed = false;
+  let testBelow: NumberTest | undefined;
+
+  const numberTestAt = (place: number): NumberTest =>
+    createNumberTest(
+      new Set(
+        refusedColumns(
+          offered[place]?.cells ?? [],
+          offered.slice(0, place).map(({ cells }) => cells),
+        ).map((refused) => refused?.kind),
+      ),
+    );
+
+  const besideAnyHeader = (): NumberTest => {
+    const tests = offered.map((_, place) => numberTestAt(place));
+
+    return (cell) => tests.some((mayBeProtected) => mayBeProtected(cell));
+  };
 
   const addBelow = (rows: Rows): void => {
     findings.add(rows);
@@ -128,6 +199,9 @@ export function createHeaderReads() {
   ): readonly ReadColumn[] => {
     const above = offered.slice(0, place).map(({ cells }) => cells);
     const kept = keptHeadings(names, above);
+    const examples = createExamples();
+
+    examples.add(offered.slice(place + 1), numberTestAt(place));
 
     const columns = headedColumns(names, above, isFilled).map((column) => {
       const found = withFirstRows(
@@ -147,6 +221,10 @@ export function createHeaderReads() {
       (isMalformed || [...widths].some((width) => width !== names.length)) &&
       columns.some(({ isProtected }) => isProtected);
 
+    const kind = columns.some(({ isProtected }) => isProtected)
+      ? "besideProtected"
+      : "all";
+
     return columns.map(
       ({ column: { ordinal, empty, refused }, found, isProtected }, index) => ({
         column: ordinal,
@@ -154,6 +232,13 @@ export function createHeaderReads() {
         empty,
         ...(refused && { refused }),
         found: isShifted || isProtected ? withoutExamples(found) : found,
+        examples:
+          isShifted || isProtected
+            ? []
+            : [
+                ...examples.of(ordinal)[kind],
+                ...examplesBelow.of(ordinal)[kind],
+              ].slice(0, EXAMPLES),
       }),
     );
   };
@@ -193,8 +278,15 @@ export function createHeaderReads() {
     add(rows: Rows): void {
       const missing = HEADER_ROWS_OFFERED - offered.length;
 
+      const below = rows.slice(missing);
+
       offered.push(...rows.slice(0, missing));
-      addBelow(rows.slice(missing));
+
+      if (below.length > 0) {
+        addBelow(below);
+        testBelow ??= besideAnyHeader();
+        examplesBelow.add(below, testBelow);
+      }
     },
 
     offered: (): readonly (readonly string[])[] =>

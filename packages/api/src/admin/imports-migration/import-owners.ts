@@ -81,6 +81,7 @@ export const ROW_REASONS = [
   "restriction_partly_saved",
   "row_unfinished",
   "nothing_written",
+  "fields_not_editable",
 ] as const;
 
 export type RowReason = (typeof ROW_REASONS)[number];
@@ -345,6 +346,27 @@ export type DuplicateLink =
   | { readonly sight: "seen"; readonly path: string }
   | { readonly sight: "hidden" };
 
+export interface FieldQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly fields: readonly string[];
+}
+
+export interface WriteQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly importId: string;
+  readonly identities: readonly string[];
+}
+
+export type FoundWrite =
+  | {
+      readonly outcome: "written";
+      readonly personId: string;
+      readonly requested: number;
+      readonly did: readonly (AdditionResult | PersonRefusal)[];
+    }
+  | { readonly outcome: "not_written" }
+  | { readonly outcome: "unknown" };
+
 export interface ImportOwners {
   readonly custody: {
     readonly take: (file: HeldFile) => Promise<{
@@ -359,6 +381,9 @@ export interface ImportOwners {
   readonly peopleFields: (
     subject: AccessSubject,
   ) => Promise<PeopleFieldCatalog>;
+  readonly mayEditFields: (
+    question: FieldQuestion,
+  ) => Promise<readonly boolean[]>;
   readonly ministryCountry?: (
     subject: AccessSubject,
   ) => Promise<string | undefined>;
@@ -395,6 +420,9 @@ export interface ImportOwners {
   readonly keepOptInEvidence: (
     evidence: OptInEvidence,
   ) => Promise<AdditionAnswer>;
+  readonly writesOf: (
+    question: WriteQuestion,
+  ) => Promise<readonly FoundWrite[]>;
   readonly fileDuplicates: (
     question: DuplicateQuestion,
   ) => Promise<readonly DuplicateAnswer[]>;

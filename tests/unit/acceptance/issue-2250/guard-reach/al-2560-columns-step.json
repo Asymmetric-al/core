@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2560: Confirm counts only the people an import can write for the person who presses it. Three postgres-owned helpers only read, with the guard's own rights inside the entered organization, so its policies still hold: import_fields_of_kinds names the fields of some kinds in a stored plan, import_row_restrictions names the restrictions a planned row asks for, and count_writable_import_people counts the planned rows of one import without the fields that are left out. No other role may execute them."
+  ],
+  "entries": [
+    "tenant_guard.count_writable_import_people(public.imports_migration_imports,text[]) EXECUTE",
+    "tenant_guard.import_fields_of_kinds(jsonb,text[]) EXECUTE",
+    "tenant_guard.import_row_restrictions(jsonb,jsonb) EXECUTE"
+  ]
+}

@@ -1325,7 +1325,7 @@ export function describeFileStep(
             columns: [
               ...MATCHES.slice(0, 3),
               { column: 4, field: "class_year" },
-              { column: 5, field: null },
+              { column: 5, field: null, reason: "not_needed" },
             ],
           });
 

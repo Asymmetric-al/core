@@ -184,7 +184,7 @@ export const nextEvent = ({ box }: Pick<Confirmed, "box">): SentEvent => {
   return event;
 };
 
-const failingOnce = (
+export const failingOnce = (
   world: WorkflowWorld,
   name: string,
   when: "before" | "after",

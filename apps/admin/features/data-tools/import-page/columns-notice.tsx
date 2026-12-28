@@ -20,7 +20,7 @@ export function ColumnsNotice({
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          size="multiline"
           className="mt-2"
           onClick={showSaved}
         >

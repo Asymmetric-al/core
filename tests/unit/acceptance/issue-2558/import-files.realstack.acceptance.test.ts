@@ -998,6 +998,7 @@ describe.skipIf(!ADMIN_URL)(
                 p_plan_revision: 1,
                 p_expected_revision: record.revision,
                 p_may_wait: true,
+                p_left_out_fields: [],
               })
             : finishedIn(ask, member, record.id, {
                 p_expected_revision: record.revision,
@@ -1353,6 +1354,7 @@ describe.skipIf(!ADMIN_URL)(
           p_plan_revision: 1,
           p_expected_revision: record.revision,
           p_may_wait: true,
+          p_left_out_fields: [],
         }),
       ).resolves.toMatchObject({ outcome: "recorded" });
       await askForTheRead();
@@ -1669,6 +1671,7 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
         p_plan_revision: 1,
         p_expected_revision: record.revision,
         p_may_wait: true,
+        p_left_out_fields: [],
       };
 
       const again = {

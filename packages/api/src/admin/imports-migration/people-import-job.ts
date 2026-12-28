@@ -6,6 +6,7 @@ import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import { whyNotWritten } from "./field-rights";
 import { protectedAmong } from "./hold-rule";
 import type { ProtectionOwners } from "./hold-rule";
 import { openCleanFile } from "./import-files";
@@ -24,7 +25,11 @@ import type {
   WaitingImport,
 } from "./import-job-records";
 import { LIVE_IMPORT_OWNERS, PERSON_REFUSALS } from "./import-owners";
-import type { ImportOwners } from "./import-owners";
+import type {
+  ImportedPerson,
+  ImportOwners,
+  ImportWrite,
+} from "./import-owners";
 import { LIVE_IMPORT_SOURCES, openSource } from "./import-sources";
 import type { ImportSources } from "./import-sources";
 import { runImportsStep } from "./job-step";
@@ -32,11 +37,20 @@ import type { OutcomeCode } from "./outcome-codes";
 import { planRefusal } from "./plan-currency";
 import { fillInRow, finishAddedRow } from "./row-writer";
 import type { FillInOwners, WrittenRow } from "./row-writer";
-import { ownPortWrites, personValues } from "./row-writes";
+import {
+  matchedIdentities,
+  ownPortWrites,
+  personIdentity,
+  personValues,
+  planIdentity,
+  sourceFieldsOf,
+} from "./row-writes";
 import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
+import { createWriteGate, writtenAmong } from "./write-gate";
+import type { GateOwners, KnownWrites } from "./write-gate";
 
 export interface PeopleImportJobPorts {
   readonly owners?:
@@ -45,6 +59,7 @@ export interface PeopleImportJobPorts {
           ImportOwners,
           "addPerson" | "custody" | "fileDuplicates" | "peopleFields"
         > &
+        GateOwners &
         ProtectionOwners)
     | undefined;
   readonly sources?: ImportSources;
@@ -67,6 +82,8 @@ const refusedFor = (reason: OutcomeCode): Boundary => ({
 
 type ChunkRow = ImportChunkRows["rows"][number];
 
+const NOTHING_KNOWN: KnownWrites = new Map();
+
 type OpenSource = ReturnType<typeof openSource>;
 
 interface RowToWrite {
@@ -77,9 +94,6 @@ interface RowToWrite {
   readonly separateFrom: readonly string[];
   readonly isProtected: boolean;
 }
-
-const identityOf = (importId: string, row: number) =>
-  `import/${importId}/row/${row}`;
 
 async function whyOutOfDate(
   owners: Pick<ImportOwners, "custody" | "peopleFields">,
@@ -102,6 +116,11 @@ const personAnswer = z.discriminatedUnion("outcome", [
   }),
   z.object({ outcome: z.literal("authority_lost") }),
 ]);
+
+const mayBeWritten = (
+  { lost_fields: lost }: ImportChunkRows,
+  { row, isProtected }: RowToWrite,
+) => isProtected || row.withheld.some((field) => lost.includes(field));
 
 const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
   ({
@@ -185,6 +204,94 @@ export function createPeopleImportJob({
     return prepared.binding;
   };
 
+  const addPerson = async (
+    ports: NonNullable<typeof owners>,
+    chunk: ImportChunkRows,
+    row: ChunkRow,
+    write: ImportWrite,
+    known: KnownWrites,
+    person: () => Promise<Pick<ImportedPerson, "binding" | "separateFrom">>,
+  ): Promise<WrittenRow> => {
+    const { actingPerson, origin } = write;
+    const { ordinal, effects, household_rows: householdRows } = row;
+    const identity = personIdentity(origin.importId, ordinal);
+    const question = { actingPerson, importId: origin.importId };
+
+    const finish = async (personId: string) =>
+      await finishAddedRow(
+        ports,
+        createWriteGate(ports, question, known, false),
+        write,
+        chunk,
+        row,
+        personId,
+      );
+
+    const earlier = known.get(identity);
+
+    if (earlier !== undefined) {
+      return await finish(earlier.personId);
+    }
+
+    const { binding, separateFrom } = await person();
+    const values = personValues(chunk.use, effects);
+
+    const { restrictions } = ownPortWrites(chunk.use, {
+      effects,
+      householdRows,
+    });
+
+    const passed = await createWriteGate(
+      ports,
+      question,
+      known,
+      false,
+    )({
+      identity,
+      fields: [
+        ...values.map(({ field }) => field),
+        ...restrictions,
+        ...(binding === undefined ? [] : sourceFieldsOf(chunk.use)),
+      ],
+      write: async () =>
+        personAnswer.parse(
+          await ports.addPerson({
+            actingPerson,
+            identity,
+            origin,
+            values,
+            restrictions,
+            binding,
+            separateFrom,
+          }),
+        ),
+    });
+
+    if (passed.by === "right_ended") {
+      return { outcome: undefined, isLost: false, locked: passed.locked };
+    }
+
+    if (passed.by === "earlier_write") {
+      return await finish(passed.found.personId);
+    }
+
+    const answer =
+      passed.by === "protection"
+        ? ({ outcome: "refused", code: "changed_since_check" } as const)
+        : passed.answer;
+
+    if (answer.outcome === "refused") {
+      return {
+        outcome: { row: ordinal, reasonCode: answer.code },
+        isLost: false,
+      };
+    }
+
+    return answer.outcome === "authority_lost"
+      ? { outcome: undefined, isLost: true }
+      : await finish(answer.personId);
+  };
+
   const addRow = async (
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
@@ -203,19 +310,31 @@ export function createPeopleImportJob({
         const { row, source, sourceId, chosen, separateFrom, isProtected } =
           writing;
 
-        const { ordinal, effects } = row;
-
-        const origin = { kind: "import", importId, row: ordinal } as const;
+        const { ordinal } = row;
+        const identity = planIdentity(importId, chunk.plan_revision, ordinal);
+        const question = { actingPerson, importId };
 
         const write = {
           actingPerson,
-          identity: `import/${importId}/plan/${chunk.plan_revision}/row/${ordinal}`,
-          origin,
-        };
+          identity,
+          origin: { kind: "import", importId, row: ordinal },
+        } as const;
 
-        if (isProtected) {
-          const reasonCode = "changed_since_check";
+        const known = mayBeWritten(chunk, writing)
+          ? await writtenAmong(owners, question, [
+              ...(row.planned === "new"
+                ? [personIdentity(importId, ordinal)]
+                : []),
+              ...matchedIdentities(chunk.use, identity),
+            ])
+          : NOTHING_KNOWN;
 
+        const reasonCode =
+          isProtected && known.size === 0
+            ? "changed_since_check"
+            : whyNotWritten(chunk, row, known, identity);
+
+        if (reasonCode !== undefined) {
           return {
             outcome:
               row.planned === "new"
@@ -225,45 +344,28 @@ export function createPeopleImportJob({
           };
         }
 
-        const binding =
-          sourceId === undefined
-            ? undefined
-            : await bindingOf(facts, actingPerson, source, sourceId);
+        const prepared = async () => ({
+          binding:
+            sourceId === undefined
+              ? undefined
+              : await bindingOf(facts, actingPerson, source, sourceId),
+          separateFrom,
+        });
 
-        if (row.planned !== "new") {
-          return await fillInRow(
-            owners,
-            { ...write, binding, chosen },
-            chunk,
-            row,
-          );
+        if (row.planned === "new") {
+          return await addPerson(owners, chunk, row, write, known, prepared);
         }
 
-        const answer = personAnswer.parse(
-          await owners.addPerson({
-            actingPerson,
-            identity: identityOf(importId, ordinal),
-            origin,
-            values: personValues(chunk.use, effects),
-            restrictions: ownPortWrites(chunk.use, {
-              effects,
-              householdRows: row.household_rows,
-            }).restrictions,
-            binding,
-            separateFrom,
-          }),
+        const { binding } = await prepared();
+
+        return await fillInRow(
+          owners,
+          createWriteGate(owners, question, known, isProtected),
+          known,
+          { ...write, binding, chosen },
+          chunk,
+          row,
         );
-
-        if (answer.outcome === "authority_lost") {
-          return { outcome: undefined, isLost: true };
-        }
-
-        return answer.outcome === "added"
-          ? await finishAddedRow(owners, write, chunk, row, answer.personId)
-          : {
-              outcome: { row: ordinal, reasonCode: answer.code },
-              isLost: false,
-            };
       },
       telemetry,
     );
@@ -286,7 +388,7 @@ export function createPeopleImportJob({
           renewedAt = Date.now();
         }
 
-        const { outcome, isLost } = await addRow(
+        const { outcome, isLost, locked } = await addRow(
           facts,
           actingPerson,
           chunk,
@@ -297,15 +399,25 @@ export function createPeopleImportJob({
           outcomes.push(outcome);
         }
 
-        if (isLost) {
-          return { outcomes, isLost, failure: undefined };
+        if (isLost || locked !== undefined) {
+          return { outcomes, isLost, locked, failure: undefined };
         }
       }
     } catch (error) {
-      return { outcomes, isLost: false, failure: { error } };
+      return {
+        outcomes,
+        isLost: false,
+        locked: undefined,
+        failure: { error },
+      };
     }
 
-    return { outcomes, isLost: false, failure: undefined };
+    return {
+      outcomes,
+      isLost: false,
+      locked: undefined,
+      failure: undefined,
+    };
   };
 
   const step = async <Answer>(
@@ -489,7 +601,7 @@ export function createPeopleImportJob({
                     actingPerson,
                     importId: facts.importId,
                     people: fitted.map((added) => ({
-                      identity: `${identityOf(facts.importId, added.row)}/duplicate`,
+                      identity: `${personIdentity(facts.importId, added.row)}/duplicate`,
                       row: added.row,
                       personId: added.added_record_id,
                       matchedId: added.matched_id ?? undefined,
@@ -595,74 +707,106 @@ export function createPeopleImportJob({
       ),
 
     processChunk: carrier.actingStep(async (work, actingPerson, records) => {
-      const facts = factsOf(work, actingPerson);
-
       const lost = {
         stopped: "authority_lost" as const,
         actorId: actingPerson.personId,
       };
 
-      const chunk = await usable(
-        work,
-        await runImportsStep(facts, records.readRows, telemetry),
-      );
-
-      if (chunk === "authority_lost") {
-        return lost;
-      }
-
-      const rows = await readSourcesOf(work, actingPerson, records, chunk.rows);
-
-      if (rows === "authority_lost") {
-        return lost;
-      }
-
-      const { outcomes, isLost, failure } = await addRows(
-        work,
-        actingPerson,
-        chunk,
-        rows,
-      );
-
+      const facts = factsOf(work, actingPerson);
+      const outcomes: RowOutcome[] = [];
+      let ended: readonly string[] = [];
       let isFinished = false;
+      let rowCount = 0;
 
-      const counts = countsOf(outcomes);
-
-      if (outcomes.length > 0 || isLost) {
-        const recorded = await usable(
+      const recordLost = async (fields: readonly string[]) =>
+        await usable(
           work,
           await runImportsStep(
             facts,
-            async () => await records.recordOutcomes(outcomes),
+            async () => await records.recordLostFields(fields),
             telemetry,
           ),
         );
 
-        if (recorded === "authority_lost") {
+      do {
+        const chunk = await usable(
+          work,
+          await runImportsStep(facts, records.readRows, telemetry),
+        );
+
+        if (chunk === "authority_lost") {
           return lost;
         }
 
-        isFinished = recorded.status !== "importing";
+        const { left_out_fields: leftOut, row_count: count } = chunk;
+        rowCount = count;
 
-        reports.log("progress_recorded", {
-          ...facts,
-          stage: recorded.status,
-          rowCount: outcomes.length,
-          changedCount: outcomes.length - counts.notAdded,
-        });
-      }
+        if (ended.some((field) => !leftOut.includes(field))) {
+          throw new Error("unexpected_failure");
+        }
 
-      if (failure !== undefined) {
-        throw failure.error;
-      }
+        const rows = await readSourcesOf(
+          work,
+          actingPerson,
+          records,
+          chunk.rows,
+        );
 
-      if (isLost) {
-        await records.stop(lost.stopped);
+        if (rows === "authority_lost") {
+          return lost;
+        }
 
-        return lost;
-      }
+        const written = await addRows(work, actingPerson, chunk, rows);
+        outcomes.push(...written.outcomes);
 
-      if (!isFinished && work.offset + work.chunkSize < chunk.row_count) {
+        if (written.outcomes.length > 0 || written.isLost) {
+          const recorded = await usable(
+            work,
+            await runImportsStep(
+              facts,
+              async () => await records.recordOutcomes(written.outcomes),
+              telemetry,
+            ),
+          );
+
+          if (recorded === "authority_lost") {
+            return lost;
+          }
+
+          isFinished = recorded.status !== "importing";
+
+          reports.log("progress_recorded", {
+            ...facts,
+            stage: recorded.status,
+            rowCount: written.outcomes.length,
+            changedCount:
+              written.outcomes.length - countsOf(written.outcomes).notAdded,
+          });
+        }
+
+        if (written.failure !== undefined) {
+          throw written.failure.error;
+        }
+
+        if (written.isLost) {
+          await records.stop(lost.stopped);
+
+          return lost;
+        }
+
+        ended = written.locked ?? [];
+
+        if (
+          ended.length > 0 &&
+          (await recordLost(ended)) === "authority_lost"
+        ) {
+          return lost;
+        }
+      } while (ended.length > 0);
+
+      const counts = countsOf(outcomes);
+
+      if (!isFinished && work.offset + work.chunkSize < rowCount) {
         return { result: counts, hasNext: true };
       }
 

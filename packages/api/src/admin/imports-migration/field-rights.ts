@@ -1,0 +1,302 @@
+import { z } from "zod";
+
+import type { AccessSubject } from "./data-tools-access";
+import type { ImportChunkRows } from "./import-job-records";
+import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
+import type { ImportRecord } from "./import-records";
+import {
+  readGroupSight,
+  readSights,
+  reviewPages,
+  seesMatch,
+} from "./record-sight";
+import type {
+  createReviewRecords,
+  ReviewRow,
+  RowsWanted,
+} from "./review-records";
+import { refuse } from "./source-binding-ports";
+import type { Refused } from "./source-binding-ports";
+import {
+  hasSomethingToWrite,
+  partIdentity,
+  restrictionsOf,
+} from "./row-writes";
+import type { KnownWrites } from "./write-gate";
+
+export type FieldRights = Pick<ImportOwners, "mayEditFields">;
+
+export async function editableAmong(
+  owners: FieldRights,
+  actingPerson: AccessSubject,
+  fields: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (fields.length === 0) {
+    return new Set();
+  }
+
+  const answers = z
+    .array(z.boolean())
+    .safeParse(await owners.mayEditFields({ actingPerson, fields })).data;
+
+  if (answers?.length !== fields.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return new Set(fields.filter((_, index) => answers[index] === true));
+}
+
+export async function lockedAmong<Field extends Pick<PeopleField, "key">>(
+  owners: FieldRights,
+  actingPerson: AccessSubject,
+  fields: readonly Field[],
+): Promise<readonly Field[]> {
+  const editable = await editableAmong(
+    owners,
+    actingPerson,
+    fields.map(({ key }) => key),
+  );
+
+  return fields.filter(({ key }) => !editable.has(key));
+}
+
+export function whyNotWritten(
+  { use, required_fields: required }: ImportChunkRows,
+  row: ImportChunkRows["rows"][number],
+  known: KnownWrites,
+  identity: string,
+): RowReason | undefined {
+  const { withheld } = row;
+  const isNew = row.planned === "new";
+
+  if (withheld.length === 0 || (isNew && known.size > 0)) {
+    return undefined;
+  }
+
+  const unsaved = row.withheld_restrictions.some(
+    (key) => !known.has(partIdentity.restriction(identity, key)),
+  );
+
+  if (unsaved) {
+    return known.size === 0
+      ? "restriction_not_saved"
+      : "restriction_partly_saved";
+  }
+
+  if (known.size > 0) {
+    return undefined;
+  }
+
+  const lacksRequired = isNew && required.some((key) => withheld.includes(key));
+
+  return lacksRequired ||
+    !hasSomethingToWrite(
+      use,
+      { effects: row.effects, householdRows: row.household_rows },
+      isNew ? undefined : row.changes,
+    )
+    ? "fields_not_editable"
+    : undefined;
+}
+
+const writeGroups = ["new", "fill_in", "kept"] as const;
+
+const proposesWrite = ({ group, changes }: ReviewRow) =>
+  group === "new" ||
+  ((group === "fill_in" || group === "kept") &&
+    changes?.some(({ kept }) => !kept) === true);
+
+export function blockingFields(
+  row: ReviewRow,
+  fields: readonly PeopleField[],
+  locked: ReadonlySet<string>,
+): readonly string[] {
+  if (locked.size === 0 || !proposesWrite(row)) {
+    return [];
+  }
+
+  const values = row.cells.flatMap(({ field, value }) =>
+    field === null || value.trim() === "" ? [] : [{ field, value }],
+  );
+
+  const without = values.flatMap(({ field }) =>
+    locked.has(field) ? [field] : [],
+  );
+
+  if (without.length === 0) {
+    return [];
+  }
+
+  const use = { fields: [...fields] };
+
+  const restrictions = restrictionsOf(use, values).filter((key) =>
+    locked.has(key),
+  );
+
+  if (restrictions.length > 0) {
+    return restrictions;
+  }
+
+  const remains = hasSomethingToWrite(
+    use,
+    {
+      effects: values.filter(({ field }) => !locked.has(field)),
+      householdRows: row.household_rows,
+    },
+    row.group === "new" ? undefined : (row.changes ?? []),
+  );
+
+  if (remains) {
+    return [];
+  }
+
+  const blocked =
+    row.changes?.flatMap(({ field, kept }) =>
+      !kept && locked.has(field) ? [field] : [],
+    ) ?? [];
+
+  return blocked.length === 0 ? without : blocked;
+}
+
+type Review = ReturnType<typeof createReviewRecords>;
+
+type Sight = Pick<ImportOwners, "sightOf"> | undefined;
+
+export async function visibleFits(
+  review: Review,
+  owners: Sight,
+  subject: AccessSubject,
+  { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
+  rows: readonly number[],
+): Promise<ReadonlyMap<number, number> | Refused> {
+  if (rows.length === 0) {
+    return new Map();
+  }
+
+  const found = await review.readDuplicates(importId, rows);
+
+  if (found.outcome === "refused") {
+    return found;
+  }
+
+  if (found.plan_revision !== planRevision) {
+    return refuse("changed_elsewhere");
+  }
+
+  const sights = await readSights(
+    owners,
+    subject,
+    found.fitted.flatMap(({ record_ids: ids }) =>
+      ids.map((id) => ({ record_id: id })),
+    ),
+  );
+
+  return new Map(
+    found.fitted.flatMap(({ row, record_ids: ids }) =>
+      ids.every((id) => seesMatch({ record_id: id }, sights))
+        ? [[row, ids.length] as const]
+        : [],
+    ),
+  );
+}
+
+export const isAdditionWithheld = (
+  { decision, row }: ReviewRow,
+  fitting: ReadonlyMap<number, number>,
+) => decision === "add_as_new" && !fitting.has(row);
+
+export async function visibleWrites(
+  review: Review,
+  owners: Sight,
+  subject: AccessSubject,
+  { id: importId, plan }: ImportRecord,
+  fields: readonly PeopleField[],
+  locked: ReadonlySet<string>,
+): Promise<{ readonly outcome: "all" | "some" | "none" } | Refused> {
+  if (plan === undefined) {
+    return { outcome: "all" };
+  }
+
+  const wanted = { importId, planRevision: plan.revision };
+  let hidden = false;
+  let decidedNew = false;
+
+  for (const group of writeGroups) {
+    if (plan.groups[group] === 0 || (group !== "new" && plan.updates === 0)) {
+      continue;
+    }
+
+    const sight = await readGroupSight(review, owners, subject, {
+      ...wanted,
+      group,
+    });
+
+    if (sight.outcome === "refused") {
+      return sight;
+    }
+
+    if (sight.notListed > 0) {
+      hidden = true;
+      break;
+    }
+
+    if (group === "new") {
+      decidedNew = sight.visible.some(
+        ({ reason_code: reason }) => reason !== null,
+      );
+    }
+  }
+
+  if (!hidden && !decidedNew) {
+    return { outcome: "all" };
+  }
+
+  let writable = false;
+
+  for (const group of writeGroups) {
+    if (plan.groups[group] === 0 || (group !== "new" && !hidden)) {
+      continue;
+    }
+
+    for await (const page of reviewPages(review, owners, subject, {
+      ...wanted,
+      group,
+      afterRow: 0,
+    })) {
+      if (page.outcome === "refused") {
+        return page;
+      }
+
+      const fits = await visibleFits(
+        review,
+        owners,
+        subject,
+        wanted,
+        page.rows.flatMap(({ row, decision }) =>
+          decision === "add_as_new" ? [row] : [],
+        ),
+      );
+
+      if ("outcome" in fits) {
+        return fits;
+      }
+
+      for (const row of page.rows) {
+        if (!seesMatch(row, page.sights) || isAdditionWithheld(row, fits)) {
+          hidden = true;
+        } else if (
+          proposesWrite(row) &&
+          blockingFields(row, fields, locked).length === 0
+        ) {
+          writable = true;
+        }
+
+        if (hidden && writable) {
+          return { outcome: "some" };
+        }
+      }
+    }
+  }
+
+  return { outcome: hidden ? "none" : "all" };
+}

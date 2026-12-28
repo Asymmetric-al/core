@@ -15,6 +15,7 @@ import type {
   DuplicateLink,
   DuplicateQuestion,
   FilePart,
+  FoundWrite,
   ImportedPerson,
   ImportOwners,
   MatchAnswer,
@@ -168,6 +169,8 @@ interface OwnerAnswers {
   staff?: ((recordId: string) => boolean) | undefined;
   deceased?: ((recordId: string) => boolean) | undefined;
   audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
+  mayEdit?: ((field: string, person: string) => boolean) | undefined;
+  wrote?: ((identity: string) => FoundWrite | undefined) | undefined;
 }
 
 const CHANGED = {
@@ -302,6 +305,13 @@ export function ownerDoubles(
         policyRevision,
         fields,
       }),
+    mayEditFields: async ({ actingPerson, fields: wanted }) => {
+      await Promise.resolve();
+
+      return wanted.map(
+        (field) => answers.mayEdit?.(field, actingPerson.personId) ?? true,
+      );
+    },
     findPeople: async ({ people: wanted }) => {
       searched.push(...wanted);
       await Promise.resolve();
@@ -403,6 +413,25 @@ export function ownerDoubles(
       );
     },
     ...crm.ports,
+    writesOf: async ({ actingPerson: { tenantId }, identities }) => {
+      await Promise.resolve();
+
+      return identities.map((identity): FoundWrite => {
+        const added = people.get(`${tenantId}/${identity}`);
+
+        return (
+          answers.wrote?.(identity) ??
+          (added === undefined
+            ? crm.wrote(`${tenantId}/${identity}`)
+            : {
+                outcome: "written",
+                personId: added,
+                requested: 1,
+                did: ["added"],
+              })
+        );
+      });
+    },
   };
 
   return {
@@ -727,7 +756,7 @@ export const MATCHES = [
   { column: 1, field: "first_name" },
   { column: 2, field: "last_name" },
   { column: 3, field: "email" },
-  { column: 4, field: null },
+  { column: 4, field: null, reason: "not_needed" },
 ];
 
 export async function toColumns(

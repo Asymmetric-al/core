@@ -30,6 +30,7 @@ export const RECORDS = [
   "held_rows",
   "row_outcomes",
   "row_duplicates",
+  "left_out_fields",
 ].map((name) => `public.imports_migration_${name}`);
 
 const SWEEP_RECORDS = [
@@ -390,17 +391,25 @@ export async function realWorld(
   const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
+  const onConnection = <T>(query: () => Promise<T>) => {
+    const turn = last.then(query);
+    last = turn;
+
+    return turn;
+  };
+
   return {
     A,
     B,
     operatorId,
     requests: new Map(),
-    work: commits
-      ? work
-      : {
-          ...work,
-          rpc: async (name, args) => await asServiceWithin(db, name, args),
-        },
+    work: {
+      ...work,
+      rpc: (name, args) =>
+        onConnection(() =>
+          commits ? work.rpc(name, args) : asServiceWithin(db, name, args),
+        ),
+    },
     outcomes: async (importId) => {
       const { rows } = await db.query(
         `select row_number, outcome, reason_code, added_record_id
@@ -523,12 +532,8 @@ export async function realWorld(
         [tenant],
       );
     },
-    backend: async (caller, name, args) => {
-      const turn = last.then(async () => await rpc(caller, name, args));
-      last = turn;
-
-      return await turn;
-    },
+    backend: (caller, name, args) =>
+      onConnection(() => rpc(caller, name, args)),
   };
 }
 

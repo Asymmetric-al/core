@@ -2,6 +2,7 @@ import type {
   AdditionAnswer,
   BoundWrite,
   FillInAnswer,
+  FoundWrite,
   HouseholdAnswer,
   HouseholdMember,
   ImportedPerson,
@@ -13,7 +14,7 @@ import type {
   PersonRestricted,
   PersonValue,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
-
+import { ADDITION_RESULTS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type {
   BindingTarget,
   OwnerPorts,
@@ -159,6 +160,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
   const added = new Map<string, AdditionAnswer>();
   const grouped = new Map<string, HouseholdAnswer>();
 
+  const holders = new Map<string, { personId: string; requested: number }>();
   const hooks: Hooks = {};
 
   const personOf = (id: string): Person => {
@@ -369,6 +371,10 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
     const answer = write();
     answered.set(key, answer);
+    holders.set(key, {
+      personId: id,
+      requested: "additions" in request ? request.additions.length : 1,
+    });
     announce(call.port, call.request);
     hooks.after?.(call);
 
@@ -453,6 +459,29 @@ export function createPeopleOwner(bound?: BindingPorts) {
     gone,
     hooks,
     personOf,
+    wrote: (key: string): FoundWrite => {
+      const recorded = holders.get(key);
+      const filled = filledIn.get(key);
+      const answer = added.get(key) ?? grouped.get(key);
+
+      if (recorded === undefined) {
+        return { outcome: "not_written" };
+      }
+
+      if (filled?.outcome === "answered") {
+        return {
+          outcome: "written",
+          ...recorded,
+          did: filled.fields.map(({ did }) => did),
+        };
+      }
+
+      const did = ADDITION_RESULTS.find((result) => result === answer?.outcome);
+
+      return did === undefined
+        ? { outcome: "unknown" }
+        : { outcome: "written", ...recorded, did: [did] };
+    },
     add: (id: string, person: ImportedPerson) => {
       const { fields, restrictions } = personOf(id);
       announce("addPerson", person);
