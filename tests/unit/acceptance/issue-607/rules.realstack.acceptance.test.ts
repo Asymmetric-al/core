@@ -130,11 +130,23 @@ describe.skipIf(!ADMIN_URL)(
           await add("staff_assignment", staff, target, "donor_rep", true),
         );
 
+        const family = added.parse(
+          await add("family", staff, await party(db, "person"), "parent"),
+        );
+
         await db.query(
           `update authz.memberships set is_active=false, revoked_at=now() where role='staff' and tenant_id=$1`,
           [A],
         );
         await deniedStaff(staff);
+        await denied(
+          db,
+          "23514",
+          `update crm_relationships r set relationship_type_id=t.id, staff_from=true, relationship_role='mobilizer'
+           from crm_relationship_types t where r.id=$1 and t.tenant_id=r.tenant_id and t.key='staff_assignment'`,
+          [family.relationshipId],
+          "crm_relationships_eligibility",
+        );
         await expect(change(id, "regional_rep", true)).resolves.toEqual({
           outcome: "not_staff",
         });
@@ -160,6 +172,7 @@ describe.skipIf(!ADMIN_URL)(
       "ended_at=null",
       "ended_at=started_at",
       "started_at=started_at-interval '1 day'",
+      "created_at=created_at-interval '1 day'",
       "is_primary=false",
       "relationship_role='mobilizer'",
     ])("protects ended assignments from %s", (set) =>
@@ -179,6 +192,25 @@ describe.skipIf(!ADMIN_URL)(
         );
       }),
     );
+
+    it("refuses a change between compatible types on an ended relationship", () =>
+      rollback(async () => {
+        const org = await party(db, "org");
+
+        const { relationshipId: id } = added.parse(
+          await add("board_member", staff, org),
+        );
+
+        await expect(end(id)).resolves.toMatchObject({ outcome: "ended" });
+        await denied(
+          db,
+          "23514",
+          `update crm_relationships r set relationship_type_id=t.id from crm_relationship_types t
+           where r.id=$1 and t.tenant_id=r.tenant_id and t.key='volunteer'`,
+          [id],
+          "crm_relationships_ended_history",
+        );
+      }));
 
     it("does not rewrite an ended family role during a move", () =>
       rollback(async () => {
@@ -299,6 +331,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(add("missing", a, b)).resolves.toEqual({
           outcome: "unknown_type",
+        });
+        await expect(add("family", a, null, "parent")).resolves.toEqual({
+          outcome: "unknown_party",
+        });
+        await expect(add("family", null, a, "parent")).resolves.toEqual({
+          outcome: "unknown_party",
         });
 
         for (const [from, to, column] of [

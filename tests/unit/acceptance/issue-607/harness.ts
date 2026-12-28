@@ -43,8 +43,8 @@ export function commands(
   return {
     add: (
       key: string,
-      from: string,
-      to: string,
+      from: string | null,
+      to: string | null,
       role: string | null = null,
       primary = false,
       at: string | null = start,

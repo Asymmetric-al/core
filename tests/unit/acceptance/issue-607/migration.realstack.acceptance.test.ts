@@ -152,6 +152,10 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
       "deleted",
       "delete from crm_relationship_types where tenant_id=$1 and key='family'",
     ],
+    [
+      "no longer marked as system",
+      "update crm_relationship_types set is_system=false where tenant_id=$1 and key='family'",
+    ],
   ])(
     "refuses rollback when a type is %s in just one organization and there are no edges",
     async (_, customize) => {
@@ -294,6 +298,70 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
       );
       await holder.query("lock table public.crm_relationships in share mode");
     }
+
+    it("requires a retry if a merge moves the link while a role change waits", async () => {
+      const loser = await party(db, "person");
+      const survivor = await party(db, "person");
+
+      const { relationshipId: id } = added.parse(
+        await commit(db, () =>
+          commands(db).add("family", staff, loser, "child"),
+        ),
+      );
+
+      await expect(
+        race(
+          () => pauseOnParty(loser),
+          async () => {
+            await db.query("select tenant_guard.lock_crm_parties($1,$2)", [
+              A,
+              [loser, survivor],
+            ]);
+            await db.query(
+              "update parties set merged_into_party_id=$2 where id=$1",
+              [loser, survivor],
+            );
+
+            return await db.query(
+              "update crm_relationships set to_party_id=$2 where id=$1",
+              [id, survivor],
+            );
+          },
+          () => commands(other).change(id, "sibling"),
+        ),
+      ).resolves.toMatchObject([
+        { rowCount: 1 },
+        { outcome: "unknown_relationship" },
+      ]);
+      await expect(
+        commit(other, () => commands(other).change(id, "sibling")),
+      ).resolves.toEqual({ outcome: "changed", relationshipId: id });
+    });
+
+    it("starts a replacement without a supplied date only after the old link ends", async () => {
+      const { low, high } = await orderedPeople(db);
+
+      const { relationshipId: id } = added.parse(
+        await commit(db, () => commands(db).add("family", low, high, "child")),
+      );
+
+      const [ended, replacement] = await race(
+        () => pauseOnParty(low),
+        () => commands(db).end(id),
+        () => commands(other).add("family", low, high, "child", false, null),
+      );
+
+      expect(ended).toEqual({ outcome: "ended", relationshipId: id });
+      const next = added.parse(replacement);
+
+      const dates = await db.query(
+        `select b.started_at >= a.ended_at as ordered from crm_relationships a
+         join crm_relationships b on b.tenant_id=a.tenant_id where a.id=$1 and b.id=$2`,
+        [id, next.relationshipId],
+      );
+
+      expect(dates.rows).toEqual([{ ordered: true }]);
+    });
 
     it("adds opposite relationships on the first use of two imported people", async () => {
       const { person: a } = await importedPerson(db);

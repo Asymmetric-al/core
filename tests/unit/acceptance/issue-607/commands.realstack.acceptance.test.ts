@@ -385,15 +385,21 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
       }),
   );
 
-  it.each(["open", "ended"])(
-    "moves an %s assignment after the colleague leaves",
-    (state) =>
+  it.each([
+    ["open", "to"],
+    ["ended", "to"],
+    ["open", "from"],
+    ["ended", "from"],
+  ])(
+    "moves an %s assignment on the %s side after the colleague leaves",
+    (state, side) =>
       rollback(async () => {
-        const loser = await party(db, "person");
+        const target = await party(db, "person");
+        const loser = side === "from" ? staff : target;
         const survivor = await party(db, "person");
 
         const { relationshipId: id } = added.parse(
-          await add("staff_assignment", staff, loser, "donor_rep", true),
+          await add("staff_assignment", staff, target, "donor_rep", true),
         );
 
         if (state === "ended") {
@@ -410,15 +416,15 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
         );
 
         const moved = await db.query(
-          `update crm_relationships set to_party_id=$2 where id=$1
+          `update crm_relationships set ${side}_party_id=$2 where id=$1
         returning from_party_id,to_party_id,relationship_role,is_primary,ended_at is not null as ended`,
           [id, survivor],
         );
 
         expect(moved.rows).toEqual([
           {
-            from_party_id: staff,
-            to_party_id: survivor,
+            from_party_id: side === "from" ? survivor : staff,
+            to_party_id: side === "to" ? survivor : target,
             relationship_role: "donor_rep",
             is_primary: true,
             ended: state === "ended",
