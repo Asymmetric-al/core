@@ -632,6 +632,8 @@ export function createPeopleImportJob({
       };
     });
 
+    const candidates = [...new Set(asked.flatMap(({ people }) => people))];
+
     const protection = await runImportsStep(
       facts,
       async () => {
@@ -639,22 +641,16 @@ export function createPeopleImportJob({
           throw new Error("people_import_not_ready");
         }
 
-        return await protectionAmong(owners, actingPerson, [
-          ...new Set(asked.flatMap(({ people }) => people)),
-        ]);
+        return await protectionAmong(owners, actingPerson, candidates);
       },
       telemetry,
     );
 
-    if (
-      rows.some(
-        (row) => row.planned !== "new" && !protection.isSeen(row.record_id),
-      )
-    ) {
+    if (!candidates.every(protection.isSeen)) {
       return "authority_lost";
     }
 
-    if (asked.some(({ people }) => people.length > 0)) {
+    if (candidates.length > 0) {
       await work.renew();
     }
 

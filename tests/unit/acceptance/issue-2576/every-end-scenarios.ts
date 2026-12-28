@@ -1905,6 +1905,80 @@ export function describeEveryEnd(
     });
 
     describe("clearance", () => {
+      it.each([
+        ["add_as_new", "hidden"],
+        ["use_match", "hidden"],
+        ["add_as_new", "protected"],
+        ["use_match", "protected"],
+      ] as const)(
+        "checks the other candidate before writing a decision to %s (%s)",
+        async (choice, sight) => {
+          const all = setting();
+          const { s } = all;
+          const primary = all.people.know("Ben");
+          const other = all.people.know("Benedict");
+
+          s.answers.match = ({ row }) =>
+            row === 2
+              ? {
+                  match: "uncertain",
+                  reason: "uncertain_match",
+                  record: { id: primary, revision: "r1" },
+                  fitted: [primary, other],
+                }
+              : { match: "none" };
+
+          const { file, columns } = csv(
+            ["Ben", ...named("Jane", 100)].map((name) => ({
+              first_name: name,
+              employer: "Northside",
+            })),
+          );
+
+          const { id } = await toReview(s, file, 1, columns);
+          await expect(
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row: 2,
+              seenDecision: null,
+              choice,
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
+          await confirmReview(all, id);
+
+          if (sight === "hidden") {
+            all.people.hide("Benedict");
+          } else {
+            s.answers.staff = (person) => person === other;
+          }
+
+          await drainAll(all);
+          expect(s.crm.asked).toEqual([]);
+
+          if (sight === "hidden") {
+            await expect(endOf(all, id)).resolves.toMatchObject({
+              status: "needs_attention",
+              reason: "authority_lost",
+              recorded: 0,
+            });
+            expect(s.asked).toEqual([]);
+          } else {
+            const outcomes = await world.outcomes(id);
+
+            expect(outcomes[0]).toMatchObject({
+              row_number: 2,
+              reason_code: "changed_since_check",
+            });
+            expect(outcomes.at(-1)).toMatchObject({
+              row_number: 102,
+              outcome: "added",
+            });
+          }
+        },
+      );
+
       it("stops before it writes to a matched person who isn't seen any more", async () => {
         const all = setting();
         const id = await confirmFile(all, SMALL);
