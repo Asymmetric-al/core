@@ -1082,6 +1082,19 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
          select $1, id, display_name, replace(lower(display_name), ' ', '') || '@example.org' from p`,
         [world.A],
       );
+
+      const redirects = "public.donor_merge_redirects";
+
+      const { rowCount } = await db.query(
+        `insert into ${redirects} (tenant_id, merged_donor_id, surviving_donor_id)
+         select $1, merged.id, survivor.id
+           from generate_series(20001, 40000) n
+           join ${DONORS} merged on merged.tenant_id = $1 and merged.name = 'Person ' || n
+           join ${DONORS} survivor on survivor.tenant_id = $1 and survivor.name = 'Person ' || (n + 20000)`,
+        [world.A],
+      );
+
+      expect(rowCount).toBe(20_000);
       await db.query(
         `insert into ${RECEIPTS} (tenant_id, identity, values_digest, party_id)
          select tenant_id, 'crm/' || id, repeat('a', 64), id from ${PARTIES} where tenant_id = $1`,
@@ -1102,7 +1115,14 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       );
       await db.query("set local session_replication_role = origin");
 
-      for (const table of [PARTIES, DONORS, RECEIPTS, AUDIT, AUDIT_VALUES]) {
+      for (const table of [
+        PARTIES,
+        DONORS,
+        redirects,
+        RECEIPTS,
+        AUDIT,
+        AUDIT_VALUES,
+      ]) {
         await db.query(`analyze ${table}`);
       }
 
