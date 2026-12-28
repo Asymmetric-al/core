@@ -1164,6 +1164,7 @@ describe("CRM saved view repairs", () => {
 
     await screen.findByRole("button", { name: /List views.*Active churches/ });
     await screen.findByRole("button", { name: "Show earlier records" });
+    onUrlUpdate.mockClear();
     fireEvent.click(trigger());
     fireEvent.click(
       await screen.findByRole("menuitemradio", { name: /My district/ }),
@@ -1174,11 +1175,13 @@ describe("CRM saved view repairs", () => {
         screen.queryByRole("button", { name: "Show earlier records" }),
       ).toBeNull(),
     );
-    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("q")).toBe("grace");
-    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.has("after")).toBe(
+    expect(onUrlUpdate).toHaveBeenCalledOnce();
+    expect(onUrlUpdate.mock.calls[0]?.[0].options.history).toBe("push");
+    expect(onUrlUpdate.mock.calls[0]?.[0].searchParams.get("q")).toBe("grace");
+    expect(onUrlUpdate.mock.calls[0]?.[0].searchParams.has("after")).toBe(
       false,
     );
-    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("filter")).toBe(
+    expect(onUrlUpdate.mock.calls[0]?.[0].searchParams.get("filter")).toBe(
       JSON.stringify(ownChurches.definition.filters),
     );
 

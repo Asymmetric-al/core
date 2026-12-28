@@ -11,6 +11,7 @@ import {
   listState,
   outdatedPrivateCopy,
   overridesFromColumns,
+  partyViewAddress,
   readColumnOverrides,
   resolvePartyView,
   viewsLoadErrorMessage,
@@ -329,5 +330,19 @@ describe("CRM list addresses", () => {
       "Couldn't load views.",
     );
     expect(viewsLoadErrorMessage(null, null)).toBe("Couldn't load views.");
+
+    const ownState = listState("people", read(""), own.definition);
+    expect(partyViewAddress(own, ownState)).toMatchObject({
+      view: own.id,
+      filter: JSON.stringify(own.definition.filters),
+      sort: "name:asc",
+    });
+
+    const activeState = listState("people", read(""), active.definition);
+    expect(partyViewAddress(active, activeState)).toMatchObject({
+      view: active.id,
+      filter: null,
+      sort: null,
+    });
   });
 });
