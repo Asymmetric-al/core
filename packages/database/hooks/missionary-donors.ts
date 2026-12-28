@@ -303,16 +303,15 @@ export function useMissionaryDonorRows(
 
   const pages = query.data?.pages;
 
-  const automatic = useRef({ restarts: 0, reading: false });
+  const automaticRestarts = useRef(0);
   const [leftChanged, setLeftChanged] = useState<typeof pages>();
   const changed = changedBetweenPages(pages);
   const listChanged = changed && leftChanged === pages;
   const settling = changed && !listChanged && !query.error;
 
   const checkRead = useEffectEvent((read: typeof pages) => {
-    const { reading, restarts } = automatic.current;
-    const used = reading ? restarts : 0;
-    automatic.current = { restarts: 0, reading: false };
+    const used = automaticRestarts.current;
+    automaticRestarts.current = 0;
 
     if (!changedBetweenPages(read)) {
       return;
@@ -324,9 +323,9 @@ export function useMissionaryDonorRows(
       return;
     }
 
-    automatic.current = { restarts: used + 1, reading: true };
+    automaticRestarts.current = used + 1;
     refetchInBackground().catch(() => {
-      automatic.current = { restarts: 0, reading: false };
+      automaticRestarts.current = 0;
     });
   });
 
