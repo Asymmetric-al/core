@@ -40,6 +40,8 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366577_al2899_support_handover.sql";
 
+const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
+
 const PEOPLE = {
   AGENT: ["TA", "development", false, "Ada Agent"],
   COLLEAGUE: ["TA", "finance", false, "Col Colleague"],
@@ -2534,6 +2536,32 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it("withdraws reply evidence with the rest of the received mail", () =>
+      tx(async (tenant) => {
+        await handedOver(tenant);
+        const inbound = await receive(db, tenant, { answers: FIRST_MAIL });
+
+        await work(db, "inbound_email_record_body", [
+          tenant,
+          inbound,
+          "automatic:available",
+          1,
+          "Away",
+          null,
+          null,
+          FIRST_MAIL,
+          [],
+          null,
+        ]);
+
+        const { rows } = await db.query(
+          "select withdrawn_at is not null as withdrawn, reply_kind from public.email_inbound_messages where id=$1",
+          [inbound],
+        );
+
+        expect(rows).toEqual([{ withdrawn: true, reply_kind: null }]);
+      }));
+
     it("shows ordinary mail once its body and headers have arrived", () =>
       tx(async (tenant) => {
         await handedOver(tenant);
@@ -2846,6 +2874,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const forward = await definitions();
         await db.query(
+          migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`),
+        );
+        await db.query(
           "delete from private.sealed_care_log where intake_id is not null or action like 'receiver%'",
         );
         await db.query("delete from private.sealed_care_intake_messages");
@@ -2865,6 +2896,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(earlier)).not.toContain("routing_outcomes");
         expect(JSON.stringify(earlier)).not.toContain("handover");
         await db.query(migrationBody(MIGRATION));
+        await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
         await expect(definitions()).resolves.toEqual(forward);
       } finally {
         await db.query("rollback");

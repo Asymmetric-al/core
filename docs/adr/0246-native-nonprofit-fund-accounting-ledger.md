@@ -301,8 +301,8 @@ where it can, and the organization confirms or changes it. Where a rule needs a
 policy that nobody has confirmed, Core holds only what depends on it.
 
 - Openings: what evidence an opening restriction needs.
-- Fees and shared cash: which Fund bears a processor fee, how pooled cash is
-  shared, and advances between Funds.
+- Fees and shared cash: which one Fund pays what the payment processor charges,
+  how pooled cash is shared, and advances between Funds.
 - Missionary support: when a donor's preference is a restriction, whether an
   expense that came before the gift can release it, when the organization is only
   an agent, and how deficits and refunds are treated.
@@ -343,9 +343,9 @@ connections, provider authorization, Posting Profiles, carrier plans, delivery a
 import packages applies to External books, because only those have a provider. What
 they say about destinations, accounting policy, designation mapping, posting
 ownership, release timing, source facts, settlement evidence and exception cases
-holds for both kinds of books. So does ADR-0060's rule on who bears processor costs.
-In Native books the organization's policy also names the Fund. ADR-0240 is not
-amended.
+holds for both kinds of books. So does ADR-0060's rule that the organization bears
+every processor cost. In Native books the organization's policy also names the Fund
+that pays it. ADR-0240 is not amended.
 
 The decision logs of Phases 20 and 21 keep their dated prose. The Phase 20 PRD was
 amended in place, and a dated section there says so. One dated founder amendment at

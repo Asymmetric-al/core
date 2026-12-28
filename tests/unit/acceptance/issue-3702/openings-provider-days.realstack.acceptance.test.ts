@@ -21,7 +21,6 @@ import {
   outcomeOf,
   role,
 } from "../issue-2681/wp8a-rest2a-harness";
-import { OPENING } from "./native-books-answers";
 import {
   APPLIED,
   CHANGED,
@@ -32,6 +31,7 @@ import {
   INCOMPLETE,
   LAST_MOMENT_BEFORE,
   LATER,
+  OPENING,
   UNFINISHED,
   disputed,
   disputesKit,
