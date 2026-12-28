@@ -1,5 +1,7 @@
 import { noCommentsPlugin } from "../eslint-config/no-comments.mjs";
 
+const strictIds = new Set(["uuid", "uuidv4", "uuidv6", "uuidv7"]);
+
 const preferGuid = {
   meta: {
     type: "problem",
@@ -10,14 +12,27 @@ const preferGuid = {
     },
   },
   create(context) {
-    function report(node) {
-      context.report({ node, messageId: "useGuid" });
-    }
-
     return {
-      "MemberExpression[object.name='z'][property.name='uuid']": report,
-      "MemberExpression[object.callee.object.name='z'][object.callee.property.name='string'][property.name='uuid']":
-        report,
+      MemberExpression(node) {
+        const name = node.computed ? node.property.value : node.property.name;
+
+        if (!strictIds.has(name)) {
+          return;
+        }
+
+        let root = node.object;
+
+        while (
+          root.type === "MemberExpression" ||
+          root.type === "CallExpression"
+        ) {
+          root = root.type === "CallExpression" ? root.callee : root.object;
+        }
+
+        if (root.type === "Identifier" && root.name === "z") {
+          context.report({ node, messageId: "useGuid" });
+        }
+      },
     };
   },
 };

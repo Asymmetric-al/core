@@ -122,16 +122,24 @@ describe.skipIf(!ADMIN_URL)(
       it("returns the first organization's starter General Fund to the donor on restart", () =>
         inTx(db, async () => {
           const tenant = "00000000-0000-0000-0000-000000000001";
+          const entity = "3ced4432-b5b7-219c-6eb4-21831da341e3";
           const fund = "720b11ba-4287-cd78-10b8-4470f0de5ef4";
 
-          const [row] = await kit.rows(
-            `update public.funds set public_visibility='listed'
-             where tenant_id=$1 and id=$2 and name='General Fund'
-             returning legal_entity_id`,
-            [tenant, fund],
+          await kit.rows(
+            `insert into public.legal_entities
+               (id, tenant_id, name, country_code, currency, legal_name)
+             values ($1, $2, 'First organization', 'US', 'usd', 'First organization')
+             on conflict (id) do nothing`,
+            [entity, tenant],
           );
-
-          const entity = readText(readRow(row).legal_entity_id);
+          await kit.rows(
+            `insert into public.funds
+               (id, tenant_id, legal_entity_id, name, currency, fund_kind, public_visibility, restriction_class)
+             values ($1, $2, $3, 'General Fund', 'usd', 'organization', 'listed', 'unrestricted')
+             on conflict (id) do update set public_visibility='listed'
+             where funds.tenant_id=$2 and funds.legal_entity_id=$3 and funds.name='General Fund'`,
+            [fund, tenant, entity],
+          );
 
           const { A } = await kit.world();
 

@@ -162,10 +162,15 @@ describe("AL-695: Giving checks its posted gifts for accounting", () => {
   });
 
   it("checks every entity on the list, whatever version its id has", async () => {
-    const store = storeOf({ [SEEDED]: told(passed), [ONE]: told(passed) });
+    const store = storeOf({
+      [SEEDED]: told(passed),
+      "720b11ba-4287-cd78-10b8-4470f0de5ef4": told(passed),
+      [ONE]: told(passed),
+    });
+
     await expect(checkPostedGifts(store)).resolves.toMatchObject({
-      due: 2,
-      recorded: 2,
+      due: 3,
+      recorded: 3,
       failed: null,
     });
   });
