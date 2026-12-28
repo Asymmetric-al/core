@@ -731,6 +731,55 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     );
   });
 
+  it.each([401, 403] as const)(
+    "withdraws cached automations immediately on a %i refusal whose body stays open",
+    async (status) => {
+      const client = getQueryClient();
+
+      const payload = {
+        automationRules: [
+          createAutomationRule({
+            id: "rule-open-refusal",
+            name: "Receipt follow-up",
+          }),
+        ],
+        summary: {
+          ...emptySummary,
+          totalRules: 1,
+          activeRules: 1,
+        },
+      };
+
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(payload))
+        .mockResolvedValueOnce(new Response(null, { status: 500 }))
+        .mockResolvedValueOnce(new Response(new ReadableStream(), { status }));
+
+      vi.stubGlobal("fetch", request);
+
+      const view = render(
+        <QueryClientProvider client={client}>
+          <AutomationsPage />
+        </QueryClientProvider>,
+      );
+
+      await view.findByText("Receipt follow-up");
+      await act(() => client.invalidateQueries());
+
+      const retry = await view.findByRole("button", { name: "Retry" });
+      expect(view.getAllByText("Receipt follow-up").length).toBeGreaterThan(0);
+      fireEvent.click(retry);
+
+      await view.findByText("Automation rules unavailable");
+      expect(view.queryByText("Receipt follow-up")).toBeNull();
+      expect(
+        view.queryByRole("region", { name: "Automation summary" }),
+      ).toBeNull();
+      expect(request).toHaveBeenCalledTimes(3);
+    },
+  );
+
   it("names rule runs and failures by their source, not as workflow runs", () => {
     // The counts come from the automation activity log; Workflow runs
     // counts dispatched background work, so the card does not send staff

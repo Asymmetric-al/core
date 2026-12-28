@@ -393,6 +393,46 @@ describe("Mission Control overview", () => {
     );
   });
 
+  it.each([401, 403] as const)(
+    "withdraws cached Needs attention follow-ups immediately on a %i refusal whose body stays open",
+    async (status) => {
+      const client = getQueryClient();
+      clients.push(client);
+
+      const payload = {
+        groups: [
+          {
+            key: "receipt",
+            title: "Receipt",
+            urgency: "high",
+            count: 5,
+            items: [],
+          },
+        ],
+        items: [],
+      };
+
+      client.setQueryData(attentionKey, payload, { updatedAt: 1 });
+
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(new ReadableStream(), { status }));
+
+      vi.stubGlobal("fetch", request);
+      render(
+        <QueryClientProvider client={client}>
+          <NeedsAttentionSummary />
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() =>
+        expect(client.getQueryData(attentionKey)).toBeUndefined(),
+      );
+      expect(screen.queryByText("Receipt")).toBeNull();
+      expect(request).toHaveBeenCalledOnce();
+    },
+  );
+
   it("keeps exact large financial amounts", () => {
     mountHome(
       <MissionControlHome

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
-import { useListLoadOptions } from "../load-failure";
+import { readRefusalKind, useListLoadOptions } from "../load-failure";
 
 const DESTINATIONS = [
   "payment_settings",
@@ -101,12 +101,16 @@ async function loadNeedsAttention() {
   );
 
   if (!response.ok) {
-    throw Object.assign(
-      new Error(
-        await readErrorText(response, "Could not load Needs Attention."),
-      ),
+    const failure = Object.assign(
+      new Error("Could not load Needs Attention."),
       { status: response.status },
     );
+
+    if (readRefusalKind(failure) === null) {
+      failure.message = await readErrorText(response, failure.message);
+    }
+
+    throw failure;
   }
 
   return attentionSchema.parse(await response.json().catch(() => null));

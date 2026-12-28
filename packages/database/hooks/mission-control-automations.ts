@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readErrorText } from "../http/parse-json-response";
-import { useListLoadOptions } from "../load-failure";
+import { readRefusalKind, useListLoadOptions } from "../load-failure";
 import { jsonObjectSchema } from "../types/json";
 
 import type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
@@ -106,10 +106,15 @@ async function loadMissionControlAutomations(): Promise<MissionControlAutomation
   });
 
   if (!response.ok) {
-    throw Object.assign(
-      new Error(await readErrorText(response, "Could not load automations.")),
-      { status: response.status },
-    );
+    const failure = Object.assign(new Error("Could not load automations."), {
+      status: response.status,
+    });
+
+    if (readRefusalKind(failure) === null) {
+      failure.message = await readErrorText(response, failure.message);
+    }
+
+    throw failure;
   }
 
   return automationsSchema.parse(await response.json().catch(() => null));
