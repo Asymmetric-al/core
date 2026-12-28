@@ -1,5 +1,6 @@
 {
   "reasons": [
+    "AL-2279: add_partner also uses private.record_party_kind for an explicit Person answer. Only authenticated callers need missionary_partner_kinds.",
     "AL-570: the guard records a permanent kind through private.record_party_kind. It locks the parties, checks membership and closure, and writes a separate event and values for each change through invokers behind row security.",
     "AL-570: both create commands share their cleaners, receipts and invoker cores with future imports. Only the entered tenant's organization donor insert needs owner rights to write email. The guard gains no email column.",
     "AL-570: private.donor_organization_evidence(uuid,uuid) verifies the entered tenant and returns only the normalized creation-time organization word or NULL from the sealed import row or unexcluded donor type, so the guard gains no table privilege on private.import_rows, private.import_bindings or private.party_kind_donor_exclusions."

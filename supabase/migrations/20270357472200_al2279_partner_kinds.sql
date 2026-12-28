@@ -1,5 +1,6 @@
 -- Down: rollback_20270357472200_al2279_partner_kinds.sql
--- Recovery. Check SELECT to_regprocedure('public.missionary_partner_kinds(uuid[])').
+-- Recovery. A second run fails at CREATE FUNCTION public.missionary_partner_kinds.
+-- Check SELECT to_regprocedure('public.missionary_partner_kinds(uuid[])').
 -- If present, reconcile the ledger. Otherwise retry this transaction.
 -- The command digest keeps the submitted word. Only the stored donor type
 -- maps Person to Individual for readers from the previous release.
