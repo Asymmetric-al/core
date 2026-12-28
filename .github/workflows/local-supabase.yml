@@ -435,6 +435,7 @@ jobs:
           bun run test:e2e:auth-mail
           tests/e2e/auth-approval-policy-settings.spec.ts
           tests/e2e/auth-crm-reads.spec.ts
+          tests/e2e/auth-crm-lists.spec.ts
           tests/e2e/auth-members-invitations.spec.ts
           tests/e2e/auth-resource-library.spec.ts
           tests/e2e/auth-starting-guide.spec.ts

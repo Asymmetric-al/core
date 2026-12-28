@@ -1,0 +1,347 @@
+import { randomUUID } from "node:crypto";
+import { AxeBuilder } from "@axe-core/playwright";
+import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
+import {
+  createPerson,
+  deletePerson,
+  DEMO,
+  SECOND,
+  SEEDED,
+  SEEDED_PASSWORD,
+  signIn,
+  withOwner,
+} from "./helpers/request-scope-reads";
+import { trackDocumentLoads } from "./helpers/tenant-address";
+import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
+
+const routes = [
+  ["All records", "/crm"],
+  ["People", "/crm/people"],
+  ["Churches", "/crm/churches"],
+  ["Organizations", "/crm/organizations"],
+  ["Households", "/crm/households"],
+] as const;
+
+const search = (page: Page) =>
+  page.getByRole("searchbox", { name: "Search CRM records" });
+
+const list = (page: Page) =>
+  page.getByRole("region", { name: "CRM records", exact: true });
+
+const navigation = (page: Page) =>
+  page.getByRole("navigation", { name: "CRM lists" });
+
+const filters = (page: Page) =>
+  page.getByRole("button", { name: "Filters", exact: true });
+
+const owner = async (page: Page) =>
+  await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
+
+function localStack() {
+  const env = readAuthMailEnv();
+
+  if (!env?.dbUrl) {
+    throw new Error("CRM list journeys require the local database.");
+  }
+
+  return env;
+}
+
+async function chooseList(page: Page, name: string) {
+  await navigation(page).getByRole("link", { name, exact: true }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name, exact: true }),
+  ).toBeVisible();
+  await expect(
+    navigation(page).getByRole("link", { name, exact: true }),
+  ).toHaveAttribute("aria-current", "page");
+  await expect(list(page).getByText(/^\d+\+? records?$/)).toBeVisible();
+}
+
+test.describe("CRM lists on the caller’s session", () => {
+  test.beforeAll(async ({ baseURL }) => {
+    test.skip(
+      test.info().project.name !== "auth-mail-admin",
+      "Only staff use these lists.",
+    );
+
+    if (!baseURL) {
+      throw new Error("Missing admin address.");
+    }
+
+    await warmUpRoutes(baseURL, [
+      "/login",
+      ...routes.map(([, path]) => `/${DEMO}${path}`),
+      "/api/admin/crm/parties",
+      "/api/admin/crm/parties/facets",
+    ]);
+  });
+
+  test.beforeEach(async ({ context }) => {
+    await hideNextDevOverlay(context);
+  });
+
+  test("keeps the navigation mounted, opens the donor drawer on every route and preserves the list", async ({
+    page,
+  }) => {
+    await owner(page);
+    await page.goto(`/${DEMO}/crm?view=board&status=old`);
+    await expect(search(page)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /board by status/i }),
+    ).toHaveCount(0);
+    const mounted = await navigation(page).evaluateHandle((node) => node);
+
+    const sameNavigation = async () =>
+      await navigation(page).evaluate(
+        (node, before) => node === before,
+        mounted,
+      );
+
+    const documents = trackDocumentLoads(page);
+    let donor = "";
+
+    for (const [name, path] of routes.slice(0, 4)) {
+      await chooseList(page, name);
+      expect(await sameNavigation()).toBe(true);
+      await expect(page).toHaveURL((url) => url.pathname === `/${DEMO}${path}`);
+      const records = list(page);
+      await expect(
+        records.getByRole("columnheader", { name: /Name/ }),
+      ).toHaveAttribute("aria-sort", "ascending");
+
+      const opener = records.locator("button[data-grid-row-primary]").first();
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("button", { name: "Close CRM record details" }),
+      ).toBeVisible();
+      await expect(page).toHaveURL((url) => url.searchParams.has("donor"));
+      donor = new URL(page.url()).searchParams.get("donor") ?? "";
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(opener).toBeFocused();
+      await expect(page).toHaveURL((url) => !url.searchParams.has("donor"));
+    }
+
+    await chooseList(page, "Households");
+    expect(await sameNavigation()).toBe(true);
+    await expect(
+      list(page)
+        .getByRole("link", { name: /Show relationships/ })
+        .first(),
+    ).toHaveAttribute(
+      "href",
+      new RegExp(`^/${DEMO}/crm/relationships[?]party=`),
+    );
+    expect(documents).toEqual([]);
+    expect(donor).toBeTruthy();
+    await page.goto(`/${DEMO}/crm/households?donor=${donor}`);
+    await expect(
+      page.getByRole("button", { name: "Close CRM record details" }),
+    ).toBeVisible();
+  });
+
+  test("shares a filtered, sorted page with another staff member, goes back and switches organization", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const env = localStack();
+
+    const person = await createPerson(
+      env,
+      "crm-list-staff",
+      [DEMO, SECOND].map((tenantId) => ({
+        tenantId,
+        role: "staff" as const,
+        staffRole: "development" as const,
+        admin: false,
+      })),
+    );
+
+    const colleague = await browser.newPage({ baseURL });
+    const token = randomUUID().slice(0, 8);
+    const term = `Smith, Jr. (Bob) 100% ${token}`;
+    const tag = `New, (100%) ${token}`;
+    const ids = Array.from({ length: 65 }, () => randomUUID());
+
+    try {
+      await withOwner(env, (db) =>
+        db.query(
+          `insert into public.parties(id,tenant_id,display_name,party_kind,party_kind_source,tags)
+       select id,$1,$2::text||' '||lpad(n::text,2,'0'),'person','staff',array[$3::text] from unnest($4::uuid[]) with ordinality as f(id,n)`,
+          [DEMO, term, tag, ids],
+        ),
+      );
+      await owner(page);
+      await page.goto(`/${DEMO}/crm/people`);
+      await search(page).fill(term);
+      await expect(page).toHaveURL((url) => url.searchParams.get("q") === term);
+      await filters(page).click();
+      await page
+        .getByRole("group", { name: "Tags", exact: true })
+        .getByText(tag, { exact: true })
+        .click();
+      await filters(page).click();
+      const chip = page.getByRole("button", { name: `Remove Tags: ${tag}` });
+      await expect(chip).toBeVisible();
+      const header = list(page).getByRole("columnheader", { name: /Name/ });
+      await header.getByRole("button").first().click();
+      await expect(header).toHaveAttribute("aria-sort", "descending");
+      await expect(
+        list(page).getByText(`${term} 65`, { exact: true }),
+      ).toBeVisible();
+      await page.goBack();
+      await expect(header).toHaveAttribute("aria-sort", "ascending");
+      await page.goForward();
+      await expect(header).toHaveAttribute("aria-sort", "descending");
+      await page.reload();
+      await expect(chip).toBeVisible();
+      await expect(search(page)).toHaveValue(term);
+      const primary = list(page).locator("[data-grid-row-primary]").first();
+      await primary.focus();
+      await page.keyboard.press("Control+End");
+      await expect(
+        list(page).getByText("65 records", { exact: true }),
+      ).toBeVisible();
+      await list(page)
+        .locator("[data-grid-row-primary]")
+        .last()
+        .press("Control+End");
+      await expect(
+        list(page).getByText(`${term} 01`, { exact: true }),
+      ).toBeAttached();
+      await list(page)
+        .getByText(`${term} 01`, { exact: true })
+        .scrollIntoViewIfNeeded();
+      await expect(page).toHaveURL((url) =>
+        Boolean(url.searchParams.get("after")),
+      );
+      const shared = page.url();
+      await signIn(colleague, person.email, person.password);
+      await colleague.goto(shared);
+      await expect(search(colleague)).toHaveValue(term);
+      await expect(
+        colleague.getByRole("button", { name: `Remove Tags: ${tag}` }),
+      ).toBeVisible();
+      await expect(
+        list(colleague).getByText(`${term} 15`, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        list(colleague).getByText(`${term} 65`, { exact: true }),
+      ).toHaveCount(0);
+      await colleague
+        .getByRole("button", { name: "Show earlier records" })
+        .click();
+      await expect(
+        list(colleague).getByText(`${term} 65`, { exact: true }),
+      ).toBeVisible();
+      await colleague.addInitScript((marker) => {
+        new MutationObserver(() => {
+          if (document.body?.textContent?.includes(marker)) {
+            document.documentElement.dataset.stale = "true";
+          }
+        }).observe(document, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      }, term);
+      await colleague.goto(`/${SECOND}/crm/people`);
+      await expect(
+        list(colleague).getByText(/^\d+\+? records?$/),
+      ).toBeVisible();
+      await expect(colleague.locator("html")).not.toHaveAttribute(
+        "data-stale",
+        "true",
+      );
+      await expect(colleague.getByText(term)).toHaveCount(0);
+    } finally {
+      await colleague.close();
+      await withOwner(env, (db) =>
+        db.query(
+          "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        ),
+      );
+      await deletePerson(env, person);
+    }
+  });
+
+  test("a person without CRM access cannot open the list or fetch its records", async ({
+    page,
+  }) => {
+    const env = localStack();
+
+    const person = await createPerson(env, "crm-list-missionary", [
+      { role: "missionary", tenantId: DEMO },
+    ]);
+
+    try {
+      await signIn(page, person.email, person.password);
+      await page.goto(`/${DEMO}/crm/people`);
+      await expect(page).toHaveURL(/\/no-access/);
+      await expect(list(page)).toHaveCount(0);
+
+      const response = await page.request.get(
+        "/api/admin/crm/parties?scope=people",
+        {
+          headers: {
+            "x-asym-tenant": DEMO,
+            "x-asym-assignment": person.rows[`${DEMO}:missionary`] ?? "",
+          },
+        },
+      );
+
+      expect(response.status()).toBe(401);
+      expect(await response.json()).toMatchObject({ error: "Unauthorized" });
+    } finally {
+      await deletePerson(env, person);
+    }
+  });
+
+  test("CRM accessibility on each route, desktop table, tablet and phone cards", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await owner(page);
+    await page.goto(`/${DEMO}/crm`);
+
+    for (const [name] of routes) {
+      await chooseList(page, name);
+
+      for (const width of [390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(
+          list(page).getByRole(width === 390 ? "list" : "table"),
+        ).toBeVisible();
+        await expect(
+          list(page).locator("[data-grid-row-primary]").first(),
+        ).toBeVisible();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+        ).toBeLessThanOrEqual(width);
+      }
+
+      await filters(page).click();
+
+      const { violations } = await new AxeBuilder({ page })
+        .include('nav[aria-label="CRM lists"]')
+        .include('section[aria-label="CRM records"]')
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+
+      expect(
+        violations.map((v) => ({
+          id: v.id,
+          targets: v.nodes.map((n) => n.target),
+        })),
+        name,
+      ).toEqual([]);
+      await filters(page).click();
+    }
+  });
+});

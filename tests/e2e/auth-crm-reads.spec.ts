@@ -139,7 +139,7 @@ test.describe("CRM on the caller's session", () => {
       `/${DEMO}/crm`,
       `/${SECOND}/crm/notes`,
       `/${SECOND}/crm/relationships`,
-      "/api/admin/crm/records",
+      "/api/admin/crm/parties",
       "/api/admin/crm/notes",
       "/api/admin/crm/relationships",
     ]);
@@ -348,7 +348,7 @@ test.describe("CRM on the caller's session", () => {
           const url = new URL(response.url());
 
           return (
-            url.pathname === "/api/admin/crm/records" &&
+            url.pathname === "/api/admin/crm/parties" &&
             url.searchParams.get("q") === missing
           );
         }),
@@ -402,7 +402,7 @@ test.describe("CRM on the caller's session", () => {
         const url = new URL(response.url());
 
         return (
-          url.pathname === "/api/admin/crm/records" &&
+          url.pathname === "/api/admin/crm/parties" &&
           response.request().method() === "GET"
         );
       });
@@ -431,7 +431,7 @@ test.describe("CRM on the caller's session", () => {
           const url = new URL(response.url());
 
           return (
-            url.pathname === "/api/admin/crm/records" &&
+            url.pathname === "/api/admin/crm/parties" &&
             url.searchParams.get("q") === "__no_such_contact__"
           );
         }),

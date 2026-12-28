@@ -534,7 +534,7 @@ test("AL-2671: Back shows the page again whose content was skipped to, and Forwa
     level: 1,
   });
 
-  const crm = page.getByRole("heading", { name: "CRM", level: 1 });
+  const crm = page.getByRole("heading", { name: "All records", level: 1 });
 
   await page.goto(tenantPath(DEMO, "/contributions"));
   await expect(contributions).toBeVisible();
@@ -931,6 +931,39 @@ test.describe("production build", () => {
     await expect(
       page.getByRole("main", { name: "Mission Control workspace" }),
     ).toBeVisible();
+  });
+
+  test("CRM lists commit the next heading under instant()", async ({
+    page,
+  }) => {
+    test.skip(
+      process.env.INSTANT_NAV_RIG !== "1",
+      "Requires the testing API (EXPOSE_TESTING_API=1)",
+    );
+    await signInAs(page, "admin", "demoAdmin", baseURL());
+    await page.goto(tenantPath(DEMO, "/crm"));
+    const nav = page.getByRole("navigation", { name: "CRM lists" });
+    await expect(
+      nav.getByRole("link", { name: "All records" }),
+    ).toHaveAttribute("aria-current", "page");
+
+    for (const name of [
+      "People",
+      "Churches",
+      "Organizations",
+      "Households",
+      "All records",
+    ]) {
+      const link = nav.getByRole("link", { name, exact: true });
+      await link.hover();
+      await instant(page, async () => {
+        await link.click();
+        await expect(
+          page.getByRole("heading", { level: 1, name, exact: true }),
+        ).toBeVisible();
+      });
+      await expect(link).toHaveAttribute("aria-current", "page");
+    }
   });
 
   test("a link to the detail page commits under instant()", async ({
