@@ -510,6 +510,7 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/terms-answer",
         "@asym/api/admin/accounting/payouts-answer",
         "@asym/api/admin/accounting/periods-answer",
+        "@asym/api/files/uploads-closed",
         "@asym/api/money",
         "@asym/api/admin/accounting/native-choices",
         "@asym/api/admin/accounting/releases-answer",

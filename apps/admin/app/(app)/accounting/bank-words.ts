@@ -72,12 +72,16 @@ export const rowsInWords = (
   }`;
 };
 
-export function changedWords(changed: BankChanged) {
+export function changedWords(changed: BankChanged, filesCanBeAdded: boolean) {
   switch (changed.kind) {
     case "account": {
       return {
         title: "The account was added",
-        details: ["You can import a statement for it now."],
+        details: [
+          filesCanBeAdded
+            ? "You can import a statement for it now."
+            : "You can confirm by hand what it shows.",
+        ],
       };
     }
 

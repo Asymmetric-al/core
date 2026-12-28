@@ -86,6 +86,21 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
     "The old books still hold something dated on or after the opening. Close them at that date first.",
 };
 
+const NEEDS_FILE = new Set<OpeningFinding["reason"]>([
+  "evidence_unknown",
+  "evidence_missing",
+  "evidence_of_other_kind",
+  "bills_missing",
+]);
+
+export const FILE_HAS_TO_WAIT =
+  "Files can’t be added yet, so what needs a file that isn’t here has to wait.";
+
+export const waitsForFile = (
+  findings: readonly OpeningFinding[],
+  filesCanBeAdded: boolean,
+) => !filesCanBeAdded && findings.some(({ reason }) => NEEDS_FILE.has(reason));
+
 export function excessWords(cents: number) {
   if (cents === 0) {
     return "Debits and credits are equal.";

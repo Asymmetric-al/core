@@ -159,6 +159,7 @@ describe.skipIf(!ADMIN_URL)("AL-1086: bank activity through the routes", () => {
       );
 
       await expect(shown()).resolves.toMatchObject({
+        filesCanBeAdded: false,
         observations: [
           {
             observationId,
