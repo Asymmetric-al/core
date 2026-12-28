@@ -94,6 +94,8 @@ bun run cms:importmap
 
 `cms:importmap` runs Payload generation and post-processes **every** existing Payload import map under `apps/admin/app/(payload)/` — today `web-studio/importMap.js` and, if present, legacy `admin/importMap.js` — for eslint, typed export, and formatting consistency.
 
+`bunx vitest run tests/unit/cms/payload-generated-files.test.ts` shows whether the committed files still match the configuration. It makes the import map, a migration and the types again in a temporary folder, without a database, and fails when the import map differs, when a collection changed without its migration, or when Web Studio does not compile with the generated types. It runs in the merge queue, and on a pull request that changes what these files are made from.
+
 ### CMS smoke E2E and native shell
 
 `bun run test:e2e:smoke:cms` sets **`CMS_WEB_STUDIO_NATIVE_PAGES=true`** for the Playwright process so native Web Studio assertions in `tests/e2e/cms-web-studio-native.spec.ts` match the intended rollout (native editorial shell on by default).
