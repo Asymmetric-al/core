@@ -109,7 +109,7 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
         await db.query(
           `insert into public.parties(tenant_id,display_name)
            select $1::uuid, 'Small '||i from generate_series(1,19998) i
-           union all select $2::uuid,'Quill '||i from generate_series(1,25000) i`,
+           union all select $2::uuid,'Quill '||i from generate_series(1,100000) i`,
           [id.TB, other],
         );
         await db.query("analyze public.parties; discard plans");
@@ -228,6 +228,14 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
             }
           }
         }
+
+        const termStats = await db.query(
+          `select count(*)::integer as rows from pg_stats
+           where tablename in ('crm_search_party_name_idx','crm_search_donor_email_idx','crm_search_donor_phone_idx')
+             and attname <> 'tenant_id'`,
+        );
+
+        expect(termStats.rows).toEqual([{ rows: 0 }]);
       }),
   );
 

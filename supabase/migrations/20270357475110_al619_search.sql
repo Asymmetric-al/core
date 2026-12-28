@@ -156,7 +156,7 @@ RETURNS TABLE (party_id uuid, email_id uuid, phone_id uuid)
 LANGUAGE plpgsql STABLE SECURITY DEFINER ROWS 20
 SET search_path = ''
 SET plan_cache_mode = force_custom_plan
--- Prefer tenant-qualified bitmap probes even for terms common in another tenant.
+-- Prefer tenant-qualified bitmap probes; the search indexes carry no term statistics so plans do not depend on how common a term is across tenants.
 SET enable_indexscan = off
 SET enable_seqscan = off
 AS $$
