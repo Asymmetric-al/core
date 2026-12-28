@@ -625,7 +625,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
   ])(
     "lets %s import be renamed and its file name be forgotten, for good",
     async (_, make) => {
-      const { s, id } = await make();
+      const { s, id, revision } = await make();
 
       await expect(
         attempt(
@@ -652,6 +652,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       const { file_id: fileId } = await rowOf(id);
 
       await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "refused",
+        code: "changed_elsewhere",
+      });
+      await expect(
+        pressConfirm(s, id, { expectedRevision: revision }),
+      ).resolves.toMatchObject({
         outcome: "existing",
         import: {
           name: "Spring people",
