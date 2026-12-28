@@ -21,6 +21,7 @@ import {
 import { AlertTriangle } from "lucide-react";
 import { useState } from "react";
 
+import { RereadFailed } from "./worker-display";
 import { workersHref } from "./worker-view";
 import type {
   AliasSource,
@@ -158,7 +159,22 @@ export function StoredAliasChoice({
   );
 }
 
-export function AliasCheckFailed({ onRetry }: { onRetry: () => void }) {
+export function AliasCheckFailed({
+  stale,
+  onRetry,
+}: {
+  stale: boolean;
+  onRetry: () => void;
+}) {
+  if (stale) {
+    return (
+      <RereadFailed
+        title="Couldn’t check the public aliases again"
+        onRetry={onRetry}
+      />
+    );
+  }
+
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <span>Public aliases could not be checked.</span>

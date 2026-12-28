@@ -70,8 +70,8 @@ beforeEach(() => {
     }
 
     const reads = [
-      "/api/admin/users?limit=100&offset=0",
-      "/api/admin/users?limit=100&offset=100",
+      "/api/admin/users?limit=100&offset=0&directory=teams",
+      "/api/admin/users?limit=100&offset=100&directory=teams",
       "/api/admin/members/invitations",
     ];
 
@@ -1805,6 +1805,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       list: "users" as const,
       start: changeRole,
       action: /save role/i,
+      reload: "Reload members",
     },
     {
       write: "invitation revoke",
@@ -1812,10 +1813,11 @@ describe("a members write whose outcome is unknown is never offered again until 
       list: "invitations" as const,
       start: revokeInvitation,
       action: /^revoke invitation$/i,
+      reload: "Reload invitations",
     },
   ])(
     "shows inside the open dialog that the read after an unconfirmed $write failed, and reads again from there",
-    async ({ url, list, start, action }) => {
+    async ({ url, list, start, action, reload }) => {
       const reads = { users: 0, invitations: 0 };
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
         if (path === url && init?.method === "POST") {
@@ -1842,9 +1844,9 @@ describe("a members write whose outcome is unknown is never offered again until 
       await expect(
         within(dialog).findByText(READ_FAILED_TOO),
       ).resolves.toBeTruthy();
-      fireEvent.click(
-        within(dialog).getByRole("button", { name: "Read again" }),
-      );
+      const button = within(dialog).getByRole("button", { name: reload });
+      expect(button).toHaveProperty("type", "button");
+      fireEvent.click(button);
 
       await waitFor(() => expect(reads[list]).toBe(3));
       await waitFor(() =>
@@ -3136,7 +3138,7 @@ describe("AL-3339 Unit 5: Members screen keeps loaded data on a failed read", ()
   it("keeps loaded members and offers a single Retry when a background read fails with 503", async () => {
     let memberReads = 0;
     fetchMock.mockImplementation(async (url: string) => {
-      if (url === "/api/admin/users?limit=100&offset=0") {
+      if (url === "/api/admin/users?limit=100&offset=0&directory=teams") {
         memberReads += 1;
 
         if (memberReads === 1) {
@@ -3186,7 +3188,7 @@ describe("AL-3339 Unit 5: Members screen keeps loaded data on a failed read", ()
   it("removes loaded members when a background read is refused with 403", async () => {
     let memberReads = 0;
     fetchMock.mockImplementation(async (url: string) => {
-      if (url === "/api/admin/users?limit=100&offset=0") {
+      if (url === "/api/admin/users?limit=100&offset=0&directory=teams") {
         memberReads += 1;
 
         if (memberReads === 1) {

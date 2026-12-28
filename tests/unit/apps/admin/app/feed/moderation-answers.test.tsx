@@ -96,6 +96,33 @@ describe("The moderation page reads each answer through its route's schema", () 
     expect(screen.getAllByText(UNREAD).length).toBeGreaterThan(0);
   });
 
+  it.each([
+    { total: 0, message: "No comments yet." },
+    { total: null, message: "No recent comments to show. Total unavailable." },
+  ])(
+    "reports an empty comments list once when the total is $total",
+    async ({ total, message }) => {
+      answerReads((url) =>
+        url.includes("/api/admin/comments")
+          ? Response.json({ comments: [], total })
+          : undefined,
+      );
+      mount();
+
+      const comments = within(
+        screen.getByRole("region", { name: "Recent comments" }),
+      );
+
+      const status = comments.getByRole("status", { name: "Loading comments" });
+
+      await comments.findByText(message);
+      expect(comments.getByRole("status")).toBe(status);
+      expect(status.textContent).toBe(message);
+      expect(comments.queryByText(/Showing|0 of 0/)).toBeNull();
+      expect(comments.queryByRole("list")).toBeNull();
+    },
+  );
+
   it("shows a refusal in the page's own words when the route's are not text", async () => {
     answerReads((url) =>
       url.includes("/api/admin/comments")

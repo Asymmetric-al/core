@@ -972,7 +972,12 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       attempts: 1,
       dispatch: "queued_for_recovery",
     },
-    { status: "pending", reused: false, attempts: 0, dispatch: "dispatched" },
+    {
+      status: "pending",
+      reused: false,
+      attempts: 0,
+      dispatch: "queued_for_recovery",
+    },
     {
       status: "dispatched",
       reused: true,
@@ -1019,7 +1024,7 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         }),
       );
 
-      expect(dispatchWorkflowEventMock).toHaveBeenCalledTimes(reused ? 0 : 1);
+      expect(dispatchWorkflowEventMock).not.toHaveBeenCalled();
       expect(sessionRpcMock).toHaveBeenCalledWith(
         "support_finish_inbound_dispatch",
         expect.objectContaining({
