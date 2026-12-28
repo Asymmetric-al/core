@@ -4,9 +4,10 @@ Use this checklist for production deploys to the current Vercel Production
 Branch. As of 2026-05-16, all three live Vercel projects (`admin`, `donor`, and
 `missionary`) use `production` as the Production Branch. The normal production path is
 `bun run release:production`; see [Production Release Guide](./production-release.md).
-If a release also affects development validation, run the same checks against
-`develop` before production. The canonical repository has no `main` branch; do
-not create or target one.
+Follow [An ordinary release, in order](./release-job.md#an-ordinary-release-in-order).
+Stop at a failed check or missing proof. After the push, follow
+[recovery instructions](#5-if-something-is-wrong). Never cancel a migration.
+The canonical repository has no `main` branch. Do not create or target one.
 
 ## 1. Pre-deploy
 
@@ -17,12 +18,13 @@ not create or target one.
       `bun run verify:vercel-build-controls`
 - [ ] GitHub branch protection matches the dated live inventory and any known
       drift is resolved: `docs/ci.md#branch-protection`
-- [ ] Migrations reviewed (additive-only, or expand-then-contract followed)
-- [ ] Migrations tested on development first
+- [ ] Migrations reviewed for compatibility with the running apps, including the
+      [release 13 exception](./release-job.md#before-upgrading-from-release-13)
+- [ ] [Database rehearsal](./release-job.md#pull-requests-that-carry-a-migration) passed on disposable preview at the chosen commit
 - [ ] Vercel project Production Branch matches the intended release branch for all 3 projects
-- [ ] The app-level `vercel.json` files enable Git deployments only for
-      `production`; `develop` stays disabled (development hosts refresh only
-      at explicit checkpoints, see `docs/ci.md`)
+- [ ] All three apps disable Git deployments for `production` and `develop`
+      in `vercel.json`. Only Release deploys production. Development refreshes
+      at explicit checkpoints.
 - [ ] The app-level `vercel.json` files keep the repo-owned ignored-build
       commands:
   - `apps/admin`: `node ../../scripts/vercel/should-ignore-build.mjs admin`
@@ -36,17 +38,29 @@ not create or target one.
   - `apps/missionary`: `cd ../.. && bunx bun@1.5.0 run build:missionary`
 - [ ] Vercel build queue behavior is `WAIT_FOR_NAMESPACE_QUEUE` for `admin`,
       `donor`, and `missionary`
-- [ ] If the release is docs/evidence/tests/ops-only, expect Vercel ignored
-      or affected-project skips instead of three production builds
+- [ ] Check the expected app selection against changes since each domain's live commit
 - [ ] New env vars added to all 3 Vercel projects in Production scope
 - [ ] Env var names inventoried without values:
       `bun run verify:vercel-env-inventory`
+- [ ] Production settings pass before the push. In the checkout at the chosen
+      commit, name the commit that is live now, because the chosen one has no
+      build yet:
+      `git fetch origin production && bun run verify:vercel-production -- --commit "$(git rev-parse origin/production)"`.
+      For all three projects, require no missing or invalid value, no Postgres
+      connection string, Git deployments disabled and the same
+      `CORE_SERVE_UNDER_PATHS`. An app that serves an older recorded commit can
+      still be `BLOCKED`, only because no deployment and no health commit
+      matches.
 - [ ] Sentry runtime DSNs are distinct from build-time source map upload:
       `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` enable reporting;
       `SENTRY_AUTH_TOKEN` is required only when release creation and source map
       upload should run during build
 - [ ] Sentry release/source map behavior proved without printing token values:
       `bun run verify:sentry-release`
+- [ ] Note the newest restorable backup of the database production uses and
+      how far back recovery reaches. Keep gaps private. If none is usable or
+      the backup is older than the owner accepts, stop for the owner's decision. See
+      [Restoring a hosted database](./scale-observability-reliability.md#restoring-a-hosted-database).
 - [ ] Backup/restore proof ran against isolated targets:
       `bun run verify:backup-restore`
 - [ ] If syncing from GitHub Secrets, run `Sync Vercel Production Env` with
@@ -63,20 +77,16 @@ not create or target one.
       `<prefix>/api/webhooks/stripe-connect` and
       `<prefix>/api/webhooks/stripe-payment-events`; the legacy per-app
       `/api/webhooks/stripe` endpoints were retired in AL-2681 part C-2b
-- [ ] Before Release 9 is promoted, and once legacy intake is quiet, each
-      hosted database answers `0` to
-      `SELECT count(*) FROM public.donation_saga_outbox WHERE kind = 'legacy_saga' AND status IS DISTINCT FROM 'completed'`,
-      or every row it counts is reconciled and accounted for (AL-2681,
-      issue #2857 item 73)
-- [ ] Production readiness verifier passes for the exact commit to ship:
-      `bun run verify:vercel-production -- --commit <sha>`
 - [ ] Release-specific rollback/forward-fix plan recorded and reviewed for this deploy; follow the [production release controls](./production-release.md).
+
+The `legacy_saga` outbox check was a one-time step completed in release 9
+(AL-2681, issue #2857 item 73). Do not repeat it.
 
 ## 2. Deploy
 
-- [ ] Run the release command from a clean `develop` or `production` checkout:
+- [ ] Run the release command from a clean `develop` checkout at the chosen SHA. It pushes automatically after its checks.
       `bun run release:production`
-- [ ] Monitor Vercel build or ignored-build status for all 3 projects:
+- [ ] Monitor the Release plan, staged builds and promotions for all 3 projects:
   - `donor`
   - `missionary`
   - `admin`
@@ -102,24 +112,26 @@ not create or target one.
   - switch on: `curl -sS https://donor.asymmetric.al/missionary/api/health`
     and `curl -sS https://donor.asymmetric.al/admin/api/health`
 - [ ] Auth works: log in with a test account, log out, then log back in
-- [ ] Stripe webhook works: trigger a test event via Stripe CLI/dashboard and verify receipt
-- [ ] Supabase connectivity works: perform at least one read and one write action
+- [ ] Verify recent Stripe webhook deliveries. Get the owner's permission before sending a synthetic event.
+- [ ] Check Supabase connectivity with a read on each surface. Production test writes require the owner's permission (see [step 7](./release-job.md#switching-it-on)).
 
 ## 4. Post-deploy monitoring (within 30 minutes)
 
 - [ ] Sentry: check for new errors tagged with the deployed release
 - [ ] Vercel Analytics: check for Web Vitals anomalies
 - [ ] Supabase Dashboard: check for pool exhaustion and failed auth spikes
-- [ ] Re-run production readiness verifier against the deployed commit:
+- [ ] Run the production readiness verifier against the deployed commit:
       `bun run verify:vercel-production -- --commit <sha>`
-- [ ] Confirm the readiness report shows release-health surface and commit data
-      for `admin`, `donor`, and `missionary`; a non-`unknown` health commit that
-      does not match `<sha>` blocks the release
+- [ ] Require `READY` at `<sha>` for each app built. The verifier expects that
+      SHA on all three projects, so a skipped app can leave it `BLOCKED`.
+      Keep the actual result. For each skip, confirm the plan and compare the
+      domain's deployment ID, live commit and health with the pre-release
+      record. Stop on unexplained differences or any other failure.
 
 ## 5. If something is wrong
 
-- [ ] Code-only issue: execute the reviewed rollback plan under the [production release controls](./production-release.md).
-- [ ] Migration involved: assess and execute rollback/forward-fix via rollback plan
+- [ ] For a [partial promotion](./release-job.md#if-a-promotion-fails-part-way), fix forward and dispatch anew. Reserve Instant Rollback for a compatible recorded build after completed promotion.
+- [ ] Review committed migrations separately. An app rollback leaves the database in place.
 - [ ] Restore rehearsal or recovery work must target an isolated database first;
       never restore over production as a proof step
 - [ ] Notify the team immediately with impact and mitigation status
