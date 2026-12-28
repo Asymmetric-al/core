@@ -15,10 +15,15 @@
 -- 3. private.support_inbound_routing_reviews_anchor_tenant(): BEFORE INSERT OR UPDATE OF
 --    tenant_id, inbound_email_id trigger on public.support_inbound_routing_reviews (owned by
 --    postgres, SECURITY DEFINER, empty search_path, EXECUTE revoked from PUBLIC, anon,
---    authenticated, service_role); locks public.email_inbound_messages FOR KEY SHARE by
+--    authenticated, service_role); locks public.email_inbound_messages FOR SHARE by
 --    (id, tenant_id) and raises inbound_email_anchor_not_found (42501) if absent. Leaves
 --    tenant_guard.inbound_email_ensure_routing_review untouched while blocking cross-tenant
---    routing review rows from every writer.
+--    routing review rows from every writer. A trigger is used instead of a composite foreign
+--    key because public.email_inbound_messages has no unique (tenant_id, id) key and its
+--    tenant_id column is nullable for held mail. Lock order: this trigger locks
+--    public.email_inbound_messages (FOR SHARE) before inserting or updating
+--    public.support_inbound_routing_reviews, so any transaction touching both tables must
+--    lock the message before locking or writing its routing review to avoid deadlocks.
 -- 4. Revoke service_role EXECUTE on seven legacy Eve governance/model-policy functions that
 --    live routes no longer reach (functions stay defined; postgres keeps EXECUTE).
 -- 5. Revoke service_role EXECUTE on public.donor_party_for_insert(uuid, uuid, text, text)
@@ -36,9 +41,9 @@
 -- private.support_inbound_routing_reviews_anchor_tenant() already exists.
 -- Confirm it committed with this read-only check (returns true only after this file commits):
 -- Check begins
--- SELECT (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid = 'public.record_eve_governance_decision_for_worker(jsonb)'::regprocedure) = 'df46b21e42c202f56b7fbdbbbdd21416'
---    AND (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid = 'public.attest_eve_launch_runtime(uuid,uuid,uuid,jsonb)'::regprocedure) = '3fbe0c89335416c562d63117d4e206a6'
---    AND (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid = 'private.support_inbound_routing_reviews_anchor_tenant()'::regprocedure) = 'f303c4101a3d4fdd85999fea3c1f30d4'
+-- SELECT (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure('public.record_eve_governance_decision_for_worker(jsonb)')) = 'df46b21e42c202f56b7fbdbbbdd21416'
+--    AND (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure('public.attest_eve_launch_runtime(uuid,uuid,uuid,jsonb)')) = '3fbe0c89335416c562d63117d4e206a6'
+--    AND (SELECT md5(prosrc) FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure('private.support_inbound_routing_reviews_anchor_tenant()')) = 'abce803cc60b739f67b99c57a26938ad'
 --    AND EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.support_inbound_routing_reviews'::regclass AND tgname = 'support_inbound_routing_reviews_anchor_tenant' AND NOT tgisinternal)
 --    AND NOT pg_catalog.has_function_privilege('service_role', 'public.donor_party_for_insert(uuid,uuid,text,text)', 'EXECUTE')
 --    AND NOT pg_catalog.has_function_privilege('service_role', 'public.set_eve_kill_switch(text,boolean,bigint,uuid,text,uuid,text,uuid,text,text,text)', 'EXECUTE');
@@ -197,7 +202,7 @@ BEGIN
     FROM public.email_inbound_messages AS m
    WHERE m.id = NEW.inbound_email_id
      AND m.tenant_id = NEW.tenant_id
-     FOR KEY SHARE;
+     FOR SHARE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'inbound_email_anchor_not_found' USING ERRCODE = '42501';
   END IF;

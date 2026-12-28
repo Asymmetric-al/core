@@ -57,7 +57,7 @@ BEGIN
     FROM pg_catalog.pg_proc AS p
    WHERE p.oid = 'private.support_inbound_routing_reviews_anchor_tenant()'::regprocedure;
 
-  IF v_src_md5 IS DISTINCT FROM 'f303c4101a3d4fdd85999fea3c1f30d4'
+  IF v_src_md5 IS DISTINCT FROM 'abce803cc60b739f67b99c57a26938ad'
      OR v_owner <> 'postgres'
      OR NOT v_secdef
      OR v_config IS DISTINCT FROM ARRAY['search_path=""'] THEN
