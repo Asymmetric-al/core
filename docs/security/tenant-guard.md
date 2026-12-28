@@ -536,10 +536,12 @@ Introduced by #2251 (slice 2 of #505) in `supabase/migrations/20261025070000_for
 
 ### Rule
 
-Every `public` tenant table (a `public` base table, `relkind` `r` or `p`, with a live `tenant_id` column) has row level security **enabled and forced**, and either:
+Every tenant table in `public`, `authz`, `private` or `platform` (an ordinary or partitioned table with a live `tenant_id` column) has row level security **enabled and forced**, and either:
 
 - at least one policy, or
 - a reviewed entry in `docs/security/rls-deny-by-default-exceptions.json`, and then **zero** policies.
+
+Use bare names for `public` tables and qualify the other three schemas, as in `private.donor_giving`. The gate rejects `public.donors`, unknown schemas and duplicates. A policy or exception for one schema never covers a table of the same name in another.
 
 A listed table is deny-by-default for every role without BYPASSRLS, including `tenant_guard`. No placeholder or permissive policy is added to satisfy the rule (Samson's Q5 + clash 2 ruling, Oct 24, 2026). A listed table that gains a policy leaves the list.
 
@@ -550,7 +552,9 @@ Each entry has `table`, `outcome`, `reason`, `code_paths` and `reviewed_by`:
 
 ### What FORCE changes
 
-`ENABLE` applies policies to everyone except the table owner. `FORCE` applies them to the owner too. Superusers and BYPASSRLS roles skip RLS even under FORCE, and referential-integrity checks always bypass it. Today every tenant table and every app SECURITY DEFINER function is owned by `postgres`: a superuser in CI, NOSUPERUSER but BYPASSRLS on hosted Supabase. So FORCE changes no rows for `anon`, `authenticated`, `service_role`, `document_cutover_reader` or the postgres-owned definer functions. It binds an owner that loses BYPASSRLS, or a future owning role.
+`ENABLE` applies policies to everyone except the table owner. `FORCE` applies them to the owner too. Superusers and BYPASSRLS roles skip RLS even under FORCE, and referential-integrity checks always bypass it. The tenant tables and the application definers outside the guarded command lane are owned by `postgres`, a superuser in CI, NOSUPERUSER but BYPASSRLS on hosted Supabase. So FORCE changes no rows for `anon`, `authenticated`, `service_role`, `document_cutover_reader` or the postgres-owned definer functions. It binds an owner that loses BYPASSRLS, or a future owning role.
+
+AL-2266 adds FORCE to `authz.memberships` and `private.donor_email_provenance`. The membership readers, the donor trigger and the giver insert run with a bypassing owner. The migration checks both table owners and the application definer owners before either change. Its rollback removes FORCE from those two tables and keeps RLS enabled. No policy, grant or row changes.
 
 ### Owner invariant
 
@@ -567,7 +571,7 @@ The migration checks this first: if any tenant table or app definer function has
 
 In the migration that creates the table:
 
-1. `ALTER TABLE public.<table> ENABLE ROW LEVEL SECURITY` and `ALTER TABLE public.<table> FORCE ROW LEVEL SECURITY`.
+1. `ALTER TABLE <schema>.<table> ENABLE ROW LEVEL SECURITY` and `ALTER TABLE <schema>.<table> FORCE ROW LEVEL SECURITY`.
 2. Prefer a real policy for the callers that need the table (JWT staff policies, or `tenant_guard_isolation` for a guarded path).
 3. If no caller needs a policy, add one line to `docs/security/rls-deny-by-default-exceptions.json`, sorted by `table`, with a `reason` and its `code_paths`. Samson reviews the entry in the PR and only then is `reviewed_by` set. Never pre-fill a reviewer.
 
@@ -707,7 +711,11 @@ Since the second release of WP2b (AL-2675; plan 12, WP2's exit line; record D-25
 - a reviewed exception whose text, command, sorted roles or kind (permissive or restrictive) changed, that is gone, or that is malformed (`POLICY_EXCEPTION_CHANGED`, `POLICY_EXCEPTION_STALE`, `POLICY_EXCEPTIONS_MALFORMED`), and a reviewed exception whose text calls a helper once for every row (`POLICY_LOOKUP_PER_ROW`). The exceptions live in `docs/security/tenant-policy-exceptions.json`, each pinned to its deparsed text, its command, its sorted roles and whether it is permissive, and named with the package that ends it; `docs/security/tenant-policy-activation-review.md`, section 3, explains each.
 - since WP8b PR 2a (AL-2681), the immutable posted-truth tables (`posted_gifts`, `posted_gift_lines`, `posted_gift_entries`, `gift_receipt_facts`, `posted_gift_successors` and, since AL-573, `contribution_dating_facts`), found by their catalog identity rather than only by current name, must each remain in `public` at their canonical name, carry exact pinned `BEFORE UPDATE OR DELETE FOR EACH ROW` and `BEFORE TRUNCATE FOR EACH STATEMENT` triggers with no column list (`tgattr` empty), no `WHEN` clause (`tgqual IS NULL`), non-deferrable, `tgenabled = 'A'` (`ENABLE ALWAYS`), calling the pinned `private.refuse_posted_fact_mutation()` (owned by `postgres`, `plpgsql`, empty `search_path`, exact refusal body), and hold zero `UPDATE`, `DELETE` or `TRUNCATE` grants to any non-owner role (`POSTED_IMMUTABILITY_TABLE_MISSING`, `POSTED_IMMUTABILITY_TABLE_MOVED`, `POSTED_IMMUTABILITY_TRIGGER_MISSING`, `POSTED_IMMUTABILITY_TRIGGER_NARROWED`, `POSTED_IMMUTABILITY_TRIGGER_NOT_ALWAYS`, `POSTED_IMMUTABILITY_FUNCTION_CHANGED`, `POSTED_MUTATION_GRANT`); no forward migration disables, downgrades, replaces or drops those triggers in any `ALTER TABLE` form (including `IF EXISTS`, multi-action statements, `E'...'` escaped-quote strings, and `U&"..."` Unicode identifiers), rewrites a posted table via `ALTER COLUMN ... TYPE`, alters its structure via `DROP TABLE`, `RENAME`, `SET SCHEMA` or `DROP COLUMN`, redefines/alters/drops `private.refuse_posted_fact_mutation()` outside `20261130051000_wp8b_2a_posted_tables_and_ready_to_post.sql`, or sets `session_replication_role` outside SQL comments (`MIGRATION_DISABLES_POSTED_IMMUTABILITY`, `MIGRATION_REWRITES_POSTED_TABLE`, `MIGRATION_ALTERS_POSTED_TABLE_STRUCTURE`, `MIGRATION_REDEFINES_POSTED_IMMUTABILITY_FUNCTION`, `MIGRATION_SETS_REPLICATION_ROLE`). After the last migration of a replay, `scripts/verify/supabase-migrations.mjs` also runs `buildPostedImmutabilityProbe()` inside a rolled-back transaction against the real database to prove that the table owner cannot `UPDATE` any column of any of the four tables, nor `DELETE` or `TRUNCATE` them, in `origin` or `replica` mode. Stated limit: what no layer can see is a migration that changes posted rows and leaves the catalog as it found it, by any spelling (dynamic SQL / `EXECUTE`, or a disable and re-enable around a posted-row change that the static scan misses); checking forward migrations for that is the one thing a migration reviewer must look for.
 
-The gate scans `public` only. `authz.memberships` keeps its own-row read outside it, which the real-stack suites of issues 2674 and 2675 assert.
+The signed-in tenant predicate checks above apply to `public`. The separate posture check covers `TENANT_RLS_SCHEMAS` (`public`, `authz`, `private`, `platform`) and reports counts by schema. A table with `tenant_id` in a schema outside both the covered and excluded lists fails with `TENANT_SCHEMA_UNLISTED`. A table name containing a dot would make the schema ambiguous and fails with `TABLE_NAME_AMBIGUOUS`. Use bare names for `public` in the exception list and qualify all other tables. The gate checks FORCE on `authz.memberships` while its own-row read stays in place. The publication and parent policy checks follow foreign keys across the four schemas.
+
+Payload uses its own connection without a request organization. The CMS gate checks schema, relation, column and sequence privileges, including membership in the CMS roles. Only `cms_owner` and `cms_runtime` may hold grants. The schema and relations must belong to `cms_owner`. Neither login may be a superuser or have BYPASSRLS (`CMS_GRANT`, `CMS_OWNER`, `CMS_ROLE`).
+
+Every CMS table needs a text `tenant` or `version_tenant` column, a validated non-null `parent_id` or `_parent_id` foreign key leading to such a table, or an explicit bookkeeping reason in `scripts/lib/catalog-cms.mjs`. A name ending in `_rels` alone proves nothing. The gate names unscoped tables with `CMS_TENANT_MISSING`. The main gate checks what exists during replay. After Payload migrations, `bun run cms:migrate` repeats the CMS check on the migration connection and requires the Payload ledger (`CMS_NOT_INSTALLED`). These checks cover schema structure and access. Payload still enforces organization access for each request.
 
 What the gate does not judge (council R12 (c)): it accepts the tenant condition alone as tenant-bound, so a policy with the tenant condition and no class or ownership term (activation review question 2) would pass. That term is reviewed, in the activation review and in each migration's review, and is not gated. The gate also reads a policy's text, not the policies of the tables a sub-select of it reads: a sub-select's own tenant term is a matter of review too (council R11).
 
