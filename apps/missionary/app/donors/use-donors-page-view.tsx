@@ -139,6 +139,29 @@ function noteSessionAfterSave(
     : next;
 }
 
+type LastReadDonor = { profileId: string | null; donor: Donor };
+
+function currentOpenDonor(
+  last: LastReadDonor | null,
+  now: {
+    readDonor: Donor | null;
+    profileId: string | null;
+    selectedDonorId: string | null;
+    isSettled: boolean;
+  },
+): LastReadDonor | null {
+  const same =
+    last?.profileId === now.profileId && last.donor.id === now.selectedDonorId;
+
+  if (now.readDonor) {
+    return same && last.donor === now.readDonor
+      ? last
+      : { profileId: now.profileId, donor: now.readDonor };
+  }
+
+  return same && !now.isSettled ? last : null;
+}
+
 function useDonorsPageView(): DonorsPageViewModel {
   const { profile, loading: authLoading, readFailed } = useAuth();
   const queryClient = useQueryClient();
@@ -220,10 +243,29 @@ function useDonorsPageView(): DonorsPageViewModel {
     [donors, searchTerm, pledgeFilter, sortBy, sortAsc],
   );
 
-  const selectedDonor = React.useMemo(
-    () => donors.find((d) => d.id === selectedDonorId) ?? null,
-    [donors, selectedDonorId],
-  );
+  const readDonor = React.useMemo(() => {
+    const isSelected = (donor: { id: string }) => donor.id === selectedDonorId;
+    const leftOut = donorsQuery.leftOut.find(isSelected);
+
+    return (
+      donors.find(isSelected) ?? (leftOut ? toPartnerSafeDonor(leftOut) : null)
+    );
+  }, [donors, donorsQuery.leftOut, selectedDonorId]);
+
+  const [lastRead, setLastRead] = React.useState<LastReadDonor | null>(null);
+
+  const openDonor = currentOpenDonor(lastRead, {
+    readDonor,
+    profileId: profile?.id ?? null,
+    selectedDonorId,
+    isSettled: donorsQuery.isSettled,
+  });
+
+  if (openDonor !== lastRead) {
+    setLastRead(openDonor);
+  }
+
+  const selectedDonor = openDonor?.donor ?? null;
 
   const updateAccess = usePartnerUpdateAccess({
     partner: selectedDonor,

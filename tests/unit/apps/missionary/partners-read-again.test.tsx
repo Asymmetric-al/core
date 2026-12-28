@@ -9,6 +9,11 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   afterEach,
   beforeEach,
@@ -23,6 +28,7 @@ import { getQueryClient } from "@asym/database/providers";
 
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
+import { OpenPartnerFromLink } from "../../../../apps/missionary/app/donors/open-partner-from-link";
 import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
@@ -55,12 +61,22 @@ const giver = createPartner("giver", "Grace Giver", {
   updates_removed: false,
 });
 
-const shownLists: string[][] = [];
+const shownLists: Donor[][] = [];
+
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  replace: vi.fn(),
+  push: vi.fn(),
+  refresh: vi.fn(),
+  bfcacheId: "partners",
+};
 
 function Probe() {
   const { donors } = useDonorsPageViewFields();
   const ids = donors.all.map((row) => row.id);
-  shownLists.push(ids);
+  shownLists.push(donors.all);
 
   return (
     <>
@@ -87,12 +103,22 @@ function listed() {
   return screen.getByRole("status", { name: "Listed" }).textContent;
 }
 
-async function openPartners(answer: (offset: number) => Page | Promise<Page>) {
+async function openPartners(
+  answer: (offset: number) => Page | Promise<Page>,
+  {
+    search = "",
+    saveNote,
+  }: { search?: string; saveNote?: (key: string | null) => Response } = {},
+) {
   const read = vi.fn(answer);
   onTestFinished(() => getQueryClient().clear());
-  serveWorkspace("missionary-1", (path) => {
+  serveWorkspace("missionary-1", (path, init) => {
     if (path.startsWith("/api/missionary/recurring")) {
       return Response.json({ support: [], truncated: false });
+    }
+
+    if (saveNote && init.method === "POST" && path.endsWith("/activities")) {
+      return saveNote(new Headers(init.headers).get("idempotency-key"));
     }
 
     const offset = /^\/api\/missionary\/donors\?limit=50&offset=(\d+)$/.exec(
@@ -107,13 +133,20 @@ async function openPartners(answer: (offset: number) => Page | Promise<Page>) {
   });
 
   render(
-    <QueryProvider>
-      <DonorsPageViewProvider>
-        <Probe />
-        <DonorsPageRoster />
-        <DonorsPageDetail />
-      </DonorsPageViewProvider>
-    </QueryProvider>,
+    <AppRouterContext value={router}>
+      <PathnameContext value="/donors">
+        <SearchParamsContext value={new URLSearchParams(search)}>
+          <QueryProvider>
+            <DonorsPageViewProvider>
+              <Probe />
+              <DonorsPageRoster />
+              <DonorsPageDetail />
+              <OpenPartnerFromLink />
+            </DonorsPageViewProvider>
+          </QueryProvider>
+        </SearchParamsContext>
+      </PathnameContext>
+    </AppRouterContext>,
   );
 
   await waitFor(() => expect(listed()).not.toBe(""));
@@ -130,6 +163,20 @@ const onePage = (donors: Donor[]): Page => ({
   nextOffset: null,
 });
 
+const partners = (length: number) =>
+  Array.from({ length }, (_, index) =>
+    createPartner(`p${index}`, `Partner ${index}`, {}),
+  );
+
+const people = partners(100);
+
+const pageOf = (list: Donor[], listMark: string, offset: number): Page => ({
+  donors: list.slice(offset, offset + 50),
+  hasMore: list.length > offset + 50,
+  nextOffset: list.length > offset + 50 ? offset + 50 : null,
+  listMark,
+});
+
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
 async function comeBack() {
@@ -140,6 +187,7 @@ async function comeBack() {
 
 beforeEach(() => {
   shownLists.length = 0;
+  router.replace.mockClear();
   vi.useFakeTimers({
     now: new Date("2026-12-28T12:00:00Z"),
     toFake: ["Date"],
@@ -234,24 +282,14 @@ describe("Partners reads its list again", () => {
 });
 
 describe("Partners reads its list from the start when it changed between two pages", () => {
-  const people = Array.from({ length: 100 }, (_, index) =>
-    createPartner(`p${index}`, `Partner ${index}`, {}),
-  );
-
-  const pageOf = (list: Donor[], listMark: string, offset: number): Page => ({
-    donors: list.slice(offset, offset + 50),
-    hasMore: list.length > offset + 50,
-    nextOffset: list.length > offset + 50 ? offset + 50 : null,
-    listMark,
-  });
-
   const everybody = people
     .map((row) => row.id)
     .toSorted()
     .join(" ");
 
   function expectNobodyTwice() {
-    for (const ids of shownLists) {
+    for (const rows of shownLists) {
+      const ids = rows.map((row) => row.id);
       expect(new Set(ids).size).toBe(ids.length);
     }
   }
@@ -355,7 +393,12 @@ describe("Partners reads its list from the start when it changed between two pag
     changing = false;
     const network = Promise.withResolvers<null>();
     answering = network.promise;
-    const again = screen.getByRole("button", { name: "Load the list again" });
+
+    const again = screen.getByRole("button", {
+      name: "Load the list again",
+      description: CHANGED,
+    });
+
     again.focus();
     fireEvent.click(again);
     await screen.findByRole("button", { name: /Loading partners/ });
@@ -373,5 +416,266 @@ describe("Partners reads its list from the start when it changed between two pag
     await waitFor(() => expect(listed()).toBe(everybody));
     await act(async () => {});
     expect(read.mock.calls).toEqual([[0], [50]]);
+  });
+
+  it("and never shows people of two versions together, nor opens a link to one who is left out, while it is read again", async () => {
+    const version = (name: string) =>
+      people.map((row) => ({ ...row, location: name }));
+
+    const restart = Promise.withResolvers<null>();
+    let reads = 0;
+
+    const read = await openPartners(
+      async (offset) => {
+        reads += 1;
+
+        if (reads > 2) {
+          await restart.promise;
+        }
+
+        const name = reads === 1 ? "before" : "after";
+
+        return pageOf(version(name), name, offset);
+      },
+      { search: "partner=p60" },
+    );
+
+    const expectOneVersion = () => {
+      for (const rows of shownLists) {
+        expect(new Set(rows.map((row) => row.location)).size).toBeLessThan(2);
+      }
+    };
+
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+    await act(async () => {});
+    expect(shownLists.at(-1)).toHaveLength(50);
+    expectOneVersion();
+    expect(router.replace).not.toHaveBeenCalled();
+
+    restart.resolve(null);
+    await waitFor(() => expect(listed()).toBe(everybody));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledOnce());
+    await screen.findByLabelText("Activity note");
+    expectOneVersion();
+  });
+
+  it.each([
+    [
+      "the list is loaded again",
+      async () => {
+        press("Load the list again");
+      },
+    ],
+    [
+      "the person comes back to the tab",
+      async () => {
+        later(STALE_AFTER);
+        await comeBack();
+      },
+    ],
+  ])(
+    "and a link to somebody on a later page asks for nothing once it stopped, until %s",
+    async (_when, goOn) => {
+      const many = partners(200);
+      let calm = false;
+      let round = -1;
+
+      const read = await openPartners(
+        (offset) => {
+          round += offset === 0 ? 1 : 0;
+
+          if (calm || round > 12) {
+            return pageOf(many, "calm", offset);
+          }
+
+          const sameUpTo = round === 0 || round % 6 === 5 ? 100 : 50;
+
+          return pageOf(
+            many,
+            `${offset < sameUpTo ? "early" : "late"} ${round}`,
+            offset,
+          );
+        },
+        { search: "partner=p180" },
+      );
+
+      await screen.findByText(CHANGED);
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 300);
+        });
+      });
+      expect(read).toHaveBeenCalledTimes(9);
+      expect(screen.getByText(CHANGED)).toBeDefined();
+      expect(router.replace).not.toHaveBeenCalled();
+
+      calm = true;
+      await goOn();
+      await screen.findByLabelText("Activity note");
+      expect(router.replace).toHaveBeenCalledOnce();
+      expect(read).toHaveBeenCalledTimes(13);
+    },
+  );
+});
+
+describe("An open partner on the second page of Partners", () => {
+  const note = () =>
+    screen.queryByLabelText<HTMLTextAreaElement>("Activity note")?.value;
+
+  const write = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Activity note"), {
+      target: { value },
+    });
+
+  async function readAgain() {
+    later(STALE_AFTER);
+    await comeBack();
+  }
+
+  it("keeps the note and its key while the list keeps changing, when it stops, and once it is calm", async () => {
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+    const keys: (string | null)[] = [];
+    let changing = false;
+    let reads = 0;
+
+    const read = await openPartners(
+      (offset) => {
+        reads += 1;
+
+        return pageOf(people, changing ? `mark ${reads}` : "calm", offset);
+      },
+      {
+        search: "partner=p60",
+        saveNote: (key) => {
+          keys.push(key);
+
+          return Response.json({ error: "Unavailable" }, { status: 503 });
+        },
+      },
+    );
+
+    const post = async () => {
+      const sent = keys.length;
+      const before = read.mock.calls.length;
+      fireEvent.click(screen.getByRole("button", { name: /Post/ }));
+      await waitFor(() => expect(keys).toHaveLength(sent + 1));
+      await waitFor(() =>
+        expect(read.mock.calls.length).toBeGreaterThan(before),
+      );
+      await act(async () => {});
+    };
+
+    await screen.findByLabelText("Activity note");
+    write("Called");
+    await post();
+
+    changing = true;
+    await readAgain();
+    await screen.findByText(CHANGED);
+    expect(note()).toBe("Called");
+
+    await post();
+    await screen.findByText(CHANGED);
+    expect(note()).toBe("Called");
+
+    changing = false;
+    press("Load the list again");
+    await waitFor(() => expect(screen.queryByText(CHANGED)).toBeNull());
+    expect(shownLists.at(-1)).toHaveLength(100);
+    expect(note()).toBe("Called");
+
+    await post();
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+  });
+
+  it("stays while a read misses them, and is gone with the note once a settled list does not hold them", async () => {
+    let list = people;
+    let mark = "one";
+    let restart = Promise.resolve(null);
+    let shifting = false;
+    let release: (value: null) => void = () => undefined;
+
+    const read = await openPartners(
+      async (offset) => {
+        if (shifting && offset === 50) {
+          shifting = false;
+          list = people.slice(1);
+          mark = "two";
+          const held = Promise.withResolvers<null>();
+          release = held.resolve;
+          restart = held.promise;
+
+          return pageOf(list, mark, offset);
+        }
+
+        await restart;
+
+        return pageOf(list, mark, offset);
+      },
+      { search: "partner=p50" },
+    );
+
+    await screen.findByLabelText("Activity note");
+    write("Called");
+
+    shifting = true;
+    await readAgain();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(5));
+    await act(async () => {});
+    expect(note()).toBe("Called");
+
+    release(null);
+    await waitFor(() => expect(shownLists.at(-1)).toHaveLength(99));
+    expect(note()).toBe("Called");
+
+    list = people.filter((row) => row.id !== "p50");
+    mark = "three";
+    await readAgain();
+    await waitFor(() => expect(note()).toBeUndefined());
+
+    list = people;
+    mark = "four";
+    await readAgain();
+    await waitFor(() => expect(note()).toBe(""));
+  });
+
+  it("follows the newest answer about them, also from a page the list leaves out", async () => {
+    let list = people;
+    let mark = "one";
+    let restart = Promise.resolve(null);
+    const held = Promise.withResolvers<null>();
+    let changing = false;
+
+    const read = await openPartners(
+      async (offset) => {
+        if (changing && offset === 50) {
+          changing = false;
+          list = people.map((row) =>
+            row.id === "p60" ? { ...row, is_anonymous: true } : row,
+          );
+          mark = "two";
+          restart = held.promise;
+
+          return pageOf(list, mark, offset);
+        }
+
+        await restart;
+
+        return pageOf(list, mark, offset);
+      },
+      { search: "partner=p60" },
+    );
+
+    await screen.findByLabelText("Activity note");
+    expect(document.body.textContent).toContain("Partner 60");
+
+    changing = true;
+    await readAgain();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(5));
+    await act(async () => {});
+    expect(document.body.textContent).not.toContain("Partner 60");
+    expect(document.body.textContent).toContain("Anonymous partner");
+    held.resolve(null);
   });
 });

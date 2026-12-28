@@ -27,7 +27,10 @@ export function PartnerLink({
   const router = useRouter();
   const pathname = usePathname();
   const partnerId = searchParams.get("partner");
-  const { all, hasMore, isLoadingMore, loadMore, selectById } = view.donors;
+
+  const { all, hasMore, isLoadingMore, listChanged, loadMore, selectById } =
+    view.donors;
+
   const { isLoading, error, notSetUp } = view.status;
   const loadedIds = React.useMemo(() => all.map((donor) => donor.id), [all]);
 
@@ -37,7 +40,7 @@ export function PartnerLink({
           isLoading,
           hasError: Boolean(error),
           hasMore,
-          isLoadingMore,
+          isLoadingMore: isLoadingMore || listChanged,
         })
       : null;
 
@@ -50,10 +53,10 @@ export function PartnerLink({
   const failed = Boolean(error);
 
   React.useEffect(() => {
-    if (notSetUp || failed) {
+    if (notSetUp || failed || listChanged) {
       requestedAtCountRef.current = null;
     }
-  }, [notSetUp, failed]);
+  }, [notSetUp, failed, listChanged]);
 
   React.useEffect(() => {
     if (!partnerId) {

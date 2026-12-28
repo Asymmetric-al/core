@@ -334,11 +334,19 @@ export function useMissionaryDonorRows(
   const data = useMemo(() => {
     const rows =
       pages
-        ?.filter((page) => !listChanged || page.listMark === pages[0]?.listMark)
+        ?.filter((page) => page.listMark === pages[0]?.listMark)
         .flatMap((page) => page.donors) ?? [];
 
     return [...new Map(rows.map((row) => [row.id, row])).values()];
-  }, [pages, listChanged]);
+  }, [pages]);
+
+  const leftOut = useMemo(
+    () =>
+      pages
+        ?.filter((page) => page.listMark !== pages[0]?.listMark)
+        .flatMap((page) => page.donors) ?? [],
+    [pages],
+  );
 
   const roster = { queryKey: options.queryKey, exact: true };
 
@@ -505,6 +513,8 @@ export function useMissionaryDonorRows(
 
   return {
     data,
+    leftOut,
+    isSettled: !changed,
     hasMore: query.hasNextPage || changed,
     isLoadingMore:
       query.isFetchingNextPage || settling || (listChanged && query.isFetching),

@@ -684,6 +684,7 @@ function DonorRosterLoadMore({
   >["donors"]["listChanged"];
   buttonRef: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const listChangedId = React.useId();
   const idleLabel = listChanged ? "Load the list again" : "Load more partners";
 
   return (
@@ -692,7 +693,11 @@ function DonorRosterLoadMore({
     !isLoading && (
       <div className="flex flex-col gap-3 border-t border-border p-3 shrink-0">
         {listChanged ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p
+            id={listChangedId}
+            role="status"
+            className="text-sm text-muted-foreground"
+          >
             Your list changed while it was loading, so some partners are missing
             here.
           </p>
@@ -702,6 +707,7 @@ function DonorRosterLoadMore({
           variant="outline"
           size="sm"
           onClick={loadMoreDonors}
+          aria-describedby={listChanged ? listChangedId : undefined}
           disabled={isLoadingMoreDonors}
           focusableWhenDisabled
           className="w-full"
