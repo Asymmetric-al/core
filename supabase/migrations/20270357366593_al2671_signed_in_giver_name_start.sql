@@ -46,7 +46,7 @@ SET search_path = ''
 AS $function$
   SELECT COALESCE((
            SELECT CASE
-                    WHEN donor.giving_preferences IS NULL THEN FALSE
+                    WHEN COALESCE(donor.giving_preferences, 'null'::jsonb) = 'null'::jsonb THEN FALSE
                     WHEN pg_catalog.jsonb_typeof(donor.giving_preferences) <> 'object' THEN TRUE
                     ELSE COALESCE(
                       donor.giving_preferences -> 'defaultAnonymousToRecipient', 'null'::jsonb

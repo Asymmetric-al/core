@@ -153,7 +153,7 @@ const NEWS_DESCRIPTION =
   "Stories, newsletters and the occasional appeal from the organization.";
 
 const SHOW_NAME_DESCRIPTION =
-  "Each gift you make while signed in starts with this choice, and you can change it at checkout. When your name is hidden, missionaries see “Anonymous partner”. Gifts you already gave, and monthly gifts you already started, keep their own choice: to hide or show your name on an earlier gift, ask your organization’s staff. A missionary who added you as a partner before you gave to them also follows this switch.";
+  "Each gift you make while signed in starts with this choice, and you can change it at checkout. When your name is hidden, missionaries see “Anonymous partner”. Gifts you already gave, and monthly gifts you already started, keep their own choice: to hide or show your name on an earlier gift, ask your organization’s staff. It also applies to missionaries who added you as a partner before you gave to them, and to missionaries whose updates you ask to follow.";
 
 const RECEIPTS_NOT_EMAILED =
   "Receipts are not emailed to you while your record is marked do-not-email. Turning this on removes that mark. You can still download your receipts.";

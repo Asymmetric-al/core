@@ -431,6 +431,7 @@ test.each([
       /while signed in starts with this choice, and you can change it at checkout/,
       /Gifts you already gave, and monthly gifts you already started, keep their own choice/,
       /on an earlier gift, ask your organization’s staff/,
+      /also applies to missionaries who added you as a partner before you gave to them, and to missionaries whose updates you ask to follow\.$/,
     ]) {
       expect(screen.getByText(words)).toBeTruthy();
     }

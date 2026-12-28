@@ -554,6 +554,10 @@ function askGiving(
   });
 }
 
+function keepHiddenName(choice: boolean | null) {
+  return choice || null;
+}
+
 function nameStartOf(
   value: CheckoutJsonRecord[string],
   surface: CheckoutSurface,
@@ -2036,6 +2040,7 @@ function GiveForm(props: {
 
           setTouched(true);
           setOutcome(null);
+          setAnonymousChoice(keepHiddenName);
         }}
       />
     );
@@ -2915,6 +2920,7 @@ function CheckoutGift(
     }
 
     setHeld(null);
+    donorDetails.setAnonymousChoice(keepHiddenName);
   };
 
   const signInFirst =

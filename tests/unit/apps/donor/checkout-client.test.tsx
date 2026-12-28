@@ -1061,6 +1061,37 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       },
     );
 
+    it.each([
+      ["hide", true, HIDDEN_NOTE],
+      ["unread", true, UNREAD_NOTE],
+      ["show", true, null],
+    ] as const)(
+      "with a setting of %s, a gift after one with the other choice starts with the box at %s",
+      async (nameStart, ticked, note) => {
+        answerWith(nameStart);
+        donateAnswers = [created(SECRET), created("pi_2_secret_def")];
+        render(<CheckoutPageClient {...signedIn()} />);
+        fireEvent.click(await box());
+        await expect(give("Give $25.00")).resolves.toMatchObject({
+          isAnonymous: nameStart === "show",
+        });
+        await screen.findByText("Your gift was received.");
+        fireEvent.click(screen.getByRole("button", { name: "Give again" }));
+        expect((await box()).getAttribute("aria-checked")).toBe(String(ticked));
+
+        for (const text of [HIDDEN_NOTE, UNREAD_NOTE]) {
+          expect(screen.queryAllByText(text)).toHaveLength(
+            text === note ? 1 : 0,
+          );
+        }
+
+        calls.length = 0;
+        await expect(give("Give $25.00")).resolves.toMatchObject({
+          isAnonymous: ticked,
+        });
+      },
+    );
+
     it("a monthly gift starts from the setting too", async () => {
       answerWith("hide");
       render(<CheckoutPageClient {...signedIn({ monthly: true })} />);

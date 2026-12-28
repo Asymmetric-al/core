@@ -13,8 +13,9 @@ import {
 } from "vitest";
 
 import { commitment } from "../issue-2685/monthly-commitment-fixture";
+import { donorPortal } from "../issue-2682/donor-screen";
 import { postingKit } from "./donor-giving-posting-harness";
-import { readRow } from "./postgres-result";
+import { readRow, readRowId, readText } from "./postgres-result";
 import { namedGiversKit } from "./worker-named-givers-fixture";
 import {
   ADMIN_URL,
@@ -196,8 +197,37 @@ describe.skipIf(!ADMIN_URL)(
       return readRow(rows[0]).answer;
     }
 
+    async function donorLogin(side: Side, user: unknown): Promise<Staff> {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.profiles (id, user_id, tenant_id, email)
+         VALUES ($1::uuid, $1::uuid, $2, $1::uuid::text || '@donor.test') ON CONFLICT DO NOTHING`,
+        [user, side.tenant],
+      );
+
+      const { rows } = await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+         VALUES ($1, $2, 'donor', true) RETURNING id`,
+        [user, side.tenant],
+      );
+
+      return {
+        user: readText(user),
+        tenant: side.tenant,
+        assignment: readRowId(rows[0]),
+      };
+    }
+
+    async function settingsHideName(login: Staff) {
+      const { donor } = await donorPortal(db, login);
+
+      return donor.givingPreferences.defaultAnonymousToRecipient === true;
+    }
+
     it.each([
       ["never set", "{}", false],
+      ["never written", null, false],
+      ["empty", "null", false],
       ["cleared", '{"defaultAnonymousToRecipient": null}', false],
       ["show my name", '{"defaultAnonymousToRecipient": false}', false],
       ["hide my name", '{"defaultAnonymousToRecipient": true}', true],
@@ -207,8 +237,9 @@ describe.skipIf(!ADMIN_URL)(
         true,
       ],
       ["a list in place of the settings", "[]", true],
+      ["a text in place of the settings", '"hidden"', true],
     ])(
-      "starts a gift to a fund or a missionary from the giver's setting: %s",
+      "starts a gift to a fund or a missionary from the giver's setting, and shows the same in Settings: %s",
       (_label, preferences, unnamed) =>
         inTx(db, async () => {
           const { A } = await kit.world();
@@ -221,6 +252,39 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             startsUnnamed({ worker: owner.worker }, user),
           ).resolves.toBe(unnamed);
+          await expect(
+            donorLogin(A, user).then(settingsHideName),
+          ).resolves.toBe(unnamed);
+        }),
+    );
+
+    it.each(["[]", '{"defaultAnonymousToRecipient": "no"}'])(
+      "writes a whole setting when the donor saves over %s",
+      (stored) =>
+        inTx(db, async () => {
+          const { A } = await kit.world();
+          const user = await signedInGiver(A, stored);
+          const login = await donorLogin(A, user);
+
+          for (const hidden of [false, true]) {
+            const saved = await asCaller(
+              db,
+              login,
+              "SELECT public.update_donor_portal_profile($1, '{}'::jsonb, $2::jsonb)",
+              [
+                A.tenant,
+                JSON.stringify({
+                  giving_preferences: { defaultAnonymousToRecipient: hidden },
+                }),
+              ],
+            );
+
+            expect(saved.ok, saved.message).toBe(true);
+            await expect(settingsHideName(login)).resolves.toBe(hidden);
+            await expect(startsUnnamed({ fund: A.fund }, user)).resolves.toBe(
+              hidden,
+            );
+          }
         }),
     );
 
