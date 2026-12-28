@@ -316,3 +316,11 @@ export type {
   Tick,
   Upload,
 } from "./imports";
+
+export {
+  PARTY_KIND_LIMIT,
+  partyKindRequestSchema,
+  readPartyKindAnswer,
+} from "./crm-party-kind";
+
+export type { PartyKindRequest, PartyKindResult } from "./crm-party-kind";
