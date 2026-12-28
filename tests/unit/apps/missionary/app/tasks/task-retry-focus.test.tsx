@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { useTasks } from "@asym/lib/hooks";
 import type { Task } from "@asym/lib/hooks/use-tasks";
 import { DonorTasks } from "../../../../../../apps/missionary/app/donors/donor-tasks";
@@ -17,7 +17,7 @@ import TasksPage, {
   useTasksPageView,
 } from "../../../../../../apps/missionary/app/tasks/page-client";
 import { renderLoaded } from "../../task-server";
-import { serveTasks, taskList } from "./task-requests";
+import { jsonBody, serveTasks, taskList } from "./task-requests";
 import type { TaskAnswer } from "./task-requests";
 
 afterEach(cleanup);
@@ -324,4 +324,275 @@ test("the donor panel marks stale tasks, keeps them while retrying and returns t
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Add task" }),
   );
+});
+
+function completions(count: number) {
+  return Array.from({ length: count }, (_, index): Task => ({
+    ...task,
+    id: `done-${index + 1}`,
+    title: `Completion ${index + 1}`,
+    donor_id: "donor-1",
+    status: "completed",
+    row_version: 1,
+    sort_key: index,
+  }));
+}
+
+test("keeps older completions visible when their retry finishes before open tasks", async () => {
+  const rows = [{ ...task, donor_id: "donor-1" }, ...completions(55)];
+  const pending = Promise.withResolvers<TaskAnswer>();
+  let open: TaskAnswer | Promise<TaskAnswer> = rows;
+  let older: TaskAnswer = rows;
+  serveTasks((path) => {
+    if (path.includes("view=open")) {
+      return open;
+    }
+
+    return path.includes("cursor=") ? older : rows;
+  });
+  const { getQueryClient } = await import("@asym/database/providers");
+  const client = getQueryClient();
+  const views = ["missionary", "tasks", "view"];
+  await renderLoaded(<DonorTasks donorId="donor-1" donorName="Dawn" />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Load more tasks: Completed" }),
+  );
+  await screen.findByText("Completion 55");
+  older = Response.json({ error: "Busy" }, { status: 503 });
+  await act(() => client.refetchQueries({ queryKey: views }));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByText("Completion 55")).toBeTruthy();
+  older = rows;
+  open = pending.promise;
+  fireEvent.click(retry);
+  await waitFor(() => {
+    expect(client.isFetching({ queryKey: [...views, { view: "open" }] })).toBe(
+      1,
+    );
+    expect(
+      client.getQueryCache().find({
+        queryKey: [...views, { view: "completed" }],
+        exact: false,
+      })?.state.status,
+    ).toBe("success");
+  });
+
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+  expect.soft(screen.queryByText("Completion 55")).toBeTruthy();
+  expect.soft(screen.queryByText("Call partner")).toBeTruthy();
+  await act(async () => pending.resolve(rows));
+  await waitFor(() => expect(retry.isConnected).toBe(false));
+  expect(screen.getByText("Completion 55")).toBeTruthy();
+});
+
+test.each([403, 404, 410])(
+  "withdraws the partner task confirmation when the next page returns %i",
+  async (status) => {
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    onTestFinished(() => error.mockRestore());
+    const rows = completions(6);
+    const page = Promise.withResolvers<Response>();
+    const sent: string[] = [];
+    serveTasks(
+      (path) => (path.includes("cursor=") ? page.promise : rows),
+      (path, init) => {
+        sent.push(`${init.method} ${path}`);
+
+        return Response.json({ error: "Access refused" }, { status: 403 });
+      },
+    );
+    await renderLoaded(<DonorTasks donorId="donor-1" donorName="Dawn" />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Load more tasks: Completed" }),
+    );
+    await screen.findByRole("button", { name: "Loading tasks: Completed" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete Completion 1" }),
+    );
+    await screen.findByRole("alertdialog", { name: "Delete Completion 1?" });
+    await act(async () =>
+      page.resolve(Response.json({ error: "Access refused" }, { status })),
+    );
+    await screen.findByText("Couldn’t load tasks for Dawn.");
+    expect(screen.queryByText("Completion 1")).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Delete task" })).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(sent).toEqual([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByText("Completion 1");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  },
+);
+
+test("closes the partner task editor when a pending page withdraws access", async () => {
+  const error = vi.spyOn(console, "error").mockReturnValue();
+  onTestFinished(() => error.mockRestore());
+  const rows = [{ ...task, donor_id: "donor-1" }, ...completions(6)];
+  const page = Promise.withResolvers<Response>();
+  serveTasks((path) => (path.includes("cursor=") ? page.promise : rows));
+  await renderLoaded(<DonorTasks donorId="donor-1" donorName="Dawn" />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Load more tasks: Completed" }),
+  );
+  await screen.findByRole("button", { name: "Loading tasks: Completed" });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Actions for Call partner" }),
+  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  await screen.findByRole("dialog", { name: "Edit Task" });
+  await act(async () =>
+    page.resolve(Response.json({ error: "Access refused" }, { status: 403 })),
+  );
+  await screen.findByText("Couldn’t load tasks for Dawn.");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("Call partner");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("restores the partner edit after a worker setup interruption and a failed completed read", async () => {
+  const rows = [{ ...task, donor_id: "donor-1" }, ...completions(1)];
+  let completed: TaskAnswer = rows;
+  serveTasks((path) => (path.includes("view=completed") ? completed : rows));
+  const { getQueryClient } = await import("@asym/database/providers");
+  const client = getQueryClient();
+  const queryKey = ["missionary", "tasks", "view"];
+  const notSetUp = vi.fn<() => void>();
+  await renderLoaded(
+    <DonorTasks donorId="donor-1" donorName="Dawn" onNotSetUp={notSetUp} />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Actions for Call partner" }),
+  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  await screen.findByRole("dialog", { name: "Edit Task" });
+  fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
+    target: { value: "Call after lunch" },
+  });
+
+  completed = Response.json(
+    { code: "WORKER_RECORD_NOT_SET_UP", error: "Not set up" },
+    { status: 409 },
+  );
+  await act(() =>
+    client.refetchQueries({ queryKey: [...queryKey, { view: "completed" }] }),
+  );
+  await waitFor(() => expect(notSetUp).toHaveBeenCalledWith());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  completed = Response.json({ error: "Busy" }, { status: 503 });
+  await act(() => client.refetchQueries({ queryKey }));
+  await screen.findByText("Couldn’t load tasks for Dawn.");
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  completed = rows;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("Call partner");
+  await screen.findByRole("dialog", { name: "Edit Task" });
+  expect(screen.getByDisplayValue("Call after lunch")).toBeTruthy();
+});
+
+test("reopening a stale completed row sends its own version instead of a newer active row", async () => {
+  const error = vi.spyOn(console, "error").mockReturnValue();
+  onTestFinished(() => error.mockRestore());
+  const initial = completions(7);
+  const older = initial[5];
+
+  if (!older) {
+    throw new Error("Expected sixth completion");
+  }
+
+  const movedVersion = 2;
+
+  const moved: Task = {
+    ...older,
+    status: "waiting",
+    row_version: movedVersion,
+  };
+
+  let rows = initial;
+  let failContinuation = false;
+  const writes: { path: string; body: ReturnType<typeof jsonBody> }[] = [];
+
+  serveTasks(
+    (path) => {
+      if (failContinuation && path.includes("cursor=")) {
+        return Response.json({ error: "Busy" }, { status: 503 });
+      }
+
+      return rows;
+    },
+    (path, init) => {
+      const body = jsonBody(init);
+      writes.push({ path, body });
+
+      if (body.expectedVersion !== movedVersion) {
+        return Response.json(
+          {
+            code: "task_changed",
+            error: "This task was changed in the meantime.",
+            task: moved,
+          },
+          { status: 409 },
+        );
+      }
+
+      return Response.json({
+        rowVersion: movedVersion + 1,
+        task: {
+          ...moved,
+          status: "not_started",
+          row_version: movedVersion + 1,
+        },
+      });
+    },
+  );
+
+  const { getQueryClient } = await import("@asym/database/providers");
+  const client = getQueryClient();
+  await renderLoaded(<DonorTasks donorId="donor-1" donorName="Dawn" />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Load more tasks: Completed" }),
+  );
+  await screen.findByText("Completion 6");
+
+  rows = [...initial.slice(0, 5), moved, ...initial.slice(6)];
+  failContinuation = true;
+  await act(() =>
+    client.refetchQueries({ queryKey: ["missionary", "tasks", "view"] }),
+  );
+  await screen.findByRole("button", { name: "Retry" });
+
+  const staleCompletedCheckbox = screen.getByRole("checkbox", {
+    name: "Mark Completion 6 complete",
+    checked: true,
+  });
+
+  await screen.findByRole("checkbox", {
+    name: "Mark Completion 6 complete",
+    checked: false,
+  });
+
+  fireEvent.click(staleCompletedCheckbox);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toEqual({
+    path: "/api/missionary/tasks/done-6",
+    body: { status: "not_started", expectedVersion: 1 },
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Mark Completion 6 complete",
+        checked: true,
+      }),
+    ).toBeNull(),
+  );
+  expect(
+    screen.getByRole("checkbox", {
+      name: "Mark Completion 6 complete",
+      checked: false,
+    }),
+  ).toBeTruthy();
 });
