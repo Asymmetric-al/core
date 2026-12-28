@@ -12199,11 +12199,14 @@ export type Database = {
           id: string;
           import_archived_at: string | null;
           import_batch_id: string | null;
+          lifecycle_status: string;
+          merged_into_party_id: string | null;
           party_kind: string | null;
           party_kind_source: string | null;
           public_alias: string | null;
           security_level: string;
           security_level_source: string;
+          tags: string[];
           tenant_id: string;
           updated_at: string;
         };
@@ -12215,11 +12218,14 @@ export type Database = {
           id?: string;
           import_archived_at?: string | null;
           import_batch_id?: string | null;
+          lifecycle_status?: string;
+          merged_into_party_id?: string | null;
           party_kind?: string | null;
           party_kind_source?: string | null;
           public_alias?: string | null;
           security_level?: string;
           security_level_source?: string;
+          tags?: string[];
           tenant_id: string;
           updated_at?: string;
         };
@@ -12230,15 +12236,25 @@ export type Database = {
           id?: string;
           import_archived_at?: string | null;
           import_batch_id?: string | null;
+          lifecycle_status?: string;
+          merged_into_party_id?: string | null;
           party_kind?: string | null;
           party_kind_source?: string | null;
           public_alias?: string | null;
           security_level?: string;
           security_level_source?: string;
+          tags?: string[];
           tenant_id?: string;
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "parties_merged_into_fk";
+            columns: ["tenant_id", "merged_into_party_id", "party_kind"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id", "party_kind"];
+          },
           {
             foreignKeyName: "parties_tenant_id_fkey";
             columns: ["tenant_id"];

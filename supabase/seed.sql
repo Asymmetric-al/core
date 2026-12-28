@@ -92,6 +92,7 @@ BEGIN
   END IF;
 END;
 $relationships$;
+DELETE FROM public.donor_merge_candidates;
 DELETE FROM public.donors;
 DELETE FROM public.missionaries;
 DELETE FROM public.parties;
@@ -994,6 +995,64 @@ BEGIN
   END IF;
 END;
 $relationships$;
+
+-- Two candidates for staff review and three completed merges. Earlier releases
+-- can replay this seed before the lifecycle columns exist.
+DO $lifecycle$
+DECLARE
+  demo constant uuid := '00000000-0000-0000-0000-000000000001';
+  harbor constant uuid := '00000000-0000-0000-0000-000000000002';
+  stamp constant timestamptz := '2026-12-01T09:00:00Z';
+  person_copy constant uuid := 'a6060000-0000-0000-0000-0000000000d1';
+  church_copy constant uuid := 'a6060000-0000-0000-0000-0000000000d2';
+  old_home constant uuid := 'a6060000-0000-0000-0000-0000000000f3';
+  old_church constant uuid := 'a6060000-0000-0000-0000-0000000000f4';
+BEGIN
+  IF EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'public.parties'::regclass
+             AND attname = 'lifecycle_status' AND NOT attisdropped) THEN
+    UPDATE public.parties p SET tags = d.tags
+      FROM public.donors d WHERE (d.tenant_id, d.party_id) = (p.tenant_id, p.id) AND d.tags IS NOT NULL;
+
+    UPDATE public.parties SET lifecycle_status = 'inactive'
+     WHERE id IN ('23000000-0000-0000-0000-000000000008', '24000000-0000-0000-0000-000000000002');
+    UPDATE public.parties SET lifecycle_status = 'archived'
+     WHERE id IN ('23000000-0000-0000-0000-000000000009', '24000000-0000-0000-0000-000000000003');
+    UPDATE public.parties SET lifecycle_status = 'deceased' WHERE id = '23000000-0000-0000-0000-000000000010';
+
+    INSERT INTO public.parties (tenant_id, id, display_name, party_kind, party_kind_source, lifecycle_status, created_at, updated_at)
+    VALUES (harbor, 'a6060000-0000-0000-0000-0000000000b1', 'Lee Stone', 'person', 'staff', 'deceased', stamp, stamp),
+           (demo, person_copy, 'Casey J. Brooks', 'person', 'staff', 'active', stamp, stamp),
+           (demo, church_copy, 'Reese Carter Church', NULL, NULL, 'active', stamp, stamp);
+
+    -- The church donor documents the kind and creates its organization profile.
+    INSERT INTO public.donors (id, tenant_id, party_id, name, phone, email, type, status, created_at, updated_at)
+    SELECT pair.incoming, demo, p.id, p.display_name, d.phone, NULL, d.type, 'active', stamp, stamp
+      FROM (VALUES
+        ('30000000-0000-0000-0000-000000000004'::uuid, '31000000-0000-0000-0000-0000000000d1'::uuid, person_copy),
+        ('30000000-0000-0000-0000-000000000005'::uuid, '31000000-0000-0000-0000-0000000000d2'::uuid, church_copy)
+      ) pair(original, incoming, copy)
+      JOIN public.donors d ON d.tenant_id = demo AND d.id = pair.original
+      JOIN public.parties p ON p.tenant_id = demo AND p.id = pair.copy;
+
+    INSERT INTO public.donor_merge_candidates
+      (id, tenant_id, existing_donor_id, incoming_donor_id, confidence, status, signals, created_at)
+    VALUES ('a6060000-0000-0000-0000-0000000000c1', demo, '30000000-0000-0000-0000-000000000004',
+            '31000000-0000-0000-0000-0000000000d1', 'possible', 'open', '[{"signal":"name_phone"}]', stamp),
+           ('a6060000-0000-0000-0000-0000000000c2', demo, '30000000-0000-0000-0000-000000000005',
+            '31000000-0000-0000-0000-0000000000d2', 'possible', 'open', '[{"signal":"name_phone"}]', stamp);
+
+    INSERT INTO public.parties (tenant_id, id, display_name, party_kind, party_kind_source, merged_into_party_id, created_at, updated_at)
+    VALUES (demo, 'a6060000-0000-0000-0000-0000000000f1', 'C. Brooks', 'person', 'staff',
+            '23000000-0000-0000-0000-000000000004', stamp, stamp),
+           (demo, old_home, 'Oak Street Family', 'household', 'staff',
+            '24000000-0000-0000-0000-000000000001', stamp, stamp),
+           (demo, old_church, 'R. Carter Church', 'org', 'staff',
+            '23000000-0000-0000-0000-000000000005', stamp, stamp);
+    INSERT INTO public.households (tenant_id, id, created_at, updated_at) VALUES (demo, old_home, stamp, stamp);
+    INSERT INTO public.org_profiles (tenant_id, id, org_type, created_at, updated_at) VALUES (demo, old_church, 'church', stamp, stamp);
+  END IF;
+END;
+$lifecycle$;
 
 WITH fund_seed AS (
   SELECT

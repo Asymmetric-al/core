@@ -71,10 +71,7 @@ or any other permission.
 Staff can read these relationships only in the selected organization.
 [The grant contract](tenant-guard.md#party-kinds-and-relationships-al-570)
 covers the owner-only functions. The new record types expose no fields through
-a surface projection. There is no merge or redirect here. Future merges must
-exclude parties with unknown kinds. They must account for the subtype,
-household head and members, organization contacts, donor, ministry assignment
-and account links before moving a reference.
+a surface projection.
 
 ## Erasing a person
 
@@ -82,3 +79,36 @@ Beyond `parties`, `donors` and `missionaries`, check household memberships,
 the head of each household and organization contacts, including ended
 relationships. A household's name or an organization's legal name can also
 contain the person's name.
+
+## Lifecycle, tags and the surviving party
+
+A party starts with `lifecycle_status = 'active'`. Staff can also record
+`inactive`, `archived` or `deceased`. A giving state and a stage of cultivation
+belong outside this field. An import withdrawal stays in `import_archived_at`.
+It does not change the lifecycle. The `tags` column is a flat text array that
+starts empty. Keep contact data out of these fields.
+
+A party starts with a NULL `merged_into_party_id`. Read merged from a non-NULL
+pointer, never from a status. The foreign key matches tenant, survivor ID and
+kind. The source must have a known kind and cannot point to itself. A chain is
+valid. A referenced survivor cannot be deleted. Staff retain the same read
+access to archived, deceased and merged parties in their organization.
+
+A donor redirect also requires two parties of the same known kind. Each
+redirect locks the donors in ID order. Moving a donor checks every redirect
+that names it at either end. A change of reference must account for the
+subtype, household head and members, organization contacts, donor, ministry
+assignment and account links.
+
+For staff, `authz.staff_party_name` shows the trimmed display name at standard
+and sensitive levels, with “Name not set” for a blank name. At every other
+level, including NULL, it uses the trimmed public alias or “Name withheld”.
+The [function grants](function-execute-grants/al-2278-party-lifecycle.md)
+give no additional access to party rows.
+
+The demo keeps the original parties and account links. Two additional donors
+have open review pairs, one person and one church. Three parties without
+donors point to the surviving person, household and church.
+
+Rollback refuses to drop the columns while any party has a survivor, a
+lifecycle other than active or at least one tag.

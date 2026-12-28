@@ -1,8 +1,10 @@
 -- AL-2278. Parties start active with an empty text array of tags and no survivor.
 -- Locks. ACCESS EXCLUSIVE on parties for metadata only. Validate in a later file.
 -- Installing triggers takes SHARE ROW EXCLUSIVE on donors and donor_merge_redirects.
--- Recovery. Safe to replay after commit. The column and constraint guards preserve
--- existing values and validation, and field policies keep their original rows.
+-- Recovery. A second run succeeds and changes nothing. This file has committed
+-- if this returns true:
+--   SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.donors'::regclass
+--     AND tgname = 'donors_guard_redirected_move');
 -- Down: rollback_20270357472000_al2278_party_lifecycle.sql after the index.
 
 BEGIN;
