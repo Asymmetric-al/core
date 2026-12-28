@@ -7,12 +7,14 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import {
+  FILE_HAS_TO_WAIT,
   SHOWS_WORDS,
   accountTitle,
   balanceWords,
   excessWords,
   findingWords,
   fundNames,
+  waitsForFile,
 } from "./opening-words";
 import { counted } from "./bank-words";
 import { TickBox } from "./books-form";
@@ -165,6 +167,7 @@ function LineItem({
   id,
   line,
   files,
+  filesCanBeAdded,
   findings,
   nameOf,
   onEdit,
@@ -173,6 +176,7 @@ function LineItem({
   id: string;
   line: OpeningReviewLine;
   files: OpeningReview["files"];
+  filesCanBeAdded: boolean;
   findings: readonly OpeningFinding[];
   nameOf: (fundId: string) => string;
   onEdit: ((line: number) => void) | null;
@@ -192,6 +196,9 @@ function LineItem({
             </Missing>
           ))}
         </ul>
+      ) : null}
+      {waitsForFile(findings, filesCanBeAdded) ? (
+        <p className="text-muted-foreground">{FILE_HAS_TO_WAIT}</p>
       ) : null}
       {onEdit ? (
         <div className="flex flex-wrap gap-2">
@@ -282,6 +289,7 @@ export function OpeningLines({
         id={id}
         line={line}
         files={review.files}
+        filesCanBeAdded={review.filesCanBeAdded}
         findings={missing.get(line.line) ?? []}
         nameOf={nameOf}
         onEdit={onEdit}

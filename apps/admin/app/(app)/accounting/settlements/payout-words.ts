@@ -251,7 +251,7 @@ export function bankInWords({
   }
 
   if (bankAccountCount === 0) {
-    return `No bank account in ${payout.currency.toUpperCase()} is set up in Accounting yet. Add one there and import its statement.`;
+    return `No bank account in ${payout.currency.toUpperCase()} is set up in Accounting yet. Add one there, then its bank activity.`;
   }
 
   const same = bankLines.filter(({ differenceMinor }) => differenceMinor === 0);

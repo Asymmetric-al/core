@@ -495,7 +495,11 @@ export function OpeningLineForm({
           onChange={(fileId) =>
             change({ fileId: fileId === NO_FILE ? "" : fileId })
           }
-          description="You add files under “Files that show your balances”."
+          description={
+            review.filesCanBeAdded
+              ? "You add files under “Files that show your balances”."
+              : "Files can’t be added yet. You can save this line now, and choose its file once that opens."
+          }
         />
       </LockedFields>
       {missing ? null : children}
