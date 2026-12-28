@@ -38,11 +38,11 @@ import type { Side } from "./wp8a-rest2a-harness";
 
 type Plan = ReturnType<typeof explainPlan>;
 
-const FINISHED_MESSAGES = 14_000;
+const FINISHED_MESSAGES = 28_000;
 const OTHER_GIFTS = 3000;
 const OTHER_OPEN_TASKS = 200;
 const MOST_ROWS = 300;
-const MOST_PAGES = 2000;
+const MOST_INDEX_PAGES = 150;
 
 const TABLES = [
   "stripe_connect_events",
@@ -76,6 +76,12 @@ const INDEXES = [
   },
 ];
 
+const INDEXES_BY_CONTENT = [
+  "parked_work_signed_object",
+  "parked_work_signed_operation",
+  "stripe_connect_events_reversal_messages_idx",
+];
+
 const LOOKUPS = [
   "private.invoice_was_not_recurring(uuid,text,boolean,text)",
   "private.payment_messages(uuid,text,boolean,text,uuid)",
@@ -107,9 +113,13 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
+const readsRowsOfOneIndex = ({ "Node Type": type, Plans = [] }: Plan) =>
+  type === "Bitmap Heap Scan" &&
+  Plans[0]?.["Node Type"] === "Bitmap Index Scan";
+
 const nodes = (plan: Plan): Plan[] => [
   plan,
-  ...(plan.Plans ?? []).flatMap(nodes),
+  ...(readsRowsOfOneIndex(plan) ? [] : (plan.Plans ?? []).flatMap(nodes)),
 ];
 
 const rowsExamined = (scan: Plan) =>
@@ -159,7 +169,8 @@ describe.skipIf(!ADMIN_URL)(
          SELECT md5($1::text || n)::uuid, $1::uuid, 'evt_' || md5($1::text || n), of.type, false, $2::text,
                 now() - make_interval(mins => n), repeat('a', 64),
                 jsonb_build_object('data', jsonb_build_object('object', jsonb_build_object(
-                  'id', 'pi_' || md5($1::text || n), 'payment_intent', 'pi_' || md5($1::text || n)))),
+                  'id', 'pi_' || md5($1::text || n), 'payment_intent', 'pi_' || md5($1::text || n),
+                  'metadata', jsonb_build_object('asym_operation', md5($1::text || 'operation' || n)::uuid)))),
                 'processed', now(),
                 CASE of.type WHEN 'invoice.paid'
                   THEN jsonb_build_object('outcome', 'not_recurring', 'invoice_id', 'in_' || md5($1::text || n))
@@ -260,22 +271,27 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function pagesRequested() {
-      const { rows } = await db.query<{ table: string; pages: number }>(
-        `SELECT t.relname AS table, sum(pg_catalog.pg_stat_get_xact_blocks_fetched(part.oid))::int AS pages
-           FROM pg_catalog.pg_class t
-          CROSS JOIN LATERAL (SELECT t.oid UNION ALL
-            SELECT i.indexrelid FROM pg_catalog.pg_index i WHERE i.indrelid = t.oid) AS part(oid)
+    async function largeIndexes() {
+      const { rows } = await db.query<{
+        index: string;
+        table: string;
+        pages: number;
+      }>(
+        `SELECT x.relname AS index, t.relname AS table,
+                pg_catalog.pg_stat_get_xact_blocks_fetched(x.oid)::int AS pages
+           FROM pg_catalog.pg_index i
+           JOIN pg_catalog.pg_class x ON x.oid = i.indexrelid
+           JOIN pg_catalog.pg_class t ON t.oid = i.indrelid
           WHERE t.oid = ANY ($1::regclass[])
-          GROUP BY t.relname`,
-        [TABLES.map((table) => `public.${table}`)],
+            AND pg_catalog.pg_relation_size(x.oid) > $2::int * 8192`,
+        [TABLES.map((table) => `public.${table}`), MOST_INDEX_PAGES],
       );
 
-      return new Map(rows.map(({ table, pages }) => [table, pages]));
+      return rows;
     }
 
     async function watched<T>(fn: () => Promise<T>, planCache = "auto") {
-      const before = await pagesRequested();
+      const before = await largeIndexes();
       notices = [];
       await db.query(`SET LOCAL plan_cache_mode = ${planCache};
         SET LOCAL auto_explain.log_analyze = on;
@@ -286,15 +302,16 @@ describe.skipIf(!ADMIN_URL)(
         SET LOCAL auto_explain.log_min_duration = 0`);
       const answer = await fn();
       await db.query("SET LOCAL auto_explain.log_min_duration = -1");
-      const after = await pagesRequested();
 
-      const pages = new Map(
-        TABLES.map((table) => [
-          table,
-          requiredFixture(after.get(table)) -
-            requiredFixture(before.get(table)),
-        ]),
+      const after = new Map(
+        (await largeIndexes()).map(({ index, pages }) => [index, pages]),
       );
+
+      const indexes = before.map(({ index, table, pages }) => ({
+        index,
+        table,
+        pages: requiredFixture(after.get(index)) - pages,
+      }));
 
       const scans = notices
         .flatMap((notice) => nodes(explainPlan(notice)))
@@ -306,27 +323,42 @@ describe.skipIf(!ADMIN_URL)(
           return table ? [{ table, node }] : [];
         });
 
-      return { answer, scans, pages };
+      return { answer, scans, indexes };
     }
 
     const tooMuch = (
       {
         scans,
-        pages,
-      }: Pick<Awaited<ReturnType<typeof watched>>, "scans" | "pages">,
+        indexes,
+      }: Pick<Awaited<ReturnType<typeof watched>>, "scans" | "indexes">,
       tables: string[],
-    ) =>
-      tables.flatMap((table) => {
+    ) => [
+      ...tables.flatMap((table) => {
         const rows = scans
           .filter((scan) => scan.table === table)
           .reduce((sum, { node }) => sum + rowsExamined(node), 0);
 
-        const requested = requiredFixture(pages.get(table));
+        return rows > MOST_ROWS ? [`${table}: ${rows} rows examined`] : [];
+      }),
+      ...indexes
+        .filter(
+          ({ table, pages }) =>
+            tables.includes(table) && pages > MOST_INDEX_PAGES,
+        )
+        .map(({ index, pages }) => `${index}: ${pages} pages requested`),
+    ];
 
-        return rows > MOST_ROWS || requested > MOST_PAGES
-          ? [`${table}: ${rows} rows examined on ${requested} pages`]
-          : [];
-      });
+    it.each(INDEXES_BY_CONTENT)(
+      "one organization's messages fill more pages of %s than an operation may request",
+      async (index) => {
+        const { rows } = await db.query<{ pages: number }>(
+          "SELECT (pg_catalog.pg_relation_size($1::regclass) / 8192 / 2)::int AS pages",
+          [`public.${index}`],
+        );
+
+        expect(rows[0]?.pages).toBeGreaterThan(MOST_INDEX_PAGES);
+      },
+    );
 
     it.each(INDEXES)("$name is there, valid and ready", async ({ name }) => {
       const { rows } = await db.query(
