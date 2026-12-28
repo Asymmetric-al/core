@@ -464,14 +464,24 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       expect(revisionIn(found)).toBe(await revision(id));
     });
 
-    it("stops instead of guessing when merges run in a circle", async () => {
+    it("refuses a new circle and stops instead of guessing on a pre-existing circle", async () => {
       const [first, second] = [
         await add({ name: "Mary Smith", email: "a@example.org" }),
         await add({ name: "Mary Smith", email: "b@example.org" }),
       ];
 
       await mergeInto(db, live.tenant, first, second);
+      await expect(
+        refusal(() => mergeInto(db, live.tenant, second, first)),
+      ).resolves.toBe("23514");
+
+      await db.query(
+        "alter table public.donor_merge_redirects disable trigger donor_merge_redirects_guard_kind",
+      );
       await mergeInto(db, live.tenant, second, first);
+      await db.query(
+        "alter table public.donor_merge_redirects enable trigger donor_merge_redirects_guard_kind",
+      );
 
       await expect(
         find([{ first_name: "Mary", email: "a@example.org" }]),
@@ -1288,6 +1298,12 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       }
 
       const anna = await add({ name: "Anna Smith" });
+      await db.query("savepoint same");
+      await mergeInto(db, live.tenant, mary, john);
+      await mergeInto(db, live.tenant, john, anna);
+      await expect(links()).resolves.toEqual(hidden);
+      await db.query("rollback to savepoint same");
+
       await mergeInto(db, live.tenant, john, anna);
       await expect(links()).resolves.toEqual([
         { sight: "hidden" },
@@ -1308,15 +1324,10 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
       await db.query("rollback to savepoint merged");
 
-      for (const [person, survivor] of [
-        [mary, john],
-        [anna, mary],
-      ] as const) {
-        await db.query("savepoint same");
-        await mergeInto(db, live.tenant, person, survivor);
-        await expect(links()).resolves.toEqual(hidden);
-        await db.query("rollback to savepoint same");
-      }
+      await db.query("savepoint same");
+      await mergeInto(db, live.tenant, anna, mary);
+      await expect(links()).resolves.toEqual(hidden);
+      await db.query("rollback to savepoint same");
 
       for (const [person, set] of [
         [

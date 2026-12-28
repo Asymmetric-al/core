@@ -116,6 +116,11 @@ BEGIN
       USING ERRCODE = '25001';
   END IF;
 
+  -- Let donor_merge_redirects_distinct_check report a self-redirect.
+  IF NEW.merged_donor_id = NEW.surviving_donor_id THEN
+    RETURN NEW;
+  END IF;
+
   PERFORM d.id FROM public.donors d
    WHERE d.tenant_id = NEW.tenant_id AND d.id IN (NEW.merged_donor_id, NEW.surviving_donor_id)
    ORDER BY d.id FOR NO KEY UPDATE;
