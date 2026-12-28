@@ -129,9 +129,9 @@ The rules they follow are in [`cms-runtime.md`](../../../../../docs/guides/archi
     [ADR-0140](../../../../../docs/adr/0140-derived-public-page-setup-and-settings.md).
 15. Treat current native Payload update/delete, broad staff/admin access,
     locks, autosave/version history, `_status`, restore, Publish/Unpublish,
-    APIs, audit hooks, and feature flags as editor, storage, or migration seams
-    only. D24 uses one exact Phase 12 staff Page-content-edit capability and
-    D3/D20 allowlist to append an ordinary attributed D1 successor and
+    APIs, and audit hooks as editor, storage, or migration seams only. D24
+    uses one exact Phase 12 staff Page-content-edit capability and D3/D20
+    allowlist to append an ordinary attributed D1 successor and
     CAS-advance the sole working head. Actor-context Local API calls use
     `overrideAccess: false` and `overrideLock: false`; Payload never supplies
     staff authority, provenance, review, release, or working-head truth. See

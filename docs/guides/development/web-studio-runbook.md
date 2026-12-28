@@ -430,16 +430,16 @@ editor exception rather than silently dropping a block.
 
 ### Phase 22 D21 complete-surface adoption certification note
 
-Do not treat a Payload publish, native/stock collection toggle, successful
-shadow render, cache warm, deployment, or provider response as public-reader
-authority. Certification must prove: the smallest complete host/locale/shared-
+Do not treat a Payload publish, successful shadow render, cache warm,
+deployment, or provider response as public-reader authority. Certification must
+prove: the smallest complete host/locale/shared-
 artifact dependency closure; an immutable successor plan and complete one-
 disposition manifest; private side-effect-dark full-surface shadowing distinct
 from D10 human preview; exact Phase 12 adoption authority; precomputed digest/
 epoch reproof inside one CAS; an atomic local receipt plus D18 outbox cause;
 old-code fail-closed behavior; and no raw Payload, mock `/workers`, old cache, or
-legacy reader after cutover. UI rollback may restore an editor view only. It
-must never reverse the D21 authority head or bypass D1-D20 owners. See
+legacy reader after cutover. No editor or deployment rollback may reverse the
+D21 authority head or bypass D1-D20 owners. See
 [ADR-0138](../../adr/0138-complete-public-ministry-surface-authority-cutover.md).
 
 ### Phase 22 D22 Public Pages operations certification note

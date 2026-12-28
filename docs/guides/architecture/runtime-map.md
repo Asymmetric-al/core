@@ -586,10 +586,10 @@ rescan the cohort or lock Payload, Vercel, crawlers, or social providers.
 
 After that transition, the Phase 5/D18 gateway is the only public reader. Old
 deployments and cache namespaces must honor the current cohort head or fail
-closed; runtime rollback, collection flags, provider status, or cache purge
-cannot restore the pre-Phase-22 reader. A frozen compatible-legacy renderer may
-serve only an immutable D2 release normalized into the current gateway and may
-never perform request-time raw legacy reads or accept later legacy edits.
+closed; runtime rollback, provider status, or cache purge cannot restore the
+pre-Phase-22 reader. A frozen compatible-legacy renderer may serve only an
+immutable D2 release normalized into the current gateway and may never perform
+request-time raw legacy reads or accept later legacy edits.
 
 ## Phase 22 D22 Public Page operations projection split
 

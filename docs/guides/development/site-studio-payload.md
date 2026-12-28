@@ -24,7 +24,7 @@ This guide explains how to run and validate the Site Studio integration that liv
 
 ### Current parity boundary (Phase 7)
 
-- Native by default for editorial collections — see the **living spec** for the full list.
+- Native for editorial collections (pages, navigation and media) — see the **living spec** for the full list.
 - Still stock Payload for:
   - nested `versions`, `version`, `api`, and `live preview` document subviews
 
@@ -158,9 +158,9 @@ These are guarded by Mission Control auth middleware and require `staff` or `adm
 
 ### Phase 22 D20-D21 authority qualification
 
-The current Payload blocks, templates, public endpoints, serializers, feature
-flags, and published-only reads are implementation and migration seams. They do
-not establish either D20 family-catalog compatibility or D21 public-reader
+The current Payload blocks, templates, public endpoints, serializers, and
+published-only reads are implementation and migration seams. They do not
+establish either D20 family-catalog compatibility or D21 public-reader
 authority. Private preparation may reuse them only behind the certified family-
 qualified adapter and the production-shaped, side-effect-dark shadow. Public
 traffic changes once for a complete dependency-closed cohort through the D21

@@ -28,8 +28,7 @@
 
 ## Rollout and rollback
 
-- The switches that turned the native screens off per collection were removed on 28 December 2026 (#1422).
-- Remove or avoid custom admin views by disabling the whole Web Studio path is **not** required for rollback; stock collection URLs remain under `/web-studio/collections/...`.
+- The switches that turned the native screens off per collection were removed on 28 December 2026 (#1422). Pages, navigation and media have no stock list or editor to go back to.
 - If instantiation must be disabled urgently, remove `endpoints: [webStudioCreateFromTemplateEndpoint]` from `payload.config.ts` (wizards will fail closed until restored).
 
 ## Staff-only Next routes (not Payload)

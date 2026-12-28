@@ -130,16 +130,16 @@ flowchart LR
 
 ### Admin (authenticated)
 
-| Path pattern                                           | Owner                | Source                                       |
-| ------------------------------------------------------ | -------------------- | -------------------------------------------- |
-| `/web-studio`                                          | Payload + Next       | `(payload)/web-studio/[[...segments]]`       |
-| `/web-studio/collections/:slug`                        | Native list or stock | Collection `admin.components.views.list`     |
-| `/web-studio/collections/:slug/:id`                    | Native edit or stock | `views.edit.default`                         |
-| `/web-studio/templates`                                | Custom view          | `payload.config.ts` `admin.components.views` |
-| `/web-studio/pages/new-from-template`                  | Custom view          | same                                         |
-| `/web-studio/api/*` (Payload)                          | Payload REST         | `(payload)/web-studio/api/[...slug]`         |
-| `POST /web-studio/api/web-studio/create-from-template` | Custom               | `config.endpoints`                           |
-| `/web-studio/organization`                             | Organization choice  | `(auth)/web-studio/organization`             |
+| Path pattern                                           | Owner               | Source                                       |
+| ------------------------------------------------------ | ------------------- | -------------------------------------------- |
+| `/web-studio`                                          | Payload + Next      | `(payload)/web-studio/[[...segments]]`       |
+| `/web-studio/collections/:slug`                        | Native list         | Collection `admin.components.views.list`     |
+| `/web-studio/collections/:slug/:id`                    | Native edit         | `views.edit.default`                         |
+| `/web-studio/templates`                                | Custom view         | `payload.config.ts` `admin.components.views` |
+| `/web-studio/pages/new-from-template`                  | Custom view         | same                                         |
+| `/web-studio/api/*` (Payload)                          | Payload REST        | `(payload)/web-studio/api/[...slug]`         |
+| `POST /web-studio/api/web-studio/create-from-template` | Custom              | `config.endpoints`                           |
+| `/web-studio/organization`                             | Organization choice | `(auth)/web-studio/organization`             |
 
 ### Public (retired in WP6 part 2a)
 
@@ -946,7 +946,7 @@ Payload/Web Studio is **not** the source of truth for giving, CRM, donor care, o
 | Missionary Ministry Assignment identity, memberships, and support binding                                           | CRM operational source for Assignment/memberships; Phase 21 for the optional finance-authorized Support Binding          | References the opaque Assignment; never infers people or financial access                                |
 | Public Ministry serving admission and controlled-surface convergence                                                | Phase 22 D18 semantics; Phase 5 runtime/cache execution                                                                  | Payload publication and cache state are inputs/effects, never authority                                  |
 | Page-family semantic catalog and compatible release generations                                                     | Phase 22 D20 code-owned catalogs and D2 release manifests                                                                | Payload blocks/preferences are authored input, never catalog authority                                   |
-| Complete-surface adoption coverage and reader-generation transition                                                 | Phase 22 D21 Adoption Case, manifest, authority head, and cutover receipt                                                | Payload endpoints/flags/stock UI are migration evidence only                                             |
+| Complete-surface adoption coverage and reader-generation transition                                                 | Phase 22 D21 Adoption Case, manifest, authority head, and cutover receipt                                                | Payload endpoints and stock UI are migration evidence only                                               |
 | Public Page operations causes, impacts, actions, and resolution                                                     | Applicable current source-owning domains; D22 derives a private operations projection                                    | CMS lists/status and generic tasks are UI evidence, never authority                                      |
 | Public Page setup/settings choices, versions, consequences, and commands                                            | Applicable D2-D20/Phase 21 D10 source owners; D23 derives a private setup/settings projection                            | CMS preferences/defaults are UI evidence, never configuration authority                                  |
 | Staff-authored Page content/version bytes and operational revision provenance                                       | Payload owns bounded private content/version bytes; D1/D24 owns the coherent working head and attributed successor truth | Native roles/status/restore/publish are editor evidence, never authority                                 |
@@ -1306,7 +1306,7 @@ remain explicit in the adopted Phase 23 contract.
   changes one owner version at a time without global Save all or activation.
 - Phase 22 D24 is not implemented. Current broad update/delete access, native
   document editing, locks, autosave/version history, `_status`, restore,
-  Publish/Unpublish, APIs, audit hooks, and feature flags do not prove an exact
+  Publish/Unpublish, APIs, and audit hooks do not prove an exact
   staff Page-content capability, attributed successor, source/predecessor
   lineage, or working-head CAS. The target uses one ordinary D1 successor and
   the existing D4/D5/D2 lane; it creates no override, parallel staff workflow,
