@@ -61,7 +61,7 @@ function ViewChoices({
       >
         {views.map((view) => (
           <DropdownMenuRadioItem key={view.id} value={view.id} closeOnClick>
-            <span className="flex min-w-0 flex-col whitespace-normal wrap-anywhere">
+            <span className="flex min-w-0 max-w-60 flex-col whitespace-normal wrap-anywhere">
               <span>{view.name}</span>
               {view.id === query.data?.userDefaultViewId ? (
                 <span className="text-xs text-muted-foreground">
@@ -276,7 +276,7 @@ export function ListViews({ model }: { model: ListViewsState }) {
             </Button>
           }
         />
-        <DropdownMenuContent align="start" className="w-72 max-w-full">
+        <DropdownMenuContent align="start" className="max-w-full">
           <ViewChoices
             title="Built-in views"
             views={data.views.filter((view) => view.isSystem)}
@@ -302,7 +302,6 @@ export function ListViews({ model }: { model: ListViewsState }) {
             </DropdownMenuItem>
             {data.canManageTenantDefaults && active.isSystem ? (
               <DropdownMenuItem
-                className="whitespace-normal"
                 onClick={() => choose("organization", organization)}
               >
                 {organization
@@ -397,8 +396,8 @@ export function ListViews({ model }: { model: ListViewsState }) {
           >
             <DialogHeader>
               <DialogTitle>{prompt.title}</DialogTitle>
-              <DialogDescription className="wrap-anywhere">
-                {prompt.description}
+              <DialogDescription>
+                <span className="wrap-anywhere">{prompt.description}</span>
               </DialogDescription>
             </DialogHeader>
             {deleting ? null : (

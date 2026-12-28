@@ -1006,7 +1006,9 @@ describe("CRM records workspace", () => {
       renderWorkspace();
 
       const alert = await screen.findByRole("alert", {}, { timeout: 5000 });
-      expect(details).toHaveBeenCalledTimes(4);
+      expect(details.mock.calls).toEqual(
+        Array.from({ length: 4 }, () => ["d-1"]),
+      );
       expect(alert.textContent).not.toMatch(/removed/);
       fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
       expect(details.mock.calls).toEqual(
