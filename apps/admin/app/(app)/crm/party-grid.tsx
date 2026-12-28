@@ -17,6 +17,7 @@ import {
   dataGridFeatures,
   useTable,
 } from "@asym/ui/components/data-grid-panel";
+import { DataGridColumnVisibility } from "@asym/ui/components/reui/data-grid/data-grid-column-visibility";
 import { functionalUpdate } from "@asym/ui/components/shadcn/data-table/tanstack";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -385,7 +386,11 @@ export function PartyGrid({
 
   const { tiers } = list.views;
 
-  const { panelRef, columnVisibility, columnSizing } = useCrmGridLayout({
+  const {
+    panelRef,
+    columnVisibility: responsive,
+    columnSizing,
+  } = useCrmGridLayout({
     columns,
     fillColumnId: "name",
     tiers,
@@ -394,6 +399,7 @@ export function PartyGrid({
 
   const allowance = useCrmVirtualAllowance(panelRef);
   const mobile = useIsMobile();
+  const columnVisibility = mobile ? (tiers[0] ?? {}) : responsive;
 
   const filtered =
     Boolean(search) || !("and" in filters && filters.and.length === 0);
@@ -691,7 +697,18 @@ export function PartyGrid({
                   rowCount: rows.length,
                 })}
               />
-              <DataGridViewOptions table={table} />
+              {mobile ? (
+                <DataGridColumnVisibility
+                  table={table}
+                  trigger={
+                    <Button variant="outline" size="sm">
+                      Table columns
+                    </Button>
+                  }
+                />
+              ) : (
+                <DataGridViewOptions table={table} />
+              )}
             </div>
             <DataGridSortSelect
               whenCards

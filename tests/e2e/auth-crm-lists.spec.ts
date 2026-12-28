@@ -467,6 +467,257 @@ test.describe("CRM lists on the caller’s session", () => {
     }
   });
 
+  test("saves a list by keyboard, shares its filters and protects a draft after another tab deletes the view", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(360_000);
+    const env = localStack();
+
+    const staff = await createPerson(
+      env,
+      "crm-view",
+      [DEMO, SECOND].map((tenantId) => ({
+        tenantId,
+        role: "staff" as const,
+        staffRole: "development" as const,
+        admin: false,
+      })),
+    );
+
+    const colleague = await browser.newPage({ baseURL });
+    const other = await page.context().newPage();
+    const title = `My area ${randomUUID().slice(0, 8)}`;
+    const draft = `${title} copy`;
+
+    try {
+      await signIn(page, staff.email, staff.password);
+      await page.goto(`/${DEMO}/crm/people`);
+      const trigger = page.getByRole("button", { name: /List views/ });
+      await expect(trigger).toHaveText("Active people");
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("menuitem", { name: /Use for everyone/ }),
+      ).toHaveCount(0);
+      await page
+        .getByRole("menuitemradio", { name: "Recently changed" })
+        .press("Enter");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      await expect(
+        list(page).getByRole("columnheader", { name: /Updated/ }),
+      ).toHaveAttribute("aria-sort", "descending");
+      await list(page)
+        .getByRole("columnheader", { name: /Updated/ })
+        .getByRole("button")
+        .first()
+        .press("Enter");
+      await expect(page.getByText("Changed", { exact: true })).toBeVisible();
+      await page
+        .getByRole("button", { name: "Save as new", exact: true })
+        .press("Enter");
+      await expect(
+        page.getByRole("textbox", { name: "View name" }),
+      ).toBeFocused();
+      await page.keyboard.type(title);
+      await page.keyboard.press("Enter");
+      await expect(trigger).toHaveText(title);
+      await expect(trigger).toBeFocused();
+      await expect(page).toHaveURL(
+        (url) =>
+          url.searchParams.get("sort") === "lastTouchAt:asc" &&
+          Boolean(url.searchParams.get("filter")),
+      );
+      const link = page.url();
+      await page.reload();
+      await expect(trigger).toHaveText(title);
+      await expect(
+        list(page).getByRole("columnheader", { name: /Updated/ }),
+      ).toHaveAttribute("aria-sort", "ascending");
+      await owner(colleague);
+      await colleague.goto(link);
+      await expect(colleague.getByText(/filters from the link/i)).toBeVisible();
+      await expect(
+        list(colleague).getByRole("columnheader", { name: /Updated/ }),
+      ).toHaveAttribute("aria-sort", "ascending");
+      await colleague.getByRole("button", { name: /List views/ }).click();
+      await expect(colleague.getByText(title)).toHaveCount(0);
+      await page.setViewportSize({ width: 390, height: 900 });
+      await trigger.click();
+      await page.getByRole("menuitem", { name: "Rename" }).click();
+      const input = page.getByRole("textbox", { name: "View name" });
+      await input.fill(draft);
+      await other.goto(link);
+      await other.getByRole("button", { name: `List views: ${title}` }).click();
+      await other.getByRole("menuitem", { name: "Delete" }).click();
+      await other.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(
+        other.getByRole("button", { name: /List views/ }),
+      ).toHaveText("Active people");
+      await page.getByRole("button", { name: "Rename", exact: true }).click();
+      await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+        /changed or was deleted/i,
+      );
+      await expect(input).toHaveValue(draft);
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Save as new" })
+        .click();
+      await expect(trigger).toHaveText(draft);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(390);
+      await page.goto(link);
+      await expect(page.getByText(/deleted/i)).toBeVisible();
+      await expect(trigger).toHaveText("Active people");
+      await page.goto(`/${SECOND}/crm/people`);
+      await expect(trigger).toHaveText("Active people");
+      await trigger.click();
+      await expect(page.getByText(draft)).toHaveCount(0);
+    } finally {
+      await other.close();
+      await colleague.close();
+      await deletePerson(env, staff);
+    }
+  });
+
+  test("respects a personal choice over the organization's choice", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(360_000);
+    const env = localStack();
+
+    const staff = await createPerson(env, "crm-default", [
+      { tenantId: DEMO, role: "staff", staffRole: "development", admin: false },
+    ]);
+
+    const colleague = await browser.newPage({ baseURL });
+    const url = `/${DEMO}/crm/churches`;
+    const trigger = colleague.getByRole("button", { name: /List views/ });
+    const admin = page.getByRole("button", { name: /List views/ });
+
+    try {
+      await owner(page);
+      await page.goto(url);
+      await admin.click();
+      await page
+        .getByRole("menuitemradio", { name: "Recently changed" })
+        .click();
+      await expect(admin).toHaveText("Recently changed");
+      await admin.click();
+      await page.getByRole("menuitem", { name: /Use for everyone/ }).click();
+      await expect(
+        page.getByRole("status").filter({ hasText: /organization default/i }),
+      ).toBeVisible();
+
+      try {
+        await signIn(colleague, staff.email, staff.password);
+        await colleague.goto(url);
+        await expect(trigger).toHaveText("Recently changed");
+        await trigger.click();
+        await expect(
+          colleague.getByText("Chosen for the organization"),
+        ).toBeVisible();
+        await colleague
+          .getByRole("menuitemradio", { name: "Active churches" })
+          .click();
+        await trigger.click();
+        await colleague
+          .getByRole("menuitem", { name: "Make my default" })
+          .click();
+        await expect(
+          colleague.getByRole("status").filter({ hasText: /your default/i }),
+        ).toBeVisible();
+        await colleague.goto(url);
+        await expect(trigger).toHaveText("Active churches");
+      } finally {
+        await admin.click();
+        await page
+          .getByRole("menuitem", { name: "Clear organization default" })
+          .click();
+        await expect(
+          page
+            .getByRole("status")
+            .filter({ hasText: /organization default cleared/i }),
+        ).toBeVisible();
+      }
+    } finally {
+      await colleague.close();
+      await deletePerson(env, staff);
+    }
+  });
+
+  test("edits columns, saves and renames a view from a phone", async ({
+    page,
+  }) => {
+    const env = localStack();
+
+    const staff = await createPerson(env, "phone-views", [
+      { tenantId: DEMO, role: "staff", staffRole: "development", admin: false },
+    ]);
+
+    const trigger = page.getByRole("button", { name: /List views/ });
+    const title = `My list ${randomUUID().slice(0, 8)}`;
+    const renamed = `${title} for Tuesday`;
+
+    const editColumns = async () => {
+      await page.getByRole("button", { name: "Table columns" }).click();
+      await page
+        .getByRole("menuitemcheckbox", { name: "Phone", exact: true })
+        .click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByText("Changed", { exact: true })).toBeVisible();
+    };
+
+    try {
+      await page.setViewportSize({ width: 390, height: 900 });
+      await signIn(page, staff.email, staff.password);
+      await page.goto(`/${DEMO}/crm/people`);
+      await expect(trigger).toHaveText("Active people");
+      await editColumns();
+      await page
+        .getByRole("button", { name: "Save as new", exact: true })
+        .click();
+      await page.getByRole("textbox", { name: "View name" }).fill(title);
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Save", exact: true })
+        .click();
+      await expect(trigger).toHaveText(title);
+      await page.reload();
+      await trigger.click();
+      await page.getByRole("menuitem", { name: "Rename" }).click();
+      await page.getByRole("textbox", { name: "View name" }).fill(renamed);
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Rename", exact: true })
+        .click();
+      await expect(trigger).toHaveText(renamed);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(
+        list(page).getByRole("columnheader", { name: /Phone/ }),
+      ).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 900 });
+      await editColumns();
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(
+        page.getByText("View saved.", { exact: true }),
+      ).toBeVisible();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.reload();
+      await expect(trigger).toHaveText(renamed);
+      await expect(
+        list(page).getByRole("columnheader", { name: /Phone/ }),
+      ).toHaveCount(0);
+    } finally {
+      await deletePerson(env, staff);
+    }
+  });
+
   test("CRM accessibility on each route, desktop table, tablet and phone cards", async ({
     page,
   }) => {
@@ -476,6 +727,9 @@ test.describe("CRM lists on the caller’s session", () => {
 
     for (const [name] of routes) {
       await chooseList(page, name);
+      await expect(
+        page.getByRole("button", { name: /List views/ }),
+      ).toBeVisible();
 
       for (const width of [390, 820, 1440]) {
         await page.setViewportSize({ width, height: 900 });
