@@ -148,12 +148,6 @@ async function resolveInboxId(
   return match?.id ?? null;
 }
 
-/**
- * Routes a verified Resend inbound email into the tenant's Support Hub inbox.
- * Tenant resolution must happen before this function is called; this function
- * then resolves the inbox, threads by email headers or subject/contact fallback,
- * and inserts the support message through the active adapter.
- */
 export async function routeInboundToSupportHub(
   envelope: InboundEmailEnvelope,
   workerClient?: InboundWorkerClient,

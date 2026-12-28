@@ -38,6 +38,9 @@ function plainOrPercentEncoded(address: string): string {
 const CARE_RECORD_ADDRESSES = [
   "care/directory/",
   "care/cases/",
+  "care/intakes/",
+  "member-care/intakes/",
+  "intake_id=",
   "member-care/sealed-cases/",
   "member-care/emergency-access/",
   "member-care/emergency-access/reviews/",

@@ -8,10 +8,14 @@ import { useId } from "react";
 
 import { CHECK_IN_INTERVAL_DAYS } from "@/features/mission-control/care/components/care-display";
 import { CareNoAccessState } from "@/features/mission-control/care/components/care-no-access-state";
+import { SupportReceivers } from "@/features/mission-control/care/components/sealed-care/support-receivers";
 import {
   RECENT_CHECK_IN_WINDOW_DAYS,
   UPCOMING_BIRTHDAY_WINDOW_DAYS,
 } from "@/features/mission-control/care/member-care.derived";
+
+const DESCRIPTION =
+  "How contact schedules and care status decide who needs follow-up, and who receives conversations from Support.";
 
 function RuleSection({
   title,
@@ -47,7 +51,7 @@ export default function CareSettingsPage() {
   return (
     <PageShell
       title="Care rules"
-      description="How contact schedules and care status decide who needs follow-up."
+      description={DESCRIPTION}
       density="compact"
       actions={
         <Link href="/care" className={buttonVariants({ variant: "outline" })}>
@@ -56,6 +60,9 @@ export default function CareSettingsPage() {
       }
     >
       <div className="divide-y rounded-xl border">
+        <RuleSection title="Who receives conversations from Support">
+          <SupportReceivers />
+        </RuleSection>
         <RuleSection title="Follow-up due">
           <p>
             A person appears under Follow-up due on the overview when they are
