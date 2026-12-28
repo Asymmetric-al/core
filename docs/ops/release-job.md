@@ -24,6 +24,39 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
 5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
+## Before upgrading from release 13
+
+Before the push to `production` or a manual dispatch, run these counts on the
+release 13 database as `postgres`. Skip each check once its migration has
+committed.
+
+```sql
+SELECT count(*) AS organizations_with_keys
+FROM public.tenants
+WHERE stripe_secret_key IS NOT NULL
+   OR stripe_publishable_key IS NOT NULL
+   OR stripe_webhook_secret IS NOT NULL;
+
+SELECT count(*) AS open_monthly_tasks
+FROM public.mission_control_tasks
+WHERE created_by_kind = 'system' AND status IN ('open', 'in_progress')
+  AND source_module = 'payments' AND issue_type LIKE 'recurring%'
+  AND issue_type <> 'recurring_request_unconfirmed';
+```
+
+- If the first count is positive, stop. Have the owner secure and remove the
+  stored values before dispatch. Keep values out of the release record.
+  `20270320010000` refuses even an empty string, after earlier migrations
+  have committed.
+- Use the second count to choose a quiet window for `20270357364050`.
+  It updates follow-ups while blocking writes to the recurring gift and task
+  tables and reads of the attention list. Its five-second lock timeout bounds
+  acquisition only. The migration header gives the measurements.
+- Check [gift staging volume](#gift-dates-in-the-issuers-tax-time-zone-al-2671-fr-01-20270257010000-and-20270257020000)
+  and [pause Eve email](#eve-notices-operators-only-and-no-email-yet-al-2910-20270312004000).
+  Release 13 already has the suppression key. Use `-v release11=true` for
+  the channel query and check the email rows' `enabled` and `paused` flags.
+
 ## Batch tenant keys, donor key, and donation outbox preflight
 
 For an existing database, run these read-only checks before the push to
