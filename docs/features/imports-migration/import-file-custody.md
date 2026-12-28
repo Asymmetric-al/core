@@ -38,19 +38,20 @@ the same name and size.
 
 ## What each call promises
 
-| Call      | Promise                                                                                                                                                                                                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `take`    | Reads back the part that arrived at the open place, measures it, and adds it to the file. Answers how many bytes the file holds now. A part of another length is never added, and its place is given up. It can be repeated, and never adds a part twice                                                     |
-| `place`   | Opens the one place for the bytes from `from` on, and answers its address. The same place is given until its bytes arrived. Answers `arrived` when bytes are there that weren't taken or counted, and `closed` after `finish` or `discard`. The first complete part at a place stays: nothing can replace it |
-| `finish`  | Seals the file and answers its size, its digest and its generation. It can be repeated, and then gives the same answer. The bytes never change after it, and no place is given                                                                                                                               |
-| `discard` | Deletes the bytes of a file that no import took, and closes the file, also when it had no place yet. A part that is still on its way, or is sent later to an address given before, isn't kept. It can be repeated                                                                                            |
-| `verdict` | Says `checking`, `refused`, `infected` or `clean`. A clean verdict names the size, the digest and the generation of the bytes that were checked                                                                                                                                                              |
-| `read`    | Gives the sealed bytes in parts, from the first to the last. A read that breaks off throws, and never ends early: missing bytes would count as changed bytes                                                                                                                                                 |
+| Call      | Promise                                                                                                                                                                                                                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `take`    | Reads back the part that arrived at the open place, measures it, and adds it to the file. Answers how many bytes the file holds now. A part of another length is never added, and its place is given up. It can be repeated, and never adds a part twice                                                  |
+| `place`   | Opens the one place for the bytes from `from` on, and answers its address. The same place is given until its bytes arrived. Answers `arrived` when bytes are there that weren't taken or counted, and `closed` after sealing or closure. The first complete part at a place stays: nothing can replace it |
+| `finish`  | Seals the file and answers its size, its digest and its generation. It can be repeated, and then gives the same answer. The bytes never change after it, and no place is given                                                                                                                            |
+| `verdict` | Says `checking`, `refused`, `infected` or `clean`. A clean verdict names the size, the digest and the generation of the bytes that were checked                                                                                                                                                           |
+| `read`    | Gives the sealed bytes in parts, from the first to the last. A read that breaks off throws, and never ends early: missing bytes would count as changed bytes                                                                                                                                              |
 
 Each call names the ministry and the file. The owner answers only for a file of
 that ministry. The store must check that the place is still open for the current
 upload, draft revision and offset. Cancellation, confirmation, replacement or
-deletion must stop new writes immediately, even if `discard` failed.
+deletion must stop new writes immediately, including late parts sent to a
+previous address. The store must accept a storage hold for an upload even
+before its first byte arrives and confirm that it is held.
 
 ## What the import does itself
 
@@ -63,8 +64,9 @@ deletion must stop new writes immediately, even if `discard` failed.
   result without starting a second read.
 - It gives a place only where the counted bytes end. When the owner answers
   `arrived` or `closed`, it looks once more, and never oftener in one request.
-- It asks custody to discard a cancelled file. A later authorized request can
-  retry a failed discard. Cleanup must also run if the page never comes back.
+- Cancel and automatic closure end the upload in the database. They never
+  delete bytes. The Retention sweep lists unfinished uploads 24 hours after
+  they started. Only the sweep may delete files, under the Legal hold guard.
 - It ends the upload when the owner holds fewer bytes than were counted.
 - It reads nothing before a clean verdict on exactly the sealed size, digest and
   generation. It asks for the verdict again before every later read, and compares
@@ -81,15 +83,14 @@ bytes and continue. Otherwise they stay with the unfinished upload until cleanup
 
 - **A file that is found harmful after it was read.** The live scanner's work
   (#2606) decides whether it checks files again, and what an import does then.
-- **The deletion of files and of unfinished uploads** (#2555, part B). It needs a
-  live custody, because a file counts as deleted only after custody says that it
-  is gone. Until then a row of `public.imports_migration_uploads` stays for each
-  file whose bytes custody may still hold.
+- **Physical deletion.** The sweep reports files. Even with deletion enabled
+  it must refuse to record a deletion until custody confirms absence.
 
 ## When an import or its file is gone
 
-- The Retention sweep deletes a draft and leaves its upload rows. They no longer
-  name an import, and nothing that came out of the file is left in them: no name,
+- A hold covers every upload, including replaced and unfinished files.
+  The Retention sweep can delete a draft and leave its upload rows. Each keeps
+  the original import ID for holds after the live link is cleared. It keeps no name,
   no example and no column heading. An upload that was still being sent is ended,
   and its page says that the import can't be found.
 - When an import takes another file or is confirmed, an upload that somebody left

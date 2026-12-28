@@ -387,8 +387,8 @@ describe.skipIf(!ADMIN_URL)(
         receivedBytes = 0,
       ) =>
         await attempt(
-          `insert into ${UPLOADS} (tenant_id, environment, import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class, state, received_bytes)
-         values ($1, 'preview', $2, $3, 1, $4, $5, 'csv', 1, 'staff-import', '2', $6, $7, $8)`,
+          `insert into ${UPLOADS} (tenant_id, environment, import_id, origin_import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class, state, received_bytes)
+         values ($1, 'preview', $2, $2, $3, 1, $4, $5, 'csv', 1, 'staff-import', '2', $6, $7, $8)`,
           [
             world.A,
             importId,
@@ -1020,7 +1020,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("tells everything about an upload except what was found below each row", async () => {
+    it("keeps the origin and the findings below each row internal", async () => {
       const { member, importId } = await opened();
 
       const { upload } = await ask(
@@ -1029,7 +1029,13 @@ describe.skipIf(!ADMIN_URL)(
         startArgs(importId),
       );
 
-      const { header_reads: found, ...told } = await rowOf(upload?.id);
+      const {
+        header_reads: found,
+        origin_import_id: origin,
+        ...told
+      } = await rowOf(upload?.id);
+
+      expect(origin).toBe(importId);
 
       expect(found).toBeNull();
       expect(Object.keys(upload ?? {}).toSorted()).toEqual(
@@ -1139,6 +1145,12 @@ describe.skipIf(!ADMIN_URL)(
       const other = await newImport(ask, member);
 
       await expect(
+        attempt(`update ${UPLOADS} set origin_import_id = $2 where id = $1`, [
+          session.p_upload_id,
+          other,
+        ]),
+      ).resolves.toBe("23514");
+      await expect(
         attempt(`update ${UPLOADS} set import_id = $2 where id = $1`, [
           session.p_upload_id,
           other,
@@ -1146,8 +1158,8 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toBe("23514");
       await expect(
         attempt(
-          `insert into ${UPLOADS} (tenant_id, environment, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class)
-           select tenant_id, environment, gen_random_uuid(), 1, started_by, file_name, file_type, 0, profile_id, profile_version, retention_class
+          `insert into ${UPLOADS} (tenant_id, environment, origin_import_id, operation_id, import_revision, started_by, file_name, file_type, file_bytes, profile_id, profile_version, retention_class)
+           select tenant_id, environment, origin_import_id, gen_random_uuid(), 1, started_by, file_name, file_type, 0, profile_id, profile_version, retention_class
              from ${UPLOADS} where id = $1`,
           [session.p_upload_id],
         ),
@@ -1156,6 +1168,12 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(`update ${UPLOADS} set import_id = null where id = $1`, [
         session.p_upload_id,
       ]);
+      await expect(
+        attempt(`update ${UPLOADS} set origin_import_id = $2 where id = $1`, [
+          session.p_upload_id,
+          other,
+        ]),
+      ).resolves.toBe("23514");
       await expect(
         attempt(`update ${UPLOADS} set import_id = $2 where id = $1`, [
           session.p_upload_id,

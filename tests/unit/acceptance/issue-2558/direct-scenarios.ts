@@ -280,7 +280,9 @@ export function describeDirectUpload(
           expect(s.calls.filter((call) => call === "place")).toHaveLength(
             when === "during signing" ? 1 : 0,
           );
-          expect(s.calls).toContain("discard");
+          await expect(askNext()).resolves.toEqual(
+            refused("changed_elsewhere"),
+          );
         },
       );
 
@@ -471,8 +473,8 @@ export function describeDirectUpload(
             take: async () => await Promise.resolve({ receivedBytes: 0 }),
           }),
         ).resolves.toEqual(refused("file_incomplete"));
-        expect(s.calls).toEqual(["discard"]);
-        expect(stored()).toBeUndefined();
+        expect(s.calls).toEqual([]);
+        expect(stored()?.bytes.length).toBe(PART_BYTES);
         await expect(askNext()).resolves.toEqual(refused("changed_elsewhere"));
       });
     });
@@ -526,10 +528,13 @@ export function describeDirectUpload(
       });
 
       it("ends an upload that its store had closed", async () => {
-        const { held, askNext } = await begin();
-        await s.owners.custody.discard(held);
+        const { askNext } = await begin();
 
-        await expect(askNext()).resolves.toEqual(refused("file_incomplete"));
+        await expect(
+          askNext({
+            place: async () => await Promise.resolve({ state: "closed" }),
+          }),
+        ).resolves.toEqual(refused("file_incomplete"));
         await expect(askNext()).resolves.toEqual(refused("changed_elsewhere"));
       });
     });
@@ -588,47 +593,32 @@ export function describeDirectUpload(
         await cancel();
 
         await expect(s.put(address, FIRST)).resolves.toBe(403);
-        expect(s.files.size).toBe(0);
+        expect(s.files.size).toBe(1);
         await expect(askNext()).resolves.toEqual(refused("changed_elsewhere"));
       });
 
       it.each(["empty", "stored"])(
-        "refuses late bytes before retrying a failed discard of an %s place",
+        "closes an %s place immediately and keeps received bytes for the sweep",
         async (state) => {
-          const { place, askNext, stored } = await begin();
+          const { cancel, askNext, stored, fileIn } = await begin();
           const { address } = placeIn(await askNext());
 
           if (state === "stored") {
-            await s.put(address, FIRST);
+            expect(await s.put(address, FIRST)).toBe(200);
           }
 
-          const commands = createImportCommands({
-            ...s.ports,
-            owners: {
-              ...s.owners,
-              custody: {
-                ...s.owners.custody,
-                discard: async () => {
-                  await Promise.reject(new Error("no store"));
-                },
-              },
-            },
-          });
-
-          await expect(
-            commands.cancelUpload(s.caller(), place),
-          ).rejects.toThrow("no store");
+          const first = await cancel();
+          expect(first.outcome).toBe("recorded");
           await expect(s.put(address, FIRST)).resolves.toBe(403);
-          expect(stored()?.open?.stored?.length ?? 0).toBe(
-            state === "stored" ? PART_BYTES : 0,
-          );
-          s.calls.length = 0;
-
+          await expect(cancel()).resolves.toEqual(first);
           await expect(askNext()).resolves.toEqual(
             refused("changed_elsewhere"),
           );
-          expect(s.calls).toEqual(["discard"]);
-          expect(s.files.size).toBe(0);
+          await expect(fileIn()).resolves.toBeUndefined();
+          expect(stored()?.open?.stored?.length ?? 0).toBe(
+            state === "stored" ? PART_BYTES : 0,
+          );
+          expect(s.files.size).toBe(1);
           await expect(s.put(address, FIRST)).resolves.toBe(403);
         },
       );
@@ -682,7 +672,7 @@ export function describeDirectUpload(
           await expect(askNext(custody)).resolves.toEqual(
             refused("changed_elsewhere"),
           );
-          expect(s.files.size).toBe(0);
+          expect(s.files.size).toBe(1);
         },
       );
 

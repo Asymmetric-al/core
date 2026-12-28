@@ -183,11 +183,7 @@ export function createFileCommands(
           return denied;
         }
 
-        const cancelled = await files.cancel(importId, uploadId);
-
-        if (cancelled.outcome !== "refused") {
-          await custody.discard(held);
-        }
+        await files.cancel(importId, uploadId);
 
         return refused;
       };
@@ -345,11 +341,6 @@ export function createFileCommands(
       if (cancelled.outcome === "refused") {
         return cancelled;
       }
-
-      await opened.owners.custody.discard({
-        tenantId: caller.subject.tenantId,
-        fileId: uploadId,
-      });
 
       return { outcome: cancelled.outcome, import: cancelled.import };
     },

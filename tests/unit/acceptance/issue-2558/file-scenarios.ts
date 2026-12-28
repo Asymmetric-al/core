@@ -233,7 +233,7 @@ export function describeFileStep(
           await expect(
             sendRest(changed, place, bytesOf(FILE)),
           ).resolves.toEqual(refused(code));
-          expect(s.files.size).toBe(0);
+          expect(s.files.size).toBe(1);
           await expect(viewOf(s, draft.id)).resolves.toMatchObject({
             revision: draft.revision,
             prepared: { file: undefined },
@@ -303,7 +303,7 @@ export function describeFileStep(
             });
 
           await expect(send()).resolves.toEqual(refused(code));
-          expect(s.calls).toEqual(["discard"]);
+          expect(s.calls).toEqual([]);
           await expect(send()).resolves.toEqual(refused("changed_elsewhere"));
           expect(s.files.size).toBe(0);
           await expect(viewOf(s, draft.id)).resolves.toMatchObject({
@@ -457,7 +457,7 @@ export function describeFileStep(
         await expect(
           s.commands.cancelUpload(s.caller(), place),
         ).resolves.toMatchObject({ outcome: "recorded" });
-        expect(s.files.size).toBe(0);
+        expect(s.files.size).toBe(1);
         await expect(s.put(address, bytesOf(FILE))).resolves.toBe(403);
         await expect(askNext()).resolves.toEqual(refused("changed_elsewhere"));
         await expect(
@@ -472,7 +472,7 @@ export function describeFileStep(
             uploadId: whole.upload.id,
           }),
         ).resolves.toEqual(refused("changed_elsewhere"));
-        expect(s.files.size).toBe(1);
+        expect(s.files.size).toBe(2);
       });
 
       it("gives a place to nobody but the person who began the upload", async () => {

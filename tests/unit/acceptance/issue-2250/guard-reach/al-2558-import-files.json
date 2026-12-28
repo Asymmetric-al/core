@@ -1,10 +1,11 @@
 {
   "reasons": [
-    "AL-2558 (20270357460000): the staff commands for a file of an import share one guard, tenant_guard.hold_import_upload, and the worker entries that have it read share another, tenant_guard.hold_import_file. They lock and check the import with its upload, and the dispatch request with the live lease of its chunk, in the entered tenant. Both are postgres-owned SECURITY INVOKER functions with an empty search path that read and lock only tables the guard already reads and updates, so the guard gains no table privilege through them. tenant_guard.describe_import_upload has the same properties: it gives the columns of one upload in the entered tenant without its largest one."
+    "AL-2558 (20270357460000): the staff commands for a file of an import share one guard, tenant_guard.hold_import_upload, and the worker entries that have it read share another, tenant_guard.hold_import_file. They lock and check the import with its upload, and the dispatch request with the live lease of its chunk, in the entered tenant. Both are postgres-owned SECURITY INVOKER functions with an empty search path that read and lock only tables the guard already reads and updates, so the guard gains no table privilege through them. tenant_guard.describe_import_upload has the same properties: it gives the columns of one upload in the entered tenant without its largest one. The invoker list_upload_artifacts reads only uploads and imports in the same tenant and environment and reuses the existing import retention rule."
   ],
   "entries": [
     "tenant_guard.describe_import_upload(uuid,uuid) EXECUTE",
     "tenant_guard.hold_import_file(uuid,uuid,bigint,boolean) EXECUTE",
-    "tenant_guard.hold_import_upload(uuid,uuid,uuid,uuid) EXECUTE"
+    "tenant_guard.hold_import_upload(uuid,uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.list_upload_artifacts(uuid,uuid,integer,uuid) EXECUTE"
   ]
 }

@@ -11975,6 +11975,16 @@
         "public": "---",
         "export": "---"
       },
+      "origin_import_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "operation_id": {
         "type": "uuid",
         "nullable": false,

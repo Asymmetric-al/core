@@ -1,4 +1,4 @@
--- EXPAND-EXCEPTION: The REVOKE statements clear the default grants of the table and the functions this file creates. It replaces no function. issue=AL-2558
+-- EXPAND-EXCEPTION: The REVOKE statements clear the default grants of the table and the functions this file creates. The seven replacements below keep their signatures, owners and grants. issue=AL-2558
 -- LOCK-REVIEWED: issue=AL-2558 The new table is empty and its keys scan no row.
 -- AL-2558 (P30-E02). Phase 30: the File step of an import.
 --
@@ -9,6 +9,11 @@
 --    accepted under, and what the background read found.
 -- 2. Six commands and two reads for staff (imports.commit), and four entries for the worker
 --    that reads the file, each with its public wrapper.
+--
+-- 3. Replace private.imports_deletion_rule_version and tenant_guard.sweep_sources,
+--    list_sweep_artifacts, sweep_artifact_size, delete_sweep_piece, standing_legal_holds and
+--    import_stored_files from AL-2555. Version 2 returns all classes to report-only mode.
+--    Only the sweep may delete. Until custody confirms removal it must fail closed.
 --
 -- The background read is the only read of the whole file before the check. It judges the columns
 -- for each row that may name them, and header_reads keeps one answer for each such row. A row
@@ -71,6 +76,7 @@ CREATE TABLE public.imports_migration_uploads (
   environment text NOT NULL CHECK (environment IN ('production', 'preview')),
   id uuid NOT NULL DEFAULT pg_catalog.gen_random_uuid(),
   import_id uuid,
+  origin_import_id uuid NOT NULL,
   operation_id uuid NOT NULL CHECK (operation_id <> '00000000-0000-0000-0000-000000000000'),
   import_revision integer NOT NULL CHECK (import_revision > 0),
   started_by uuid NOT NULL CHECK (started_by <> '00000000-0000-0000-0000-000000000000'),
@@ -153,7 +159,8 @@ SET search_path = ''
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
-    IF NEW.state <> 'receiving' OR NEW.received_bytes <> 0 THEN
+    IF NEW.origin_import_id IS DISTINCT FROM NEW.import_id OR NEW.import_id IS NULL
+       OR NEW.state <> 'receiving' OR NEW.received_bytes <> 0 THEN
       RAISE EXCEPTION 'imports_migration_upload_starts_empty' USING ERRCODE = '23514';
     END IF;
 
@@ -171,10 +178,10 @@ BEGIN
     END IF;
   END IF;
 
-  IF (NEW.tenant_id, NEW.environment, NEW.id, NEW.operation_id, NEW.import_revision,
+  IF (NEW.tenant_id, NEW.environment, NEW.id, NEW.origin_import_id, NEW.operation_id, NEW.import_revision,
       NEW.started_by, NEW.started_at, NEW.file_type, NEW.file_bytes, NEW.profile_id, NEW.profile_version)
      IS DISTINCT FROM
-     (OLD.tenant_id, OLD.environment, OLD.id, OLD.operation_id, OLD.import_revision,
+     (OLD.tenant_id, OLD.environment, OLD.id, OLD.origin_import_id, OLD.operation_id, OLD.import_revision,
       OLD.started_by, OLD.started_at, OLD.file_type, OLD.file_bytes, OLD.profile_id, OLD.profile_version)
      OR (NEW.import_id IS NOT NULL AND NEW.import_id IS DISTINCT FROM OLD.import_id)
      OR NEW.received_bytes < OLD.received_bytes
@@ -265,7 +272,7 @@ SELECT 'imports_migration_uploads', field_key, surface, false, false, false,
                        WHEN 'header_reads' THEN 'contact'
                        ELSE 'internal' END)::public.field_sensitivity_category
   FROM pg_catalog.unnest(ARRAY[
-    'tenant_id', 'environment', 'id', 'import_id', 'operation_id', 'import_revision', 'started_by', 'started_at',
+    'tenant_id', 'environment', 'id', 'import_id', 'origin_import_id', 'operation_id', 'import_revision', 'started_by', 'started_at',
     'state', 'file_name', 'file_type', 'file_bytes', 'received_bytes', 'profile_id', 'profile_version',
     'file_sha256', 'generation', 'finished_at', 'read_revision', 'read_operation_id', 'read_for', 'read_actor_id',
     'read_assignment_id', 'read_stopped', 'separator', 'text_encoding', 'encoding_confirmed', 'row_count', 'column_ends', 'samples', 'header_reads',
@@ -573,11 +580,11 @@ BEGIN
   END IF;
 
   INSERT INTO public.imports_migration_uploads (
-    tenant_id, environment, import_id, operation_id, import_revision, started_by, file_name, file_type,
+    tenant_id, environment, import_id, origin_import_id, operation_id, import_revision, started_by, file_name, file_type,
     file_bytes, profile_id, profile_version, retention_class
   )
   VALUES (
-    v_import.tenant_id, v_import.environment, v_import.id, p_operation_id, v_import.revision, v_ctx.actor_id,
+    v_import.tenant_id, v_import.environment, v_import.id, v_import.id, p_operation_id, v_import.revision, v_ctx.actor_id,
     p_file_name, p_file_type, p_file_bytes, p_profile_id, p_profile_version, 'unfinished_upload'
   )
   RETURNING * INTO v_upload;
@@ -1555,6 +1562,395 @@ ALTER FUNCTION public.stop_import_file_read(uuid, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.stop_import_file_read(uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.stop_import_file_read(uuid, text) TO service_role;
+
+-- The import source owns the draft clock and the reasons for keeping staging.
+-- Only attached, sealed files need its answer. A detached file cannot name a live draft.
+CREATE FUNCTION tenant_guard.list_upload_artifacts(
+  p_tenant_id uuid,
+  p_after uuid,
+  p_limit integer,
+  p_only uuid
+)
+RETURNS TABLE (artifact_id uuid, artifact_class public.imports_migration_retention_class, needed_classes text[], due_at timestamptz, kept_because text)
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT u.id, u.retention_class,
+         CASE WHEN u.retention_class = 'unfinished_upload' THEN ARRAY['unfinished_upload']
+              WHEN a.artifact_class = 'import_draft' THEN a.needed_classes || ARRAY['import_file']
+              ELSE ARRAY['import_file'] END,
+         CASE WHEN u.retention_class = 'unfinished_upload' THEN
+                private.imports_deletion_date('unfinished_upload', pg_catalog.jsonb_build_object('started_at', u.started_at))
+              WHEN u.import_id IS NULL THEN
+                private.imports_deletion_date('import_draft', pg_catalog.jsonb_build_object('changed_at', u.finished_at))
+              WHEN i.confirmed_at IS NULL THEN a.due_at
+              ELSE private.imports_deletion_date('import_file', pg_catalog.jsonb_build_object('committed_at', i.finished_at))
+         END,
+         a.kept_because
+    FROM (
+      SELECT x.id, x.tenant_id, x.environment, x.import_id, x.started_at, x.finished_at, x.retention_class
+        FROM public.imports_migration_uploads AS x
+       WHERE x.tenant_id = p_tenant_id AND x.environment = private.imports_environment()
+         AND (p_only IS NULL OR x.id = p_only)
+         AND (p_after IS NULL OR x.id > p_after)
+       ORDER BY x.id
+       LIMIT p_limit
+    ) AS u
+    LEFT JOIN public.imports_migration_imports AS i
+      ON u.retention_class = 'import_file' AND i.tenant_id = u.tenant_id
+     AND i.environment = u.environment AND i.id = u.import_id
+    LEFT JOIN LATERAL (
+      SELECT r.artifact_class, r.due_at, r.needed_classes, r.kept_because
+        FROM tenant_guard.list_sweep_artifacts(p_tenant_id, 'imports', NULL, 1, i.id) AS r
+       WHERE i.id IS NOT NULL
+    ) AS a ON true
+   ORDER BY u.id;
+$$;
+
+ALTER FUNCTION tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT 2;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.sweep_sources()
+RETURNS TABLE (source text, place integer, cadence text, classes public.imports_migration_retention_class[], tables text[])
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  VALUES (
+    'imports', 1, 'daily',
+    ARRAY['import_draft', 'run_staging']::public.imports_migration_retention_class[],
+    ARRAY['imports_migration_held_rows', 'imports_migration_plan_decisions', 'imports_migration_staged_rows',
+          'imports_migration_plan_revisions', 'imports_migration_mapping_versions', 'imports_migration_imports']),
+  ('uploads', 2, 'daily',
+    ARRAY['unfinished_upload', 'import_file']::public.imports_migration_retention_class[],
+    ARRAY['imports_migration_uploads']);
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
+  p_tenant_id uuid,
+  p_source text,
+  p_after uuid,
+  p_limit integer,
+  p_only uuid
+)
+RETURNS TABLE (artifact_id uuid, artifact_class public.imports_migration_retention_class, needed_classes text[], due_at timestamptz, kept_because text)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_closed timestamptz := private.imports_tenant_closed_at(p_tenant_id);
+BEGIN
+  IF p_source = 'uploads' THEN
+    RETURN QUERY SELECT * FROM tenant_guard.list_upload_artifacts(p_tenant_id, p_after, p_limit, p_only);
+    RETURN;
+  END IF;
+
+  IF p_source <> 'imports' THEN
+    RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN QUERY
+  SELECT i.id,
+         k.artifact_class,
+         CASE WHEN k.artifact_class = 'import_draft' AND s.staged THEN ARRAY['import_draft', 'run_staging']
+              ELSE ARRAY[k.artifact_class::text] END,
+         CASE k.artifact_class
+           WHEN 'import_draft' THEN private.imports_deletion_date('import_draft', pg_catalog.jsonb_build_object(
+             'changed_at', GREATEST(i.created_at, i.checking_started_at, (
+               SELECT pg_catalog.max(h.recorded_at)
+                 FROM public.imports_migration_import_steps AS h
+                WHERE h.tenant_id = i.tenant_id
+                  AND h.environment = i.environment
+                  AND h.import_id = i.id))))
+           WHEN 'run_staging' THEN private.imports_deletion_date('run_staging', pg_catalog.jsonb_build_object(
+             'committed_at', i.finished_at, 'final_run', false, 'tenant_closed_at', v_closed))
+         END,
+         CASE
+           WHEN k.artifact_class = 'import_draft'
+                AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
+                AND EXISTS (
+                  SELECT FROM public.workflow_dispatch_requests AS r
+                   WHERE r.tenant_id = i.tenant_id
+                     AND r.subject_type = 'import_plan'
+                     AND r.subject_id = i.id::text
+                     AND r.context ->> 'planRevision' = i.checking_revision::text
+                     AND (r.status IN ('pending', 'processing', 'failed')
+                          OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))) THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging'
+                AND (i.status IN ('done', 'needs_attention')
+                     AND i.written_count + i.not_written_count = i.new_count) IS NOT TRUE THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging' AND EXISTS (
+             SELECT FROM public.imports_migration_held_rows AS h
+              WHERE h.tenant_id = i.tenant_id
+                AND h.environment = i.environment
+                AND h.import_id = i.id
+                AND h.plan_revision = i.plan_revision
+                AND h.state = 'held') THEN 'waiting_for_review'
+         END
+    FROM public.imports_migration_imports AS i
+   CROSS JOIN LATERAL (
+     SELECT EXISTS (
+       SELECT FROM public.imports_migration_mapping_versions AS m
+        WHERE m.tenant_id = i.tenant_id
+          AND m.environment = i.environment
+          AND m.import_id = i.id) AS staged) AS s
+   CROSS JOIN LATERAL (
+     SELECT (CASE WHEN i.confirmed_at IS NULL THEN 'import_draft'
+                  WHEN s.staged THEN 'run_staging'
+             END)::public.imports_migration_retention_class AS artifact_class) AS k
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND (p_only IS NULL OR i.id = p_only)
+     AND (p_after IS NULL OR i.id > p_after)
+   ORDER BY i.id
+   LIMIT p_limit;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.sweep_artifact_size(
+  p_tenant_id uuid,
+  p_source text,
+  p_artifact_id uuid
+)
+RETURNS bigint
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_environment text := private.imports_environment();
+BEGIN
+  IF p_source = 'uploads' THEN
+    RETURN (SELECT u.received_bytes FROM public.imports_migration_uploads AS u
+             WHERE u.tenant_id = p_tenant_id AND u.environment = v_environment AND u.id = p_artifact_id);
+  END IF;
+
+  IF p_source <> 'imports' THEN
+    RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN coalesce((
+    SELECT pg_catalog.sum(z.bytes)
+      FROM (
+        SELECT pg_catalog.pg_column_size(t.*) AS bytes FROM public.imports_migration_held_rows AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_plan_decisions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_staged_rows AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_plan_revisions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_mapping_versions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_imports AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.id = p_artifact_id
+           AND t.confirmed_at IS NULL
+      ) AS z), 0)::bigint;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.delete_sweep_piece(
+  p_tenant_id uuid,
+  p_source text,
+  p_artifact_id uuid,
+  p_limit integer
+)
+RETURNS boolean
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_environment text := private.imports_environment();
+  v_left integer := p_limit;
+  v_gone integer;
+BEGIN
+  IF p_source = 'uploads' THEN
+    RAISE EXCEPTION 'imports: custody has not confirmed that the file is gone' USING ERRCODE = '55000';
+  END IF;
+
+  IF p_source <> 'imports' OR (p_limit > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION 'imports: a known source and a piece size are required' USING ERRCODE = '22023';
+  END IF;
+
+  UPDATE public.imports_migration_imports AS i
+     SET mapping_version = NULL,
+         plan_revision = NULL,
+         row_count = NULL,
+         new_count = NULL,
+         needs_fixing_count = NULL,
+         checking_revision = NULL,
+         checking_operation_id = NULL,
+         checking_profile_id = NULL,
+         checking_actor_id = NULL,
+         checking_assignment_id = NULL,
+         checking_started_at = NULL,
+         checking_stopped = NULL,
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = v_environment
+     AND i.id = p_artifact_id
+     AND i.confirmed_at IS NULL
+     AND i.mapping_version IS NOT NULL;
+
+  DELETE FROM public.imports_migration_held_rows AS t
+   WHERE t.ctid = ANY (ARRAY(
+     SELECT d.ctid FROM public.imports_migration_held_rows AS d
+      WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id
+      LIMIT v_left));
+  GET DIAGNOSTICS v_gone = ROW_COUNT;
+  v_left := v_left - v_gone;
+
+  DELETE FROM public.imports_migration_plan_decisions AS t
+   WHERE t.ctid = ANY (ARRAY(
+     SELECT d.ctid FROM public.imports_migration_plan_decisions AS d
+      WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id
+      LIMIT v_left));
+  GET DIAGNOSTICS v_gone = ROW_COUNT;
+  v_left := v_left - v_gone;
+
+  DELETE FROM public.imports_migration_staged_rows AS t
+   WHERE t.ctid = ANY (ARRAY(
+     SELECT d.ctid FROM public.imports_migration_staged_rows AS d
+      WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id
+      LIMIT v_left));
+  GET DIAGNOSTICS v_gone = ROW_COUNT;
+  v_left := v_left - v_gone;
+
+  DELETE FROM public.imports_migration_plan_revisions AS t
+   WHERE t.ctid = ANY (ARRAY(
+     SELECT d.ctid FROM public.imports_migration_plan_revisions AS d
+      WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id
+      LIMIT v_left));
+  GET DIAGNOSTICS v_gone = ROW_COUNT;
+  v_left := v_left - v_gone;
+
+  DELETE FROM public.imports_migration_mapping_versions AS t
+   WHERE t.ctid = ANY (ARRAY(
+     SELECT d.ctid FROM public.imports_migration_mapping_versions AS d
+      WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id
+      LIMIT v_left));
+  GET DIAGNOSTICS v_gone = ROW_COUNT;
+  v_left := v_left - v_gone;
+
+  IF v_left > 0 THEN
+    DELETE FROM public.imports_migration_imports AS t
+     WHERE t.tenant_id = p_tenant_id
+       AND t.environment = v_environment
+       AND t.id = p_artifact_id
+       AND t.confirmed_at IS NULL;
+  END IF;
+
+  RETURN NOT (
+    EXISTS (SELECT FROM public.imports_migration_held_rows AS d
+             WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id)
+    OR EXISTS (SELECT FROM public.imports_migration_plan_decisions AS d
+                WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id)
+    OR EXISTS (SELECT FROM public.imports_migration_staged_rows AS d
+                WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id)
+    OR EXISTS (SELECT FROM public.imports_migration_plan_revisions AS d
+                WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id)
+    OR EXISTS (SELECT FROM public.imports_migration_mapping_versions AS d
+                WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.import_id = p_artifact_id)
+    OR EXISTS (SELECT FROM public.imports_migration_imports AS d
+                WHERE d.tenant_id = p_tenant_id AND d.environment = v_environment AND d.id = p_artifact_id
+                  AND d.confirmed_at IS NULL));
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.standing_legal_holds(
+  p_tenant_id uuid,
+  p_source text,
+  p_artifact_id uuid
+)
+RETURNS SETOF uuid
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_import_id uuid := p_artifact_id;
+BEGIN
+  IF p_source = 'uploads' THEN
+    SELECT u.origin_import_id INTO STRICT v_import_id
+      FROM public.imports_migration_uploads AS u
+     WHERE u.tenant_id = p_tenant_id
+       AND u.environment = private.imports_environment()
+       AND u.id = p_artifact_id;
+  ELSIF p_source <> 'imports' THEN
+    RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN QUERY
+  SELECT h.id
+    FROM public.imports_migration_legal_holds AS h
+   WHERE h.tenant_id = p_tenant_id
+     AND h.environment = private.imports_environment()
+     AND (h.scope = 'ministry' OR h.import_id = v_import_id)
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_legal_hold_releases AS r
+        WHERE r.tenant_id = h.tenant_id
+          AND r.environment = h.environment
+          AND r.hold_id = h.id);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.import_stored_files(
+  p_tenant_id uuid
+)
+RETURNS TABLE (file_id uuid, import_id uuid)
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT i.file_id, i.id
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.file_id IS NOT NULL
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_deletion_log AS d
+        WHERE d.tenant_id = i.tenant_id
+          AND d.environment = i.environment
+          AND d.artifact_id = i.file_id)
+  UNION
+  SELECT u.id, u.origin_import_id
+    FROM public.imports_migration_uploads AS u
+   WHERE u.tenant_id = p_tenant_id
+     AND u.environment = private.imports_environment()
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_deletion_log AS d
+        WHERE d.tenant_id = u.tenant_id
+          AND d.environment = u.environment
+          AND d.artifact_id = u.id);
+$$;
 
 NOTIFY pgrst, 'reload schema';
 

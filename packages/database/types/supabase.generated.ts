@@ -9507,6 +9507,7 @@ export type Database = {
           import_id: string | null;
           import_revision: number;
           operation_id: string;
+          origin_import_id: string;
           profile_id: string;
           profile_version: string;
           read_actor_id: string | null;
@@ -9542,6 +9543,7 @@ export type Database = {
           import_id?: string | null;
           import_revision: number;
           operation_id: string;
+          origin_import_id: string;
           profile_id: string;
           profile_version: string;
           read_actor_id?: string | null;
@@ -9576,6 +9578,7 @@ export type Database = {
           import_id?: string | null;
           import_revision?: number;
           operation_id?: string;
+          origin_import_id?: string;
           profile_id?: string;
           profile_version?: string;
           read_actor_id?: string | null;
