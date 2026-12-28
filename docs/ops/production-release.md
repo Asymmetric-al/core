@@ -42,6 +42,9 @@ plan by avoiding debug loops on the production branch.
    bun run verify:vercel-production -- --commit <sha>
    ```
 
+   The verifier expects the chosen SHA on every project. For a skipped app,
+   [check its recorded live build](./deploy-checklist.md#4-post-deploy-monitoring-within-30-minutes).
+
 ## What the release command enforces
 
 `bun run release:production` is the normal production path. It refuses to ship
@@ -91,10 +94,13 @@ person's alone for the length of the release.
 - Emergency production pushes require a visible reason:
 
   ```bash
-  ASYM_PRODUCTION_PUSH_BYPASS_REASON="restore previous production deploy" git push origin HEAD:production
+  ASYM_PRODUCTION_PUSH_BYPASS_REASON="emergency forward fix for <incident>" git push origin HEAD:production
   ```
 
-  Use this only for urgent recovery. The normal release command is safer.
+  Use only for an urgent forward fix. This skips the release-blocker
+  checks. Never push an older commit or remove applied migrations from
+  replay. For an app rollback after completed promotion, follow the
+  [Instant Rollback limits](./release-job.md#if-a-promotion-fails-part-way).
 
 ## Release blockers
 

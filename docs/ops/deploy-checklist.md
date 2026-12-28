@@ -5,7 +5,9 @@ Branch. As of 2026-05-16, all three live Vercel projects (`admin`, `donor`, and
 `missionary`) use `production` as the Production Branch. The normal production path is
 `bun run release:production`; see [Production Release Guide](./production-release.md).
 Follow [An ordinary release, in order](./release-job.md#an-ordinary-release-in-order).
-The canonical repository has no `main` branch; do not create or target one.
+Stop at a failed check or missing proof. After the push, follow
+[recovery instructions](#5-if-something-is-wrong). Never cancel a migration.
+The canonical repository has no `main` branch. Do not create or target one.
 
 ## 1. Pre-deploy
 
@@ -47,7 +49,8 @@ The canonical repository has no `main` branch; do not create or target one.
 - [ ] Sentry release/source map behavior proved without printing token values:
       `bun run verify:sentry-release`
 - [ ] Note the newest restorable backup of the database production uses and
-      how far back recovery reaches. Record any gaps. See
+      how far back recovery reaches. Keep gaps private. If none is usable or
+      the backup is older than the owner accepts, stop for the owner's decision. See
       [Restoring a hosted database](./scale-observability-reliability.md#restoring-a-hosted-database).
 - [ ] Backup/restore proof ran against isolated targets:
       `bun run verify:backup-restore`
@@ -65,12 +68,10 @@ The canonical repository has no `main` branch; do not create or target one.
       `<prefix>/api/webhooks/stripe-connect` and
       `<prefix>/api/webhooks/stripe-payment-events`; the legacy per-app
       `/api/webhooks/stripe` endpoints were retired in AL-2681 part C-2b
-- [ ] Before Release 9 is promoted, and once legacy intake is quiet, each
-      hosted database answers `0` to
-      `SELECT count(*) FROM public.donation_saga_outbox WHERE kind = 'legacy_saga' AND status IS DISTINCT FROM 'completed'`,
-      or every row it counts is reconciled and accounted for (AL-2681,
-      issue #2857 item 73)
 - [ ] Release-specific rollback/forward-fix plan recorded and reviewed for this deploy; follow the [production release controls](./production-release.md).
+
+The `legacy_saga` outbox check was a one-time step completed in release 9
+(AL-2681, issue #2857 item 73). Do not repeat it.
 
 ## 2. Deploy
 
@@ -102,8 +103,8 @@ The canonical repository has no `main` branch; do not create or target one.
   - switch on: `curl -sS https://donor.asymmetric.al/missionary/api/health`
     and `curl -sS https://donor.asymmetric.al/admin/api/health`
 - [ ] Auth works: log in with a test account, log out, then log back in
-- [ ] Stripe webhook works: trigger a test event via Stripe CLI/dashboard and verify receipt
-- [ ] Supabase connectivity works: perform at least one read and one write action
+- [ ] Verify recent Stripe webhook deliveries. Get the owner's permission before sending a synthetic event.
+- [ ] Check Supabase connectivity with a read on each surface. Production test writes require the owner's permission (see [step 7](./release-job.md#switching-it-on)).
 
 ## 4. Post-deploy monitoring (within 30 minutes)
 
@@ -112,9 +113,11 @@ The canonical repository has no `main` branch; do not create or target one.
 - [ ] Supabase Dashboard: check for pool exhaustion and failed auth spikes
 - [ ] Run the production readiness verifier against the deployed commit:
       `bun run verify:vercel-production -- --commit <sha>`
-- [ ] Confirm the readiness report shows release-health surface and commit data
-      for `admin`, `donor`, and `missionary`; a non-`unknown` health commit that
-      does not match `<sha>` blocks the release
+- [ ] Require `READY` at `<sha>` for each app built. The verifier expects that
+      SHA on all three projects, so a skipped app can leave it `BLOCKED`.
+      Keep the actual result. For each skip, confirm the plan and compare the
+      domain's deployment ID, live commit and health with the pre-release
+      record. Stop on unexplained differences or any other failure.
 
 ## 5. If something is wrong
 
