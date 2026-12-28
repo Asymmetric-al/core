@@ -163,6 +163,7 @@ BEGIN
     WHEN 'public.giving_target_entity_locks.missionary_id' THEN 'fund_id = NULL'
     WHEN 'public.media_uses.donor_avatar_donor_id' THEN 'care_private_note_id = NULL, care_activity_id = NULL, release_id = NULL, profile_revision_id = NULL, post_id = NULL, content_version = NULL'
     WHEN 'public.membership_invitations.party_id' THEN 'role = ''missionary'', staff_role = NULL, is_tenant_admin = false'
+    WHEN 'public.parties.merged_into_party_id' THEN 'party_kind = coalesce(party_kind, ''person''), party_kind_source = coalesce(party_kind_source, ''staff'')'
     WHEN 'public.posted_gift_lines.missionary_id' THEN 'fund_id = NULL'
     WHEN 'public.publish_intents.ministry_assignment_id' THEN 'subject_kind = ''missionary'', fund_id = NULL'
     WHEN 'public.site_domain_verification_attempts.started_assignment_id' THEN 'started_by_kind = ''human'''
