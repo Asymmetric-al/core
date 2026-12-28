@@ -121,7 +121,7 @@ function roleLabel(row: RelationshipEdge, inverse: boolean) {
   const role = row.relationship_role;
 
   if (!role) {
-    return row.is_primary ? "Primary contact" : null;
+    return null;
   }
 
   if (
@@ -172,6 +172,7 @@ function Line({
         <span className="font-medium">
           {inverse ? row.inverse_label : row.type_label}
         </span>
+        {row.is_primary ? <Badge variant="secondary">Primary</Badge> : null}
         {role ? (
           <span className="block text-xs text-muted-foreground">{role}</span>
         ) : null}

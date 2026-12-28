@@ -2,6 +2,7 @@
 
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import { useCrmRelationshipEdges } from "@asym/database/hooks";
+import { relationshipFilterLabels } from "@asym/database/types";
 import type { RelationshipPage } from "@asym/database/types";
 import { DataGridSearch } from "@asym/ui/components/data-grid-panel";
 import {
@@ -48,19 +49,6 @@ export const relationshipAddress = {
   sort: parseAsStringLiteral(["startedAt", "type"]).withDefault("startedAt"),
   dir: parseAsStringLiteral(["asc", "desc"]).withDefault("asc"),
   after: parseAsString,
-};
-
-const typeOptions = {
-  all: "All types",
-  board_member: "Board membership",
-  church_membership: "Church membership",
-  org_contact: "Organization contact",
-  family: "Family",
-  household_member: "Household membership",
-  reports_to: "Reporting line",
-  sending_church: "Sending church",
-  staff_assignment: "Staff assignment",
-  volunteer: "Volunteer",
 };
 
 const sortOptions = {
@@ -239,20 +227,22 @@ export default function Graph() {
       (row) => giving || row.provenance !== "derived_supports",
     ) ?? [];
 
-  const options = Object.fromEntries(Object.entries(typeOptions));
+  const options = new Map(
+    Object.entries({ all: "All types", ...relationshipFilterLabels }),
+  );
 
   if (giving) {
-    options.supports = "Giving support";
+    options.set("supports", "Giving support");
   }
 
   for (const row of rows) {
-    if (!Object.hasOwn(options, row.type_key)) {
-      options[row.type_key] = row.type_label;
+    if (!options.has(row.type_key)) {
+      options.set(row.type_key, row.type_label);
     }
   }
 
-  if (type && !Object.hasOwn(options, type)) {
-    options[type] = toCrmLabel(type);
+  if (type && !options.has(type)) {
+    options.set(type, toCrmLabel(type));
   }
 
   function clear() {
@@ -294,7 +284,7 @@ export default function Graph() {
         <Choice
           label="Relationship type"
           value={type ?? "all"}
-          options={options}
+          options={Object.fromEntries(options)}
           change={(value) =>
             runDetached(
               write({ type: value === "all" ? null : value, after: null }),

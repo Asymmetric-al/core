@@ -27,11 +27,6 @@ import type {
 } from "@asym/database/types";
 import type { ComponentType } from "react";
 
-/**
- * Commitments (/crm/relationships): every returned row renders, money
- * is integer cents, and donor-backed rows open their CRM record.
- */
-
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { toast } from "sonner";
 
@@ -383,6 +378,7 @@ describe("Commitments workspace", () => {
   });
 
   it("keeps monthly totals when the search has no matches", async () => {
+    seed(relationshipsState({ relationships: [makeRow(0)] }));
     response = Response.json({
       configured: true,
       missing: [],

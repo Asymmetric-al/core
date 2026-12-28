@@ -11,6 +11,18 @@ export const DERIVED_RELATIONSHIP_KINDS = [
   "org_contact",
 ] as const;
 
+export const relationshipFilterLabels = {
+  board_member: "Board membership",
+  church_membership: "Church membership",
+  org_contact: "Organization contact",
+  family: "Family",
+  household_member: "Household membership",
+  reports_to: "Reporting line",
+  sending_church: "Sending church",
+  staff_assignment: "Staff assignment",
+  volunteer: "Volunteer",
+};
+
 export const RELATIONSHIP_PROVENANCE = [
   "stored",
   "derived_supports",

@@ -185,6 +185,39 @@ test.each([
   },
 );
 
+test("identifies a primary staff assignment without losing its role", async () => {
+  show(
+    page(second, [
+      {
+        ...row,
+        type_key: "staff_assignment",
+        type_label: "Assigned to",
+        inverse_label: "Assigned staff",
+        relationship_role: "donor_rep",
+        is_primary: true,
+      },
+    ]),
+  );
+  const table = await screen.findByRole("table");
+  expect(within(table).getByText("Assigned staff")).toBeTruthy();
+  expect(within(table).getByText("Donor rep")).toBeTruthy();
+  expect(within(table).getByText("Primary")).toBeTruthy();
+});
+
+test("marks a merged record without guessing a survivor from an adjacent name", async () => {
+  const data = page(first);
+
+  if (!data.party) {
+    throw new Error("Missing record");
+  }
+
+  show({ ...data, party: { ...data.party, lifecycleStatus: "merged" } });
+  const header = await screen.findByRole("region", { name: "Selected record" });
+  expect(within(header).getByText("Merged")).toBeTruthy();
+  expect(within(header).getByText("River")).toBeTruthy();
+  expect(within(header).queryByText("Jordan")).toBeNull();
+});
+
 test("marks ended lines and dates, with both sides still present", async () => {
   show(
     page(first, [{ ...row, ended_at: "2025-03-12T12:00:00Z" }]),
