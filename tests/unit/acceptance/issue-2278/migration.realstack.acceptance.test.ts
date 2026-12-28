@@ -178,4 +178,13 @@ describe.skipIf(!ADMIN_URL)("AL-2278 migration replay", () => {
       },
     ]);
   });
+
+  it("leaves existing table and column rights alone on reapplication", async () => {
+    await db.query("grant all on public.parties to anon, authenticated");
+    const elevated = await read(unchanged);
+    expect(elevated).not.toEqual(access);
+    up.forEach(replay.apply);
+    await expect(read(unchanged)).resolves.toEqual(elevated);
+    await expect(read(catalog)).resolves.toEqual(after);
+  });
 });

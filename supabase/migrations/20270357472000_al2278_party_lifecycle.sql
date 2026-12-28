@@ -102,6 +102,17 @@ BEGIN
     RAISE EXCEPTION 'Moving this donor would invalidate a redirect.'
       USING ERRCODE = '23514', CONSTRAINT = 'donor_merge_redirects_kind_check';
   END IF;
+
+  -- A fixed snapshot can predate a redirect even after the donor lock is
+  -- granted. Only an unchanged, documented kind is safe in that snapshot.
+  IF pg_catalog.current_setting('transaction_isolation') IN ('repeatable read', 'serializable')
+     AND NOT EXISTS (
+       SELECT FROM public.parties p
+        WHERE (p.tenant_id, p.id) = (OLD.tenant_id, OLD.party_id) AND p.party_kind = new_kind
+     ) THEN
+    RAISE EXCEPTION 'Moving a donor between different or unknown kinds requires READ COMMITTED.'
+      USING ERRCODE = '25001';
+  END IF;
   RETURN NULL;
 END;
 $$;

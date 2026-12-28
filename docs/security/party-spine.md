@@ -96,7 +96,10 @@ access to archived, deceased and merged parties in their organization.
 
 A donor redirect also requires two parties of the same known kind. Each
 redirect locks the donors in ID order. Moving a donor checks every redirect
-that names it at either end. A change of reference must account for the
+that names it at either end. A fixed transaction snapshot can miss a new
+redirect. At repeatable read or serializable isolation a donor can move only
+between parties of the same known kind. Use read committed for other moves.
+A change of reference must account for the
 subtype, household head and members, organization contacts, donor, ministry
 assignment and account links.
 

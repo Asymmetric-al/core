@@ -150,6 +150,25 @@ describe.skipIf(!ADMIN_URL)("AL-2278 donor redirect kinds", () => {
     }),
   );
 
+  it.each(["repeatable read", "serializable"])(
+    "refuses a change of kind when %s hides a newly committed redirect",
+    (level) =>
+      race(async (other, source, target, replacement) => {
+        await other.query(`set transaction isolation level ${level}`);
+        await other.query("select pg_current_snapshot()");
+        await db.query(redirect, [A, source, target]);
+        await db.query("commit");
+        await expect(
+          other.query(move, [target, await party(other, "person")]),
+        ).resolves.toMatchObject({ rowCount: 1 });
+        await expect(
+          other.query(move, [source, replacement]),
+        ).rejects.toMatchObject({
+          code: "25001",
+        });
+      }),
+  );
+
   it("locks both endpoints against non-key changes without deadlocking opposite redirects", () =>
     race(async (other, source, target) => {
       const waiter = await backendPid(other);
