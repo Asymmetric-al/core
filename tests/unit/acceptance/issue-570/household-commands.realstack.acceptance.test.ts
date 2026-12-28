@@ -390,4 +390,89 @@ describe.skipIf(!ADMIN_URL)("AL-570 staff households", () => {
         "membershipId",
       );
     }));
+
+  it("ends a membership once, clears its head, and permits a replacement even after closing the first person", () =>
+    rollback(async () => {
+      const first = await party(db);
+      const second = await party(db);
+
+      const house = idOf(
+        await createHousehold(db, [], {
+          head_party_id: first,
+          members: [
+            { party_id: first, started_at: start },
+            { party_id: second, started_at: start },
+          ],
+        }),
+        "householdId",
+      );
+
+      const membership = async (id: string) =>
+        (
+          await db.query<{ id: string }>(
+            "select id from household_members where member_party_id=$1",
+            [id],
+          )
+        ).rows[0].id;
+
+      const id = await membership(first);
+
+      const finish = (p_ended_at: string, p_membership_id = id) =>
+        command(db, "end_crm_household_member", {
+          p_membership_id,
+          p_ended_at,
+        });
+
+      const head = (head_party_id: string) =>
+        command(db, "update_crm_household", {
+          p_household_id: house,
+          p_values: { head_party_id },
+        });
+
+      await writesNothing(db, async () => {
+        for (const date of [start, "2001-01-01", future]) {
+          await expect(finish(date)).resolves.toEqual(invalid);
+        }
+      });
+      const date = "2023-01-01T00:00:00+00:00";
+      await expect(finish(date)).resolves.toEqual({
+        outcome: "changed",
+        headCleared: true,
+      });
+      await audit(
+        db,
+        id,
+        "household.member_end",
+        { ended_at: date },
+        { ended_at: null },
+      );
+      await audit(
+        db,
+        house,
+        "household.update",
+        { head_party_id: null },
+        { head_party_id: first },
+      );
+      expect(
+        (
+          await db.query("select head_party_id from households where id=$1", [
+            house,
+          ])
+        ).rows,
+      ).toEqual([{ head_party_id: null }]);
+      await expect(head(first)).resolves.toEqual(
+        refused("head_not_a_member", first),
+      );
+      await expect(head(second)).resolves.toEqual({ outcome: "changed" });
+      await db.query(
+        "update parties set lifecycle_status='archived' where id=any($1)",
+        [[house, first, second]],
+      );
+      await expect(finish(date)).resolves.toEqual({ outcome: "unchanged" });
+      const next = await membership(second);
+      await expect(finish(date, next)).resolves.toEqual({
+        outcome: "changed",
+        headCleared: true,
+      });
+    }));
 });

@@ -559,4 +559,65 @@ $$;
 REVOKE ALL ON FUNCTION public.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.add_crm_household_member(uuid, uuid, uuid, text, boolean, boolean, timestamptz) TO authenticated;
 
+GRANT UPDATE (ended_at, updated_at) ON public.household_members TO tenant_guard;
+
+CREATE FUNCTION tenant_guard.end_crm_household_member(
+  p_tenant_id uuid, p_membership_id uuid, p_ended_at timestamptz DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_house uuid;
+  v_person uuid;
+  v_row record;
+  v_actor uuid;
+  v_cleared boolean;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+  IF p_membership_id IS NULL OR NOT isfinite(p_ended_at) OR p_ended_at > clock_timestamp() THEN
+    RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
+  END IF;
+  SELECT household_id, member_party_id INTO v_house, v_person FROM public.household_members
+   WHERE tenant_id = p_tenant_id AND id = p_membership_id;
+  IF NOT FOUND THEN RETURN '{"outcome":"refused","code":"not_found"}'::jsonb; END IF;
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id,ARRAY[v_house,v_person]);
+  SELECT started_at, ended_at INTO v_row FROM public.household_members
+   WHERE tenant_id = p_tenant_id AND id = p_membership_id
+     AND household_id = v_house AND member_party_id = v_person FOR UPDATE;
+  IF NOT FOUND THEN RETURN '{"outcome":"refused","code":"not_found"}'::jsonb; END IF;
+  IF v_row.ended_at IS NOT NULL THEN RETURN '{"outcome":"unchanged"}'::jsonb; END IF;
+  p_ended_at := COALESCE(p_ended_at,clock_timestamp());
+  IF p_ended_at <= v_row.started_at THEN RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb; END IF;
+
+  v_actor := private.caller_profile_id();
+  UPDATE public.household_members SET ended_at = p_ended_at, updated_at = clock_timestamp()
+   WHERE tenant_id = p_tenant_id AND id = p_membership_id;
+  PERFORM tenant_guard.party_audit(p_tenant_id,v_actor,'crm_record','household.member_end',p_membership_id,
+    '{"ended_at":null}',jsonb_build_object('ended_at',p_ended_at));
+  UPDATE public.households SET head_party_id = NULL, updated_at = clock_timestamp()
+   WHERE tenant_id = p_tenant_id AND id = v_house AND head_party_id = v_person;
+  v_cleared := FOUND;
+  IF v_cleared THEN
+    PERFORM tenant_guard.party_audit(p_tenant_id,v_actor,'crm_record','household.update',v_house,
+      jsonb_build_object('head_party_id',v_person),'{"head_party_id":null}');
+  END IF;
+  RETURN jsonb_build_object('outcome','changed','headCleared',v_cleared);
+END;
+$$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.end_crm_household_member(uuid, uuid, timestamptz) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.end_crm_household_member(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.end_crm_household_member(uuid, uuid, timestamptz) TO authenticated;
+
+CREATE FUNCTION public.end_crm_household_member(
+  p_tenant_id uuid, p_membership_id uuid, p_ended_at timestamptz DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT tenant_guard.end_crm_household_member(p_tenant_id, p_membership_id, p_ended_at);
+$$;
+REVOKE ALL ON FUNCTION public.end_crm_household_member(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.end_crm_household_member(uuid, uuid, timestamptz) TO authenticated;
+
 COMMIT;
