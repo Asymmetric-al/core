@@ -141,6 +141,7 @@ export type MissionaryDonorSourceRow = {
   own_partner?: boolean | null;
   can_edit?: boolean | null;
   contact_wish?: string | null;
+  list_mark?: string | null;
 };
 
 export interface DonorActivitySourceRow {
@@ -642,6 +643,7 @@ export interface MissionaryDonorRowsPage {
   donors: MissionaryDonorRow[];
   hasMore: boolean;
   nextOffset: number | null;
+  listMark: string | null;
 }
 
 const OLDER_FORMAT_GIFT_STATUSES = ["completed", "refunded"];
@@ -906,6 +908,7 @@ async function readPartnerPage(
     loadPartnerProjector,
     hasMore,
     nextOffset: hasMore ? offset + limit : null,
+    listMark: rows[0]?.list_mark ?? null,
   };
 }
 
@@ -930,8 +933,14 @@ async function getTaskPickerRows(input: DonorRowsInput) {
 export async function getMissionaryDonorRows(
   input: DonorRowsInput,
 ): Promise<MissionaryDonorRowsPage> {
-  const { workerId, pageDonors, loadPartnerProjector, hasMore, nextOffset } =
-    await readPartnerPage(input, "list");
+  const {
+    workerId,
+    pageDonors,
+    loadPartnerProjector,
+    hasMore,
+    nextOffset,
+    listMark,
+  } = await readPartnerPage(input, "list");
 
   const donorIds = pageDonors.map((donor) => donor.id);
 
@@ -940,6 +949,7 @@ export async function getMissionaryDonorRows(
       donors: [],
       hasMore: false,
       nextOffset: null,
+      listMark,
     };
   }
 
@@ -1040,6 +1050,7 @@ export async function getMissionaryDonorRows(
     donors,
     hasMore,
     nextOffset,
+    listMark,
   };
 }
 

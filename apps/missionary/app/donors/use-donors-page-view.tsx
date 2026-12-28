@@ -163,7 +163,7 @@ function useDonorsPageView(): DonorsPageViewModel {
   const [editDialogFor, setEditDialogFor] = React.useState<string | null>(null);
   const [isSavingNote, setIsSavingNote] = React.useState(false);
   const [refusedAt, setRefusedAt] = React.useState<number | null>(null);
-  const { refetch: refetchDonors } = donorsQuery;
+  const { refetch: refetchDonors, refetchIfStale } = donorsQuery;
 
   const refusedNotSetUp = React.useCallback(() => {
     setRefusedAt(Date.now());
@@ -261,6 +261,16 @@ function useDonorsPageView(): DonorsPageViewModel {
     writeClipboardText(text).catch(() => undefined);
     toast.success(`${label} copied to clipboard`);
   }, []);
+
+  const readAgainIfStale = React.useEffectEvent(() => {
+    refetchIfStale().catch(() => undefined);
+  });
+
+  React.useEffect(() => {
+    if (selectedDonorId) {
+      readAgainIfStale();
+    }
+  }, [selectedDonorId]);
 
   const selectDonorById = React.useCallback((id: string) => {
     setSelectedDonorId(id);

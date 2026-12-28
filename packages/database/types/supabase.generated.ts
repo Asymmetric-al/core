@@ -22847,6 +22847,7 @@ export type Database = {
           has_active_pledge: boolean;
           id: string;
           last_gift_date: string;
+          list_mark: string;
           location: string;
           mobile: string;
           name: string;

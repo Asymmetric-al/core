@@ -942,6 +942,8 @@ const SERVES_NO_WORKER_NAME = {
     "the donor ids it was asked about; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
     "line and commitment ids; no name of anyone",
+  "private.worker_monthly_support_lines(uuid,uuid)":
+    "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "private.worker_monthly_lines(uuid,uuid)":
     "donor and commitment ids, amounts, standings and currencies; only its owner runs it",
   "public.missionary_own_tasks()": "donors' names",

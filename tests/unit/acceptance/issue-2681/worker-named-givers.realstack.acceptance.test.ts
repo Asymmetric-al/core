@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { PATCH as decideRequest } from "../../../../packages/api/src/follower-requests/request";
+import { POST as createTask } from "../../../../packages/api/src/missionary-portal/tasks";
 import { commitment } from "../issue-2685/monthly-commitment-fixture";
 import { postingKit } from "./donor-giving-posting-harness";
 import { readRow, readRowId, readText } from "./postgres-result";
@@ -41,6 +42,7 @@ const SUPPORTER_COLUMNS = [
   "has_active_pledge",
   "id",
   "last_gift_date",
+  "list_mark",
   "location",
   "mobile",
   "name",
@@ -163,13 +165,42 @@ describe.skipIf(!ADMIN_URL)(
       ];
     }
 
-    async function olderGift(side: Side, giver: Supporter, worker: Worker) {
+    async function postedBefore(
+      side: Side,
+      giver: Supporter,
+      worker: Worker,
+      days: number,
+      anonymous = false,
+    ) {
+      await role(db, null);
+      await db.query(
+        `WITH gift AS (
+           INSERT INTO public.posted_gifts (tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+             amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, receipt_ineligibility_reason,
+             posted_by_mode, is_anonymous)
+           VALUES ($1, gen_random_uuid()::text, 'manual', $2, $3, 2500, 0, 'usd', current_date - $6::integer,
+             'issuer_tax_id_missing', 'issuer_tax_id_missing', 'human', $5)
+           RETURNING id
+         )
+         INSERT INTO public.posted_gift_lines (tenant_id, posted_gift_id, legal_entity_id, currency, line_number,
+           missionary_id, amount, is_fee_cover)
+         SELECT $1, gift.id, $3, 'usd', 1, $4, 2500, false FROM gift`,
+        [side.tenant, giver.id, side.entity, worker.worker, anonymous, days],
+      );
+    }
+
+    async function olderGift(
+      side: Side,
+      giver: Supporter,
+      worker: Worker,
+      currency = "usd",
+    ) {
       await role(db, null);
       await db.query(
         `INSERT INTO public.donations
            (tenant_id, donor_id, missionary_id, amount, currency, status, intake_format, gift_date)
-         VALUES ($1, $2, $3, 7100, 'usd', 'completed', 'legacy_header', '2026-04-01')`,
-        [side.tenant, giver.id, worker.worker],
+         VALUES ($1, $2, $3, 7100, $4, 'completed', 'legacy_header', current_date - 60)`,
+        [side.tenant, giver.id, worker.worker, currency],
       );
     }
 
@@ -643,6 +674,302 @@ describe.skipIf(!ADMIN_URL)(
         expectNoTrace(await everything(owner, [notYet]), [notYet]);
       }));
 
+    it.each([
+      ["active", 3, { giver_count: 0, monthly: [] }],
+      ["paused", 2, { giver_count: 2, monthly: null }],
+    ])(
+      "keeps the monthly badge of a named monthly gift beside an older pledge that is %s, and tells nothing of the pledge",
+      (status, current, paused) =>
+        inTx(db, async () => {
+          const { A, admin, owner } = await world();
+          const both = await supporter(A);
+
+          const added = await supporter(A, {
+            partnerOf: owner,
+            preferences: { defaultAnonymousToRecipient: false },
+          });
+
+          for (const giver of [both, added]) {
+            await give(admin, A, giver, to(owner, 2500));
+            await commitment(db, A, {
+              donor: giver.id,
+              worker: owner.worker,
+              amount: 3500,
+            });
+          }
+
+          const addPledge = async (giver: Supporter) =>
+            await db.query(
+              `INSERT INTO public.donor_pledges
+                 (tenant_id, donor_id, missionary_id, amount, currency, frequency, status, total_paid, total_expected)
+               VALUES ($1, $2, $3, 1234, 'usd', 'monthly', $4, 0, 0)`,
+              [A.tenant, giver.id, owner.worker, status],
+            );
+
+          const monthly = async () => {
+            const answer = await asCaller(
+              db,
+              owner,
+              "SELECT public.missionary_supporter_monthly() AS answer",
+            );
+
+            expect(answer.ok, answer.message).toBe(true);
+
+            return readRow(readRow(answer.rows[0]).answer);
+          };
+
+          await addPledge(added);
+          await expect(monthly()).resolves.toMatchObject({
+            current: { giver_count: 2 },
+          });
+
+          await addPledge(both);
+          await expect(rowOf(owner, both)).resolves.toMatchObject({
+            has_active_pledge: true,
+            recurring_donations: [],
+          });
+          await expect(read.recurring(owner, both.id)).resolves.toMatchObject([
+            { donor_id: both.id, amount_cents: 3500 },
+          ]);
+
+          const answer = await monthly();
+          expect(answer.named_donor_ids).toEqual(
+            expect.arrayContaining([both.id, added.id]),
+          );
+          expect(answer).toMatchObject({
+            current: { giver_count: current },
+            paused,
+          });
+        }),
+    );
+
+    it("gives no median for a year with gifts in two currencies", () =>
+      inTx(db, async () => {
+        const { A, admin, owner } = await world();
+        const giver = await supporter(A);
+        await give(admin, A, giver, to(owner, 2500));
+
+        const month = new Date().toISOString().slice(0, 7);
+
+        const lastYear = async () =>
+          JSON.parse(
+            await givers.ask.metrics(owner, `?months=25&month=${month}`),
+          );
+
+        await olderGift(A, giver, owner, "USD");
+        await expect(lastYear()).resolves.toMatchObject({
+          lastYear: { giftCount: 2, medianGiftCents: 4800 },
+        });
+
+        await olderGift(A, giver, owner, "eur");
+        await expect(lastYear()).resolves.toMatchObject({
+          lastYear: { giftCount: 3, medianGiftCents: null },
+        });
+      }));
+
+    it("marks the list anew when a named gift moves, adds or withdraws somebody, and for nothing a missionary may not see", () =>
+      inTx(db, async () => {
+        const { A, admin, owner } = await world();
+        const [early, late] = [await supporter(A), await supporter(A)];
+
+        await postedBefore(A, early, owner, 1000);
+        await postedBefore(A, late, owner, 900);
+
+        const pages = async () => {
+          const at = async (offset: number) =>
+            await read.partners(owner, `limit=1&offset=${offset}`);
+
+          const [first, second] = [await at(0), await at(1)];
+          expect(first.listMark).toEqual(expect.any(String));
+          expect(second.listMark).toBe(first.listMark);
+
+          return {
+            mark: first.listMark,
+            order: [...first.donors, ...second.donors].map((row) => row.id),
+          };
+        };
+
+        const before = await pages();
+        expect(before.order).toEqual([late.id, early.id]);
+
+        await give(admin, A, early, to(owner, HIDDEN_CENTS), true);
+        await give(admin, A, await supporter(A), to(owner, 700), true);
+        await expect(pages()).resolves.toEqual(before);
+
+        const again = await give(admin, A, early, to(owner, 900));
+
+        const moved = await pages();
+        expect(moved.order).toEqual([early.id, late.id]);
+        expect(moved.mark).not.toBe(before.mark);
+
+        const added = await supporter(A);
+        await give(admin, A, added, to(owner, 900));
+        const arrived = await pages();
+        expect(arrived.mark).not.toBe(moved.mark);
+
+        await kit.correct(admin, again.id, "anonymity_correction", {
+          anonymous: true,
+        });
+        await expect(pages().then(({ mark }) => mark)).resolves.not.toBe(
+          arrived.mark,
+        );
+      }));
+
+    it("leaves a restricted partner of the missionary as a row without a name, and says nothing else about them", () =>
+      inTx(db, async () => {
+        const { A, admin, owner } = await world();
+
+        const partner = await supporter(A, {
+          partnerOf: owner,
+          preferences: { defaultAnonymousToRecipient: false },
+          wish: "contact",
+        });
+
+        await give(admin, A, partner, to(owner, 2500));
+        await givers.restrict(partner);
+
+        await expect(rowOf(owner, partner)).resolves.toMatchObject({
+          name: "Anonymous partner",
+          email: "",
+          phone: "",
+          last_gift_date: null,
+          contact_wish: null,
+          is_anonymous: true,
+          can_edit: false,
+        });
+        expectNoTrace(await everything(owner, [partner]), [
+          { ...partner, id: "not checked: the row keeps its id" },
+        ]);
+      }));
+
+    it("names in tasks whom Partners names, and nobody else", () =>
+      inTx(db, async () => {
+        const { A, admin, owner } = await world();
+        const hides = { defaultAnonymousToRecipient: true };
+
+        const partners = {
+          named: await supporter(A, { partnerOf: owner, preferences: hides }),
+          silent: await supporter(A, { partnerOf: owner, preferences: hides }),
+          unnamedGift: await supporter(A, {
+            partnerOf: owner,
+            preferences: hides,
+          }),
+          restricted: await supporter(A, { partnerOf: owner }),
+        };
+
+        const giver = await supporter(A);
+
+        for (const [partner, anonymous] of [
+          [partners.named, false],
+          [partners.unnamedGift, true],
+          [partners.restricted, false],
+          [giver, false],
+        ] as const) {
+          await give(admin, A, partner, to(owner, 2500), anonymous);
+        }
+
+        await givers.restrict(partners.restricted);
+        await role(db, null);
+
+        for (const [title, partner] of [
+          ...Object.entries(partners),
+          ["giver", giver] as const,
+          ["nobody", { id: null }] as const,
+        ]) {
+          await db.query(
+            `INSERT INTO public.missionary_tasks
+               (tenant_id, ministry_assignment_id, donor_id, title, status, priority, task_type, sort_key)
+             VALUES ($1, $2, $3, $4, 'not_started', 'none', 'to_do', 1)`,
+            [A.tenant, owner.worker, partner.id, title],
+          );
+        }
+
+        const { named } = partners;
+        const seen = [named.id, `Ada ${named.last}`, named.email, true];
+
+        const expected = {
+          named: seen,
+          silent: [partners.silent.id, null, null, false],
+          unnamedGift: [partners.unnamedGift.id, null, null, false],
+          restricted: [partners.restricted.id, null, null, false],
+          giver: [null, null, null, false],
+          nobody: [null, null, null, false],
+        };
+
+        const list = await asCaller(
+          db,
+          owner,
+          `SELECT title, jsonb_build_array(donor_id, donor_name, donor_email, donor_named_to_worker) AS who
+             FROM public.missionary_own_tasks()`,
+        );
+
+        expect(list.ok, list.message).toBe(true);
+        expect(
+          Object.fromEntries(
+            list.rows.map((row) => [readRow(row).title, readRow(row).who]),
+          ),
+        ).toEqual(expected);
+
+        const page = async (search: string | null) => {
+          const answer = await asCaller(
+            db,
+            owner,
+            `SELECT task ->> 'title' AS title,
+                    jsonb_build_array(task -> 'donor_id', task -> 'donor_name', task -> 'donor_email', task -> 'donor_named') AS who
+               FROM jsonb_array_elements(
+                 public.missionary_task_page(p_view => 'all', p_search => $1) -> 'tasks') AS task`,
+            [search],
+          );
+
+          expect(answer.ok, answer.message).toBe(true);
+
+          return Object.fromEntries(
+            answer.rows.map((row) => [readRow(row).title, readRow(row).who]),
+          );
+        };
+
+        await expect(page(null)).resolves.toEqual(expected);
+        await expect(page(named.last)).resolves.toEqual({ named: seen });
+
+        for (const partner of [
+          partners.silent,
+          partners.unnamedGift,
+          partners.restricted,
+          giver,
+        ]) {
+          await expect(page(partner.last)).resolves.toEqual({});
+        }
+
+        await expect(
+          page("Anonymous partner").then((found) => Object.keys(found).sort()),
+        ).resolves.toEqual(["restricted", "silent", "unnamedGift"]);
+
+        for (const [partner, shown] of [
+          [named, { name: `Ada ${named.last}`, email: named.email }],
+          [partners.silent, { name: "Anonymous partner", email: null }],
+        ] as const) {
+          const response = await createTask(
+            givers.request(owner, "/api/missionary/tasks", {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "idempotency-key": randomUUID(),
+              },
+              body: JSON.stringify({
+                title: "Say thank you",
+                donor_id: partner.id,
+              }),
+            }),
+          );
+
+          const body = await response.text();
+          expect(response.status, body).toBe(201);
+          expect(JSON.parse(body)).toMatchObject({
+            task: { donor_id: partner.id, donor: { id: partner.id, ...shown } },
+          });
+        }
+      }));
+
     it("names a follower who gave with a name, before and after the decision", () =>
       inTx(db, async () => {
         const { A, admin, owner } = await world();
@@ -707,20 +1034,7 @@ describe.skipIf(!ADMIN_URL)(
           [hidden, true],
         ] as const) {
           await give(admin, A, giver, to(owner, 2500), anonymous);
-          await db.query(
-            `WITH gift AS (
-               INSERT INTO public.posted_gifts (tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
-                 amount, fee_cover_amount_cents, currency, gift_date, receipt_eligibility, receipt_ineligibility_reason,
-                 posted_by_mode, is_anonymous)
-               VALUES ($1, gen_random_uuid()::text, 'manual', $2, $3, 2500, 0, 'usd', current_date - 400,
-                 'issuer_tax_id_missing', 'issuer_tax_id_missing', 'human', $5)
-               RETURNING id
-             )
-             INSERT INTO public.posted_gift_lines (tenant_id, posted_gift_id, legal_entity_id, currency, line_number,
-               missionary_id, amount, is_fee_cover)
-             SELECT $1, gift.id, $3, 'usd', 1, $4, 2500, false FROM gift`,
-            [A.tenant, giver.id, A.entity, owner.worker, anonymous],
-          );
+          await postedBefore(A, giver, owner, 400, anonymous);
         }
 
         const month = new Date().toISOString().slice(0, 7);

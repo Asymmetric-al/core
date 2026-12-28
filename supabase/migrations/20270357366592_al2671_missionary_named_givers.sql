@@ -1,7 +1,8 @@
 -- AL-2671: a missionary sees who gave to them.
 --
--- Readers beside the ones in force, and two functions of 20270357366576 with one
--- condition widened. No row is touched. The next release calls the new readers;
+-- Readers beside the ones in force, two functions of 20270357366576 with one
+-- condition widened, and the two task readers with the same rule for a name. No
+-- row is touched. The next release calls the new readers;
 -- a later contract migration drops the ones it no longer calls.
 --
 --   * private.worker_named_givers(uuid, uuid, uuid[]): the one rule. A donor is
@@ -13,14 +14,26 @@
 --   * private.worker_seen_donors(uuid, uuid, uuid[]): whom a worker sees by name,
 --     of the donors asked about: an assigned partner as before, or a named giver.
 --   * public.missionary_supporters: Partners. Assigned partners first, as
---     today, then everyone else who is a named giver.
+--     today, then everyone else who is a named giver, the latest gift first.
+--     list_mark is the same on every page of one unchanged list, so a page
+--     reader knows when to start again.
 --   * public.missionary_supporter_names, _recent_gifts, _gifts, _summary,
 --     _monthly, _recurring and _requests: the same answers as
 --     missionary_named_partners, missionary_recent_gifts,
 --     missionary_partner_gifts, missionary_giving_summary,
 --     missionary_monthly_support, missionary_recurring_support and
 --     missionary_own_follower_requests, with named givers named as well.
+--     A year with gifts in more than one currency has no median.
+--   * private.worker_monthly_support_lines(uuid, uuid): the lines of
+--     private.worker_monthly_lines, saying which are older pledges. A monthly gift
+--     that names its giver does so whatever older pledge that person also has; the
+--     pledge then counts as a giver without a name.
 --
+--   * public.missionary_own_tasks and public.missionary_task_page, replaced: a
+--     task names its partner by the same rule as Partners, so also an assigned
+--     partner who hides new gifts and gave by name. The release that is running
+--     reads both; only that person's name, email and picture are new in the
+--     answer, and the search finds them by name.
 --   * tenant_guard.set_partner_update_access and
 --     public.missionary_removed_update_readers, replaced: a missionary removes
 --     anyone they see by name from their partners-only updates, and lets them back
@@ -33,16 +46,24 @@
 --     partners only, so it asks both about nobody else.
 --
 -- What stays as it is: a partner the missionary added keeps the rule of
--- private.donor_named_to_worker. Older-format gifts, pledges, activities and
--- tasks name only those partners. A monthly gift names its giver only when the
+-- private.donor_named_to_worker. Older-format gifts, pledges and activities name
+-- only those partners. A monthly gift names its giver only when the
 -- monthly gift itself is not anonymous. Someone who is not an assigned partner
 -- gets name, email, phones, preferred contact and picture; birthday, spouse,
 -- location, website and organization stay with assigned partners. The mailing
 -- address is on no row, because the platform field policy withholds it.
 --
 -- An unknown donor, a restricted one and one who gave only anonymously answer
--- alike: with nothing. The organization and the worker come only from the
--- caller's own membership.
+-- alike: with nothing about them. An assigned partner among them stays a row
+-- without a name on the missionary's own list, as before. The organization and
+-- the worker come only from the caller's own membership.
+--
+-- An organization's own rows in public.field_policies are dormant: nothing
+-- writes them and no reader applies them. Whoever switches them on must also
+-- apply them in the six new readers that answer about a person:
+-- missionary_supporters, missionary_supporter_names,
+-- missionary_supporter_recent_gifts, missionary_supporter_gifts,
+-- missionary_supporter_recurring and missionary_supporter_requests.
 --
 -- worker_named_givers and worker_seen_donors are SECURITY DEFINER so that
 -- tenant_guard, which runs the recurring reader and the command, can ask them
@@ -54,15 +75,16 @@
 -- run at CREATE FUNCTION (42723). This file has committed when this read-only
 -- check is true:
 -- Check begins
--- SELECT pg_catalog.count(*) = 11
+-- SELECT pg_catalog.count(*) = 12
 --        AND pg_catalog.bool_and(NOT pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE'))
 --        AND pg_catalog.bool_and(
 --              pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
---              = (p.proname NOT IN ('worker_named_givers', 'worker_seen_donors'))) AS committed
+--              = (p.proname NOT IN ('worker_named_givers', 'worker_seen_donors', 'worker_monthly_support_lines'))) AS committed
 --   FROM pg_catalog.pg_proc AS p
 --  WHERE p.oid IN (
 --    pg_catalog.to_regprocedure('private.worker_named_givers(uuid, uuid, uuid[])'),
 --    pg_catalog.to_regprocedure('private.worker_seen_donors(uuid, uuid, uuid[])'),
+--    pg_catalog.to_regprocedure('private.worker_monthly_support_lines(uuid, uuid)'),
 --    pg_catalog.to_regprocedure('public.missionary_supporters(integer, integer)'),
 --    pg_catalog.to_regprocedure('public.missionary_supporter_names(uuid[])'),
 --    pg_catalog.to_regprocedure('public.missionary_supporter_recent_gifts()'),
@@ -152,7 +174,8 @@ RETURNS TABLE (
   preferred_contact text, avatar_url text, location text, website text, organization text,
   birthday date, anniversary date, spouse text, contact_wish text, first_gift_date date,
   last_gift_date timestamptz, frequency text, has_active_pledge boolean, created_at timestamptz,
-  donor_is_restricted_party boolean, named_to_worker boolean, own_partner boolean, can_edit boolean
+  donor_is_restricted_party boolean, named_to_worker boolean, own_partner boolean, can_edit boolean,
+  list_mark text
 )
 LANGUAGE plpgsql
 STABLE
@@ -185,14 +208,18 @@ BEGIN
        AND donor.id = giver.donor_id
      WHERE donor.ministry_assignment_id IS DISTINCT FROM v_worker_id
   ),
-  page AS MATERIALIZED (
+  placed AS MATERIALIZED (
     SELECT roster.id,
            roster.own,
            pg_catalog.row_number() OVER (
              ORDER BY roster.own DESC, roster.added DESC NULLS LAST, roster.gave DESC, roster.id
            ) AS place
       FROM roster
-     ORDER BY place
+  ),
+  page AS MATERIALIZED (
+    SELECT placed.*
+      FROM placed
+     ORDER BY placed.place
      LIMIT CASE WHEN p_limit IS NOT NULL THEN GREATEST(0, LEAST(p_limit, 250)) END
     OFFSET GREATEST(0, COALESCE(p_offset, 0))
   )
@@ -230,7 +257,8 @@ BEGIN
          CASE WHEN shown.named THEN FALSE END,
          shown.named,
          page.own,
-         rule.added_by_name
+         rule.added_by_name,
+         (SELECT pg_catalog.md5(pg_catalog.string_agg(placed.id::text, ',' ORDER BY placed.place)) FROM placed)
     FROM page
     JOIN public.donors AS donor
       ON donor.tenant_id = v_tenant_id
@@ -253,7 +281,7 @@ REVOKE ALL ON FUNCTION public.missionary_supporters(integer, integer)
 GRANT EXECUTE ON FUNCTION public.missionary_supporters(integer, integer) TO authenticated;
 
 COMMENT ON FUNCTION public.missionary_supporters(integer, integer) IS
-  'AL-2671: the partners assigned to the calling missionary, and after them everyone else who gave to them by name.';
+  'AL-2671: the partners assigned to the calling missionary, and after them everyone else who gave to them by name. list_mark changes when the list has other people or another order.';
 
 CREATE FUNCTION public.missionary_supporter_names(p_donor_ids uuid[])
 RETURNS TABLE (id uuid, name text, email text, avatar_url text)
@@ -494,10 +522,13 @@ BEGIN
              'year', (
                SELECT pg_catalog.jsonb_build_object(
                         'gift_count', pg_catalog.count(*),
-                        'median_cents', pg_catalog.round(
-                          (pg_catalog.percentile_cont(0.5)
-                             WITHIN GROUP (ORDER BY gift.cents))::numeric
-                        )
+                        'median_cents', CASE
+                          WHEN pg_catalog.count(DISTINCT COALESCE(pg_catalog.lower(gift.currency), '')) = 1
+                            THEN pg_catalog.round(
+                              (pg_catalog.percentile_cont(0.5)
+                                 WITHIN GROUP (ORDER BY gift.cents))::numeric
+                            )
+                        END
                       )
                  FROM gift
                 WHERE gift.gift_date >= v_lately
@@ -526,6 +557,125 @@ GRANT EXECUTE ON FUNCTION public.missionary_supporter_summary(timestamptz, date)
 COMMENT ON FUNCTION public.missionary_supporter_summary(timestamptz, date) IS
   'AL-2671: the calling missionary''s giving by day, and how many who gave by name gave again.';
 
+CREATE FUNCTION private.worker_monthly_support_lines(p_tenant_id uuid, p_worker_id uuid)
+ RETURNS TABLE(standing text, unnamed_gift boolean, giver_id uuid, donor_id uuid, currency text, annual_cents numeric, older_pledge boolean)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  WITH own_lines AS MATERIALIZED (
+    SELECT line.id, line.group_id
+      FROM private.worker_recurring_lines(p_tenant_id, p_worker_id) AS line
+  ), commitments AS (
+    SELECT CASE
+             WHEN gift.commitment_status IN ('active', 'past_due', 'stop_pending')
+              AND EXISTS (
+                    SELECT FROM public.recurring_pause_events AS pause
+                     WHERE pause.tenant_id = p_tenant_id
+                       AND pause.cohort_id = cohort.id)
+              AND private.recurring_schedule_facts(p_tenant_id, cohort.id, (
+                    SELECT private.recurring_next_date(epoch.giving_tz, epoch.anchor_day, epoch.final_date)
+                      FROM public.recurring_schedule_epochs AS epoch
+                     WHERE epoch.tenant_id = p_tenant_id
+                       AND epoch.cohort_id = cohort.id
+                     ORDER BY epoch.epoch_num DESC
+                     LIMIT 1)) #>> '{pause,state}' IN ('paused', 'resume_blocked')
+             THEN 'paused'
+             WHEN leg.p_status IN ('unpaid', 'paused')
+               OR (leg.pause_behavior IS NOT NULL
+                 AND private.recurring_provider_paused(p_tenant_id, cohort.id))
+             THEN 'uncollected'
+             ELSE 'current'
+           END AS standing,
+           gift.id AS source_id,
+           gift.donor_id,
+           gift.is_anonymous AS unnamed_gift,
+           gift.currency,
+           COALESCE(item.active_cents, term.amount_cents)::numeric * 12 AS annual_cents,
+           FALSE AS older_pledge
+      FROM own_lines AS own
+      JOIN public.recurring_groups AS gift
+        ON gift.tenant_id = p_tenant_id
+       AND gift.id = own.group_id
+     CROSS JOIN LATERAL (
+       SELECT newest.id
+         FROM public.recurring_cohorts AS newest
+        WHERE newest.tenant_id = p_tenant_id
+          AND newest.group_id = own.group_id
+        ORDER BY newest.created_at DESC, newest.id DESC
+        LIMIT 1
+     ) AS cohort
+     CROSS JOIN LATERAL (
+       SELECT signed.amount_cents
+         FROM public.recurring_line_terms AS signed
+        WHERE signed.tenant_id = p_tenant_id
+          AND signed.group_id = own.group_id
+          AND signed.line_id = own.id
+          AND signed.by_kind = 'intake'
+        ORDER BY signed.version_num DESC
+        LIMIT 1
+     ) AS term
+      LEFT JOIN LATERAL (
+       SELECT running.id, running.p_status, running.pause_behavior
+         FROM public.recurring_execution_legs AS running
+        WHERE running.tenant_id = p_tenant_id
+          AND running.cohort_id = cohort.id
+          AND running.is_current
+        ORDER BY running.leg_index
+        LIMIT 1
+     ) AS leg ON TRUE
+      LEFT JOIN public.recurring_item_bindings AS item
+        ON item.tenant_id = p_tenant_id
+       AND item.leg_id = leg.id
+       AND item.line_id = own.id
+       AND item.is_current
+     WHERE gift.commitment_status IN ('active', 'past_due', 'stop_pending')
+       AND gift.needs_proof IS FALSE
+  ), pledges AS (
+    SELECT DISTINCT ON (pledge.donor_id, pledge.status)
+           CASE pledge.status WHEN 'paused' THEN 'paused' ELSE 'current' END AS standing,
+           pledge.id AS source_id,
+           pledge.donor_id,
+           FALSE AS unnamed_gift,
+           pledge.currency,
+           pledge.amount::numeric * cadence.per_year AS annual_cents,
+           TRUE AS older_pledge
+      FROM public.donor_pledges AS pledge
+      JOIN (VALUES
+             ('weekly', 52), ('biweekly', 26), ('semimonthly', 24), ('monthly', 12), ('quarterly', 4),
+             ('semiannual', 2), ('semiannually', 2), ('semi_annual', 2), ('semi_annually', 2),
+             ('annually', 1), ('annual', 1), ('yearly', 1)
+           ) AS cadence (name, per_year)
+        ON cadence.name = pg_catalog.lower(pledge.frequency)
+     WHERE pledge.tenant_id = p_tenant_id
+       AND pledge.missionary_id = p_worker_id
+       AND pledge.status IN ('active', 'paused')
+     ORDER BY pledge.donor_id,
+              pledge.status,
+              pledge.created_at DESC NULLS FIRST,
+              pledge.id DESC
+  )
+  SELECT source.standing,
+         source.unnamed_gift,
+         COALESCE(source.donor_id, source.source_id),
+         source.donor_id,
+         pg_catalog.lower(source.currency),
+         source.annual_cents,
+         source.older_pledge
+    FROM (
+      SELECT * FROM commitments
+      UNION ALL
+      SELECT * FROM pledges
+    ) AS source;
+$function$;
+
+ALTER FUNCTION private.worker_monthly_support_lines(uuid, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.worker_monthly_support_lines(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+COMMENT ON FUNCTION private.worker_monthly_support_lines(uuid, uuid) IS
+  'AL-2671: a worker''s monthly support line by line, as private.worker_monthly_lines, saying which lines are older pledges.';
+
 CREATE FUNCTION public.missionary_supporter_monthly(p_donor_ids uuid[] DEFAULT NULL::uuid[])
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -543,39 +693,32 @@ BEGIN
     INTO v_tenant_id, v_worker_id
     FROM private.require_caller_missionary_worker() AS scope;
 
-  WITH lines AS MATERIALIZED (
-    SELECT * FROM private.worker_monthly_lines(v_tenant_id, v_worker_id)
+  WITH line AS MATERIALIZED (
+    SELECT * FROM private.worker_monthly_support_lines(v_tenant_id, v_worker_id)
   ), gave AS MATERIALIZED (
     SELECT given.donor_id
       FROM private.worker_named_givers(
-             v_tenant_id, v_worker_id, ARRAY(SELECT line.donor_id FROM lines AS line WHERE NOT line.unnamed_gift)
+             v_tenant_id, v_worker_id,
+             ARRAY(SELECT l.donor_id FROM line AS l WHERE NOT l.unnamed_gift AND NOT l.older_pledge)
            ) AS given
-     WHERE NOT EXISTS (
-             SELECT FROM public.donor_pledges AS pledge
-              WHERE pledge.tenant_id = v_tenant_id
-                AND pledge.missionary_id = v_worker_id
-                AND pledge.donor_id = given.donor_id
-                AND pledge.status IN ('active', 'paused')
-           )
-  ), named AS MATERIALIZED (
-    SELECT donor.id,
-           private.donor_named_to_worker(donor, v_worker_id)
-           OR donor.id IN (SELECT gave.donor_id FROM gave) AS is_named
-      FROM (
-        SELECT DISTINCT line.donor_id
-          FROM lines AS line
-         WHERE NOT line.unnamed_gift
-           AND (line.standing <> 'current' OR p_donor_ids IS NULL OR line.donor_id = ANY (p_donor_ids))
-      ) AS giver
+  ), added AS MATERIALIZED (
+    SELECT donor.id
+      FROM (SELECT DISTINCT l.donor_id FROM line AS l WHERE NOT l.unnamed_gift) AS giver
       JOIN public.donors AS donor
         ON donor.tenant_id = v_tenant_id
        AND donor.id = giver.donor_id
+     WHERE private.donor_named_to_worker(donor, v_worker_id)
+  ), lines AS MATERIALIZED (
+    SELECT l.*,
+           NOT l.unnamed_gift
+           AND (l.donor_id IN (SELECT added.id FROM added)
+                OR (NOT l.older_pledge AND l.donor_id IN (SELECT gave.donor_id FROM gave))) AS is_named
+      FROM line AS l
   ), givers AS (
     SELECT line.standing,
-           count(DISTINCT (line.unnamed_gift, line.giver_id)) AS giver_count,
-           pg_catalog.bool_and(NOT line.unnamed_gift AND named.is_named IS TRUE) AS all_named
+           count(DISTINCT (line.unnamed_gift, line.is_named, line.giver_id)) AS giver_count,
+           pg_catalog.bool_and(line.is_named) AS all_named
       FROM lines AS line
-      LEFT JOIN named ON named.id = line.donor_id
      GROUP BY line.standing
   ), totals AS (
     SELECT line.standing,
@@ -601,9 +744,8 @@ BEGIN
          )) || pg_catalog.jsonb_build_object('named_donor_ids', (
            SELECT COALESCE(pg_catalog.jsonb_agg(DISTINCT line.donor_id), '[]'::jsonb)
              FROM lines AS line
-             JOIN named ON named.id = line.donor_id AND named.is_named
             WHERE line.standing = 'current'
-              AND NOT line.unnamed_gift
+              AND line.is_named
               AND (p_donor_ids IS NULL OR line.donor_id = ANY (p_donor_ids))
          ))
     INTO v_answer
@@ -851,6 +993,266 @@ GRANT EXECUTE ON FUNCTION public.missionary_supporter_requests() TO authenticate
 
 COMMENT ON FUNCTION public.missionary_supporter_requests() IS
   'AL-2671: the follower requests to the calling missionary, naming who gave to them by name or shows their name.';
+
+CREATE OR REPLACE FUNCTION public.missionary_own_tasks()
+ RETURNS TABLE(id uuid, tenant_id uuid, donor_id uuid, title text, description text, task_type text, status text, priority text, sort_key double precision, due_date timestamp with time zone, completed_at timestamp with time zone, created_at timestamp with time zone, updated_at timestamp with time zone, donor_name text, donor_email text, donor_avatar_url text, donor_giving_preferences jsonb, donor_is_restricted_party boolean, donor_named_to_worker boolean)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_scope RECORD;
+BEGIN
+  SELECT s.out_tenant_id AS tenant_id,
+         s.out_user_id AS user_id,
+         s.out_assignment_id AS assignment_id,
+         s.out_worker_id AS worker_id
+    INTO v_scope
+    FROM private.require_caller_missionary_worker() AS s;
+
+  RETURN QUERY
+  SELECT task.id,
+         task.tenant_id,
+         CASE WHEN flags.own_donor THEN donor.id END,
+         task.title::TEXT,
+         task.description,
+         task.task_type::TEXT,
+         task.status::TEXT,
+         task.priority::TEXT,
+         task.sort_key,
+         task.due_date,
+         task.completed_at,
+         task.created_at,
+         task.updated_at,
+         CASE WHEN flags.named THEN donor.name END,
+         CASE WHEN flags.named THEN donor.email END,
+         CASE WHEN flags.named THEN donor.avatar_url END,
+         NULL::JSONB,
+         NULL::BOOLEAN,
+         flags.named
+    FROM public.missionary_tasks AS task
+    LEFT JOIN public.donors AS donor
+      ON donor.id = task.donor_id
+     AND donor.tenant_id = task.tenant_id
+    CROSS JOIN LATERAL (
+      SELECT (donor.id IS NOT NULL AND donor.ministry_assignment_id = task.ministry_assignment_id) AS own_donor,
+             private.donor_named_to_worker(donor, task.ministry_assignment_id)
+             OR (donor.ministry_assignment_id IS NOT DISTINCT FROM task.ministry_assignment_id
+                 AND donor.id IN (SELECT giver.donor_id
+                                    FROM private.worker_named_givers(v_scope.tenant_id, v_scope.worker_id, NULL) AS giver)) AS named
+    ) AS flags
+   WHERE task.tenant_id = v_scope.tenant_id
+     AND task.ministry_assignment_id = v_scope.worker_id
+     AND task.deleted_at IS NULL
+   ORDER BY task.sort_key ASC, task.due_date ASC NULLS LAST, task.created_at DESC;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.missionary_task_page(p_view text DEFAULT 'open'::text, p_day_start timestamp with time zone DEFAULT NULL::timestamp with time zone, p_day_end timestamp with time zone DEFAULT NULL::timestamp with time zone, p_status text DEFAULT NULL::text, p_type text DEFAULT NULL::text, p_priority text DEFAULT NULL::text, p_donor_id uuid DEFAULT NULL::uuid, p_search text DEFAULT NULL::text, p_after jsonb DEFAULT NULL::jsonb, p_limit integer DEFAULT 50)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+ SET plan_cache_mode TO 'force_custom_plan'
+AS $function$
+DECLARE
+  v_tenant_id uuid;
+  v_worker_id uuid;
+  v_board boolean;
+  v_take integer;
+  v_plain text;
+  v_pattern text;
+  v_label_found boolean;
+  v_done boolean;
+  v_sort double precision;
+  v_created timestamptz;
+  v_id uuid;
+  v_lanes jsonb;
+  v_deferred bigint;
+  v_empty constant jsonb := '{"tasks": [], "next": null, "total": 0}'::jsonb;
+BEGIN
+  SELECT s.out_tenant_id, s.out_worker_id
+    INTO v_tenant_id, v_worker_id
+    FROM private.require_caller_missionary_worker() AS s;
+
+  IF p_view IS NULL
+     OR p_view NOT IN ('open', 'overdue', 'today', 'completed', 'deferred', 'all', 'board') THEN
+    RAISE EXCEPTION 'task_view_invalid' USING ERRCODE = '22023';
+  END IF;
+
+  IF p_view IN ('overdue', 'today')
+     AND (p_day_start IS NULL OR p_day_end IS NULL OR p_day_end <= p_day_start) THEN
+    RAISE EXCEPTION 'task_day_invalid' USING ERRCODE = '22023';
+  END IF;
+
+  v_board := p_view = 'board';
+
+  IF p_after IS NOT NULL THEN
+    BEGIN
+      v_done := (p_after ->> 'done')::boolean;
+      v_sort := (p_after ->> 'sort')::double precision;
+      v_created := (p_after ->> 'created')::timestamptz;
+      v_id := (p_after ->> 'id')::uuid;
+    EXCEPTION WHEN data_exception THEN
+      v_id := NULL;
+    END;
+
+    IF v_board OR v_done IS NULL OR v_sort IS NULL OR v_created IS NULL OR v_id IS NULL THEN
+      RAISE EXCEPTION 'task_cursor_invalid' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  v_take := LEAST(GREATEST(COALESCE(p_limit, 50), 1), CASE WHEN v_board THEN 25 ELSE 100 END);
+  IF pg_catalog.char_length(p_search) > 500 THEN
+    RAISE EXCEPTION 'task_search_invalid' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT s.plain, s.pattern
+    INTO v_plain, v_pattern
+    FROM authz.search_term(NULLIF(p_search, '')) AS s;
+  v_label_found := COALESCE(authz.search_matches('Anonymous partner', v_plain, v_pattern), FALSE);
+
+  WITH own_donor AS MATERIALIZED (
+    SELECT d.id
+      FROM public.donors AS d
+     WHERE d.tenant_id = v_tenant_id
+       AND d.ministry_assignment_id = v_worker_id
+       AND d.id = p_donor_id
+  ),
+  donor_found AS MATERIALIZED (
+    SELECT d.id
+      FROM public.donors AS d
+     WHERE v_plain IS NOT NULL
+       AND d.tenant_id = v_tenant_id
+       AND d.ministry_assignment_id = v_worker_id
+       AND CASE
+             WHEN private.donor_named_to_worker(d, v_worker_id)
+               OR d.id IN (SELECT giver.donor_id
+                             FROM private.worker_named_givers(v_tenant_id, v_worker_id, NULL) AS giver)
+               THEN authz.search_matches(COALESCE(NULLIF(d.name, ''), 'Donor'), v_plain, v_pattern)
+             ELSE v_label_found
+           END
+  ),
+  matching AS (
+    SELECT t.id,
+           private.task_status_of(t.status) AS status,
+           private.task_status_of(t.status) = 'completed' AS done,
+           COALESCE(t.sort_key, 0) AS sort,
+           COALESCE(t.created_at, '-infinity'::timestamptz) AS created
+      FROM public.missionary_tasks AS t
+     WHERE t.tenant_id = v_tenant_id
+       AND t.ministry_assignment_id = v_worker_id
+       AND t.deleted_at IS NULL
+       AND private.task_in_view(p_view, private.task_status_of(t.status), t.due_date, p_day_start, p_day_end)
+       AND (p_status IS NULL OR private.task_status_of(t.status) = p_status)
+       AND (p_type IS NULL OR private.task_type_of(t.task_type) = p_type)
+       AND (p_priority IS NULL OR private.task_priority_of(t.priority) = p_priority)
+       AND (p_donor_id IS NULL OR t.donor_id = (SELECT o.id FROM own_donor AS o))
+       AND (v_plain IS NULL
+            OR authz.search_matches(t.title, v_plain, v_pattern)
+            OR authz.search_matches(t.description, v_plain, v_pattern)
+            OR t.donor_id IN (SELECT f.id FROM donor_found AS f))
+  ),
+  placed AS (
+    SELECT m.id,
+           m.done,
+           m.sort,
+           m.created,
+           CASE WHEN v_board THEN m.status ELSE 'list' END AS lane,
+           pg_catalog.row_number() OVER (
+             PARTITION BY CASE WHEN v_board THEN m.status ELSE 'list' END
+             ORDER BY m.done, m.sort, m.created DESC, m.id
+           ) AS place,
+           pg_catalog.count(*) OVER (
+             PARTITION BY CASE WHEN v_board THEN m.status ELSE 'list' END
+           ) AS total
+      FROM matching AS m
+     WHERE p_after IS NULL
+        OR (m.done, m.sort) > (v_done, v_sort)
+        OR (m.done = v_done AND m.sort = v_sort
+            AND (m.created < v_created OR (m.created = v_created AND m.id > v_id)))
+  ),
+  taken AS MATERIALIZED (
+    SELECT p.*
+      FROM placed AS p
+     WHERE p.place <= v_take
+     LIMIT 5 * v_take
+  ),
+  cards AS (
+    SELECT k.*,
+           (
+             SELECT pg_catalog.jsonb_build_object(
+                      'id', t.id,
+                      'donor_id', d.id,
+                      'title', pg_catalog.left(t.title, 240),
+                      'description', pg_catalog.left(t.description, 2000),
+                      'description_cut', COALESCE(pg_catalog.char_length(t.description) > 2000, FALSE),
+                      'task_type', private.task_type_of(t.task_type),
+                      'status', private.task_status_of(t.status),
+                      'priority', private.task_priority_of(t.priority),
+                      'sort_key', k.sort,
+                      'due_date', t.due_date,
+                      'completed_at', t.completed_at,
+                      'created_at', t.created_at,
+                      'updated_at', t.updated_at,
+                      'row_version', t.row_version,
+                      'donor_named', COALESCE(who.named, FALSE),
+                      'donor_name', CASE WHEN who.named THEN pg_catalog.left(d.name, 240) END,
+                      'donor_email', CASE WHEN who.named THEN pg_catalog.left(d.email, 320) END,
+                      'donor_avatar_url', CASE
+                        WHEN who.named
+                             AND pg_catalog.octet_length(pg_catalog.to_json(d.avatar_url)::text) <= 2050
+                          THEN d.avatar_url
+                      END
+                    )
+               FROM public.missionary_tasks AS t
+               LEFT JOIN public.donors AS d
+                 ON d.tenant_id = v_tenant_id
+                AND d.id = t.donor_id
+                AND d.ministry_assignment_id = v_worker_id
+               LEFT JOIN LATERAL (
+                 SELECT private.donor_named_to_worker(d, v_worker_id)
+                        OR d.id IN (SELECT giver.donor_id
+                                      FROM private.worker_named_givers(v_tenant_id, v_worker_id, NULL) AS giver) AS named
+                 OFFSET 0
+               ) AS who
+                 ON d.id IS NOT NULL
+              WHERE t.id = k.id
+           ) AS card
+      FROM taken AS k
+     WHERE k.lane <> 'deferred'
+  ),
+  lanes AS (
+    SELECT k.lane,
+           pg_catalog.jsonb_build_object(
+             'tasks', pg_catalog.jsonb_agg(k.card ORDER BY k.place),
+             'next', (pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object('done', k.done, 'sort', k.sort, 'created', k.created, 'id', k.id)
+             ) FILTER (WHERE k.place = v_take AND k.total > v_take)) -> 0,
+             'total', pg_catalog.max(k.total)
+           ) AS lane_page
+      FROM cards AS k
+     GROUP BY k.lane
+  )
+  SELECT COALESCE((SELECT pg_catalog.jsonb_object_agg(l.lane, l.lane_page) FROM lanes AS l), '{}'::jsonb),
+         COALESCE((SELECT k.total FROM taken AS k WHERE k.lane = 'deferred' LIMIT 1), 0)
+    INTO v_lanes, v_deferred;
+
+  IF NOT v_board THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'tasks', COALESCE(v_lanes #> '{list,tasks}', '[]'::jsonb),
+      'next', v_lanes #> '{list,next}'
+    );
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'columns', pg_catalog.jsonb_build_object(
+      'not_started', v_empty, 'in_progress', v_empty, 'waiting', v_empty, 'completed', v_empty
+    ) || v_lanes,
+    'deferred', v_deferred
+  );
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION public.missionary_removed_update_readers(p_donor_ids uuid[])
 RETURNS TABLE (donor_id uuid)

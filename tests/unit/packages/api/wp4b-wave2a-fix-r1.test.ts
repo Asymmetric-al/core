@@ -715,7 +715,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             };
           }
 
-          if (fn === "missionary_own_partners") {
+          if (fn === "missionary_supporter_names") {
             return {
               data: null,
               error: { code: "57014", message: "transient enrichment timeout" },
@@ -751,6 +751,64 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it.each([
+    [
+      "names a partner the missionary sees by name",
+      [
+        {
+          id: DONOR,
+          name: "Grace Hopper",
+          email: "grace@example.test",
+          avatar_url: null,
+        },
+      ],
+      { name: "Grace Hopper", email: "grace@example.test" },
+    ],
+    [
+      "keeps any other partner without a name",
+      [],
+      { name: "Anonymous partner", email: null },
+    ],
+  ])("a task command %s", async (_label, names, shown) => {
+    const asked: string[] = [];
+
+    const { task } = await sendTaskCommand(
+      {
+        sessionClient: createFakeSupabaseClient(
+          portalFetch({
+            rpc(fn) {
+              asked.push(fn);
+
+              return {
+                data:
+                  fn === "missionary_task_command"
+                    ? taskCommandDone("task-1", { donor_id: DONOR })
+                    : names,
+                error: null,
+              };
+            },
+          }),
+        ),
+        tenantId: TENANT,
+      },
+      {
+        key: TASK_COMMAND_KEY,
+        requestId: TASK_COMMAND_KEY,
+        operation: "create",
+        patch: { title: "Call", donor_id: DONOR },
+      },
+    );
+
+    expect(asked).toEqual([
+      "missionary_task_command",
+      "missionary_supporter_names",
+    ]);
+    expect(task).toMatchObject({
+      donor_id: DONOR,
+      donor: { id: DONOR, avatar_url: null, ...shown },
+    });
   });
 
   it("B6: a task command reports a missing task timestamp as missing instead of dating it", async () => {

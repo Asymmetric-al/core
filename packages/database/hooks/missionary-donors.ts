@@ -5,7 +5,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useEffect, useEffectEvent, useMemo } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
@@ -110,6 +110,7 @@ interface MissionaryDonorRowsPage {
   donors: MissionaryDonorRow[];
   hasMore: boolean;
   nextOffset: number | null;
+  listMark?: string | null;
 }
 
 const addressSchema = z.looseObject({
@@ -193,6 +194,7 @@ const partnersPageSchema = z.looseObject({
   donors: z.array(partnerSchema).nullish(),
   hasMore: z.boolean().nullish(),
   nextOffset: z.number().nullable().catch(null),
+  listMark: z.string().nullish(),
 });
 
 const MISSIONARY_DONOR_PAGE_SIZE = 50;
@@ -258,6 +260,7 @@ async function fetchMissionaryDonorRowsPage(
     donors: body.donors ?? [],
     hasMore: body.hasMore ?? false,
     nextOffset: body.nextOffset,
+    listMark: body.listMark,
   };
 }
 
@@ -274,6 +277,7 @@ export function useMissionaryDonorRows(
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     enabled: Boolean(missionaryId),
     staleTime: 30_000,
+    refetchOnWindowFocus: true,
     structuralSharing: false,
   });
 
@@ -282,12 +286,28 @@ export function useMissionaryDonorRows(
   const refetchInBackground = () =>
     client.infiniteQuery({ ...options, staleTime: 0 });
 
+  const refetchIfStale = () => client.infiniteQuery(options);
+
   const pages = query.data?.pages;
 
-  const data = useMemo(
-    () => pages?.flatMap((page) => page.donors) ?? [],
-    [pages],
-  );
+  const data = useMemo(() => {
+    const rows = pages?.flatMap((page) => page.donors) ?? [];
+
+    return [...new Map(rows.map((row) => [row.id, row])).values()];
+  }, [pages]);
+
+  const marks = [...new Set(pages?.map((page) => page.listMark ?? ""))];
+  const changedBetweenPages = marks.length > 1 ? marks.join(" ") : null;
+
+  const readFromStart = useEffectEvent(() => {
+    refetchInBackground().catch(() => undefined);
+  });
+
+  useEffect(() => {
+    if (changedBetweenPages) {
+      readFromStart();
+    }
+  }, [changedBetweenPages]);
 
   const roster = { queryKey: options.queryKey, exact: true };
 
@@ -459,5 +479,6 @@ export function useMissionaryDonorRows(
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
     refetchInBackground,
+    refetchIfStale,
   };
 }

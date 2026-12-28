@@ -70,6 +70,7 @@ const partnersSchema = z.object({
   donors: z.array(partnerSchema),
   hasMore: z.boolean(),
   nextOffset: z.number().nullable(),
+  listMark: z.string().nullish(),
 });
 
 const pickerSchema = z.object({
@@ -389,6 +390,8 @@ export function namedGiversKit(db: Client, kit: ReturnType<typeof postingKit>) {
         "missionary_supporter_names($1)",
         "missionary_removed_update_readers($1)",
         "missionary_own_legacy_gifts()",
+        "missionary_own_tasks()",
+        "missionary_task_page('all')",
       ])),
     );
 

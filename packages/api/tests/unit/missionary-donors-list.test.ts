@@ -704,7 +704,7 @@ describe("getMissionaryDonorRows", () => {
       {
         donors: {
           data: [
-            namedDonor,
+            { ...namedDonor, list_mark: "mark-1" },
             { ...namedDonor, id: "donor-C", name: "Charles Babbage" },
             { ...namedDonor, id: "donor-D", name: "Dorothy Vaughan" },
           ],
@@ -768,6 +768,8 @@ describe("getMissionaryDonorRows", () => {
     ]);
     expect(page.hasMore).toBe(true);
     expect(page.nextOffset).toBe(2);
+    expect(page).toHaveProperty("listMark", "mark-1");
+    expect(JSON.stringify(page.donors)).not.toContain("mark-1");
 
     const donorB = defined(page.donors.find((donor) => donor.id === "donor-B"));
     expect(donorB.activities).toEqual([
