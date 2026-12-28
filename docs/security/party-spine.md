@@ -218,10 +218,14 @@ fresh audit event UUID and the source surface. The writers return an
 `outcome` and include `relationshipId` on success. A null date means now.
 The writers refuse future and infinite dates with `date_not_accepted`.
 An end or role change locks the relationship after both parties.
+If a merge moved either end while the writer waited for those locks, the
+writer returns `unknown_relationship`. The caller retries the same call.
 A merge can move a party on an open or ended row. It leaves the other party
 and the recorded role alone, even if that party was archived or the role
 was retired.
-An ended relationship cannot reopen.
+An ended relationship cannot reopen. A merge may change only its two party
+columns, leaving even `updated_at` untouched. The merge must resolve links
+between the two records, duplicate open links and competing primaries.
 Even in replica mode, tenant deletion clears the catalog and refuses to
 remove an organization with any relationship history.
 Rollback refuses stored history or a changed, added or missing type.
