@@ -5,7 +5,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { MEDIA_UPLOAD_TYPES } from "./media-upload";
+import { imageSize, MEDIA_UPLOAD_TYPES } from "./media-upload";
 
 import type { MediaDetails, RecoveryEntry } from "./media-upload";
 
@@ -30,6 +30,18 @@ const reasons = {
     "Choose a still JPEG, PNG or WebP image up to 15 MB and 25 megapixels.",
   abandoned: "The image won’t be added.",
 };
+
+function actionLabel(status: RecoveryEntry["status"]) {
+  if (status === "waiting") {
+    return "Send again";
+  }
+
+  if (status === "added") {
+    return "Confirm addition";
+  }
+
+  return status === "conflict" ? "Keep library details" : "Finish adding";
+}
 
 function DetailText({ details }: { details: MediaDetails }) {
   return (
@@ -66,7 +78,7 @@ export function UploadRecovery({
   const stopped = item.status === "deleted" && item.reason !== "abandoned";
 
   const canContinue =
-    waiting || item.status === "uploaded" || item.status === "ready";
+    waiting || item.status === "uploaded" || item.next === "library";
 
   const canStop = !!item.operationId && (waiting || item.status === "uploaded");
   const title = stopped ? "This image was deleted" : states[item.status];
@@ -76,17 +88,20 @@ export function UploadRecovery({
   const stopButton = useRef<HTMLButtonElement>(null);
   const proceed = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const previous = useRef({ confirm, status: item.status });
+  const previous = useRef({ confirm, status: item.status, retainedFile });
 
   useEffect(() => {
-    if (previous.current.status !== item.status) {
+    if (
+      previous.current.status !== item.status ||
+      (previous.current.retainedFile && !retainedFile)
+    ) {
       (input.current ?? proceed.current ?? heading.current)?.focus();
     } else if (previous.current.confirm !== confirm) {
       (confirm ? keep : stopButton).current?.focus();
     }
 
-    previous.current = { confirm, status: item.status };
-  }, [confirm, item.status]);
+    previous.current = { confirm, status: item.status, retainedFile };
+  }, [confirm, item.status, retainedFile]);
 
   const details = item.details ?? {
     alt: alt.trim(),
@@ -114,8 +129,7 @@ export function UploadRecovery({
       ) : null}
       <p className="text-muted-foreground">
         {new Date(item.startedAt).toLocaleString()} ·{" "}
-        {item.mimeType.slice(6).toUpperCase()} ·{" "}
-        {item.byteSize.toLocaleString()} bytes
+        {item.mimeType.slice(6).toUpperCase()} · {imageSize(item.byteSize)}
       </p>
       {item.reason ? <p>{reasons[item.reason]}</p> : null}
       {waiting ? (
@@ -166,7 +180,7 @@ export function UploadRecovery({
             aria-describedby={label}
             onClick={() => continueUpload(details, file)}
           >
-            {waiting ? "Send again" : "Finish adding"}
+            {actionLabel(item.status)}
           </Button>
         ) : null}
         {item.status === "unknown" ? (

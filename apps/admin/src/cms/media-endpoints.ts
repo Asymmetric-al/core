@@ -28,14 +28,18 @@ const optionalText = z
   .nullish()
   .transform((value) => value || null);
 
-const registerSchema = z
+const detailSchema = z
   .object({
-    assetId,
     alt: z.string().trim().min(1).max(500),
     credit: optionalText,
     folder: optionalText,
   })
   .strict();
+
+const registerSchema = detailSchema.extend({
+  assetId,
+  saved: detailSchema.optional(),
+});
 
 const removeSchema = z.object({ assetId }).strict();
 
@@ -57,7 +61,7 @@ async function openSession(req: PayloadRequest) {
   throw new Forbidden(req.t);
 }
 
-type Details = Omit<z.infer<typeof registerSchema>, "assetId">;
+type Details = z.infer<typeof detailSchema>;
 
 function detailConflict(original: Details, requested: Details) {
   if (
@@ -115,7 +119,7 @@ function registerHandler(
       );
     }
 
-    const { assetId: id, ...requested } = body.value;
+    const { assetId: id, saved, ...requested } = body.value;
 
     try {
       const [receipt] = await readCmsUploads(session.client, session.tenantId, {
@@ -141,7 +145,7 @@ function registerHandler(
         folder: body.value.folder,
       });
 
-      const stored = registerSchema.omit({ assetId: true }).safeParse({
+      const stored = detailSchema.safeParse({
         alt: doc.alt,
         credit: doc.credit,
         folder: doc.folder,
@@ -164,7 +168,7 @@ function registerHandler(
         );
       }
 
-      const conflict = detailConflict(stored.data, requested);
+      const conflict = detailConflict(stored.data, saved ?? requested);
 
       if (conflict) {
         return conflict;

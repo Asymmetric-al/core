@@ -247,6 +247,25 @@ describe("the media library's registration and removal under /web-studio/api (WP
     },
   );
 
+  it("acknowledges the library details only if the record still matches what the editor saw", async () => {
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+    const saved = { alt: "Edited", credit: null, folder: null };
+    const choice = { assetId: ASSET, alt: "Original", saved };
+    store.register.mockResolvedValueOnce({ id: ASSET, ...saved });
+    await expect(call(register, choice)).resolves.toMatchObject({
+      status: 200,
+    });
+    store.register.mockResolvedValueOnce({
+      id: ASSET,
+      ...saved,
+      alt: "Newer edit",
+    });
+    await expect(call(register, choice)).resolves.toMatchObject({
+      status: 409,
+      body: { original: { alt: "Newer edit" }, requested: saved },
+    });
+  });
+
   it("shows containment or deletion in the editor only for the selected organization's own library asset", async () => {
     const { readMediaEditorStatus } =
       await import("../../../apps/admin/src/cms/tenancy/core-session");

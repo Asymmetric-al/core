@@ -4,6 +4,7 @@ import {
   uploadStatus,
 } from "@asym/api/cms/media/receipt";
 import type { UploadStatus } from "@asym/api/cms/media/receipt";
+import { documentStorageKey } from "@asym/database/document-storage";
 import { getDocumentScope } from "@asym/database/document-scope";
 import { withAppBasePath } from "@asym/database/app-base-path";
 import { ownApiFetch } from "@asym/database/own-api";
@@ -162,7 +163,7 @@ function operationStorageKey() {
   const scope = getDocumentScope();
 
   return scope
-    ? `web-studio.upload.${scope.tenantId}.${scope.userId}.${scope.assignmentId}`
+    ? documentStorageKey(`web-studio.upload.${scope.assignmentId}`)
     : null;
 }
 
@@ -233,8 +234,12 @@ async function libraryEntries(ids: string[]) {
   );
 }
 
-export async function readUploads(): Promise<RecoveryEntry[]> {
-  const response = await ownApiFetch("/api/cms/media/status", {
+async function readStatus(operationId?: string) {
+  const path = operationId
+    ? `/api/cms/media/status?operationId=${operationId}`
+    : "/api/cms/media/status";
+
+  const response = await ownApiFetch(path, {
     method: "GET",
     signal: AbortSignal.timeout(20_000),
   });
@@ -247,6 +252,27 @@ export async function readUploads(): Promise<RecoveryEntry[]> {
     .object({ uploads: z.array(uploadStatus).max(100) })
     .parse(await response.json());
 
+  return uploads;
+}
+
+export async function readUploads(
+  pending: readonly { assetId: string; operationId: string | null }[] = [],
+): Promise<RecoveryEntry[]> {
+  const last = mediaId.safeParse(rememberUpload()).data;
+  const uploads = await readStatus();
+
+  const keys = new Set([last, ...pending.map((item) => item.operationId)]);
+
+  for (const key of keys) {
+    if (key && !uploads.some((item) => item.operationId === key)) {
+      const [recent] = await readStatus(key);
+
+      if (recent?.operationId === key) {
+        uploads.push(recent);
+      }
+    }
+  }
+
   const ready = uploads
     .filter((item) => item.status === "ready")
     .map((item) => item.assetId);
@@ -255,15 +281,18 @@ export async function readUploads(): Promise<RecoveryEntry[]> {
     ? await libraryEntries(ready)
     : new Map<string, MediaDetails>();
 
-  const last = rememberUpload();
   const entries: RecoveryEntry[] = [];
 
   for (const item of uploads) {
     const saved = library.get(item.assetId);
 
     if (saved) {
-      if (item.operationId && (!item.registered || item.operationId === last)) {
+      if (
+        (item.operationId && (!item.registered || item.operationId === last)) ||
+        pending.some((entry) => entry.assetId === item.assetId)
+      ) {
         const changed =
+          !item.registered &&
           item.details &&
           (item.details.alt !== saved.alt ||
             item.details.credit !== saved.credit ||
@@ -273,7 +302,7 @@ export async function readUploads(): Promise<RecoveryEntry[]> {
           ...item,
           saved,
           status: changed ? "conflict" : "added",
-          next: "none",
+          next: item.operationId && !item.registered ? "library" : "none",
         });
       }
 
@@ -301,6 +330,17 @@ export async function abandonUpload(operationId: string) {
   return z.object({ status: z.string() }).parse(await response.json()).status;
 }
 
+export function imageSize(bytes: number) {
+  if (bytes < 1024) {
+    return "<1 KB";
+  }
+
+  const mb = bytes >= 1024 * 1024;
+  const size = bytes / (mb ? 1024 * 1024 : 1024);
+
+  return `${size.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${mb ? "MB" : "KB"}`;
+}
+
 function describeDetails(details: MediaDetails) {
   return [
     details.alt,
@@ -321,7 +361,7 @@ async function uploadRefusal(response: Response, fallback: string) {
     if (conflict) {
       const describe = (entry: z.infer<typeof side>) =>
         "details" in entry
-          ? `${entry.mimeType} · ${entry.byteSize} bytes · ${describeDetails(entry.details)}`
+          ? `${entry.mimeType} · ${imageSize(entry.byteSize)} · ${describeDetails(entry.details)}`
           : describeDetails(entry);
 
       return `The file or its details changed. Saved — ${describe(conflict.original)}. You chose — ${describe(conflict.requested)}. Nothing was replaced.`;
@@ -331,13 +371,15 @@ async function uploadRefusal(response: Response, fallback: string) {
   return await messageOf(response, fallback);
 }
 
-async function sourceDigest(file: File) {
+async function readImage(file: File) {
   const bytes = await file.arrayBuffer();
   const hash = await crypto.subtle.digest("SHA-256", bytes);
 
-  return Array.from(new Uint8Array(hash), (byte) =>
+  const sha256 = Array.from(new Uint8Array(hash), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+
+  return { bytes, sha256 };
 }
 
 type SendOptions = {
@@ -349,6 +391,7 @@ type SendOptions = {
 export async function registerUploadedMedia(
   assetId: string,
   details: MediaDetails,
+  saved?: MediaDetails,
 ): Promise<MediaUploadOutcome> {
   const notAdded = (message: string): MediaUploadOutcome => ({
     ok: false,
@@ -359,7 +402,7 @@ export async function registerUploadedMedia(
 
   const response = await attempt(() =>
     fetch(withAppBasePath(REGISTER_PATH), {
-      ...jsonPost({ assetId, ...details }),
+      ...jsonPost({ assetId, ...details, saved }),
       credentials: "same-origin",
     }),
   );
@@ -450,6 +493,14 @@ export async function uploadMediaFile(
     };
   }
 
+  if (!file.size) {
+    return {
+      ok: false,
+      stage: "start",
+      message: "This file is empty. Choose another image.",
+    };
+  }
+
   if (file.size > MEDIA_UPLOAD_MAX_BYTES) {
     return {
       ok: false,
@@ -466,9 +517,9 @@ export async function uploadMediaFile(
 
   const { operationId = crypto.randomUUID(), signal, stage } = options ?? {};
   stage?.("Checking the image…");
-  const sha256 = await sourceDigest(file).catch(() => null);
+  const source = await readImage(file).catch(() => null);
 
-  if (!sha256 || signal?.aborted) {
+  if (!source || source.bytes.byteLength !== file.size || signal?.aborted) {
     return {
       ok: false,
       stage: "start",
@@ -482,7 +533,7 @@ export async function uploadMediaFile(
     ownApiFetch("/api/cms/media/start", {
       ...jsonPost({
         operationId,
-        sha256,
+        sha256: source.sha256,
         details,
         byteSize: file.size,
         mimeType: file.type,
@@ -528,7 +579,7 @@ export async function uploadMediaFile(
     fetch(signedUrl, {
       method: "PUT",
       headers: { "content-type": file.type },
-      body: file,
+      body: source.bytes,
       signal,
     }),
   );

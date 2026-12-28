@@ -2,6 +2,7 @@
 
 import { File as NodeFile } from "node:buffer";
 import { webcrypto } from "node:crypto";
+import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { cleanup, render } from "@testing-library/react";
 import { createElement } from "react";
@@ -21,6 +22,7 @@ import {
   deleteMediaFile,
   mediaAddress,
   readUploads,
+  rememberUpload,
   registerUploadedMedia,
   uploadMediaFile,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
@@ -53,11 +55,14 @@ const originalUrl = window.location.href;
 const request = vi.fn<typeof fetch>();
 
 beforeEach(() => {
+  localStorage.clear();
   mediaRequests.mockReset();
   documentFetch.mockReset();
   request.mockReset().mockImplementation((input, init) => {
+    const address = z.string().parse(input);
+
     if (
-      input === "/api/cms/media/status" ||
+      address.startsWith("/api/cms/media/status") ||
       input === "/api/cms/media/start" ||
       input === "/api/cms/media/finalize" ||
       input === "/api/cms/media/delete" ||
@@ -67,10 +72,8 @@ beforeEach(() => {
         throw new Error("Missing media request options");
       }
 
-      return mediaRequests(input, init);
+      return mediaRequests(address, init);
     }
-
-    const address = z.string().parse(input);
 
     if (
       !address.startsWith("/web-studio/api/media?") &&
@@ -155,6 +158,7 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
   it("starts and finalizes through ownApiFetch, puts the bytes straight to Storage's signed address, and registers through the document's own fetch", async () => {
     happyPath();
     const file = photo();
+    const read = vi.spyOn(file, "arrayBuffer");
     await expect(uploadMediaFile(file, details)).resolves.toEqual({
       ok: true,
       id: ASSET,
@@ -206,7 +210,9 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     assert.isDefined(register);
     assert.isDefined(register[1]);
     expect(upload[0]).toBe(SIGNED);
-    expect(upload[1]).toMatchObject({ method: "PUT", body: file });
+    expect(read).toHaveBeenCalledOnce();
+    expect(upload[1].method).toBe("PUT");
+    expect(upload[1].body).toBe(await read.mock.results[0]?.value);
     expect(new Headers(upload[1].headers).get("content-type")).toBe(
       "image/jpeg",
     );
@@ -249,6 +255,27 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     expect(outcome).toMatchObject({ ok: false, stage: "start" });
     expect(mediaRequests).toHaveBeenCalledOnce();
     expect(documentFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty file before making a request", async () => {
+    await expect(
+      uploadMediaFile(
+        new File([], "empty.jpg", { type: "image/jpeg" }),
+        details,
+      ),
+    ).resolves.toMatchObject({
+      ok: false,
+      stage: "start",
+      message: "This file is empty. Choose another image.",
+    });
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("removes the remembered upload on sign-out with the other scoped data", () => {
+    const id = crypto.randomUUID();
+    expect(rememberUpload(id)).toBe(id);
+    clearScopedBrowserStorage({ explicitSignOut: true, userId: scope.userId });
+    expect(rememberUpload()).toBeNull();
   });
 
   it("refuses a file over the byte limit or of another type before any call", async () => {
@@ -326,7 +353,13 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
       json(200, { docs: [{ id: ASSET, ...saved }] }),
     );
     await expect(readUploads()).resolves.toMatchObject([
-      { assetId: ASSET, status: "conflict", saved, details, next: "none" },
+      { assetId: ASSET, status: "conflict", saved, details, next: "library" },
+    ]);
+    documentFetch.mockResolvedValueOnce(
+      json(200, { docs: [{ id: ASSET, ...details }] }),
+    );
+    await expect(readUploads()).resolves.toMatchObject([
+      { status: "added", next: "library", registered: false },
     ]);
     documentFetch.mockResolvedValueOnce(json(200, { docs: [] }));
     await expect(readUploads()).resolves.toMatchObject([
@@ -345,6 +378,44 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
         ([, init]) => !init?.method || init.method === "GET",
       ),
     ).toBe(true);
+  });
+
+  it("looks up a lost registration reply by key and accepts later library edits", async () => {
+    const operationId = crypto.randomUUID();
+    rememberUpload(operationId);
+    mediaRequests
+      .mockResolvedValueOnce(json(200, { uploads: [] }))
+      .mockResolvedValueOnce(
+        json(200, {
+          uploads: [
+            {
+              operationId,
+              assetId: ASSET,
+              details,
+              byteSize: 4096,
+              mimeType: "image/jpeg",
+              startedAt: new Date().toISOString(),
+              resumeUntil: null,
+              registered: true,
+              status: "ready",
+              next: "library",
+              reason: null,
+            },
+          ],
+        }),
+      );
+    documentFetch.mockResolvedValueOnce(
+      json(200, {
+        docs: [{ id: ASSET, ...details, alt: "Edited by a colleague" }],
+      }),
+    );
+    await expect(readUploads()).resolves.toMatchObject([
+      { status: "added", next: "none", registered: true },
+    ]);
+    expect(mediaRequests).toHaveBeenLastCalledWith(
+      `/api/cms/media/status?operationId=${operationId}`,
+      expect.objectContaining({ method: "GET" }),
+    );
   });
 
   it("shows both versions when a different file or new details are sent under the same key", async () => {
@@ -368,6 +439,8 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     assert.isFalse(result.ok);
     expect(result.message).toContain("A new well");
     expect(result.message).toContain("Another well");
+    expect(result.message).toContain("KB");
+    expect(result.message).not.toContain("bytes");
     expect(result.message).toContain("Nothing was replaced");
     expect(documentFetch).not.toHaveBeenCalled();
   });

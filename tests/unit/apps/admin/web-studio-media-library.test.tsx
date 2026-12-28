@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { DocumentScopeProvider } from "@asym/database/document-scope";
+import { rememberUpload } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
 import {
   cleanup,
   fireEvent,
@@ -33,6 +35,7 @@ const adapter = {
 const ASSET = "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f";
 
 beforeEach(() => {
+  localStorage.clear();
   adapter.upload.mockReset();
   adapter.read.mockReset().mockResolvedValue([]);
   adapter.register.mockReset();
@@ -74,6 +77,195 @@ function fill({ file = photo(), alt = "A new well" } = {}) {
 }
 
 describe("the media library's upload control (WP6 rest, pull request 2)", () => {
+  const receipt = {
+    assetId: ASSET,
+    operationId: crypto.randomUUID(),
+    details: { alt: "The river", credit: null, folder: null },
+    byteSize: 1_572_864,
+    mimeType: "image/jpeg",
+    startedAt: new Date().toISOString(),
+    resumeUntil: null,
+    reason: null,
+    registered: false,
+  } as const;
+
+  const scope = {
+    tenantId: crypto.randomUUID(),
+    userId: crypto.randomUUID(),
+    assignmentId: crypto.randomUUID(),
+    addressPrefix: "/web-studio",
+  };
+
+  const scoped = () => {
+    window.history.replaceState(null, "", scope.addressPrefix);
+    render(<DocumentScopeProvider scope={scope}>{null}</DocumentScopeProvider>);
+    expect(rememberUpload(receipt.operationId)).toBe(receipt.operationId);
+    localStorage.clear();
+  };
+
+  it("waits until sending ends to check after focus and reconnect", async () => {
+    const active =
+      Promise.withResolvers<Awaited<ReturnType<typeof uploadMediaFile>>>();
+
+    adapter.upload.mockReturnValueOnce(active.promise);
+    openUpload();
+    await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    fireEvent(window, new Event("focus"));
+    fireEvent(window, new Event("online"));
+    expect(adapter.read).toHaveBeenCalledOnce();
+    active.resolve({ ok: true, id: ASSET });
+    await waitFor(() => expect(adapter.read).toHaveBeenCalledTimes(2));
+  });
+
+  it("lets a person replace a retained file immediately after it becomes unreadable", async () => {
+    openUpload();
+    await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
+    adapter.upload
+      .mockImplementationOnce(async (_file, _details, options) => {
+        adapter.read.mockResolvedValue([
+          {
+            ...receipt,
+            operationId: options?.operationId ?? null,
+            status: "waiting",
+            next: "send",
+          },
+        ]);
+
+        return { ok: false, stage: "upload", message: "Sending paused." };
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        stage: "start",
+        message: "Choose the file again.",
+      });
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send again" }));
+    await screen.findByText("Choose the file again.");
+    const input = screen.getByLabelText("Choose the original image");
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("shows the size in MB and makes finishing the main action", async () => {
+    adapter.read.mockResolvedValue([
+      { ...receipt, status: "waiting", next: "send" },
+    ]);
+    openUpload();
+    await screen.findByText("Waiting for your image");
+    expect(screen.getByText(/1.5 MB/)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Upload another image" }).dataset
+        .variant,
+    ).toBe("outline");
+  });
+
+  it.each(["Cancel", "Upload another image"])(
+    "clears the completed notice on %s",
+    async (name) => {
+      scoped();
+      rememberUpload(receipt.operationId);
+      adapter.read.mockResolvedValue([
+        { ...receipt, registered: true, status: "added", next: "none" },
+      ]);
+      openUpload();
+      await screen.findByText("Added to the library");
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(rememberUpload()).toBeNull();
+      expect(screen.queryByText("Added to the library")).toBeNull();
+    },
+  );
+
+  it("keeps a resumed registration error until the library confirms the upload", async () => {
+    scoped();
+    const ready = { ...receipt, status: "ready", next: "library" } as const;
+    adapter.read.mockResolvedValue([ready]);
+    adapter.register.mockResolvedValueOnce({
+      ok: false,
+      stage: "register",
+      assetId: ASSET,
+      message: "Check the library again.",
+    });
+    openUpload();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Finish adding" }),
+    );
+    await waitFor(() => expect(adapter.read).toHaveBeenCalledTimes(2));
+    await screen.findByText("Check the library again.");
+    expect(rememberUpload()).toBe(receipt.operationId);
+    adapter.read.mockResolvedValue([
+      { ...receipt, registered: true, status: "added", next: "none" },
+    ]);
+    fireEvent(window, new Event("online"));
+    await screen.findByText("Added to the library");
+    expect(screen.queryByText("Check the library again.")).toBeNull();
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("drops a pending retry as soon as the picture appears in the library", async () => {
+    adapter.read
+      .mockResolvedValueOnce([{ ...receipt, status: "ready", next: "library" }])
+      .mockResolvedValueOnce([
+        {
+          ...receipt,
+          status: "added",
+          saved: receipt.details,
+          next: "library",
+        },
+      ])
+      .mockRejectedValueOnce(new Error("Offline"));
+    adapter.register.mockResolvedValueOnce({
+      ok: false,
+      stage: "register",
+      assetId: ASSET,
+      message: "Check the library again.",
+    });
+    openUpload();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Finish adding" }),
+    );
+    await screen.findByRole("button", { name: "Confirm addition" });
+    fireEvent(window, new Event("online"));
+    await screen.findByText("We can’t check your uploads right now.");
+    expect(screen.queryByText("Try again")).toBeNull();
+  });
+
+  it("can confirm an existing library record without resending the image", async () => {
+    adapter.read.mockResolvedValue([
+      { ...receipt, status: "added", saved: receipt.details, next: "library" },
+    ]);
+    adapter.register.mockResolvedValueOnce({ ok: true, id: ASSET });
+    const uploaded = openUpload();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm addition" }),
+    );
+    await waitFor(() => expect(uploaded).toHaveBeenCalledWith(ASSET));
+    expect(adapter.register).toHaveBeenCalledExactlyOnceWith(
+      ASSET,
+      receipt.details,
+    );
+    expect(adapter.upload).not.toHaveBeenCalled();
+  });
+
+  it("lets the uploader accept a colleague's saved details without replacing them", async () => {
+    const saved = { ...receipt.details, alt: "Edited" };
+    adapter.read.mockResolvedValue([
+      { ...receipt, status: "conflict", saved, next: "library" },
+    ]);
+    adapter.register.mockResolvedValueOnce({ ok: true, id: ASSET });
+    const uploaded = openUpload();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Keep library details" }),
+    );
+    await waitFor(() => expect(uploaded).toHaveBeenCalledWith(ASSET));
+    expect(adapter.register).toHaveBeenCalledExactlyOnceWith(
+      ASSET,
+      receipt.details,
+      saved,
+    );
+  });
+
   it("finds the original details after remount and only adds the missing library record", async () => {
     const details = { alt: "Across the river", credit: "Team", folder: null };
     adapter.read.mockResolvedValue([
@@ -103,7 +295,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
   });
 
   it("announces a recovered check and returns focus after keeping the upload", async () => {
-    const receipt = {
+    const recovered = {
       assetId: ASSET,
       operationId: crypto.randomUUID(),
       details: { alt: "The garden", credit: null, folder: null },
@@ -119,8 +311,10 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     >;
 
     adapter.read
-      .mockResolvedValueOnce([{ ...receipt, status: "unknown", next: "check" }])
-      .mockResolvedValue([{ ...receipt, status: "waiting", next: "send" }]);
+      .mockResolvedValueOnce([
+        { ...recovered, status: "unknown", next: "check" },
+      ])
+      .mockResolvedValue([{ ...recovered, status: "waiting", next: "send" }]);
     openUpload();
     fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
     const file = await screen.findByLabelText("Choose the original image");
@@ -252,17 +446,23 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
   });
 
   it("offers a stored image for retry after the dialog is closed and opened again, and never uploads it twice", async () => {
-    adapter.upload.mockResolvedValueOnce({
-      ok: false,
-      stage: "register",
-      assetId: ASSET,
-      message: "The library did not answer.",
+    scoped();
+    adapter.upload.mockImplementationOnce(async (_file, _details, options) => {
+      rememberUpload(options?.operationId);
+
+      return {
+        ok: false,
+        stage: "register",
+        assetId: ASSET,
+        message: "The library did not answer.",
+      };
     });
     adapter.register.mockResolvedValueOnce({ ok: true, id: ASSET });
     const onUploaded = openUpload();
     fill();
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     await screen.findByRole("button", { name: "Try again" });
+    expect(rememberUpload()).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
@@ -275,6 +475,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
       credit: null,
       folder: null,
     });
+    expect(rememberUpload()).toBeNull();
     expect(adapter.upload).toHaveBeenCalledOnce();
   });
 
