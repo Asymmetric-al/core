@@ -869,10 +869,6 @@ export async function routeReadyInboundEmail(
   };
 }
 
-/**
- * Exhaustion ends retrieval. The database routes the failure to Care or
- * leaves the placeholder with Support for an authorized retry.
- */
 export async function markInboundBodyRetrievalFailed(
   client: InboundWorkflowClient,
   input: { tenantId: string; inboundEmailRowId: string },
