@@ -140,10 +140,11 @@ whose names staff can see. It keeps its own name and can still be found in
 search. Other members keep their household connection. Membership and
 contact counts follow the same half-open intervals as the rows.
 
-If any party in a merge chain is protected, the merged record uses its own
-public alias or “Name withheld”. Its contact details, tags and household
-connection stay hidden. Ordering, cursors, search and filter choices follow
-the [same visibility rules](../guides/architecture/crm-party-lists.md).
+If a merged record or any later record in its merge chain is protected,
+the merged record uses its own public alias or “Name withheld”.
+Its contact details, tags and household connection stay hidden. Ordering,
+cursors, search and filter choices follow the
+[same visibility rules](../guides/architecture/crm-party-lists.md).
 
 The demo keeps the original parties and account links. Two additional donors
 have open review pairs, one person and one church. Three parties without

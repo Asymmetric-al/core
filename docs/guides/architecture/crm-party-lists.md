@@ -33,7 +33,7 @@ The response contains `rows`, `limit`, `hasMore` and `nextCursor`. The server re
 - Search checks only the phone shown. The first number left after trimming whitespace wins, in order of phone, mobile and work phone. Search also checks an organization’s legal name when its name is visible.
 - A general list shows no household connection for a protected person. The person’s household ID and name are null, and the household’s count includes only members whose names are visible. The household keeps its own row and remains searchable by its own shown name. Other members keep their connections.
 - A membership or organization contact counts from its start up to, but excluding, its end. A missing end leaves it open. Login and worker flags come from account links and missionary records. The nullable `workerId` is the assignment ID (`missionaries.id`) used by `/workers/[assignmentId]`.
-- If any party in a merge chain is protected, the merged row follows the same restrictions and uses its own alias or “Name withheld”. A merge takes precedence over an archived import. Other rows retain the party lifecycle. The list function owns that decision for rows and facets.
+- If a merged record or any later record in its merge chain is protected, the merged row follows the same restrictions and uses its own alias or “Name withheld”. A merge takes precedence over an archived import. Other rows retain the party lifecycle. The list function owns that decision for rows and facets.
 - `lastTouchAt` is the later party or donor update. `nextTaskSummary` stays null and cannot be sorted until tasks can reference a party (#618). No giving data enters the contract.
 
 ## Shared definition
