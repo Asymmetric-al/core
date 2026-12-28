@@ -420,8 +420,11 @@ outright. Ten moving parts:
   party's own facts. A donor needs a positive settled balance on at least
   one gift of any age after corrections and reversals. The reader needs
   `contributions.view_detail`. Count only gifts whose giver the reader
-  may identify. Omit the donor role for a protected giver or a protected
-  record anywhere along the merge chain.
+  may identify. Omit the donor role if the record itself or a record it
+  was merged into is protected, including through a login in another
+  organization. A protected predecessor does not hide the survivor's own
+  giving. Check giver preferences on both ledgers. An unreadable correction
+  stops a role read only when the caller may see the gift.
   `missionary` comes from `missionaries.party_id`. `board_member`,
   `volunteer` and `reference` use the person on the source end of the
   corresponding edge. The reserved `applicant_reference` key stays inert
@@ -822,7 +825,10 @@ outright. Ten moving parts:
   `tags` (flat labels), `merged_into_party_id`. **Zero
   denormalized giving/engagement columns — all giving-derived display reads
   through the supports policy or Phase 13 facts.** No new inline contact
-  columns, ever (migration lint).
+  columns, ever (migration lint). Check new and renamed columns on the
+  seven party tables, including static SQL in migration blocks. List
+  columns explicitly instead of copying them with `LIKE`. Review
+  `CREATE TABLE AS SELECT` and SQL assembled at runtime separately.
 - `households` / org subtype (the reserved `persons` table is retired, ADR-0213) — shared-PK subtype rows
   (`id = parties.id`, composite tenant FK); org subtype carries `org_type`.
   `household_members` grandfathered per A8; `org_contacts` kept (receipt/
@@ -966,7 +972,11 @@ derived edges, B4 roles function, B7 timeline, B10 predicates).
 - Cross-tenant isolation: no party, edge, note, activity, audit, or search
   row ever crosses a tenant (extends the Phase 4 tier).
 - **Derived roles never authorize.** Authorization code cannot import the
-  roles or graph readers. Policies and permission checks cannot call them.
+  roles or graph readers. The static import rule covers `packages/auth`,
+  `packages/api/src/auth` and `packages/api/src/principal`. Review
+  `typeof import(...)`, `createRequire`, computed imports and re-exports
+  outside those directories separately. Policies and permission checks
+  cannot call the readers, even through other functions.
   The same logins retain identical capabilities, visible parties and portal
   records before and after adding display facts.
 - A catalog test freezes the six columns of the roles function.

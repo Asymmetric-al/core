@@ -458,7 +458,7 @@ Outside this exception, a package that adds a human entry point, a worker entry 
 
 ## Display roles (AL-609)
 
-[The roles reader](function-execute-grants/al-609-derived-roles.md) checks the active staff assignment, tenant and `admin.crm.manage`. Each party answers with its own facts, including after a merge. The donor role also requires contribution detail access and a visible giver through the whole merge chain. Anonymous gifts count only for readers allowed to identify the giver. No role grants access. The guard gains no privileges.
+[The roles reader](function-execute-grants/al-609-derived-roles.md) checks the active staff assignment, tenant and `admin.crm.manage`. Each party answers with its own facts, including after a merge. The donor role requires contribution detail access. A protected login or security level on the record itself or a record it was merged into hides its giving. A protected predecessor does not hide the survivor's own gifts. The reader checks giver preferences and anonymity before reading corrections. An unreadable correction on a visible gift stops the read. No role grants access. The guard gains no privileges.
 
 ## Relationship graph (AL-608)
 
