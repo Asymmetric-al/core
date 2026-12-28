@@ -152,6 +152,8 @@
     "./admin/accounting/opening-answer": "./src/admin/accounting/opening-answer.ts",
     "./admin/accounting/opening-package": "./src/admin/accounting/opening-package.ts",
     "./admin/accounting/openings": "./src/admin/accounting/openings.ts",
+    "./admin/accounting/payouts": "./src/admin/accounting/payouts.ts",
+    "./admin/accounting/payouts-answer": "./src/admin/accounting/payouts-answer.ts",
     "./admin/accounting/periods": "./src/admin/accounting/periods.ts",
     "./admin/accounting/periods-answer": "./src/admin/accounting/periods-answer.ts",
     "./admin/accounting/release": "./src/admin/accounting/release.ts",

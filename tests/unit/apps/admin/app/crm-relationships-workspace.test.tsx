@@ -656,7 +656,7 @@ describe("CRM relationships workspace", () => {
     expect(nameLine.textContent).toContain(makeRow(0).displayName);
   });
 
-  it("sorts by commitment from the View menu column, keeping it visible while sorted", async () => {
+  it("keeps Commitment visible on desktop after sorting by it on a phone", async () => {
     seed(
       relationshipsState({
         sorting: [{ id: "lastActivityAt", desc: true }],
@@ -691,7 +691,7 @@ describe("CRM relationships workspace", () => {
     ).toBeTruthy();
   });
 
-  it("labels each row with a singular type and leaves the identical Source column in View", () => {
+  it("labels each row with a singular type and offers Source under Columns", async () => {
     seed(relationshipsState({ relationships: [makeRow(0)] }));
     render(<RelationshipsPage />, { wrapper: QueryProvider });
     const table = screen.getByRole("table");
@@ -700,6 +700,10 @@ describe("CRM relationships workspace", () => {
     expect(
       within(table).queryByRole("columnheader", { name: /^Source/ }),
     ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+    await expect(
+      screen.findByRole("menuitemcheckbox", { name: "Source", checked: false }),
+    ).resolves.toBeTruthy();
   });
 
   it("does not repeat a household's contact, and counts its members in the row", () => {
@@ -1008,7 +1012,7 @@ describe("CRM relationships workspace", () => {
       vi.restoreAllMocks();
     });
 
-    it("keeps Refresh and View on the search's row, so the toolbar takes two rows", () => {
+    it("keeps Refresh and Columns on the search row", () => {
       render(<RelationshipsPage />, { wrapper: QueryProvider });
 
       const search = screen.getByRole("searchbox", {
@@ -1019,6 +1023,7 @@ describe("CRM relationships workspace", () => {
       assert.instanceOf(row, HTMLElement);
       expect(row).toBeTruthy();
       expect(within(row).getByRole("button", { name: "Refresh" })).toBeTruthy();
+      expect(within(row).getByRole("button", { name: "Columns" })).toBeTruthy();
       expect(
         within(row).queryByRole("group", {
           name: "Relationship types",

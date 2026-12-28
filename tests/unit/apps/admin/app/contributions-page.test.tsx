@@ -652,7 +652,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       );
 
       const view = renderContributionsPage({ canUseProviderActions });
-      fireEvent.click(await view.findByRole("button", { name: "View" }));
+      fireEvent.click(await view.findByRole("button", { name: "Columns" }));
       await view.findByRole("menuitemcheckbox", { name: "Entry method" });
       expect(
         view
