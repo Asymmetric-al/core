@@ -48,7 +48,6 @@ import type { OutcomeCode } from "./outcome-codes";
 import { CHOICE_WORDS, columnName, lockedColumnLabel } from "./import-words";
 import { editProblemRows, editRowsSchema } from "./plan-edits";
 import type { EditResult } from "./plan-edits";
-import { downloadSchema, streamFileRows } from "./row-download";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
@@ -963,6 +962,8 @@ export function createImportCommands({
       audit?: ImportsOperationContext["audit"],
       signal?: AbortSignal,
     ) {
+      const { downloadSchema, streamFileRows } = await import("./row-download");
+
       const opened = await openImport(
         caller,
         "imports.prepare",

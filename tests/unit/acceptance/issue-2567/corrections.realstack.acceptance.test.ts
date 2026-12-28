@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { downloadScenarios } from "./download-scenarios";
 import { randomUUID } from "node:crypto";
@@ -53,10 +54,24 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const database = `acc2567_${randomUUID().replaceAll("-", "")}`;
+  const url = new URL(ADMIN_URL || "postgresql://localhost");
+  url.pathname = `/${database}`;
+  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new pg.Client({ connectionString: url.toString() });
+  let created = false;
+
   beforeAll(async () => {
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
+    created = true;
+    execFileSync(process.execPath, ["scripts/verify/supabase-migrations.mjs"], {
+      env: { ...process.env, DATABASE_URL: url.toString() },
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: "pipe",
+    });
     await db.connect();
-  });
+  }, 600_000);
 
   beforeEach(async () => {
     await db.query("begin");
@@ -66,8 +81,16 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
   });
 
   afterAll(async () => {
-    await db.end();
-  });
+    try {
+      await db.end();
+    } finally {
+      if (created) {
+        await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+      }
+
+      await admin.end();
+    }
+  }, 60_000);
 
   downloadScenarios(async () => await realWorld(db));
   identifyingCells(async () => await realWorld(db));

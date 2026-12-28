@@ -1761,14 +1761,6 @@ export function createImportQueries({
     const { import: record, mapping } = found;
     const { plan, kind, confirmed } = record;
 
-    if (confirmed) {
-      const denied = await refusedFor(subject, "imports.view");
-
-      if (denied) {
-        return denied;
-      }
-    }
-
     const status = shownStatus(record);
     const prepare = await readRight(subject, "imports.prepare");
 
@@ -2098,14 +2090,6 @@ export function createImportQueries({
         return found;
       }
 
-      if (found.confirmed) {
-        const denied = await refusedFor(subject, "imports.view");
-
-        if (denied) {
-          return denied;
-        }
-      }
-
       const holdsMovedRows =
         seesCells &&
         found.listed.some(({ row }) => row.problems.some(isMovedRow));
@@ -2173,7 +2157,7 @@ export function createImportQueries({
       given: Json,
     ): Promise<OutcomeView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;
@@ -2193,6 +2177,14 @@ export function createImportQueries({
 
       if (read.outcome === "refused") {
         return read;
+      }
+
+      if (!read.import.confirmed) {
+        const denied = await refusedFor(subject, "imports.view");
+
+        if (denied) {
+          return denied;
+        }
       }
 
       const { plan } = read.import;
