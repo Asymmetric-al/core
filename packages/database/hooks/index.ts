@@ -15,6 +15,8 @@ export {
 
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
 
+export { useAdminCrmSearch, rememberCrmRecord } from "./admin-crm-search";
+
 export { useAdminCrmRecordsInfiniteGrid } from "./admin-crm-infinite";
 
 export {
