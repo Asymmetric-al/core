@@ -119,6 +119,9 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       editorsOnly: 14,
       editorsOnlyFailed: false,
     });
+    expect(
+      fixture.count.mock.calls.filter(([args]) => args.collection === "pages"),
+    ).toHaveLength(1);
 
     const media = data.groups
       .flatMap((group) => group.collections)
@@ -240,6 +243,29 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       unchecked: "none",
     });
     expect(fixture.error).not.toHaveBeenCalled();
+  });
+
+  it("excludes withdrawn pages even when no pages are live", async () => {
+    const fixture = await fakePayload();
+
+    const data = await loadWebStudioDashboardData({
+      payload: fixture.payload,
+      req: fixture.req,
+      open: coreSession({}, undefined, undefined, [OTHER_PAGE]),
+      permissions: undefined,
+    });
+
+    expect(
+      data.groups
+        .flatMap((group) => group.collections)
+        .find((collection) => collection.slug === "pages"),
+    ).toMatchObject({ total: 14, editorsOnly: 13, editorsOnlyFailed: false });
+    expect(fixture.count).toHaveBeenCalledWith({
+      collection: "pages",
+      overrideAccess: false,
+      req: fixture.req,
+      where: { id: { not_in: [OTHER_PAGE] } },
+    });
   });
 
   it("AL-2671 FR-168: leaves only the editors-only count unknown while the withdrawn pages cannot be read, and reports it", async () => {
@@ -397,6 +423,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       editorsOnly: null,
       editorsOnlyFailed: false,
     });
+    expect(fixture.error).toHaveBeenCalledOnce();
   });
 });
 

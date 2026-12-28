@@ -7,6 +7,8 @@ description: "Ensure correct Next.js App Router architecture, rendering strategy
 
 Core's apps (`apps/admin`, `apps/donor`, `apps/missionary`) use the App Router with `cacheComponents: true` and `partialPrefetching: true`. Read the installed docs under `node_modules/next/dist/docs/` for API details; this skill covers the Core-specific decisions.
 
+From the app directory, find the topic with `rg --files --no-ignore node_modules/next/dist/docs` or list the directory with the available file tool. Open the returned path verbatim. The installed guides and committed fallback can use different extensions. If a search fails, check its diagnostics before treating an empty result as an absent guide.
+
 ## Rules
 
 - **Server-first:** Default to Server Components; add `'use client'` only for interactivity or browser APIs, as a small leaf.

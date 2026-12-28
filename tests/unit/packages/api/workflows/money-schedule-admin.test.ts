@@ -1,21 +1,11 @@
 import type { JsonObject } from "@asym/database/types";
+import { createCheckedFetch } from "../checked-fetch";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 const ACCOUNT_ROW = "55555555-5555-4555-8555-555555555555";
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const adminClient = {
   rpc: vi.fn<(name: string, args: JsonObject) => void>(),

@@ -452,12 +452,12 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         }));
       }
 
-      async function cardReport(
+      const storeCardReport = (
         method: Method,
         at: number,
         name = "payment_method.automatically_updated",
-      ) {
-        const stored = await storeEvent(db, A, {
+      ) =>
+        storeEvent(db, A, {
           type: name,
           created: at,
           payload: (event) =>
@@ -477,20 +477,47 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
             ),
         });
 
-        const claimed = await claimEvent(db, stored.id);
+      async function applyCardReport(id: string, attemptNo: number) {
+        const args = subscriptionApplyArgs(id, attemptNo);
 
-        const args = subscriptionApplyArgs(
-          stored.id,
-          readInteger(claimed.attempt),
+        return await asService(
+          "SELECT public.apply_subscription_state(p_event => $1::uuid, p_attempt => $2::integer) AS r",
+          [args.p_event, args.p_attempt],
         );
+      }
+
+      async function cardReport(...report: Parameters<typeof storeCardReport>) {
+        const stored = await storeCardReport(...report);
+        const claimed = await claimEvent(db, stored.id);
 
         return {
           stored,
-          result: await asService(
-            "SELECT public.apply_subscription_state(p_event => $1::uuid, p_attempt => $2::integer) AS r",
-            [args.p_event, args.p_attempt],
+          result: await applyCardReport(
+            stored.id,
+            readInteger(claimed.attempt),
           ),
         };
+      }
+
+      async function deadLetter(id: string): Promise<number> {
+        const maxAttempts = 8;
+
+        for (let attemptNo = 1; attemptNo <= maxAttempts; attemptNo += 1) {
+          const claimed = await claimEvent(db, id);
+
+          expect(claimed).toMatchObject({ claimed: true, attempt: attemptNo });
+
+          const failed = await asService(
+            "SELECT public.record_provider_event_failure($1::uuid, $2::integer, 'XX000', 'Database unavailable', true, 0) AS r",
+            [id, attemptNo],
+          );
+
+          expect(failed.outcome).toBe(
+            attemptNo === maxAttempts ? "dead_letter" : "failed",
+          );
+        }
+
+        return maxAttempts;
       }
 
       const pays = async (
@@ -508,7 +535,17 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         ).resolves.toMatchObject({ outcome: "applied" });
       };
 
-      return { A, gift, portal, changeCard, cardReport, pays };
+      return {
+        A,
+        gift,
+        portal,
+        changeCard,
+        storeCardReport,
+        applyCardReport,
+        cardReport,
+        deadLetter,
+        pays,
+      };
     }
 
     const now = () => Math.floor(Date.now() / 1000);
@@ -605,6 +642,98 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
           await expect(elsewhere.portal.list()).resolves.toMatchObject([
             shownCard("visa", "4242", 1, 2027),
           ]);
+        }),
+    );
+
+    it.each([
+      {
+        name: "keeps the newer card when the retried report is the older one",
+        parked: { seconds: 10, last4: "1111", year: 2029 },
+        meanwhile: { seconds: 20, last4: "1881", year: 2031 },
+        outcome: "unchanged",
+      },
+      {
+        name: "shows the retried report when it is the newer one",
+        parked: { seconds: 20, last4: "1881", year: 2031 },
+        meanwhile: { seconds: 10, last4: "1111", year: 2029 },
+        outcome: "applied",
+      },
+    ] as const)(
+      "staff retry of a dead-lettered card report $name",
+      ({ parked, meanwhile, outcome }) =>
+        inTx(db, async () => {
+          const donor = await donorGift();
+          const admin = await staff(db, donor.A, "admin");
+          const card = cardMethod("visa", "4242", 1, 2027);
+          const at = now();
+          const newest = [shownCard("visa", "1881", 1, 2031)];
+
+          const reportOf = ({
+            last4,
+            year,
+          }: typeof parked | typeof meanwhile) =>
+            cardMethod("visa", last4, 1, year, card.id);
+
+          await donor.pays(0, card, at);
+
+          const late = await donor.storeCardReport(
+            reportOf(parked),
+            at + parked.seconds,
+          );
+
+          const generation = await donor.deadLetter(late.id);
+
+          await expect(donor.portal.list()).resolves.toMatchObject([
+            shownCard("visa", "4242", 1, 2027),
+          ]);
+
+          const other = await donor.cardReport(
+            reportOf(meanwhile),
+            at + meanwhile.seconds,
+          );
+
+          expect(other.result).toMatchObject({ outcome: "applied" });
+          await expect(donor.portal.list()).resolves.toMatchObject([
+            shownCard("visa", meanwhile.last4, 1, meanwhile.year),
+          ]);
+
+          const retry = async () => {
+            const answer = await asCaller(
+              db,
+              admin,
+              "SELECT public.resolve_parked_provider_work('event', $1, $2, 'retry', 'Database recovered', true, NULL, NULL) AS r",
+              [late.id, generation],
+            );
+
+            return serviceValue(answer);
+          };
+
+          await expect(retry()).resolves.toEqual({
+            outcome: "retried",
+            replayed: false,
+          });
+
+          const claimed = await claimEvent(db, late.id);
+          expect(claimed).toMatchObject({
+            claimed: true,
+            attempt: generation + 1,
+          });
+          await expect(
+            donor.applyCardReport(late.id, generation + 1),
+          ).resolves.toMatchObject({ outcome, replayed: false });
+          await expect(donor.portal.list()).resolves.toMatchObject(newest);
+
+          await expect(retry()).resolves.toEqual({
+            outcome: "retried",
+            replayed: true,
+          });
+          await expect(
+            donor.applyCardReport(late.id, generation + 1),
+          ).resolves.toMatchObject({ outcome, replayed: true });
+          await expect(
+            donor.applyCardReport(other.stored.id, 1),
+          ).resolves.toMatchObject({ outcome: "applied", replayed: true });
+          await expect(donor.portal.list()).resolves.toMatchObject(newest);
         }),
     );
 

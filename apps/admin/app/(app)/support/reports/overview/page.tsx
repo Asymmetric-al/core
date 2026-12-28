@@ -6,7 +6,7 @@ export default function SupportReportsOverviewPage() {
     <SupportWorkspaceShell
       section="reports"
       title="Reports overview"
-      description="Volume, response time and resolution in the selected range, alongside conversations waiting now."
+      description="Averages include replies and resolutions after the end date. Wait times are current."
     >
       <OverviewReport />
     </SupportWorkspaceShell>

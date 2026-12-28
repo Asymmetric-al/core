@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { mapFundAndTaxErrorStatus } from "../shared/database-error-status";
 import { paymentTaxIdAnswerSchema } from "./answer";
 import type { PaymentTaxIdAnswer } from "./answer";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
@@ -25,31 +26,6 @@ const taxIdBodySchema = z.object({
     .min(3, "A reason of 3 to 500 characters is required.")
     .max(500),
 });
-
-function mapStatus(code: string | undefined): number {
-  if (code === "42501") {
-    return 403;
-  }
-
-  if (code === "P0002") {
-    return 404;
-  }
-
-  if (code === "22023" || code === "22P02") {
-    return 400;
-  }
-
-  if (
-    code === "40001" ||
-    code === "23505" ||
-    code === "23514" ||
-    code === "55000"
-  ) {
-    return 409;
-  }
-
-  return 500;
-}
 
 function safeTaxIdErrorMessage(status: number): string {
   if (status === 403) {
@@ -104,7 +80,7 @@ export const PATCH = withOperation(
           return staffRefusal;
         }
 
-        const status = mapStatus(error.code);
+        const status = mapFundAndTaxErrorStatus(error.code);
 
         if (status >= 500) {
           logApiError("admin.payment_accounts.tax_id", error);

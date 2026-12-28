@@ -1,8 +1,9 @@
 import {
   coreDonorOrigin,
-  publicReturnUrl,
   readEntrySite,
   readWebsiteSiteId,
+  servedReturnUrl,
+  websiteHomeReturn,
 } from "@asym/api/auth/website-hand-off";
 import { isCoreName } from "@asym/auth/core-names";
 import { bindSignedInDocument } from "@asym/auth/session-document";
@@ -80,10 +81,14 @@ type CheckoutPageProps = { searchParams: Promise<CheckoutSearchParams> };
 
 async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const [params, requestHeaders] = await Promise.all([searchParams, headers()]);
-  const link = readCheckoutLink(params, publicReturnUrl);
+  const link = readCheckoutLink(params, servedReturnUrl);
   const host = requestHeaders.get("host")?.trim() ?? "";
   const coreName = isCoreName(host);
-  const siteId = coreName ? null : await readWebsiteSiteId(host);
+
+  const [siteId, websiteHome] = coreName
+    ? [null, null]
+    : await Promise.all([readWebsiteSiteId(host), websiteHomeReturn(host)]);
+
   const session = coreName ? await readSession() : SIGNED_OUT;
   const email = session.state === "signed_in" ? session.email : null;
 
@@ -100,7 +105,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       siteId={entry?.siteId ?? siteId}
       accountOrigin={siteId ? coreDonorOrigin() : null}
       websiteHost={coreName ? null : host}
-      websiteHome={coreName ? null : publicReturnUrl(`https://${host}/`)}
+      websiteHome={websiteHome}
       accountLinks={coreName}
       turnstileSiteKey={clientEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
       signedInEmail={email}
