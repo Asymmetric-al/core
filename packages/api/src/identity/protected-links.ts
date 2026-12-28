@@ -211,6 +211,20 @@ export async function issueAccountClaimLink(link: {
   return { host, expiresAt, email };
 }
 
+export async function issueAccountClaimAfterLink(
+  link: LandingKey & { recipientUserId: string; tokenSha256: Buffer },
+): Promise<boolean> {
+  const answer = await answerOf("issue_account_claim_after_link", {
+    p_selector: link.selector,
+    p_landing_digest: bytea(link.landingDigest),
+    p_name_generation: link.nameGeneration,
+    p_recipient_user_id: link.recipientUserId,
+    p_token_sha256: bytea(link.tokenSha256),
+  });
+
+  return answer.issued === true;
+}
+
 export async function issueRecurringProofLink(link: {
   tenantId: string;
   userId: string;

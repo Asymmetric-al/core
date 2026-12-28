@@ -99,7 +99,7 @@ const newPerson = passwordLandingProducer({
   kind: KIND,
   tokenKind: "signup",
   title: "Accept your invitation",
-  message:
+  message: () =>
     "Choose the password you’ll use to sign in, and you’ll join the organization.",
   button: "Accept invitation",
   passwordLabel: "Password",
@@ -123,7 +123,7 @@ const newPerson = passwordLandingProducer({
 
     return token?.tokenHash ?? null;
   },
-  afterSave: (context, client, credential) =>
+  afterSave: (context, client, _person, credential) =>
     accept(context, client, readInvitation(credential)),
 });
 

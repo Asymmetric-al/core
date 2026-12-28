@@ -244,3 +244,14 @@ for a whole import, that its addresses came from the donors.
 - A withdrawal also closes the pending claims whose donor it leaves without a
   proven address (`status = 'expired'`), claim rows locked last, so confirming
   the import again does not revive a link sent before.
+
+`20270357366595_al2671_registration_link_claims_record.sql` lets the link that
+finishes a new account prove the claim as well, for any donor record the claim
+rules allow.
+
+- `tenant_guard.issue_account_claim_after_link` gives a pending claim its token
+  only while the same login holds the open landing of its registration link to
+  the same address in the same organization. It uses
+  `tenant_guard.issue_account_claim_token`, so every check of the token step
+  stays, and `redeem_account_claim` still links.
+- It answers only whether a token was issued. The service key alone may call it.

@@ -241,9 +241,9 @@ const loginConfirmationSchema = z.object({
   email_confirmed_at: z.string().min(1).nullish(),
 });
 
-export async function loginAwaitsConfirmation(
+async function readLogin(
   userId: string,
-): Promise<boolean | "unavailable"> {
+): Promise<z.infer<typeof loginConfirmationSchema> | "unavailable"> {
   if (!LOGIN_ID.test(userId)) {
     return "unavailable";
   }
@@ -261,9 +261,27 @@ export async function loginAwaitsConfirmation(
 
   const login = loginConfirmationSchema.safeParse(answer.json);
 
-  return login.success && login.data.id === userId
-    ? !login.data.email_confirmed_at
-    : "unavailable";
+  return login.success && login.data.id === userId ? login.data : "unavailable";
+}
+
+export async function loginAwaitsConfirmation(
+  userId: string,
+): Promise<boolean | "unavailable"> {
+  const login = await readLogin(userId);
+
+  return login === "unavailable" ? login : !login.email_confirmed_at;
+}
+
+export async function confirmedLoginAddress(
+  userId: string,
+): Promise<{ email: string | null } | "unavailable"> {
+  const login = await readLogin(userId);
+
+  if (login === "unavailable") {
+    return login;
+  }
+
+  return { email: login.email_confirmed_at ? (login.email ?? null) : null };
 }
 
 export async function replaceUnconfirmedPassword(

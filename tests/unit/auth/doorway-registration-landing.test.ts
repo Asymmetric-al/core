@@ -31,7 +31,7 @@ const h = vi.hoisted(() => ({
   timeline: new Array<string>(),
   open: vi.fn<
     () => Promise<{
-      status: "sealed" | "session";
+      status: "sealed" | "session" | "open";
       recipientUserId: string;
       sealed: Buffer | null;
       awaitsConfirmation?: boolean;
@@ -52,6 +52,8 @@ const h = vi.hoisted(() => ({
   waiting: true,
   adminDown: new Array<string>(),
   othersDown: false,
+  sender: vi.fn<() => object | null>(),
+  claim: vi.fn<(step: string) => Response>(),
 }));
 
 function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
@@ -225,6 +227,31 @@ async function landingRpc(url: string, body: string) {
     }
   }
 
+  if (
+    url === "https://clear.example.test/rest/v1/rpc/mail_read_tenant_sender"
+  ) {
+    z.strictObject({ p_tenant_id: z.literal(TENANT) }).parse(args);
+
+    const row = h.sender();
+
+    return row && "down" in row
+      ? Response.json({ message: "down" }, { status: 503 })
+      : Response.json(row);
+  }
+
+  if (
+    url ===
+    "https://clear.example.test/rest/v1/rpc/issue_account_claim_after_link"
+  ) {
+    const { p_kind: _kind, ...claimArgs } = recipientArgs;
+    const { p_surface: _surface, ...key } = claimArgs;
+
+    z.strictObject({ ...key, p_token_sha256: bytes }).parse(args);
+    h.timeline.push("issue");
+
+    return h.claim("issue");
+  }
+
   if (z.strictObject(recipientArgs).safeParse(args).success) {
     if (
       url === "https://clear.example.test/rest/v1/rpc/confirm_protected_landing"
@@ -289,6 +316,24 @@ function provider(
       }
 
       calls.push(call);
+
+      const step =
+        /^https:\/\/doorway-fixture\.supabase\.co\/rest\/v1\/rpc\/(start|redeem)_account_claim$/.exec(
+          url,
+        )?.[1];
+
+      if (step) {
+        z.looseObject({ p_tenant_id: z.literal(TENANT) }).parse(
+          JSON.parse(call.body),
+        );
+        z.literal(TENANT).parse(
+          new Headers(init?.headers).get("x-asym-tenant"),
+        );
+        z.string().startsWith("Bearer ey").parse(call.auth);
+        h.timeline.push(step);
+
+        return h.claim(step);
+      }
 
       if (url.endsWith(`/auth/v1/admin/users/${USER.id}`)) {
         z.literal("Bearer fixture-provider-key").parse(call.auth);
@@ -403,6 +448,15 @@ function provider(
       if (url.includes("grant_type=password")) {
         h.timeline.push("sign-in");
 
+        const { password: typed } = passwordBody.parse(JSON.parse(call.body));
+
+        if (typed === WEAK) {
+          return Response.json(
+            { code: 400, error_code: "invalid_credentials", msg: "invalid" },
+            { status: 400 },
+          );
+        }
+
         if (options.signInDown) {
           return Response.json({}, { status: 503 });
         }
@@ -425,11 +479,11 @@ function provider(
   return calls;
 }
 
-function context(landingId: string) {
+function context(landingId: string, cookie = "") {
   return {
     request: new Request("https://a.example.test/auth/link/x", {
       method: "POST",
-      headers: { "x-forwarded-for": "198.51.100.40" },
+      headers: { "x-forwarded-for": "198.51.100.40", cookie },
     }),
     selector: SELECTOR,
     path: `/auth/link/${SELECTOR}`,
@@ -452,7 +506,7 @@ function producer() {
   return result;
 }
 
-function act(landingId: string, password: string) {
+function act(landingId: string, password: string, entry = "") {
   const result = producer();
 
   const cookie = Array.from(h.jar, ([name, value]) => `${name}=${value}`).join(
@@ -464,7 +518,7 @@ function act(landingId: string, password: string) {
   });
 
   return inRequest(request, () =>
-    result.act(context(landingId), form(password)),
+    result.act(context(landingId, entry), form(password)),
   );
 }
 
@@ -511,6 +565,8 @@ beforeEach(() => {
     h.advance,
     h.redeem,
     h.clear,
+    h.sender,
+    h.claim,
   ]) {
     fn.mockReset();
   }
@@ -528,6 +584,12 @@ beforeEach(() => {
   h.stash.mockResolvedValue(true);
   h.advance.mockResolvedValue(undefined);
   h.clear.mockResolvedValue(undefined);
+  h.sender.mockReturnValue(null);
+  h.claim.mockImplementation((step) =>
+    Response.json(
+      step === "issue" ? { issued: false } : { status: "received" },
+    ),
+  );
   h.redeem.mockResolvedValue({
     accessToken: jwt("otp"),
     refreshToken: "otp-refresh",
@@ -597,6 +659,8 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
       "save:unkept",
       `save:${STRONG}`,
       "others",
+      "start",
+      "issue",
       "confirm",
       "use",
       "end",
@@ -807,6 +871,8 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
       "save:unkept",
       `save:${STRONG}`,
       "others",
+      "start",
+      "issue",
       "confirm",
       "use",
       "end",
@@ -882,5 +948,218 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
     expect(retry.status).toBe(303);
     expect(h.redeem).toHaveBeenCalledOnce();
     expect(h.consume).toHaveBeenCalledOnce();
+  });
+});
+
+describe("AL-2671 FR-114: the registration link also adds the giving history", () => {
+  const DOWN = () => Response.json({ message: "down" }, { status: 503 });
+
+  const sealedOpening = (landing: string) => ({
+    status: "sealed" as const,
+    recipientUserId: USER.id,
+    sealed: sealWithLanding(HASH, landing, LINK),
+    awaitsConfirmation: true,
+  });
+
+  const answers =
+    (redeemed = "linked") =>
+    (step: string) => {
+      if (step === "issue") {
+        return Response.json({ issued: true });
+      }
+
+      return Response.json({
+        status: step === "start" ? "received" : redeemed,
+      });
+    };
+
+  const FUND = "2c6b1c52-8f8e-4d5b-9a35-0d9f3c1b7e42";
+
+  const GIFT = `asym-entry-gift=${Buffer.from(
+    `/checkout?fund_id=${FUND}&amount=29.00`,
+  ).toString("base64url")}`;
+
+  it("claims as the new login after its password stands and its other sessions have ended, and before the link is used", async () => {
+    const calls = provider();
+    h.claim.mockImplementation(answers());
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/donor-dashboard");
+    expect(h.timeline.slice(h.timeline.indexOf("others"))).toEqual([
+      "others",
+      "start",
+      "issue",
+      "redeem",
+      "confirm",
+      "use",
+      "end",
+      "sign-in",
+    ]);
+
+    const redeemed = calls.find((call) =>
+      call.url.endsWith("/redeem_account_claim"),
+    );
+
+    assert.isDefined(redeemed);
+    const token: unknown = expect.stringMatching(/^[A-Za-z0-9_-]{43}$/);
+    expect(JSON.parse(redeemed.body)).toEqual({
+      p_tenant_id: TENANT,
+      p_token: token,
+    });
+  });
+
+  it.each(["start", "issue", "redeem"])(
+    "still creates the account when the claim's %s step fails, and logs it without a detail",
+    async (failing) => {
+      provider();
+
+      const errors = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+      h.claim.mockImplementation((step) =>
+        step === failing ? DOWN() : answers()(step),
+      );
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const response = await act(landing, STRONG);
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe("/donor-dashboard");
+      expect(authCookies()).not.toEqual([]);
+      expect(errors.mock.calls).toEqual([
+        ["[auth] registration_claim_not_finished"],
+      ]);
+    },
+  );
+
+  it("answers the same whether there is no record or the record can't be claimed", async () => {
+    const seen: string[] = [];
+
+    for (const claim of [
+      () => Response.json({ issued: false, status: "received" }),
+      answers("refused"),
+    ]) {
+      provider();
+      h.claim.mockImplementation(claim);
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const response = await act(landing, STRONG);
+      seen.push(
+        `${response.status} ${response.headers.get("location")} ${await response.text()}`,
+      );
+    }
+
+    expect(new Set(seen).size).toBe(1);
+  });
+
+  it("returns a donor whose record was added to the gift they came from", async () => {
+    provider();
+    h.claim.mockImplementation(answers());
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG, GIFT);
+    expect(response.headers.get("location")).toBe(
+      `/checkout?fund_id=${FUND}&amount=29.00&coverFees=0`,
+    );
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((cookie) => cookie.startsWith("asym-entry-gift=;")),
+    ).toBe(true);
+  });
+
+  it("keeps the gift for the claim page when no record was added", async () => {
+    provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG, GIFT);
+    expect(response.headers.get("location")).toBe("/donor-dashboard");
+    expect(
+      response.headers
+        .getSetCookie()
+        .some((cookie) => cookie.startsWith("asym-entry-gift=")),
+    ).toBe(false);
+  });
+
+  const opened = () => ({
+    status: "open" as const,
+    recipientUserId: USER.id,
+    sealed: null,
+  });
+
+  it("finishes a retry on a page an earlier try has opened: it signs in with the password already chosen, claims and uses the link", async () => {
+    const calls = provider();
+    h.waiting = false;
+    h.claim.mockImplementation(answers());
+    h.open.mockResolvedValue(opened());
+    const response = await act(newLandingId(), STRONG);
+    expect(response.status).toBe(303);
+    expect(h.timeline).toEqual([
+      "sign-in",
+      "others",
+      "start",
+      "issue",
+      "redeem",
+      "use",
+      "end",
+      "sign-in",
+    ]);
+    expect(saves(calls)).toEqual([]);
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(authCookies()).not.toEqual([]);
+  });
+
+  it("asks again on an opened page when the password is not the one already chosen, and changes nothing", async () => {
+    const calls = provider();
+    h.waiting = false;
+    h.open.mockResolvedValue(opened());
+    const response = await act(newLandingId(), WEAK);
+    expect(response.status).toBe(422);
+    await expect(response.text()).resolves.toContain(
+      "Enter the password you chose a moment ago.",
+    );
+    expect(h.timeline).toEqual(["sign-in"]);
+    expect(saves(calls)).toEqual([]);
+    expect(landingCleared(response)).toBe(false);
+  });
+
+  it("keeps an opened page for a retry while the sign-in service is down", async () => {
+    provider([], { signInDown: true });
+    h.waiting = false;
+    h.open.mockResolvedValue(opened());
+    const response = await act(newLandingId(), STRONG);
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+
+    provider();
+    h.adminDown = ["GET"];
+    const unread = await act(newLandingId(), STRONG);
+    expect(unread.status).toBe(503);
+    expect(h.consume).not.toHaveBeenCalled();
+  });
+
+  it("names the organization and both purposes, and says neither that a record exists nor that none does", async () => {
+    provider();
+    h.sender.mockReturnValue({
+      tenant_id: TENANT,
+      default_from_name: "Harbor Mission",
+      id: "sender",
+      is_connected: false,
+      domain_authenticated: false,
+      default_from_email: null,
+      reply_to_email: null,
+      resend_api_key_encrypted: null,
+    });
+    const { message } = await producer().landing(context(newLandingId()));
+    expect(message).toBe(
+      "Choose the password you’ll use to sign in. This creates your account with Harbor Mission and adds any giving history Harbor Mission holds for this address.",
+    );
+  });
+
+  it("still opens when the organization's name can't be read", async () => {
+    provider();
+    h.sender.mockReturnValue({ down: true });
+    const { message } = await producer().landing(context(newLandingId()));
+    expect(message).toContain("your account with your organization and adds");
   });
 });

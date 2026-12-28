@@ -21795,6 +21795,16 @@ export type Database = {
         Args: { p_value: string | null };
         Returns: boolean;
       };
+      issue_account_claim_after_link: {
+        Args: {
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_selector: string | null;
+          p_token_sha256: string | null;
+        };
+        Returns: Json;
+      };
       issue_account_claim_link: {
         Args: {
           p_sealed_credential: string | null;

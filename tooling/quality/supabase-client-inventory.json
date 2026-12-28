@@ -1247,7 +1247,34 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 543,
+    "line": 211,
+    "column": 23,
+    "kind": "wrapper",
+    "name": "visitorClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-password.ts",
+    "scope": "production",
+    "line": 212,
+    "column": 3,
+    "kind": "call",
+    "name": "createAnonymousClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-password.ts",
+    "scope": "production",
+    "line": 554,
+    "column": 20,
+    "kind": "call",
+    "name": "visitorClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-password.ts",
+    "scope": "production",
+    "line": 623,
     "column": 27,
     "kind": "call",
     "name": "createClient",
@@ -1256,10 +1283,10 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 695,
+    "line": 774,
     "column": 22,
     "kind": "call",
-    "name": "createAnonymousClient",
+    "name": "visitorClient",
     "database": "generated"
   },
   {
@@ -9552,7 +9579,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 307,
+    "line": 319,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
@@ -9562,7 +9589,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 339,
+    "line": 351,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
@@ -9572,7 +9599,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 504,
+    "line": 516,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
@@ -9582,7 +9609,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 727,
+    "line": 739,
     "column": 23,
     "kind": "factory",
     "name": "createClient",
@@ -9592,7 +9619,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 738,
+    "line": 750,
     "column": 25,
     "kind": "factory",
     "name": "createClient",

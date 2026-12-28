@@ -85,6 +85,28 @@ A donor whose record an import wrote MUST be able to claim it with a one-time li
 - **THEN** the link is refused and nothing is linked
 - **AND** a claim that finished before stays as it is
 
+### Requirement: The Link That Finishes A New Donor Account Also Adds The Giving History
+
+The one-time link that finishes a new donor account MUST also claim the donor record its address may claim, under every rule of a claim with its own link, and MUST NOT need a second message. The message and the page MUST name the organization and both purposes, and MUST NOT say whether a record exists.
+
+#### Scenario: A new donor finishes their account
+
+- **GIVEN** a donor without a login whose record can be claimed with their address
+- **WHEN** they open the registration link and choose a password
+- **THEN** their account is finished and linked to that record
+- **AND** they received one message
+
+#### Scenario: No record can be claimed
+
+- **WHEN** a person finishes their account and no record can be claimed with their address
+- **THEN** the account is finished with the same answer and nothing is linked
+
+#### Scenario: The step stopped after the link was opened
+
+- **GIVEN** the password was saved and the step stopped before the claim
+- **WHEN** the person tries again on the same page with the password they chose
+- **THEN** the step finishes and the record is linked
+
 ### Requirement: An Administrator Confirms The Addresses Of A Whole Import
 
 A tenant administrator who holds the import capability MUST confirm the addresses of a whole import with a reason, and the database MUST audit it and read it when a claim is asked for, when its link is made and when the link is used. It MUST NOT link a login, send a message or change a donor's record, and it MUST NOT count for an address that is not one person's or that changed after the import.

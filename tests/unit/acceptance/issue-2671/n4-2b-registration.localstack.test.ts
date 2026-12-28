@@ -133,6 +133,18 @@ describe.skipIf(!READY)(
     afterEach(() => mailbox.verify());
 
     afterAll(async () => {
+      for (const table of [
+        "account_claim_requests",
+        "account_links",
+        "donors",
+        "parties",
+      ]) {
+        await f.admin.query(
+          `delete from public.${table} where tenant_id = $1`,
+          [f.tenantA],
+        );
+      }
+
       await f.admin.query(
         "delete from authz.memberships where user_id = any($1::uuid[])",
         [f.users],
@@ -763,6 +775,109 @@ describe.skipIf(!READY)(
       );
 
       expect(rows).toEqual([{ email_change: "", outside: 0, changes: 0 }]);
+    });
+
+    async function giverDonor(email: string) {
+      await f.admin.query("begin");
+
+      try {
+        await f.admin.query(
+          "select set_config('app.current_tenant_id', $1, true)",
+          [f.tenantA],
+        );
+
+        const { rows } = await f.admin.query(
+          `select private.insert_giver_donor(
+                    $1::uuid, public.donor_party_for_insert($1::uuid, null, 'New giver', $2), 'New giver', $2, null) as id`,
+          [f.tenantA, email],
+        );
+
+        await f.admin.query("commit");
+
+        return readText(readRow(rows[0]).id);
+      } catch (error) {
+        await f.admin.query("rollback");
+        throw error;
+      }
+    }
+
+    const recordsOf = async (email: string) =>
+      readRows(
+        (
+          await f.admin.query(
+            `select d.id from public.account_links al
+               join auth.users u on u.id = al.user_id
+               join public.donors d on d.tenant_id = al.tenant_id and d.party_id = al.party_id
+              where u.email = $1 and al.tenant_id = $2`,
+            [email, f.tenantA],
+          )
+        ).rows,
+      ).map((row) => readText(row.id));
+
+    it("(h) AL-2671 FR-114: the one mailed link finishes the account and links the donor's record; an address without a record gets the same answer and no link", async () => {
+      const email = `d4-h-${randomUUID()}@example.test`;
+      const other = `d4-h-none-${randomUUID()}@example.test`;
+      const donor = await giverDonor(email);
+      const answers: string[] = [];
+
+      for (const address of [email, other]) {
+        await ask(address);
+        const [link, ...more] = links(address);
+        assert.isDefined(link);
+        const owner = browser();
+        const pressed = await press(owner, link);
+        expect(pressed.status).toBe(200);
+        await expect(pressed.text()).resolves.toContain(
+          "adds any giving history D4 Organization holds for this address",
+        );
+        const landed = await land(owner, link, phrase());
+        answers.push(
+          `${landed.status} ${landed.headers.get("location")} ${await landed.text()}`,
+        );
+        expect(authCookies(owner)).not.toEqual([]);
+        await expect(linkStatus(link)).resolves.toBe("landed");
+        expect(more).toEqual([]);
+        expect(links(address)).toHaveLength(1);
+      }
+
+      expect(new Set(answers).size).toBe(1);
+      await expect(recordsOf(email)).resolves.toEqual([donor]);
+      await expect(recordsOf(other)).resolves.toEqual([]);
+    });
+
+    it("(i) AL-2671 FR-114: a landing that stopped after its page was opened finishes with the password chosen then, links the record, and asks again for any other password", async () => {
+      const email = `d4-i-${randomUUID()}@example.test`;
+      const donor = await giverDonor(email);
+      await ask(email);
+      const [link] = links(email);
+      assert.isDefined(link);
+      const owner = browser();
+      expect((await press(owner, link)).status).toBe(200);
+      const chosen = phrase();
+      const provider = globalThis.fetch;
+      globalThis.fetch = async (input, init) =>
+        /\/rpc\/(start_account_claim|consume_protected_landing|advance_login_link_epoch)$/.test(
+          new URL(new Request(input, init).url).pathname,
+        )
+          ? Response.json({ message: "down" }, { status: 503 })
+          : await provider(input, init);
+
+      try {
+        expect((await land(owner, link, chosen)).status).toBe(503);
+      } finally {
+        globalThis.fetch = provider;
+      }
+
+      await expect(linkStatus(link)).resolves.toBe("opened");
+      await expect(recordsOf(email)).resolves.toEqual([]);
+      expect((await land(owner, link, phrase())).status).toBe(422);
+      await expect(recordsOf(email)).resolves.toEqual([]);
+      const landed = await land(owner, link, chosen);
+      expect(landed.status).toBe(303);
+      expect(authCookies(owner)).not.toEqual([]);
+      await expect(recordsOf(email)).resolves.toEqual([donor]);
+      await expect(linkStatus(link)).resolves.toBe("landed");
+      await expect(signsIn(email, chosen)).resolves.toBe(true);
     });
   },
 );

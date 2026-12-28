@@ -93,6 +93,12 @@ remains required. Document publication and mock success cannot activate any lane
   address opens no claim, and the public answer is the same in every case. A
   claim made before a withdrawal stays, as this decision already says for a
   later change of contact.
+- **28 December 2026 (AL-2671 FR-114): one link for the account and the record.**
+  The link that finishes a new donor account is a fresh, single-use link to the
+  same mailbox, so it also proves the claim. Its mail and page name both
+  purposes. The claim runs through the same start, token and redemption checks as
+  one with its own link, and only while that link's landing is open. A record
+  that can't be claimed changes nothing in the answer.
 
 ## Related contracts
 

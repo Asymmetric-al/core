@@ -428,6 +428,97 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject([{ source: "previous_system" }]);
     });
 
+    async function withDonorHost(run: (host: string) => Promise<void>) {
+      await resetRole(db);
+
+      const added = await db.query(
+        "INSERT INTO private.core_surface_hosts (surface, host) VALUES ('donor_account', 'donor.imported-claim.example.test') ON CONFLICT (surface) DO NOTHING",
+      );
+
+      try {
+        const { rows } = await db.query(
+          "SELECT host FROM private.core_surface_hosts WHERE surface = 'donor_account'",
+        );
+
+        await run(readText(readColumn(rows[0], "host")));
+      } finally {
+        await resetRole(db);
+
+        if (added.rowCount === 1) {
+          await db.query(
+            "DELETE FROM private.core_surface_hosts WHERE surface = 'donor_account'",
+          );
+        }
+      }
+    }
+
+    async function tokenAfterRegistration(
+      side: ImportTenantFixture,
+      user: string,
+      email: string,
+      host: string,
+    ) {
+      await resetRole(db);
+      const selector = randomBytes(32).toString("base64url");
+      const landing = randomBytes(32);
+      const token = randomBytes(32).toString("base64url");
+      await db.query(
+        "UPDATE public.protected_action_links SET status = 'replaced', sealed_credential = NULL, seal_version = NULL WHERE tenant_id = $1 AND recipient_user_id = $2",
+        [side.tenant, user],
+      );
+      await db.query(
+        `INSERT INTO public.protected_action_links
+           (tenant_id, kind, surface, host, name_generation, recipient_user_id, recipient_email_normalized,
+            recipient_epoch, selector, verifier_digest_version, verifier_digest, seal_version, sealed_credential,
+            landing_digest, landing_expires_at, expires_at, status, redeemed_at)
+         VALUES ($1, 'registration', 'donor_account', $2, 0, $3, public.normalize_email($4),
+                 private.login_link_epoch($3), $5, 1, $6, 3, $7,
+                 $8, now() + interval '10 minutes', now() + interval '30 minutes', 'redeemed', now())`,
+        [
+          side.tenant,
+          host,
+          user,
+          email,
+          selector,
+          randomBytes(32),
+          randomBytes(64),
+          landing,
+        ],
+      );
+
+      const answer = await callAsService<{ issued: boolean }>(
+        db,
+        "SELECT (public.issue_account_claim_after_link($1, $2, 0, $3, $4)->>'issued')::boolean AS issued",
+        [selector, landing, user, digest(token)],
+      );
+
+      if (!answer.ok) {
+        throw new Error(answer.message);
+      }
+
+      return answer.rows[0]?.issued ? token : null;
+    }
+
+    it("adds the record with the link that finishes a new account, only while the import is confirmed", async () => {
+      const { A } = await world();
+      const email = newEmail("new-account");
+      const batch = await importFile(A, [donor("ann", email)]);
+      const user = await login(email);
+
+      await withDonorHost(async (host) => {
+        await expect(ask(user, A)).resolves.toBe("email_unproven");
+        await expect(
+          tokenAfterRegistration(A, user, email, host),
+        ).resolves.toBeNull();
+
+        await confirm(A, batch);
+        await expect(ask(user, A)).resolves.toBe("claim_opened");
+        const token = await tokenAfterRegistration(A, user, email, host);
+        await expect(press(user, A, readText(token))).resolves.toBe("linked");
+        await expect(linkedOrganizations(user)).resolves.toEqual([A.tenant]);
+      });
+    });
+
     it("refuses while nobody has confirmed the import, and leaves no claim", async () => {
       const { A } = await world();
       const email = newEmail("unconfirmed");

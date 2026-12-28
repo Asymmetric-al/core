@@ -256,6 +256,8 @@ The first slice shipped in #3275 (17 December 2026) with the amount, payment-met
       came from the donors; a donor of that import then claims their record
       with a one-time link. A withdrawal and a reversal end it at once
       (AL-2671 FR-114).
+- [x] 14.3 The link that finishes a new donor account also adds the giving
+      history its address may claim, with one message (AL-2671 FR-114).
 
 ## 15. WP14 — Rest of the restricted-worker foundation (#2687)
 

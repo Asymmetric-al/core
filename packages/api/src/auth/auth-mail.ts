@@ -107,22 +107,35 @@ export function monthlyGiftProofMail(
   return { subject, text, html };
 }
 
+const nameOf = (organization: string | null | undefined) =>
+  organization?.trim() || "your organization";
+
+export async function readOrganizationName(tenantId: string): Promise<string> {
+  try {
+    const row = await readSystemTenantSender(tenantId);
+
+    return nameOf(row?.default_from_name);
+  } catch {
+    return nameOf(null);
+  }
+}
+
 export function registrationMail(
   organization: string | null,
   url: string,
 ): AuthMail {
-  const name = organization?.trim() || "your organization";
+  const name = nameOf(organization);
   const subject = "Finish creating your account";
 
   const text = [
-    `Someone asked to create an account with ${name} for this address.`,
+    `Someone asked to create an account with ${name} for this address. Finishing it also adds any giving history ${name} holds for this address.`,
     "",
     `To choose your password and finish, open this link: ${url}`,
     "",
-    "The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: no account is finished without it.",
+    "The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: without it no account is finished and no giving history is added.",
   ].join("\n");
 
-  const html = `<p>Someone asked to create an account with ${escape(name)} for this address.</p><p><a href="${escape(url)}">Choose your password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: no account is finished without it.</p>`;
+  const html = `<p>Someone asked to create an account with ${escape(name)} for this address. Finishing it also adds any giving history ${escape(name)} holds for this address.</p><p><a href="${escape(url)}">Choose your password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: without it no account is finished and no giving history is added.</p>`;
 
   return { subject, text, html };
 }

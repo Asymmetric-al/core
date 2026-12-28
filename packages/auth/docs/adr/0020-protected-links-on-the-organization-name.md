@@ -171,6 +171,16 @@ person meets changes: the provider's mail, the browser's sign-up,
    The register screen asks for the address alone with the switch on. It asks
    no names: a name typed before the press would be applied to the login, and
    the person's session cannot write the profile.
+   Since AL-2671 FR-114 (28 December 2026) that one link also adds the giving
+   history. The mail and the page name the organization and both purposes, and
+   say neither that a record exists nor that none does. After the password is
+   saved and the other sessions have ended, the step opens a claim as the new
+   login, gets its token against the still open landing
+   (`public.issue_account_claim_after_link`) and redeems it, so no second mail
+   goes out. A record that can't be claimed changes nothing in the answer: the
+   account is finished and the claim page takes over. A donor whose record was
+   added returns to the gift they came from. A retry on a page that an earlier
+   try has opened finishes with the password chosen then.
 
 9. **Invitations.** With the switch on, inviting a member or a worker first
    needs the organization's ready sender and a home name ready for the invited

@@ -925,7 +925,7 @@ function providerCallIn(site: Site, name: string) {
 }
 
 function isConfirmationRead(site: Site): boolean {
-  const call = providerCallIn(site, "loginAwaitsConfirmation");
+  const call = providerCallIn(site, "readLogin");
 
   return call?.body.kind === ts.SyntaxKind.NullKeyword && call.method === "GET";
 }

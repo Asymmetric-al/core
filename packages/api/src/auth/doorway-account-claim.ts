@@ -131,7 +131,7 @@ async function admit({
 
 const redeemStatusSchema = z.object({ status: z.string() });
 
-async function redeem(
+export async function redeemAccountClaim(
   context: DoorwayContext,
   supabase: Supabase,
   token: string,
@@ -223,7 +223,7 @@ async function claim(
     return doorwayUnavailable(claimPath());
   }
 
-  const outcome = await redeem(context, person.supabase, token);
+  const outcome = await redeemAccountClaim(context, person.supabase, token);
 
   if (outcome === "unavailable") {
     return doorwayUnavailable(claimPath());
