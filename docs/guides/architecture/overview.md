@@ -91,11 +91,14 @@ there; the assistant's service judges those requests itself (below).
 The dormant dashboard path also looks up the stamped host through
 `public.resolve_verified_host`. The unit suites
 `supabase-strategy-generation.test.ts` and `web-studio-api-claim-gate.test.ts`
-check the generation claim and `scope_mismatch`. The older switched-build
-harness (`bun run test:e2e:n2-on`) still assumes signed-in access on
-organization names in several journeys. The [2 December amendment](../../../openspec/changes/adopt-tenant-owned-domains/proposal.md)
-removed that premise. Use the Core-origin auth-mail and Web Studio suites
-for current signed-in journeys. On Core origins, an ambiguous donor
+check the generation claim and `scope_mismatch`. The switched-build proof
+(`bun run test:e2e:n2-on`, run by hand) builds the three apps with the switch
+on. It checks that an organization's name refuses every sign-in, account and
+dashboard address while its public pages answer, that the admin and missionary
+servers refuse the same when asked directly under that name, and that staff
+can sign in on the operations address. No one signs in on an organization's
+name, by the [2 December amendment](../../../openspec/changes/adopt-tenant-owned-domains/proposal.md).
+The Core-origin auth-mail and Web Studio suites cover signed-in journeys. On Core origins, an ambiguous donor
 membership remains refused. Web Studio keeps its selected membership in its
 path-scoped cookie and checks writes against the document scope.
 

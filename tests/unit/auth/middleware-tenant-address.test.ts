@@ -200,15 +200,20 @@ describe("a tenant address: the membership decision before the page shell", () =
     );
   });
 
-  it("refuses a deep link to a tenant the person does not belong to, and switches nothing", async () => {
+  it("refuses a deep link to a tenant the person does not belong to, by page load or by the router's own request, and switches nothing", async () => {
     state.rows = [row(TA, "staff", "finance"), row(TB, "donor")];
 
     for (const tenant of [TB, TC]) {
-      const response = await adminProxy()(request(`/${tenant}/care`));
-      expect(response.status).toBe(307);
-      expect(location(response)).toBe("/no-access");
-      expect(rewriteTarget(response)).toBeNull();
-      expect(forwarded(response, "x-asym-tenant")).toBeNull();
+      for (const headers of [undefined, { rsc: "1" }]) {
+        const response = await adminProxy()(
+          request(`/${tenant}/care`, headers),
+        );
+
+        expect(response.status).toBe(307);
+        expect(location(response)).toBe("/no-access");
+        expect(rewriteTarget(response)).toBeNull();
+        expect(forwarded(response, "x-asym-tenant")).toBeNull();
+      }
     }
   });
 

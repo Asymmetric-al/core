@@ -281,7 +281,7 @@ test("A batch in progress is shown as in progress until its counts match", async
   }
 });
 
-for (const batch of ["", "bad", "11111111-1111-1111-1111-111111111111"]) {
+for (const batch of ["", "bad", "11111111-1111-1111-1111-11111111111"]) {
   test(`An invalid batch link (?batch=${batch}) offers a fresh start without a lookup`, async ({
     page,
   }) => {

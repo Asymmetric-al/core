@@ -32,6 +32,7 @@ import { Link2, MoreHorizontal, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
 import {
+  CRM_OWNER_NOT_SHOWN,
   CrmEmptyValue,
   CrmStatusBadge,
   crmInitials,
@@ -502,7 +503,10 @@ export function getCrmColumns({
         const owner = crmRecordOwner(row.original);
 
         return (
-          <TextCell value={owner.label} wrap={owner.status === "unavailable"} />
+          <TextCell
+            value={owner.label ?? CRM_OWNER_NOT_SHOWN}
+            wrap={owner.status === "unavailable"}
+          />
         );
       },
       size: 174,

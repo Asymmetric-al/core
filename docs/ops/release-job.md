@@ -3816,9 +3816,10 @@ The audit entry then names the person who closed the case. A gift
 that a refund or a lost dispute already closed also takes its date. It stays
 closed, and it has the date if the refund fails or the dispute is won.
 
-Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
-two concurrent dismissals can each see the other case as open and leave the
-gift undated.
+`tenant_guard.resolve_parked_provider_work` requires `READ COMMITTED` and
+refuses any other transaction isolation level with SQLSTATE `25001`
+(`read_committed_required`). Every product path uses the default
+`READ COMMITTED`.
 
 The migration does not apply a success processed before it. Redelivery returns
 `no_change`. A new time zone, a repeated decision, a failed refund or a won
@@ -3990,15 +3991,56 @@ oldest first within an organization. It replaces four functions only, so it
 needs no backfill and takes no table lock. The release before it keeps working
 on the migrated database.
 
-A run still takes at most 25 mails of each kind, every 30 minutes. While more
-than 25 organizations have due mail, a run reaches the 25 whose first due mail
-is oldest. An organization whose mail came later waits until some of those have
-caught up, which can take many runs when each of them has a large backlog.
+A run starts every 30 minutes and sends one mail at a time. It starts no mail
+after 120 seconds. One mail can take about 130 seconds when the provider never
+answers, so a run still ends inside the 300 seconds that Vercel gives a function.
+Only a provider that answers very slowly and also asks for 30 seconds of waiting
+after each try can take longer, up to 210 seconds for one mail. If Vercel cuts a
+run off, a later run takes up the unfinished mail with the same key, so the donor
+gets it once.
+
+There are four kinds of due mail: requests from staff, unfinished mails, receipts
+issued again and new receipts. The run takes them in turn, one of each. The turns
+between organizations hold inside each kind. It asks the database for up to 100
+mails of each kind, and asks again when a list was full. A list of requests holds
+at most 25 (`20270357366571_al2671_short_receipt_request_list.sql`), because being
+listed already counts as one of a request's three tries. Each expired request
+uses one turn too. The sweep counts these in `expired_receipt_requests` so the
+worker can ask again after a full page even if every request on it expired.
+The new sweep gets that count from a separate private function. A sweep that
+started before the migration still gets an array from the original function.
+
+Each organization sends with its own Resend key. After 5 mails in a row that the
+provider did not accept, the run leaves that organization's other mails and goes
+on with the rest. After 25 mails in a row that failed for any organization, the
+run ends. So a broken key or an outage doesn't use up a whole backlog: a mail that
+the provider refused is not sent again by itself.
+
+If an entire page is paused or already tried and no request expired, the run
+stops. Another read can return the same mail or use more tries for requests
+the run cannot send. Mail beyond that page waits for the next run.
+
+The result of the run in Inngest says how many mails were sent (`sent`), and how
+many were listed and not reached (`left`). A later run takes those up. A request
+waits at least 30 minutes for that, and a receipt issued again goes behind the
+others of its organization.
+
+An unexpected preparation error counts as a failure even when the database
+can defer that receipt. If a later sweep fails, the error reports how many
+mails were tried, sent and left on earlier pages. It cannot say how many
+requests the failed sweep listed before the worker lost its answer.
+
+A request that was listed and not reached has used one of its three tries, also
+when the run left it because of a broken key. After the third, about three and a
+half hours after the first, the gift says "the request expired before sending" and
+staff can ask again. Nothing was sent for it.
 
 `rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
-restores the four functions at any time. A later repair that replaces
-`public.mail_delivery_sweep` or one of its three lists must keep the turns, or
-one organization's bulk holds back everyone's mail again.
+restores the four functions at any time. If
+`20270357366571_al2671_short_receipt_request_list.sql` is applied too, take back
+the application first, then run its own rollback, then this one. A later repair
+that replaces `public.mail_delivery_sweep` or one of its three lists must keep the
+turns, or one organization's bulk holds back everyone's mail again.
 
 ### When a Giving contract check fails (AL-695)
 
@@ -4257,8 +4299,8 @@ The figures in this paragraph are measurements from one local run (PostgreSQL
 17 on loopback, 23 organizations and 411,000 donors, the largest with
 250,000), not a promise. With the gift tables in memory this pass took 35
 minutes and wrote 1.3 GB of WAL, and the final check of the largest
-organization used 268 of the 300 seconds that the default `--check-timeout`
-allows. Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
+organization used 268 seconds (the default `--check-timeout` is 600
+seconds). Under a 1 GB memory limit a first attempt, stopped after 8,800 of that
 organization's donors, ran at 51 donors a second against 288. At that rate that
 organization alone would take about 80 minutes. The `--months` pass below took
 37 minutes for that organization under the 1 GB limit, about a minute for each
@@ -4293,7 +4335,7 @@ command again: a second pass leaves every figure as it was (it still sets
 each row's `updated_at`).
 
 At the end the script calls `private.record_crm_donor_giving` for each
-organization under `--check-timeout` milliseconds (300000). That function runs
+organization under `--check-timeout` milliseconds (600000). That function runs
 `private.check_donor_giving_coverage` and then checks the CRM list's own rows
 (see below); a row of either table that differs counts as mismatched. The
 script prints counts and IDs only, never a name or an amount. A complete organization prints

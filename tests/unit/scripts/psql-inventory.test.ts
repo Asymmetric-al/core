@@ -138,7 +138,7 @@ const PSQL_NAMERS = {
   },
   "scripts/e2e/run-n2-on-proof.mts": {
     reason:
-      "N2 part 2c (AL-2671): imports the loopback check and the shared runner, through which it adds and removes the proof's rows on a local database marked disposable, and names the psql binary the disposable-database check runs; starts no database client of its own",
+      "N2 part 2c (AL-2671): imports the loopback check and the shared runner, through which it reads the proof's person and puts that person's password hash back on a local database marked disposable, and names the psql binary the disposable-database check runs; starts no database client of its own",
     lines: [
       'import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";',
       'psqlBin: "psql",',
@@ -152,7 +152,7 @@ const PSQL_NAMERS = {
   },
   "scripts/e2e/server-env.mjs": {
     reason:
-      "FR-106 (AL-2671): the allowlist of a Playwright run names PSQL_BIN, because the N2 proof's specs run their queries through the shared runner, which reads it; starts no database client",
+      "FR-106 (AL-2671): the allowlist of a Playwright run names PSQL_BIN, the binary the shared runner reads when a spec queries through it; starts no database client",
     lines: ['"PSQL_BIN",'],
   },
   "scripts/cms/lib/migration-target.mjs": {
