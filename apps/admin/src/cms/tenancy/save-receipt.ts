@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { APIError, initTransaction, killTransaction } from "payload";
 import { z } from "zod";
 
-import { isString } from "../../../lib/value-guards";
+import { isObjectValue, isString } from "../../../lib/value-guards";
 import { readEditingActor } from "../access/tenant-context";
 import { actorFindOne } from "../ports/actor-port";
 import {
@@ -35,6 +35,7 @@ import type {
   CollectionAfterErrorHook,
   CollectionAfterOperationHook,
   CollectionBeforeOperationHook,
+  CollectionBeforeChangeHook,
   PayloadRequest,
 } from "payload";
 
@@ -58,9 +59,49 @@ const write = writeKind.extend({
 
 type Write = z.infer<typeof write>;
 
-type Pending = { command: SaveCommand; nested: number };
+const PENDING = "webStudioPendingSave";
 
-const pending = new WeakMap<PayloadRequest, Pending>();
+type PendingSave = {
+  command: SaveCommand;
+  transaction: string | number;
+  nested: number;
+  recorded: boolean;
+};
+
+const pending = new WeakMap<object, PendingSave>();
+
+function pendingSave(req: PayloadRequest) {
+  const token = req.context?.[PENDING];
+
+  return isObjectValue(token) ? pending.get(token) : undefined;
+}
+
+async function withinSave(req: PayloadRequest) {
+  const current = pendingSave(req);
+
+  if (
+    !current &&
+    req.headers?.has(WEB_STUDIO_SAVE_KEY_HEADER) &&
+    readEditingActor(req)
+  ) {
+    throw new Error("The pending save is missing.");
+  }
+
+  if (current && current.transaction !== (await req.transactionID)) {
+    throw new Error("The original save transaction ended.");
+  }
+
+  return current;
+}
+
+export const verifySaveTransaction: CollectionBeforeChangeHook = async ({
+  req,
+  data,
+}) => {
+  await withinSave(req);
+
+  return data;
+};
 
 export const saveReceiptLoggingLevels = {
   ReplayedSaveError: false,
@@ -320,14 +361,20 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
     return args;
   }
 
-  const outer = pending.get(req);
+  const transaction = await req.transactionID;
+  const outer = pendingSave(req);
 
-  if (outer) {
+  if (transaction === undefined) {
+    throw new Error("A save receipt needs an active transaction.");
+  }
+
+  if (outer?.transaction === transaction) {
     outer.nested += 1;
 
     return args;
   }
 
+  Reflect.deleteProperty(req.context, PENDING);
   const parsed = write.safeParse(hook);
 
   if (!parsed.success) {
@@ -388,7 +435,9 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
   };
 
   await replay(req, command, input.args);
-  pending.set(req, { command, nested: 0 });
+  const token = {};
+  req.context[PENDING] = token;
+  pending.set(token, { command, transaction, nested: 0, recorded: false });
 
   return args;
 };
@@ -396,7 +445,7 @@ export const checkSaveReceipt: CollectionBeforeOperationHook = async (hook) => {
 export const recordSaveReceipt: CollectionAfterChangeHook<{
   id: string | number;
 }> = async ({ req, doc }) => {
-  const current = pending.get(req);
+  const current = await withinSave(req);
 
   if (current && current.nested === 0) {
     const id = String(doc.id);
@@ -408,37 +457,50 @@ export const recordSaveReceipt: CollectionAfterChangeHook<{
 
     const savedAt = new Date(latest).toISOString();
     await insertSaveReceipt(req, current.command, id, savedAt);
+    current.recorded = true;
     acknowledge(req, savedAt);
   }
 
   return doc;
 };
 
-export const finishSaveReceipt: CollectionAfterOperationHook = ({
+export const finishSaveReceipt: CollectionAfterOperationHook = async ({
   req,
   operation,
   result,
 }) => {
-  const current = pending.get(req);
-
   if (
-    current &&
-    (operation === "create" ||
-      operation === "updateByID" ||
-      operation === "restoreVersion" ||
-      operation === "update")
+    operation !== "create" &&
+    operation !== "updateByID" &&
+    operation !== "restoreVersion" &&
+    operation !== "update"
   ) {
-    if (current.nested === 0) {
-      pending.delete(req);
-    } else {
-      current.nested -= 1;
+    return result;
+  }
+
+  const current = await withinSave(req);
+
+  if (!current) {
+    return result;
+  }
+
+  if (current.nested > 0) {
+    current.nested -= 1;
+  } else {
+    if (!current.recorded) {
+      throw new Error("The save has no receipt.");
     }
+
+    Reflect.deleteProperty(req.context, PENDING);
   }
 
   return result;
 };
 
-export const answerSaveReceipt: CollectionAfterErrorHook = ({ error }) =>
-  error instanceof ReplayedSaveError
+export const answerSaveReceipt: CollectionAfterErrorHook = ({ error, req }) => {
+  Reflect.deleteProperty(req.context, PENDING);
+
+  return error instanceof ReplayedSaveError
     ? { status: error.status, response: error.response }
     : undefined;
+};

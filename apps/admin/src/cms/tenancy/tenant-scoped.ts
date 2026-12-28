@@ -20,6 +20,7 @@ import {
   checkSaveReceipt,
   finishSaveReceipt,
   recordSaveReceipt,
+  verifySaveTransaction,
 } from "./save-receipt";
 import { recordLoadedSave, refuseStaleSave } from "./stale-save";
 
@@ -390,6 +391,7 @@ export function tenantScoped(
         guardReferences(options.rules),
         ...staleSaveGuard,
         ...(config.hooks?.beforeChange ?? []),
+        ...(staleSaveGuard.length > 0 ? [verifySaveTransaction] : []),
       ],
       beforeDelete: [
         ...liveHeadBeforeGuard,

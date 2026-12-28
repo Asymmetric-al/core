@@ -574,6 +574,153 @@ describe("AL-1347 Web Studio save receipts", () => {
       await expect(create()).resolves.toEqual(first);
     });
 
+    it.each(["beforeChange", "afterChange"] as const)(
+      "aborts the page when a hook catches a failed nested write in %s",
+      async (stage) => {
+        const key = randomUUID();
+        const slug = randomUUID();
+        const hooks = s.payload.collections.pages?.config.hooks[stage];
+
+        if (!hooks) {
+          throw new Error("Missing page hooks");
+        }
+
+        const caught = vi.fn();
+
+        hooks.unshift(async ({ req }) => {
+          const nested = await s.settle(
+            s.actor.actorCreate(req, {
+              collection: "navigation",
+              data: { ...menu(), site: randomUUID() },
+            }),
+          );
+
+          caught(nested.ok);
+        });
+
+        try {
+          const reply = await s.restAs(
+            ana,
+            "POST",
+            "/web-studio/api/pages?draft=true",
+            { site, slug, title: "Ready" },
+            { headers: { [KEY]: key } },
+          );
+
+          expect(caught).toHaveBeenCalledWith(false);
+          expect(reply.status).toBe(500);
+          await expect(receipts(key)).resolves.toHaveLength(0);
+
+          const pages = await s.admin.query(
+            "select id from cms.pages where slug=$1",
+            [slug],
+          );
+
+          expect(pages.rows).toHaveLength(0);
+        } finally {
+          hooks.shift();
+          await s.admin.query("delete from cms.pages where slug=$1", [slug]);
+        }
+      },
+    );
+
+    it("refuses to write a receipt in a replacement transaction", async () => {
+      const { initTransaction, killTransaction } =
+        await import("../../../../apps/admin/node_modules/payload/dist/index.js");
+
+      const key = randomUUID();
+      const page = await s.page(tenant, site);
+      const hooks = s.payload.collections.pages?.config.hooks.afterChange;
+
+      if (!hooks) {
+        throw new Error("Missing page hooks");
+      }
+
+      hooks.unshift(async ({ req }) => {
+        await killTransaction(req);
+        await initTransaction(req);
+      });
+
+      try {
+        const reply = await s.restAs(
+          ana,
+          "PATCH",
+          `/web-studio/api/pages/${page.id}?draft=true`,
+          { title: "Lost edit" },
+          { headers: { [KEY]: key } },
+        );
+
+        expect(reply.status).toBe(500);
+        await expect(receipts(key)).resolves.toHaveLength(0);
+        await expect(versions(page.id)).resolves.toHaveLength(1);
+      } finally {
+        hooks.shift();
+      }
+    });
+
+    it("records a second transaction after a failed save on the same request", async () => {
+      const key = randomUUID();
+      const req = await s.reqFor(ana, new Headers({ [KEY]: key }));
+
+      await expect(
+        s.actor.actorCreate(req, {
+          collection: "navigation",
+          data: { ...menu(), site: randomUUID() },
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+
+      const saved = await s.actor.actorCreate(req, {
+        collection: "navigation",
+        data: menu(),
+      });
+
+      s.created.push(["navigation", saved.id]);
+      await expect(receipts(key)).resolves.toMatchObject([
+        { document_id: saved.id },
+      ]);
+    });
+
+    it("keeps the receipt with the restore when its validation hook creates a menu", async () => {
+      const key = randomUUID();
+      const page = await s.page(tenant, site);
+      const version = readText(readColumn((await versions(page.id))[0], "id"));
+      const hooks = s.payload.collections.pages?.config.hooks.beforeChange;
+
+      if (!hooks) {
+        throw new Error("Missing page hooks");
+      }
+
+      hooks.unshift(async ({ req }) => {
+        const nested = await s.actor.actorCreate(req, {
+          collection: "navigation",
+          data: menu(),
+        });
+
+        s.created.push(["navigation", nested.id]);
+      });
+
+      try {
+        const restore = () =>
+          s.restAs(
+            ana,
+            "POST",
+            `/web-studio/api/pages/versions/${version}?draft=true&depth=0`,
+            {},
+            { headers: { [KEY]: key, [LOADED]: readText(page.updatedAt) } },
+          );
+
+        const first = await restore();
+        expect(first.status, JSON.stringify(first.json)).toBe(200);
+        await expect(receipts(key)).resolves.toMatchObject([
+          { document_id: page.id, operation: "restore" },
+        ]);
+        await expect(restore()).resolves.toEqual(first);
+        await expect(versions(page.id)).resolves.toHaveLength(2);
+      } finally {
+        hooks.shift();
+      }
+    });
+
     it("a nested write never claims the outer key and failure before commit rolls both back", async () => {
       const key = randomUUID();
       const slug = randomUUID();
