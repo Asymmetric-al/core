@@ -216,22 +216,25 @@ BEGIN
     v_absent := v_absent OR v_party.merged_into_party_id IS NOT NULL OR v_party.import_archived_at IS NOT NULL
       OR v_party.lifecycle_status = 'archived';
   END LOOP;
-  IF v_seen <> 2 THEN RETURN 'unknown_party'; END IF;
+  IF v_seen <> pg_catalog.num_nonnulls(p_from, p_to) THEN RETURN 'unknown_party'; END IF;
   IF v_absent THEN RETURN 'party_not_present'; END IF;
-  IF v_from IS NULL OR v_to IS NULL THEN RETURN 'kind_not_known'; END IF;
+  IF (p_from IS NOT NULL AND v_from IS NULL) OR (p_to IS NOT NULL AND v_to IS NULL) THEN
+    RETURN 'kind_not_known';
+  END IF;
   IF v_from <> ALL(v_type.from_party_kinds) OR v_to <> ALL(v_type.to_party_kinds) THEN
     RETURN 'kind_not_allowed';
   END IF;
 
-  IF v_type.requires_staff_from THEN
+  IF v_type.requires_staff_from AND p_from IS NOT NULL THEN
     IF v_from <> 'person' OR NOT EXISTS (
       SELECT FROM public.account_links l
       JOIN authz.memberships m ON (m.tenant_id, m.user_id) = (l.tenant_id, l.user_id)
        WHERE l.tenant_id = p_tenant_id AND l.party_id = p_from
          AND m.role = 'staff' AND m.is_active AND m.revoked_at IS NULL
     ) THEN RETURN 'not_staff'; END IF;
-  ELSIF p_primary THEN RETURN 'role_not_allowed';
   END IF;
+  IF p_primary IS NULL THEN RETURN NULL; END IF;
+  IF p_primary AND NOT v_type.requires_staff_from THEN RETURN 'role_not_allowed'; END IF;
   IF p_role IS NULL AND v_type.role_vocabulary IS NOT NULL THEN RETURN 'role_missing'; END IF;
   IF p_role IS NOT NULL AND (v_type.role_vocabulary IS NULL OR p_role <> ALL(v_type.role_vocabulary)) THEN
     RETURN 'role_not_allowed';
@@ -244,9 +247,20 @@ CREATE FUNCTION private.check_crm_relationship()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   v_problem text;
+  v_from uuid := NEW.from_party_id;
+  v_to uuid := NEW.to_party_id;
+  v_primary boolean := NEW.is_primary;
 BEGIN
-  v_problem := private.crm_relationship_problem(NEW.tenant_id, NEW.from_party_id, NEW.to_party_id,
-                                                NEW.relationship_type_id, NEW.relationship_role, NEW.is_primary);
+  -- A merge keeps the history on the other side. Omit unchanged parties
+  -- and omit the primary flag when the recorded role needs no validation.
+  IF TG_OP = 'UPDATE' AND (NEW.tenant_id, NEW.relationship_type_id) = (OLD.tenant_id, OLD.relationship_type_id) THEN
+    IF NEW.from_party_id = OLD.from_party_id THEN v_from := NULL; END IF;
+    IF NEW.to_party_id = OLD.to_party_id THEN v_to := NULL; END IF;
+    IF NEW.relationship_role IS NOT DISTINCT FROM OLD.relationship_role THEN v_primary := NULL; END IF;
+    IF v_from IS NULL AND v_to IS NULL AND v_primary IS NULL THEN RETURN NULL; END IF;
+  END IF;
+  v_problem := private.crm_relationship_problem(NEW.tenant_id, v_from, v_to,
+                                                NEW.relationship_type_id, NEW.relationship_role, v_primary);
   IF v_problem IS NOT NULL THEN
     RAISE EXCEPTION '%', v_problem USING ERRCODE = '23514', CONSTRAINT = 'crm_relationships_eligibility';
   END IF;
@@ -313,6 +327,7 @@ BEGIN
   END IF;
   SELECT * INTO v_type FROM public.crm_relationship_types WHERE tenant_id = p_tenant_id AND key = p_type_key;
   IF NOT FOUND THEN RETURN '{"outcome":"unknown_type"}'::jsonb; END IF;
+  IF p_from_party_id IS NULL OR p_to_party_id IS NULL THEN RETURN '{"outcome":"unknown_party"}'::jsonb; END IF;
   p_is_primary := coalesce(p_is_primary, false);
   p_started_at := coalesce(p_started_at, pg_catalog.clock_timestamp());
   v_problem := private.crm_relationship_problem(p_tenant_id, p_from_party_id, p_to_party_id, v_type.id, p_role, p_is_primary);
