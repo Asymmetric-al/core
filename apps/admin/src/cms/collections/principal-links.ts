@@ -8,7 +8,7 @@ import { createSupabaseAuthStrategy } from "../auth/supabase-strategy";
 import { clearWebStudioTenantOnLogout } from "../auth/web-studio-logout";
 import { discardSuppliedId } from "../tenancy/tenant-scoped";
 
-import type { Access, CollectionConfig } from "payload";
+import type { Access, CollectionConfig, FieldHook, TypeWithID } from "payload";
 
 const ownRowOnly: Access = ({ req }) =>
   req.user?.collection === PRINCIPAL_LINKS_SLUG && isString(req.user.id)
@@ -16,6 +16,12 @@ const ownRowOnly: Access = ({ req }) =>
     : false;
 
 const nobody: Access = () => false;
+
+const ownAddressOnly: FieldHook<TypeWithID, string | null | undefined> = ({
+  originalDoc,
+  req,
+  value,
+}) => (!req.user || originalDoc?.id === req.user.id ? value : null);
 
 export const PrincipalLinks: CollectionConfig = {
   slug: PRINCIPAL_LINKS_SLUG,
@@ -60,6 +66,7 @@ export const PrincipalLinks: CollectionConfig = {
       name: "email",
       type: "text",
       admin: { readOnly: true },
+      hooks: { afterRead: [ownAddressOnly] },
     },
   ],
 };

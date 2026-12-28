@@ -195,6 +195,15 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     expect(server("missionary").env?.OPERATIONS_NAMES).toBeUndefined();
   });
 
+  it("lets only Mission Control's server take files, for the bank journey", () => {
+    const allowed = (app: string) =>
+      server(app).env?.UNSCANNED_FILE_UPLOADS_ENABLED;
+
+    expect(allowed("admin")).toBe("true");
+    expect(allowed("donor")).toBeUndefined();
+    expect(allowed("missionary")).toBeUndefined();
+  });
+
   it("B12: sets its own operations list whatever the shell exports, admitting localhost and not 127.0.0.1", async () => {
     vi.stubEnv("OPERATIONS_NAMES", "evil.example,127.0.0.1:3130");
     vi.resetModules();

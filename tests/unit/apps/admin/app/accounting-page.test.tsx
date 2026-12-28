@@ -67,6 +67,7 @@ const bankWith = (accounts: BankEvidence["accounts"]) =>
       statements: [],
       observations: [],
       hasMore: false,
+      filesCanBeAdded: false,
     } satisfies BankEvidence,
   });
 

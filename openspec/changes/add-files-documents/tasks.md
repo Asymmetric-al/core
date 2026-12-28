@@ -55,6 +55,7 @@ For each behavior task, use red–green–refactor at the confirmed source-comma
   - **Verification:** Test stored identity/type/completeness/digest, forged callbacks and same-intake uniqueness. Race source closure/correction and reference protection versus deletion using real sessions. No staging receipt or cleanup after unknown finalization.
 
 - [ ] 2.3 Qualify hostile processing and source fidelity.
+  - **Progress:** No scanner yet. Until it exists, adding a private file is closed for every kind unless the owner sets `UNSCANNED_FILE_UPLOADS_ENABLED` (`docs/security/private-files.md`).
   - **REQ slice:** REQ29-D05, REQ29-P12.
   - **AC slice:** AC29-D05-01 through AC29-D05-05; AC29-P12-01 through AC29-P12-05.
   - **Dependencies:** 2.2.

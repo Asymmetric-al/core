@@ -44,6 +44,7 @@ import type {
 import type { OpenedFile } from "../files/download";
 import { fileKindRule } from "../files/kinds";
 import type { FileKind } from "../files/kinds";
+import { requireFileUploadsOpen } from "../files/uploads-open";
 import type { CommandClient } from "../posts/command-client";
 import type { RequestSessionClient } from "../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
@@ -2162,6 +2163,7 @@ export async function startPrivateFile(
   request: PrivateFileRequest,
 ): Promise<{ fileId: string; uploadUrl: string }> {
   requireRequestSession(session);
+  requireFileUploadsOpen();
 
   const { runStartPrivateFile } = await import("./private-file-store");
 
@@ -2179,6 +2181,7 @@ export async function checkPrivateFile(
   fileId: string,
 ): Promise<void> {
   requireRequestSession(session);
+  requireFileUploadsOpen();
 
   const { runCheckPrivateFile } = await import("./private-file-store");
 
