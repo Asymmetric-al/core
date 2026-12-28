@@ -901,7 +901,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(adminClient.rpc.mock.calls).toEqual([
       [
         "mail_delivery_sweep",
-        { p_limit: 25, p_purpose: "receipt", p_source_kind: "staged_gift" },
+        { p_limit: 100, p_purpose: "receipt", p_source_kind: "staged_gift" },
       ],
     ]);
     expect(adminClient.from).not.toHaveBeenCalled();
@@ -938,7 +938,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     expect(writesOf(client)).toEqual([]);
     expect(client.rpcs[0]).toEqual([
       "mail_delivery_sweep",
-      { p_limit: 25, p_purpose: "receipt", p_source_kind: "staged_gift" },
+      { p_limit: 100, p_purpose: "receipt", p_source_kind: "staged_gift" },
     ]);
     expect(client.rpcs.map(([fn]) => fn)).toEqual([
       "mail_delivery_sweep",
@@ -1532,6 +1532,102 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     });
     expect(client.from).not.toHaveBeenCalled();
     expect(d.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("AL-2671: leaves an organization's other mails after five in a row that the provider refuses, and a sent one starts the count again", async () => {
+    const settled = { id: RECORD, status: "failed", message_id: null };
+
+    const mails = Array.from({ length: 12 }, (_, n) =>
+      sweepRow({
+        id: `33333333-3333-4333-8333-${String(n).padStart(12, "0")}`,
+      }),
+    );
+
+    const client = recordingClient(mails, {
+      answers: { mail_delivery_settle_anchored: settled },
+    });
+
+    let calls = 0;
+
+    const sendEmail: MailDependencies["sendEmail"] = async () => {
+      calls += 1;
+      const success = calls === 5;
+      settled.status = success ? "sent" : "failed";
+
+      return {
+        success,
+        correlationId: RECORD,
+        recipientCount: 1,
+        ...(!success && { providerStatus: 401 }),
+      };
+    };
+
+    const result = await underAdmin(client, {
+      sendEmail,
+      readSender: async () => ({
+        apiKey: "fixture-not-a-key",
+        fromEmail: "receipts@example.test",
+        fromName: "Receipts",
+        replyToEmail: null,
+      }),
+      evaluateConsent: async () => ({
+        allowed: true,
+        reason: null,
+        flags: {
+          donor_found: true,
+          do_not_contact: false,
+          do_not_email: false,
+        },
+        suppression_type: null,
+        rule_version: EMAIL_CONSENT_RULE_VERSION,
+        message_type: "transactional",
+        suppressions: [],
+      }),
+    });
+
+    expect(calls).toBe(10);
+    expect(result).toMatchObject({ called: 10, sent: 1, left: 2 });
+  });
+
+  it("AL-2671: a receipt issued again that is no longer due (40001) is skipped and is no failure", async () => {
+    const client = recordingClient([], {
+      file: "ready",
+      tables: { email_send_logs: null },
+      answers: {
+        mail_delivery_sweep: {
+          expired: 0,
+          rows: [],
+          reissues: [
+            { tenant_id: TENANT, staged_gift_id: GIFT, facts_id: MOVED },
+          ],
+        },
+        mail_receipt_clock: "2026-12-03T10:00:00.000Z",
+        mail_delivery_open_anchored: {
+          refusedWith: {
+            code: "40001",
+            message: "Receipt mail is no longer due.",
+          },
+        },
+      },
+    });
+
+    const result = await underAdmin(client, {
+      ...deps(),
+      evaluateConsent: async () => ({
+        allowed: false,
+        reason: "do_not_contact",
+        flags: { donor_found: true, do_not_contact: true, do_not_email: false },
+        suppression_type: null,
+        rule_version: EMAIL_CONSENT_RULE_VERSION,
+        message_type: "transactional",
+        suppressions: [],
+      }),
+    });
+
+    expect(client.rpcs.map(([fn]) => fn)).toContain(
+      "mail_delivery_open_anchored",
+    );
+    expect(result).toMatchObject({ called: 0, skipped: 1, failures: 0 });
   });
 
   it("does not open or consume a restriction reissue when the sender is disconnected, while still recording consent denials", async () => {
