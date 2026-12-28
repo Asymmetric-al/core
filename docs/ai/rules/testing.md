@@ -38,7 +38,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   default for substantive behavior-changing work. Documentation-only,
   formatting-only, generated-mirror, and provenance updates use the strongest
   relevant deterministic verification instead of an artificial RED test.
-- **Tenant isolation:** The [table sweep](../../security/tenant-guard.md#the-tenant-table-sweep) and [foreign-ID sweep](../../security/tenant-guard.md#the-foreign-id-sweep) pick up new tenant tables and commands open to visitors or signed-in callers. Add the fixture rows, ID mappings or JSON arguments they ask for. For a service-role path, add a two-organization test at its entry point. The service role bypasses row security.
+- **Tenant isolation:** The [table sweep](../../security/tenant-guard.md#the-tenant-table-sweep) and [foreign-ID sweep](../../security/tenant-guard.md#the-foreign-id-sweep) pick up new tenant tables and commands open to visitors or signed-in callers. Add the fixture rows, ID mappings or JSON arguments they ask for. If the read-grant check names a table or view in any schema, remove the grant, bring the table into the sweep or document a reviewed exception with its reason. For a service-role path, add a two-organization test at its entry point. The service role bypasses row security.
 - **Behavior oracles:** an oracle file
   (`<workspace>/tests/oracles/<name>.oracle.ts`) states an accepted
   requirement as an executable law and checks the code against a result
