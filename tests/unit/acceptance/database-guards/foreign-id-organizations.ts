@@ -2333,8 +2333,11 @@ async function seedOrganization(
     [side.fund],
   );
   await db.query(
-    "UPDATE public.parties SET security_level = 'standard', security_level_source = 'manual' WHERE id = $1",
-    [field.party],
+    `UPDATE public.parties
+        SET security_level = 'standard', security_level_source = 'manual',
+            tags = array_append(tags, $2::text)
+      WHERE id = $1`,
+    [field.party, marker],
   );
   await db.query(
     "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = display_name WHERE id = $1",
