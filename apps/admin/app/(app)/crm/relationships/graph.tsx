@@ -128,14 +128,12 @@ function RecordHeader({
         </div>
         <div className="flex flex-wrap gap-1.5 empty:hidden">
           {party.roles.map((role) => (
-            <Badge
-              key={role.role_key}
-              variant="outline"
-              className="whitespace-normal"
-            >
-              {toCrmLabel(role.role_key)}
-              {role.since ? ` since ${formatCrmDate(role.since)}` : ""}
-              {role.until ? ` until ${formatCrmDate(role.until)}` : ""}
+            <Badge key={role.role_key} variant="outline" className="max-w-full">
+              <span className="whitespace-normal">
+                {toCrmLabel(role.role_key)}
+                {role.since ? ` since ${formatCrmDate(role.since)}` : ""}
+                {role.until ? ` until ${formatCrmDate(role.until)}` : ""}
+              </span>
             </Badge>
           ))}
         </div>
@@ -332,7 +330,7 @@ export default function Graph() {
         <RelationshipTable page={{ ...page, rows }} />
       ) : null}
       {page && rows.length === 0 ? (
-        <Empty className="border">
+        <Empty>
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <Network aria-hidden="true" />

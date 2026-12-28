@@ -38,7 +38,9 @@ const sources = {
 function Source({ row }: { row: RelationshipEdge }) {
   if (row.provenance === "stored") {
     return (
-      <span className="text-sm text-muted-foreground">Recorded by staff</span>
+      <span className="text-sm whitespace-normal text-muted-foreground">
+        Recorded by staff
+      </span>
     );
   }
 
@@ -47,19 +49,13 @@ function Source({ row }: { row: RelationshipEdge }) {
   return (
     <Popover>
       <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-auto max-w-full justify-start px-1 py-2 whitespace-normal"
-          />
-        }
+        render={<Button variant="ghost" size="sm" className="max-w-full" />}
       >
         {label}
         <CircleHelp aria-hidden="true" />
         <span className="sr-only">Why this relationship?</span>
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-w-[calc(100vw-2rem)]">
+      <PopoverContent align="end">
         <PopoverTitle>Why this relationship?</PopoverTitle>
         <p className="text-sm">{explanation}</p>
         {row.policy_id ? (
@@ -94,7 +90,7 @@ function RecordName({
     <div className="flex min-w-0 items-center gap-2">
       <div className="min-w-0">
         <TenantLink
-          className="font-medium wrap-anywhere underline-offset-4 hover:underline"
+          className="font-medium wrap-anywhere whitespace-normal underline-offset-4 hover:underline"
           href={donorId ? `/crm?donor=${donorId}` : focus}
         >
           {name}
@@ -160,7 +156,7 @@ function Line({
   const role = roleLabel(row, inverse);
 
   return (
-    <TableRow className="@max-3xl:grid @max-3xl:grid-cols-2 @max-3xl:gap-x-2 @max-3xl:gap-y-1 @max-3xl:px-4 @max-3xl:py-3 [&>td]:whitespace-normal @max-3xl:[&>td]:p-0">
+    <TableRow className="@max-3xl:grid @max-3xl:grid-cols-2 @max-3xl:gap-x-2 @max-3xl:gap-y-1 @max-3xl:px-4 @max-3xl:py-3 @max-3xl:[&>td]:p-0">
       <TableCell className="ps-4 @max-3xl:col-span-2">
         <RecordName
           record={inverse ? to : from}
@@ -168,13 +164,19 @@ function Line({
           selected={!!page.party}
         />
       </TableCell>
-      <TableCell className="wrap-anywhere @max-3xl:col-span-2">
-        <span className="font-medium">
+      <TableCell className="@max-3xl:col-span-2">
+        <span className="font-medium wrap-anywhere whitespace-normal">
           {inverse ? row.inverse_label : row.type_label}
         </span>
-        {row.is_primary ? <Badge variant="secondary">Primary</Badge> : null}
+        {row.is_primary ? (
+          <Badge className="ms-1" variant="secondary">
+            Primary
+          </Badge>
+        ) : null}
         {role ? (
-          <span className="block text-xs text-muted-foreground">{role}</span>
+          <span className="block text-xs wrap-anywhere whitespace-normal text-muted-foreground">
+            {role}
+          </span>
         ) : null}
       </TableCell>
       <TableCell className="@max-3xl:col-span-2">
@@ -184,11 +186,11 @@ function Line({
           selected={false}
         />
       </TableCell>
-      <TableCell className="tabular-nums @max-3xl:mt-2">
+      <TableCell className="@max-3xl:mt-2">
         <span className="text-muted-foreground @3xl:hidden">Since </span>
         {formatCrmDate(row.started_at) ?? "—"}
       </TableCell>
-      <TableCell className="tabular-nums @max-3xl:mt-2">
+      <TableCell className="@max-3xl:mt-2">
         {row.ended_at ? (
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="secondary">Ended</Badge>
@@ -208,18 +210,18 @@ function Line({
 export function RelationshipTable({ page }: { page: RelationshipPage }) {
   return (
     <div className="@container overflow-hidden rounded-xl border bg-card">
-      <Table aria-label="Relationships" className="table-fixed">
-        <TableHeader className="bg-muted/50 @max-3xl:sr-only">
+      <Table aria-label="Relationships" className="@max-3xl:grid">
+        <TableHeader className="@max-3xl:sr-only">
           <TableRow>
             <TableHead className="w-1/5 ps-4">Record</TableHead>
             <TableHead>Relationship</TableHead>
             <TableHead className="w-1/5">Related record</TableHead>
-            <TableHead className="w-[13%]">Since</TableHead>
+            <TableHead className="w-1/8">Since</TableHead>
             <TableHead>Until</TableHead>
             <TableHead>Source</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody className="@max-3xl:block">
+        <TableBody className="@max-3xl:grid">
           {page.rows.map((row) => (
             <Line key={row.edge_key} row={row} page={page} />
           ))}
