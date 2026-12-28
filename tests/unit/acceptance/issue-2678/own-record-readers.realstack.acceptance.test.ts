@@ -847,10 +847,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the catalog", () => {
+      const PLEDGE_READER =
+        "public.missionary_own_pledge_rows(uuid[],boolean,uuid,integer)";
+
       const FUNCTIONS = [
         "authz.caller_donor_ids()",
         "public.donor_own_record()",
-        "public.missionary_own_pledge_rows(uuid[],boolean,uuid,integer)",
+        PLEDGE_READER,
       ];
 
       const POLICIES = `select tablename, policyname, roles::text, cmd, permissive, qual, with_check
@@ -893,6 +896,11 @@ describe.skipIf(!ADMIN_URL)(
           const current = readRows((await db.query(POLICIES)).rows);
           await db.query(migrationBody(REOPEN_DIRECT_READS));
           const before = readRows((await db.query(POLICIES)).rows);
+
+          const partnerPanel = await db.query(
+            "select pg_get_functiondef($1::regprocedure) as definition",
+            [PLEDGE_READER],
+          );
 
           await expect(committed()).resolves.toBe(true);
           await db.query(migrationBody(UP));
@@ -946,6 +954,9 @@ describe.skipIf(!ADMIN_URL)(
           await expect(committed()).resolves.toBe(true);
           expect((await db.query(POLICIES)).rows).toEqual(before);
 
+          await db.query(
+            readText(readColumn(partnerPanel.rows[0], "definition")),
+          );
           await db.query(migrationBody(CLOSE_DIRECT_READS));
           expect((await db.query(POLICIES)).rows).toEqual(current);
         });
