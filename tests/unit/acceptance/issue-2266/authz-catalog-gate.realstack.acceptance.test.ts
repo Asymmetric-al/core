@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -22,6 +23,60 @@ describe.skipIf(!adminUrl)("AL-2266 tenant tables outside public", () => {
 
   afterAll(async () => {
     await db.end();
+  });
+
+  describe.each([
+    ["20270357366605", "authz.memberships"],
+    ["20270357366606", "private.donor_email_provenance"],
+  ] as const)("%s owner precondition", (version, table) => {
+    const check = () => {
+      const directory = "supabase/migrations";
+
+      const file = readdirSync(directory).find((name) =>
+        name.startsWith(`${version}_`),
+      );
+
+      const block =
+        file &&
+        /-- precondition:begin([\s\S]+?)-- precondition:end/.exec(
+          readFileSync(`${directory}/${file}`, "utf-8"),
+        )?.[1];
+
+      if (!block) {
+        throw new Error(`Cannot run the owner check for ${table}`);
+      }
+
+      return db.query(block);
+    };
+
+    it.each([
+      [table, `alter table ${table} owner to al2266_limited`],
+      [
+        "authz.al2266_reader",
+        `create function authz.al2266_reader() returns bigint language sql security definer set search_path = '' as 'select count(*) from ${table}'; alter function authz.al2266_reader() owner to al2266_limited`,
+      ],
+      [
+        "private.al2266_view",
+        `create view private.al2266_view as select tenant_id from ${table}; alter view private.al2266_view owner to al2266_limited`,
+      ],
+    ])("rejects the non-bypassing owner of %s", async (name, sql) => {
+      await tx(db, async () => {
+        await db.query("create role al2266_limited nosuperuser nobypassrls");
+        await db.query(sql);
+        await expect(check()).rejects.toThrow(name);
+      });
+    });
+
+    it("allows a security invoker view and the guard in its own schema", async () => {
+      await tx(db, async () => {
+        await db.query(`create role al2266_limited nosuperuser nobypassrls;
+          create view private.al2266_view with (security_invoker=true) as select tenant_id from ${table};
+          alter view private.al2266_view owner to al2266_limited;
+          create function tenant_guard.al2266_reader() returns bigint language sql security definer set search_path = '' as 'select count(*) from ${table}';
+          alter function tenant_guard.al2266_reader() owner to tenant_guard`);
+        await expect(check()).resolves.toMatchObject({ command: "DO" });
+      });
+    });
   });
 
   it("forces both tables and retains the membership policies and grants", async () => {
@@ -74,9 +129,33 @@ describe.skipIf(!adminUrl)("AL-2266 tenant tables outside public", () => {
         await tx(db, async () => {
           if (owner !== "postgres") {
             await db.query(`create role al2266_owner nologin nosuperuser bypassrls;
-          grant usage on schema authz, private to al2266_owner;
+          grant usage on schema auth, authz, private, tenant_guard to al2266_owner;
+          grant select on all tables in schema public, auth, private, authz to al2266_owner;
+          grant insert, update on public.donors, authz.assignment_legal_entity_grants to al2266_owner;
+          grant execute on all functions in schema auth, authz, private, public to al2266_owner;
           alter table authz.memberships owner to al2266_owner;
-          alter table private.donor_email_provenance owner to al2266_owner`);
+          alter table private.donor_email_provenance owner to al2266_owner;
+          alter view tenant_guard.mail_gateway_anchors owner to al2266_owner`);
+
+            for (const signature of [
+              "authz.request_assignment()",
+              "authz.caller_tenant_ids()",
+              "authz.has_membership(uuid, authz.membership_role[])",
+              "authz.has_staff_membership(uuid, authz.staff_role[])",
+              "public.current_user_memberships(uuid)",
+              "private.staff_session_is_current(uuid, uuid)",
+              "private.grant_linked_donor_membership(uuid, uuid, uuid)",
+              "private.give_staff_their_only_legal_entity()",
+              "private.track_donor_email_provenance()",
+              "private.insert_giver_donor(uuid, uuid, text, text, jsonb)",
+              "private.account_claim_donor(uuid, text, uuid)",
+              "private.account_claim_donor_by_id(uuid, uuid, uuid)",
+              "private.recurring_proof_target(uuid, uuid, uuid)",
+            ]) {
+              await db.query(
+                `alter function ${signature} owner to al2266_owner`,
+              );
+            }
           }
 
           if (!force) {
@@ -125,6 +204,16 @@ describe.skipIf(!adminUrl)("AL-2266 tenant tables outside public", () => {
           await expect(visible()).resolves.toHaveLength(2);
           await db.query("set local role service_role");
           await expect(visible()).resolves.toHaveLength(2);
+          expect(
+            (
+              await db.query(
+                "select distinct tenant_id from tenant_guard.mail_gateway_anchors where kind = 'membership' and tenant_id in ($1, $2)",
+                [a, b],
+              )
+            ).rows,
+          ).toEqual(
+            expect.arrayContaining([{ tenant_id: a }, { tenant_id: b }]),
+          );
           await db.query("reset role");
           const session = await createProviderSession(db, user, a);
           await db.query(
@@ -178,6 +267,14 @@ describe.skipIf(!adminUrl)("AL-2266 tenant tables outside public", () => {
           await expect(source()).resolves.toEqual([
             { email_source: "giver", email_revision: 1 },
           ]);
+          expect(
+            (
+              await db.query(
+                "select email_source, email_revision::int from private.account_claim_donor($1,$2,$3)",
+                [a, `${user}@example.test`, user],
+              )
+            ).rows,
+          ).toEqual([{ email_source: "giver", email_revision: 1 }]);
           await db.query(
             "update public.donors set email=$2 where tenant_id=$1",
             [a, `${other}@example.test`],
