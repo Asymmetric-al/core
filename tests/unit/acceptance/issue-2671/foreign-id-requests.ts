@@ -216,8 +216,10 @@ export function databaseRequests(db: pg.Client) {
   let caller = { user: "", claims: "" };
   let turn: Promise<unknown> = Promise.resolve();
   const unexpected: string[] = [];
+  const seen: string[] = [];
 
   async function answerFromDatabase(request: Request, url: URL) {
+    seen.push(`${request.method} ${url.pathname}`);
     const command = /^\/rest\/v1\/rpc\/(\w+)$/.exec(url.pathname)?.[1];
     const table = /^\/rest\/v1\/(\w+)$/.exec(url.pathname)?.[1];
 
@@ -342,6 +344,7 @@ export function databaseRequests(db: pg.Client) {
 
   return {
     unexpected,
+    seen,
     fetch: answerInTurn,
     settled: () => turn,
     actAs(next: { user: string; claims: string }) {

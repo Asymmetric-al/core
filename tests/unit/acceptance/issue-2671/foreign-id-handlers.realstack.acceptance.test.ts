@@ -12,6 +12,7 @@ import {
   test,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import { PATCH as editComment } from "../../../../packages/api/src/admin/comments/comment";
 import { GET as readGift } from "../../../../packages/api/src/admin/contribution-operations/route";
@@ -60,6 +61,9 @@ import {
 import { cancelRecurring as stopMonthlyGift } from "../../../../packages/api/src/donor-portal/recurring-routes";
 import { DELETE as deleteEveMemory } from "../../../../packages/api/src/eve/admin-memory/route";
 import { POST as mutateEveLaunch } from "../../../../packages/api/src/eve/launch-readiness/route";
+import { hashEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/evaluator";
+import { PATCH as mutateEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/route";
+import { createDefaultEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/schema";
 import { POST as mutateEveRetention } from "../../../../packages/api/src/eve/retention/route";
 import { GET as readMissionaryMetrics } from "../../../../packages/api/src/missionaries/metrics";
 import { PATCH as changeSupporter } from "../../../../packages/api/src/missionary-portal/donor";
@@ -712,21 +716,37 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function answerTo(
+    async function runRoute(
       { kind, call }: RouteCase,
       own: Organization,
       target: Organization,
-      claimed = own,
+      options: {
+        claimed?: Organization;
+        other?: Organization;
+        setup?: () => Promise<void>;
+        inspect?: () => Promise<void>;
+      } = {},
     ) {
+      const claimed = options.claimed ?? own;
       await db.query("SAVEPOINT route");
 
       try {
+        if (options.setup) {
+          await options.setup();
+        }
+
+        requests.seen.splice(0);
+        requests.unexpected.splice(0);
         requests.actAs({
           user: own[kind].user,
           claims: await claimsOf(db, kind, own),
         });
 
-        const before = await fingerprint(sweep, sweep.watched, target);
+        const beforeTarget = await fingerprint(sweep, sweep.watched, target);
+
+        const beforeOther = options.other
+          ? await fingerprint(sweep, sweep.watched, options.other)
+          : null;
 
         const headers = new Headers({
           authorization: "Bearer caller",
@@ -748,20 +768,53 @@ describe.skipIf(!ADMIN_URL)(
         const response = await call(target, send);
         const text = await response.text();
         await requests.settled();
-        const after = await fingerprint(sweep, sweep.watched, target);
+
+        const afterTarget = await fingerprint(sweep, sweep.watched, target);
+
+        const afterOther = options.other
+          ? await fingerprint(sweep, sweep.watched, options.other)
+          : null;
+
+        if (options.inspect) {
+          await options.inspect();
+        }
 
         return {
           unexpected: requests.unexpected.splice(0),
+          seen: requests.seen.splice(0),
           status: response.status,
+          text,
           shown: marksIn(text, [], target, sweep.values.get(target) ?? []),
-          wrote: [...after.keys()].filter(
-            (table) => before.get(table) !== after.get(table),
+          wrote: [...afterTarget.keys()].filter(
+            (table) => beforeTarget.get(table) !== afterTarget.get(table),
           ),
+          wroteOther:
+            beforeOther && afterOther
+              ? [...afterOther.keys()].filter(
+                  (table) => beforeOther.get(table) !== afterOther.get(table),
+                )
+              : [],
         };
       } finally {
         await requests.settled();
         await db.query("ROLLBACK TO SAVEPOINT route");
       }
+    }
+
+    async function answerTo(
+      route: RouteCase,
+      own: Organization,
+      target: Organization,
+      claimed = own,
+    ) {
+      const { unexpected, status, shown, wrote } = await runRoute(
+        route,
+        own,
+        target,
+        { claimed },
+      );
+
+      return { unexpected, status, shown, wrote };
     }
 
     it.each(ROUTES)("$family: $act", LONG, async (route) => {
@@ -792,14 +845,202 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it(
-      "Eve launch readiness (withPlatformOperation): refuses a foreign grantee without touching the service-role client",
+      "Eve model policy: evaluates a platform policy on the operator's session and refuses another organization's policy without changing either organization",
+      LONG,
+      async () => {
+        const { north, south } = sweep.organizations;
+        const policyDoc = createDefaultEveModelPolicy();
+        const policyHash = await hashEveModelPolicy(policyDoc);
+
+        const evaluatePolicy = (policyId: string): RouteCase => ({
+          family: "Eve model policy",
+          act: "evaluate a model policy draft",
+          kind: "operator",
+          call: (_target, send) =>
+            mutateEveModelPolicy(
+              send("PATCH", "/eve/model-policy", {
+                action: "evaluate",
+                policyId,
+              }),
+            ),
+        });
+
+        for (const [own, foreign] of [
+          [north, south],
+          [south, north],
+        ] as const) {
+          const platformPolicyId = randomUUID();
+          const foreignPolicyId = valueOf(foreign, "public.eve_model_policies");
+
+          const preparePolicies = async () => {
+            await db.query(
+              `UPDATE public.eve_governance_state
+                  SET emergency_off = false,
+                      kill_switch_state = kill_switch_state
+                        || '{"all_automation": false, "model_policy_changes": false}'::jsonb
+                WHERE id = 'global'`,
+            );
+            await db.query(
+              `INSERT INTO public.eve_model_policies
+                 (id, scope_type, tenant_id, version, status, policy, policy_hash, eval_status, created_by_profile_id)
+               VALUES (
+                 $1,
+                 'platform',
+                 NULL,
+                 (SELECT COALESCE(MAX(version), 0) + 1
+                    FROM public.eve_model_policies
+                   WHERE scope_type = 'platform'),
+                 'draft',
+                 $2::jsonb,
+                 $3,
+                 'not_evaluated',
+                 $4
+               )`,
+              [
+                platformPolicyId,
+                JSON.stringify(policyDoc),
+                policyHash,
+                valueOf(own, "operator profile"),
+              ],
+            );
+            await db.query(
+              `UPDATE public.eve_model_policies
+                  SET status = 'draft',
+                      policy = $2::jsonb,
+                      policy_hash = $3,
+                      eval_status = 'not_evaluated',
+                      evaluated_at = NULL
+                WHERE id = $1`,
+              [foreignPolicyId, JSON.stringify(policyDoc), policyHash],
+            );
+          };
+
+          const platformResult = await runRoute(
+            evaluatePolicy(platformPolicyId),
+            own,
+            foreign,
+            {
+              other: own,
+              setup: preparePolicies,
+              inspect: async () => {
+                const stored = await db.query(
+                  `SELECT status, eval_status, evaluated_at IS NOT NULL AS has_evaluated_at
+                     FROM public.eve_model_policies
+                    WHERE id = $1`,
+                  [platformPolicyId],
+                );
+
+                expect(stored.rows).toEqual([
+                  {
+                    status: "evaluated",
+                    eval_status: "passed",
+                    has_evaluated_at: true,
+                  },
+                ]);
+
+                const audit = await db.query(
+                  `SELECT tenant_id, action, target, result
+                     FROM public.eve_audit_events
+                    WHERE tenant_id = $1
+                      AND action = 'model_policy.evaluate'
+                      AND target = $2`,
+                  [own.side.tenant, `model_policy:${platformPolicyId}`],
+                );
+
+                expect(audit.rows).toEqual([
+                  {
+                    tenant_id: own.side.tenant,
+                    action: "model_policy.evaluate",
+                    target: `model_policy:${platformPolicyId}`,
+                    result: "succeeded",
+                  },
+                ]);
+              },
+            },
+          );
+
+          expect(platformResult.unexpected).toEqual([]);
+          expect(platformResult.status).toBe(200);
+          expect(platformResult.shown).toEqual([]);
+          expect(platformResult.wrote).toEqual([]);
+          expect(platformResult.seen).toContain(
+            "POST /rest/v1/rpc/platform_evaluate_eve_model_policy_draft",
+          );
+          expect(JSON.parse(platformResult.text)).toMatchObject({
+            mutation: { action: "evaluate" },
+          });
+
+          const foreignResult = await runRoute(
+            evaluatePolicy(foreignPolicyId),
+            own,
+            foreign,
+            {
+              other: own,
+              setup: preparePolicies,
+              inspect: async () => {
+                const stored = await db.query(
+                  `SELECT status, eval_status, evaluated_at
+                     FROM public.eve_model_policies
+                    WHERE id = $1`,
+                  [foreignPolicyId],
+                );
+
+                expect(stored.rows).toEqual([
+                  {
+                    status: "draft",
+                    eval_status: "not_evaluated",
+                    evaluated_at: null,
+                  },
+                ]);
+
+                const audits = await db.query(
+                  `SELECT id
+                     FROM public.eve_audit_events
+                    WHERE action = 'model_policy.evaluate'
+                      AND target = $1`,
+                  [`model_policy:${foreignPolicyId}`],
+                );
+
+                expect(audits.rows).toEqual([]);
+              },
+            },
+          );
+
+          expect(foreignResult.unexpected).toEqual([]);
+          expect(foreignResult.status).toBe(404);
+          expect(foreignResult.shown).toEqual([]);
+          expect(foreignResult.wrote).toEqual([]);
+          expect(foreignResult.wroteOther).toEqual([]);
+
+          const wrongHeaderResult = await runRoute(
+            evaluatePolicy(foreignPolicyId),
+            own,
+            foreign,
+            {
+              claimed: foreign,
+              other: own,
+              setup: preparePolicies,
+            },
+          );
+
+          expect(wrongHeaderResult.unexpected).toEqual([]);
+          expect(wrongHeaderResult.status).toBe(401);
+          expect(wrongHeaderResult.shown).toEqual([]);
+          expect(wrongHeaderResult.wrote).toEqual([]);
+          expect(wrongHeaderResult.wroteOther).toEqual([]);
+        }
+      },
+    );
+
+    it(
+      "Eve launch readiness (withPlatformOperation): grants a permission in the caller's own organization and refuses a foreign grantee without sending an unexpected service-role request",
       LONG,
       async () => {
         const { north, south } = sweep.organizations;
 
         const route: RouteCase = {
           family: "Eve launch readiness",
-          act: "grant permission to a foreign profile",
+          act: "grant a launch permission",
           kind: "operator",
           call: (target, send) =>
             mutateEveLaunch(
@@ -817,6 +1058,42 @@ describe.skipIf(!ADMIN_URL)(
           [north, south],
           [south, north],
         ] as const) {
+          const ownProfileId = valueOf(own, "operator profile");
+
+          const ownGrant = await runRoute(route, own, own, {
+            other: foreign,
+            inspect: async () => {
+              const grant = await db.query(
+                `SELECT tenant_id, profile_id, permission, is_active, reason
+                   FROM public.eve_launch_permission_grants
+                  WHERE tenant_id = $1
+                    AND profile_id = $2
+                    AND permission = 'release.review'`,
+                [own.side.tenant, ownProfileId],
+              );
+
+              expect(grant.rows).toEqual([
+                {
+                  tenant_id: own.side.tenant,
+                  profile_id: ownProfileId,
+                  permission: "release.review",
+                  is_active: true,
+                  reason: "Sweep grant",
+                },
+              ]);
+            },
+          });
+
+          expect(ownGrant.unexpected).toEqual([]);
+          expect(ownGrant.status).toBe(200);
+          expect(ownGrant.wrote).toContain(
+            "public.eve_launch_permission_grants",
+          );
+          expect(ownGrant.wroteOther).toEqual([]);
+          expect(ownGrant.seen).toContain(
+            "POST /rest/v1/rpc/grant_eve_launch_permission",
+          );
+
           await expect(answerTo(route, own, foreign)).resolves.toEqual({
             unexpected: [],
             status: 404,
@@ -836,7 +1113,7 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it(
-      "Donor portal billing: refuses a foreign organization header and runs only on the caller's session",
+      "Donor portal billing: looks up the caller's donor, returns exact wallet and billing_unavailable answers, returns 404 without a linked donor, and refuses a foreign organization header",
       LONG,
       async () => {
         const { north, south } = sweep.organizations;
@@ -861,13 +1138,79 @@ describe.skipIf(!ADMIN_URL)(
           [north, south],
           [south, north],
         ] as const) {
-          const ownGet = await answerTo(getBilling, own, own);
+          const ownGet = await runRoute(getBilling, own, own, {
+            other: foreign,
+          });
+
           expect(ownGet.unexpected).toEqual([]);
           expect(ownGet.status).toBe(200);
+          expect(JSON.parse(ownGet.text)).toEqual({
+            status: "not_linked",
+            methods: [],
+          });
+          expect(ownGet.seen).toContain("GET /rest/v1/account_links");
+          expect(ownGet.seen).toContain("POST /rest/v1/rpc/donor_own_record");
+          expect(ownGet.wrote).toEqual([]);
+          expect(ownGet.wroteOther).toEqual([]);
 
-          const ownPost = await answerTo(postBilling, own, own);
+          const ownPost = await runRoute(postBilling, own, own, {
+            other: foreign,
+          });
+
           expect(ownPost.unexpected).toEqual([]);
           expect(ownPost.status).toBe(503);
+
+          const parsedOwnPost = z
+            .strictObject({
+              code: z.literal("billing_unavailable"),
+              error: z.literal(
+                "Saved payment methods and billing settings aren't available here yet.",
+              ),
+              requestId: z.string().min(1),
+            })
+            .parse(JSON.parse(ownPost.text));
+
+          expect(parsedOwnPost.code).toBe("billing_unavailable");
+          expect(ownPost.seen).toContain("GET /rest/v1/account_links");
+          expect(ownPost.seen).toContain("POST /rest/v1/rpc/donor_own_record");
+          expect(ownPost.wrote).toEqual([]);
+          expect(ownPost.wroteOther).toEqual([]);
+
+          const unlinkDonor = async () => {
+            await db.query(
+              `DELETE FROM public.account_links
+                WHERE tenant_id = $1 AND user_id = $2`,
+              [own.side.tenant, own.donor.user],
+            );
+          };
+
+          const unlinkedGet = await runRoute(getBilling, own, own, {
+            other: foreign,
+            setup: unlinkDonor,
+          });
+
+          expect(unlinkedGet.unexpected).toEqual([]);
+          expect(unlinkedGet.status).toBe(404);
+          expect(JSON.parse(unlinkedGet.text)).toMatchObject({
+            error: "Donor record not found",
+          });
+          expect(unlinkedGet.seen).toContain("GET /rest/v1/account_links");
+          expect(unlinkedGet.wrote).toEqual([]);
+          expect(unlinkedGet.wroteOther).toEqual([]);
+
+          const unlinkedPost = await runRoute(postBilling, own, own, {
+            other: foreign,
+            setup: unlinkDonor,
+          });
+
+          expect(unlinkedPost.unexpected).toEqual([]);
+          expect(unlinkedPost.status).toBe(404);
+          expect(JSON.parse(unlinkedPost.text)).toMatchObject({
+            error: "Donor record not found",
+          });
+          expect(unlinkedPost.seen).toContain("GET /rest/v1/account_links");
+          expect(unlinkedPost.wrote).toEqual([]);
+          expect(unlinkedPost.wroteOther).toEqual([]);
 
           await expect(
             answerTo(getBilling, own, foreign, foreign),
