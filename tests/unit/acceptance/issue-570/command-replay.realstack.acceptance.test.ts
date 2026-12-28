@@ -17,7 +17,7 @@ import type { Member } from "../issue-2557/real-world";
 import { ADMIN_URL, backendPid, migration } from "../issue-2678/harness";
 import { openMailReplay } from "../issue-2681/wp8b-mail-migration-replay";
 import { blockedOrSettled } from "../shared/postgres";
-import { A, household, party, worker } from "./harness";
+import { A, household, kindOf, party, worker } from "./harness";
 import {
   bindImportedDonor,
   command,
@@ -123,6 +123,36 @@ describe.skipIf(!ADMIN_URL)("AL-570 concurrent commands and rollback", () => {
     ).resolves.toEqual({
       data: { ...refused("already_in_household", person), householdId: home },
     });
+  });
+
+  it("waits for a donor type change before accepting a household member", async () => {
+    const person = await party(db);
+    await db.query("insert into donors(tenant_id,party_id) values ($1,$2)", [
+      A,
+      person,
+    ]);
+
+    const history = `select id::text as entry from households
+      union all select id::text from crm_audit_events order by entry`;
+
+    const initial = await read(history);
+
+    await first.query("begin");
+    await first.query(
+      "update donors set type='church' where tenant_id=$1 and party_id=$2",
+      [A, person],
+    );
+    await expect(
+      racing("create_crm_household", {
+        p_operation_id: randomUUID(),
+        p_household: { name: "Family", members: [{ party_id: person }] },
+      }),
+    ).resolves.toEqual({ data: refused("not_a_person", person) });
+    await late.query("commit");
+    await expect(kindOf(db, person)).resolves.toMatchObject([
+      { party_kind: null, party_kind_source: null },
+    ]);
+    await expect(read(history)).resolves.toEqual(initial);
   });
 
   it("locks the smaller UUID first even when two people are supplied in opposite orders", async () => {

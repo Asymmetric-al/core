@@ -15,6 +15,7 @@ import {
 const storedTypes = [
   "church",
   "Church",
+  " church ",
   "foundation",
   "FOUNDATION",
   "organization",
@@ -143,7 +144,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           for (const [id, stored] of donors) {
-            const normalized = stored.toLowerCase();
+            const normalized = stored.trim().toLowerCase();
             const orgType = normalized === "organization" ? null : normalized;
             const toPerson = kind === "person";
             await expect(kindOf(db, id)).resolves.toMatchObject([

@@ -854,8 +854,19 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
       await expect(update("Official")).resolves.toEqual({ outcome: "changed" });
       await profileChanged();
       await donorChanged();
+
+      const renamed = await age("parties", org);
+      await expect(
+        command(db, "update_crm_organization", {
+          p_organization_id: org,
+          p_values: { name: "Renamed" },
+        }),
+      ).resolves.toEqual({ outcome: "changed" });
+      await renamed();
       await expect(head(person)).resolves.toEqual({ outcome: "changed" });
       await householdChanged();
+
+      const headCleared = await age("households", home);
       await writesNothing(db, async () => {
         await expect(set("org")).resolves.toMatchObject({
           records: [{ outcome: "unchanged" }],
@@ -877,6 +888,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
         headCleared: true,
       });
       await membershipChanged();
+      await headCleared();
       await expect(endContact(null)).resolves.toEqual({ outcome: "changed" });
       await contactChanged();
       await writesNothing(db, async () => {
