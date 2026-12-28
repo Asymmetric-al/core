@@ -38,7 +38,7 @@ const LONGEST_TIMER = 2_147_483_647;
 const entrySchema = z.object({
   body: z.looseObject({
     expiresAt: z.string(),
-    overrideId: z.uuid(),
+    overrideId: z.guid(),
     scopeId: z.string(),
     scopeType: z.string(),
   }),

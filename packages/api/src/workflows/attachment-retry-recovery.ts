@@ -129,6 +129,10 @@ export async function parkAttachmentRetry(
     }
   } catch {
     result.ended = false;
+
+    if (!result.outcome) {
+      await yieldQueuePosition(client, request, now).catch(() => undefined);
+    }
   }
 
   result.claimReleaseFailed = await releaseHeldClaim(

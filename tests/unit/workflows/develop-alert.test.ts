@@ -260,7 +260,7 @@ function alertJob() {
   const { "sparse-checkout": sparse } = checkoutSchema.parse(checkout.with);
   const folders = sparse.trim().split("\n");
 
-  return { job, steps, checkout, folders, step, script: step.run };
+  return { job, steps, checkout, sparse, folders, step, script: step.run };
 }
 
 let checkedOut: string;
@@ -313,7 +313,7 @@ function runAlert(state: {
 
 describe("a failed run on develop reaches a person (AL-3537)", () => {
   it("runs every hour, after every landing and one at a time, may read the repository, runs and their jobs, write issues and nothing else", () => {
-    const { job, steps, checkout, folders, step } = alertJob();
+    const { job, steps, checkout, sparse, folders, step } = alertJob();
     const document = loadWorkflowDocument(WORKFLOW);
     expect(workflowTriggers(WORKFLOW)).toEqual({
       schedule: [{ cron: "41 * * * *" }],
@@ -332,7 +332,15 @@ describe("a failed run on develop reaches a person (AL-3537)", () => {
       issues: "write",
     });
     expect(job.env).toBeUndefined();
-    expect(checkout.with).toMatchObject({ "persist-credentials": false });
+    expect(steps.map(({ uses }) => uses?.split("@")[0])).toEqual([
+      "actions/checkout",
+      "actions/setup-node",
+      undefined,
+    ]);
+    expect(checkout.with).toEqual({
+      "persist-credentials": false,
+      "sparse-checkout": sparse,
+    });
     expect(folders).toEqual([".github/workflows", "scripts/ci"]);
     expect(step).toEqual({
       name: "Report new failures in the one issue",

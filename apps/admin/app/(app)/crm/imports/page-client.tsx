@@ -60,7 +60,7 @@ const TITLE = "Import";
 const DESCRIPTION =
   "Bring donors, workers, funds and past gifts from your previous system. Nothing is written until you confirm the checked file.";
 
-const batchIdSchema = z.uuid().toLowerCase();
+const batchIdSchema = z.guid().toLowerCase();
 
 function ImportsNoAccess() {
   return (
