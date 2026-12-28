@@ -393,8 +393,10 @@ outright. Ten moving parts:
   views, **never persisted**, merged with stored edges in ONE UNION ALL
   surface with provenance labels and keyset pagination. Giving-derived edges
   inherit **FINANCE visibility**; anonymity is respected; both are negative-
-  tested. The supports policy reads **settled, adjustment-folded facts only**
-  and is provider-isolated (Phase 13/14 re-model gift facts behind it); the
+  tested. Where the supports policy counts a gift, it reads **settled,
+  adjustment-folded facts only**; B3 names its two other paths, eligible
+  recurring intent and a qualifying fixed-total pledge. The policy
+  is provider-isolated (Phase 13/14 re-model gift facts behind it); the
   shipped `buildSupportSummary` defects (100-gift truncation, raw
   `missionary_id` grouping) are not carried. (D2.)
 
