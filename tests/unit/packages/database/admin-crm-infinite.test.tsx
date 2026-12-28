@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 
 import { useCrmParties } from "../../../../packages/database/hooks/admin-crm-parties";
 import { useGridStaging } from "../../../../packages/database/hooks/use-grid-staging";
@@ -116,7 +116,87 @@ describe("CRM parties", () => {
     );
   });
 
-  it("keeps twenty pages and can return via evicted cursors", async () => {
+  it("changes the list key for a new search, order, filter, scope or window", async () => {
+    vi.stubGlobal("fetch", async () => page("done"));
+
+    const { result, rerender } = renderHook(
+      (query: Parameters<typeof useCrmParties>[0]) => useCrmParties(query),
+      { wrapper: QueryProvider, initialProps: partyQuery },
+    );
+
+    const first = result.current.listKey;
+
+    const queries: Parameters<typeof useCrmParties>[0][] = [
+      { ...partyQuery, search: "new" },
+      { ...partyQuery, scope: "churches" },
+      { ...partyQuery, after: "page" },
+      { ...partyQuery, sort: { field: "isWorker", dir: "desc" } },
+      {
+        ...partyQuery,
+        filters: { and: [{ field: "worker", op: "is", value: true }] },
+      },
+    ];
+
+    for (const query of queries) {
+      rerender(query);
+      expect(result.current.listKey).not.toBe(first);
+    }
+
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+  });
+
+  it("shows a party only once when the next page repeats it", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.includes("after=")
+        ? Response.json({
+            rows: [partyRow, { ...partyRow, id: "other" }],
+            hasMore: false,
+            nextCursor: null,
+            limit: 50,
+          })
+        : page(partyRow.id, "second"),
+    );
+
+    const { result } = renderHook(() => useCrmParties(partyQuery), {
+      wrapper: QueryProvider,
+    });
+
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(result.current.rows.map((row) => row.id)).toEqual([
+      partyRow.id,
+      "other",
+    ]);
+    expect(result.current.cursorFor(0)).toBeNull();
+    expect(result.current.cursorFor(1)).toBe("second");
+  });
+
+  it.each(['{"rows":[', '{"rows":"wrong"}'])(
+    "keeps parser details out of the retry message for %s",
+    async (body) => {
+      const client = getQueryClient();
+      const original = client.getDefaultOptions();
+      client.setDefaultOptions({
+        ...original,
+        queries: { ...original.queries, retry: false },
+      });
+      onTestFinished(() => client.setDefaultOptions(original));
+      vi.stubGlobal("fetch", async () => new Response(body));
+
+      const { result } = renderHook(() => useCrmParties(partyQuery), {
+        wrapper: QueryProvider,
+      });
+
+      await waitFor(() => expect(result.current.tableError).toBeTruthy());
+      expect(result.current.tableError?.message).toBe(
+        "We couldn’t read the records. Try again.",
+      );
+      expect(result.current.tableError?.cause).toBeInstanceOf(Error);
+    },
+  );
+
+  it("stops before page 21 without evicting the first page and exposes the next window", async () => {
     vi.stubGlobal("fetch", async (url: string) => {
       const n = Number(
         new URL(url, "http://localhost").searchParams.get("after"),
@@ -131,19 +211,23 @@ describe("CRM parties", () => {
 
     await waitFor(() => expect(result.current.rows[0]?.id).toBe("0"));
 
-    for (let n = 1; n <= 21; n += 1) {
+    for (let n = 1; n <= 19; n += 1) {
       act(() => result.current.loadMore());
       await waitFor(() =>
         expect(result.current.rows.at(-1)?.id).toBe(String(n)),
       );
     }
 
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.nextWindow).toBe("20");
+    act(() => result.current.loadMore());
+    expect(result.current.isFetchingMore).toBe(false);
     expect(result.current.rows).toHaveLength(20);
-    expect(result.current.rows[0]?.id).toBe("2");
-    expect(result.current.cursorFor(10)).toBe("12");
-    act(() => result.current.loadEarlier());
-    await waitFor(() => expect(result.current.rows[0]?.id).toBe("1"));
-    act(() => result.current.loadEarlier());
-    await waitFor(() => expect(result.current.rows[0]?.id).toBe("0"));
+    expect(result.current.rows[0]?.id).toBe("0");
+    expect(result.current.cursorFor(10)).toBe("10");
+    expect(result.current.pageStarts).toEqual([
+      null,
+      ...Array.from({ length: 19 }, (_, i) => String(i + 1)),
+    ]);
   });
 });

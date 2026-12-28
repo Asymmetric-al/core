@@ -26,6 +26,8 @@ export interface PartyListQuery {
   after: string | null;
 }
 
+const WINDOW_PAGES = 20;
+
 interface PagePosition {
   after: string | null;
   earlier: (string | null)[];
@@ -55,7 +57,17 @@ async function readParties<T>(
     );
   }
 
-  return schema.parse(await response.json());
+  try {
+    return schema.parse(await response.json());
+  } catch (error) {
+    if (signal.aborted) {
+      throw error;
+    }
+
+    throw new Error("We couldn’t read the records. Try again.", {
+      cause: error,
+    });
+  }
 }
 
 export function useCrmPartyFacets(scope: PartyScope) {
@@ -93,21 +105,28 @@ function pagePath(
 }
 
 function withPositions(data: InfiniteData<PartyListResponse, PagePosition>) {
-  return data.pages.map((page, index) => ({
-    rows: page.rows,
-    after: data.pageParams[index]?.after ?? null,
-  }));
+  const first = data.pageParams[0];
+  const full = data.pages.length >= WINDOW_PAGES;
+
+  return {
+    pages: data.pages,
+    pageStarts: data.pageParams.map(({ after }) => after),
+    earlier: first?.earlier ?? [],
+    nextWindow: full ? (data.pages.at(-1)?.nextCursor ?? null) : null,
+  };
 }
 
-export function useCrmParties(query: PartyListQuery) {
-  const first: PagePosition = { after: query.after, earlier: [] };
-  const listKey = pagePath(query, query.after);
+export function useCrmParties(
+  query: PartyListQuery,
+  earlier: (string | null)[] = [],
+) {
+  const first: PagePosition = { after: query.after, earlier };
 
   const result = useInfiniteQuery({
     ...useListLoadOptions(ADMIN_CRM_RECORDS_QUERY_KEY),
     queryKey: [...ADMIN_CRM_RECORDS_QUERY_KEY, "listing", query],
     initialPageParam: first,
-    maxPages: 20,
+    gcTime: query.after ? 0 : undefined,
     select: withPositions,
     queryFn: async ({ pageParam, signal }) =>
       await readParties(
@@ -115,16 +134,16 @@ export function useCrmParties(query: PartyListQuery) {
         pagePath(query, pageParam.after),
         signal,
       ),
-    getNextPageParam: (last, _pages, position) =>
-      last.nextCursor
-        ? {
-            after: last.nextCursor,
-            earlier: [...position.earlier, position.after],
-          }
+    getNextPageParam: (last, pages) =>
+      last.nextCursor && pages.length < WINDOW_PAGES
+        ? { after: last.nextCursor, earlier: [] }
         : undefined,
-    getPreviousPageParam: (_first, _pages, { earlier }) =>
-      earlier.length
-        ? { after: earlier.at(-1) ?? null, earlier: earlier.slice(0, -1) }
+    getPreviousPageParam: (_first, pages, position) =>
+      position.earlier.length && pages.length < WINDOW_PAGES
+        ? {
+            after: position.earlier.at(-1) ?? null,
+            earlier: position.earlier.slice(0, -1),
+          }
         : undefined,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
@@ -132,17 +151,22 @@ export function useCrmParties(query: PartyListQuery) {
 
   const data = result.data;
 
+  const listKey = pagePath(
+    query,
+    data ? (data.pageStarts[0] ?? null) : query.after,
+  );
+
   const { rows, cursors } = useMemo(() => {
     const seen = new Set<string>();
     const loaded: PartyListRow[] = [];
     const positions: (string | null)[] = [];
 
-    for (const page of data ?? []) {
+    for (const [index, page] of (data?.pages ?? []).entries()) {
       for (const row of page.rows) {
         if (!seen.has(row.id)) {
           seen.add(row.id);
           loaded.push(row);
-          positions.push(page.after);
+          positions.push(data?.pageStarts[index] ?? null);
         }
       }
     }
@@ -178,6 +202,9 @@ export function useCrmParties(query: PartyListQuery) {
     dataUpdatedAt: result.dataUpdatedAt,
     hasMore: result.hasNextPage,
     hasEarlier: result.hasPreviousPage,
+    earlier: data?.earlier ?? earlier,
+    pageStarts: data?.pageStarts ?? [],
+    nextWindow: data?.nextWindow ?? null,
     cursorFor: (index: number) => cursors[index] ?? null,
     loadMore,
     loadEarlier,
