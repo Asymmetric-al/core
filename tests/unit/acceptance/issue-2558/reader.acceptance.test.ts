@@ -63,7 +63,12 @@ describe("#2558 the limit of one row", () => {
   it.each(["opening-lines", "bank-statement"] as const)(
     "holds a headerless %s file to the same limit in parts",
     async (name) => {
-      const profile = { ...importProfiles.current(name), fields: [] };
+      const profile: ImportTargetProfile = {
+        ...importProfiles.current(name),
+        workbook: undefined,
+        fields: [],
+      };
+
       const options = { ...comma, headerRow: 0 };
       const content = sourceOf("x\n".repeat(profile.bounds.maxRows + 10));
       const refusal = { ok: false, code: "rows_exceeded" };
