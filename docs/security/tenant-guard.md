@@ -505,6 +505,18 @@ A new function can need one line of test data. The failing test lists what is mi
 
 Adding an entry is a security decision. Do not add one to make the test pass.
 
+### The tenant table sweep
+
+[`tenant-table-sweep.realstack.acceptance.test.ts`](../../tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts) uses the same two organizations (AL-2275). It requires rows on both sides of every ordinary or partitioned table with a `tenant_id` in `public`, `private`, `authz` and `platform`. The catalog supplies the list. It runs on migration pull requests and in the merge queue.
+
+In each direction it tries to read, update and delete the other organization's rows, insert one there and move one there. It checks the rows' SHA-256 digest too. It tries as a visitor, as a signed-in administrator, donor, missionary and person with no membership, and as `tenant_guard` before and after `enter`. It repeats with schema usage and all table grants. On tables that generate a normalized email address, it also grants the function that computes it so the insert reaches row security. The test rolls back each table and the whole seed.
+
+The sweep also puts the caller's IDs in the other organization's rows, one column at a time. A person may read their own membership and profile across organizations. [The two exceptions](../../tests/unit/acceptance/database-guards/tenant-table-sweep.ts) must still be exercised. The test checks that each caller can read a permitted row. Run `bunx vitest run --no-file-parallelism --reporter=verbose tenant-table-sweep.realstack` on the disposable database to see which tables returned no rows to any of these callers with the migrated grants.
+
+This checks row policies on the fixture states. It sets aside triggers and foreign keys, and says nothing about a role that bypasses row security. The [catalog gate](#tenant-rls-catalog-gate) checks FORCE. Test each privileged path at its own entry point.
+
+If a new table has no row, supply its values in `foreign-id-organizations.ts`. If a check constraint needs a companion value when a row names the caller, set it in `pg_temp.named_row` in [the test SQL](../../tests/unit/acceptance/database-guards/tenant-table-sweep.sql). For a foreign read or write, correct the policy. A revoke alone leaves the wide-grant test red.
+
 ## Deploy note
 
 CI's `postgres` is a superuser, so it cannot prove the hosted ownership transfer. Before production, apply the migration to a preview database. If `GRANT tenant_guard TO postgres WITH INHERIT FALSE, SET TRUE` or `ALTER FUNCTION … OWNER TO tenant_guard` fails there, the migration aborts as a whole and a login-role fallback gets its own spec. On hosted Postgres a non-superuser `CREATE ROLE` also auto-grants the creator an ADMIN membership row, so `pg_auth_members` can show an extra `postgres` row for `tenant_guard`.
