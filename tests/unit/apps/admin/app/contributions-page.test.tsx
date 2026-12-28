@@ -118,6 +118,7 @@ function ContributionsRoute({ children }: { children: React.ReactNode }) {
 }
 
 let Workspace: typeof import("../../../../../apps/admin/app/(app)/contributions/page-client").ContributionsWorkspace;
+let forgetHeldBulkReceipt: typeof import("../../../../../apps/admin/app/(app)/contributions/main-body").forgetHeldBulkReceipt;
 
 let ContributionsPage: ContributionsPageComponent;
 let ADMIN_CONTRIBUTIONS_QUERY_KEY: UseAdminContributionsModule["ADMIN_CONTRIBUTIONS_QUERY_KEY"];
@@ -478,8 +479,12 @@ async function loadEnvSensitiveModules() {
   const pageClientModule =
     await import("../../../../../apps/admin/app/(app)/contributions/page-client");
 
+  const mainBodyModule =
+    await import("../../../../../apps/admin/app/(app)/contributions/main-body");
+
   ContributionsPage = pageClientModule.default;
   Workspace = pageClientModule.ContributionsWorkspace;
+  forgetHeldBulkReceipt = mainBodyModule.forgetHeldBulkReceipt;
   invalidateContributionOperationQueries = (
     await import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-query")
   ).invalidateContributionOperationQueries;
@@ -2208,6 +2213,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const fundPath = `${giftsPath}?fundId=${FUND}`;
     const fundReads: string[] = [];
     const failures: unknown[] = [];
+    let batchResponder: (() => Response) | null = null;
 
     const answers = new Map<
       string,
@@ -2259,8 +2265,17 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       });
       vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
         try {
-          const answer = answers.get(path);
           const method = init?.method ?? "GET";
+
+          if (
+            method === "POST" &&
+            path === "/api/admin/contribution-batches" &&
+            batchResponder !== null
+          ) {
+            return batchResponder();
+          }
+
+          const answer = answers.get(path);
 
           if (method !== "GET" || answer === undefined) {
             throw new Error(`Unexpected fund request: ${method} ${path}`);
@@ -2287,6 +2302,8 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     afterEach(() => {
       cleanup();
+      forgetHeldBulkReceipt();
+      batchResponder = null;
       client.clear();
       client.setDefaultOptions(defaults);
       answers.clear();
@@ -2609,26 +2626,108 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       expect(fundReads.filter((path) => path === giftsPath)).toHaveLength(1);
     });
 
-    it.each(["one gift", "the whole page"])(
-      "retires the unsent confirmation for %s when Retry removes a selected gift",
+    it("blocks starting a new fund-scoped receipt batch while the fund filter refresh failed, and blocks confirming an already-open dialog until recovery", async () => {
+      const { view, retry } = await showRetainedGifts();
+
+      fireEvent.click(view.getByRole("checkbox", { name: /Gina General/ }));
+
+      const sendReceipts = view.getByRole("button", { name: "Send receipts…" });
+      expect(sendReceipts.getAttribute("aria-disabled")).toBe("true");
+      expect(
+        document.querySelector(
+          `[id="${sendReceipts.getAttribute("aria-describedby")}"]`,
+        )?.textContent,
+      ).toBe("Refresh the fund filter before sending receipts.");
+      fireEvent.click(sendReceipts);
+      expect(view.queryByRole("alertdialog")).toBeNull();
+
+      const pendingRetry = Promise.withResolvers<Response>();
+      answers.set(fundPath, pendingRetry.promise);
+      fireEvent.click(retry);
+      expect(sendReceipts.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(sendReceipts);
+      expect(view.queryByRole("alertdialog")).toBeNull();
+
+      pendingRetry.resolve(Response.json(generalGifts));
+      await waitFor(() =>
+        expect(sendReceipts.getAttribute("aria-disabled")).toBeNull(),
+      );
+
+      sendReceipts.focus();
+      fireEvent.click(sendReceipts);
+
+      const dialog = await view.findByRole("alertdialog");
+
+      const confirm = within(dialog).getByRole("button", {
+        name: "Send receipts",
+      });
+
+      expect(confirm.getAttribute("aria-disabled")).toBeNull();
+      confirm.focus();
+      expect(document.activeElement).toBe(confirm);
+
+      answers.set(fundPath, { status: 500 });
+      await act(() => client.invalidateQueries(giftQueries));
+
+      const dialogRetry = await within(dialog).findByRole("button", {
+        name: "Retry",
+      });
+
+      expect(confirm.getAttribute("aria-disabled")).toBe("true");
+      expect(
+        document.querySelector(
+          `[id="${confirm.getAttribute("aria-describedby")}"]`,
+        )?.textContent,
+      ).toBe("Refresh the fund filter before sending receipts.");
+      expect(document.activeElement).toBe(confirm);
+
+      const send = vi.spyOn(globalThis, "fetch");
+      fireEvent.click(confirm);
+      expect(send).not.toHaveBeenCalled();
+      send.mockRestore();
+
+      dialogRetry.focus();
+      expect(document.activeElement).toBe(dialogRetry);
+      answers.set(fundPath, generalGifts);
+      fireEvent.click(dialogRetry);
+
+      await waitFor(() =>
+        expect(
+          within(dialog).queryByRole("button", { name: "Retry" }),
+        ).toBeNull(),
+      );
+      expect(confirm.getAttribute("aria-disabled")).toBeNull();
+      expect(document.activeElement).toBe(confirm);
+    });
+
+    it.each(["one gift", "the whole page"] as const)(
+      "retires the unsent confirmation for %s when a fund refresh removes a selected gift and restores focus safely",
       async (selection) => {
-        const { view, retry } = await showRetainedGifts();
-        const read = Promise.withResolvers<Response>();
-        answers.set(fundPath, read.promise);
-        fireEvent.click(retry);
+        mockSearch = `fundId=${FUND}`;
+        answers.set(fundPath, generalGifts);
+        const view = renderFundPage();
+        await view.findByText("Gina General");
 
         const checkbox = view.getByRole("checkbox", {
           name: selection === "one gift" ? /Gina General/ : "Select all",
         });
 
         fireEvent.click(checkbox);
-        fireEvent.click(view.getByRole("button", { name: "Send receipts…" }));
+
+        const opener = view.getByRole("button", { name: "Send receipts…" });
+        opener.focus();
+        fireEvent.click(opener);
 
         const confirm = await view.findByRole("button", {
           name: "Send receipts",
         });
 
+        confirm.focus();
         expect(confirm).toHaveProperty("disabled", false);
+
+        const read = Promise.withResolvers<Response>();
+        answers.set(fundPath, read.promise);
+        const refresh = client.invalidateQueries(giftQueries);
         read.resolve(
           Response.json({
             ...generalGifts,
@@ -2637,6 +2736,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             netGivingCents: 2000,
           }),
         );
+        await act(() => refresh);
         await view.findByText(/\$20\.00 net giving/);
         expect(view.queryByText("Gina General")).toBeNull();
 
@@ -2658,8 +2758,177 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             .getByRole("checkbox", { name: /Paul Posted/ })
             .getAttribute("aria-checked"),
         ).toBe(selection === "one gift" ? "false" : "true");
+
+        const gridFrame = document.querySelector("#contribution-gifts");
+        assert.instanceOf(gridFrame, HTMLElement);
+        expect(document.activeElement).not.toBe(document.body);
+        expect(
+          selection === "one gift"
+            ? gridFrame.contains(document.activeElement)
+            : document.activeElement === opener,
+        ).toBe(true);
       },
     );
+
+    it("preserves focus moved outside the confirmation dialog when automatic dismissal removes the sole selected gift", async () => {
+      mockSearch = `fundId=${FUND}`;
+      answers.set(fundPath, generalGifts);
+      const view = renderFundPage();
+      await view.findByText("Gina General");
+
+      const clearFilter = view.getByRole("button", {
+        name: "Clear fund filter",
+      });
+
+      fireEvent.click(view.getByRole("checkbox", { name: /Gina General/ }));
+
+      const opener = view.getByRole("button", { name: "Send receipts…" });
+      opener.focus();
+      fireEvent.click(opener);
+      await view.findByRole("alertdialog");
+
+      clearFilter.focus();
+      expect(document.activeElement).toBe(clearFilter);
+
+      answers.set(fundPath, {
+        ...generalGifts,
+        donationIds: [PAUL],
+        giftCount: 1,
+        netGivingCents: 2000,
+      });
+      await act(() => client.invalidateQueries(giftQueries));
+
+      await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+      expect(view.queryByText("Gina General")).toBeNull();
+      expect(document.activeElement).toBe(clearFilter);
+    });
+
+    it("lets staff keep or reopen a held receipt batch during a failed fund filter refresh", async () => {
+      mockSearch = `fundId=${FUND}`;
+      answers.set(fundPath, generalGifts);
+      const view = renderFundPage();
+      await view.findByText("Gina General");
+
+      const filter = view.getByRole("region", { name: "Fund filter" });
+
+      fireEvent.click(view.getByRole("checkbox", { name: /Gina General/ }));
+      fireEvent.click(view.getByRole("button", { name: "Send receipts…" }));
+
+      const dialog = await view.findByRole("alertdialog");
+
+      batchResponder = () =>
+        Response.json({
+          batch: {
+            id: "batch-held-1",
+            status: "running",
+            summary: {
+              processed: 0,
+              succeeded: 0,
+              skipped: 0,
+              failed: 0,
+              followUpTasksCreated: 0,
+            },
+          },
+        });
+
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Send receipts" }),
+      );
+      await within(dialog).findByText(/The receipt batch may have been made/i);
+
+      answers.set(fundPath, { status: 500 });
+      await act(() => client.invalidateQueries(giftQueries));
+      await within(filter).findByText(/may be out of date/i);
+
+      expect(within(dialog).queryByText(/may be out of date/i)).toBeNull();
+      expect(
+        within(dialog)
+          .getByRole("button", { name: "Send receipts" })
+          .getAttribute("aria-disabled"),
+      ).toBeNull();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+
+      const reopenButton = view.getByRole("button", { name: "Send receipts…" });
+      expect(reopenButton.getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(reopenButton);
+
+      const reopened = await view.findByRole("alertdialog");
+      expect(within(reopened).queryByText(/may be out of date/i)).toBeNull();
+
+      const retrySend = within(reopened).getByRole("button", {
+        name: "Send receipts",
+      });
+
+      expect(retrySend.getAttribute("aria-disabled")).toBeNull();
+
+      answers.set(
+        "/api/admin/contributions?limit=100",
+        Promise.resolve(
+          Response.json({
+            rows: hubRows(),
+            hasMore: false,
+            nextCursor: null,
+          }),
+        ),
+      );
+      answers.set(
+        "/api/admin/mission-control/needs-attention",
+        Promise.resolve(Response.json({ groups: [], items: [] })),
+      );
+      batchResponder = () =>
+        Response.json({
+          batch: {
+            id: "batch-held-1",
+            status: "complete",
+            summary: {
+              processed: 1,
+              succeeded: 1,
+              skipped: 0,
+              failed: 0,
+              followUpTasksCreated: 0,
+            },
+          },
+        });
+
+      fireEvent.click(retrySend);
+      await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+    });
+
+    it("moves focus to the fund filter when Retry inside the receipt confirmation dialog is refused with 403", async () => {
+      mockSearch = `fundId=${FUND}`;
+      answers.set(fundPath, generalGifts);
+      const view = renderFundPage();
+      await view.findByText("Gina General");
+
+      fireEvent.click(view.getByRole("checkbox", { name: /Gina General/ }));
+
+      const opener = view.getByRole("button", { name: "Send receipts…" });
+      opener.focus();
+      fireEvent.click(opener);
+
+      const dialog = await view.findByRole("alertdialog");
+      answers.set(fundPath, { status: 500 });
+      await act(() => client.invalidateQueries(giftQueries));
+
+      const dialogRetry = await within(dialog).findByRole("button", {
+        name: "Retry",
+      });
+
+      dialogRetry.focus();
+      expect(document.activeElement).toBe(dialogRetry);
+
+      answers.set(fundPath, { status: 403 });
+      fireEvent.click(dialogRetry);
+
+      await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+      const filter = view.getByRole("region", { name: "Fund filter" });
+      await within(filter).findByText(/none are shown/i);
+      expect(view.queryByText("Gina General")).toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(filter.contains(document.activeElement)).toBe(true);
+    });
 
     it("never presents all organization gifts as the answer for an invalid fundId=all", async () => {
       mockSearch = "funds=organization";

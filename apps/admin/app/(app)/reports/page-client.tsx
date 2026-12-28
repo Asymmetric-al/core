@@ -251,15 +251,20 @@ export function ReportsPageView({
   const group = reportGroupLabels(report);
 
   let exportReason: string | null = null;
+  let summaryCopyReason: string | null = null;
 
   if (isError) {
     exportReason = "Load the report successfully before exporting.";
+    summaryCopyReason = "Load the report successfully before copying.";
   } else if (refreshFailed) {
     exportReason = "Refresh the report before exporting.";
+    summaryCopyReason = "Refresh the report before copying.";
   } else if (isUpdating || isRefreshing) {
     exportReason = "Wait for the report to finish updating.";
+    summaryCopyReason = "Wait for the report to finish updating.";
   } else if (!report || isLoading) {
     exportReason = "Wait for the report to finish loading.";
+    summaryCopyReason = "Wait for the report to finish loading.";
   }
 
   const queryError = errorMessage ?? "Could not load report data.";
@@ -370,6 +375,9 @@ export function ReportsPageView({
                 text={summaryText}
                 open={summaryOpen}
                 onOpenChange={setSummaryOpen}
+                refreshFailed={refreshFailed}
+                onRetry={onRetry}
+                copyDisabledReason={summaryCopyReason}
               />
             </span>
           ) : null}
@@ -415,7 +423,7 @@ export function ReportsPageView({
             <ReportsErrorAlert message={queryError} onRetry={onRetry} />
           </div>
         ) : null}
-        {refreshFailed ? (
+        {refreshFailed && !summaryOpen ? (
           <div key="report-refresh-notice" ref={failureView}>
             <DataGridRefreshNotice
               className="px-0"

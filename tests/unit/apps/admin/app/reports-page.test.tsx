@@ -1722,6 +1722,104 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expect(document.activeElement).toBe(heading);
   });
+
+  it("warns inside an open Giving summary and disables Copy summary on a failed refresh until recovery", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    fireEvent.click(view.getByRole("button", { name: "Summary" }));
+
+    const dialog = await view.findByRole("dialog", { name: "Giving summary" });
+
+    const copyButton = within(dialog).getByRole("button", {
+      name: "Copy summary",
+    });
+
+    copyButton.focus();
+    expect(document.activeElement).toBe(copyButton);
+
+    reportResponse = new Response(null, { status: 500 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+
+    const retryButton = await within(dialog).findByRole("button", {
+      name: "Retry",
+    });
+
+    expect(
+      within(dialog).getByText("Couldn’t refresh this report"),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "These are the last loaded figures. They may be out of date.",
+      ),
+    ).toBeTruthy();
+    expect(copyButton.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      document.querySelector(
+        `[id="${copyButton.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
+    ).toBe("Refresh the report before copying.");
+    expect(document.activeElement).toBe(copyButton);
+
+    fireEvent.click(copyButton);
+    expect(writeText).not.toHaveBeenCalled();
+
+    retryButton.focus();
+    expect(document.activeElement).toBe(retryButton);
+
+    reportResponse = Response.json(createReport());
+    fireEvent.click(retryButton);
+
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("button", { name: "Retry" }),
+      ).toBeNull(),
+    );
+    expect(copyButton.getAttribute("aria-disabled")).toBe("false");
+    expect(copyButton.getAttribute("aria-describedby")).toBeNull();
+    expect(document.activeElement).toBe(copyButton);
+
+    fireEvent.click(copyButton);
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("Top fund: Clean Water Initiative"),
+      ),
+    );
+    await expect(within(dialog).findByText("Copied")).resolves.toBeTruthy();
+
+    reportResponse = new Response(null, { status: 500 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await within(dialog).findByRole("button", { name: "Retry" });
+
+    const [closeButton] = within(dialog).getAllByRole("button", {
+      name: "Close",
+    });
+
+    assert.isDefined(closeButton);
+    closeButton.focus();
+    expect(document.activeElement).toBe(closeButton);
+
+    reportResponse = Response.json(createReport());
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("button", { name: "Retry" }),
+      ).toBeNull(),
+    );
+    expect(document.activeElement).toBe(closeButton);
+    expect(within(dialog).queryByText("Copied")).toBeNull();
+  });
 });
 
 test("keeps capped and unknown completeness warnings in copied giving summaries", async () => {
