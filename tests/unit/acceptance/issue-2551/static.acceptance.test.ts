@@ -136,7 +136,7 @@ describe("#2551 reader code", () => {
     [phase30, "export const limit = 50 * 1_000_000;"],
     [phase30, "export const limit = 10_000;"],
     [phase30, "export const limit = 1024 * 1024;"],
-    [phase30, "export const limit = 5 * 2_097_152;"],
+    [phase30, "export const limit = 20 * 524_288;"],
   ])("refuses a limit written in %s: %s", (file, line) => {
     expect(limitProblems(withLine(file, line), everyVersion)).toEqual([
       expect.stringContaining(`${file}: states the profile limit`),
