@@ -291,6 +291,26 @@ export type MonthlyChange =
       body: ChangeIdentity & { setupId: string; setupIntentId: string };
     };
 
+const proofAnswer = z.object({ message: z.string() });
+
+export function useMonthlyGiftProof(groupId: string) {
+  return useMutation({
+    mutationFn: async () => {
+      const response = await ownApiFetch(
+        `${sources.portal.root}/${encodeURIComponent(groupId)}/proof`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        },
+      );
+
+      return await parseJsonResponse(response, proofAnswer);
+    },
+    retry: false,
+  });
+}
+
 export function useMonthlyChange(
   donorId: string,
   groupId: string,

@@ -299,9 +299,11 @@ test("preserves headings, links and lists without mounting an editable composer"
 });
 
 test("keeps comment failure separate and retries without hiding loaded posts", async () => {
+  let commentsUnavailable = true;
+
   serveFeed(
     vi.fn(async (url: string) =>
-      url.includes("comments")
+      commentsUnavailable && url.includes("comments")
         ? Response.json({ error: "Comments unavailable" }, { status: 500 })
         : Response.json(response(url)),
     ),
@@ -309,8 +311,229 @@ test("keeps comment failure separate and retries without hiding loaded posts", a
   mount();
   await expect(screen.findByText("Comments unavailable")).resolves.toBeTruthy();
   expect(screen.getByText("Real update")).toBeTruthy();
+  commentsUnavailable = false;
   fireEvent.click(screen.getByRole("button", { name: "Retry comments" }));
+  await expect(screen.findByText("Real comment")).resolves.toBeTruthy();
+  expect(screen.queryByText("Comments unavailable")).toBeNull();
+  expect(screen.getByText("Real update")).toBeTruthy();
 });
+
+test("keeps both loaded lists, their ranges and counts on a failed refresh, then withdraws both posts lists on a 403 refusal", async () => {
+  let reviewStatus = 200;
+  let postsStatus = 200;
+  serveFeed(async (url) => {
+    if (!url.includes("/posts?")) {
+      return Response.json(response(url));
+    }
+
+    const review = url.includes("reviewState");
+    const status = review ? reviewStatus : postsStatus;
+
+    if (status !== 200) {
+      return Response.json({ error: `Failed with ${status}` }, { status });
+    }
+
+    return Response.json({
+      ...response(url),
+      total: review ? 101 : 150,
+    });
+  });
+  mount();
+  await screen.findByText("Showing update 1 of 101.");
+
+  reviewStatus = 500;
+  postsStatus = 500;
+  await act(() => getQueryClient().refetchQueries());
+  await screen.findByRole("button", { name: "Retry review queue" });
+  expect(screen.getByText("Real update")).toBeTruthy();
+  expect(screen.getByText("Showing update 1 of 101.")).toBeTruthy();
+
+  const counts = within(
+    screen.getByRole("region", { name: "Moderation summary" }),
+  );
+
+  for (const count of ["200", "150", "101", "2"]) {
+    expect(counts.getByText(count)).toBeTruthy();
+  }
+
+  const nextPage = () => screen.getByRole("button", { name: "Next" });
+  expect(nextPage().getAttribute("aria-disabled")).not.toBe("true");
+  fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+  expect(screen.getByText("Showing update 1 of 150.")).toBeTruthy();
+  await waitFor(() =>
+    expect(nextPage().getAttribute("aria-disabled")).toBe("false"),
+  );
+  postsStatus = 200;
+  fireEvent.click(screen.getByRole("button", { name: "Retry posts" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Retry posts" })).toBeNull(),
+  );
+  expect(screen.getByText(/may be out of date/i)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Queue" }));
+  reviewStatus = 403;
+  fireEvent.click(screen.getByRole("button", { name: "Retry review queue" }));
+  await screen.findByText("Failed with 403");
+  expect(screen.queryByText("Real update")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+  expect(
+    screen.queryByRole("region", { name: "Moderation summary" }),
+  ).toBeNull();
+  expect(screen.getByText("Real comment")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+  expect(screen.queryByText("Real update")).toBeNull();
+
+  reviewStatus = 500;
+  postsStatus = 500;
+  await act(() => getQueryClient().refetchQueries());
+  expect(screen.queryByText("Real update")).toBeNull();
+});
+
+test("withdraws only the failed posts list on a 409 conflict", async () => {
+  let reviewStatus = 200;
+  serveFeed(async (url) => {
+    if (url.includes("reviewState") && reviewStatus !== 200) {
+      return Response.json(
+        { error: `Conflict ${reviewStatus}` },
+        { status: reviewStatus },
+      );
+    }
+
+    return Response.json(response(url));
+  });
+  mount();
+  await screen.findByText("Real update");
+
+  reviewStatus = 409;
+  await act(() => getQueryClient().refetchQueries());
+  await screen.findByText("Conflict 409");
+  expect(screen.queryByText("Real update")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+  expect(screen.getByText("Real update")).toBeTruthy();
+});
+
+test("keeps All posts selected and a zero count when the empty queue cannot refresh", async () => {
+  let status = 200;
+  serveFeed(async (url) =>
+    url.includes("reviewState")
+      ? Response.json({ ...response(url), posts: [], total: 0 }, { status })
+      : Response.json(response(url)),
+  );
+  mount();
+  await screen.findByRole("tab", { name: "All posts", selected: true });
+  status = 500;
+  await act(() => getQueryClient().refetchQueries());
+  await screen.findByRole("button", { name: "Retry review queue" });
+  expect(
+    screen.getByRole("tab", { name: "All posts", selected: true }),
+  ).toBeTruthy();
+  expect(screen.getByText("0")).toBeTruthy();
+  expect(screen.getByText("Real update")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Queue" }));
+  expect(screen.getByText("No updates in this list")).toBeTruthy();
+  status = 200;
+  fireEvent.click(screen.getByRole("button", { name: "Retry review queue" }));
+  await waitFor(() =>
+    expect(screen.queryByText(/may be out of date/i)).toBeNull(),
+  );
+});
+
+test("keeps loaded zeros until a posts refusal, then hides the counts through a later failure", async () => {
+  let status = 200;
+  serveFeed(async (url) => {
+    if (!url.includes("/posts?")) {
+      return Response.json(response(url));
+    }
+
+    return Response.json(
+      {
+        posts: [],
+        total: 0,
+        stats: { total: 0, flagged: 0, hidden: 0 },
+        error: `Posts ${status}`,
+      },
+      { status: url.includes("reviewState") ? 200 : status },
+    );
+  });
+  mount();
+  await screen.findByText("No updates in this list");
+  status = 500;
+  await act(() => getQueryClient().refetchQueries());
+  await screen.findByRole("button", { name: "Retry posts" });
+  expect(screen.getAllByText("0")).toHaveLength(4);
+  expect(screen.getByText("No updates in this list")).toBeTruthy();
+
+  for (const [code, retryName] of [
+    [403, "Retry posts"],
+    [500, "Retry post counts"],
+  ] as const) {
+    status = code;
+    fireEvent.click(screen.getByRole("button", { name: retryName }));
+    await screen.findByText(`Posts ${code}`);
+    expect(screen.queryByText("No updates in this list")).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Moderation summary" }),
+    ).toBeNull();
+    expect(screen.getByText("Real comment")).toBeTruthy();
+  }
+});
+
+test.each<[string, string[]]>([
+  ["Real comment", ["Real comment", "Showing the latest 1 of 50 comments."]],
+  ["No comments yet.", ["No comments yet."]],
+])(
+  "keeps “%s” and the comment total only until access is refused",
+  async (content, expected) => {
+    let status = 200;
+    serveFeed(async (url) => {
+      if (!url.includes("comments")) {
+        return Response.json(response(url));
+      }
+
+      const data =
+        content === "Real comment" ? response(url) : { comments: [], total: 0 };
+
+      return status === 200
+        ? Response.json(data)
+        : Response.json({ error: `Comments ${status}` }, { status });
+    });
+    mount();
+    await screen.findByText(content);
+    status = 500;
+    await act(() => getQueryClient().refetchQueries());
+
+    const retry = () => screen.getByRole("button", { name: "Retry comments" });
+    await screen.findByRole("button", { name: "Retry comments" });
+
+    for (const text of expected) {
+      expect(screen.getByText(text)).toBeTruthy();
+    }
+
+    expect(screen.getByText(/may be out of date/i)).toBeTruthy();
+
+    for (const code of [403, 500]) {
+      status = code;
+      fireEvent.click(retry());
+      await screen.findByText(`Comments ${code}`);
+
+      for (const text of expected) {
+        expect(screen.queryByText(text)).toBeNull();
+      }
+
+      expect(screen.getByText("Real update")).toBeTruthy();
+    }
+
+    status = 200;
+    fireEvent.click(retry());
+
+    for (const text of expected) {
+      await screen.findByText(text);
+    }
+
+    expect(screen.queryByText(/couldn’t load comments/i)).toBeNull();
+  },
+);
 
 test("does not reuse another tenant's cached content", async () => {
   serveFeed(vi.fn(async (url: string) => Response.json(response(url))));

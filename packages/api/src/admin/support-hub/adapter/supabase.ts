@@ -29,6 +29,7 @@ import {
 } from "../request-context";
 import { macroActionSchema } from "../schemas";
 import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
+import { readWindowAssignments } from "./window-labels";
 
 import type {
   AddPrivateNoteInput,
@@ -54,6 +55,7 @@ import type {
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";
+import type { AssignmentPage, LabelAssignment } from "./window-labels";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   SupportAssignee,
@@ -530,12 +532,25 @@ function toNotificationPreferences(
   };
 }
 
-async function tenantSnapshot(): Promise<TenantSnapshot> {
+function tenantDirectories(options?: {
+  onLabelPage: (received: number) => void;
+  signal: AbortSignal;
+}) {
   const { scope, supabase } = tenantScope();
 
-  const [labelRows, agentRows, teamRows] = await Promise.all([
-    readEveryRow(
-      (from, to) =>
+  const request = <T extends { abortSignal: (signal: AbortSignal) => T }>(
+    query: T,
+  ) => {
+    options?.signal.throwIfAborted();
+
+    return options ? query.abortSignal(options.signal) : query;
+  };
+
+  return {
+    labels: readEveryRow((from, to) => {
+      options?.onLabelPage(from);
+
+      return request(
         supabase
           .from("support_labels")
           .select("*")
@@ -543,30 +558,44 @@ async function tenantSnapshot(): Promise<TenantSnapshot> {
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
           .range(from, to),
-      "support_labels.select",
-    ),
-    readEveryRow(
+      );
+    }, "support_labels.select"),
+    agents: readEveryRow(
       (from, to) =>
-        supabase
-          .from("support_agents")
-          .select("*")
-          .eq("tenant_id", scope)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
+        request(
+          supabase
+            .from("support_agents")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       "support_agents.select",
     ),
-    readEveryRow(
+    teams: readEveryRow(
       (from, to) =>
-        supabase
-          .from("support_teams")
-          .select("*")
-          .eq("tenant_id", scope)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
+        request(
+          supabase
+            .from("support_teams")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       "support_teams.select",
     ),
+  };
+}
+
+async function tenantSnapshot(
+  directories = tenantDirectories(),
+): Promise<TenantSnapshot> {
+  const [labelRows, agentRows, teamRows] = await Promise.all([
+    directories.labels,
+    directories.agents,
+    directories.teams,
   ]);
 
   return {
@@ -574,6 +603,32 @@ async function tenantSnapshot(): Promise<TenantSnapshot> {
     agents: new Map(agentRows.map((row) => [row.id, toAgent(row)])),
     teams: new Map(teamRows.map((row) => [row.id, toTeam(row)])),
   };
+}
+
+function groupConversationLabels(
+  joins: readonly LabelAssignment[],
+  labelMap: ReadonlyMap<string, SupportLabel>,
+) {
+  const byConversation = new Map<string, SupportLabel[]>();
+
+  for (const join of joins) {
+    const label = labelMap.get(join.label_id);
+
+    if (!label) {
+      continue;
+    }
+
+    const current = byConversation.get(join.conversation_id) ?? [];
+
+    if (current.includes(label)) {
+      continue;
+    }
+
+    current.push(label);
+    byConversation.set(join.conversation_id, current);
+  }
+
+  return byConversation;
 }
 
 async function loadConversationContext() {
@@ -595,26 +650,10 @@ async function loadConversationContext() {
     ),
   ]);
 
-  const labelsById = new Map<string, SupportLabel[]>();
-
-  for (const join of joins) {
-    const label = snapshot.labels.get(join.label_id);
-
-    if (!label) {
-      continue;
-    }
-
-    const current = labelsById.get(join.conversation_id) ?? [];
-
-    if (current.includes(label)) {
-      continue;
-    }
-
-    current.push(label);
-    labelsById.set(join.conversation_id, current);
-  }
-
-  return { snapshot, labelsById };
+  return {
+    snapshot,
+    labelsById: groupConversationLabels(joins, snapshot.labels),
+  };
 }
 
 function normalizeConversationSubject(
@@ -680,6 +719,140 @@ function toConversation(
   };
 }
 
+const DETAIL_FILTER_BUDGET = 5500;
+const ENCODED_COMMA_LENGTH = 3;
+
+function detailIdBatches(ids: readonly string[]) {
+  const [single] = ids;
+
+  if (ids.length === 1 && single !== undefined) {
+    return single.length <= DETAIL_FILTER_BUDGET &&
+      new URLSearchParams({ id: single }).toString().length <=
+        DETAIL_FILTER_BUDGET
+      ? [ids]
+      : null;
+  }
+
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let remaining = DETAIL_FILTER_BUDGET;
+
+  for (const id of ids) {
+    if (!/^[\w.-]{1,256}$/.test(id)) {
+      return null;
+    }
+
+    const size = id.length + ENCODED_COMMA_LENGTH;
+
+    if (size > remaining) {
+      batches.push(batch);
+      batch = [];
+      remaining = DETAIL_FILTER_BUDGET;
+    }
+
+    batch.push(id);
+    remaining -= size;
+  }
+
+  batches.push(batch);
+
+  return batches;
+}
+
+type DetailTable = "support_agents" | "support_teams" | "support_labels";
+
+function readDetailRows<T extends DetailTable>(
+  table: T,
+  ids: readonly string[],
+): Promise<{ rows: Tables<T>[]; fullDirectory: boolean }>;
+async function readDetailRows(table: DetailTable, ids: readonly string[]) {
+  if (ids.length === 0) {
+    return { rows: [], fullDirectory: false };
+  }
+
+  const { scope, supabase } = tenantScope();
+  const select = () => supabase.from(table).select("*").eq("tenant_id", scope);
+  const operation = `${table}.select`;
+  const batches = detailIdBatches(ids);
+
+  if (!batches) {
+    const rows = await readEveryRow(
+      (from, to) => select().order("id").range(from, to),
+      operation,
+    );
+
+    return { rows, fullDirectory: true };
+  }
+
+  const readBatch = (batch: readonly string[]) =>
+    readAllPages(async (from, to) => {
+      if (from >= batch.length) {
+        return { data: [], error: null };
+      }
+
+      const query =
+        batch.length === 1 && batch[0] !== undefined
+          ? select().eq("id", batch[0])
+          : select().in("id", batch);
+
+      const data = await readList(query.order("id").range(from, to), operation);
+
+      return { data, error: null };
+    });
+
+  const pages = [];
+
+  for (let i = 0; i < batches.length; i += 2) {
+    const pair = await Promise.all(batches.slice(i, i + 2).map(readBatch));
+    pages.push(...pair);
+  }
+
+  return { rows: pages.flat(), fullDirectory: false };
+}
+
+async function readDetailLabels(conversationId: string) {
+  const { scope, supabase } = tenantScope();
+  const ids = new Set<string>();
+  const labels = new Map<string, SupportLabel>();
+  let pending: string[] | null = [];
+
+  await readAllPages(async (from, to) => {
+    const [data, batch] = await Promise.all([
+      readList(
+        supabase
+          .from("support_conversation_labels")
+          .select("label_id")
+          .eq("tenant_id", scope)
+          .eq("conversation_id", conversationId)
+          .order("created_at")
+          .order("label_id")
+          .range(from, to),
+        "support_conversation_labels.select",
+      ),
+      pending && readDetailRows("support_labels", pending),
+    ]);
+
+    if (batch) {
+      for (const label of batch.rows) {
+        labels.set(label.id, toLabel(label));
+      }
+
+      pending = batch.fullDirectory ? null : [];
+    }
+
+    for (const { label_id: id } of data) {
+      if (!ids.has(id)) {
+        ids.add(id);
+        pending?.push(id);
+      }
+    }
+
+    return { data, error: null };
+  });
+
+  return { ids, labels };
+}
+
 async function hydrateConversation(
   row: Tables<"support_conversations"> | null,
 ): Promise<SupportConversation | null> {
@@ -687,9 +860,24 @@ async function hydrateConversation(
     return null;
   }
 
-  const { snapshot, labelsById } = await loadConversationContext();
+  const [agents, teams, { ids, labels }] = await Promise.all([
+    readDetailRows(
+      "support_agents",
+      row.assignee_agent_id ? [row.assignee_agent_id] : [],
+    ),
+    readDetailRows("support_teams", row.team_id ? [row.team_id] : []),
+    readDetailLabels(row.id),
+  ]);
 
-  return toConversation(row, snapshot, labelsById.get(row.id) ?? []);
+  const snapshot = {
+    labels,
+    agents: new Map(agents.rows.map((agent) => [agent.id, toAgent(agent)])),
+    teams: new Map(teams.rows.map((team) => [team.id, toTeam(team)])),
+  };
+
+  const orderedLabels = [...ids].flatMap((id) => labels.get(id) ?? []);
+
+  return toConversation(row, snapshot, orderedLabels);
 }
 
 async function getConversationOrThrow(
@@ -831,6 +1019,105 @@ async function updateConversationById(
   );
 }
 
+async function truncatedWindowData(rows: readonly { id: string }[]) {
+  const { scope, supabase } = tenantScope();
+  const controller = new AbortController();
+
+  const read = async (page: AssignmentPage) => {
+    controller.signal.throwIfAborted();
+
+    const { from, to, ids, count, probe, since } = page;
+    const table = supabase.from("support_conversation_labels");
+
+    const selection =
+      ids || count || probe
+        ? table.select(
+            "conversation_id,label_id",
+            count ? { count: "exact" } : undefined,
+          )
+        : table.select("created_at,conversation_id,label_id");
+
+    let query = selection.eq("tenant_id", scope);
+
+    if (ids) {
+      query = query.in("conversation_id", ids);
+    }
+
+    if (since) {
+      query = query.gte("created_at", since);
+    }
+
+    if (!probe) {
+      query = query.order("created_at");
+    }
+
+    const result = await query
+      .order("conversation_id")
+      .order("label_id")
+      .range(from, to)
+      .abortSignal(controller.signal);
+
+    const operation = "support_conversation_labels.select";
+    assertDb(result.error, operation);
+
+    if (!Array.isArray(result.data)) {
+      throw new SupportHubDbError(`${operation}: missing rows`);
+    }
+
+    return { data: result.data, count: result.count };
+  };
+
+  let labelsRead = 0;
+  let onLabelPage: ((received: number) => void) | undefined;
+
+  const directories = tenantDirectories({
+    signal: controller.signal,
+    onLabelPage(received) {
+      labelsRead = received;
+      onLabelPage?.(received);
+    },
+  });
+
+  const labelsAllowBatches = async (fits: (count: number) => boolean) => {
+    if (!fits(labelsRead)) {
+      return false;
+    }
+
+    const overBudget = new Promise<false>((resolve) => {
+      onLabelPage = (received) => {
+        if (!fits(received)) {
+          resolve(false);
+        }
+      };
+    });
+
+    try {
+      return await Promise.race([
+        overBudget,
+        directories.labels.then((labels) => fits(labels.length)),
+      ]);
+    } finally {
+      onLabelPage = undefined;
+    }
+  };
+
+  try {
+    const [snapshot, assignments] = await Promise.all([
+      tenantSnapshot(directories),
+      readWindowAssignments(rows, read, labelsAllowBatches),
+    ]);
+
+    return {
+      snapshot,
+      labelsById: groupConversationLabels(assignments, snapshot.labels),
+    };
+  } catch (error) {
+    controller.abort();
+
+    throw error;
+  }
+}
+
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
   conversations: {
     count: countConversations,
@@ -909,7 +1196,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         );
       }
 
-      const { snapshot, labelsById } = await loadConversationContext();
+      const { snapshot, labelsById } = truncated
+        ? await truncatedWindowData(rows)
+        : await loadConversationContext();
 
       const conversations = rows.map((row) =>
         toConversation(row, snapshot, labelsById.get(row.id) ?? []),

@@ -330,6 +330,8 @@ describeLive("the Data API row cap", (stack) => {
       for (const table of [
         "support_conversation_labels",
         "support_conversations",
+        "support_agents",
+        "support_teams",
         "support_labels",
         "support_inboxes",
         "support_tickets",
@@ -340,20 +342,23 @@ describeLive("the Data API row cap", (stack) => {
       }
     });
 
-    async function staffClient() {
+    async function supportClient(role: "staff" | "donor") {
       return await userClient(stack, db, b.userId, {
         "x-asym-assignment": await membershipIdForRole(
           db,
           b.userId,
           b.tenantId,
-          "staff",
+          role,
         ),
         "x-asym-tenant": b.tenantId,
       });
     }
 
     it("lists every ticket past the cap once, newest first", async () => {
-      const tickets = await listSupportTickets(await staffClient(), b.tenantId);
+      const tickets = await listSupportTickets(
+        await supportClient("staff"),
+        b.tenantId,
+      );
 
       expect(tickets.map((ticket) => ticket.id)).toEqual(
         Array.from(
@@ -365,7 +370,7 @@ describeLive("the Data API row cap", (stack) => {
 
     it("lists every conversation past the cap once with its label", async () => {
       const conversations = await runWithSupportHubRequestContext(
-        { tenantId: b.tenantId, sessionClient: await staffClient() },
+        { tenantId: b.tenantId, sessionClient: await supportClient("staff") },
         () => supabaseSupportHubAdapter.conversations.list({}),
       );
 
@@ -377,6 +382,108 @@ describeLive("the Data API row cap", (stack) => {
       );
       expect(conversations.map((row) => row.labels.length)).toEqual(
         Array.from({ length: maxRows + 1 }, () => 1),
+      );
+    });
+
+    it("returns the conversation beyond the cap and its label only on the staff assignment", async () => {
+      const id = `conversation-${String(maxRows + 1).padStart(5, "0")}`;
+
+      const detail = async (role: "staff" | "donor") =>
+        await runWithSupportHubRequestContext(
+          { tenantId: b.tenantId, sessionClient: await supportClient(role) },
+          () => supabaseSupportHubAdapter.conversations.get(id),
+        );
+
+      await expect(detail("staff")).resolves.toMatchObject({
+        id,
+        tenantId: b.tenantId,
+        labels: [{ id: "label-cap", tenantId: b.tenantId }],
+      });
+      await expect(detail("donor")).resolves.toBeNull();
+    });
+
+    it("reads back current assignments and literal label IDs after staff writes", async () => {
+      const conversationId = "conversation-00001";
+      const assigneeAgentId = 'agent,("former")';
+      const teamId = "team +&";
+      const labelId = 'label,("one")\\';
+
+      await db.query(
+        `insert into public.support_agents (tenant_id, id, name, email)
+         values ($1, $2, 'Case worker', 'worker@internal')`,
+        [b.tenantId, assigneeAgentId],
+      );
+      await db.query(
+        `insert into public.support_teams (tenant_id, id, name, slug, initials)
+         values ($1, $2, 'Support', 'support', 'S')`,
+        [b.tenantId, teamId],
+      );
+      await db.query(
+        `insert into public.support_labels (tenant_id, id, name, slug)
+         values ($1, $2, 'New', 'new')`,
+        [b.tenantId, labelId],
+      );
+
+      const { conversations } = supabaseSupportHubAdapter;
+
+      await runWithSupportHubRequestContext(
+        { tenantId: b.tenantId, sessionClient: await supportClient("staff") },
+        async () => {
+          const assigned = await conversations.assign({
+            conversationId,
+            assigneeAgentId,
+            teamId,
+          });
+
+          expect(assigned.assignee).toMatchObject({
+            id: assigneeAgentId,
+            email: "worker@internal",
+          });
+          expect(assigned.team).toMatchObject({ id: teamId });
+
+          const added = await conversations.toggleLabel({
+            conversationId,
+            labelId,
+            mode: "add",
+          });
+
+          expect(added.labels.map(({ id }) => id)).toEqual([
+            "label-cap",
+            labelId,
+          ]);
+
+          await db.query(
+            `update public.support_agents set name = 'Renamed', is_active = false
+             where tenant_id = $1 and id = $2`,
+            [b.tenantId, assigneeAgentId],
+          );
+          await db.query(
+            `update public.support_labels set name = 'Reviewed' where tenant_id = $1 and id = $2`,
+            [b.tenantId, labelId],
+          );
+
+          const removed = await conversations.toggleLabel({
+            conversationId,
+            labelId: "label-cap",
+            mode: "remove",
+          });
+
+          expect(removed.assignee).toMatchObject({
+            id: assigneeAgentId,
+            name: "Renamed",
+          });
+          expect(removed.labels).toMatchObject([
+            { id: labelId, name: "Reviewed" },
+          ]);
+
+          const unassigned = await conversations.assign({
+            conversationId,
+            assigneeAgentId: null,
+            teamId: null,
+          });
+
+          expect(unassigned).toMatchObject({ assignee: null, team: null });
+        },
       );
     });
   });
