@@ -986,6 +986,65 @@ describe("attachment persistence after listing", () => {
     },
   );
 
+  const heldRetry = {
+    p_expected_tenant_id: TENANT_ID,
+    p_inbound_email_id: ROW_ID,
+    p_status: "failed",
+    p_attempts: 3,
+    p_count: null,
+    p_error: "inbound_attachments_retry_failed",
+  };
+
+  it.each([
+    ["the body step", () => completedSteps.slice(0, 1)],
+    ["the attachment step", () => completedSteps.slice(0, 2)],
+    [
+      "routing, after a listing that was not saved",
+      () => unconfirmedSteps().slice(0, 3),
+    ],
+    ["confirming the listing", () => unconfirmedSteps()],
+  ] as const)(
+    "ends a staff attachment retry as failed when an inactive organization holds it at %s",
+    async (_label, steps) => {
+      const mock = createInboundClientMock(retryRow, {
+        retryAttempt: 2,
+        tenantStatus: "suspended",
+      });
+
+      vi.stubGlobal("fetch", mock.handler);
+
+      const { result, error } = await new InngestTestEngine({
+        function: createInboundEmailProcessing(),
+      }).execute({
+        events: [retryEvent],
+        steps: steps(),
+      });
+
+      expect(error).toBeUndefined();
+      expect(result).toEqual({ held: true });
+      expect(mock.rpc).toHaveBeenCalledWith(
+        "inbound_email_record_attachments",
+        heldRetry,
+      );
+    },
+  );
+
+  it("leaves a pending staff retry alone when an ordinary run is held", async () => {
+    const mock = createInboundClientMock(retryRow, {
+      linkedRequestId: CLAIM_ID,
+      tenantStatus: "suspended",
+    });
+
+    vi.stubGlobal("fetch", mock.handler);
+
+    const { result } = await new InngestTestEngine({
+      function: createInboundEmailProcessing(),
+    }).execute({ events: [event] });
+
+    expect(result).toEqual({ held: true });
+    expect(mock.updates).toEqual([]);
+  });
+
   it("fails the failure handler, so it runs again, when the failed retry can't be saved", async () => {
     const mock = createInboundClientMock(retryRow, {
       retryAttempt: 2,
@@ -1523,6 +1582,87 @@ describe("inbound email workflow adapter (#294)", () => {
       body_retrieval_error: "provider returned empty body",
     });
     expect(mock.updates[0]?.values).not.toHaveProperty("body_retrieval_status");
+  });
+
+  it("saves reply headers while retrying a message with no text", async () => {
+    const mock = createInboundClientMock(inboundRow());
+
+    const provider = {
+      apiKey: "re_test",
+      fetchReceivedEmail: vi.fn().mockResolvedValue({
+        success: true,
+        data: {
+          text: " ",
+          html: null,
+          headers: [
+            { name: "Message-ID", value: "<reply@example.test>" },
+            { name: "In-Reply-To", value: "<parent@example.test>" },
+            {
+              name: "References",
+              value: "<first@example.test> <parent@example.test>",
+            },
+          ],
+        },
+      }),
+      fetchAttachments: vi.fn(),
+    };
+
+    await expect(
+      retrieveInboundBody(mock.client, provider, {
+        tenantId: TENANT_ID,
+        inboundEmailRowId: ROW_ID,
+      }),
+    ).rejects.toThrow(
+      "inbound_body_retrieval_failed: provider returned empty body",
+    );
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "inbound_email_record_body",
+      expect.objectContaining({
+        p_status: "attempt_failed",
+        p_message_id_header: "<reply@example.test>",
+        p_in_reply_to_header: "<parent@example.test>",
+        p_references_headers: ["<first@example.test>", "<parent@example.test>"],
+      }),
+    );
+  });
+
+  it("reports a write failure when saving headers without text", async () => {
+    const mock = createInboundClientMock(inboundRow(), {
+      updateError: { message: "private database detail" },
+    });
+
+    const provider = {
+      apiKey: "re_test",
+      fetchReceivedEmail: vi.fn().mockResolvedValue({
+        success: true,
+        data: {
+          text: "",
+          headers: [{ name: "In-Reply-To", value: "<parent@example.test>" }],
+        },
+      }),
+      fetchAttachments: vi.fn(),
+    };
+
+    await expect(
+      retrieveInboundBody(mock.client, provider, {
+        tenantId: TENANT_ID,
+        inboundEmailRowId: ROW_ID,
+      }),
+    ).rejects.toThrow(/^inbound_body_persist_failed$/);
+  });
+
+  it("reports a failed write when body retries are exhausted", async () => {
+    const mock = createInboundClientMock(inboundRow(), {
+      updateError: { message: "private database detail" },
+    });
+
+    await expect(
+      recordInboundProcessingFailure(
+        mock.client,
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+        "inbound_body_retrieval_failed",
+      ),
+    ).rejects.toThrow(/^inbound_body_failure_record_failed$/);
   });
 
   it("records the attempt and throws on body retrieval failure so the step retries", async () => {

@@ -7,6 +7,7 @@ import {
 import type { ColumnWait } from "@asym/lib/import/cells";
 
 import type { GivenRules, SentRules } from "./column-schemas";
+import { readAs } from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type { GivenColumn, ImportColumn } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
@@ -118,7 +119,7 @@ export function decidedColumns(
   | { readonly columns: readonly GivenColumn[] }
   | { readonly code: OutcomeCode } {
   const given = new Map(choices.map((choice) => [choice.column, choice]));
-  const kinds = new Map(fields.map(({ key, kind }) => [key, kind]));
+  const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
   const known = new Set(columns.map(({ column }) => column));
 
   if (

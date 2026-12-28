@@ -10,6 +10,7 @@ import { ConversationContactSidecar } from "./ConversationContactSidecar";
 import { ConversationInboxMove } from "./ConversationInboxMove";
 import { ConversationLabelMenu } from "./ConversationLabelMenu";
 import { ConversationMacrosMenu } from "./ConversationMacrosMenu";
+import { ConversationMoreMenu } from "./ConversationMoreMenu";
 import { ConversationPriorityMenu } from "./ConversationPriorityMenu";
 import { ConversationSlaChip } from "./ConversationSlaChip";
 import { ConversationSnoozeMenu } from "./ConversationSnoozeMenu";
@@ -68,6 +69,10 @@ export function ConversationHeader({
             <Check aria-hidden="true" className="text-success" />
             {isResolved ? "Resolved" : "Resolve"}
           </Button>
+          <ConversationMoreMenu
+            key={conversation.id}
+            conversationId={conversation.id}
+          />
           <Button
             type="button"
             variant="ghost"

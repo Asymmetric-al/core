@@ -81,8 +81,6 @@ function requireBox(
   box: { x: number; y: number; width: number; height: number } | null,
   label: string,
 ) {
-  expect(box, label).toBeTruthy();
-
   if (!box) {
     throw new Error(`Missing bounding box for ${label}.`);
   }
@@ -91,8 +89,6 @@ function requireBox(
 }
 
 function requireString(value: string | undefined, label: string): string {
-  expect(value, label).toBeDefined();
-
   if (value === undefined) {
     throw new Error(`Missing ${label}.`);
   }
@@ -411,6 +407,8 @@ const LABELS = [
   },
 ];
 
+const ADMIN_USER_ID = "e2e-admin-user";
+
 const AGENTS = [
   {
     id: "agent-morgan",
@@ -420,7 +418,7 @@ const AGENTS = [
     title: "Donor care",
   },
   {
-    id: "e2e-admin-user",
+    id: ADMIN_USER_ID,
     name: "Avery Admin",
     email: "avery@example.test",
     avatarUrl: null,
@@ -566,15 +564,21 @@ function inboxConversations(): ConversationFixture[] {
  */
 class SupportApiStub {
   readonly sent: SentRequest[] = [];
-  hasCurrentAgent = true;
+  private readonly agents: typeof AGENTS;
   macros: MacroFixture[];
   conversations: ConversationFixture[];
   private held: Promise<void> | null = null;
 
   constructor({
+    agents = AGENTS,
     macros = [],
     conversations = [],
-  }: { macros?: MacroFixture[]; conversations?: ConversationFixture[] } = {}) {
+  }: {
+    agents?: typeof AGENTS;
+    macros?: MacroFixture[];
+    conversations?: ConversationFixture[];
+  } = {}) {
+    this.agents = agents;
     this.macros = macros;
     this.conversations = conversations;
   }
@@ -589,11 +593,8 @@ class SupportApiStub {
    * it is answered, as a save that has not landed.
    */
   holdWrites() {
-    let release: () => void = () => undefined;
-
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     this.held = held;
 
@@ -748,7 +749,7 @@ class SupportApiStub {
 
   private read(path: string) {
     const access = {
-      agentId: this.hasCurrentAgent ? "e2e-admin-user" : null,
+      agentId: this.agents.find(({ id }) => id === ADMIN_USER_ID)?.id ?? null,
       canManageAll: true,
     };
 
@@ -782,11 +783,7 @@ class SupportApiStub {
       }
 
       case "agents": {
-        return {
-          agents: this.hasCurrentAgent
-            ? AGENTS
-            : AGENTS.filter((agent) => agent.id !== "e2e-admin-user"),
-        };
+        return { agents: this.agents };
       }
 
       case "teams": {
@@ -1890,8 +1887,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
     test(`Support composer: Ctrl+Enter in Reply and Internal note runs the send once and inserts no line break at ${viewport.label}`, async ({
       page,
     }, testInfo) => {
-      const api = new SupportApiStub({ conversations: inboxConversations() });
-      api.hasCurrentAgent = false;
+      const api = new SupportApiStub({
+        agents: AGENTS.filter(({ id }) => id !== ADMIN_USER_ID),
+        conversations: inboxConversations(),
+      });
+
       await api.install(page);
 
       const card = page.getByRole("button", {

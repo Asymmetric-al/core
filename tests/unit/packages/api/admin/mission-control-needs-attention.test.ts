@@ -66,6 +66,32 @@ describe("mission control needs attention read model", () => {
     });
   });
 
+  it.each([
+    "payment_event_deferred",
+    "payment_unmatched",
+    "payment_refund_review",
+    "payment_dispute",
+  ])("sends %s to the parked payments unless it names a gift", (issue_type) => {
+    const row = {
+      id: "item",
+      task_id: "task",
+      issue_type,
+      urgency: "high",
+      status: "open",
+      summary: "Review the payment.",
+      dedupe_key: "task-attention:task",
+      first_seen_at: "2026-05-26T00:00:00Z",
+      last_seen_at: "2026-05-26T01:00:00Z",
+    };
+
+    expect(mapNeedsAttentionRow({ ...row, details: null }).destination).toBe(
+      "parked_payments",
+    );
+    expect(
+      mapNeedsAttentionRow({ ...row, details: { contributionId: "gift" } }),
+    ).toMatchObject({ destination: null, contributionId: "gift" });
+  });
+
   it.each(["monthly_gifts", "stopping_monthly_gifts"])(
     "names an unconfirmed monthly gift request and keeps its destination %s",
     (destination) => {
@@ -97,7 +123,7 @@ describe("mission control needs attention read model", () => {
     ["recurring_skip_paid", "Paid on a skipped date"],
     ["recurring_pause_paid", "Paid while paused"],
     ["recurring_subscription_conflict", "Monthly gift status"],
-    ["recurring_resume_blocked", "Monthly gift still paused"],
+    ["recurring_resume_blocked", "Monthly gift restart"],
     ["recurring_collection_changed", "Monthly gift changed outside Core"],
     ["recurring_pause_overran", "Monthly gift not taken"],
   ])("names %s and sends it to the monthly gifts", (issue_type, label) => {

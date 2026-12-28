@@ -3,6 +3,7 @@
 import { getNavItemsByRole } from "@asym/config/navigation";
 import type { NavItem, Role } from "@asym/config/navigation";
 import { useOrganizationFundsSummary } from "@asym/database/hooks";
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   useShortcut,
   useShortcutHint,
@@ -19,9 +20,10 @@ import {
   useCommandState,
 } from "@asym/ui/components/shadcn/command";
 import { Kbd } from "@asym/ui/components/shadcn/kbd";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { Landmark, Search } from "lucide-react";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import {
   ALL_TIME_PERIOD,
@@ -35,6 +37,7 @@ import {
 import type { OrganizationFundSummary } from "@asym/database/types";
 
 const SEARCH_SHORTCUT = "mod+k";
+const WITHOUT_ACCENTS_SCORE = 0.99;
 
 interface NavigationCommand {
   title: string;
@@ -65,20 +68,40 @@ function fundCommand(fund: OrganizationFundSummary): NavigationCommand {
   };
 }
 
-function matchScore(command: NavigationCommand, query: string) {
-  const { title, parent, href, fund, keywords } = command;
-
+function textScore(
+  title: string,
+  value: string,
+  query: string,
+  keywords: readonly string[] = [],
+) {
   if (!query || title.toLowerCase() === query.toLowerCase()) {
     return 1;
   }
 
-  const label = parent ? `${parent} ${title}` : title;
+  return commandScore(value, query, [...keywords]);
+}
 
-  const value = fund
-    ? `${title} organization fund ${fund.id}`
-    : `${label} ${href}`;
+function matchScore(command: NavigationCommand, query: string) {
+  const { title, parent, href, fund, keywords } = command;
 
-  return commandScore(value, query, [...(keywords ?? [])]);
+  if (!fund) {
+    const label = parent ? `${parent} ${title}` : title;
+
+    return textScore(title, `${label} ${href}`, query, keywords);
+  }
+
+  const value = `${title} organization fund ${fund.id}`;
+
+  return Math.max(
+    textScore(title, value, query, keywords),
+    WITHOUT_ACCENTS_SCORE *
+      textScore(
+        foldForSearch(title),
+        foldForSearch(value),
+        foldForSearch(query),
+        keywords,
+      ),
+  );
 }
 
 function rankGroup(
@@ -100,6 +123,7 @@ function rankGroup(
 interface FundResults {
   funds?: OrganizationFundSummary[];
   fundPeriod?: string;
+  fundNotice?: ReactNode;
 }
 
 interface NavigationResultsProps {
@@ -167,6 +191,7 @@ function NavigationResults({
   onSelect,
   funds,
   fundPeriod,
+  fundNotice,
 }: NavigationResultsProps & FundResults) {
   const pinned = pinnedOrganizationFunds(funds ?? []);
   const pinnedIds = new Set(pinned.map((fund) => fund.id));
@@ -192,7 +217,11 @@ function NavigationResults({
       ].sort((a, b) => b.score - a.score)
     : [pins, pages];
 
-  return groups
+  const hasFundMatches = groups.some(
+    (group) => group !== pages && group.score > 0,
+  );
+
+  const options = groups
     .filter(({ score }) => score > 0)
     .map(({ heading, matches }) => (
       <CommandGroup key={heading} heading={heading}>
@@ -207,16 +236,63 @@ function NavigationResults({
         ))}
       </CommandGroup>
     ));
+
+  return (
+    <>
+      {hasFundMatches && fundNotice}
+      <CommandList>
+        <CommandEmpty>No matching pages. Try another page name.</CommandEmpty>
+        {options}
+      </CommandList>
+    </>
+  );
 }
 
 function NavigationResultsWithFunds(props: NavigationResultsProps) {
-  const { summary } = useOrganizationFundsSummary(ALL_TIME_PERIOD);
+  const noticeId = useId();
+
+  const { summary, isError, isLoading, onRefresh } =
+    useOrganizationFundsSummary(ALL_TIME_PERIOD);
+
+  const { failureView, error, retry, retrying, failedRetries } = useLoadRetry({
+    error: isError && summary !== null,
+    loading: isLoading,
+    onRetry: () => onRefresh({ cancelRefetch: false }),
+    landing: () => props.inputRef.current,
+  });
+
+  const fundNotice = error ? (
+    <div
+      ref={failureView}
+      className="flex shrink-0 items-center gap-2 border-b px-3 py-2 text-sm"
+    >
+      <span key={failedRetries} role="alert" id={noticeId}>
+        Organization fund amounts may be out of date.
+      </span>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-describedby={noticeId}
+        aria-busy={retrying}
+        aria-disabled={retrying}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.stopPropagation();
+          }
+        }}
+        onClick={retry}
+      >
+        {retrying ? "Retrying…" : "Retry"}
+      </Button>
+    </div>
+  ) : null;
 
   return (
     <NavigationResults
       {...props}
       funds={summary?.funds}
       fundPeriod={fundPeriodText(summary?.completeness)}
+      fundNotice={fundNotice}
     />
   );
 }
@@ -320,18 +396,15 @@ export function MissionControlNavigationSearch({
           value={query}
           onValueChange={setQuery}
         />
-        <CommandList>
-          <CommandEmpty>No matching pages. Try another page name.</CommandEmpty>
-          <Results
-            inputRef={inputRef}
-            items={items}
-            query={query.trim()}
-            onSelect={(href) => {
-              setOpen(false);
-              onNavigate(href);
-            }}
-          />
-        </CommandList>
+        <Results
+          inputRef={inputRef}
+          items={items}
+          query={query.trim()}
+          onSelect={(href) => {
+            setOpen(false);
+            onNavigate(href);
+          }}
+        />
       </CommandDialog>
     </>
   );

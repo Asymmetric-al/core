@@ -365,6 +365,35 @@ test("requires a new review when a competing move changes the source inbox", asy
   });
 });
 
+test("withdraws the conversation when the move confirms it is missing and the next read fails", async () => {
+  const { move, reads } = mount();
+  const { reason, submit } = await chooseDestination();
+  move.mockResolvedValueOnce(
+    markRouteRefusal(
+      Response.json(
+        {
+          status: "failed",
+          code: "conversation_not_found",
+          error: "This conversation is not available to move.",
+        },
+        { status: 404 },
+      ),
+    ),
+  );
+  reads.set("/api/admin/support/conversations", () =>
+    Response.json({ conversations: [] }),
+  );
+  reads.set("/api/admin/support/conversations/conv-1", () =>
+    Response.json({ error: "Failed to load conversation." }, { status: 500 }),
+  );
+  fireEvent.change(reason, { target: { value: "Wrong inbox" } });
+  fireEvent.click(submit);
+  await screen.findByText("Couldn’t load conversation");
+  expect(screen.queryByText(conversation.subject)).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(move).toHaveBeenCalledOnce();
+});
+
 test("shows a staff refusal in the dialog without claiming a move or retrying it", async () => {
   const { move, close } = mount();
   move.mockResolvedValueOnce(

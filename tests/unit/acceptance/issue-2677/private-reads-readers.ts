@@ -321,6 +321,18 @@ export const FUNCTION_READS: FunctionRead[] = [
     MONEY_STAFF,
     new RegExp(String(GIFT_CENTS)),
   ),
+  read(
+    "read_payouts",
+    `${organization}, ${id("entity")}, null, null, 50`,
+    MONEY_STAFF,
+    new RegExp(String(GIFT_CENTS)),
+  ),
+  read(
+    "read_payout",
+    `${organization}, ${id("entity")}, 'po_al3552', null, 50`,
+    MONEY_STAFF,
+    new RegExp(String(GIFT_CENTS)),
+  ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
   read(
     "missionary_giving_summary",
@@ -349,6 +361,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("missionary_posted_lines_page", "", ["worker"]),
   read("missionary_recent_gifts", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
+  read("missionary_removed_update_readers", list("donorRecord"), ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
   read(
@@ -493,6 +506,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_receipt_file_projection", id("donation"), MONEY_STAFF),
   read("staff_recurring_commitments", organization, STAFF),
   read("staff_staged_gift_holds", id("staged"), STAFF, /large_gift/),
+  read("staff_update_readers", id("workerRecord"), STAFF),
   read(
     "staff_worker_legacy_gifts",
     `${id("workerRecord")}, now() - interval '1 day'`,
@@ -511,6 +525,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   admin_workflow_run_summaries: "background work of the organization",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
+  crm_notes_page:
+    "CRM notes with the name of the person a note is linked to, never a gift, an amount or an image",
   current_assignment_legal_entities:
     "the legal entities the caller's own assignment may act in",
   current_user_suspended_donor_assignments: "the caller's own memberships",
@@ -710,8 +726,12 @@ export const CHANGES_SOMETHING = {
   set_organization_fund_code: FUND,
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,
+  set_partner_update_access:
+    "ends or restores a partner's reading of a missionary's partners-only updates",
   set_recurring_pm: RECURRING,
   skip_recurring_gift: RECURRING,
+  staff_set_update_reader:
+    "ends or restores a person's reading of a missionary's partners-only updates",
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,

@@ -3,7 +3,10 @@
 "use no memo";
 
 import { custodyImageSource } from "@asym/database/media-address";
-import { useLocaleFormat } from "@asym/lib/hooks";
+import {
+  useIsHydrated,
+  useLocaleFormat,
+} from "@asym/lib/hooks/use-locale-format";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -239,7 +242,7 @@ export function PostComposerActions({
                   Public · supporters
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="partners">
-                  Partners only · approved followers
+                  Partners only · givers and approved followers
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
@@ -324,7 +327,7 @@ function PostComposerCard({
 
   const composerDescription =
     vm.postPrivacy === "partners"
-      ? "Only approved followers may see this in their Updates feed after publication and approval."
+      ? "Only people who have given to you and approved followers may see this in their Updates feed after publication and approval."
       : "Supporters may see this in their Updates feed after publication and approval.";
 
   return (
@@ -675,7 +678,7 @@ function deleteDescription(pending: Post | null) {
 
   const readers =
     pending && normalizeVisibility(pending.visibility) === "partners"
-      ? "Approved followers"
+      ? "People who have given to you and approved followers"
       : "Supporters";
 
   return `${readers} will no longer see it, and its reactions and comments will be lost.`;
@@ -831,6 +834,7 @@ export function WorkerFeedPageView({
 }: {
   vm: ReturnType<typeof useWorkerFeedPageView>;
 }) {
+  const hydrated = useIsHydrated();
   const checkingAccount = useRetainedDraftSessionPending();
 
   const {
@@ -840,6 +844,10 @@ export function WorkerFeedPageView({
     requestDelete,
     finalFocus,
   } = useDeleteFocusReturn(vm);
+
+  if (!hydrated) {
+    return <UpdatesLoadingState />;
+  }
 
   if (!vm.canRead) {
     return checkingAccount ? (

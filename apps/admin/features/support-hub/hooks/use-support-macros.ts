@@ -16,7 +16,6 @@ interface UseSupportMacrosReturn {
   isReady: boolean;
   isError: boolean;
   isStale: boolean;
-  /** Loads the data again, e.g. after a failed load. */
   refetch: () => Promise<SupportReadOutcome>;
 }
 

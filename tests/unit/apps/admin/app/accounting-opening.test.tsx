@@ -168,6 +168,7 @@ interface World {
   write: "applied" | "lost" | "stored_then_lost" | Response;
   unread: boolean;
   uploads: { body: unknown; route: string }[];
+  fileStarting: Response | null;
   fileKeeping: Response | null;
   fileKeptThenLost: boolean;
 }
@@ -180,6 +181,7 @@ const usual = (): World => ({
   write: "applied",
   unread: false,
   uploads: [],
+  fileStarting: null,
   fileKeeping: null,
   fileKeptThenLost: false,
 });
@@ -320,6 +322,7 @@ const reviewNow = (now: Kept): OpeningReview => {
     ),
     fundChoices: [...NAMES].map(([fundId, fundName]) => ({ fundId, fundName })),
     files: [],
+    filesCanBeAdded: true,
     giftsBefore: [],
     openDisputes: [],
     version: now.preparation,
@@ -391,10 +394,13 @@ function post(url: string, init: RequestInit) {
     world.uploads.push({ route, body: bodyOf(init) });
 
     if (route === "files") {
-      return Response.json({
-        fileId: LETTER,
-        uploadUrl: "https://files.example.test/one",
-      });
+      return (
+        world.fileStarting?.clone() ??
+        Response.json({
+          fileId: LETTER,
+          uploadUrl: "https://files.example.test/one",
+        })
+      );
     }
 
     if (route === "files/keep" && world.fileKeptThenLost) {
@@ -1324,6 +1330,148 @@ describe("AL-3702: the files that show a balance", () => {
   });
 });
 
+describe("AL-2437: the files of an opening while none can be added", () => {
+  const CLOSED_FILES =
+    "Files can’t be added yet. Asym can’t scan files for viruses yet, so this stays closed until it can.";
+
+  const HAS_TO_WAIT =
+    "Files can’t be added yet, so what needs a file that isn’t here has to wait.";
+
+  const NOT_SCANNED = "Files are type checked, not scanned for viruses.";
+
+  const kept = {
+    fileId: LETTER,
+    shows: "donor_terms",
+    label: "Letter of the trust",
+    keptAt: "2026-12-23T10:00:00Z",
+    keptByName: null,
+  } satisfies OpeningReview["files"][number];
+
+  it("offers no way to add one and says why", async () => {
+    keep();
+    world.review = { filesCanBeAdded: false };
+    const view = await opening();
+
+    const files = within(
+      view.getByRole("region", { name: "Files that show your balances" }),
+    );
+
+    expect(files.getByText(CLOSED_FILES)).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Add a file" })).toBeNull();
+    expect(view.getByRole("button", { name: "Add a line" })).toBeTruthy();
+  });
+
+  it("still gives out a file that is here, and says that it wasn't scanned", async () => {
+    keep();
+    world.review = { filesCanBeAdded: false, files: [kept] };
+    const view = await opening();
+    expect(
+      view.getByRole("button", { name: "Download file Letter of the trust" }),
+    ).toBeTruthy();
+    expect(view.getByText(NOT_SCANNED)).toBeTruthy();
+  });
+
+  it("says at a restricted line and above that the file has to wait, and sends nobody to a button that isn't there", async () => {
+    keep({ lines: [BANK, line({ account: "3100", balance: -125_000 })] });
+    world.review = {
+      filesCanBeAdded: false,
+      findings: [finding("evidence_missing", { line: 2 })],
+    };
+    const view = await opening();
+    const above = view.getByText("1 thing is still missing").parentElement;
+    expect(above?.textContent).toContain(HAS_TO_WAIT);
+    expect(view.getAllByText(HAS_TO_WAIT)).toHaveLength(2);
+
+    click(view, "Change line 2");
+    expect(
+      view.getByRole("combobox", {
+        name: "Which file proves this restriction?",
+      }),
+    ).toHaveProperty("disabled", false);
+    expect(view.queryByText(/You add files under/u)).toBeNull();
+    expect(
+      view.getByText(
+        "Files can’t be added yet. You can save this line now, and choose its file once that opens.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("points at a line to the files that are here already", async () => {
+    keep({ lines: [BANK, line({ account: "3100", balance: -125_000 })] });
+    world.review = {
+      filesCanBeAdded: false,
+      files: [kept],
+      findings: [finding("evidence_missing", { line: 2 })],
+    };
+    const view = await opening();
+    click(view, "Change line 2");
+    expect(
+      view.getByText(
+        "New files can’t be added yet. Choose one that is here, or save this line now and choose its file once that opens.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says so for a list of unpaid bills, and not for what needs no file", async () => {
+    keep(COMPLETE);
+    world.review = {
+      filesCanBeAdded: false,
+      findings: [finding("source_missing", { line: 1 })],
+    };
+    const other = await opening();
+    expect(other.queryByText(HAS_TO_WAIT)).toBeNull();
+    cleanup();
+
+    world.review = {
+      filesCanBeAdded: false,
+      findings: [finding("bills_missing", { line: 1 })],
+    };
+    const bills = await opening();
+    expect(bills.getAllByText(HAS_TO_WAIT)).toHaveLength(2);
+  });
+
+  it("says why when the server takes no files any more", async () => {
+    keep();
+    const view = await opening();
+    click(view, "Add a file");
+    await givenFile(
+      view.getByLabelText("File"),
+      new File(["%PDF-1.7"], "letter.pdf", { type: "application/pdf" }),
+    );
+    choose(view, "What does it show?", "The terms the donors accepted");
+    type(view.getByRole("textbox", { name: "Name" }), "Letter");
+    world.fileStarting = Response.json(
+      { code: "file_uploads_closed", error: CLOSED_FILES },
+      { status: 409, headers: { "x-asym-route-refusal": "1" } },
+    );
+    click(view, "Add file");
+    await view.findByText("The file wasn’t added");
+    expect(view.getByText(CLOSED_FILES)).toBeTruthy();
+    expect(world.uploads.map(({ route }) => route)).toEqual(["files"]);
+  });
+
+  it("says at the field and above the list that files are type checked, not scanned, once they can be added", async () => {
+    keep();
+    world.review = {
+      files: [kept],
+      findings: [finding("evidence_missing", { line: 1 })],
+    };
+    const view = await opening();
+    expect(view.queryByText(CLOSED_FILES)).toBeNull();
+    expect(view.queryByText(HAS_TO_WAIT)).toBeNull();
+    expect(view.getByText(NOT_SCANNED)).toBeTruthy();
+    click(view, "Add a file");
+
+    const described = (
+      view.getByLabelText("File").getAttribute("aria-describedby") ?? ""
+    )
+      .split(" ")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent);
+
+    expect(described.join(" ")).toContain(NOT_SCANNED);
+  });
+});
+
 describe("AL-3702: stating and approving an opening", () => {
   it("asks for the statement once nothing is missing, and saves it as its own version", async () => {
     keep(COMPLETE);
@@ -1550,6 +1698,193 @@ describe("AL-3702: a change to an opening that didn't end well", () => {
     await waitFor(() => {
       expect(view.getAllByText("$2,000.00 debit").length).toBeGreaterThan(0);
     });
+  });
+});
+
+describe("AL-3702: where a person is once something is saved", () => {
+  const press = (view: Section, name: string) => {
+    act(() => view.getByRole("button", { name }).focus());
+    click(view, name);
+  };
+
+  const frameBeforeThePage = () => {
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => {
+      queueMicrotask(() => draw(0));
+
+      return 0;
+    });
+  };
+
+  const anotherPartAnswersLast = () => {
+    frameBeforeThePage();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const response = await answer(url, init);
+
+      if (sent.length > 0 && url === `${URL_OF}/policy`) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 30);
+        });
+      }
+
+      return response;
+    });
+  };
+
+  const ORDERS: [string, () => void][] = [
+    ["the frame comes before the page shows it", frameBeforeThePage],
+    ["another part of the page answers last", anotherPartAnswersLast],
+  ];
+
+  const SAVES: [string, (view: Section) => Promise<void> | void, RegExp][] = [
+    [
+      "an amount",
+      (view) => {
+        click(view, "Change line 2");
+        amount(view, OPENS, "Credit", "1000");
+        press(view, "Save line");
+      },
+      /^Line 2 3000 Net assets$/u,
+    ],
+    [
+      "another fund",
+      async (view) => {
+        click(view, "Change line 2");
+        await pick(view, "Fund", "Wells");
+        press(view, "Save line");
+      },
+      /^Line 2 3000 Net assets$/u,
+    ],
+    [
+      "a new line",
+      async (view) => {
+        click(view, "Add a line");
+        await pick(view, "Account", "1000 Bank account");
+        press(view, "Save line");
+      },
+      /^Line 3 1000 Bank account$/u,
+    ],
+    [
+      "a line less",
+      (view) => {
+        click(view, "Remove line 1");
+        press(view, "Remove line");
+      },
+      /^Balances on/u,
+    ],
+    [
+      "other answers",
+      (view) => {
+        click(view, "Change these answers");
+        choose(view, "On which day should the books open?", "January 1, 2027");
+        press(view, "Save answers");
+      },
+      /^What was prepared$/u,
+    ],
+    [
+      "the answer about the old books",
+      (view) => {
+        choose(
+          view,
+          "Do the old books hold anything dated on or after the opening?",
+          "Yes, they do",
+        );
+        press(view, "Save answer");
+      },
+      /^Your old books$/u,
+    ],
+    [
+      "the statement",
+      (view) => {
+        fireEvent.click(
+          view.getByRole("checkbox", { name: STATEMENTS.exist.text }),
+        );
+        press(view, "Save statement");
+      },
+      /^What was prepared$/u,
+    ],
+  ];
+
+  describe.each(ORDERS)("when %s", (_order, comeInThatOrder) => {
+    it.each(SAVES)("is at %s", async (_saved, save, place) => {
+      keep(COMPLETE, { outsideBooks: "exist" });
+      const view = await opening();
+      comeInThatOrder();
+      await save(view);
+      await view.findByText(/^Version 2, saved/u);
+      await waitFor(() =>
+        expect(
+          view.queryByRole("button", { name: /^(?:Saving|Removing)…$/u }),
+        ).toBeNull(),
+      );
+      await focused(place);
+      expect(sent).toHaveLength(1);
+    });
+  });
+
+  it("isn't taken back to the line of the save before", async () => {
+    keep({ lines: [BANK, RESERVES, line({ fundId: WELLS })] });
+    const view = await opening();
+    const waiting: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => {
+      waiting.push(draw);
+
+      if (waiting.length > 1) {
+        queueMicrotask(() => {
+          for (const one of waiting.splice(0)) {
+            one(0);
+          }
+        });
+      }
+
+      return 0;
+    });
+    click(view, "Change line 2");
+    amount(view, OPENS, "Credit", "1000");
+    press(view, "Save line");
+    await view.findByText(/^Version 2, saved/u);
+    await focused(/^Line 2/u);
+    click(view, "Remove line 1");
+    press(view, "Remove line");
+    await view.findByText(/^Version 3, saved/u);
+    await focused(/^Balances on/u);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("stays where they went while it was being saved", async () => {
+    keep(COMPLETE);
+    const view = await opening();
+    fireEvent.click(view.getByRole("checkbox", { name: STATEMENTS.none.text }));
+    const arrive = slowly();
+    press(view, "Save statement");
+    const elsewhere = view.getByRole("button", { name: "Add a file" });
+    act(() => elsewhere.focus());
+    await arrive();
+    await view.findByText(/^Version 2, saved/u);
+    await reload();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("isn't fetched back when the page can show the new line only much later", async () => {
+    keep(COMPLETE);
+    const view = await opening();
+    click(view, "Add a line");
+    await pick(view, "Account", "1000 Bank account");
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        world.unread = true;
+      }
+
+      return await answer(url, init);
+    });
+    press(view, "Save line");
+    await view.findByText("These may be out of date");
+    await focused(/^Balances on/u);
+    act(() => view.getByRole("heading", { name: /^Balances on/u }).blur());
+    world.unread = false;
+    await reload();
+    await view.findByRole("heading", { name: /^Line 3 1000 Bank account$/u });
+    await reload();
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

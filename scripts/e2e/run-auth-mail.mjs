@@ -52,7 +52,6 @@ const LINK_ISSUER_NAMES = { SECRET_KEY: "SUPABASE_SECRET_KEY" };
 const START_HINT =
   "Start the local stack first: `bun run supabase -- start` (see docs/guides/development/getting-started.md).";
 
-/** The CLI arguments that print the stack's values. */
 export function statusArguments(env = process.env) {
   const workdir = env.AUTH_MAIL_SUPABASE_WORKDIR?.trim();
 

@@ -45,6 +45,9 @@ export const CHANGE_TITLES: Record<BankChange["kind"], ChangeTitles> = {
   },
 };
 
+export const FILES_NOT_SCANNED =
+  "Files are type checked, not scanned for viruses.";
+
 export const counted = (count: number, one = "row", many = `${one}s`) =>
   `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 
@@ -69,12 +72,16 @@ export const rowsInWords = (
   }`;
 };
 
-export function changedWords(changed: BankChanged) {
+export function changedWords(changed: BankChanged, filesCanBeAdded: boolean) {
   switch (changed.kind) {
     case "account": {
       return {
         title: "The account was added",
-        details: ["You can import a statement for it now."],
+        details: [
+          filesCanBeAdded
+            ? "You can import a statement for it now."
+            : "You can confirm by hand what it shows.",
+        ],
       };
     }
 

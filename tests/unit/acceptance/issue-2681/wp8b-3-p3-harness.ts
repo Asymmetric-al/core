@@ -35,7 +35,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 type Row = ReturnType<typeof readRow>;
 
 type Filter = {
-  op: "eq" | "neq" | "gt" | "lte" | "ilike" | "is" | "in" | "notnull";
+  op: "eq" | "neq" | "gt" | "lte" | "gte" | "ilike" | "is" | "in" | "notnull";
   col: string;
   val: unknown;
 };
@@ -65,6 +65,14 @@ function param(value: unknown) {
 }
 
 function column(name: string, base?: string) {
+  if (name === "metadata->>inboundEmailId") {
+    return "metadata->>'inboundEmailId'";
+  }
+
+  if (name === "metadata->>dispatchRequestId") {
+    return "metadata->>'dispatchRequestId'";
+  }
+
   const [owner, col] = name.includes(".") ? name.split(".") : [base, name];
 
   return owner ? `${ident(owner)}.${ident(col)}` : ident(col);
@@ -88,7 +96,14 @@ function whereOf(filters: Filter[], values: unknown[], base?: string) {
       return `${col} = ANY($${values.length})`;
     }
 
-    const op = { eq: "=", neq: "<>", gt: ">", lte: "<=", ilike: "ILIKE" }[f.op];
+    const op = {
+      eq: "=",
+      neq: "<>",
+      gt: ">",
+      lte: "<=",
+      gte: ">=",
+      ilike: "ILIKE",
+    }[f.op];
 
     return `${col} ${op} $${values.length}`;
   });
@@ -407,6 +422,11 @@ export function serviceClient(url: string, session?: SessionContext) {
       }
       lte(col: string, val: unknown) {
         filters.push({ op: "lte", col, val });
+
+        return this;
+      }
+      gte(col: string, val: unknown) {
+        filters.push({ op: "gte", col, val });
 
         return this;
       }

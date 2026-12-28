@@ -22,14 +22,19 @@ const LOCATION = {
   updated_at: "2026-09-15T12:00:00.000Z",
 };
 
-const fetchMock = vi.fn(async (_input: string | URL) => ({
-  ok: true,
-  status: 200,
-  json: async () => ({
-    locations: [LOCATION],
-    linkedEntities: { missionaries: [], projects: [] },
-  }),
-}));
+function locationsResponse(title: string, fullName: string) {
+  return Response.json({
+    locations: [{ ...LOCATION, title }],
+    linkedEntities: {
+      missionaries: [{ id: "worker", full_name: fullName }],
+      projects: [],
+    },
+  });
+}
+
+const fetchMock = vi.fn(async (_input: string | URL) =>
+  locationsResponse(LOCATION.title, "Wren"),
+);
 
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
@@ -44,7 +49,10 @@ async function loadLocations() {
   const collections =
     await import("../../../../packages/database/collections/admin-locations");
 
-  function LocationsProbe() {
+  const { QueryProvider } =
+    await import("../../../../packages/database/providers/query-provider");
+
+  function LocationList() {
     const { data, isLoading, isError } = hooks.useLocations();
 
     if (isLoading) {
@@ -64,8 +72,25 @@ async function loadLocations() {
     );
   }
 
+  function Directory() {
+    const { data } = hooks.useLinkedEntities();
+
+    return <p>{data?.missionaries[0]?.full_name}</p>;
+  }
+
+  function LocationsProbe() {
+    return (
+      <QueryProvider>
+        <LocationList />
+        <Directory />
+      </QueryProvider>
+    );
+  }
+
   return {
     LocationsProbe,
+    QueryProvider,
+    hooks,
     collection: collections.adminLocationsCollection,
   };
 }
@@ -102,7 +127,7 @@ test("renders the loading state on the server and starts no request", async () =
   expect(collection.status).toBe("idle");
 });
 
-test("hydrates the server's loading state without a mismatch, then loads in the browser", async () => {
+test("hydrates without a mismatch and loads the map and editor in one GET", async () => {
   const { LocationsProbe } = await loadLocations();
 
   const html = renderToString(<LocationsProbe />);
@@ -127,8 +152,47 @@ test("hydrates the server's loading state without a mismatch, then loads in the 
   expect(recoverableErrors).toEqual([]);
   const item = await screen.findByRole("listitem", {}, { timeout: 2000 });
   expect(item.textContent).toBe("Nairobi team house");
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+  await expect(screen.findByText("Wren")).resolves.toBeDefined();
+  expect(fetchMock).toHaveBeenCalledOnce();
   expect(String(fetchMock.mock.calls[0]?.[0])).toBe("/api/admin/locations");
+});
+
+test("shares a transient retry and refreshes both projections on a map refetch", async () => {
+  const { hooks, QueryProvider } = await loadLocations();
+  fetchMock.mockRejectedValueOnce(new TypeError("Network unavailable"));
+
+  const { result } = renderHook(
+    () => ({
+      locations: hooks.useLocations(),
+      directory: hooks.useLinkedEntities(),
+    }),
+    { wrapper: QueryProvider },
+  );
+
+  await waitFor(
+    () => {
+      expect(result.current.locations.data?.[0]?.title).toBe(LOCATION.title);
+      expect(result.current.directory.data?.missionaries[0]?.full_name).toBe(
+        "Wren",
+      );
+    },
+    { timeout: 3000 },
+  );
+  expect.soft(fetchMock).toHaveBeenCalledTimes(2);
+
+  fetchMock.mockClear();
+  fetchMock.mockResolvedValueOnce(locationsResponse("Updated house", "Robin"));
+  await act(async () => {
+    await result.current.locations.refetch();
+  });
+
+  await waitFor(() => {
+    expect(result.current.locations.data?.[0]?.title).toBe("Updated house");
+    expect(result.current.directory.data?.missionaries[0]?.full_name).toBe(
+      "Robin",
+    );
+  });
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 test("preserves the location, linked directory fields and both invalidations on save and delete", async () => {

@@ -127,7 +127,7 @@ export const bankEvidenceRow = z
     observations: row.observations,
     hasMore: row.has_more,
   }))
-  .pipe(bankEvidenceSchema);
+  .pipe(bankEvidenceSchema.omit({ filesCanBeAdded: true }));
 
 const shownRow = z
   .object({

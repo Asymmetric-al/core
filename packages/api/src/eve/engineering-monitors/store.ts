@@ -22,7 +22,7 @@ import type { JsonObject } from "@asym/database/types";
 
 const configRowSchema = z.object({
   id: z.string(),
-  tenant_id: z.uuid(),
+  tenant_id: z.guid(),
   monitor_type: z.enum(EVE_ENGINEERING_MONITOR_TYPES),
   enabled: z.boolean(),
   paused: z.boolean(),
@@ -48,14 +48,14 @@ const configRowSchema = z.object({
   policy_version: z.number().int().positive(),
   checkpoint: z.string().nullable(),
   next_run_at: z.string(),
-  lease_token: z.uuid().nullable().optional(),
+  lease_token: z.guid().nullable().optional(),
 });
 
 const findingRowSchema = z.object({
-  id: z.uuid(),
-  tenant_id: z.uuid(),
+  id: z.guid(),
+  tenant_id: z.guid(),
   monitor_id: z.string(),
-  run_id: z.uuid(),
+  run_id: z.guid(),
   signal_type: z.enum(EVE_ENGINEERING_MONITOR_TYPES),
   target_id: z.string(),
   target_revision: z.string(),
@@ -353,7 +353,7 @@ export async function listDueEveEngineeringMonitorsForWorker(input: {
   }
 
   return z
-    .array(z.object({ id: z.string(), tenant_id: z.uuid() }))
+    .array(z.object({ id: z.string(), tenant_id: z.guid() }))
     .parse(data ?? [])
     .map((row) => ({ id: row.id, tenantId: row.tenant_id }));
 }
@@ -567,7 +567,7 @@ export async function loadEveEngineeringMonitorAdminView(input: {
     recentRuns: z
       .array(
         runSummaryRowSchema.extend({
-          id: z.uuid(),
+          id: z.guid(),
           monitor_id: z.string(),
           reason: z.string().nullable(),
           started_at: z.string(),

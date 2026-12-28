@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-2113 (20270357366540): a message that a person wrote is stored finished, inside the command of its own source, and is checked again when a worker claims it. private.mail_open_frozen, private.frozen_mail_state and private.mail_sender_refs are postgres-owned invokers: they run with the guard's rights, on tables it already reads and on private.mail_frozen_messages. private.mail_restriction is a postgres-owned SECURITY DEFINER function with an empty search path, because the guard holds nothing on public.email_suppressions or on the contact choices of public.donors. It refuses any organization but the entered one, and answers whether the address may get this mail and why, never an address."
+  ],
+  "entries": [
+    "private.frozen_mail_state(uuid,text,uuid,uuid) EXECUTE",
+    "private.mail_open_frozen(uuid,jsonb,jsonb) EXECUTE",
+    "private.mail_restriction(uuid,text,boolean,uuid) EXECUTE",
+    "private.mail_sender_refs(uuid) EXECUTE"
+  ]
+}

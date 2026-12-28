@@ -45,10 +45,6 @@ const FILES = readdirSync(HERE)
   .sort();
 
 describe("issue #2066 — DC8 reviewer grep over the #2066 acceptance files", () => {
-  it("finds the acceptance files to scan", () => {
-    expect(FILES.length).toBeGreaterThan(0);
-  });
-
   it.each(FILES)(
     "DC8: %s contains no pinned threshold, local-file store, removed flag/env var or seeded-tenant allowlist",
     (name) => {

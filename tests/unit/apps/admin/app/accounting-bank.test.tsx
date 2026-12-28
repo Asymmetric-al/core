@@ -42,6 +42,10 @@ const ROW = "d0000000-0000-4000-8000-000000000001";
 const SEEN = "d0000000-0000-4000-8000-000000000002";
 const BANK = "/api/admin/accounting/bank";
 const UPLOAD = "https://files.example.test/upload/one";
+const NOT_SCANNED = "Files are type checked, not scanned for viruses.";
+
+const CLOSED =
+  "Files can’t be added yet. Asym can’t scan files for viruses yet, so this stays closed until it can.";
 
 const statement: BankStatement = {
   statementId: MARCH,
@@ -110,6 +114,7 @@ const usualEvidence: BankEvidence = {
   statements: [statement],
   observations: [fromBank, byHand],
   hasMore: false,
+  filesCanBeAdded: true,
 };
 
 const columns = {
@@ -467,6 +472,20 @@ describe("AL-1086: what the bank activity shows", () => {
     ).toBe("Download file");
   });
 
+  it("says beside the files that they are type checked, not scanned", async () => {
+    const view = await ready();
+    const list = view.getByRole("region", { name: "Statements" });
+
+    expect(within(list).getByText(NOT_SCANNED)).toBeTruthy();
+    expect(list.textContent).not.toMatch(/\b(?:safe|clean)\b/iu);
+  });
+
+  it("says nothing about files to a person who can open none", async () => {
+    const view = await ready(false);
+    expect(view.getByRole("region", { name: "Statements" })).toBeTruthy();
+    expect(view.queryByText(NOT_SCANNED)).toBeNull();
+  });
+
   it("offers no change to a person who may only read", async () => {
     const view = await ready(false);
     expect(view.getByText("DEPOSIT 0330")).toBeTruthy();
@@ -476,6 +495,88 @@ describe("AL-1086: what the bank activity shows", () => {
         name: /Import|Confirm|Add|Replace|Withdraw|Download/u,
       }),
     ).toBeNull();
+  });
+
+  it("offers no way to add a file while that is closed, and says why", async () => {
+    answers.GET = found({ filesCanBeAdded: false });
+    const view = await ready();
+    expect(view.getByText(CLOSED)).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Import a statement" }),
+    ).toBeNull();
+    expect(
+      view.queryByRole("button", { name: /^Replace the statement/u }),
+    ).toBeNull();
+
+    for (const name of [
+      "Confirm by hand",
+      "Add a bank account",
+      /^Replace the confirmation/u,
+      /^Withdraw the statement/u,
+      /^Download file of/u,
+    ]) {
+      expect(view.getByRole("button", { name })).toBeTruthy();
+    }
+
+    expect(view.getByText(NOT_SCANNED)).toBeTruthy();
+  });
+
+  it("promises no import while that is closed, before an account and after", async () => {
+    answers.GET = found({
+      accounts: [],
+      statements: [],
+      observations: [],
+      filesCanBeAdded: false,
+    });
+    const view = await ready();
+    expect(view.queryByText(/import/iu)).toBeNull();
+    expect(
+      view.getByText("Add a bank account to confirm by hand what it shows."),
+    ).toBeTruthy();
+    click(view, "Add a bank account");
+    expect(
+      view.getByText(/^This only gives your bank activity a place\./u),
+    ).toBeTruthy();
+    write(view, "Name", "Operating");
+    click(view, "Add bank account");
+    await view.findByText("The account was added");
+    expect(view.queryByText(/import/iu)).toBeNull();
+    expect(
+      view.getByText("You can confirm by hand what it shows."),
+    ).toBeTruthy();
+  });
+
+  it("tells a person who may only read that files can't be added, not who imports them", async () => {
+    answers.GET = found({ filesCanBeAdded: false });
+    const view = await ready(false);
+    expect(view.getByText(CLOSED)).toBeTruthy();
+    expect(view.queryByText(/Finance staff and administrators/u)).toBeNull();
+  });
+
+  it("promises nobody an import before it is known that files can be added", async () => {
+    const load = Promise.withResolvers<Response>();
+    answers.GET = () => load.promise;
+    const view = show(false);
+    await view.findByRole("status", { name: "Loading your bank activity" });
+    expect(view.queryByText(/import/iu)).toBeNull();
+    load.resolve(refused("unavailable", "x", 503)());
+    await view.findByText("Bank activity didn’t load");
+    expect(view.queryByText(/import/iu)).toBeNull();
+  });
+
+  it("promises nobody an import from an answer that could not be renewed", async () => {
+    const view = await ready(false);
+    expect(view.getByText(/Finance staff and administrators/u)).toBeTruthy();
+    answers.GET = refused("unavailable", "x", 503);
+    await act(() => client.invalidateQueries());
+    await view.findByText("This list may be old");
+    expect(view.getByText("DEPOSIT 0330")).toBeTruthy();
+    expect(view.queryByText(/Finance staff and administrators/u)).toBeNull();
+  });
+
+  it("doesn't say that files are closed while they can be added", async () => {
+    const view = await ready();
+    expect(view.queryByText(CLOSED)).toBeNull();
   });
 
   it("says when nothing could be read, and reads again on request", async () => {
@@ -914,6 +1015,31 @@ describe("AL-1086: importing a statement", () => {
     await headed();
   });
 
+  it("says why when the server takes no files any more", async () => {
+    answers.files = refused("file_uploads_closed", CLOSED, 409);
+    const view = await ready();
+    click(view, "Import a statement");
+    chooseFile(view);
+    click(view, "Read the file");
+    await view.findByText("The file wasn’t read");
+    expect(view.getByText(CLOSED)).toBeTruthy();
+    expect(asked).not.toHaveBeenCalledWith(UPLOAD);
+  });
+
+  it("says at the file field that a file is type checked, not scanned", async () => {
+    const view = await ready();
+    click(view, "Import a statement");
+    chooseFile(view);
+
+    const field = view.getByLabelText("File from your bank");
+
+    const described = (field.getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent);
+
+    expect(described.join(" ")).toContain(NOT_SCANNED);
+  });
+
   it("lets the keyboard scroll the first rows sideways", async () => {
     const view = await atColumns();
 
@@ -1291,11 +1417,8 @@ describe("AL-1086: importing a statement", () => {
   });
 
   const held = () => {
-    let release = () => {};
-
-    const wait = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: wait, resolve: release }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     return { release, wait };
   };

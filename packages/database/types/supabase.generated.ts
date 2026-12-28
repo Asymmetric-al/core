@@ -4301,6 +4301,7 @@ export type Database = {
           support_message_id: string | null;
           tenant_id: string | null;
           to_recipients: string[];
+          withdrawn_at: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -4335,6 +4336,7 @@ export type Database = {
           support_message_id?: string | null;
           tenant_id?: string | null;
           to_recipients?: string[];
+          withdrawn_at?: string | null;
         };
         Update: {
           attachment_count?: number;
@@ -4368,6 +4370,7 @@ export type Database = {
           support_message_id?: string | null;
           tenant_id?: string | null;
           to_recipients?: string[];
+          withdrawn_at?: string | null;
         };
         Relationships: [
           {
@@ -7441,7 +7444,9 @@ export type Database = {
           missionary_id: string | null;
           muted: boolean;
           notification_frequency: string | null;
+          removal_hidden: boolean;
           status: string;
+          status_before_removal: string | null;
           tenant_id: string | null;
         };
         ComputedFields: never;
@@ -7455,7 +7460,9 @@ export type Database = {
           missionary_id?: string | null;
           muted?: boolean;
           notification_frequency?: string | null;
+          removal_hidden?: boolean;
           status?: string;
+          status_before_removal?: string | null;
           tenant_id?: string | null;
         };
         Update: {
@@ -7468,7 +7475,9 @@ export type Database = {
           missionary_id?: string | null;
           muted?: boolean;
           notification_frequency?: string | null;
+          removal_hidden?: boolean;
           status?: string;
+          status_before_removal?: string | null;
           tenant_id?: string | null;
         };
         Relationships: [
@@ -8454,21 +8463,26 @@ export type Database = {
           file_sha256: string | null;
           file_type: string | null;
           fill_in_count: number | null;
+          filled_in_count: number;
           finished_at: string | null;
           held_count: number | null;
           id: string;
           importing_stopped: string | null;
+          incomplete_count: number;
           kept_count: number | null;
+          kept_outcome_count: number;
           kind: string;
           last_plan_revision: number;
           left_out_count: number | null;
           mapped_fields: Json | null;
           mapping_version: number | null;
+          moved_to_kept_count: number;
           name: string;
           needs_decision_count: number | null;
           needs_fixing_count: number | null;
           new_count: number | null;
           no_change_count: number | null;
+          not_filled_in_count: number;
           not_written_count: number;
           plan_revision: number | null;
           plan_sha256: string | null;
@@ -8479,8 +8493,10 @@ export type Database = {
           revision: number;
           row_count: number | null;
           schema_version: number | null;
+          source_namespace_id: string | null;
           status: string;
           tenant_id: string;
+          update_count: number | null;
           updated_at: string;
           written_count: number;
         };
@@ -8507,21 +8523,26 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string | null;
           fill_in_count?: number | null;
+          filled_in_count?: number;
           finished_at?: string | null;
           held_count?: number | null;
           id: string;
           importing_stopped?: string | null;
+          incomplete_count?: number;
           kept_count?: number | null;
+          kept_outcome_count?: number;
           kind: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
           mapped_fields?: Json | null;
           mapping_version?: number | null;
+          moved_to_kept_count?: number;
           name: string;
           needs_decision_count?: number | null;
           needs_fixing_count?: number | null;
           new_count?: number | null;
           no_change_count?: number | null;
+          not_filled_in_count?: number;
           not_written_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
@@ -8532,8 +8553,10 @@ export type Database = {
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
+          source_namespace_id?: string | null;
           status?: string;
           tenant_id: string;
+          update_count?: number | null;
           updated_at?: string;
           written_count?: number;
         };
@@ -8559,21 +8582,26 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string | null;
           fill_in_count?: number | null;
+          filled_in_count?: number;
           finished_at?: string | null;
           held_count?: number | null;
           id?: string;
           importing_stopped?: string | null;
+          incomplete_count?: number;
           kept_count?: number | null;
+          kept_outcome_count?: number;
           kind?: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
           mapped_fields?: Json | null;
           mapping_version?: number | null;
+          moved_to_kept_count?: number;
           name?: string;
           needs_decision_count?: number | null;
           needs_fixing_count?: number | null;
           new_count?: number | null;
           no_change_count?: number | null;
+          not_filled_in_count?: number;
           not_written_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
@@ -8584,12 +8612,21 @@ export type Database = {
           revision?: number;
           row_count?: number | null;
           schema_version?: number | null;
+          source_namespace_id?: string | null;
           status?: string;
           tenant_id?: string;
+          update_count?: number | null;
           updated_at?: string;
           written_count?: number;
         };
         Relationships: [
+          {
+            foreignKeyName: "imports_migration_imports_source_fkey";
+            columns: ["tenant_id", "environment", "source_namespace_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_source_namespaces";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
           {
             foreignKeyName: "imports_migration_imports_tenant_id_fkey";
             columns: ["tenant_id"];
@@ -8913,6 +8950,63 @@ export type Database = {
           },
         ];
       };
+      imports_migration_row_duplicates: {
+        Row: {
+          duplicate_id: string | null;
+          duplicate_kind: string | null;
+          environment: string;
+          import_id: string;
+          other_record_id: string | null;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          duplicate_id?: string | null;
+          duplicate_kind?: string | null;
+          environment: string;
+          import_id: string;
+          other_record_id?: string | null;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number: number;
+          tenant_id: string;
+        };
+        Update: {
+          duplicate_id?: string | null;
+          duplicate_kind?: string | null;
+          environment?: string;
+          import_id?: string;
+          other_record_id?: string | null;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          row_number?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_row_duplicates_outcome_fkey";
+            columns: ["tenant_id", "environment", "import_id", "row_number"];
+            isOneToOne: true;
+            referencedRelation: "imports_migration_row_outcomes";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "row_number",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_row_duplicates_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_row_outcomes: {
         Row: {
           added_record_id: string | null;
@@ -9018,6 +9112,8 @@ export type Database = {
           decision: string | null;
           environment: string;
           file_source_id: string | null;
+          fitted_record_ids: string[] | null;
+          household_key: string | null;
           import_id: string;
           match_planned: string | null;
           matched_by: string | null;
@@ -9041,6 +9137,8 @@ export type Database = {
           decision?: string | null;
           environment: string;
           file_source_id?: string | null;
+          fitted_record_ids?: string[] | null;
+          household_key?: string | null;
           import_id: string;
           match_planned?: string | null;
           matched_by?: string | null;
@@ -9063,6 +9161,8 @@ export type Database = {
           decision?: string | null;
           environment?: string;
           file_source_id?: string | null;
+          fitted_record_ids?: string[] | null;
+          household_key?: string | null;
           import_id?: string;
           match_planned?: string | null;
           matched_by?: string | null;
@@ -18936,6 +19036,23 @@ export type Database = {
         Args: { p_user_id: string | null };
         Returns: number;
       };
+      agent_read_accounting_report: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_first_month: string | null;
+          p_last_month: string | null;
+        };
+        Returns: Json;
+      };
+      agent_read_accounting_report_gaps: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_last_month: string | null;
+        };
+        Returns: Json;
+      };
       append_eve_admin_memory_audit: {
         Args: {
           p_action: string | null;
@@ -19599,6 +19716,14 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: boolean;
+      };
+      check_crm_people: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
+        Returns: Json;
       };
       check_posted_gifts_contract: {
         Args: { p_legal_entity_id: string | null };
@@ -21133,6 +21258,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      end_agent_connection_by_token: {
+        Args: { p_client_id: string | null; p_digest: string | null };
+        Returns: Json;
+      };
       end_sealed_care_emergency: {
         Args: { p_emergency_id: string | null };
         Returns: Json;
@@ -21210,6 +21339,28 @@ export type Database = {
         };
         Returns: boolean;
       };
+      exchange_agent_code: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_challenge: string | null;
+          p_client_id: string | null;
+          p_code_digest: string | null;
+          p_redirect_uri: string | null;
+          p_refresh_digest: string | null;
+        };
+        Returns: Json;
+      };
+      exchange_agent_refresh: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_client_id: string | null;
+          p_new_refresh_digest: string | null;
+          p_refresh_digest: string | null;
+        };
+        Returns: Json;
+      };
       expire_eve_audit_event: {
         Args: { p_audit_event_id: string | null };
         Returns: Json;
@@ -21282,6 +21433,15 @@ export type Database = {
           post_id: string;
         }[];
       };
+      file_crm_duplicates: {
+        Args: {
+          p_acting_profile_id: string | null;
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
+        Returns: Json;
+      };
       finalize_contribution_refund_attempt_locked: {
         Args: {
           p_expected_updated_at: string | null;
@@ -21313,6 +21473,14 @@ export type Database = {
       };
       finalize_eve_replay_artifact_expiry: {
         Args: { p_artifact_id: string | null };
+        Returns: Json;
+      };
+      find_crm_people: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
         Returns: Json;
       };
       finish_address_change: {
@@ -21794,6 +21962,10 @@ export type Database = {
         Returns: Json;
       };
       list_import_legal_holds: { Args: { p_tenant_id: string }; Returns: Json };
+      list_imports_source_namespaces: {
+        Args: { p_tenant_id: string };
+        Returns: Json;
+      };
       list_payment_legal_entities: {
         Args: { p_tenant_id: string };
         Returns: Json;
@@ -21932,6 +22104,28 @@ export type Database = {
           p_limit: number | null;
           p_purpose: string | null;
           p_source_kind: string | null;
+        };
+        Returns: Json;
+      };
+      mail_frozen_claim: {
+        Args: {
+          p_credential_sha256: string | null;
+          p_environment: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_key_ids: string[] | null;
+        };
+        Returns: Json;
+      };
+      mail_frozen_settle: {
+        Args: {
+          p_answer: string | null;
+          p_call: number | null;
+          p_code: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_message: string | null;
+          p_message_id: string | null;
         };
         Returns: Json;
       };
@@ -22572,6 +22766,12 @@ export type Database = {
           p_tenant: string;
         };
         Returns: Json;
+      };
+      missionary_removed_update_readers: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          donor_id: string;
+        }[];
       };
       missionary_task_command: {
         Args: {
@@ -23641,6 +23841,18 @@ export type Database = {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
       };
+      read_crm_duplicate_donors: {
+        Args: {
+          p_duplicate_ids: string[] | null;
+          p_expected_tenant_id: string;
+          p_viewer_profile_id: string | null;
+        };
+        Returns: Json;
+      };
+      read_crm_person_revisions: {
+        Args: { p_expected_tenant_id: string; p_record_ids: string[] | null };
+        Returns: Json;
+      };
       read_data_import: {
         Args: { p_import_id: string | null; p_tenant_id: string };
         Returns: Json;
@@ -23757,6 +23969,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_import_chunk_sources: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
+      read_import_duplicates: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_rows: Json | null;
+        };
+        Returns: Json;
+      };
       read_import_job: {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;
@@ -23796,6 +24024,13 @@ export type Database = {
           p_problem_code: string | null;
           p_reason_code: string | null;
           p_search: string | null;
+        };
+        Returns: Json;
+      };
+      read_import_unfiled_duplicates: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };
@@ -23857,6 +24092,26 @@ export type Database = {
           real_photo_ref: string;
           tenant_id: string;
         }[];
+      };
+      read_payout: {
+        Args: {
+          p_after: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_payout_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_payouts: {
+        Args: {
+          p_before_created_at: string | null;
+          p_before_payout_id: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       read_protected_landing: {
         Args: {
@@ -24021,6 +24276,7 @@ export type Database = {
           p_import_id: string | null;
           p_operation_id: string | null;
           p_separator: string | null;
+          p_source_namespace_id?: string | null;
           p_tenant_id: string;
           p_text_encoding: string | null;
         };
@@ -24109,6 +24365,14 @@ export type Database = {
           p_evidence_reference: string | null;
           p_gate_id: string | null;
           p_target: string | null;
+        };
+        Returns: Json;
+      };
+      record_import_duplicates: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_duplicates: Json | null;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };
@@ -25007,6 +25271,10 @@ export type Database = {
         Args: { p_before_no: number | null; p_case_id: string | null };
         Returns: Json;
       };
+      sealed_care_case_intakes: {
+        Args: { p_case_id: string | null };
+        Returns: Json;
+      };
       sealed_care_case_log: {
         Args: {
           p_before: string | null;
@@ -25019,7 +25287,23 @@ export type Database = {
         Args: { p_personnel_id: string | null };
         Returns: Json;
       };
+      sealed_care_intake: {
+        Args: { p_before_no: number | null; p_intake_id: string | null };
+        Returns: Json;
+      };
+      sealed_care_intakes: {
+        Args: {
+          p_before: string | null;
+          p_before_id: string | null;
+          p_closed: boolean | null;
+        };
+        Returns: Json;
+      };
       sealed_care_people: { Args: { p_case_id: string | null }; Returns: Json };
+      sealed_care_receiving: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       sealed_care_reviews: { Args: Record<PropertyKey, never>; Returns: Json };
       search_crm_donors: {
         Args: { p_tenant_id: string; p_term: string | null };
@@ -25361,6 +25645,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_partner_update_access: {
+        Args: {
+          p_donor_id: string | null;
+          p_removed: boolean | null;
+          p_tenant_id: string;
+        };
+        Returns: boolean;
+      };
       set_publication_policy: {
         Args: {
           p_ministry_assignment_id: string | null;
@@ -25395,12 +25687,20 @@ export type Database = {
         Args: { p_case_id: string | null; p_closed: boolean | null };
         Returns: Json;
       };
+      set_sealed_care_intake_closed: {
+        Args: { p_closed: boolean | null; p_intake_id: string | null };
+        Returns: Json;
+      };
       set_sealed_care_participant: {
         Args: {
           p_care_role: string | null;
           p_case_id: string | null;
           p_user_id: string | null;
         };
+        Returns: Json;
+      };
+      set_sealed_care_receiver: {
+        Args: { p_receives: boolean | null; p_user_id: string | null };
         Returns: Json;
       };
       set_site_identity: {
@@ -25419,6 +25719,10 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      set_starting_guide_invitation_hidden: {
+        Args: { p_hidden: boolean | null; p_tenant_id: string };
+        Returns: boolean;
       };
       set_tenant_status: {
         Args: {
@@ -26014,6 +26318,15 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      staff_set_update_reader: {
+        Args: {
+          p_donor_id: string | null;
+          p_removed: boolean | null;
+          p_tenant_id: string;
+          p_worker_id: string | null;
+        };
+        Returns: boolean;
+      };
       staff_staged_gift_holds: {
         Args: { p_staged_gift_id: string | null };
         Returns: {
@@ -26022,6 +26335,21 @@ export type Database = {
           reason: string;
           resolution_reason: string;
           resolved_at: string;
+        }[];
+      };
+      staff_update_readers: {
+        Args: {
+          p_after_id?: string | null;
+          p_after_name?: string | null;
+          p_limit?: number | null;
+          p_search?: string | null;
+          p_worker_id: string | null;
+        };
+        Returns: {
+          donor_id: string;
+          has_sign_in: boolean;
+          name: string;
+          state: string;
         }[];
       };
       staff_worker_legacy_gifts: {
@@ -26214,6 +26542,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_sealed_care_case_from_intake: {
+        Args: {
+          p_intake_id: string | null;
+          p_personnel_id: string | null;
+          p_purpose: string | null;
+          p_request_id: string | null;
+        };
+        Returns: Json;
+      };
       start_sealed_care_emergency: {
         Args: {
           p_personnel_id: string | null;
@@ -26225,6 +26562,10 @@ export type Database = {
       start_settlement_read: {
         Args: { p_account_id: string | null };
         Returns: Json;
+      };
+      starting_guide_invitation_hidden: {
+        Args: { p_tenant_id: string };
+        Returns: boolean;
       };
       stash_protected_landing_session: {
         Args: {
@@ -26293,6 +26634,10 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      support_conversation_was_transferred: {
+        Args: { p_conversation_id: string | null };
+        Returns: boolean;
       };
       support_create_ticket: {
         Args: {
@@ -26418,6 +26763,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      take_agent_request: {
+        Args: { p_access_digest: string | null; p_address: string | null };
+        Returns: Json;
+      };
       take_intake_attempt: {
         Args: {
           p_address: string | null;
@@ -26541,6 +26890,14 @@ export type Database = {
       touch_operator_domain_verification_check: {
         Args: { p_attempt_id: string | null; p_tenant_id: string };
         Returns: Json;
+      };
+      transfer_support_conversation: {
+        Args: { p_conversation_id: string | null };
+        Returns: Json;
+      };
+      trim_agent_credentials: {
+        Args: { p_limit: number | null };
+        Returns: number;
       };
       trim_sign_in_windows: {
         Args: Record<PropertyKey, never>;

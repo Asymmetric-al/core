@@ -17,16 +17,20 @@ import { isTileAllowed, quickActionsForRole, tiles } from "@asym/config/tiles";
 import { resolveMissionControlHref } from "@asym/lib/mission-control/routes";
 import { WORKFLOWS } from "@asym/lib/mission-control/tiles";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { getIcon } from "../../../../apps/admin/features/mission-control/components/icon-map";
 import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
+import { NeedsAttentionSummary } from "../../../../apps/admin/features/mission-control/components/tiles/needs-attention-summary";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
 
 import { STAFF_PERSONAS } from "../../../fixtures/staff-personas";
 
@@ -323,6 +327,111 @@ describe("Mission Control overview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(checkAttention).toHaveBeenCalledTimes(2);
   });
+
+  it("hides failed attention checks and withdraws the shared follow-ups on refusal", async () => {
+    const client = getQueryClient();
+    clients.push(client);
+
+    const payload = {
+      groups: [
+        {
+          key: "receipt",
+          title: "Receipt",
+          urgency: "high",
+          count: 5,
+          items: [],
+        },
+      ],
+      items: [],
+    };
+
+    client.setQueryData(attentionKey, payload, { updatedAt: 1 });
+    const refusal = Promise.withResolvers<Response>();
+
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockReturnValueOnce(refusal.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(Response.json(payload));
+
+    vi.stubGlobal("fetch", request);
+    render(
+      <QueryClientProvider client={client}>
+        <NeedsAttentionSummary />
+      </QueryClientProvider>,
+    );
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(screen.queryByText("Receipt")).toBeNull();
+    expect(client.getQueryData(attentionKey)).toEqual(payload);
+    act(() => retry.focus());
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(retry.getAttribute("aria-disabled")).toBe("true");
+    refusal.resolve(new Response(null, { status: 403 }));
+    expect(request).toHaveBeenCalledTimes(2);
+    await waitFor(() =>
+      expect(client.getQueryData(attentionKey)).toBeUndefined(),
+    );
+    expect(screen.queryByText("Receipt")).toBeNull();
+
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(client.getQueryData(attentionKey)).toBeUndefined();
+    expect(screen.queryByText("Receipt")).toBeNull();
+    expect(document.activeElement).toBe(retry);
+    fireEvent.click(retry);
+    await screen.findByText("Receipt");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Needs attention" }),
+    );
+  });
+
+  it.each([401, 403] as const)(
+    "withdraws cached Needs attention follow-ups immediately on a %i refusal whose body stays open",
+    async (status) => {
+      const client = getQueryClient();
+      clients.push(client);
+
+      const payload = {
+        groups: [
+          {
+            key: "receipt",
+            title: "Receipt",
+            urgency: "high",
+            count: 5,
+            items: [],
+          },
+        ],
+        items: [],
+      };
+
+      client.setQueryData(attentionKey, payload, { updatedAt: 1 });
+
+      const request = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(new ReadableStream(), { status }));
+
+      vi.stubGlobal("fetch", request);
+      render(
+        <QueryClientProvider client={client}>
+          <NeedsAttentionSummary />
+        </QueryClientProvider>,
+      );
+
+      await waitFor(() =>
+        expect(client.getQueryData(attentionKey)).toBeUndefined(),
+      );
+      expect(screen.queryByText("Receipt")).toBeNull();
+      expect(request).toHaveBeenCalledOnce();
+    },
+  );
 
   it("keeps exact large financial amounts", () => {
     mountHome(

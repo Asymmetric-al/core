@@ -32,6 +32,9 @@ const UP =
 const DOWN =
   "supabase/migrations/rollback_20270324010000_al2671_donor_and_missionary_gated_readers.sql";
 
+const LATER_DOWN =
+  "supabase/migrations/rollback_20270357366576_al3534_givers_read_partner_updates.sql";
+
 const PLEDGE_COLUMNS = [
   "amount",
   "created_at",
@@ -890,6 +893,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("a second run changes nothing, the rollback removes only this change, and the recovery check follows each step", async () => {
         await inSavepoint(async () => {
+          await db.query(migrationBody(LATER_DOWN));
           const before = readRows((await db.query(POLICIES)).rows);
 
           await expect(committed()).resolves.toBe(true);

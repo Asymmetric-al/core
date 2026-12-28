@@ -29,7 +29,7 @@ const updateTaskSchema = z
     status: taskStatusSchema.optional(),
     priority: taskPrioritySchema.optional(),
     due_date: z.iso.datetime().nullable().optional(),
-    donor_id: z.uuid().nullable().optional(),
+    donor_id: z.guid().nullable().optional(),
     sort_key: z.number().optional(),
     place: taskPlaceSchema.optional(),
   })

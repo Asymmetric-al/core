@@ -92,32 +92,32 @@ export const mutateEveModelPolicySchema = z.discriminatedUnion("action", [
   z
     .object({
       action: z.literal("evaluate"),
-      policyId: z.uuid(),
+      policyId: z.guid(),
     })
     .strict(),
   z
     .object({
       action: z.literal("activate"),
-      expectedActivePolicyId: z.uuid().nullable(),
-      policyId: z.uuid(),
+      expectedActivePolicyId: z.guid().nullable(),
+      policyId: z.guid(),
     })
     .strict(),
   z
     .object({
       action: z.literal("rollback"),
-      expectedActivePolicyId: z.uuid(),
+      expectedActivePolicyId: z.guid(),
     })
     .strict(),
   z
     .object({
       action: z.literal("override_budget"),
-      overrideId: z.uuid(),
+      overrideId: z.guid(),
       additionalInputTokens: z.number().int().nonnegative().max(2_000_000),
       additionalOutputTokens: z.number().int().nonnegative().max(2_000_000),
       additionalRequests: z.number().int().nonnegative().max(1000),
       additionalUsdMicros: z.number().int().nonnegative().max(100_000_000),
       expiresAt: z.iso.datetime(),
-      policyId: z.uuid(),
+      policyId: z.guid(),
       reason: z.string().trim().min(1).max(500),
       scopeId: identifierSchema,
       scopeType: z.enum(["role", "subagent"]),

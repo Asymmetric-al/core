@@ -76,54 +76,38 @@ export function createEveWriteFileTool(
         throw new Error(`Sandbox paused: ${decision.reason}.`);
       }
 
-      const runId = crypto.randomUUID();
-
-      const findings = scan.findings.map(
-        (finding) => `${finding.kind}:${finding.rule}`,
-      );
-
-      const auditStarted = await recordEveSandboxAction({
+      const audit = {
         ...clientCtx,
         action: "write_file",
+        actionId: crypto.randomUUID(),
         decision,
-        findings,
-        result: "started",
-        runId,
+        findings: scan.findings.map(
+          (finding) => `${finding.kind}:${finding.rule}`,
+        ),
         sessionId: ctx.session.id,
         target: input.filePath,
-      });
+      } as const;
 
-      if (!auditStarted) {
+      if (!(await recordEveSandboxAction({ ...audit, result: "started" }))) {
         throw new Error("Sandbox paused: file audit is unavailable.");
       }
 
-      try {
-        const output = await executeWriteFile(input, ctx);
-        await recordEveSandboxAction({
-          ...clientCtx,
-          action: "write_file",
-          decision,
-          findings,
-          result: "succeeded",
-          runId,
-          sessionId: ctx.session.id,
-          target: input.filePath,
-        });
+      let output;
 
-        return output;
+      try {
+        output = await executeWriteFile(input, ctx);
       } catch (error) {
-        await recordEveSandboxAction({
-          ...clientCtx,
-          action: "write_file",
-          decision,
-          findings,
-          result: "failed",
-          runId,
-          sessionId: ctx.session.id,
-          target: input.filePath,
-        });
+        await recordEveSandboxAction({ ...audit, result: "failed" });
         throw error;
       }
+
+      if (!(await recordEveSandboxAction({ ...audit, result: "succeeded" }))) {
+        throw new Error(
+          "Sandbox paused: the file was written but its completion could not be audited.",
+        );
+      }
+
+      return output;
     },
   });
 }

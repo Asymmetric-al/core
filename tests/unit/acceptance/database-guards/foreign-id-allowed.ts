@@ -181,6 +181,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.caller_is_platform_operator()",
       "public.current_user_never_staff()",
       "public.donor_own_news_opt_out()",
+      "public.starting_guide_invitation_hidden(uuid)",
+      "tenant_guard.starting_guide_invitation_hidden(uuid)",
     ],
   ],
   [
@@ -357,6 +359,10 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.site_pages_withdrawn_for_safety()",
       "public.worker_withdrawn_pages(uuid)",
     ],
+  ],
+  [
+    "Finds nothing: the seed holds no partner whom a missionary removed from partners-only updates",
+    ["public.missionary_removed_update_readers(uuid[])"],
   ],
   [
     "Refused after finding the caller's domain: it is already active",

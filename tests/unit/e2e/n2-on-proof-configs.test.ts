@@ -25,19 +25,15 @@ import {
   waitForServers,
   watchServers,
   parseOptions,
-  prepareRows,
   proofEnvironment,
   proofPorts,
-  readProofSeed,
-  restoreRows,
-  scratchRowsSql,
+  readPersonId,
+  restorePassword,
   serverEnvironment,
+  setProofPassword,
   stackValuesFromStatus,
 } from "../../../scripts/e2e/run-n2-on-proof.mts";
-import type {
-  ProofDatabase,
-  ProofSeed,
-} from "../../../scripts/e2e/run-n2-on-proof.mts";
+import type { ProofDatabase } from "../../../scripts/e2e/run-n2-on-proof.mts";
 import {
   ADMIN_SURFACE,
   defineBoneyardConfig,
@@ -140,36 +136,19 @@ describe("the runner", () => {
     ).toThrow(/did not report SECRET_KEY/);
   });
 
-  it("gives the servers the provider's secret key, the name's port and a mail stub on this machine, and the proof the stub and the run's sender key", () => {
+  it("gives the servers the stack's secret key and the name's port, and the proof neither key of the stack", () => {
     const ports = proofPorts({});
-    expect(ports.mail).toBe(ports.front + 3);
-    expect(
-      proofPorts({ N2_ON_FRONT_PORT: "26000", N2_ON_MAIL_PORT: "26100" }).mail,
-    ).toBe(26_100);
     const secrets = freshSecrets();
-    expect(secrets.mailEncryptionKey).not.toBe(
-      freshSecrets().mailEncryptionKey,
-    );
     const stack = stackValuesFromStatus(STATUS);
 
-    const env = appEnvironment(stack, ports, secrets, {
-      RESEND_BASE_URL: "https://api.resend.com",
-      RESEND_ENCRYPTION_KEY: "elsewhere",
-    });
-
-    expect(env).toMatchObject({
+    expect(appEnvironment(stack, ports, secrets, {})).toMatchObject({
       SUPABASE_SECRET_KEY: "sb_secret_local",
       CORE_LOCAL_NAME_PORT: String(ports.front),
-      RESEND_BASE_URL: `http://localhost:${ports.mail}`,
-      RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
     });
-    const proof = proofEnvironment(stack, ports, secrets, {});
-    expect(proof).toMatchObject({
-      N2_ON_MAIL_URL: `http://localhost:${ports.mail}`,
-      N2_ON_RESEND_ENCRYPTION_KEY: secrets.mailEncryptionKey,
-      N2_ON_SUPABASE_URL: "http://127.0.0.1:34201",
-    });
-    expect(Object.values(proof)).not.toContain("sb_secret_local");
+
+    const given = Object.values(proofEnvironment(ports, secrets, {}));
+    expect(given).not.toContain(stack.secretKey);
+    expect(given).not.toContain(stack.serviceKey);
   });
 
   it("makes new keys for every run and hands each server only its own", () => {
@@ -193,12 +172,12 @@ describe("the runner", () => {
       FRONT_STAMP_KEY_ADMIN: first.adminStampKey,
       FRONT_STAMP_KEY_MISSIONARY: first.missionaryStampKey,
     });
-    const proof = proofEnvironment(stack, proofPorts({}), first, {});
+    const proof = proofEnvironment(proofPorts({}), first, {});
     expect(Object.values(proof)).not.toContain(first.adminStampKey);
     expect(Object.values(proof)).not.toContain(first.payloadSecret);
   });
 
-  it("names the admin server's own address as its one operations name, and gives the proof that address", () => {
+  it("names the admin server's own address as its one operations name, and gives the proof that address and the missionary server's", () => {
     const ports = proofPorts({});
     const secrets = freshSecrets();
     const stack = stackValuesFromStatus(STATUS);
@@ -213,9 +192,10 @@ describe("the runner", () => {
       );
     }
 
-    expect(
-      proofEnvironment(stack, ports, secrets, {}).N2_ON_OPERATIONS_URL,
-    ).toBe(`http://localhost:${ports.admin}`);
+    expect(proofEnvironment(ports, secrets, {})).toMatchObject({
+      N2_ON_OPERATIONS_URL: `http://localhost:${ports.admin}`,
+      N2_ON_MISSIONARY_URL: `http://localhost:${ports.missionary}`,
+    });
   });
 
   it("gives the servers no list of names: the lookup admits them, as in production", () => {
@@ -236,11 +216,7 @@ describe("the runner", () => {
     }
   });
 
-  it("adds only the person's own rows, and parses its options", () => {
-    expect(scratchRowsSql(SEED)).toMatch(/^INSERT INTO authz\.memberships /);
-    expect(scratchRowsSql(SEED)).toContain(
-      "ON CONFLICT DO NOTHING RETURNING id",
-    );
+  it("parses its options", () => {
     expect(parseOptions(["--skip-build", "--", "--grep", "Q"])).toEqual({
       build: false,
       serveOnly: false,
@@ -250,14 +226,9 @@ describe("the runner", () => {
   });
 });
 
-const SEED: ProofSeed = {
-  tenantA: "a0000000-0000-4000-8000-00000000000a",
-  tenantB: "b0000000-0000-4000-8000-00000000000b",
-  personP: "c0000000-0000-4000-8000-00000000000c",
-  personQ: "d0000000-0000-4000-8000-00000000000d",
-};
+const PERSON = "c0000000-0000-4000-8000-00000000000c";
 
-describe("the runner names the seed's organizations and people by their slugs and e-mails, never by an ID", () => {
+describe("the runner names the seed's person by e-mail, never by an ID", () => {
   it("holds no organization or person ID of its own", () => {
     const source = readFileSync(
       path.join(process.cwd(), "scripts/e2e/run-n2-on-proof.mts"),
@@ -269,41 +240,16 @@ describe("the runner names the seed's organizations and people by their slugs an
     );
   });
 
-  it("reads the two organizations by slug and the two people by e-mail from the scratch database", () => {
-    const asked: string[] = [];
-
-    const seed = readProofSeed((statement) => {
-      asked.push(statement);
-
-      return [SEED.tenantA, SEED.tenantB, SEED.personP, SEED.personQ].join("|");
-    });
-
-    expect(seed).toEqual(SEED);
-    expect(asked.join("\n")).toContain("slug = 'give-hope-demo'");
-    expect(asked.join("\n")).toContain("slug = 'harbor-light-mission'");
-    expect(asked.join("\n")).toContain("email = 'demo-owner@givehope.test'");
-    expect(asked.join("\n")).toContain("email = 'member-care@givehope.test'");
+  it("reads the person by e-mail from the scratch database", () => {
+    const query = vi.fn(() => `${PERSON}\n`);
+    expect(readPersonId(query)).toBe(PERSON);
+    expect(query).toHaveBeenCalledExactlyOnceWith(
+      "SELECT id FROM auth.users WHERE email = 'demo-owner@givehope.test'",
+    );
   });
 
-  it("stops before any change when the scratch database lacks one of them", () => {
-    expect(() =>
-      readProofSeed(() =>
-        [SEED.tenantA, "", SEED.personP, SEED.personQ].join("|"),
-      ),
-    ).toThrow(/harbor-light-mission/);
-  });
-
-  it("writes P's scratch rows for the organizations it read", () => {
-    const statement = scratchRowsSql(SEED);
-    expect(statement).toContain(
-      `'${SEED.personP}', '${SEED.tenantA}', 'staff', 'finance'`,
-    );
-    expect(statement).toContain(
-      `'${SEED.personP}', '${SEED.tenantB}', 'staff', 'development'`,
-    );
-    expect(statement).toContain(
-      `'${SEED.personP}', '${SEED.tenantB}', 'missionary', NULL`,
-    );
+  it("stops before any change when the scratch database lacks the person", () => {
+    expect(() => readPersonId(() => "")).toThrow(/demo-owner@givehope\.test/);
   });
 });
 
@@ -566,66 +512,55 @@ describe("the runner never runs against a server it did not start (#2858 items 4
   });
 });
 
-function fakeDatabase(failPasswordFor: string | null) {
+function fakeDatabase(hash: string) {
   const statements: string[] = [];
-  const passwordsSet: string[] = [];
+
+  const setPassword = vi.fn<ProofDatabase["setPassword"]>(
+    async () => undefined,
+  );
 
   const database: ProofDatabase = {
     query(statement) {
       statements.push(statement);
 
-      if (statement.startsWith("SELECT id || '|' || encrypted_password")) {
-        return `${SEED.personP}|hash-p\n${SEED.personQ}|hash-q`;
-      }
-
-      if (statement.startsWith("INSERT INTO authz.memberships")) {
-        return "row-1\nrow-2\nrow-3";
-      }
-
-      return "";
+      return statement.startsWith("SELECT encrypted_password") ? hash : "";
     },
-    async setPassword(userId) {
-      if (userId === failPasswordFor) {
-        throw new Error("could not set the proof's password (500)");
-      }
-
-      passwordsSet.push(userId);
-    },
+    setPassword,
   };
 
-  return { database, statements, passwordsSet };
+  return { database, setPassword, statements };
 }
 
 describe("the runner can always put back what it changed", () => {
-  it("holds the passwords and rows to restore before its first change, so a setup that fails half way is restored", async () => {
-    const { database, statements, passwordsSet } = fakeDatabase(SEED.personQ);
+  it("holds the password hash before its first change, so a setup that fails half way is restored", async () => {
+    const { database, setPassword, statements } = fakeDatabase("hash-p");
+    setPassword.mockRejectedValue(
+      new Error("could not set the proof's password (500)"),
+    );
     const restore = emptyRestore();
     await expect(
-      prepareRows(database, SEED, "N2on-test", restore),
-    ).rejects.toThrow(/password/);
-    expect(passwordsSet).toEqual([SEED.personP]);
-    expect(restore).toEqual({
-      scratchRowIds: ["row-1", "row-2", "row-3"],
-      passwordHashes: [
-        [SEED.personP, "hash-p"],
-        [SEED.personQ, "hash-q"],
-      ],
-    });
-    expect(statements[0]).toMatch(
-      /^SELECT id \|\| '\|' \|\| encrypted_password/,
-    );
+      setProofPassword(database, PERSON, "N2on-test", restore),
+    ).rejects.toThrow(/could not set/);
+    expect(setPassword).toHaveBeenCalledExactlyOnceWith(PERSON, "N2on-test");
+    expect(restore).toEqual({ password: { userId: PERSON, hash: "hash-p" } });
 
-    restoreRows(database, restore);
-    const restored = statements.slice(2).join("\n");
-    expect(restored).toContain(
-      "DELETE FROM authz.memberships WHERE id IN ('row-1', 'row-2', 'row-3')",
-    );
-    expect(restored).toContain(
-      `SET encrypted_password = 'hash-p' WHERE id = '${SEED.personP}'`,
-    );
-    expect(restored).toContain(
-      `SET encrypted_password = 'hash-q' WHERE id = '${SEED.personQ}'`,
-    );
+    restorePassword(database, restore);
+    expect(statements).toEqual([
+      `SELECT encrypted_password FROM auth.users WHERE id = '${PERSON}'`,
+      `UPDATE auth.users SET encrypted_password = 'hash-p' WHERE id = '${PERSON}'`,
+    ]);
+  });
+
+  it("changes nothing when there is no hash to put back, and restores nothing it did not change", async () => {
+    const { database, setPassword, statements } = fakeDatabase("");
+    const restore = emptyRestore();
+    await expect(
+      setProofPassword(database, PERSON, "N2on-test", restore),
+    ).rejects.toThrow(/no password hash/);
+    expect(setPassword).not.toHaveBeenCalled();
+
+    restorePassword(database, restore);
+    expect(statements).toHaveLength(1);
   });
 
   it("stops its servers when restoring throws, and still fails", () => {

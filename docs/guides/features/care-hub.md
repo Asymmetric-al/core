@@ -7,20 +7,19 @@ participants may read.
 
 ## Where it lives
 
-| Layer               | Path                                                                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Routes              | `apps/admin/app/(app)/care` (`/care`, `/care/directory`, `/care/directory/[id]`, `/care/cases/[id]`, `/care/settings`)                                     |
-| UI, hooks, types    | `apps/admin/features/mission-control/care/` (`components/`, `hooks/use-care.ts`, `member-care.*.ts`)                                                       |
-| API routes          | `apps/admin/app/api/admin/member-care/{activity,attention,dashboard,directory,goals,private-notes,requirements,thread,sealed-cases,emergency-access}`      |
-| Reads               | `packages/api/src/reads/member-care.ts` (cached; directory capped at `MEMBER_CARE_DIRECTORY_LIMIT`, 250)                                                   |
-| Commands and access | `packages/api/src/admin/member-care/` (`mutations.ts`, `private-notes.ts`, `route-helpers.ts`, `sealed-cases.ts`, `sealed-case.ts`, `emergency-access.ts`) |
+| Layer               | Path                                                                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Routes              | `apps/admin/app/(app)/care` (`/care`, `/care/directory`, `/care/directory/[id]`, `/care/cases/[id]`, `/care/intakes/[id]`, `/care/settings`)                             |
+| UI, hooks, types    | `apps/admin/features/mission-control/care/` (`components/`, `hooks/use-care.ts`, `member-care.*.ts`)                                                                     |
+| API routes          | `apps/admin/app/api/admin/member-care/{activity,attention,dashboard,directory,goals,private-notes,requirements,thread,sealed-cases,emergency-access,intakes,receiving}`  |
+| Reads               | `packages/api/src/reads/member-care.ts` (cached; directory capped at `MEMBER_CARE_DIRECTORY_LIMIT`, 250)                                                                 |
+| Commands and access | `packages/api/src/admin/member-care/` (`mutations.ts`, `private-notes.ts`, `route-helpers.ts`, `sealed-cases.ts`, `sealed-case.ts`, `emergency-access.ts`, `intakes.ts`) |
 
 ## Rules that apply here
 
-- Access: member-care API routes call `requireMemberCareAccess`, which
-  requires an authenticated user with a tenant and a `staff`, `admin` or
-  `super_admin` role; the private-notes route instead uses `withOperation`
-  with the same three roles. Keep tenant scoping on every read and write.
+- Access: every member-care API route runs through `withOperation` with the
+  `care.access` capability, so a staff role alone is not enough. Keep tenant
+  scoping on every read and write.
 - Writes go through the Zod schemas and commands in
   `packages/api/src/admin/member-care/mutations.ts`; route handlers only parse
   the request and call them.
@@ -75,3 +74,55 @@ lists them. The request and answer schemas are in
   `packages/lib/monitoring/sentry-policy.ts` keeps the care addresses out of
   error reports. The one event for emergency access names the organization and
   nothing else.
+
+## Conversations from Support
+
+A staff member who may answer a Support conversation can hand it to Member Care
+with **More actions > Transfer to Member Care & Seal**. The records and the
+guarded functions are in `20270357366577_al2899_support_handover.sql`;
+`docs/security/tenant-guard.md` describes them.
+
+- **Move, not hide:** the command copies the whole conversation into the sealed
+  record and deletes it from Support, so Support's lists, counts, search,
+  reports and exports need no filter for it. A visit to the old address answers
+  410 with a neutral sentence, and the open windows drop what they held. Support
+  screens, messages, history and errors never say where the conversation went.
+- **Moves of several conversations:** the record of such a move belongs to all of
+  them. The transferred conversation's line goes into the sealed record with the
+  reason, and the record in Support keeps the other lines and their reason. A
+  move of this conversation alone leaves Support.
+- **Who receives:** `/care/settings` names the people with Member Care access
+  who receive conversations. With nobody named who has access now, the transfer
+  is refused before anything changes.
+- **Who reads:** everybody who receives. Once a sealed case was started from the
+  conversation, the people of that case read it instead. Both need Member Care
+  access at every read, and "Who can see this" lists them.
+- **No receiver left:** conversations stay sealed. People with Member Care
+  access see only how many wait, and can name somebody.
+- **Never guess the worker:** the carer chooses the worker when they start a
+  case. A conversation that is not about a worker stays as it is and can be
+  closed.
+- **Later replies** follow a sealed conversation, even after it closes, if
+  they refer to that conversation alone. The address they came to does not
+  change who reads them.
+- **Email sent directly to Care** opens a separate intake if it refers to a
+  sealed conversation and another conversation. The same happens if someone
+  who wrote in an open sealed conversation writes again on the same subject
+  or replies to a message Core does not know. Receiving carers can start a
+  case or close the intake. A sender or subject alone cannot join two threads.
+- **While Core fetches the email**, Support cannot see the sender or subject
+  of mail from anyone who wrote in an open sealed conversation. Reply headers
+  can arrive without text. Core keeps them through retries and protects replies
+  to sealed conversations even when the writer is new. If no text arrives, the
+  same references still decide where the mail belongs. Without a known thread,
+  a failed fetch from a writer in an open sealed conversation goes to receiving
+  carers as a separate intake. Other failed fetches stay visible to Support.
+- **Other mail** follows the ordinary inbox rules. If the references point
+  to several Support conversations, another inbox or an unknown message, it
+  starts a new conversation in the selected inbox. If the address itself is
+  unclear, Support can review it.
+- **Closing** is refused while a new reply waits to be read.
+- **Support replies** that Support only stored are marked: nothing shows that
+  they reached the sender.
+- **Files** are not carried over: Core keeps only their names and sizes. The
+  conversation page says so.

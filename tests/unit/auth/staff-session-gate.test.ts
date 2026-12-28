@@ -94,6 +94,7 @@ describe.each([false, true])(
       ["/account", 307],
       ["/api/admin/domains", 401],
       ["/api/assignment", 401],
+      ["/api/admin/crm/reports/export?slice=donors", 401],
       ["/web-studio/api/pages", 401],
       ["/web-studio", 401],
       ["/eve/v1/session", 401],
@@ -125,6 +126,14 @@ describe.each([false, true])(
       const loginPath: unknown = expect.stringMatching(/\/login$/);
 
       expect(target).toEqual(status === 307 ? loginPath : null);
+
+      const body: unknown = status === 401 ? await response.json() : null;
+
+      const expired: unknown = expect.objectContaining({
+        code: "SESSION_EXPIRED",
+      });
+
+      expect(body).toEqual(status === 401 ? expired : null);
     });
   },
 );

@@ -112,6 +112,11 @@ const staffWorkerNames = (org: Org) => [
 const unmaskedLoginNames = (org: Org) =>
   unmasked(org, (n) => [n.loginFirst, n.loginLast]);
 
+const noteAuthorNames = (org: Org) => [
+  ...unmaskedLoginDisplay(org),
+  ...maskedPublic(org),
+];
+
 const own = (org: Org, level: Level) => [names(org, level).publicName];
 const ownLabel = (org: Org, level: Level) => [labelOf(org, level)];
 
@@ -739,6 +744,43 @@ const READERS = {
           `select public.crm_relationships_page(${t(x)}, null, null, null, false, 0, 200, now()) as r`,
       ),
     },
+  "authz.crm_note_author_names()": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        () => "select * from authz.crm_note_author_names()",
+        "any staff",
+        noteAuthorNames,
+      )(org),
+      ...asWorkers("select * from authz.crm_note_author_names()", () => [])(
+        org,
+      ),
+      ...asDonor(
+        () => "select * from authz.crm_note_author_names()",
+        () => [],
+      )(org),
+    ],
+  },
+  "public.crm_notes_page(uuid,text,text,boolean,integer,integer)": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        (o) =>
+          `select public.crm_notes_page(${t(o)}, null, 'createdAt', true, 0, 100) as r`,
+        "any staff",
+        noteAuthorNames,
+      )(org),
+      ...asWorkers(
+        `select public.crm_notes_page(${t(org)}, null, 'createdAt', true, 0, 100) as r`,
+        () => [],
+      )(org),
+    ],
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.crm_notes_page(${t(x)}, null, 'createdAt', true, 0, 100) as r`,
+    ),
+  },
   "tenant_guard.read_accounting_fund_mapping(uuid,uuid)": {
     audience: "public",
     calls: asStaff(
@@ -843,6 +885,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
+  "public.staff_donor_activities(uuid,integer)":
+    "a person's activities and the notes linked to the person: type, title, words, amount and time, and no author",
   "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
     "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",
@@ -866,6 +910,12 @@ const SERVES_NO_WORKER_NAME = {
     "donor and commitment ids, amounts and statuses; no name of anyone",
   "public.missionary_partners_with_gifts(uuid[])":
     "the donor ids it was asked about; no name of anyone",
+  "public.missionary_removed_update_readers(uuid[])":
+    "the donor ids it was asked about; no name of anyone",
+  "public.staff_update_readers(uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
+  "private.staff_update_readers(uuid,uuid,boolean,uuid,text,text,uuid,integer)":
+    "donors' names; the worker is the id it was asked about",
   "public.missionary_named_partners(uuid[])": "donors' names",
   "public.missionary_recent_gifts()":
     "gift and donor ids, dates and amounts; no name of anyone",
@@ -918,6 +968,8 @@ const SERVES_NO_WORKER_NAME = {
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
     "a bank's own words about each payment, what staff wrote about the ones confirmed by hand, and the login names of the staff members who recorded each; staff who may open Accounting only (AL-1086, to be decided with FR-124)",
+  "tenant_guard.read_payout(uuid,uuid,text,text,integer)":
+    "a payout's movements by provider id and gift id, the names of funds that have no worker (funds_missionary_kind_check), and a bank's own words about payments of about the same amount; a worker's lines come back as one sum without a name; staff who may open Accounting only (AL-1081, to be decided with FR-124)",
   "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
     "rows of the bank statement the caller just gave it",
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
@@ -943,6 +995,10 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_report_lines(uuid,uuid,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)":
     "entry lines, accounts and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_report_gaps(uuid,uuid,date)": "counts",
+  "tenant_guard.agent_read_accounting_report(uuid,bytea,text,date,date)":
+    "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
+  "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
+    "for an agent, what read_accounting_report_gaps answers its owner: counts",
   "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
     "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
@@ -968,6 +1024,12 @@ const SERVES_NO_WORKER_NAME = {
     "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
   "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
     "the login names of the care staff who opened or changed the case",
+  "tenant_guard.sealed_care_intake(uuid,uuid,integer)":
+    "a sealed conversation as its sender and Support wrote it, and the login names of the staff member who handed it over and of the care staff who can open it",
+  "tenant_guard.sealed_care_intakes(uuid,boolean,timestamp with time zone,uuid)":
+    "the name and address the sender of a sealed conversation gave, for the care staff who receive it",
+  "tenant_guard.sealed_care_receiving(uuid)":
+    "the login names of the care staff who can receive conversations from Support and of who chose them",
   "tenant_guard.sealed_care_people(uuid,uuid)":
     "the login names of the care staff a lead can add to the case",
   "tenant_guard.sealed_care_reviews(uuid)":
@@ -1047,7 +1109,9 @@ const CENSUS_SQL = `
     select p.oid, n.nspname, p.proname, p.prorettype,
            pg_catalog.regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') as src,
            pg_catalog.has_function_privilege('anon', p.oid, 'execute')
-             or pg_catalog.has_function_privilege('authenticated', p.oid, 'execute') as request,
+             or pg_catalog.has_function_privilege('authenticated', p.oid, 'execute')
+             or (p.prosrc ~ '\\mbegin_agent_command\\M'
+                 and pg_catalog.has_function_privilege('service_role', p.oid, 'execute')) as request,
            ty.typcategory not in ('B', 'N', 'D')
              and p.prorettype <> all (array['void', 'trigger', 'uuid', 'uuid[]']::regtype[]) as carries_text
       from pg_catalog.pg_proc p
@@ -1588,7 +1652,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(correctionProblems()).resolves.toEqual([]);
     });
 
-    it(`the census: every function that calls a worker-name projection, and every function or view that returns a name, label or designation column and reads workers, is swept or named, as is every function a signed-in or anonymous caller can run that returns text and reads a person's or a fund's name, itself or in a function it calls; not called for lack of a fixture: ${Object.keys(NOT_CALLED).join(", ")}`, async () => {
+    it(`the census: every function that calls a worker-name projection, and every function or view that returns a name, label or designation column and reads workers, is swept or named, as is every function a signed-in or anonymous caller or an agent can run that returns text and reads a person's or a fund's name, itself or in a function it calls; not called for lack of a fixture: ${Object.keys(NOT_CALLED).join(", ")}`, async () => {
       await db.query("savepoint sweep_census");
 
       try {

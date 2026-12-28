@@ -8,7 +8,7 @@ import {
 import { Button } from "@asym/ui/components/shadcn/button";
 import { downloadCSV } from "@asym/ui/components/shadcn/data-table";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import {
@@ -297,28 +297,26 @@ function OpeningContent({
   const place = useMemo(() => headingAt(focusOn, linesId), [focusOn, linesId]);
   const between = useBetween(`${id}-between`, review);
 
-  const landing = useRef(false);
+  const queryClient = useQueryClient();
+  const [closed, setClosed] = useState(0);
+  const landed = useRef(0);
 
-  const land = () => {
+  const land = useEffectEvent((save: number, seen: OpeningShown) => {
+    if (save === landed.current || seen !== RULES.latest(queryClient)) {
+      return;
+    }
+
     const { activeElement, body } = document;
-    const adrift = activeElement === body || activeElement?.id === linesId;
+    landed.current = save;
 
-    if (landing.current && adrift) {
+    if (activeElement === body || activeElement?.id === linesId) {
       place.current?.focus();
     }
-
-    if (place.current?.id === focusOn) {
-      landing.current = false;
-    }
-  };
-
-  const landOnNewest = useEffectEvent(land);
+  });
 
   useEffect(() => {
-    if (review.preparation > 0) {
-      landOnNewest();
-    }
-  }, [review.preparation]);
+    land(closed, shown);
+  }, [closed, shown]);
 
   const close = () => {
     if (editing !== null && partOf(editing) === savedAt) {
@@ -330,8 +328,7 @@ function OpeningContent({
       setOldBooksSaved((count) => count + 1);
     }
 
-    landing.current = true;
-    requestAnimationFrame(land);
+    setClosed((count) => count + 1);
   };
 
   const { sending, problem, saved, reset } = useChange(

@@ -3,6 +3,7 @@
 export {
   useDonorRecurring,
   useMonthlyChange,
+  useMonthlyGiftProof,
   useMonthlyPauseReview,
   useMonthlyRestart,
   type MonthlyCardSetup,
@@ -132,6 +133,13 @@ export {
   useSetSealedCaseClosed,
   useStartEmergencyAccess,
   useStartSealedCase,
+  useSealedCareCaseIntakes,
+  useSealedCareIntake,
+  useSealedCareIntakes,
+  useSealedCareReceiving,
+  useSetSealedCareIntakeClosed,
+  useSetSealedCareReceiver,
+  useStartCaseFromIntake,
   useTakeOverSealedCase,
 } from "./sealed-care";
 
@@ -216,8 +224,9 @@ export {
   supportSignaturesCollection,
   supportSlaPoliciesCollection,
   supportTeamsCollection,
-  useSupportInboxMoves,
-} from "./support-hub";
+} from "../collections/support-hub";
+
+export { useSupportInboxMoves } from "./support-hub";
 
 export type {
   SupportAssignee,
@@ -252,7 +261,7 @@ export type {
   SupportSignature,
   SupportSlaPolicy,
   SupportTeam,
-} from "./support-hub";
+} from "../collections/support-hub";
 
 export type { DonorHistoryTransaction } from "./donor-history";
 

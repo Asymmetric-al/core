@@ -1,5 +1,5 @@
+import { transactionBody } from "../shared/migration-sql";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -31,15 +31,6 @@ const PURPOSE_MIGRATION = "20270313060000_al695_gift_line_purpose.sql";
 
 const OLDER_LINE_COLUMNS =
   "id,tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,missionary_id,is_fee_cover,amount,created_at";
-
-const transactionBody = (file: string) => {
-  const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
-
-  return sql.slice(
-    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
-    sql.lastIndexOf("\nCOMMIT;"),
-  );
-};
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),

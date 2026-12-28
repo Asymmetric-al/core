@@ -13,6 +13,12 @@ const moveFailureCodeSchema = z.enum([
   "move_failed",
 ]);
 
+const moveRefusalStatuses = new Map([
+  ["conversation_not_found", 404],
+  ["source_inbox_changed", 409],
+  ["resolved_confirmation_required", 409],
+]);
+
 const moveConversationResultSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("moved"),
@@ -69,7 +75,7 @@ const bulkMoveSchema = z
 
 const retrySchema = z
   .object({
-    batchOperationId: z.uuid(),
+    batchOperationId: z.guid(),
     confirmResolved: z.boolean().optional(),
   })
   .strict();
@@ -119,22 +125,19 @@ export const POST = withOperation(
     assertMoveCommand(error);
     const parsedResult = moveConversationResultSchema.safeParse(data);
 
-    if (!parsedResult.success) {
+    if (
+      !parsedResult.success ||
+      parsedResult.data.conversationId !== parsed.data.conversationId
+    ) {
       throw new ApiHttpError(500, "Support move command failed.");
     }
 
     const result = parsedResult.data;
 
     if (result.status === "failed") {
-      const statusCode =
-        result.code === "resolved_confirmation_required" ||
-        result.code === "source_inbox_changed"
-          ? 409
-          : 400;
-
       return NextResponse.json(
         { status: result.status, code: result.code, error: result.message },
-        { status: statusCode },
+        { status: moveRefusalStatuses.get(result.code) ?? 400 },
       );
     }
 

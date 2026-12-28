@@ -436,17 +436,22 @@ describe("CRM record drawer", () => {
     });
   });
 
-  it("leads Properties support status with commitments, not the repeated total", async () => {
+  function renderProperties() {
     const dialog = renderDrawer();
     fireEvent.click(within(dialog).getByRole("tab", { name: "Properties" }));
 
-    const properties = await within(dialog).findByRole("tabpanel", {
-      name: "Properties",
-    });
+    return within(dialog).findByRole("tabpanel", { name: "Properties" });
+  }
 
+  it("leads Properties support status with commitments, not the repeated total", async () => {
+    const properties = await renderProperties();
     expect(
-      within(properties).getByText("1 recurring / 0 at risk"),
-    ).toBeTruthy();
+      within(properties).getByText("Commitments visible to you")
+        .nextElementSibling?.textContent,
+    ).toBe("1 active");
+    expect(
+      within(properties).getByText("Privacy").nextElementSibling?.textContent,
+    ).toBe("Missionary users do not receive restricted donor contact data.");
     // Lifetime giving already sits in the summary above the tabs.
     expect(within(properties).queryByText("$2,410.00")).toBeNull();
     expect(
@@ -460,6 +465,67 @@ describe("CRM record drawer", () => {
         .getAttribute("href"),
     ).toBe("tel:(612) 555-0137");
   });
+
+  it.each([
+    { active: 0, atRisk: 0, lapsed: 0, summary: "None active" },
+    { active: 0, atRisk: 0, lapsed: 1, summary: "None active" },
+    {
+      active: 3,
+      atRisk: 1,
+      lapsed: 2,
+      summary: "3 active, including 1 at risk",
+    },
+  ])(
+    "scopes commitments to the viewer with $active active and $lapsed lapsed or cancelled",
+    async ({ active, atRisk, lapsed, summary }) => {
+      const detail = detailWith();
+      hooks.detail.mockReturnValue(
+        query({
+          ...detail,
+          support: {
+            ...detail.support,
+            activeRecurringCommitments: active,
+            atRiskCommitments: atRisk,
+            lapsedCommitments: lapsed,
+          },
+        }),
+      );
+      const properties = await renderProperties();
+
+      const commitments = within(properties).getByText(
+        "Commitments visible to you",
+      ).nextElementSibling;
+
+      assert.instanceOf(commitments, HTMLElement);
+      expect(within(commitments).getByText(summary)).toBeTruthy();
+      expect(
+        within(commitments).queryByText(/lapsed/)?.textContent ?? null,
+      ).toBe(lapsed ? `${lapsed} lapsed or cancelled` : null);
+    },
+  );
+
+  it.each([
+    { failed: false, status: "Loading support details…" },
+    { failed: true, status: "Support details unavailable" },
+  ])(
+    "keeps contact privacy accurate during $status",
+    async ({ failed, status }) => {
+      hooks.detail.mockReturnValue({
+        ...query(undefined),
+        isLoading: !failed,
+        isError: failed,
+        error: failed ? new Error("Temporary failure") : null,
+      });
+      const properties = await renderProperties();
+      expect(
+        within(properties).getByText("Privacy").nextElementSibling?.textContent,
+      ).toBe("Missionary users do not receive restricted donor contact data.");
+      expect(
+        within(properties).getByText("Commitments visible to you")
+          .nextElementSibling?.textContent,
+      ).toBe(status);
+    },
+  );
 
   it("lists the missionaries this donor's gifts supported, apart from the assigned one", async () => {
     hooks.detail.mockReturnValue(
@@ -592,6 +658,106 @@ describe("CRM record drawer", () => {
       expect(label.nextElementSibling?.textContent).toBe(name);
     },
   );
+
+  it.each([
+    { unassigned: 10_000, total: "$120.00" },
+    { unassigned: 2000, total: "$40.00" },
+  ])(
+    "keeps notes and the full $total without naming a recipient when unassigned giving leads or ties",
+    ({ unassigned, total }) => {
+      const detail = detailWith();
+      const notesPreview = "Prefers a call after major gifts.";
+      hooks.detail.mockReturnValue(
+        query({
+          ...detail,
+          donor: { ...detail.donor, notesPreview },
+          support: {
+            ...detail.support,
+            lifetimeGivingCents: unassigned + 2000,
+            byFund: [
+              { fundId: "f-1", fundName: "Clean Water", amountCents: 2000 },
+              { fundId: null, fundName: "No fund", amountCents: unassigned },
+            ],
+          },
+        }),
+      );
+
+      const dialog = renderDrawer();
+
+      const highlights = within(dialog).getByRole("region", {
+        name: "Highlights",
+      });
+
+      expect(within(dialog).getByText(total)).toBeTruthy();
+      expect(within(highlights).getByText(notesPreview)).toBeTruthy();
+      expect(within(highlights).queryByText("Gives most to")).toBeNull();
+    },
+  );
+
+  it.each([
+    {
+      label: "a missionary-only legacy gift",
+      byFund: [{ fundId: null, fundName: "No fund", amountCents: 10_000 }],
+      lifetimeGivingCents: 10_000,
+    },
+    {
+      label: "a missionary-only legacy gift alongside a smaller fund gift",
+      byFund: [
+        { fundId: "f-1", fundName: "Clean Water", amountCents: 6000 },
+        { fundId: null, fundName: "No fund", amountCents: 10_000 },
+      ],
+      lifetimeGivingCents: 16_000,
+    },
+  ])(
+    "keeps the missionary highlight for $label",
+    ({ byFund, lifetimeGivingCents }) => {
+      const detail = detailWith();
+      hooks.detail.mockReturnValue(
+        query({
+          ...detail,
+          support: {
+            ...detail.support,
+            lifetimeGivingCents,
+            byFund,
+            byMissionary: [
+              {
+                missionaryId: "m-1",
+                missionaryName: "Maya",
+                amountCents: 10_000,
+              },
+            ],
+          },
+        }),
+      );
+
+      const label = within(renderDrawer()).getByText("Gives most to");
+
+      expect(label.nextElementSibling?.textContent).toBe("Maya");
+    },
+  );
+
+  it("withholds the highlight when unassigned giving still exceeds a missionary legacy gift", () => {
+    const detail = detailWith();
+    hooks.detail.mockReturnValue(
+      query({
+        ...detail,
+        support: {
+          ...detail.support,
+          lifetimeGivingCents: 12_000,
+          byFund: [{ fundId: null, fundName: "No fund", amountCents: 12_000 }],
+          byMissionary: [
+            {
+              missionaryId: "m-1",
+              missionaryName: "Maya",
+              amountCents: 2000,
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(within(renderDrawer()).queryByText("Gives most to")).toBeNull();
+  });
 
   it("says how much lifetime giving comes from outside the gift list", () => {
     const listedGift = (
@@ -1259,6 +1425,21 @@ describe("CRM record drawer", () => {
     expect(screen.queryByText("Type not known")).toBeNull();
   });
 
+  it("keeps the record title outside the scrolling notes and activity", () => {
+    const dialog = within(renderDrawer());
+    const note = dialog.getByLabelText("Add a note");
+
+    const title = dialog.getByRole("heading", {
+      name: "Theodore Lindqvist",
+      level: 2,
+    });
+
+    const body = note.closest('[data-slot="scroll-area-viewport"]');
+    assert.isNotNull(body);
+    expect(body.contains(title)).toBe(false);
+    expect(dialog.queryByText("CRM record")).toBeNull();
+  });
+
   it("titles the drawer with the record name and offers no canned summary", () => {
     const dialog = renderDrawer();
     expect(
@@ -1366,11 +1547,24 @@ describe("CRM record drawer", () => {
     },
   );
 
-  it("shows loading instead of a false empty timeline while detail loads", () => {
+  it("names gift history and the timeline while both are loading", () => {
     hooks.detail.mockReturnValue({ ...query(undefined), isLoading: true });
     const dialog = renderDrawer();
     const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
-    expect(within(activity).queryByText(/No timeline entries yet/)).toBeNull();
+
+    const history = within(activity).getByRole("region", {
+      name: "Gift history",
+    });
+
+    expect(within(history).getByRole("status").textContent).toBe(
+      "Loading gift history…",
+    );
+    expect(
+      within(history).queryByText(/No gifts recorded yet|No gifts listed here/),
+    ).toBeNull();
+    expect(
+      within(activity).queryByText("No activity recorded yet."),
+    ).toBeNull();
     expect(within(activity).getByText("Loading timeline…")).toBeTruthy();
   });
 
@@ -1387,6 +1581,59 @@ describe("CRM record drawer", () => {
     const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
     expect(within(activity).getByText("First 100 shown")).toBeTruthy();
     expect(within(activity).queryByText(/capped at the 100/)).toBeNull();
+  });
+
+  describe("possible duplicates", () => {
+    const cutNotice = "More possible duplicates exist than are listed here.";
+
+    function renderDuplicateAlert(
+      overrides: Partial<CrmDonorDetailResponse> = {},
+    ) {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            duplicateWarnings: [
+              {
+                id: "candidate-1",
+                candidateId: "donor-2",
+                candidateLabel: "Pat Partner",
+                confidence: null,
+                score: null,
+                reason: "Possible duplicate of Pat Partner",
+              },
+            ],
+            ...overrides,
+          }),
+        ),
+      );
+
+      return within(renderDrawer()).getByRole("alert");
+    }
+
+    it("says in the warning, after the list, that more exist when the list is cut", () => {
+      const alert = renderDuplicateAlert({ duplicateWarningsTruncated: true });
+      const notice = within(alert).getByText(cutNotice);
+      const list = within(alert).getByRole("list");
+
+      expect(within(alert).getByText("Possible duplicate record")).toBeTruthy();
+      expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+      expect(list.contains(notice)).toBe(false);
+      expect(
+        list.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it.each([
+      ["the list is complete", { duplicateWarningsTruncated: false }],
+      ["an older server does not say", {}],
+    ])("lists the duplicates without the notice when %s", (_, overrides) => {
+      const alert = renderDuplicateAlert(overrides);
+
+      expect(
+        within(alert).getByText("Possible duplicate of Pat Partner"),
+      ).toBeTruthy();
+      expect(screen.queryByText(cutNotice)).toBeNull();
+    });
   });
 
   it("marks only received gifts with a plus, not pledges or other activity", () => {
@@ -1808,7 +2055,7 @@ describe("CRM record owner", () => {
 
     showRows([{ ...row, ownerAssignmentId: null }]);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -1828,7 +2075,7 @@ describe("CRM record owner", () => {
     ).toBeTruthy();
     showDetail(detailOwnedBy(null, []), 2000);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
   });
 
   it("updates the owner independently of the grid's cache baseline through filtering and errors", async () => {
@@ -1896,12 +2143,12 @@ describe("CRM record owner", () => {
       },
     ]);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
 
     showRows([]);
     showDetail({ ...detail, donor }, 3000);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
 
     expect(within(dialog).getByText(donor.name)).toBeTruthy();
   });
@@ -1956,18 +2203,18 @@ describe("CRM record owner", () => {
 
     showRows([row]);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
 
     failDetail();
     showRows([]);
 
-    expectOwner("Not set");
+    expectOwner("No owner shown");
   });
 
-  it("treats a blank key and blank name as unassigned", async () => {
+  it("shows no owner for a blank key and blank name", async () => {
     const owner = await renderOwner(detailOwnedBy("   ", [], "   "));
 
-    expect(within(owner).getByText("Not set")).toBeTruthy();
+    expect(within(owner).getByText("No owner shown")).toBeTruthy();
   });
 
   it("names a deep-linked record's owner from the detail read", async () => {
@@ -2050,7 +2297,7 @@ describe("CRM record owner", () => {
     expect(owner.textContent).not.toContain("Top Recipient");
   });
 
-  it("says not set without an assignment even if a legacy login remains", async () => {
+  it("does not infer an owner from a legacy login or gift recipient", async () => {
     const detail = detailOwnedBy(null, [
       {
         missionaryId: "missionary-top",
@@ -2062,7 +2309,7 @@ describe("CRM record owner", () => {
     const donor = { ...detail.donor, missionaryId: "login-b" };
     const owner = await renderOwner({ ...detail, donor });
 
-    expect(owner.textContent).toContain("Not set");
+    expect(owner.textContent).toContain("No owner shown");
     expect(owner.textContent).not.toContain("Top Recipient");
   });
 });

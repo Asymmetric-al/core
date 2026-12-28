@@ -291,20 +291,6 @@ export async function loadContributionRefundAttempt(input: {
   return attempt;
 }
 
-export function refundInProgress(context?: RefundRecoveryContext | null) {
-  if (context?.needsPerson) {
-    return new ApiHttpError(
-      409,
-      `This refund needs staff review. ${context.reason ?? "Posting remains blocked."}`,
-    );
-  }
-
-  return new ApiHttpError(
-    409,
-    "This refund is in progress. Its provider outcome will be checked automatically.",
-  );
-}
-
 export async function noteContributionRefundRecovery(input: {
   supabaseAdmin: SupabaseAdmin;
   attempt: ContributionRefundAttempt;

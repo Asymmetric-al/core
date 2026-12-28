@@ -190,6 +190,23 @@ describe("Care directory", () => {
     ).toBeTruthy();
   });
 
+  it("keeps the assignment region separate from the worker's location", () => {
+    renderCare(
+      <CarePersonnelGrid personnel={[person({ region: "North America" })]} />,
+    );
+
+    const row = screen.getByRole("row", { name: /Grace Mwangi/ });
+    expect(
+      within(row).getByRole("cell", { name: "North America" }),
+    ).toBeTruthy();
+    expect(
+      within(row).getByRole("cell", { name: /Grace Mwangi.*Nairobi, Kenya/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("columnheader", { name: /Assignment region/ }),
+    ).toBeTruthy();
+  });
+
   it("filters the directory by region", async () => {
     renderCare(<CarePersonnelGrid personnel={PEOPLE} />);
     fireEvent.mouseDown(
@@ -203,19 +220,28 @@ describe("Care directory", () => {
     expect(within(grid).queryByText("Grace Mwangi")).toBeNull();
   });
 
-  it("shows all open care needs in a tooltip on the shortened cell, as text and not as an attribute", async () => {
+  it("shows all open care needs on hover as text and keeps them out of attributes", async () => {
     const needs = ["Family support", "Monthly video call", "Sabbatical plan"];
     renderCare(
       <CarePersonnelGrid personnel={[{ ...PEOPLE[0], careGaps: needs }]} />,
     );
     const grid = screen.getByRole("table");
-    const cell = within(grid).getByText("Family support");
+    const cell = within(grid).getByRole("button", { name: /Family support/ });
     expect(cell.textContent).toBe("Family support +2");
-    expect(screen.queryByText(needs.join(", "))).toBeNull();
+    expect(screen.queryByText("Monthly video call")).toBeNull();
 
     fireEvent.mouseEnter(cell);
     fireEvent.mouseMove(cell);
-    await expect(screen.findByText(needs.join(", "))).resolves.toBeTruthy();
+
+    const details = await screen.findByRole("dialog", {
+      name: "Open care needs",
+    });
+
+    expect(
+      within(details)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(needs);
 
     const attributes = [...document.querySelectorAll("*")].flatMap((element) =>
       [...element.attributes].map((attribute) => attribute.value),
@@ -224,6 +250,27 @@ describe("Care directory", () => {
     for (const need of needs) {
       expect(attributes.filter((value) => value.includes(need))).toEqual([]);
     }
+  });
+
+  it("opens needs without hovering and replaces both repeated labels on refresh", async () => {
+    const directory = (careGaps: string[]) => (
+      <CarePersonnelGrid personnel={[person({ careGaps })]} />
+    );
+
+    const { rerender } = renderCare(directory(["Call home", "Call home"]));
+    const trigger = screen.getByRole("button", { name: /Call home/ });
+    fireEvent.click(trigger);
+
+    const details = await screen.findByRole("dialog", {
+      name: "Open care needs",
+    });
+
+    expect(within(details).getAllByText("Call home")).toHaveLength(2);
+
+    rerender(directory(["Arrange a visit", "Set a date"]));
+    expect(screen.queryByText("Call home")).toBeNull();
+    expect(within(details).getByText("Arrange a visit")).toBeTruthy();
+    expect(within(details).getByText("Set a date")).toBeTruthy();
   });
 
   it("opens each person's profile from a link named by the person", () => {

@@ -42,28 +42,94 @@ export function locationBounds(
 }
 
 const TARGET_SIZE = 44;
+const GRID_THRESHOLD = 256;
+const HASH_ROW_STRIDE = 65_536;
+const NEIGHBOR_OFFSETS = [-1, 0, 1];
+
+type PinGroup<T> = { anchor: Point; order: number; places: T[] };
+
+type PinGrid<T> = Map<number, PinGroup<T>[]>;
+
+function cellHash(x: number, y: number) {
+  return y * HASH_ROW_STRIDE + x;
+}
+
+function indexGroup<T>(grid: PinGrid<T>, group: PinGroup<T>) {
+  const hash = cellHash(
+    Math.floor(group.anchor.x / TARGET_SIZE),
+    Math.floor(group.anchor.y / TARGET_SIZE),
+  );
+
+  const bucket = grid.get(hash);
+
+  if (bucket) {
+    bucket.push(group);
+  } else {
+    grid.set(hash, [group]);
+  }
+}
+
+function firstNearbyGroup<T>(
+  grid: PinGrid<T>,
+  point: Point,
+  matches: (group: PinGroup<T>) => boolean,
+) {
+  const x = Math.floor(point.x / TARGET_SIZE);
+  const y = Math.floor(point.y / TARGET_SIZE);
+
+  let first: PinGroup<T> | undefined;
+
+  for (const dx of NEIGHBOR_OFFSETS) {
+    for (const dy of NEIGHBOR_OFFSETS) {
+      const match = grid.get(cellHash(x + dx, y + dy))?.find(matches);
+
+      if (match && (!first || match.order < first.order)) {
+        first = match;
+      }
+    }
+  }
+
+  return first;
+}
 
 export function groupPins<T extends Place>(
   places: readonly T[],
   center: number,
   project: (coordinates: [number, number]) => Point,
 ): T[][] {
-  const groups: { anchor: Point; places: T[] }[] = [];
+  const groups: PinGroup<T>[] = [];
+
+  let grid: PinGrid<T> | undefined;
 
   for (const place of places) {
     const longitude = place.lng + 360 * Math.round((center - place.lng) / 360);
     const point = project([longitude, place.lat]);
 
-    const target = groups.find(
-      ({ anchor }) =>
-        Math.abs(anchor.x - point.x) < TARGET_SIZE &&
-        Math.abs(anchor.y - point.y) < TARGET_SIZE,
-    );
+    const matches = ({ anchor }: PinGroup<T>) =>
+      Math.abs(anchor.x - point.x) < TARGET_SIZE &&
+      Math.abs(anchor.y - point.y) < TARGET_SIZE;
+
+    const target = grid
+      ? firstNearbyGroup(grid, point, matches)
+      : groups.find(matches);
 
     if (target) {
       target.places.push(place);
-    } else {
-      groups.push({ anchor: point, places: [place] });
+      continue;
+    }
+
+    const group = { anchor: point, order: groups.length, places: [place] };
+
+    groups.push(group);
+
+    if (grid) {
+      indexGroup(grid, group);
+    } else if (groups.length === GRID_THRESHOLD) {
+      grid = new Map();
+
+      for (const previous of groups) {
+        indexGroup(grid, previous);
+      }
     }
   }
 
