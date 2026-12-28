@@ -28,9 +28,13 @@ formula protection.
   blank row keeps its row number.
 - Every other value, headers included, is a text cell with the text format (`@`).
 - Every column has the text format for its whole length, so a value that someone
-  types into an empty row stays text.
+  types into an empty row stays text. In Google Sheets this is reported not to hold
+  for a value that begins with `=` or `+`: people there have to type an apostrophe
+  first. No column style changes that.
 - When `startsFormula` from `@asym/lib/csv` says that a value can start a formula,
   its cell gets the `quotePrefix` style. The value itself does not change.
+- The workbook states one window and the first sheet is the open one. Microsoft
+  documents that Excel cannot print a workbook without `bookViews`.
 - The document properties are empty and every ZIP entry has the time 1 January
   1980, so equal input gives equal bytes.
 
@@ -49,7 +53,8 @@ Nothing is trimmed or normalized.
 
 The writer does not turn on text wrapping. A spreadsheet can show a value with a
 line break on one line until the person wraps the cell. The line break is still
-in the value.
+in the value. Excel is documented to show at most 253 line feeds in one cell. The
+writer keeps every one and does not refuse more.
 
 ## Limits
 
