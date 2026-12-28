@@ -55,6 +55,18 @@ const SUPPORTER_COLUMNS = [
   "work_phone",
 ];
 
+const NOT_FOR_A_GIVER = {
+  anniversary: null,
+  birthday: null,
+  created_at: null,
+  frequency: null,
+  has_active_pledge: null,
+  location: null,
+  organization: null,
+  spouse: null,
+  website: null,
+};
+
 const NEW_READERS = [
   "public.missionary_supporters()",
   "public.missionary_supporter_names('{}')",
@@ -184,6 +196,15 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, admin, owner } = await world();
         const mixed = await supporter(A);
+        await role(db, null);
+        await db.query(
+          `UPDATE public.donors
+              SET birthday = '1980-05-04', anniversary = '2005-06-07', spouse = 'Sam',
+                  location = 'Kampala', website = 'https://giver.test',
+                  organization = 'Harbour Trust', frequency = 'monthly'
+            WHERE id = $1`,
+          [mixed.id],
+        );
         const named = await give(admin, A, mixed, to(owner, 4000));
 
         const before = [
@@ -224,9 +245,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(rows.rows).toHaveLength(1);
-        expect(Object.keys(readRow(readRow(rows.rows[0]).row)).sort()).toEqual(
-          SUPPORTER_COLUMNS,
-        );
+        const row = readRow(readRow(rows.rows[0]).row);
+        expect(Object.keys(row).sort()).toEqual(SUPPORTER_COLUMNS);
+        expect(row).toMatchObject({
+          ...NOT_FOR_A_GIVER,
+          own_partner: false,
+          can_edit: false,
+        });
       }));
 
     it("leaves no trace of anonymous, restricted, foreign or older-format givers in any answer", () =>
@@ -545,8 +570,9 @@ describe.skipIf(!ADMIN_URL)(
         const quietMonthly = await supporter(A);
         const notYet = await supporter(A);
         const pledged = await supporter(A);
+        const stoppedAndQuiet = await supporter(A);
 
-        for (const giver of [monthly, quietMonthly, pledged]) {
+        for (const giver of [monthly, quietMonthly, pledged, stoppedAndQuiet]) {
           await give(admin, A, giver, to(owner, 2500));
         }
 
@@ -558,6 +584,23 @@ describe.skipIf(!ADMIN_URL)(
           amount: HIDDEN_CENTS,
         });
         await commitment(db, A, { donor: notYet.id, worker: owner.worker });
+
+        const stopped = await commitment(db, A, {
+          donor: stoppedAndQuiet.id,
+          worker: owner.worker,
+          amount: 1900,
+        });
+
+        await db.query(
+          "UPDATE public.recurring_execution_legs SET p_status = 'unpaid' WHERE id = $1",
+          [stopped.leg],
+        );
+        await commitment(db, A, {
+          donor: stoppedAndQuiet.id,
+          worker: owner.worker,
+          anonymous: true,
+          amount: HIDDEN_CENTS,
+        });
         await db.query(
           `INSERT INTO public.recurring_schedule_epochs
              (tenant_id, cohort_id, epoch_num, cadence, giving_tz, anchor_date, anchor_day, effective_date, final_date)
@@ -578,6 +621,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(badge(monthly)).resolves.toBe(true);
         await expect(badge(quietMonthly)).resolves.toBe(false);
         await expect(badge(pledged)).resolves.toBe(false);
+        await expect(badge(stoppedAndQuiet)).resolves.toBe(false);
         await expect(rowOf(owner, pledged)).resolves.toMatchObject({
           recurring_donations: [],
         });
@@ -590,7 +634,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const all = await read.recurring(owner);
-        expect(all.filter((line) => line.donor_id !== null)).toHaveLength(1);
+        expect(all.flatMap((line) => line.donor_id ?? []).toSorted()).toEqual(
+          [monthly.id, stoppedAndQuiet.id].toSorted(),
+        );
         expect(
           all.filter((line) => line.donor_id === null).map(Object.keys),
         ).not.toContainEqual(expect.arrayContaining(["end_date"]));
