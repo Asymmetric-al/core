@@ -39,6 +39,7 @@ CREATE TABLE private.crm_duplicate_scans (
   tenant_id uuid PRIMARY KEY REFERENCES public.tenants(id) ON DELETE RESTRICT,
   id uuid NOT NULL UNIQUE DEFAULT pg_catalog.gen_random_uuid(),
   last_finished_at timestamptz,
+  last_offered_at timestamptz,
   UNIQUE (tenant_id, id)
 );
 ALTER TABLE private.crm_duplicate_scans ENABLE ROW LEVEL SECURITY;
@@ -71,13 +72,21 @@ BEGIN
     ON CONFLICT DO NOTHING;
 
   RETURN QUERY
-    SELECT s.id FROM private.crm_duplicate_scans AS s
-      JOIN public.tenants AS t ON t.id = s.tenant_id
-     WHERE t.status = 'active'
-       AND EXISTS (SELECT FROM public.donors AS d WHERE d.tenant_id = t.id)
-       AND (s.last_finished_at IS NULL OR s.last_finished_at < pg_catalog.statement_timestamp() - interval '20 hours')
-     ORDER BY s.last_finished_at NULLS FIRST, s.id
-     LIMIT p_limit;
+    WITH offered AS (
+      SELECT s.id, s.last_offered_at, s.last_finished_at
+        FROM private.crm_duplicate_scans AS s
+        JOIN public.tenants AS t ON t.id = s.tenant_id
+       WHERE t.status = 'active'
+         AND EXISTS (SELECT FROM public.donors AS d WHERE d.tenant_id = t.id)
+         AND (s.last_finished_at IS NULL OR s.last_finished_at < pg_catalog.statement_timestamp() - interval '20 hours')
+       ORDER BY s.last_offered_at NULLS FIRST, s.last_finished_at NULLS FIRST, s.id
+       LIMIT p_limit FOR UPDATE OF s SKIP LOCKED
+    ), stamped AS (
+      UPDATE private.crm_duplicate_scans AS s SET last_offered_at = pg_catalog.statement_timestamp()
+        FROM offered AS o WHERE s.id = o.id
+      RETURNING o.id, o.last_offered_at, o.last_finished_at
+    )
+    SELECT id FROM stamped ORDER BY last_offered_at NULLS FIRST, last_finished_at NULLS FIRST, id;
 END;
 $$;
 REVOKE ALL ON FUNCTION public.crm_duplicate_scans_due(integer) FROM PUBLIC, anon, authenticated, service_role;

@@ -145,6 +145,24 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
       ).resolves.toMatchObject({ rows: [] });
     }));
 
+  it("offers every organization by the second night even if none finish", () =>
+    rollback(async () => {
+      await due(db);
+      await db.query(
+        "update private.crm_duplicate_scans set last_finished_at=now()",
+      );
+
+      for (let i = 0; i < 46; i += 1) {
+        await matching(db, await organization(db));
+      }
+
+      const first = await due(db, 40);
+      const second = await due(db, 40);
+      expect(first).toHaveLength(40);
+      expect(second).toHaveLength(40);
+      expect(new Set([...first, ...second])).toHaveLength(46);
+    }));
+
   it("makes unfinished staff searches due even after a recent scan", () =>
     rollback(async () => {
       const tenant = await organization(db);
