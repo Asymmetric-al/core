@@ -22,6 +22,120 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
 describe.skipIf(!ADMIN_URL)("AL-513 duplicate search", () => {
   const { db, rollback } = migrated();
 
+  it("allows similar names for two unclassified records regardless of old donor type", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+
+      for (const name of ["Jordan Hale", "J. Hale"]) {
+        await addPerson(db, tenant, {
+          name,
+          phone: person.phone,
+          type: "legacy",
+        });
+      }
+
+      await expect(
+        db.query("select party_kind from public.parties where tenant_id=$1", [
+          tenant,
+        ]),
+      ).resolves.toMatchObject({
+        rows: [{ party_kind: null }, { party_kind: null }],
+      });
+      await due(db);
+      await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+        filed(0, 0, 1),
+      );
+    }));
+
+  it("never compares initials between an organization and a person", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+
+      const a = await addPerson(db, tenant, {
+        name: person.name,
+        phone: person.phone,
+      });
+
+      await db.query(
+        "update public.parties set party_kind='person',party_kind_source='staff' where id=$1",
+        [a],
+      );
+      await addPerson(db, tenant, {
+        name: "J. Hale",
+        phone: person.phone,
+        type: "organization",
+      });
+      await due(db);
+      await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+        filed(),
+      );
+    }));
+
+  it.each(["North", "Hope House"])(
+    "checks both legal and display names of organizations against %s",
+    (second) =>
+      rollback(async () => {
+        const tenant = await organization(db);
+        await addPerson(db, tenant, {
+          name: "South",
+          phone: person.phone,
+          type: "organization",
+          organization: "Hope House",
+        });
+        await addPerson(db, tenant, {
+          name: second,
+          phone: person.phone,
+          type: "organization",
+          organization: second === "North" ? "HOPE HOUSE" : "Another Group",
+        });
+        await db.query(
+          "update public.donors set organization=null where tenant_id=$1",
+          [tenant],
+        );
+        await due(db);
+        await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+          filed(0, 1),
+        );
+      }),
+  );
+
+  it("falls back to the party display name and ignores a legacy organization label", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+
+      const a = await addPerson(db, tenant, {
+        name: null,
+        phone: person.phone,
+        organization: "Another Label",
+      });
+
+      await db.query("update public.parties set display_name=$2 where id=$1", [
+        a,
+        person.name,
+      ]);
+
+      const b = await addPerson(db, tenant, {
+        name: person.name,
+        phone: person.phone,
+      });
+
+      await addPerson(db, tenant, {
+        name: "Another Label",
+        phone: person.phone,
+      });
+      await due(db);
+      await expect(scan(db, await anchor(db, tenant))).resolves.toEqual(
+        filed(0, 1),
+      );
+      const [pair] = await candidates(db, tenant);
+      expect([pair.a, pair.b].sort()).toEqual([a, b].sort());
+      expect(pair.signals).toEqual([
+        "people_search",
+        "same_phone",
+        "same_name",
+      ]);
+    }));
+
   it.each([
     ["J. Hale", "Jordan Hale", true],
     ["Jordan Lane Hale", "J Hale", true],

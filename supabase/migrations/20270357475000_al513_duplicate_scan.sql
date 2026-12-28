@@ -92,6 +92,7 @@ $$;
 REVOKE ALL ON FUNCTION public.crm_duplicate_scans_due(integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.crm_duplicate_scans_due(integer) TO service_role;
 
+GRANT SELECT (tenant_id, id, legal_name) ON public.org_profiles TO tenant_guard;
 GRANT SELECT (tenant_id, merged_donor_id, surviving_donor_id) ON public.donor_merge_redirects TO tenant_guard;
 GRANT SELECT (tenant_id, existing_donor_id, incoming_donor_id, status, confidence),
       INSERT (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
@@ -102,7 +103,7 @@ CREATE POLICY tenant_guard_isolation ON public.donor_merge_redirects FOR ALL TO 
 CREATE POLICY tenant_guard_isolation ON public.donor_merge_candidates FOR ALL TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
-GRANT EXECUTE ON FUNCTION private.crm_folded_text(text), private.crm_present_name(public.donors) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.crm_folded_text(text) TO tenant_guard;
 
 -- The address lock held by create_person covers this snapshot. Later changes
 -- to the holder cannot change who was reviewed when the marker was written.
@@ -186,7 +187,7 @@ GRANT EXECUTE ON FUNCTION private.crm_duplicate_decisions(uuid) TO tenant_guard;
 -- Each bounded group then has everything it needs to compare its members.
 CREATE TYPE private.crm_scan_key AS (kind text, value text, zip text, marked boolean);
 CREATE TYPE private.crm_scan_member AS (
-  id uuid, party_id uuid, party_kind text, person boolean, name text, marked boolean
+  id uuid, party_id uuid, party_kind text, allow_similar boolean, names text[], marked boolean
 );
 REVOKE ALL ON TYPE private.crm_scan_key, private.crm_scan_member FROM PUBLIC, anon, authenticated, service_role;
 GRANT USAGE ON TYPE private.crm_scan_key, private.crm_scan_member TO tenant_guard;
@@ -234,7 +235,7 @@ AS $$
       FROM shared WHERE usage > 1 GROUP BY id
   ), visible AS MATERIALIZED (
     SELECT d.id, d.party_id, i.contacts, p.party_kind,
-           COALESCE(p.party_kind = 'person', d.type = 'individual') AS person
+           COALESCE(p.party_kind = 'person', true) AS allow_similar
       FROM implicated AS i
       JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = i.id
       JOIN public.parties AS p ON p.tenant_id = p_tenant_id AND p.id = d.party_id
@@ -243,18 +244,22 @@ AS $$
        AND NOT private.donor_is_restricted_by_id(p_tenant_id, d.id)
   ), people AS MATERIALIZED (
     SELECT v.*,
-           private.crm_folded_text(private.crm_present_name(pg_catalog.jsonb_populate_record(
-             NULL::public.donors, pg_catalog.jsonb_build_object('name',d.name,'organization',d.organization)))) AS name
+           pg_catalog.array_remove(ARRAY[
+             COALESCE(private.crm_folded_text(d.name), private.crm_folded_text(p.display_name)),
+             CASE WHEN v.party_kind = 'org' THEN private.crm_folded_text(o.legal_name) END
+           ], NULL) AS names
       FROM visible AS v
       JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = v.id
+      JOIN public.parties AS p ON p.tenant_id = p_tenant_id AND p.id = v.party_id
+      LEFT JOIN public.org_profiles AS o ON o.tenant_id = p_tenant_id AND o.id = v.party_id
   ), groups AS MATERIALIZED (
-    SELECT k.kind, pg_catalog.array_agg(ROW(p.id,p.party_id,p.party_kind,p.person,p.name,k.marked)
+    SELECT k.kind, pg_catalog.array_agg(ROW(p.id,p.party_id,p.party_kind,p.allow_similar,p.names,k.marked)
                                        ::private.crm_scan_member) AS members
       FROM people AS p CROSS JOIN LATERAL pg_catalog.unnest(p.contacts) AS k
-     WHERE p.name IS NOT NULL
+     WHERE pg_catalog.cardinality(p.names) > 0
      GROUP BY k.kind,k.value,k.zip HAVING pg_catalog.count(*) > 1
   ), evidence AS (
-    SELECT l.id AS a,r.id AS b,g.kind,l.name = r.name AS same_name
+    SELECT l.id AS a,r.id AS b,g.kind,l.names && r.names AS same_name
       FROM groups AS g
       CROSS JOIN LATERAL pg_catalog.unnest(g.members) AS l
       CROSS JOIN LATERAL pg_catalog.unnest(g.members) AS r
@@ -262,13 +267,13 @@ AS $$
        AND l.party_id <> r.party_id
        AND (l.party_kind IS NULL OR r.party_kind IS NULL OR l.party_kind = r.party_kind)
        AND (g.kind <> 'mailbox' OR l.marked OR r.marked)
-       AND (l.name = r.name OR (l.person AND r.person
-            AND pg_catalog.left(l.name,1) = pg_catalog.left(r.name,1)
-            AND pg_catalog.split_part(l.name,' ',-1) = pg_catalog.split_part(r.name,' ',-1)
-            AND (pg_catalog.split_part(l.name,' ',1) = pg_catalog.split_part(r.name,' ',1)
-              OR pg_catalog.length(pg_catalog.split_part(l.name,' ',1)) <= 2
-              OR pg_catalog.length(pg_catalog.split_part(r.name,' ',1)) <= 2)
-            AND private.crm_similar_names(l.name,r.name)))
+       AND (l.names && r.names OR (l.allow_similar AND r.allow_similar
+            AND pg_catalog.left(l.names[1],1) = pg_catalog.left(r.names[1],1)
+            AND pg_catalog.split_part(l.names[1],' ',-1) = pg_catalog.split_part(r.names[1],' ',-1)
+            AND (pg_catalog.split_part(l.names[1],' ',1) = pg_catalog.split_part(r.names[1],' ',1)
+              OR pg_catalog.length(pg_catalog.split_part(l.names[1],' ',1)) <= 2
+              OR pg_catalog.length(pg_catalog.split_part(r.names[1],' ',1)) <= 2)
+            AND private.crm_similar_names(l.names[1],r.names[1])))
     UNION ALL
     SELECT d.a,d.b,'decided',false FROM private.crm_duplicate_decisions(p_tenant_id) AS d
   ), scored AS MATERIALIZED (
