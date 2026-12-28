@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-3534: a missionary or staff remove a person from one missionary's partners-only updates, or let them back in. The two commands ask, through postgres-owned private readers that write nothing, whom that staff member may be shown and whether the missionary may know of a removal; both read the entered organization only. They share one postgres-owned writer, which runs with the guard's rights and writes the follow and its audit entry."
+  ],
+  "entries": [
+    "private.staff_update_readers(uuid,uuid,boolean,uuid,text,text,uuid,integer) EXECUTE",
+    "private.worker_may_know_removal(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.write_update_reader(tenant_guard.command_context,uuid,uuid,boolean,boolean) EXECUTE"
+  ]
+}
