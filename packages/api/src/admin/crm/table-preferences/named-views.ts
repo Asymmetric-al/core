@@ -5,6 +5,7 @@ import {
 } from "@asym/database/types";
 import { z } from "zod";
 
+import { assertPreferenceWriteAllowed } from "./errors";
 import {
   CRM_ROW_ACTION_SCHEMA_VERSION,
   migrateCrmRowActionId,
@@ -197,6 +198,8 @@ export async function createCrmNamedView(
     }),
   );
 
+  assertPreferenceWriteAllowed(error);
+
   if (isUniqueViolationError(error)) {
     throw new ApiHttpError(409, "A named view with this name already exists.");
   }
@@ -262,6 +265,8 @@ export async function updateCrmNamedView(
     }),
   );
 
+  assertPreferenceWriteAllowed(error);
+
   if (isUniqueViolationError(error)) {
     throw new ApiHttpError(409, "A named view with this name already exists.");
   }
@@ -299,6 +304,8 @@ export async function deleteCrmNamedView(
       p_next_default_view_id: input.nextDefaultViewId ?? null,
     }),
   );
+
+  assertPreferenceWriteAllowed(error);
 
   if (error) {
     throw new ApiHttpError(500, error.message);
