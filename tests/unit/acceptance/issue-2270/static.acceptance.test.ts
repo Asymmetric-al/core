@@ -84,6 +84,7 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
         "caller_missionary_ids",
         "caller_partner_assignments",
         "caller_tenant_ids",
+        "crm_note_author_names",
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",

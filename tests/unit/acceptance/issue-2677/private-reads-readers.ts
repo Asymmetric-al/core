@@ -525,6 +525,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   admin_workflow_run_summaries: "background work of the organization",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
+  crm_notes_page:
+    "CRM notes with the name of the person a note is linked to, never a gift, an amount or an image",
   current_assignment_legal_entities:
     "the legal entities the caller's own assignment may act in",
   current_user_suspended_donor_assignments: "the caller's own memberships",

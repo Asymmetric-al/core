@@ -562,11 +562,8 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     );
 
   it("keeps the entered worker details and requires no entity choice when a delayed read finds one entity", async () => {
-    let releaseEntities: ((value: WorkerReply) => void) | undefined;
-
-    const entities = new Promise<WorkerReply>((resolve) => {
-      releaseEntities = resolve;
-    });
+    const { promise: entities, resolve: releaseEntities } =
+      Promise.withResolvers<WorkerReply>();
 
     const { dialog, posted } = await openAddWorker(() => entities);
     const form = within(dialog);
@@ -580,7 +577,6 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     expect(posted).toEqual([]);
     expect(document.activeElement).toBe(reason);
 
-    assert.isDefined(releaseEntities);
     releaseEntities(reply(200, { legalEntities: [ENTITY_ONE] }));
     await waitFor(() =>
       expect(form.queryByText("Loading the legal entities…")).toBeNull(),

@@ -10,6 +10,7 @@ import type {
   DonorPortalRecurringGift,
   DonorWalletPaymentMethod,
 } from "@asym/database/hooks";
+import { readLoadFailure } from "@asym/database/load-failure";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { PageHeader } from "@asym/ui/components/page-header";
@@ -36,29 +37,12 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { organizationGivingHref } from "@/lib/donor-display";
+
 import { MonthlyGifts } from "../pledges/recurring-controls";
 
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
-
-const CANONICAL_HOST =
-  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function organizationGivingHref(
-  host: string | null | undefined,
-): string | null {
-  const normalized = host?.trim().toLowerCase() ?? "";
-
-  if (
-    !normalized ||
-    normalized.length > 253 ||
-    !CANONICAL_HOST.test(normalized)
-  ) {
-    return null;
-  }
-
-  return `https://${normalized}/#support-our-ministry`;
-}
 
 const FREQUENCY_WORDS = new Map<string, string>([
   ["weekly", "a week"],
@@ -229,10 +213,16 @@ export default function WalletPage() {
   // still loading, not failed.
   const loading = wallet.isLoading || (wallet.isPending && wallet.isPaused);
 
+  const walletFailure = readLoadFailure(wallet.error, {
+    hasRows: data !== undefined,
+  });
+
+  const walletBlocked = walletFailure.blocking !== null || !data;
+
   // Methods that never arrived count as a failure too. However the methods
   // recover, focus on the error view moves to the heading.
   const { failureView, ...walletRetry } = useLoadRetry({
-    error: Boolean(wallet.error) || !data,
+    error: walletBlocked,
     loading,
     onRetry: wallet.refetch,
     landing: () => pageRef.current?.querySelector("h1"),
@@ -240,8 +230,7 @@ export default function WalletPage() {
 
   const showLoading = loading && !walletRetry.retrying;
 
-  const showError =
-    !showLoading && (Boolean(wallet.error) || !data || walletRetry.retrying);
+  const showError = !showLoading && (walletBlocked || walletRetry.retrying);
 
   const showUnavailable = !showLoading && !showError && unavailable;
   const showLinked = !showLoading && !showError && linked;
@@ -255,7 +244,7 @@ export default function WalletPage() {
       if ("url" in session) {
         window.location.assign(session.url);
       } else {
-        Promise.resolve(wallet.refetch()).catch(() => undefined);
+        wallet.refetch({ cancelRefetch: false }).catch(() => undefined);
       }
     } catch {
       setPortalError(true);
@@ -390,6 +379,29 @@ export default function WalletPage() {
         <p role="alert" className="text-sm text-destructive">
           We couldn’t open Stripe just now. Try again.
         </p>
+      ) : null}
+
+      {walletFailure.retained && !showError && !showLoading ? (
+        <div
+          ref={failureView}
+          role="status"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+        >
+          <p className="flex-1">
+            These are your last loaded payment methods. They may be out of date.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={wallet.isFetching}
+            focusableWhenDisabled
+            onClick={() => {
+              wallet.refetch({ cancelRefetch: false }).catch(() => undefined);
+            }}
+          >
+            Retry
+          </Button>
+        </div>
       ) : null}
 
       {/* With nothing cached, a retry loads afresh; the error view stays so

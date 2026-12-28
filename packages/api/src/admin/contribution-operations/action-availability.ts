@@ -60,7 +60,7 @@ export const DONOR_REQUIRED_APPROVAL_REASON =
   "This gift needs a linked donor before it can be posted.";
 
 export const DONOR_REQUIRED_APPROVAL_NEXT_STEP =
-  "A staff member who can apply contribution corrections must relink this gift to its donor before it can be approved and posted.";
+  "A staff member who can apply contribution corrections must use Link donor to link this gift to its donor before it can be approved and posted.";
 
 export const GIFT_DATE_ZONE_MISSING_APPROVAL_REASON =
   "This gift's date cannot be set yet because its legal entity has no tax time zone.";
@@ -73,9 +73,6 @@ export const GIFT_DATE_PAYMENT_TIME_UNKNOWN_APPROVAL_REASON =
 
 export const GIFT_DATE_PAYMENT_TIME_UNKNOWN_APPROVAL_NEXT_STEP =
   "Check the payment with the payment provider. The gift cannot be posted until the time of its payment is on record.";
-
-export const RETIRED_CRM_POSTING_REASON =
-  "CRM posting actions are unavailable because external CRM posting is no longer an active product workflow. Treat the recorded posting state as historical evidence. Current CRM data is maintained in Asym; any future provider recovery requires a new audited integration workflow.";
 
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_REASON =
   "Direct legacy refunds and corrections are disabled for posted gifts. Use the Posted gift requests panel on the contribution detail screen.";
@@ -160,6 +157,21 @@ function blockedWithoutStagedGift(
     blockedReason: NO_STAGED_GIFT_REASON,
     nextStep: NO_STAGED_GIFT_NEXT_STEP,
   });
+}
+
+function donorRelinkAvailability(
+  stagedGift: ActionAvailabilityStagedGiftInput,
+  donorId: string | null | undefined,
+  isLineBasedGift: boolean,
+): ContributionActionAvailability[] {
+  if (!isLineBasedGift || donorId !== null) {
+    return [];
+  }
+
+  const awaitingReview =
+    stagedGift.status === "received" || stagedGift.status === "needs_review";
+
+  return awaitingReview ? [entry("donor_relink", { available: true })] : [];
 }
 
 function approveAvailability(
@@ -392,6 +404,7 @@ export function buildContributionActionAvailability(
       input.donorId,
       isLineBasedGift,
     ),
+    ...donorRelinkAvailability(stagedGift, input.donorId, isLineBasedGift),
     receiptAvailability(stagedGift, paymentStatus, isLineBasedGift),
     refundAvailability(paymentStatus, refund, isPostedLineBasedGift),
     ...legacyCorrectionEntries,

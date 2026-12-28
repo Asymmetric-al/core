@@ -42,6 +42,7 @@ import {
   PATCH as patchDonor,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
+import { hasMethod } from "../file-route-fixture";
 
 const fake = {
   rpcReply: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
@@ -175,26 +176,6 @@ function fieldPolicyQuery(params: URLSearchParams) {
     })),
     error: null,
   };
-}
-
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
 }
 
 function observeSession() {

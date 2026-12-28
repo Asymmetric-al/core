@@ -177,19 +177,40 @@ export const GET = withOperation(
       return toErrorResponse(error);
     }
 
-    const counted = () =>
-      sessionClient
+    const canReuseCount =
+      filteredCount !== null &&
+      !visibility &&
+      !postType &&
+      statuses.length <= 1 &&
+      reviewStates.length <= 1;
+
+    const counted = (status?: string, reviewState?: string) => {
+      if (
+        canReuseCount &&
+        singleStatus === status &&
+        singleReviewState === reviewState
+      ) {
+        return { count: filteredCount, error: null };
+      }
+
+      let countQuery = sessionClient
         .from("posts")
         .select("*", { count: "exact", head: true })
         .eq("tenant_id", ctx.tenantId);
 
-    const flagged = await counted().eq("status", "flagged");
-    const hidden = await counted().eq("status", "hidden");
-    const total = await counted();
+      if (status) {
+        countQuery = countQuery.eq("status", status);
+      }
 
-    const waiting = await counted()
-      .eq("status", "published")
-      .eq("review_state", "submitted");
+      return reviewState
+        ? countQuery.eq("review_state", reviewState)
+        : countQuery;
+    };
+
+    const flagged = await counted("flagged");
+    const hidden = await counted("hidden");
+    const total = await counted();
+    const waiting = await counted("published", "submitted");
 
     const countError =
       flagged.error ?? hidden.error ?? total.error ?? waiting.error;

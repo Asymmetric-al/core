@@ -5,7 +5,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
@@ -276,7 +276,12 @@ export function useMissionaryDonorRows(
   const refetchInBackground = () =>
     client.infiniteQuery({ ...options, staleTime: 0 });
 
-  const data = query.data?.pages.flatMap((page) => page.donors) ?? [];
+  const pages = query.data?.pages;
+
+  const data = useMemo(
+    () => pages?.flatMap((page) => page.donors) ?? [],
+    [pages],
+  );
 
   const roster = { queryKey: options.queryKey, exact: true };
 

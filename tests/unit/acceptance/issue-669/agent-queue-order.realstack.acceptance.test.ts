@@ -82,6 +82,8 @@ const ORGANIZATION_ALONE = {
   "platform.set_tenant_status(uuid,text,text)":
     "takes tenant_status alone; closing an active organization has no queue yet, so suspend first",
   "private.lock_tenant(uuid)": "takes the organization's queue",
+  "private.outside_journal_apply(bigint,text,uuid,uuid,timestamp with time zone,boolean)":
+    "the replay after a restore, for the database's owner alone; takes the organization before every other shared row",
   "private.set_tenant_deductibility_default(uuid,text)":
     "takes the organization's queue through private.lock_tenant",
   "public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)":

@@ -40,6 +40,7 @@ import * as post from "../../../../../packages/api/src/posts/post";
 import { POST as withdraw } from "../../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../../packages/api/src/profile";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
+import { hasMethod } from "../file-route-fixture";
 
 let answer: string | null = null;
 
@@ -229,26 +230,6 @@ function query(data: unknown, error: unknown = null, scalar = false) {
   return { data, error, scalar };
 }
 
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
-}
-
 function observeSession() {
   const client = createServerClient<Database>(
     "http://127.0.0.1:54321",
@@ -306,6 +287,22 @@ const tables = new Set([
   "field_policies",
 ]);
 
+function countedRange(req: Request, body: unknown) {
+  const headers = new Headers();
+
+  if (
+    Array.isArray(body) &&
+    (req.headers.get("prefer") ?? "").includes("count=exact")
+  ) {
+    headers.set(
+      "content-range",
+      body.length === 0 ? "*/0" : `0-${body.length - 1}/${body.length}`,
+    );
+  }
+
+  return headers;
+}
+
 async function workspaceReply(url: URL, req: Request) {
   const { pathname, searchParams } = url;
   const name = pathname.slice(pathname.lastIndexOf("/") + 1);
@@ -345,7 +342,10 @@ async function workspaceReply(url: URL, req: Request) {
   const body =
     scalar || single || data === null || Array.isArray(data) ? data : [data];
 
-  return Response.json(error ?? body, { status: error === null ? 200 : 400 });
+  return Response.json(error ?? body, {
+    status: error === null ? 200 : 400,
+    headers: countedRange(req, error === null ? body : null),
+  });
 }
 
 const RECORD = {
@@ -615,10 +615,21 @@ const metricsFor = (id: string) =>
 
 const POST_BODY = { content: "<p>News</p>", visibility: "public" };
 
+const TASK_PICKER = "/api/missionary/donors?view=task-picker";
+
+function portalRequest(omitTaskCards: string) {
+  const req = request("GET", "/api/missionary/portal");
+  req.headers.set("x-asym-omit-task-cards", omitTaskCards);
+
+  return req;
+}
+
 const ROUTES: [string, () => Promise<Response>][] = [
   ["dashboard figures", () => portal.GET(request("GET"))],
+  ["dashboard without task cards", () => portal.GET(portalRequest("1"))],
   ["gift history", () => metricsFor(WORKER)],
   ["partner list", () => donors.GET(request("GET"))],
+  ["task picker", () => donors.GET(request("GET", TASK_PICKER))],
   [
     "partner add",
     () =>
@@ -753,6 +764,62 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       .filter(([fn]) => fn === "missionary_monthly_support")
       .map(([, callArgs]) => callArgs);
 
+  it("omits only task cards and their one RPC when requested, leaving the separate counts read intact", async () => {
+    const full = await portal.GET(request("GET", "/api/missionary/portal"));
+    expect(full.status).toBe(200);
+    const fullBody: unknown = await full.json();
+    expect(fullBody).toHaveProperty("portal.tasks", []);
+    const fullReads = [...dispatched];
+    const page = "/rest/v1/rpc/missionary_task_page";
+    expect(fullReads.filter((path) => path === page)).toHaveLength(1);
+    expect(fake.rpcReply).toHaveBeenCalledWith("missionary_task_page", {
+      p_view: "open",
+      p_limit: 100,
+    });
+
+    const slim = await portal.GET(portalRequest("1"));
+    expect(slim.status).toBe(200);
+    expect(dispatched.slice(fullReads.length).toSorted()).toEqual(
+      fullReads.filter((path) => path !== page).toSorted(),
+    );
+    const slimBody: unknown = await slim.json();
+    assert(isObjectValue(slimBody) && "portal" in slimBody);
+    assert(isObjectValue(slimBody.portal));
+    expect(slimBody.portal).not.toHaveProperty("tasks");
+    expect(fullBody).toEqual({ portal: { ...slimBody.portal, tasks: [] } });
+
+    for (const response of [full, slim]) {
+      expect(response.headers.get("vary")).toContain("x-asym-omit-task-cards");
+    }
+
+    const beforeCounts = dispatched.length;
+    const counts = await taskCounts.GET(request("GET", `/x?${DAY}`));
+    await expect(counts.json()).resolves.toEqual(NO_TASKS_COUNTED);
+    expect(dispatched.slice(beforeCounts)).toEqual([
+      "/rest/v1/rpc/missionary_task_counts",
+    ]);
+  });
+
+  it("keeps a task-page refusal fatal unless the caller explicitly omits the cards", async () => {
+    const baseRpc = fake.rpcReply.getMockImplementation();
+    assert.isDefined(baseRpc);
+    fake.rpcReply.mockImplementation((fn, args) =>
+      fn === "missionary_task_page"
+        ? query(null, COMMAND_NOT_SET_UP)
+        : baseRpc(fn, args),
+    );
+
+    for (const req of [request("GET"), portalRequest("0")]) {
+      const response = await portal.GET(req);
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        code: WORKER_RECORD_NOT_SET_UP,
+      });
+    }
+
+    expect((await portal.GET(portalRequest("1"))).status).toBe(200);
+  });
+
   it("the dashboard reads gifts through missionary_recent_gifts and missionary_own_legacy_gifts and monthly support through missionary_monthly_support with no id from the caller, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
 
@@ -808,6 +875,189 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(monthlyReads()).toEqual([{ p_donor_ids: [ID] }]);
     expect(by("donors")).not.toContainEqual(["missionary_id", PROFILE]);
   });
+
+  function servePartners(rows: donors.MissionaryDonorSourceRow[]) {
+    const baseRpc = fake.rpcReply.getMockImplementation();
+    assert.isDefined(baseRpc);
+
+    fake.rpcReply.mockImplementation((fn, args) =>
+      fn === "missionary_own_partners" ? query(rows) : baseRpc(fn, args),
+    );
+  }
+
+  const namedPartner = {
+    named_to_worker: true,
+    donor_is_restricted_party: false,
+  };
+
+  it("the task picker reads only the worker, partners and field policy and returns only permitted picker fields", async () => {
+    const partner = {
+      id: ID,
+      name: "Pat Doe",
+      email: "pat@example.test",
+      avatar_url: "https://images.example.test/pat.png",
+    };
+
+    servePartners([
+      {
+        ...partner,
+        ...namedPartner,
+        phone: "555-0117",
+        notes: "Private notes",
+      },
+    ]);
+
+    const response = await donors.GET(request("GET", TASK_PICKER));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      donors: [partner],
+      hasMore: false,
+      nextOffset: null,
+    });
+    expect(dispatched).toEqual([
+      "/rest/v1/rpc/missionary_own_workspace_record",
+      "/rest/v1/rpc/missionary_own_partners",
+      "/rest/v1/field_policies",
+    ]);
+  });
+
+  it("the picker keeps the roster's visible order, anonymous labels, fallbacks, hidden photos and lookahead", async () => {
+    const hidden = {
+      name: "Zoe",
+      email: "zoe@example.test",
+      avatar_url: "https://images.example.test/zoe.png",
+    };
+
+    servePartners([
+      { ...namedPartner, id: "unnamed" },
+      { ...namedPartner, ...hidden, id: "anonymous", named_to_worker: false },
+      {
+        ...namedPartner,
+        ...hidden,
+        id: "restricted",
+        donor_is_restricted_party: true,
+      },
+      { ...hidden, id: "unknown" },
+      { ...namedPartner, id: "email", email: "lee@example.test" },
+      {
+        ...namedPartner,
+        id: "custody",
+        name: "Beth",
+        avatar_url: `/api/media/${ID}`,
+      },
+      { ...namedPartner, id: "next", name: "Aaron" },
+    ]);
+
+    const expected = {
+      donors: [
+        { id: "anonymous", name: "Anonymous partner", email: "" },
+        { id: "restricted", name: "Anonymous partner", email: "" },
+        { id: "unknown", name: "Anonymous partner", email: "" },
+        { id: "custody", name: "Beth", email: "" },
+        { id: "email", name: "lee@example.test", email: "lee@example.test" },
+        { id: "unnamed", name: "Unnamed donor", email: "" },
+      ],
+      hasMore: true,
+      nextOffset: 12,
+    };
+
+    const path = "/api/missionary/donors?limit=6&offset=6";
+    const roster = await donors.GET(request("GET", path));
+    const picker = await donors.GET(request("GET", `${path}&view=task-picker`));
+
+    await expect(roster.json()).resolves.toMatchObject(expected);
+    await expect(picker.json()).resolves.toEqual(expected);
+    expect(fake.rpcReply).toHaveBeenLastCalledWith("missionary_own_partners", {
+      p_limit: 7,
+      p_offset: 6,
+    });
+  });
+
+  it.each([
+    ["none", "Unnamed donor", ""],
+    ["name", "Pat", ""],
+    ["email", "pat@example.test", "pat@example.test"],
+  ])(
+    "the roster and picker agree when the only visible contact field is %s",
+    async (visibleField, name, email) => {
+      servePartners([
+        {
+          ...namedPartner,
+          id: ID,
+          name: "Pat",
+          email: "pat@example.test",
+          avatar_url: "https://images.example.test/private.png",
+        },
+      ]);
+      fake.tableReply.mockImplementation((_table, filters) =>
+        query(
+          fieldPolicyQuery(filters).data.map((policy) => ({
+            ...policy,
+            visible: policy.field_key === visibleField,
+          })),
+        ),
+      );
+
+      const expected = [{ id: ID, name, email }];
+      const roster = await donors.GET(request("GET", "/api/missionary/donors"));
+      const picker = await donors.GET(request("GET", TASK_PICKER));
+
+      await expect(roster.json()).resolves.toMatchObject({ donors: expected });
+      await expect(picker.json()).resolves.toEqual({
+        donors: expected,
+        hasMore: false,
+        nextOffset: null,
+      });
+    },
+  );
+
+  it("an empty picker needs no policy or enrichment reads", async () => {
+    const response = await donors.GET(request("GET", TASK_PICKER));
+    await expect(response.json()).resolves.toEqual({
+      donors: [],
+      hasMore: false,
+      nextOffset: null,
+    });
+    expect(dispatched).toEqual([
+      "/rest/v1/rpc/missionary_own_workspace_record",
+      "/rest/v1/rpc/missionary_own_partners",
+    ]);
+  });
+
+  it.each(["authorization", "x-asym-tenant", "x-asym-assignment"])(
+    "refuses the picker before reading partners with missing or wrong %s",
+    async (header) => {
+      const req = request("GET", TASK_PICKER);
+
+      if (header === "authorization") {
+        req.headers.delete(header);
+      } else {
+        req.headers.set(header, OTHER);
+      }
+
+      const response = await donors.GET(req);
+      expect(response.status).toBe(401);
+      expect(dispatched).toEqual([]);
+    },
+  );
+
+  it.each(["other", "task-picker&view=list"])(
+    "keeps the full roster for a non-picker or ambiguous view %s",
+    async (view) => {
+      servePartners([{ ...namedPartner, id: ID, name: "Pat", phone: "555" }]);
+
+      const response = await donors.GET(
+        request("GET", `/api/missionary/donors?view=${view}`),
+      );
+
+      await expect(response.json()).resolves.toMatchObject({
+        donors: [
+          { id: ID, phone: "555", activities: [], recurring_donations: [] },
+        ],
+      });
+    },
+  );
 
   const PARTNER_FIELDS = {
     name: " Pat Doe ",

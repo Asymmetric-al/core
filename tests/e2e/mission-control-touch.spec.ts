@@ -107,6 +107,68 @@ async function home(page: Page, width: number, height: number) {
 const top = (element: Locator) =>
   element.evaluate((node) => node.getBoundingClientRect().top);
 
+for (const [tab, reviewState] of [
+  ["Queue", "submitted"],
+  ["All posts", "approved"],
+] as const) {
+  test(`moderation shows the first update in ${tab} on a phone`, async ({
+    page,
+  }) => {
+    const post = {
+      id: "clinic",
+      title: "Clinic opens",
+      content: "<p>We welcomed our first patients.</p>",
+      author: { first_name: "Lee", last_name: "Park", avatar_url: null },
+      status: "published",
+      review_state: reviewState,
+      worker_withheld: false,
+      content_version: 1,
+      post_type: "update",
+      visibility: "public",
+      created_at: "2026-11-10T12:00:00Z",
+    };
+
+    await page.route("**/api/admin/posts?*", (route) => {
+      const { searchParams } = new URL(route.request().url());
+
+      const posts =
+        reviewState === "submitted" || !searchParams.has("reviewState")
+          ? [post]
+          : [];
+
+      return route.fulfill({
+        json: {
+          posts,
+          total: posts.length,
+          stats: { total: 1, flagged: 0, hidden: 0 },
+        },
+      });
+    });
+    await page.route("**/api/admin/comments?*", (route) =>
+      route.fulfill({ json: { comments: [], total: 0 } }),
+    );
+    await page.route("**/api/admin/publication-policies", (route) =>
+      route.fulfill({ json: { policies: [] } }),
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(new URL(demoTenantPath("/feed"), adminBaseURL).href, {
+      waitUntil: "domcontentloaded",
+      timeout: 180_000,
+    });
+    const first = page.getByRole("heading", { level: 3, name: post.title });
+    await expect(first).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByRole("tab", { name: tab })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.evaluate(() => document.fonts.ready);
+    await expect(first).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+  });
+}
+
 test("a phone opens on the first gift and keeps the jump link in reach with a fund selected", async ({
   page,
 }) => {
@@ -793,11 +855,10 @@ for (const width of [320, 768, 1024]) {
   test(`pending follow-ups keep shortcuts in place at ${width}px`, async ({
     page,
   }) => {
-    let releaseReply: () => void = () => undefined;
-
-    const reply = new Promise<void>((resolve) => {
-      releaseReply = resolve;
-    });
+    const {
+      promise: reply,
+      resolve: releaseReply,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     await page.route(
       "**/api/admin/mission-control/needs-attention",

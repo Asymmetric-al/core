@@ -59,6 +59,11 @@ const OWN_RECORD_READERS_MIGRATION =
   /^\d{14}_al2671_donor_and_missionary_gated_readers\.sql$/;
 
 const CALLER_DONORS_DEFINER = "authz.caller_donor_ids()";
+
+const PERSON_RECORD_NOTES_MIGRATION =
+  /^\d{14}_al2671_person_record_notes\.sql$/;
+
+const NOTE_AUTHORS_DEFINER = "authz.crm_note_author_names()";
 const ENGAGEMENT_MIGRATION = /^\d{14}_al2671_engagement_privacy\.sql$/;
 
 const POLICIES = [
@@ -139,6 +144,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "caller_is_verified_operator",
         "caller_member_care_tenant_ids",
         "caller_partner_assignments",
+        "crm_note_author_names",
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
@@ -190,7 +196,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ({ filename }) => filename === file,
       );
 
-      expect(migration).toBeDefined();
       assert.isDefined(migration);
       const sql = statements(migration.sql);
       const fn = `authz.${name}(${args})`;
@@ -255,7 +260,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       IDENTITY_KEYS_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
 
@@ -279,7 +283,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       EVE_OPERATOR_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
     expect(all).toContain(
@@ -299,7 +302,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       EDITOR_IMAGES_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
     expect(all).toContain(
@@ -339,12 +341,33 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
     ]);
   });
 
+  it("grants the names of CRM note authors to the signed-in user role only, owned by postgres and revoked from every role by name first (AL-2671)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      PERSON_RECORD_NOTES_MIGRATION.test(filename),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    expect(all).toContain(
+      `ALTER FUNCTION ${NOTE_AUTHORS_DEFINER} OWNER TO postgres`,
+    );
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${NOTE_AUTHORS_DEFINER} FROM PUBLIC, anon, authenticated, service_role, tenant_guard`,
+    );
+    expect(
+      all.filter(
+        (s) => /^GRANT\b/i.test(s) && s.includes(NOTE_AUTHORS_DEFINER),
+      ),
+    ).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${NOTE_AUTHORS_DEFINER} TO authenticated`,
+    ]);
+  });
+
   it("takes EXECUTE on authz.post_comment_author_names back from every role and grants it to none, as only the postgres-owned member comment read calls it (AL-2671)", () => {
     const migration = forwardMigrations().find(({ filename }) =>
       ENGAGEMENT_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const fn = "authz.post_comment_author_names(uuid)";
 
@@ -362,7 +385,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       REQUEST_TENANT_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
 
@@ -418,8 +440,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ({ filename }) => filename === LOCKDOWN,
     );
 
-    expect(lockdown, LOCKDOWN).toBeDefined();
-    assert.isDefined(lockdown);
+    assert.isDefined(lockdown, LOCKDOWN);
     expect(statements(lockdown.sql)).toEqual(EXPECTED_LOCKDOWN);
     expect(lockdown.sql).toMatch(/^BEGIN;$[\s\S]*^COMMIT;$/m);
 
@@ -523,8 +544,7 @@ describe("CRM table-preference EXECUTE grants (#2402)", () => {
       ({ filename }) => filename === CRM_SESSION_IDENTITY,
     );
 
-    expect(migration, CRM_SESSION_IDENTITY).toBeDefined();
-    assert.isDefined(migration);
+    assert.isDefined(migration, CRM_SESSION_IDENTITY);
     expect(
       statements(migration.sql).filter((statement) =>
         /^(?:GRANT|REVOKE)\b/i.test(statement),
