@@ -1211,6 +1211,75 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     expect(mocks.transport).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    {
+      action: "remove",
+      newest: "is anonymous",
+      message: "This partner is removed from your partners-only updates",
+    },
+    {
+      action: "restore",
+      newest: "is anonymous",
+      message: "This partner is no longer removed",
+    },
+    {
+      action: "remove",
+      newest: "is in the other version only",
+      message: "This partner is removed from your partners-only updates",
+    },
+  ] as const)(
+    "says that the $action is saved without a name when the list changed and the partner's newest answer $newest",
+    async ({ action, newest, message }) => {
+      const success = vi.spyOn(toast, "success");
+      const removed = action === "remove";
+      let saved = false;
+
+      const third = donor({ id: "donor-3", name: "Partner Three" });
+      const other = donor({ id: "donor-2", name: "Partner Two" });
+      const before = donor({ updates_removed: !removed });
+      const after = donor({ updates_removed: removed });
+
+      const changed =
+        newest === "is anonymous"
+          ? {
+              first: [after, other],
+              second: [{ ...after, is_anonymous: true }, third],
+            }
+          : { first: [other], second: [after, third] };
+
+      mocks.read.mockImplementation(() =>
+        Response.json({
+          donors: saved ? changed.first : [before, other],
+          hasMore: true,
+          nextOffset: 50,
+          listMark: "older",
+        }),
+      );
+      mocks.transport.mockImplementation(async () => {
+        saved = true;
+
+        return Response.json({ ok: true });
+      });
+
+      await renderPage(async () =>
+        Response.json({
+          donors: saved ? changed.second : [third],
+          hasMore: false,
+          nextOffset: null,
+          listMark: saved ? "newer" : "older",
+        }),
+      );
+
+      const more = screen.getByRole("button", { name: "Load more partners" });
+      fireEvent.click(more);
+      await waitFor(() => expect(more.isConnected).toBe(false));
+
+      await startChange(action);
+      await screen.findByRole("button", { name: "Load the list again" });
+      expect(success).toHaveBeenCalledExactlyOnceWith(message);
+    },
+  );
+
   it("isn't offered for an anonymous partner, and shows no standing for them", async () => {
     mocks.rows[0] = donor({ is_anonymous: true, updates_removed: true });
     await renderPage();

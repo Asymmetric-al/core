@@ -205,6 +205,8 @@ type RosterData = InfiniteData<MissionaryDonorRowsPage>;
 
 type RosterQuery = Query<MissionaryDonorRowsPage, Error, RosterData>;
 
+export type UpdateRemovalMessage = "none" | "unnamed" | "named";
+
 interface AccessAttempt {
   sequence: number;
   removed: boolean;
@@ -224,10 +226,25 @@ const accessChangesByRoster = new WeakMap<
 
 const pausedRosterReads = new WeakMap<RosterQuery, number>();
 
+function newestAnswers(pages: MissionaryDonorRowsPage[] = []) {
+  const newest = new Map<
+    string,
+    { row: MissionaryDonorRow; isFirstMark: boolean }
+  >();
+
+  for (const page of pages) {
+    const isFirstMark = page.listMark === pages[0]?.listMark;
+
+    for (const row of page.donors) {
+      newest.set(row.id, { row, isFirstMark });
+    }
+  }
+
+  return newest;
+}
+
 function findDonor(cached: RosterQuery, donorId: string) {
-  return cached.state.data?.pages
-    .flatMap((page) => page.donors)
-    .find((row) => row.id === donorId);
+  return newestAnswers(cached.state.data?.pages).get(donorId);
 }
 
 function changedBetweenPages(pages: MissionaryDonorRowsPage[] = []) {
@@ -332,23 +349,10 @@ export function useMissionaryDonorRows(
   useEffect(() => checkRead(pages), [pages]);
 
   const { data, leftOut } = useMemo(() => {
-    const newest = new Map<
-      string,
-      { row: MissionaryDonorRow; isFirstMark: boolean }
-    >();
-
-    for (const page of pages ?? []) {
-      const isFirstMark = page.listMark === pages?.[0]?.listMark;
-
-      for (const row of page.donors) {
-        newest.set(row.id, { row, isFirstMark });
-      }
-    }
-
     const sameMark: MissionaryDonorRow[] = [];
     const otherMark: MissionaryDonorRow[] = [];
 
-    for (const { row, isFirstMark } of newest.values()) {
+    for (const { row, isFirstMark } of newestAnswers(pages).values()) {
       (isFirstMark ? sameMark : otherMark).push(row);
     }
 
@@ -426,7 +430,7 @@ export function useMissionaryDonorRows(
     };
 
     if (previous?.removed === removed) {
-      previous.rowAtRetry = findDonor(cached, donorId);
+      previous.rowAtRetry = findDonor(cached, donorId)?.row;
     }
 
     accessChangesByRoster.set(cached, changes);
@@ -434,23 +438,27 @@ export function useMissionaryDonorRows(
     order.latestStarted = attempt;
     order.pending += 1;
 
-    return async (answer: { ok: boolean; status?: number }) => {
+    return async (answer: {
+      ok: boolean;
+      status?: number;
+    }): Promise<UpdateRemovalMessage> => {
       try {
         if (
           findRoster() !== cached ||
           attempt.sequence < order.latestConfirmed
         ) {
-          return false;
+          return "none";
         }
 
         const latest = attempt === order.latestStarted;
+        const notSaved = latest ? "unnamed" : "none";
 
         if (
           !answer.ok &&
           answer.status !== undefined &&
           isFinalAnswer(answer.status)
         ) {
-          return latest;
+          return notSaved;
         }
 
         runDetached(
@@ -462,7 +470,7 @@ export function useMissionaryDonorRows(
         if (!answer.ok) {
           runDetached(client.invalidateQueries(roster));
 
-          return latest;
+          return notSaved;
         }
 
         order.latestConfirmed = attempt.sequence;
@@ -470,7 +478,7 @@ export function useMissionaryDonorRows(
         if (
           latest ||
           (attempt.rowAtRetry &&
-            attempt.rowAtRetry === findDonor(cached, donorId))
+            attempt.rowAtRetry === findDonor(cached, donorId)?.row)
         ) {
           setCachedUpdateRemoval(cached, donorId, removed);
         }
@@ -478,18 +486,18 @@ export function useMissionaryDonorRows(
         await client.invalidateQueries(roster);
 
         if (attempt !== order.latestStarted || findRoster() !== cached) {
-          return false;
+          return "none";
         }
 
         const current = findDonor(cached, donorId);
 
-        return (
-          current !== undefined &&
-          !current.is_anonymous &&
-          (current.updates_removed === null ||
-            current.updates_removed === undefined ||
-            current.updates_removed === removed)
-        );
+        if (!current || (current.row.updates_removed ?? removed) !== removed) {
+          return "none";
+        }
+
+        return current.isFirstMark && !current.row.is_anonymous
+          ? "named"
+          : "unnamed";
       } finally {
         order.pending -= 1;
 
