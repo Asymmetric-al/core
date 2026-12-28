@@ -20,6 +20,7 @@
 | `tenant_guard.open_import_plan(uuid, uuid, bigint, text)`                                                                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_import_plan_chunk(uuid, uuid, bigint)`                                                                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.describe_import_upload(uuid, uuid)`                                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.guard_imports_migration_import()`                                                                                    | INVOKER  | `postgres` (owner)                      |
 | `private.guard_imports_migration_upload()`                                                                                    | INVOKER  | `postgres` (owner)                      |
 | `private.forget_imports_migration_file_content()`                                                                             | INVOKER  | `postgres` (owner)                      |
 | `public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text, integer)`                               | INVOKER  | `postgres` (owner) only                 |

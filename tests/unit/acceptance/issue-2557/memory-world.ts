@@ -1981,15 +1981,37 @@ export function memoryWorld(
 
     const namespaceId = args.p_confirmed === true ? source : null;
 
+    const reviewedSheetName = (record: Stored): string | null => {
+      const plan = record.plans.get(record.row.reviewed_plan_revision ?? 0);
+
+      const mapping =
+        plan?.mapping === null || plan?.mapping === undefined
+          ? undefined
+          : record.mappings[plan.mapping - 1];
+
+      return text.nullable().catch(null).parse(mapping?.sheet_name);
+    };
+
+    const previousSheet = reviewedSheetName(stored);
+    const currentSheet = sheet?.name ?? null;
+
+    const differentSheet =
+      currentSheet !== null &&
+      previousSheet !== null &&
+      currentSheet !== previousSheet;
+
+    const nextReviewed =
+      row.source_namespace_id === namespaceId && !differentSheet
+        ? row.reviewed_plan_revision
+        : null;
+
     return change(stored, operation, {
       ...planGone(row),
       ...NO_CHECK,
       mapping_version: mappings.length,
       source_namespace_id: namespaceId,
-      reviewed_plan_revision:
-        row.source_namespace_id === namespaceId
-          ? row.reviewed_plan_revision
-          : null,
+      reviewed_plan_revision: nextReviewed,
+      ...(nextReviewed === null && { replaced_counts: null }),
     });
   };
 
@@ -2136,13 +2158,45 @@ export function memoryWorld(
         user: staff.get(tenant)?.userId ?? "",
         assignment: staff.get(tenant)?.assignmentId ?? "",
       },
-      recordFile: (file: Arguments) =>
-        edit(
+      recordFile: (file: Arguments) => {
+        const chosenSheet = text
+          .nullable()
+          .catch(null)
+          .parse(file.p_sheet_name);
+
+        const plan = stored.plans.get(stored.row.reviewed_plan_revision ?? 0);
+
+        const mapping =
+          plan?.mapping === null || plan?.mapping === undefined
+            ? undefined
+            : stored.mappings[plan.mapping - 1];
+
+        const previousSheet = text
+          .nullable()
+          .catch(null)
+          .parse(mapping?.sheet_name);
+
+        const savedFile = edit(
           "record_data_import_file",
           { ...file, p_expected_revision: stored.row.revision },
           stored,
           text.parse(file.p_operation_id),
-        ),
+        );
+
+        if (
+          chosenSheet !== null &&
+          previousSheet !== null &&
+          chosenSheet !== previousSheet
+        ) {
+          stored.row = {
+            ...stored.row,
+            reviewed_plan_revision: null,
+            replaced_counts: null,
+          };
+        }
+
+        return savedFile;
+      },
     };
 
     if (isUploadCommand(name) && name.startsWith("read_")) {

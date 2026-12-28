@@ -87,6 +87,13 @@ before its first byte arrives and confirm that it is held.
 - The page asks for the first rows with the displayed upload ID and sheet number.
   A mismatch refreshes the import. The database also checks the read revision when
   returning those rows.
+- Replacing a file on the same import keeps prior row decisions for rows whose
+  content is unchanged, whatever the format, and shows "What changed". Another
+  sheet is different data: when the chosen sheet has a different name than the
+  sheet of the plan that was reviewed last (and both have a sheet name), no row
+  decision is carried and "What changed" is not shown. Going back to the first
+  sheet asks again. A replacing workbook whose chosen sheet keeps the same name
+  keeps those decisions.
 
 ## When the person loses the right
 

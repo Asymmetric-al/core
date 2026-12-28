@@ -105,6 +105,211 @@ AS $$
   SELECT 5;
 $$;
 
+CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
+RETURNS trigger
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
+  v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
+    'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count', 'kept_saved_count',
+    'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
+    'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'failed_start_token', 'filing_given_up', 'look_up_requested', 'part_saved', 'name', 'file_name'];
+  v_when_finished text[] := ARRAY['name', 'file_name', 'filing_given_up'];
+  v_new jsonb;
+  v_old jsonb;
+  v_planned integer;
+  v_planned_at timestamptz;
+  v_last integer;
+  v_checking integer;
+BEGIN
+  IF TG_OP = 'TRUNCATE' THEN
+    RAISE EXCEPTION 'imports_migration_import_is_kept' USING ERRCODE = '23514';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.confirmed_at IS NOT NULL THEN
+      RAISE EXCEPTION 'imports_migration_import_is_kept' USING ERRCODE = '23514';
+    END IF;
+
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'draft' OR NEW.revision <> 1 THEN
+      RAISE EXCEPTION 'imports_migration_import_starts_as_draft' USING ERRCODE = '23514';
+    END IF;
+
+    NEW.plan_started_at := NULL;
+    NEW.replaced_counts := NULL;
+
+    RETURN NEW;
+  END IF;
+
+  v_new := pg_catalog.to_jsonb(NEW);
+  v_old := pg_catalog.to_jsonb(OLD);
+
+  IF v_new = v_old THEN
+    RETURN NEW;
+  END IF;
+
+  IF (OLD.status IN ('done', 'needs_attention', 'stopped', 'failed')
+      AND v_new - v_when_finished <> v_old - v_when_finished)
+     OR NEW.revision < OLD.revision
+     OR (NEW.handed_out_to > OLD.handed_out_to AND OLD.status <> 'importing')
+     OR (NEW.handed_out_to < OLD.handed_out_to
+         AND (OLD.status = 'stopping' AND NEW.status <> 'stopping') IS NOT TRUE)
+     OR (NEW.writing_token IS NOT NULL AND NEW.writing_token IS DISTINCT FROM OLD.writing_token
+         AND (OLD.status <> 'importing' OR NEW.status <> 'importing'))
+     OR (OLD.filing_given_up AND NOT NEW.filing_given_up)
+     OR (OLD.look_up_requested AND NOT NEW.look_up_requested)
+     OR (NEW.checking_revision = OLD.checking_revision
+         AND NEW.checking_assignment_id IS DISTINCT FROM OLD.checking_assignment_id)
+     OR EXISTS (SELECT FROM pg_catalog.unnest(v_identity) AS f (field)
+                 WHERE v_new -> f.field IS DISTINCT FROM v_old -> f.field)
+     OR (OLD.confirmed_at IS NOT NULL
+         AND (v_new - v_after_confirm <> v_old - v_after_confirm
+              OR (NEW.file_name IS NOT NULL AND NEW.file_name IS DISTINCT FROM OLD.file_name)))
+  THEN
+    RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.plan_revision IS NOT NULL AND NEW.plan_revision = OLD.plan_revision
+     AND (NEW.mapping_version, NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
+          NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
+          NEW.update_count)
+         IS DISTINCT FROM
+         (OLD.mapping_version, OLD.row_count, OLD.new_count, OLD.needs_fixing_count, OLD.needs_decision_count,
+          OLD.fill_in_count, OLD.no_change_count, OLD.kept_count, OLD.left_out_count, OLD.held_count,
+          OLD.update_count)
+  THEN
+    RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  NEW.plan_started_at := CASE WHEN NEW.plan_revision = OLD.plan_revision THEN OLD.plan_started_at END;
+  NEW.replaced_counts := CASE
+    WHEN NEW.reviewed_plan_revision IS NULL THEN NULL
+    WHEN OLD.plan_revision IS NULL OR NEW.plan_revision = OLD.plan_revision THEN OLD.replaced_counts
+    ELSE pg_catalog.jsonb_build_object(
+           'needs_fixing', OLD.needs_fixing_count, 'needs_decision', coalesce(OLD.needs_decision_count, 0),
+           'new', OLD.new_count, 'fill_in', coalesce(OLD.fill_in_count, 0),
+           'no_change', coalesce(OLD.no_change_count, 0), 'kept', coalesce(OLD.kept_count, 0),
+           'left_out', coalesce(OLD.left_out_count, 0), 'held', coalesce(OLD.held_count, 0))
+  END;
+
+  IF NEW.plan_revision IS NULL THEN
+    NEW.needs_decision_count := NULL;
+    NEW.fill_in_count := NULL;
+    NEW.no_change_count := NULL;
+    NEW.kept_count := NULL;
+    NEW.left_out_count := NULL;
+    NEW.held_count := NULL;
+    NEW.update_count := NULL;
+  ELSIF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision
+     OR (OLD.confirmed_at IS NULL AND NEW.revision <> OLD.revision) THEN
+    SELECT p.row_count, p.recorded_at
+      INTO v_planned, v_planned_at
+      FROM public.imports_migration_plan_revisions AS p
+     WHERE p.tenant_id = NEW.tenant_id
+       AND p.environment = NEW.environment
+       AND p.import_id = NEW.id
+       AND p.revision = NEW.plan_revision
+       AND p.mapping_version = NEW.mapping_version;
+
+    SELECT pg_catalog.count(*),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'new'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'needs_fixing'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'needs_decision'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'fill_in'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'no_change'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'kept'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'left_out'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'held'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'fill_in'
+                                          OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb)),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'checking'),
+           coalesce(pg_catalog.max(r.position), 0)
+      INTO NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
+           NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
+           NEW.update_count, v_checking, v_last
+      FROM public.imports_migration_staged_rows AS r
+     WHERE r.tenant_id = NEW.tenant_id
+       AND r.environment = NEW.environment
+       AND r.import_id = NEW.id
+       AND r.plan_revision = NEW.plan_revision;
+
+    IF NEW.row_count IS DISTINCT FROM v_planned OR NEW.row_count <> v_last OR v_checking > 0 THEN
+      RAISE EXCEPTION 'imports_migration_plan_is_incomplete' USING ERRCODE = '23514';
+    END IF;
+
+    NEW.reviewed_plan_revision := NEW.plan_revision;
+
+    IF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision THEN
+      NEW.plan_started_at := CASE WHEN NEW.plan_revision = OLD.checking_revision THEN OLD.checking_started_at
+                                  ELSE v_planned_at END;
+    END IF;
+  END IF;
+
+  IF NEW.plan_revision IS NOT NULL
+     OR (NEW.checking_revision = OLD.checking_revision
+         AND (NEW.file_id, NEW.mapping_version) IS DISTINCT FROM (OLD.file_id, OLD.mapping_version)) THEN
+    NEW.checking_revision := NULL;
+    NEW.checking_operation_id := NULL;
+    NEW.checking_profile_id := NULL;
+    NEW.checking_actor_id := NULL;
+    NEW.checking_assignment_id := NULL;
+    NEW.checking_started_at := NULL;
+    NEW.checking_stopped := NULL;
+  END IF;
+
+  -- An early end takes the counts as they are: every outcome was counted when it was recorded.
+  IF NEW.status IN ('needs_attention', 'stopped', 'failed')
+     AND OLD.status <> NEW.status
+     AND NEW.importing_stopped IS NOT NULL
+     AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
+          NEW.kept_outcome_count, NEW.kept_saved_count, NEW.moved_to_kept_count, NEW.incomplete_count)
+         IS DISTINCT FROM
+         (OLD.written_count, OLD.not_written_count, OLD.filled_in_count, OLD.not_filled_in_count,
+          OLD.kept_outcome_count, OLD.kept_saved_count, OLD.moved_to_kept_count, OLD.incomplete_count)
+  THEN
+    RAISE EXCEPTION 'imports_migration_outcomes_are_incomplete' USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.status IN ('done', 'needs_attention')
+     AND NEW.importing_stopped IS NULL
+     AND OLD.status NOT IN ('done', 'needs_attention')
+     AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
+          NEW.kept_outcome_count, NEW.kept_saved_count, NEW.moved_to_kept_count, NEW.incomplete_count) <> (
+       SELECT pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept'),
+              pg_catalog.count(*) FILTER (WHERE o.saved_with_kept),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept' AND r.planned = 'fill_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome NOT IN ('not_added', 'not_filled_in')
+                                             AND o.reason_code IS NOT NULL)
+         FROM public.imports_migration_row_outcomes AS o
+         JOIN public.imports_migration_staged_rows AS r
+           ON r.tenant_id = o.tenant_id
+          AND r.environment = o.environment
+          AND r.import_id = o.import_id
+          AND r.plan_revision = NEW.plan_revision
+          AND r.row_number = o.row_number
+        WHERE o.tenant_id = NEW.tenant_id
+          AND o.environment = NEW.environment
+          AND o.import_id = NEW.id)
+  THEN
+    RAISE EXCEPTION 'imports_migration_outcomes_are_incomplete' USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_upload()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -227,6 +432,7 @@ DECLARE
   v_now timestamptz;
   v_sheet integer;
   v_sheet_name text;
+  v_reviewed_sheet_name text;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -373,6 +579,21 @@ BEGIN
     END IF;
   END IF;
 
+  IF v_sheet_name IS NOT NULL AND v_import.reviewed_plan_revision IS NOT NULL THEN
+    SELECT m.sheet_name
+      INTO v_reviewed_sheet_name
+      FROM public.imports_migration_plan_revisions AS p
+      JOIN public.imports_migration_mapping_versions AS m
+        ON m.tenant_id = p.tenant_id
+       AND m.environment = p.environment
+       AND m.import_id = p.import_id
+       AND m.version = p.mapping_version
+     WHERE p.tenant_id = v_import.tenant_id
+       AND p.environment = v_import.environment
+       AND p.import_id = v_import.id
+       AND p.revision = v_import.reviewed_plan_revision;
+  END IF;
+
   INSERT INTO public.imports_migration_mapping_versions (
     tenant_id, environment, import_id, version, header_row, separator, text_encoding, columns,
     confirmed, sheet, sheet_name, retention_class
@@ -385,8 +606,13 @@ BEGIN
   UPDATE public.imports_migration_imports AS i
      SET mapping_version = v_version,
          source_namespace_id = v_source_namespace_id,
-         reviewed_plan_revision = CASE WHEN i.source_namespace_id IS NOT DISTINCT FROM v_source_namespace_id
-                                       THEN i.reviewed_plan_revision END,
+         reviewed_plan_revision = CASE
+           WHEN i.source_namespace_id IS NOT DISTINCT FROM v_source_namespace_id
+                AND (v_sheet_name IS NULL
+                     OR v_reviewed_sheet_name IS NULL
+                     OR v_sheet_name = v_reviewed_sheet_name)
+           THEN i.reviewed_plan_revision
+         END,
          plan_revision = NULL,
          row_count = NULL,
          new_count = NULL,
@@ -809,6 +1035,8 @@ DECLARE
   v_person_id uuid;
   v_request_id uuid;
   v_saved jsonb;
+  v_sheet_name text;
+  v_reviewed_sheet_name text;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -870,6 +1098,39 @@ BEGIN
 
     IF v_saved ->> 'outcome' <> 'recorded' THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+    END IF;
+
+    IF p_sheet IS NOT NULL AND v_import.reviewed_plan_revision IS NOT NULL THEN
+      SELECT s.sheet ->> 'name'
+        INTO v_sheet_name
+        FROM pg_catalog.jsonb_array_elements(v_upload.sheets) AS s (sheet)
+       WHERE s.sheet ->> 'ordinal' = p_sheet::text
+       LIMIT 1;
+
+      SELECT m.sheet_name
+        INTO v_reviewed_sheet_name
+        FROM public.imports_migration_plan_revisions AS p
+        JOIN public.imports_migration_mapping_versions AS m
+          ON m.tenant_id = p.tenant_id
+         AND m.environment = p.environment
+         AND m.import_id = p.import_id
+         AND m.version = p.mapping_version
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.revision = v_import.reviewed_plan_revision;
+
+      IF v_sheet_name IS NOT NULL AND v_reviewed_sheet_name IS NOT NULL
+         AND v_sheet_name <> v_reviewed_sheet_name THEN
+        UPDATE public.imports_migration_imports AS i
+           SET reviewed_plan_revision = NULL
+         WHERE i.tenant_id = v_import.tenant_id
+           AND i.environment = v_import.environment
+           AND i.id = v_import.id
+        RETURNING i.* INTO v_import;
+
+        v_saved := pg_catalog.jsonb_build_object('outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import));
+      END IF;
     END IF;
   END IF;
 

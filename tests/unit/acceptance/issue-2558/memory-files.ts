@@ -323,12 +323,20 @@ export function memoryFiles(
       (separator !== null && separator !== file.separator) ||
       (sheet !== null && sheet !== file.sheet)
     ) {
+      const chosenSheetName =
+        sheet === null
+          ? null
+          : (sheetsSchema
+              .parse(file.sheets ?? [])
+              .find(({ ordinal }) => ordinal === sheet)?.name ?? null);
+
       call.recordFile({
         p_operation_id: operation,
         p_file_id: file.id,
         p_file_name: row.file_name,
         p_file_type: file.file_type,
         p_file_bytes: file.file_bytes,
+        ...(chosenSheetName !== null && { p_sheet_name: chosenSheetName }),
       });
     }
 

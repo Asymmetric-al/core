@@ -20,6 +20,7 @@ import {
   pressConfirm,
   previewOf,
   readImport,
+  readSentFile,
   saved,
   sendFile,
   stage,
@@ -1276,6 +1277,182 @@ export function describeSheets(
       await expect(world.work.requests()).resolves.toHaveLength(
         requestsBefore.length,
       );
+    });
+
+    it("clears row decisions and What changed on another sheet name, while keeping them on the same sheet name or a replacing CSV", async () => {
+      s.answers.match = (person) =>
+        person.values.some(({ value }) => value === "shared@example.org")
+          ? { match: "uncertain", reason: "shared_mailbox" }
+          : { match: "none" };
+
+      const may = rowsOf([
+        NAMES,
+        ["Ana", "Reyes", "shared@example.org"],
+        ["Ben", "Okoro", "ben@example.org"],
+      ]);
+
+      const june = rowsOf([
+        NAMES,
+        ["Ana", "Reyes", "shared@example.org"],
+        ["Cy", "Lindqvist", "cy@example.org"],
+        ["Di", "Moss", "di@example.org"],
+      ]);
+
+      const uploaded = await uploadWorkbook(s, twoSheets(may, june));
+      const sheet1 = saved(await readSheet(s, uploaded, 1));
+      const plannedMay = await checked(sheet1, 1, 1);
+
+      expect(plannedMay.plan?.groups).toMatchObject({
+        new: 1,
+        needs_decision: 1,
+        left_out: 0,
+      });
+
+      const decidedMay = saved(
+        await s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: uploaded.id,
+          planRevision: plannedMay.plan?.revision ?? 0,
+          row: 2,
+          choice: "leave_out",
+          seenDecision: null,
+        }),
+      );
+
+      expect(decidedMay.plan?.groups).toMatchObject({
+        needs_decision: 0,
+        left_out: 1,
+      });
+
+      const sheet2 = saved(await readSheet(s, decidedMay, 2));
+      const plannedJune = await checked(sheet2, 2, 1);
+
+      expect(plannedJune.plan?.groups).toMatchObject({
+        new: 2,
+        needs_decision: 1,
+        left_out: 0,
+      });
+
+      const juneView = await s.queries.readImport(s.caller(), uploaded.id);
+
+      expect(juneView).toMatchObject({
+        outcome: "found",
+        whatChanged: undefined,
+      });
+
+      const decidedJune = saved(
+        await s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: uploaded.id,
+          planRevision: plannedJune.plan?.revision ?? 0,
+          row: 2,
+          choice: "leave_out",
+          seenDecision: null,
+        }),
+      );
+
+      const backToMay = saved(await readSheet(s, decidedJune, 1));
+      const replannedMay = await checked(backToMay, 1, 1);
+
+      expect(replannedMay.plan?.groups).toMatchObject({
+        new: 1,
+        needs_decision: 1,
+        left_out: 0,
+      });
+      await expect(
+        s.queries.readImport(s.caller(), uploaded.id),
+      ).resolves.toMatchObject({
+        outcome: "found",
+        whatChanged: undefined,
+      });
+
+      const decidedMayAgain = saved(
+        await s.commands.decideRow(s.caller(), {
+          operationId: randomUUID(),
+          importId: uploaded.id,
+          planRevision: replannedMay.plan?.revision ?? 0,
+          row: 2,
+          choice: "leave_out",
+          seenDecision: null,
+        }),
+      );
+
+      const sameNameSent = await sendFile(
+        s,
+        {
+          ...target(decidedMayAgain),
+          fileName: "may-updated.xlsx",
+          fileType: "xlsx",
+        },
+        workbook({
+          sheets: [
+            {
+              name: "May",
+              rows: rowsOf([
+                NAMES,
+                ["Ana", "Reyes", "shared@example.org"],
+                ["Ben", "Okoro", "ben@example.org"],
+                ["Eli", "Park", "eli@example.org"],
+              ]),
+            },
+          ],
+        }),
+      );
+
+      await readSentFile(s, sameNameSent);
+      const sameNamePlanned = await checked(saved(sameNameSent), 1, 1);
+
+      expect(sameNamePlanned.plan?.groups).toMatchObject({
+        new: 2,
+        needs_decision: 0,
+        left_out: 1,
+      });
+      await expect(
+        s.queries.readImport(s.caller(), uploaded.id),
+      ).resolves.toMatchObject({
+        outcome: "found",
+        whatChanged: [{ group: "new", label: "New", before: 1, now: 2 }],
+      });
+
+      const csvSent = await sendFile(
+        s,
+        {
+          ...target(sameNamePlanned),
+          fileName: "may-updated.csv",
+          fileType: "csv",
+        },
+        new TextEncoder().encode(
+          [
+            NAMES.join(","),
+            "Ana,Reyes,shared@example.org",
+            "Ben,Okoro,ben@example.org",
+          ].join("\n"),
+        ),
+      );
+
+      await readSentFile(s, csvSent);
+
+      const csvHeader = saved(
+        await s.commands.confirmHeader(s.caller(), {
+          ...target(saved(csvSent)),
+          headerRow: 1,
+          separator: ",",
+        }),
+      );
+
+      const csvPlanned = await checkRows(s, target(await matched(csvHeader)));
+
+      expect(csvPlanned.plan?.groups).toMatchObject({
+        new: 1,
+        needs_decision: 0,
+        left_out: 1,
+      });
+      await expect(
+        s.queries.readImport(s.caller(), uploaded.id),
+      ).resolves.toMatchObject({
+        outcome: "found",
+        whatChanged: [{ group: "new", label: "New", before: 2, now: 1 }],
+      });
     });
   });
 }
