@@ -941,7 +941,16 @@ test.describe("production build", () => {
       "Requires the testing API (EXPOSE_TESTING_API=1)",
     );
     await signInAs(page, "admin", "demoAdmin", baseURL());
-    await page.goto(tenantPath(DEMO, "/crm"));
+
+    const [facets] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === "/api/admin/crm/parties/facets",
+      ),
+      page.goto(tenantPath(DEMO, "/crm")),
+    ]);
+
+    expect(facets.status()).toBe(200);
     const nav = page.getByRole("navigation", { name: "CRM lists" });
     await expect(
       nav.getByRole("link", { name: "All records" }),
