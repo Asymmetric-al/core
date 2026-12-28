@@ -5,7 +5,12 @@ import {
   MEDIA_MAX_BYTES,
 } from "../../storage/media-constants";
 
-const optionalText = z.string().trim().max(500).nullable();
+const optionalText = z
+  .string()
+  .trim()
+  .max(500)
+  .nullable()
+  .transform((value) => value || null);
 
 export const uploadDetails = z
   .object({

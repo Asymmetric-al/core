@@ -2,7 +2,7 @@ import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { ApiHttpError, readJsonBodyOrNull } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { issueSignedUpload, probeCmsUpload } from "../../storage/media-store";
 import { declaration } from "./receipt";
@@ -14,6 +14,8 @@ const requestSchema = declaration
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
   })
   .strict();
+
+const previousRequest = declaration.omit({ details: true }).strict();
 
 const resultSchema = z.union([
   z.object({ outcome: z.literal("limit") }),
@@ -30,7 +32,21 @@ export function createStartMediaPost(
 ) {
   return withOperation(
     async ({ auth, request, sessionClient }) => {
-      const parsed = requestSchema.parse(await ensureJsonBody(request));
+      const body = await readJsonBodyOrNull(request);
+      const validated = requestSchema.safeParse(body);
+
+      if (!validated.success) {
+        if (previousRequest.safeParse(body).success) {
+          throw new ApiHttpError(
+            409,
+            "This page is out of date. Reload it, then choose the image again.",
+          );
+        }
+
+        throw new ApiHttpError(400, "Check the image and its details.");
+      }
+
+      const parsed = validated.data;
 
       const { data, error } = await sessionClient.rpc(
         "start_cms_media_upload",

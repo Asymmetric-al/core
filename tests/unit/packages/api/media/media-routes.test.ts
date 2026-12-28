@@ -612,15 +612,50 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     details: { alt: "Photo", credit: null, folder: null },
   };
 
-  const requestStart = () =>
+  const requestStart = (body: unknown = intent) =>
     new NextRequest("http://localhost:3001/api/cms/media/start", {
       method: "POST",
       headers: {
         authorization: "Bearer test-jwt-token",
         "content-type": "application/json",
       },
-      body: JSON.stringify(intent),
+      body: JSON.stringify(body),
     });
+
+  it.each([
+    [
+      { byteSize: 4096, mimeType: "image/jpeg" },
+      409,
+      "This page is out of date. Reload it, then choose the image again.",
+    ],
+    [{ ...intent, byteSize: 0 }, 400, "Check the image and its details."],
+    [{ ...intent, operationId: null }, 400, "Check the image and its details."],
+  ] as const)(
+    "explains a rejected upload from an open tab (%j)",
+    async (body, status, message) => {
+      const response = await startMediaPost(requestStart(body));
+      expect(response.status).toBe(status);
+      await expect(response.json()).resolves.toMatchObject({ error: message });
+      expect(mocks.sessionRpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it("treats blank optional details like an omitted credit or folder", async () => {
+    mocks.sessionRpc.mockResolvedValueOnce({
+      data: { outcome: "limit" },
+      error: null,
+    });
+    await startMediaPost(
+      requestStart({
+        ...intent,
+        details: { ...intent.details, credit: "", folder: "  " },
+      }),
+    );
+    expect(mocks.sessionRpc).toHaveBeenCalledWith(
+      "start_cms_media_upload",
+      expect.objectContaining({ p_details: intent.details }),
+    );
+  });
 
   it("binds one upload to the caller, file and details and checks the grant again after signing", async () => {
     mocks.sessionRpc

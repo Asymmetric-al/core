@@ -1,5 +1,5 @@
 import { readCmsUploads } from "@asym/api/cms/media/reads";
-import { confirmCmsMediaRegistration } from "@asym/api/storage/media-store";
+import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { Forbidden } from "payload";
 import { z } from "zod";
 
@@ -117,22 +117,22 @@ function registerHandler(
 
     const { assetId: id, ...requested } = body.value;
 
-    const [receipt] = await readCmsUploads(session.client, session.tenantId, {
-      assetId: id,
-    });
-
-    if (receipt?.assetId !== id || receipt.status !== "ready") {
-      return json({ error: "This upload isn’t available." }, 404);
-    }
-
-    const changed =
-      receipt.details && detailConflict(receipt.details, requested);
-
-    if (changed) {
-      return changed;
-    }
-
     try {
+      const [receipt] = await readCmsUploads(session.client, session.tenantId, {
+        assetId: id,
+      });
+
+      if (receipt?.assetId !== id || receipt.status !== "ready") {
+        return json({ error: "This upload isn’t available." }, 404);
+      }
+
+      const changed =
+        receipt.details && detailConflict(receipt.details, requested);
+
+      if (changed) {
+        return changed;
+      }
+
       const doc = await registerRecord(req.payload, {
         id: custody.asset.id,
         tenantId: actor.tenantId,
@@ -170,15 +170,21 @@ function registerHandler(
         return conflict;
       }
 
-      if (
-        receipt.operationId &&
-        !(await confirmCmsMediaRegistration(actor, id))
-      ) {
-        return json({ error: UNREADABLE_MESSAGE }, 503);
+      if (receipt.operationId && !receipt.registered) {
+        const { confirmCmsMediaRegistration } =
+          await import("@asym/api/storage/media-store");
+
+        if (!(await confirmCmsMediaRegistration(actor, id))) {
+          return json({ error: UNREADABLE_MESSAGE }, 503);
+        }
       }
 
       return json({ id });
     } catch (error) {
+      if (error instanceof ApiHttpError) {
+        return json({ error: error.message }, error.status);
+      }
+
       if (isAnotherOrganizationRefusal(error)) {
         return json(
           { error: "This file is in another organization's library." },

@@ -62,6 +62,7 @@ const store = vi.hoisted(() => {
 
   return {
     ...custody,
+    receiptError: "",
     register:
       vi.fn<
         typeof import("../../../apps/admin/src/cms/ports/service-port").registerMediaRecord
@@ -104,7 +105,7 @@ vi.mock("@supabase/ssr", () => ({
               byteSize: 1024,
               mimeType: "image/jpeg",
             })),
-          error: null,
+          error: store.receiptError ? { code: store.receiptError } : null,
         }),
         from: (table: string) => {
           const filters: CustodyRead = { table };
@@ -178,6 +179,7 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(() => {
+  store.receiptError = "";
   store.session = true;
   store.rows = [];
   store.readError = null;
@@ -227,6 +229,24 @@ async function call(handler: Handler, ...args: Parameters<typeof makeReq>) {
 }
 
 describe("the media library's registration and removal under /web-studio/api (WP6 rest, pull request 2)", () => {
+  it.each([
+    ["42501", 403],
+    ["08006", 503],
+  ] as const)(
+    "returns the upload check refusal for %s before writing",
+    async (code, status) => {
+      store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "ready" }];
+      store.receiptError = code;
+      await expect(
+        call(register, { assetId: ASSET, alt: "Photo" }),
+      ).resolves.toEqual({
+        status,
+        body: { error: "We can’t check your uploads right now." },
+      });
+      expect(store.register).not.toHaveBeenCalled();
+    },
+  );
+
   it("shows containment or deletion in the editor only for the selected organization's own library asset", async () => {
     const { readMediaEditorStatus } =
       await import("../../../apps/admin/src/cms/tenancy/core-session");
