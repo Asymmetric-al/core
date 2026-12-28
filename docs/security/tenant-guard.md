@@ -805,8 +805,6 @@ The proxy decides by headers alone, and over HTTP/2 or HTTP/3 a body needs no le
 
 Eve's cookie-authenticated session POSTs run outside Next's API proxy. Its channel authenticator uses the same source check and requires JSON before resolving ownership. In Eve 0.25.1 the session handler calls route auth before JSON parsing. Session stream reads are not writes; GitHub callbacks keep their separate signature verifier.
 
-Vercel Blob client-upload completion is a signed server callback, not a browser write. Before enabling `BLOB_READ_WRITE_TOKEN`, enroll only its exact callback route in `signedRoutes` and the corresponding route-level `sameOriginWrites` exception, with signature verification and a test of both layers. Neither gate currently admits that originless callback.
-
 Server Actions, including Web Studio organization actions and Payload's server function, are outside this API gate. Next checks a supplied Origin and trusts `X-Forwarded-Host`; an absent Origin is permitted with a warning. The ingress must overwrite that header rather than forward a client-supplied value. This repository does not establish that every deployed proxy does so. Studio picker lookups additionally admit same-origin form POSTs with Payload's GET override.
 
 Operation failures log sanitized exception name, code, stack, status and request ID; the tracker receives the same correlation ID. CRM command rows record actor, action, references and outcome only, and an Add Partner row also the SHA-256 digest of its submission, never what was typed. The human audit logger binds identity to the authenticated context; system events have no human actor. Governed exports require a same-origin download and a successful audit insert.
