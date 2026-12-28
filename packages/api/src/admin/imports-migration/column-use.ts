@@ -68,7 +68,7 @@ export type ColumnUse = Readonly<z.output<typeof columnUseSchema>>;
 
 export type UsedField = Pick<PeopleField, "key" | "kind" | "partOf">;
 
-const templateKey = (text: string) =>
+export const templateKey = (text: string) =>
   text
     .replaceAll(/\p{Cf}/gu, "")
     .trim()

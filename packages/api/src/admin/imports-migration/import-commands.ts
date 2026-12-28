@@ -7,7 +7,12 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
-import { addressColumns, restrictionFor, restrictionKeys } from "./column-use";
+import {
+  addressColumns,
+  restrictionFor,
+  restrictionKeys,
+  templateKey,
+} from "./column-use";
 import { LEFT_OUT_REASONS } from "./column-labels";
 import { matchHeaders } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
@@ -678,12 +683,18 @@ export function createImportCommands({
 
       const restrictions = restrictionKeys(fields);
 
-      const prior = new Map(
-        read.previous.map((column) => [
-          `${column.column}:${column.header}`,
-          column,
-        ]),
-      );
+      const prior = new Map<string, string>();
+
+      for (const earlier of read.previous) {
+        const restriction = restrictionFor(earlier, restrictions);
+
+        if (restriction !== undefined) {
+          prior.set(
+            `${earlier.column}:${templateKey(earlier.header)}`,
+            restriction,
+          );
+        }
+      }
 
       const matches = matchHeaders(
         below.columns.map(({ empty, refused }, index) =>
@@ -698,13 +709,11 @@ export function createImportCommands({
         ...options,
         columns: below.columns.map((column, index) => {
           const match = matches[index];
-          const earlier = prior.get(`${column.column}:${column.header}`);
           const header = names[index];
 
-          const carried =
-            earlier === undefined
-              ? undefined
-              : restrictionFor(earlier, restrictions);
+          const carried = prior.get(
+            `${column.column}:${templateKey(column.header)}`,
+          );
 
           const restrictionField =
             carried ??

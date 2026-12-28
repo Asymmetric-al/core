@@ -2,6 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { ADDITION_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { RowOutcome } from "../../../../packages/api/src/admin/imports-migration/import-records";
@@ -111,6 +112,104 @@ export function describeRights(
 
           await expect(
             confirmWith(s, back, [...names, { column: 3, ...choice }]),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "restriction_required",
+          });
+        },
+      );
+
+      it.each(["Preference ", " Preference", "PREFERENCE", "Pref\u200Berence"])(
+        "keeps the restriction on a second spelling of the same heading (%j)",
+        async (heading) => {
+          s.offer(PERSON);
+
+          const record = await named(
+            s,
+            [
+              "first_name,last_name,Preference",
+              `first_name,last_name,${heading}`,
+              "Ana,Reyes,yes",
+              "Ben,Lee,yes",
+            ].join("\n"),
+          );
+
+          const first = saved(
+            await confirmWith(s, record, [
+              ...names,
+              { column: 3, field: "no_mail", chosen: true },
+            ]),
+          );
+
+          const second = saved(await confirmHeader(s, first, 2));
+
+          await expect(
+            confirmWith(s, second, [...names, { column: 3, ...LEAVE_OUT }]),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "restriction_required",
+          });
+        },
+      );
+
+      it.each([
+        ["Preference", "Preference "],
+        ["Preference ", "Preference"],
+      ])(
+        "keeps an older restriction when history also holds an ordinary spelling (%j then %j)",
+        async (first, second) => {
+          let older = true;
+
+          const legacy = stage({
+            ...world,
+            backend: async (caller, name, args) => {
+              if (
+                !older ||
+                name !== "record_data_import_columns" ||
+                args.p_header_row !== 2
+              ) {
+                return await world.backend(caller, name, args);
+              }
+
+              older = false;
+
+              const columns = z
+                .array(z.record(z.string(), z.json()))
+                .parse(args.p_columns);
+
+              return await world.backend(caller, name, {
+                ...args,
+                p_columns: columns.map(
+                  ({ restrictionField: _, ...column }) => column,
+                ),
+              });
+            },
+          });
+
+          legacy.offer(PERSON);
+
+          const record = await named(
+            legacy,
+            [
+              `first_name,last_name,${first}`,
+              `first_name,last_name,${second}`,
+              "Ana,Reyes,yes",
+              "Ben,Lee,yes",
+            ].join("\n"),
+          );
+
+          const held = saved(
+            await confirmWith(legacy, record, [
+              ...names,
+              { column: 3, field: "no_mail", chosen: true },
+            ]),
+          );
+
+          const other = saved(await confirmHeader(legacy, held, 2));
+          const again = saved(await confirmHeader(legacy, other, 2));
+
+          await expect(
+            confirmWith(legacy, again, [...names, { column: 3, ...LEAVE_OUT }]),
           ).resolves.toMatchObject({
             outcome: "refused",
             code: "restriction_required",
