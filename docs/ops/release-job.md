@@ -3990,15 +3990,56 @@ oldest first within an organization. It replaces four functions only, so it
 needs no backfill and takes no table lock. The release before it keeps working
 on the migrated database.
 
-A run still takes at most 25 mails of each kind, every 30 minutes. While more
-than 25 organizations have due mail, a run reaches the 25 whose first due mail
-is oldest. An organization whose mail came later waits until some of those have
-caught up, which can take many runs when each of them has a large backlog.
+A run starts every 30 minutes and sends one mail at a time. It starts no mail
+after 120 seconds. One mail can take about 130 seconds when the provider never
+answers, so a run still ends inside the 300 seconds that Vercel gives a function.
+Only a provider that answers very slowly and also asks for 30 seconds of waiting
+after each try can take longer, up to 210 seconds for one mail. If Vercel cuts a
+run off, a later run takes up the unfinished mail with the same key, so the donor
+gets it once.
+
+There are four kinds of due mail: requests from staff, unfinished mails, receipts
+issued again and new receipts. The run takes them in turn, one of each. The turns
+between organizations hold inside each kind. It asks the database for up to 100
+mails of each kind, and asks again when a list was full. A list of requests holds
+at most 25 (`20270357366571_al2671_short_receipt_request_list.sql`), because being
+listed already counts as one of a request's three tries. Each expired request
+uses one turn too. The sweep counts these in `expired_receipt_requests` so the
+worker can ask again after a full page even if every request on it expired.
+The new sweep gets that count from a separate private function. A sweep that
+started before the migration still gets an array from the original function.
+
+Each organization sends with its own Resend key. After 5 mails in a row that the
+provider did not accept, the run leaves that organization's other mails and goes
+on with the rest. After 25 mails in a row that failed for any organization, the
+run ends. So a broken key or an outage doesn't use up a whole backlog: a mail that
+the provider refused is not sent again by itself.
+
+If an entire page is paused or already tried and no request expired, the run
+stops. Another read can return the same mail or use more tries for requests
+the run cannot send. Mail beyond that page waits for the next run.
+
+The result of the run in Inngest says how many mails were sent (`sent`), and how
+many were listed and not reached (`left`). A later run takes those up. A request
+waits at least 30 minutes for that, and a receipt issued again goes behind the
+others of its organization.
+
+An unexpected preparation error counts as a failure even when the database
+can defer that receipt. If a later sweep fails, the error reports how many
+mails were tried, sent and left on earlier pages. It cannot say how many
+requests the failed sweep listed before the worker lost its answer.
+
+A request that was listed and not reached has used one of its three tries, also
+when the run left it because of a broken key. After the third, about three and a
+half hours after the first, the gift says "the request expired before sending" and
+staff can ask again. Nothing was sent for it.
 
 `rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
-restores the four functions at any time. A later repair that replaces
-`public.mail_delivery_sweep` or one of its three lists must keep the turns, or
-one organization's bulk holds back everyone's mail again.
+restores the four functions at any time. If
+`20270357366571_al2671_short_receipt_request_list.sql` is applied too, take back
+the application first, then run its own rollback, then this one. A later repair
+that replaces `public.mail_delivery_sweep` or one of its three lists must keep the
+turns, or one organization's bulk holds back everyone's mail again.
 
 ### When a Giving contract check fails (AL-695)
 

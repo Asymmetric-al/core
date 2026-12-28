@@ -1546,7 +1546,7 @@
   {
     "file": "packages/api/src/email/mail-part.ts",
     "scope": "production",
-    "line": 278,
+    "line": 315,
     "column": 7,
     "kind": "call",
     "name": "mailClient",
@@ -1555,7 +1555,7 @@
   {
     "file": "packages/api/src/email/mail-part.ts",
     "scope": "production",
-    "line": 317,
+    "line": 741,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -10913,7 +10913,16 @@
   {
     "file": "tests/unit/acceptance/issue-2681/fair-mail-turns.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 538,
+    "line": 483,
+    "column": 26,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/fair-mail-turns.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 586,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -10970,6 +10979,15 @@
     "scope": "test",
     "line": 1315,
     "column": 22,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/mail-run-until-time.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 133,
+    "column": 24,
     "kind": "call",
     "name": "receiptClient",
     "database": "generated"
@@ -18422,6 +18440,15 @@
     "kind": "call",
     "name": "deliverWith",
     "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/email/mail-part-time-limit.test.ts",
+    "scope": "test",
+    "line": 83,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/email/template-store.test.ts",
