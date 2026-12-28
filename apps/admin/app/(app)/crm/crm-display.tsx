@@ -318,6 +318,8 @@ export function CrmRefreshButton<TResult = void>({
   );
 }
 
+export const CRM_OWNER_NOT_SHOWN = "No owner shown";
+
 export type CrmRecordOwner =
   | { status: "named" | "unavailable"; label: string }
   | { status: "none"; label: null };

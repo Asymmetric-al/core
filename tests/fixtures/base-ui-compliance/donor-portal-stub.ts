@@ -18,3 +18,7 @@ export function useTaskRecovery() {
 export function useResourcesOffered() {
   return false;
 }
+
+export function useStartingGuideEntry() {
+  return { data: undefined };
+}

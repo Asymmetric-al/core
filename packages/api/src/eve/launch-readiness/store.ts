@@ -23,17 +23,17 @@ import { toJsonObject } from "@asym/database/types";
 const reviewRowSchema = z.object({
   created_at: z.string(),
   decision: z.enum(["approved", "rejected"]),
-  manifest_id: z.uuid(),
-  reviewer_profile_id: z.uuid(),
+  manifest_id: z.guid(),
+  reviewer_profile_id: z.guid(),
   reviewer_role: z.enum(["release", "security"]),
   summary: z.string(),
 });
 
 const manifestRowSchema = z.object({
-  audit_id: z.uuid(),
+  audit_id: z.guid(),
   content_hash: z.string().length(64),
   created_at: z.string(),
-  created_by_profile_id: z.uuid(),
+  created_by_profile_id: z.guid(),
   document: eveLaunchStoredManifestDocumentSchema,
   evaluation: z.object({
     blockers: z.array(z.string()),
@@ -41,7 +41,7 @@ const manifestRowSchema = z.object({
     evidenceCount: z.number().int().nonnegative(),
     ready: z.boolean(),
   }),
-  id: z.uuid(),
+  id: z.guid(),
   status: z.enum([
     "not_ready",
     "evidence_passed",
@@ -51,17 +51,17 @@ const manifestRowSchema = z.object({
     "rolled_back",
     "expired",
   ]),
-  tenant_id: z.uuid(),
+  tenant_id: z.guid(),
 });
 
 const launchRowSchema = z.object({
   activated_at: z.string(),
-  activated_by_profile_id: z.uuid(),
+  activated_by_profile_id: z.guid(),
   canary_deadline: z.string(),
   canary_results: z.record(z.string(), z.boolean()).nullable(),
   closed_at: z.string().nullable(),
-  id: z.uuid(),
-  manifest_id: z.uuid(),
+  id: z.guid(),
+  manifest_id: z.guid(),
   status: z.enum(["active", "completed", "rolled_back"]),
 });
 
@@ -443,18 +443,18 @@ export async function loadEveLaunchAdminView(input: {
 }
 
 const dueCanarySchema = z.array(
-  z.object({ id: z.uuid(), tenant_id: z.uuid() }),
+  z.object({ id: z.guid(), tenant_id: z.guid() }),
 );
 
 const canaryExpirySchema = z.union([
   z.object({
-    launch_id: z.uuid(),
+    launch_id: z.guid(),
     outcome: z.literal("unknown_anchor"),
   }),
   z.object({
     expired: z.boolean(),
-    launch_id: z.uuid(),
-    tenant_id: z.uuid(),
+    launch_id: z.guid(),
+    tenant_id: z.guid(),
   }),
 ]);
 

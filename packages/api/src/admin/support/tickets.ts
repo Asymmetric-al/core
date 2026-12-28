@@ -9,7 +9,7 @@ import { withOperation } from "../../shared/with-operation";
 import type { SupportTicketCreatedAnswer } from "./ticket-answers";
 
 const createSupportTicketSchema = z.object({
-  contactId: z.uuid().optional(),
+  contactId: z.guid().optional(),
   contactEmail: z.email().optional().or(z.literal("")),
   contactName: z.string().trim().min(1, "Contact is required."),
   priority: z.enum(["low", "normal", "high", "urgent"]),

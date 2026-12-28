@@ -26,10 +26,12 @@ import {
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { asGuard } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
+import { BOOKS_TIME_ZONE, datePartsIn } from "./native-books-answers";
 import {
   confirmNativePolicy,
   prepare,
   runWithProof,
+  setTaxTimeZone,
   start,
 } from "./native-books-harness";
 
@@ -124,10 +126,10 @@ export function periodsServiceFor(db: Client, who: Staff) {
   );
 }
 
-export function month(offset: number) {
-  const now = new Date();
+export function month(offset: number, zone = BOOKS_TIME_ZONE) {
+  const { year, month: current } = datePartsIn(zone);
 
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1))
+  return new Date(Date.UTC(year, current - 1 + offset, 1))
     .toISOString()
     .slice(0, 10);
 }
@@ -143,7 +145,24 @@ export async function booksSince(
   org?: Org,
 ): Promise<Org> {
   const books = org ?? (await startedOrg(db));
-  const prepared = await prepare(db, books, opensIn(month(-monthsAgo)));
+  await role(db, null);
+
+  const { tax_time_zone: storedZone } = readRow(
+    (
+      await db.query(
+        "SELECT tax_time_zone FROM public.legal_entities WHERE id = $1",
+        [books.entity],
+      )
+    ).rows[0],
+  );
+
+  const zone = storedZone === null ? BOOKS_TIME_ZONE : readText(storedZone);
+
+  if (storedZone === null) {
+    await setTaxTimeZone(db, books.entity, zone);
+  }
+
+  const prepared = await prepare(db, books, opensIn(month(-monthsAgo, zone)));
 
   if (readRow(prepared.data).outcome !== "applied") {
     throw new Error("Expected the preparation to be kept");

@@ -91,6 +91,7 @@ const gift = z.looseObject({
   recordedOutsideAsym: z.literal(true).optional(),
   voided: z.literal(true).optional(),
   receiptLabel: z.string().optional(),
+  receiptDisplayStatus: sharedContribution.shape.receiptStatus.optional(),
 });
 
 const timelineEntry = z.looseObject({

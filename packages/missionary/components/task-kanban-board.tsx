@@ -945,10 +945,16 @@ export function TaskKanbanBoard({
     showDraft(moveOnce(draft, event));
   }
 
+  function dismissMoveError() {
+    if (moveErrorToastId.current !== undefined) {
+      toast.dismiss(moveErrorToastId.current);
+      moveErrorToastId.current = undefined;
+    }
+  }
+
   function reportMoveError(message = MOVE_FAILED_MESSAGE) {
-    moveErrorToastId.current = toast.error(message, {
-      id: moveErrorToastId.current,
-    });
+    dismissMoveError();
+    moveErrorToastId.current = toast.error(message);
   }
 
   function reportMoveRefusal({ reason, message }: TaskRefusal) {
@@ -1105,9 +1111,7 @@ export function TaskKanbanBoard({
       sensors={DRAG_SENSORS}
       plugins={drag.plugins}
       onDragStart={(event) => {
-        if (moveErrorToastId.current !== undefined) {
-          toast.dismiss(moveErrorToastId.current);
-        }
+        dismissMoveError();
 
         const keyboard = event.nativeEvent instanceof KeyboardEvent;
         movedFocus.current = null;

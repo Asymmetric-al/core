@@ -20,8 +20,11 @@ const ROLLBACK =
   "supabase/migrations/rollback_20270321010000_al2671_field_policy_program_tables_and_columns.sql";
 
 const LATER_ROLLBACKS = [
+  "supabase/migrations/rollback_20270357366576_al3534_givers_read_partner_updates.sql",
   "supabase/migrations/rollback_20270357313000_al2070_missionary_task_commands.sql",
 ];
+
+const KEPT_BY_A_LATER_ROLLBACK = ["status_before_removal", "removal_hidden"];
 
 const FR61_RECORD_TYPES = [
   "account_claim_requests",
@@ -264,6 +267,11 @@ describe.skipIf(!ADMIN_URL)(
         for (const later of LATER_ROLLBACKS) {
           await db.query(migrationBody(later));
         }
+
+        await db.query(
+          "delete from public.field_policies where record_type = 'follows' and field_key = any($1::text[])",
+          [KEPT_BY_A_LATER_ROLLBACK],
+        );
 
         const after = await digest(ALL);
         const before = await digest(OTHERS);

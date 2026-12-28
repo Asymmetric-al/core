@@ -64,16 +64,22 @@ export function SupportFailureBanner({
   returnFocus?: () => void;
 } = {}) {
   const { failure, clear } = useSupportFailureRecovery();
-  const [retrying, setRetrying] = React.useState(false);
+  const [retryingId, setRetryingId] = React.useState<string | null>(null);
   const bannerRef = React.useRef<HTMLDivElement | null>(null);
 
   if (!failure) {
     return null;
   }
 
+  const retrying = retryingId === failure.id;
+
   // Hand focus on before the banner unmounts, or it drops to the page body.
   // Focus the agent moved elsewhere during a retry stays where it is.
   const close = () => {
+    if (!clear()) {
+      return;
+    }
+
     const active = document.activeElement;
 
     if (
@@ -83,22 +89,19 @@ export function SupportFailureBanner({
     ) {
       returnFocus?.();
     }
-
-    clear();
   };
 
   const handleRetry = async () => {
-    setRetrying(true);
+    setRetryingId(failure.id);
 
     try {
       await failure.retry();
     } catch {
-      setRetrying(false);
-
       return;
+    } finally {
+      setRetryingId((id) => (id === failure.id ? null : id));
     }
 
-    setRetrying(false);
     close();
   };
 

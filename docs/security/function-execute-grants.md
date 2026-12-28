@@ -141,6 +141,13 @@ After the migration, on any database whatever its default privileges:
   policies. It is owned by `postgres`, has an empty search path, is revoked
   from `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard` by
   name, and is executable by `authenticated` only.
+- The partner updates rule (AL-3534,
+  `20270357366576_al3534_givers_read_partner_updates.sql`) adds
+  `authz.caller_partner_assignments()`: the ministry assignments whose
+  partners-only updates the signed-in caller may read in the request's tenant,
+  for the partners-only branch of the `posts` policy, which no longer calls
+  `authz.caller_donor_ids()` itself. It has the same owner, search path,
+  revokes and one grant.
 - The person-record notes migration (AL-2671, fragment
   `function-execute-grants/al-2671-person-record-notes.md`) adds
   `authz.crm_note_author_names()`: for active staff of the request's tenant,

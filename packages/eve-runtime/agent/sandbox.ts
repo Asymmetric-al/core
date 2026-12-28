@@ -79,16 +79,19 @@ export default defineSandbox({
     });
 
     const decision = await resolveEveSandboxNetworkDecision(clientCtx);
-    const runId = crypto.randomUUID();
 
-    const auditRecorded = await recordEveSandboxAction({
+    const audit = {
       ...clientCtx,
       action: "network_policy",
+      actionId: crypto.randomUUID(),
       decision,
-      result: decision.allowed ? "started" : "blocked",
-      runId,
       sessionId: ctx.session.id,
       target: decision.networkPolicy,
+    } as const;
+
+    const auditRecorded = await recordEveSandboxAction({
+      ...audit,
+      result: decision.allowed ? "started" : "blocked",
     });
 
     if (!decision.allowed || !auditRecorded) {
@@ -104,26 +107,13 @@ export default defineSandbox({
     try {
       await sandbox.setNetworkPolicy(decision.networkPolicy);
     } catch {
-      await recordEveSandboxAction({
-        ...clientCtx,
-        action: "network_policy",
-        decision,
-        result: "failed",
-        runId,
-        sessionId: ctx.session.id,
-        target: decision.networkPolicy,
-      });
+      await recordEveSandboxAction({ ...audit, result: "failed" });
       throw new Error("Sandbox networking could not be enabled safely.");
     }
 
     const completionRecorded = await recordEveSandboxAction({
-      ...clientCtx,
-      action: "network_policy",
-      decision,
+      ...audit,
       result: "succeeded",
-      runId,
-      sessionId: ctx.session.id,
-      target: decision.networkPolicy,
     });
 
     if (!completionRecorded) {
