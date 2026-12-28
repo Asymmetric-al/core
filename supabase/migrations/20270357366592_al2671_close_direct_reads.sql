@@ -95,9 +95,9 @@
 -- Check ends
 -- To repair the ledger instead, follow docs/ops/release-job.md, "If the
 -- migration committed but its ledger row is missing", with this check and
--- this file's version, 20270357366599.
+-- this file's version, 20270357366592.
 --
--- Down: rollback_20270357366599_al2671_close_direct_reads.sql restores the
+-- Down: rollback_20270357366592_al2671_close_direct_reads.sql restores the
 -- policies, the grants and the seven functions.
 
 BEGIN;

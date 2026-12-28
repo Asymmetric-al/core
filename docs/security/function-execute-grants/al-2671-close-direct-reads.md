@@ -10,7 +10,7 @@
 | `private.giving_report_request(text, date, date, jsonb, integer)`                              | INVOKER  | none (dropped)                      |
 | `private.giving_report_population(uuid, date, date)`                                           | INVOKER  | none (dropped)                      |
 
-Migration `20270357366599_al2671_close_direct_reads.sql` requires a release containing `1059bafe55` to be serving all three apps. Wait for older deployments to drain. Release 13 still calls `public.crm_missionary_labels`.
+Migration `20270357366592_al2671_close_direct_reads.sql` requires a release containing `1059bafe55` to be serving all three apps. Wait for older deployments to drain. Release 13 still calls `public.crm_missionary_labels`.
 
 The migration drops six functions. Staff reports now come from `public.staff_giving_report_snapshot` and worker names from the worker's Party. It recreates `public.missionary_own_pledge_rows` without its result column `payment_method`, which was always empty. Its owner, mode, settings and grants stay the same.
 
