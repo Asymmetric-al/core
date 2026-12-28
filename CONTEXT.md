@@ -2609,9 +2609,9 @@ visibility.
 _Avoid_: unlabeled merged lists, one visibility rule for all sources
 
 **Relationship role**:
-The qualifier a party carries on a specific edge (treasurer on a
-board-member edge, field leader on a reports-to edge). Lives on the edge,
-never as a stored party-role table.
+The qualifier a party carries on a specific edge (attender on a
+church-membership edge, field leader on a reports-to edge). Lives on the
+edge, never as a stored party-role table.
 _Avoid_: party_roles table, role tags detached from their relationship
 
 **Supports policy**:
