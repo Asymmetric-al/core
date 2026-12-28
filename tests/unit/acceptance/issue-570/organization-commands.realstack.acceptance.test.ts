@@ -358,4 +358,120 @@ describe.skipIf(!ADMIN_URL)("AL-570 organization records", () => {
         ).rows,
       ).toEqual([{ ended: true }]);
     }));
+
+  it("classifies a mixed list in the order requested without overwriting a worker or an existing kind", () =>
+    rollback(async () => {
+      const id = await party(db);
+      const who = await party(db);
+      const other = await party(db, null, B);
+      const closedId = await party(db);
+      const existing = await party(db, "org");
+      const home = await party(db, "household");
+      const missing = randomUUID();
+      await db.query(
+        "update parties set lifecycle_status='archived' where id=$1",
+        [closedId],
+      );
+      await db.query(
+        "insert into donors(tenant_id,party_id,organization) values($1,$2,'  Recorded Ltd  '),($1,$3,null)",
+        [A, id, who],
+      );
+
+      const worker = (
+        await db.query<{ party_id: string }>(
+          "select party_id from missionaries where tenant_id=$1 and party_id is not null limit 1",
+          [A],
+        )
+      ).rows[0].party_id;
+
+      const set = (
+        ids: string[],
+        p_kind: string,
+        p_org_type: string | null = null,
+      ) =>
+        command(db, "set_crm_party_kind", {
+          p_party_ids: `{${ids.join(",")}}`,
+          p_kind,
+          p_org_type,
+        });
+
+      const ids = [other, closedId, worker, home, id, existing, missing];
+      await expect(set(ids, "org", "foundation")).resolves.toEqual({
+        outcome: "done",
+        records: [
+          { partyId: other, ...refused("not_found") },
+          { partyId: closedId, ...refused("record_closed") },
+          { partyId: worker, ...refused("kind_is_set") },
+          { partyId: home, ...refused("kind_is_set") },
+          { partyId: id, outcome: "changed" },
+          { partyId: existing, outcome: "unchanged" },
+          { partyId: missing, ...refused("not_found") },
+        ],
+      });
+      await audit(
+        db,
+        id,
+        "party.kind_set",
+        {
+          party_kind: "org",
+          org_type: "foundation",
+          legal_name: "Recorded Ltd",
+        },
+        { party_kind: null },
+        "crm_list",
+      );
+      expect(
+        (
+          await db.query(
+            "select type,organization,org_type,legal_name from donors d join org_profiles o on o.id=d.party_id where d.party_id=$1",
+            [id],
+          )
+        ).rows,
+      ).toEqual([
+        {
+          type: "foundation",
+          organization: "Recorded Ltd",
+          org_type: "foundation",
+          legal_name: "Recorded Ltd",
+        },
+      ]);
+      await expect(set([who, worker, id], "person")).resolves.toEqual({
+        outcome: "done",
+        records: [
+          { partyId: who, outcome: "changed" },
+          { partyId: worker, outcome: "unchanged" },
+          { partyId: id, ...refused("kind_is_set") },
+        ],
+      });
+      await audit(
+        db,
+        who,
+        "party.kind_set",
+        { party_kind: "person" },
+        { party_kind: null },
+        "crm_list",
+      );
+      expect(
+        (await db.query("select type from donors where party_id=$1", [who]))
+          .rows,
+      ).toEqual([{ type: "individual" }]);
+      await writesNothing(db, async () => {
+        for (const input of [
+          [],
+          [id, id],
+          Array.from({ length: 101 }, () => randomUUID()),
+          ["NULL"],
+        ]) {
+          await expect(set(input, "org")).resolves.toEqual(invalid);
+        }
+
+        await expect(set([who], "household")).resolves.toEqual(invalid);
+        await expect(set([who], "person", "church")).resolves.toEqual(invalid);
+        await expect(set([who], "org", "bad")).resolves.toEqual(invalid);
+        await expect(set([id], "org", "church")).resolves.toEqual({
+          outcome: "done",
+          records: [{ partyId: id, outcome: "unchanged" }],
+        });
+      });
+    }));
 });

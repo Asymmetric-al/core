@@ -335,4 +335,79 @@ $$;
 REVOKE ALL ON FUNCTION public.end_crm_organization_contact(uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.end_crm_organization_contact(uuid, uuid, timestamptz) TO authenticated;
 
+CREATE FUNCTION tenant_guard.set_crm_party_kind(
+  p_tenant_id uuid, p_party_ids uuid[], p_kind text, p_org_type text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_actor uuid;
+  v_id uuid;
+  v_code text;
+  v_kind text;
+  v_legal text;
+  v_result jsonb;
+  v_records jsonb;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+  IF p_kind IS NULL OR p_kind NOT IN ('person','org')
+     OR (p_org_type IS NOT NULL AND (p_kind <> 'org' OR p_org_type NOT IN
+         ('church','school','foundation','business','daf_sponsor','partner','agency')))
+     OR p_party_ids IS NULL OR array_ndims(p_party_ids) <> 1 OR cardinality(p_party_ids) NOT BETWEEN 1 AND 100
+     OR (SELECT count(DISTINCT id) FROM unnest(p_party_ids) id) <> cardinality(p_party_ids) THEN
+    RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
+  END IF;
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id,p_party_ids);
+  v_actor := private.caller_profile_id();
+  v_records := '[]';
+  FOREACH v_id IN ARRAY p_party_ids LOOP
+    v_code := tenant_guard.party_problem(p_tenant_id,v_id,NULL);
+    SELECT party_kind INTO v_kind FROM public.parties WHERE tenant_id = p_tenant_id AND id = v_id;
+    IF v_code IS NOT NULL THEN
+      v_result := jsonb_build_object('outcome','refused','code',v_code);
+    ELSIF v_kind = p_kind THEN
+      v_result := '{"outcome":"unchanged"}';
+    ELSIF v_kind IS NOT NULL OR (p_kind = 'org' AND EXISTS (
+      SELECT FROM public.missionaries WHERE tenant_id = p_tenant_id AND party_id = v_id)) THEN
+      v_result := '{"outcome":"refused","code":"kind_is_set"}';
+    ELSE
+      IF p_kind = 'org' THEN
+        SELECT NULLIF(btrim(organization),'') INTO v_legal FROM public.donors
+         WHERE tenant_id = p_tenant_id AND party_id = v_id FOR UPDATE;
+        PERFORM private.record_party_kind(p_tenant_id,v_id,'org','staff',p_org_type,v_legal);
+        UPDATE public.parties SET updated_at = clock_timestamp() WHERE tenant_id = p_tenant_id AND id = v_id;
+        UPDATE public.donors SET type = tenant_guard.organization_donor_type(p_org_type),
+          organization = v_legal, updated_at = clock_timestamp()
+         WHERE tenant_id = p_tenant_id AND party_id = v_id
+           AND (type,organization) IS DISTINCT FROM (tenant_guard.organization_donor_type(p_org_type),v_legal);
+        PERFORM tenant_guard.party_audit(p_tenant_id,v_actor,'crm_list','party.kind_set',v_id,
+          '{"party_kind":null}',jsonb_build_object('party_kind','org','org_type',p_org_type,'legal_name',v_legal));
+      ELSE
+        PERFORM tenant_guard.document_person(p_tenant_id,v_id,'staff',v_actor,'crm_list');
+        UPDATE public.donors SET type = 'individual', updated_at = clock_timestamp()
+         WHERE tenant_id = p_tenant_id AND party_id = v_id AND type IS DISTINCT FROM 'individual';
+      END IF;
+      v_result := '{"outcome":"changed"}';
+    END IF;
+    v_records := v_records || (jsonb_build_object('partyId',v_id) || v_result);
+  END LOOP;
+  RETURN jsonb_build_object('outcome','done','records',v_records);
+END;
+$$;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.set_crm_party_kind(uuid, uuid[], text, text) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+REVOKE ALL ON FUNCTION tenant_guard.set_crm_party_kind(uuid, uuid[], text, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.set_crm_party_kind(uuid, uuid[], text, text) TO authenticated;
+
+CREATE FUNCTION public.set_crm_party_kind(
+  p_tenant_id uuid, p_party_ids uuid[], p_kind text, p_org_type text DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT tenant_guard.set_crm_party_kind(p_tenant_id, p_party_ids, p_kind, p_org_type);
+$$;
+REVOKE ALL ON FUNCTION public.set_crm_party_kind(uuid, uuid[], text, text) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.set_crm_party_kind(uuid, uuid[], text, text) TO authenticated;
+
 COMMIT;

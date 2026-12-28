@@ -3,6 +3,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+DROP FUNCTION public.set_crm_party_kind(uuid, uuid[], text, text);
+DROP FUNCTION tenant_guard.set_crm_party_kind(uuid, uuid[], text, text);
 DROP FUNCTION public.end_crm_organization_contact(uuid, uuid, timestamptz);
 DROP FUNCTION tenant_guard.end_crm_organization_contact(uuid, uuid, timestamptz);
 DROP FUNCTION public.add_crm_organization_contact(uuid, uuid, uuid, timestamptz);
