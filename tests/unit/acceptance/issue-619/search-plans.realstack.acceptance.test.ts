@@ -89,9 +89,10 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
         );
         await db.query("analyze public.parties; discard plans");
         await db.query(
-          `insert into public.donors(tenant_id,party_id,email,phone)
+          `insert into public.donors(tenant_id,party_id,email,phone,mobile)
       select tenant_id,id,case when display_name='John' then 'hello@orchard.test' else id||'@example.test' end,
-      case when display_name='John' then '+1 (908) 221-6654' else '555000'||right(display_name,6) end
+      case when display_name<>'John' then '555000'||right(display_name,6) end,
+      case when display_name='John' then '+1 (908) 221-6654' end
       from public.parties where tenant_id=$1 and party_kind_source='staff'
         and (display_name='John' or display_name like 'Example %0')`,
           [id.TA],

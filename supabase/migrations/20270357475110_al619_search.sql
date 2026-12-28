@@ -35,14 +35,14 @@ RETURN ARRAY(SELECT pg_catalog.substr(p_value,i,2)
                FROM pg_catalog.generate_series(1,pg_catalog.char_length(p_value)-1) i);
 
 -- Keep exact names and word starts independently searchable even when a
--- common substring fills the candidate pool. Queries take at most 200 chars.
+-- common substring fills the candidate pool. Queries take at most 100 chars.
 CREATE OR REPLACE FUNCTION authz.crm_search_name_keys(p_value text)
 RETURNS text[]
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SECURITY INVOKER
-RETURN ARRAY['=' || pg_catalog.left(p_value,201)] || ARRAY(
+RETURN ARRAY['=' || pg_catalog.left(p_value,101)] || ARRAY(
   SELECT '^' || pg_catalog.left(w.word,i)
     FROM pg_catalog.unnest(ARRAY[p_value] || pg_catalog.regexp_split_to_array(p_value COLLATE pg_catalog.pg_c_utf8, '[^[:alnum:]]+')) w(word)
-   CROSS JOIN LATERAL pg_catalog.generate_series(2,LEAST(200,pg_catalog.char_length(w.word))) i
+   CROSS JOIN LATERAL pg_catalog.generate_series(2,LEAST(100,pg_catalog.char_length(w.word))) i
 );
 
 -- Each indexed probe contributes at most 128 candidates before scoring,
@@ -63,7 +63,7 @@ BEGIN ATOMIC
   ), contacts AS NOT MATERIALIZED (
     SELECT d.id, d.party_id, GREATEST(p.updated_at,d.updated_at) AS touched, p.archived,
            authz.crm_search_fold(d.email) AS email,
-           pg_catalog.regexp_replace(d.phone, '[^0-9]', '', 'g') AS phone
+           pg_catalog.regexp_replace(authz.staff_party_phone(d.phone, d.mobile, d.work_phone), '[^0-9]', '', 'g') AS phone
       FROM public.donors d
       JOIN LATERAL (SELECT * FROM names n WHERE n.id=d.party_id AND n.named OFFSET 0) p ON true
      WHERE d.tenant_id = p_tenant_id
@@ -134,10 +134,13 @@ BEGIN
      OR authz.assignment_is('staff') IS NOT TRUE
      OR authz.assignment_holds('admin.crm.manage') IS NOT TRUE
      OR pg_catalog.cardinality(p_recent_ids) > 20 OR pg_catalog.array_ndims(p_recent_ids) > 1
-     OR p_limit IS NULL OR p_limit < 1 OR p_term IS NULL OR pg_catalog.char_length(p_term) > 200 THEN
+     OR p_limit IS NULL OR p_limit < 1 OR p_term IS NULL THEN
     RETURN;
   END IF;
-  term := pg_catalog.regexp_replace(authz.crm_search_fold(p_term), '^[[:space:]]+|[[:space:]]+$', '', 'g');
+  -- Count Unicode code points after the same trim as the list and palette.
+  term := pg_catalog.btrim(p_term, U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF');
+  IF pg_catalog.char_length(term) > 100 THEN RETURN; END IF;
+  term := pg_catalog.regexp_replace(authz.crm_search_fold(term), '^[[:space:]]+|[[:space:]]+$', '', 'g');
   IF pg_catalog.char_length(term) < 2 THEN RETURN; END IF;
 
   IF term ~ '^[+0-9() ./-]+$' THEN
@@ -182,6 +185,9 @@ REVOKE ALL ON FUNCTION authz.crm_search_name_keys(text), authz.crm_search_pairs(
   authz.crm_search_ids(uuid,text,integer,uuid[]), public.search_crm_records(uuid,text,integer,uuid[])
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT EXECUTE ON FUNCTION authz.crm_search_name_keys(text), authz.crm_search_pairs(text), authz.crm_search_fold(text) TO authenticated, tenant_guard, service_role;
+-- Index maintenance runs as the writer. Both functions read only their arguments and expose no table data.
+GRANT EXECUTE ON FUNCTION authz.staff_party_name(text,text,text) TO service_role;
+GRANT EXECUTE ON FUNCTION authz.staff_party_phone(text,text,text) TO tenant_guard, service_role;
 GRANT EXECUTE ON FUNCTION authz.crm_search_ids(uuid,text,integer,uuid[]), public.search_crm_records(uuid,text,integer,uuid[])
   TO authenticated;
 NOTIFY pgrst, 'reload schema';

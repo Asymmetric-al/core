@@ -8,5 +8,7 @@ DROP FUNCTION IF EXISTS private.crm_search_candidates(uuid,text,text[],text,inte
 DROP FUNCTION IF EXISTS authz.crm_search_name_keys(text);
 DROP FUNCTION IF EXISTS authz.crm_search_pairs(text);
 DROP FUNCTION IF EXISTS authz.crm_search_fold(text);
+REVOKE EXECUTE ON FUNCTION authz.staff_party_name(text,text,text) FROM service_role;
+REVOKE EXECUTE ON FUNCTION authz.staff_party_phone(text,text,text) FROM tenant_guard, service_role;
 NOTIFY pgrst, 'reload schema';
 COMMIT;

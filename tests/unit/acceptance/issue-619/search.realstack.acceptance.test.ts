@@ -3,7 +3,7 @@ import {
   sweepFixtureSql,
   sweepIds,
 } from "../issue-2678/worker-name-sweep.fixture";
-import { migrated } from "../issue-570/harness";
+import { A, migrated } from "../issue-570/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -65,6 +65,146 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
       });
     });
   }
+
+  it("lets every application writer execute the functions in indexes, checks and generated columns", async () => {
+    const missing = await db.query(`
+      with expressions(relation, classid, objid) as (
+        select indrelid, 'pg_class'::regclass, indexrelid from pg_index
+        union all
+        select conrelid, 'pg_constraint'::regclass, oid from pg_constraint where contype='c'
+        union all
+        select adrelid, 'pg_attrdef'::regclass, d.oid from pg_attrdef d
+          join pg_attribute a on a.attrelid=d.adrelid and a.attnum=d.adnum
+         where a.attgenerated <> ''
+      )
+      select distinct r.rolname, e.relation::regclass, d.refobjid::regprocedure
+        from expressions e
+        join pg_depend d using (classid, objid)
+        cross join pg_roles r
+       where e.relation in ('public.parties'::regclass, 'public.donors'::regclass)
+         and d.refclassid='pg_proc'::regclass
+         and not starts_with(r.rolname, 'pg_')
+         and (has_table_privilege(r.oid, e.relation, 'INSERT, UPDATE')
+              or has_any_column_privilege(r.oid, e.relation, 'INSERT, UPDATE'))
+         and not has_function_privilege(r.oid, d.refobjid, 'EXECUTE')`);
+
+    expect(missing.rows).toEqual([]);
+  });
+
+  it("maintains the name index when the server inserts and renames a party", () =>
+    rollback(async () => {
+      const party = crypto.randomUUID();
+      await db.query("set local role service_role");
+      await db.query(
+        "insert into public.parties(id,tenant_id,display_name) values ($1,$2,'Index Probe Person')",
+        [party, A],
+      );
+
+      const renamed = await db.query(
+        "update public.parties set display_name='Renamed Person' where id=$1",
+        [party],
+      );
+
+      expect(renamed.rowCount).toBe(1);
+    }));
+
+  it("maintains the indexes in the tenant command lane with and without a phone", () =>
+    seeded(async (id) => {
+      await db.query("set local role tenant_guard");
+      await db.query("select tenant_guard.enter($1::uuid)", [id.TA]);
+
+      for (const phone of [null, "555-1122"]) {
+        const created = await db.query<{ party: string }>(
+          "select public.donor_party_for_insert($1,null,'New Supporter',null) as party",
+          [id.TA],
+        );
+
+        const party = created.rows[0]?.party;
+
+        const renamed = await db.query(
+          "update public.parties set display_name='Renamed Supporter' where id=$1",
+          [party],
+        );
+
+        expect(renamed.rowCount).toBe(1);
+
+        const donor = await db.query(
+          "insert into public.donors(tenant_id,party_id,phone) values($1,$2,$3)",
+          [id.TA, party, phone],
+        );
+
+        expect(donor.rowCount).toBe(1);
+      }
+    }));
+
+  it("matches only the first nonblank phone, mobile or work number shown on the list", () =>
+    seeded(async (id, search) => {
+      for (const [phone, mobile, work, expected] of [
+        [null, "773-1122", null, "7731122"],
+        [null, null, "(773) 2233", "7732233"],
+        [" \t\u00A0", "773 3344", null, "7733344"],
+        ["773-4455", "773-5566", null, "7734455"],
+      ] as const) {
+        await db.query(
+          "update donors set phone=$1,mobile=$2,work_phone=$3 where id=$4",
+          [phone, mobile, work, id.dA],
+        );
+        await expect(search(expected)).resolves.toMatchObject([
+          { party_id: id.pDA, matched_by: "phone" },
+        ]);
+      }
+
+      await expect(search("7735566")).resolves.toEqual([]);
+    }));
+
+  it("accepts up to 100 Unicode code points after trimming in both readers", () =>
+    seeded(async (id, search) => {
+      const term = "𐐀".repeat(100);
+      await db.query("update parties set display_name=$1 where id=$2", [
+        `${term}a`,
+        id.pDA,
+      ]);
+
+      for (const reader of readers) {
+        await expect(search(`\uFEFF ${term}\t`, reader)).resolves.toMatchObject(
+          [{ party_id: id.pDA }],
+        );
+        await expect(search(`${term}a`, reader)).resolves.toEqual([]);
+      }
+    }));
+
+  it("never matches predecessors of a protected survivor by name or contact", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        "update parties set public_alias='Orchid Area',security_level='restricted' where id=$1",
+        [id.pMA],
+      );
+      await db.query(
+        "update parties set display_name='Predecessor',party_kind='person',party_kind_source='staff' where id in ($1,$2)",
+        [id.pDA, id.pDC],
+      );
+      await db.query("update parties set merged_into_party_id=$1 where id=$2", [
+        id.pDC,
+        id.pDA,
+      ]);
+      await db.query("update parties set merged_into_party_id=$1 where id=$2", [
+        id.pMA,
+        id.pDC,
+      ]);
+      await db.query("update donors set phone='7738811' where id=$1", [id.dA]);
+
+      for (const reader of readers) {
+        for (const term of ["Predecessor", "7738811"]) {
+          await expect(
+            search(term, reader, 20, [id.pDA, id.pDC]),
+          ).resolves.toEqual([]);
+        }
+
+        await expect(search("Orchid", reader)).resolves.toMatchObject([
+          { party_id: id.pMA },
+        ]);
+      }
+    }));
 
   it("binds both the lookup and final rows to the selected staff membership with CRM rights", () =>
     seeded(async (id, search) => {
