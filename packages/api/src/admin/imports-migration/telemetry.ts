@@ -19,7 +19,13 @@ import {
   WORKFLOW_CHUNK_EVENT,
   workflowEventEnvelopeSchema,
 } from "../../workflows/events";
-import { workflowDispatchEventId } from "../../workflows/ledger";
+import {
+  dispatchLedgerRequest,
+  mapWorkflowDispatchRequestRow,
+  workflowDispatchEventId,
+  workflowDispatchRequestRowSchema,
+} from "../../workflows/ledger";
+import type { RequestWorkflowDispatchDeps } from "../../workflows/ledger";
 import { FRESH_PROOF_REQUIRED, outcomeCode, OUTCOMES } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 
@@ -466,6 +472,32 @@ export function createTelemetry(ports: TelemetryPorts = sentryPorts) {
       });
     },
   };
+}
+
+export function reportWaitingImportFailure(capture = captureError): void {
+  console.error("[imports-migration] waiting_import_request_failed");
+
+  try {
+    captureWithoutRequest(() => {
+      capture(new Error("waiting_import_request_failed"));
+    });
+  } catch {
+    console.error("[imports-migration] error_tracker_unavailable");
+  }
+}
+
+export const waitingImportRequest = workflowDispatchRequestRowSchema;
+
+export async function dispatchWaitingImport(
+  deps: RequestWorkflowDispatchDeps,
+  request: z.output<typeof waitingImportRequest>,
+): Promise<"requested" | "failed"> {
+  const { outcome } = await dispatchLedgerRequest(
+    deps,
+    mapWorkflowDispatchRequestRow(request),
+  );
+
+  return outcome === "failed" ? "failed" : "requested";
 }
 
 export const importFailure = z.object({
