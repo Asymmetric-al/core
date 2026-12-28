@@ -3,6 +3,7 @@
   "counts": {
     "public.profiles": 5,
     "public.tenants": 2,
+    "public.crm_table_named_views": 30,
     "authz.memberships": 9,
     "public.legal_entities": 2,
     "public.payment_account_bindings": 0,
