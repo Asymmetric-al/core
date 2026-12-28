@@ -211,6 +211,7 @@
     "./admin/crm/notes": "./src/admin/crm/notes/index.ts",
     "./admin/crm/reports": "./src/admin/crm/reports/index.ts",
     "./admin/crm/reports/export": "./src/admin/crm/reports/export.ts",
+    "./admin/crm/relationship-edges": "./src/admin/crm/relationship-edges/index.ts",
     "./admin/crm/relationships": "./src/admin/crm/relationships/index.ts",
     "./admin/crm/types": "./src/admin/crm/types.ts",
     "./admin/support": "./src/admin/support/index.ts",
