@@ -101,7 +101,7 @@
         751
       ],
       "path_ref": "P9",
-      "reason": "No-JWT path P9 from #2250 still uses the service-role client. Frozen by Q4; follow-up #2261.",
+      "reason": "Svix-verified Resend webhook intake (P9): runs without a user JWT. Delivery events call public.mail_delivery_apply_event, which resolves the organization from the stored email_send_logs.resend_message_id (or holds unmatched events); inbound email.received events call public.mail_inbound_store, which resolves the organization from a proven inbound recipient domain, and then hand off processing through dispatchInboundMessage (reading tenants, email_inbound_messages and workflow_dispatch_requests scoped to that resolved tenant and recording handoff state via public.record_workflow_dispatch_outcome and public.acquire_workflow_work_claim / public.release_workflow_work_claim).",
       "follow_up": "#2261"
     },
     {
@@ -243,8 +243,8 @@
       "lines": [
         65
       ],
-      "path_ref": "U hub (withPlatformOperation, two handler files: eve/launch-readiness/route.ts and receipt-files/staff-route.ts)",
-      "reason": "Defines withPlatformOperation, which hands supabaseAdmin to its handlers; the handlers are tracked as operation_admin_context sites. Frozen by Q4; follow-up #2263.",
+      "path_ref": "U hub (withPlatformOperation: eve/launch-readiness/route.ts and receipt-files/staff-route.ts)",
+      "reason": "Defines withOperation (caller-token sessionClient only; hands out no service-role client) and withPlatformOperation, which constructs supabaseAdmin for exactly two remaining operation_admin_context handlers: packages/api/src/eve/launch-readiness/route.ts POST (solely for service_role-only public.attest_eve_launch_runtime during launch activation, with all other reads and commands on sessionClient) and packages/api/src/receipt-files/staff-route.ts GET_RECEIPT_FILE_PDF (solely for gift-files bucket storage metadata and download at the storage_key returned by caller-session public.staff_receipt_file_projection, with zero table reads or RPCs on supabaseAdmin).",
       "follow_up": "#2263"
     },
     {
@@ -296,8 +296,8 @@
       "lines": [
         16
       ],
-      "path_ref": "P1/P3/P5/P8 hub; X1 + workflow-smoke",
-      "reason": "Defines requireWorkflowAdminClient, the workflow steps' service-role hub; its callers are tracked as workflow_admin_wrapper sites. Frozen by Q4; follow-up #2261.",
+      "path_ref": "Workflow service-role hub (9 workflow_admin_wrapper callers)",
+      "reason": "Defines requireWorkflowAdminClient for background Inngest functions that run without a user JWT. Hands the service-role client exclusively to nine tracked workflow_admin_wrapper callers: dispatch-recovery-scan.ts, giving-contract-check.ts, import-schedule.ts, inbound-email-processing.ts, mail-schedule.ts, money-schedule.ts, receipt-file-schedule.ts, settlement-schedule.ts and website-recheck.ts. Legacy P3 (donation-saga-recovery.ts), P5 (stripe-event-processing.ts) and workflow-smoke.ts no longer call it.",
       "follow_up": "#2261"
     },
     {
@@ -308,7 +308,7 @@
         25
       ],
       "path_ref": "X1",
-      "reason": "Workflow step (X1) gets the service-role client through requireWorkflowAdminClient. After due ledger work it reads only the identifiers of the oldest 25 owned inbound messages without an initial request, using the stored organization for the normal ledger handoff. It hands the same client to the aged pending contribution refund sweep (AL-2681 part C-2b fix round F2), so the sweep adds no site. The chunk recovery beside it and the chunk continuation function in this file (AL-2547) get their client through the same one site; both change a chunk only through the anchored chunk lease commands. The continuation hands this client to each job registered in CHUNK_JOBS (packages/api/src/workflows/chunk-jobs.ts). Four are registered: the import plan (AL-2561), the people import (AL-2557), the Retention sweep and the Legal hold (both AL-2555). With this client they call only database functions granted to service_role; no job in packages/api/src/admin/imports-migration reads or writes a table or a stored file directly. The functions and their grants are recorded in docs/security/function-execute-grants: al-2561-review-plan.md, al-2557-import-job.md, al-2569-matching.md, al-2552-import-switches.md, al-2555-retention-sweep.md and al-2555-legal-hold.md. The scan also hands the client to requestImportSweeps (AL-2555), which calls request_import_sweeps and then makes the normal ledger handoff for each request it returns. A change that registers another job must state what that job reads and writes. Frozen by Q4; follow-up #2261.",
+      "reason": "Scheduled Inngest recovery scan and chunk continuation (X1): runs without a user JWT through requireWorkflowAdminClient. After due workflow_dispatch_requests ledger work (recording outcomes through public.record_workflow_dispatch_outcome and public.inbound_email_record_attachments), it reads only the identifiers of the oldest 25 owned email_inbound_messages without an initial request, using each stored organization for the normal ledger handoff. It hands the same client to sweepAgedPendingContributionRefunds (AL-2681 part C-2b fix round F2), so that sweep adds no site. Chunk recovery and chunk continuation in this file (AL-2547) use this one site and change chunks only through the anchored chunk lease commands (public.claim_workflow_chunk and public.complete_workflow_chunk). Continuation hands this client to each job registered in CHUNK_JOBS (packages/api/src/workflows/chunk-jobs.ts): the import plan (AL-2561), the people import (AL-2557), the Retention sweep and the Legal hold (both AL-2555), which call only service_role-granted database functions with no direct table or stored-file access in packages/api/src/admin/imports-migration (grants recorded in docs/security/function-execute-grants: al-2561-review-plan.md, al-2557-import-job.md, al-2569-matching.md, al-2552-import-switches.md, al-2555-retention-sweep.md and al-2555-legal-hold.md). The scan also hands the client to requestImportSweeps (AL-2555), which calls public.request_import_sweeps and performs the normal ledger handoff for each returned request. A change that registers another job must state what that job reads and writes.",
       "follow_up": "#2261"
     },
     {
@@ -337,7 +337,7 @@
         28
       ],
       "path_ref": "P8",
-      "reason": "Workflow step (P8) gets the service-role client through requireWorkflowAdminClient and writes exclusively through anchored public.inbound_email_* worker commands (AL-2677 WP4b PR 2). Frozen by Q4; follow-up #2261.",
+      "reason": "Background Inngest worker for inbound email retrieval and Support Hub routing (P8): runs without a user JWT through requireWorkflowAdminClient. Validates the workflow envelope against the stored email_inbound_messages row and workflow_dispatch_requests row, reads support_conversations, support_inboxes, support_inbound_routes and support_messages scoped to that stored organization, and performs all writes exclusively through anchored service_role worker commands (public.inbound_email_record_body, public.inbound_email_record_attachments, public.inbound_email_link_support_message, public.inbound_email_ensure_routing_review, public.inbound_email_record_routing_failure and public.inbound_email_release_dispatch).",
       "follow_up": "#2261"
     },
     {
