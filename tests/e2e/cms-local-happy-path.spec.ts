@@ -874,6 +874,111 @@ test.describe("@cms-local strict local CMS happy path", () => {
     }
   });
 
+  test("an editor recovers one picture across lost replies and reloads at all four steps", async ({
+    browser,
+    page,
+  }) => {
+    const path = "/web-studio/collections/media";
+    await signInToStudio(page, path);
+    const alt = `Recovering ${Date.now()}`;
+
+    const image = {
+      name: "outreach.jpg",
+      mimeType: "image/jpeg",
+      buffer: await sharp({
+        create: { width: 240, height: 320, channels: 3, background: "#764712" },
+      })
+        .jpeg()
+        .toBuffer(),
+    };
+
+    const dialog = page.getByRole("dialog", { name: "Upload image" });
+
+    const open = () =>
+      page.getByRole("button", { name: /^Upload image/ }).click();
+
+    const lost: string[] = [];
+    const starts: string[] = [];
+
+    const lose = async (pattern: string) => {
+      await page.route(
+        pattern,
+        async (route) => {
+          const reply = await route.fetch();
+          expect(reply.ok()).toBe(true);
+
+          if (pattern.endsWith("/start")) {
+            const body = z
+              .object({ assetId: z.guid() })
+              .parse(await reply.json());
+
+            starts.push(body.assetId);
+          }
+
+          lost.push(pattern);
+          await route.abort("failed");
+        },
+        { times: 1 },
+      );
+    };
+
+    const recover = async (title: string) => {
+      const heading = dialog.getByRole("heading", { name: title });
+      await expect(heading).toBeVisible();
+      await page.reload();
+      await open();
+      await expect(heading).toBeVisible();
+      await expect(dialog.getByText(alt, { exact: true })).toBeVisible();
+    };
+
+    await lose("**/api/cms/media/start");
+    await open();
+    await dialog.getByLabel("Image file").setInputFiles(image);
+    await dialog.getByLabel("Alt text").fill(alt);
+    await dialog.getByRole("button", { name: "Upload" }).click();
+    await recover("Waiting for your image");
+    const reviewer = await browser.newPage();
+
+    try {
+      const response = reviewer.waitForResponse("**/api/cms/media/status");
+      await signInToStudio(reviewer, path, localLogin("reviewer"));
+      const status = await response;
+      expect(status.ok()).toBe(true);
+      expect(await status.text()).not.toContain(alt);
+      await reviewer.getByRole("button", { name: /^Upload image/ }).click();
+      await expect(reviewer.getByText(alt)).toHaveCount(0);
+    } finally {
+      await reviewer.close();
+    }
+
+    await lose("**/storage/v1/object/upload/sign/**");
+    await dialog.getByLabel("Choose the original image").setInputFiles(image);
+    await dialog.getByRole("button", { name: "Send again" }).click();
+    await recover("Your image arrived");
+
+    await lose("**/api/cms/media/finalize");
+    await dialog.getByRole("button", { name: "Finish adding" }).click();
+    await recover("Ready to add to the library");
+
+    await lose("**/web-studio/api/web-studio/media/register");
+    await dialog.getByRole("button", { name: "Finish adding" }).click();
+    await recover("Added to the library");
+    expect(lost).toHaveLength(4);
+
+    const query = new URLSearchParams({ "where[alt][equals]": alt });
+
+    const result = await page.request.get(
+      `${adminBaseURL}/web-studio/api/media?${query}`,
+      {
+        headers: await writeHeaders(page, adminBaseURL),
+      },
+    );
+
+    expect(result.ok()).toBe(true);
+    const { docs } = payloadListResponseSchema.parse(await result.json());
+    expect(docs?.map((entry) => entry.id)).toEqual(starts);
+  });
+
   test("an editor uploads an image to the media library, sees its thumbnail from /api/media, previews it in a draft, edits its alt text and deletes it; signed out, its address is refused (WP6 rest, pull request 2)", async ({
     page,
     browser,

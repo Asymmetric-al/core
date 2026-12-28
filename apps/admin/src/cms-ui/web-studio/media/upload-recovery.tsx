@@ -3,7 +3,7 @@
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Label } from "@asym/ui/components/shadcn/label";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { MEDIA_UPLOAD_TYPES } from "./media-upload";
 
@@ -71,6 +71,23 @@ export function UploadRecovery({
   const canStop = !!item.operationId && (waiting || item.status === "uploaded");
   const title = stopped ? "This image was deleted" : states[item.status];
 
+  const input = useRef<HTMLInputElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const proceed = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previous = useRef({ confirm, status: item.status });
+
+  useEffect(() => {
+    if (previous.current.status !== item.status) {
+      (input.current ?? proceed.current ?? heading.current)?.focus();
+    } else if (previous.current.confirm !== confirm) {
+      (confirm ? keep : stopButton).current?.focus();
+    }
+
+    previous.current = { confirm, status: item.status };
+  }, [confirm, item.status]);
+
   const details = item.details ?? {
     alt: alt.trim(),
     credit: null,
@@ -82,9 +99,11 @@ export function UploadRecovery({
       aria-labelledby={label}
       className="flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm"
     >
-      <h3 id={label} className="font-medium">
-        {title}
-      </h3>
+      <div role="status">
+        <h3 id={label} ref={heading} tabIndex={-1} className="font-medium">
+          {title}
+        </h3>
+      </div>
       {item.details ? <DetailText details={item.details} /> : null}
       {item.status === "conflict" && item.saved ? (
         <>
@@ -110,6 +129,7 @@ export function UploadRecovery({
               <Label htmlFor={fileId}>Choose the original image</Label>
               <Input
                 id={fileId}
+                ref={input}
                 disabled={busy}
                 type="file"
                 accept={MEDIA_UPLOAD_TYPES.join(",")}
@@ -129,6 +149,7 @@ export function UploadRecovery({
           <Label htmlFor={fileId}>Alt text for this image</Label>
           <Input
             id={fileId}
+            ref={input}
             disabled={busy}
             value={alt}
             maxLength={500}
@@ -141,6 +162,7 @@ export function UploadRecovery({
           <Button
             type="button"
             disabled={busy || !details.alt || (waiting && !file)}
+            ref={proceed}
             aria-describedby={label}
             onClick={() => continueUpload(details, file)}
           >
@@ -157,6 +179,7 @@ export function UploadRecovery({
             type="button"
             variant="outline"
             disabled={busy}
+            ref={stopButton}
             onClick={() => setConfirm(true)}
           >
             Stop upload
@@ -171,6 +194,7 @@ export function UploadRecovery({
               type="button"
               variant="outline"
               disabled={busy}
+              ref={keep}
               onClick={() => setConfirm(false)}
             >
               Keep upload

@@ -102,6 +102,41 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     expect(adapter.upload).not.toHaveBeenCalled();
   });
 
+  it("announces a recovered check and returns focus after keeping the upload", async () => {
+    const receipt = {
+      assetId: ASSET,
+      operationId: crypto.randomUUID(),
+      details: { alt: "The garden", credit: null, folder: null },
+      startedAt: new Date().toISOString(),
+      resumeUntil: null,
+      registered: false,
+      reason: null,
+      byteSize: 50,
+      mimeType: "image/jpeg",
+    } satisfies Omit<
+      Awaited<ReturnType<typeof readUploads>>[number],
+      "status" | "next"
+    >;
+
+    adapter.read
+      .mockResolvedValueOnce([{ ...receipt, status: "unknown", next: "check" }])
+      .mockResolvedValue([{ ...receipt, status: "waiting", next: "send" }]);
+    openUpload();
+    fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    const file = await screen.findByLabelText("Choose the original image");
+    expect(document.activeElement).toBe(file);
+    expect(
+      within(screen.getByRole("dialog")).getByRole("status").textContent,
+    ).toContain("Waiting for your image");
+    fireEvent.click(screen.getByRole("button", { name: "Stop upload" }));
+    const keep = screen.getByRole("button", { name: "Keep upload" });
+    expect(document.activeElement).toBe(keep);
+    fireEvent.click(keep);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Stop upload" }),
+    );
+  });
+
   it("keeps an unavailable check distinct from an empty list", async () => {
     adapter.read.mockRejectedValue(new Error("offline"));
     openUpload();
