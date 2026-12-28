@@ -17,6 +17,29 @@ export type {
   SharedContributionRowFields,
 } from "./contribution-shared";
 
+export {
+  partyDefinitionSchema,
+  partyFiltersSchema,
+  partyFacetsSchema,
+  partyKindSchema,
+  partyLifecycleSchema,
+  partyOrgTypeSchema,
+  partyScopeSchema,
+  partySortSchema,
+} from "./crm-parties";
+
+export type {
+  PartyDefinition,
+  PartyFilter,
+  PartyFilters,
+  PartyPredicate,
+  PartySort,
+  PartyScope,
+  PartyFacets,
+  PartyListRow,
+  PartyListResponse,
+} from "./crm-parties";
+
 export type { CrmGridRow, AdminCrmListResponse } from "./crm-grid";
 
 export type {

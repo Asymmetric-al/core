@@ -1,0 +1,232 @@
+import { describe, expect, it } from "vitest";
+import {
+  partyDefinitionSchema,
+  partyFiltersSchema,
+} from "@asym/database/types";
+import {
+  buildPartyLogic,
+  partyScope,
+} from "../../../../../packages/api/src/admin/crm/parties/predicates";
+import {
+  encodePartyCursor,
+  parsePartyQuery,
+} from "../../../../../packages/api/src/admin/crm/parties/query";
+import { encodeCrmCursor } from "../../../../../packages/api/src/admin/crm/query";
+
+const id = "61100000-0000-4000-8000-000000000001";
+const name = "Smith, Jr. (Bob) 100%";
+const sort = { field: "name", dir: "asc" } as const;
+const portal = { field: "portal", op: "is", value: false };
+
+const definition = {
+  version: 1,
+  filters: {
+    and: [{ or: [portal] }, { field: "worker", op: "is", value: true }],
+  },
+  sort: [sort],
+  columns: ["name", "worker"],
+  viewType: "table",
+};
+
+describe("versioned CRM party definition", () => {
+  it("keeps groups and admits exactly three levels and fifty predicates", () => {
+    expect(partyDefinitionSchema.parse(definition)).toEqual(definition);
+    const leaves = Array.from({ length: 49 }, () => portal);
+    const three = { or: [portal, { and: [{ or: leaves }] }] };
+    expect(partyFiltersSchema.parse(three)).toEqual(three);
+    expect(() => partyFiltersSchema.parse({ and: [three] })).toThrow(Error);
+    expect(() =>
+      partyFiltersSchema.parse({ or: [portal, portal, { and: leaves }] }),
+    ).toThrow(Error);
+    expect(
+      partyDefinitionSchema.parse({ ...definition, viewType: "board" })
+        .viewType,
+    ).toBe("board");
+  });
+
+  it.each([
+    { version: 2 },
+    { sort: [] },
+    { sort: [sort, sort] },
+    { sort: [{ field: "giving", dir: "desc" }] },
+    { sort: [{ field: "kind", dir: "xyz" }] },
+    { columns: ["lastGiftAt"] },
+    { filters: [portal] },
+    { filters: { or: [] } },
+    { filters: { and: [{ or: [] }] } },
+    { filters: { and: [], or: [portal] } },
+    ...[
+      { ...portal, value: "false" },
+      { ...portal, op: "in" },
+      { ...portal, raw: "x" },
+      { field: "lifecycleStatus", op: "in", value: ["lapsed"] },
+      { field: "kind", op: "in", value: ["church"] },
+      { field: "orgType", op: "in", value: ["invalid"] },
+      { field: "tags", op: "none", value: [] },
+      { field: "tags", op: "any", value: ["\0"] },
+      { field: "createdAt", op: "after", value: "tomorrow" },
+    ].map((predicate) => ({ filters: { and: [predicate] } })),
+  ])("rejects invalid definition delta %j", (delta) => {
+    expect(() =>
+      partyDefinitionSchema.parse({ ...definition, ...delta }),
+    ).toThrow(Error);
+  });
+});
+
+function logic(filters: unknown) {
+  return buildPartyLogic("all", partyFiltersSchema.parse(filters), null);
+}
+
+describe("PostgREST predicate compiler", () => {
+  it("pins the route outside every user disjunction, including an impossible church scope", () => {
+    const filters = partyFiltersSchema.parse({
+      or: [{ field: "kind", op: "in", value: ["person"] }, portal],
+    });
+
+    expect(buildPartyLogic("churches", filters, null)).toBe(
+      'and(party_kind.eq."org",org_type.eq."church",or(party_kind.in.("person"),has_login.eq."false"))',
+    );
+    expect(partyScope("organizations")).toEqual({ kind: "org", orgType: null });
+    expect(partyScope("households")).toEqual({
+      kind: "household",
+      orgType: null,
+    });
+    expect(partyScope("people")).toEqual({ kind: "person", orgType: null });
+    expect(logic({ and: [] })).toBeNull();
+  });
+
+  it("quotes tag array elements and then the whole PostgREST operand without stripping punctuation", () => {
+    const values = [name, "a.eq.b),or(", "'; --", "_", "\\", '"', "{a,b}"];
+    const encoded = String.raw`"{\"Smith, Jr. (Bob) 100%\",\"a.eq.b),or(\",\"'; --\",\"_\",\"\\\\\",\"\\\"\",\"{a,b}\"}"`;
+
+    for (const op of ["any", "none"]) {
+      expect(logic({ and: [{ field: "tags", op, value: values }] })).toBe(
+        `and(tags.${op === "none" ? "not." : ""}ov.${encoded})`,
+      );
+    }
+  });
+
+  it("keeps missing kinds addressable and distinct in negative lists", () => {
+    expect(logic({ or: [{ field: "kind", op: "in", value: [null] }] })).toBe(
+      "or(party_kind.is.null)",
+    );
+    expect(
+      logic({ and: [{ field: "kind", op: "notIn", value: [null, "org"] }] }),
+    ).toBe('and(and(party_kind.not.is.null,party_kind.not.in.("org")))');
+    expect(
+      logic({ and: [{ field: "orgType", op: "notIn", value: ["church"] }] }),
+    ).toBe('and(or(org_type.is.null,org_type.not.in.("church")))');
+  });
+
+  it("restricts operators and database identifiers by field", () => {
+    const time = "2026-01-02T03:04:05.123456+00:00";
+    expect(
+      logic({
+        and: [
+          { field: "worker", op: "is", value: true },
+          { field: "lifecycleStatus", op: "in", value: ["active", "merged"] },
+          { field: "createdAt", op: "after", value: time },
+          { field: "lastTouchAt", op: "before", value: time },
+        ],
+      }),
+    ).toBe(
+      `and(is_worker.eq."true",lifecycle_status.in.("active","merged"),created_at.gt."${time}",last_touch_at.lt."${time}")`,
+    );
+  });
+});
+
+describe("party continuation", () => {
+  it.each([name, "a.eq.b),or(", String.raw`_ % \\ "'; --`])(
+    "preserves %s in the term, envelope and both comparisons",
+    (value) => {
+      const after = encodePartyCursor("all", sort, id, value);
+      expect(JSON.parse(Buffer.from(after, "base64url").toString())).toEqual({
+        field: "name",
+        direction: "asc",
+        id,
+        value,
+        scope: "all",
+      });
+      const parsed = parsePartyQuery(new URLSearchParams({ q: value, after }));
+      expect(parsed.search).toBe(value);
+      const quoted = JSON.stringify(value);
+      expect(buildPartyLogic(parsed.scope, parsed.filters, parsed.cursor)).toBe(
+        `or(display_name.gt.${quoted},and(display_name.eq.${quoted},party_id.gt."${id}"))`,
+      );
+    },
+  );
+
+  it("seeks nulls last with the same id direction and keeps timestamps intact", () => {
+    const desc = { field: "kind", dir: "desc" } as const;
+
+    for (const value of [null, "person"]) {
+      const { cursor, scope, filters } = parsePartyQuery(
+        new URLSearchParams({
+          sort: "kind",
+          dir: "desc",
+          after: encodePartyCursor("all", desc, id, value),
+        }),
+      );
+
+      expect(buildPartyLogic(scope, filters, cursor)).toBe(
+        value === null
+          ? `and(party_kind.is.null,party_id.lt."${id}")`
+          : `or(party_kind.lt."person",and(party_kind.eq."person",party_id.lt."${id}"),party_kind.is.null)`,
+      );
+    }
+
+    const time = "2026-01-02T03:04:05.123456+00:00";
+
+    for (const field of ["createdAt", "lastTouchAt"] as const) {
+      const after = encodePartyCursor("all", { field, dir: "asc" }, id, time);
+      expect(
+        parsePartyQuery(new URLSearchParams({ sort: field, after })).cursor
+          ?.value,
+      ).toBe(time);
+    }
+  });
+
+  it("refuses a different scope, field or direction, malformed or foreign envelopes and invalid query values", () => {
+    const after = encodePartyCursor("people", sort, id, name);
+
+    const wrong = (extra: { id?: string; value?: string | number | null }) =>
+      Buffer.from(
+        JSON.stringify({
+          field: "name",
+          direction: "asc",
+          id,
+          value: name,
+          scope: "all",
+          ...extra,
+        }),
+      ).toString("base64url");
+
+    for (const params of [
+      { after },
+      { scope: "people", sort: "kind", after },
+      { scope: "people", dir: "desc", after },
+      { scope: "people", after: `${after}!` },
+      { after: "" },
+      { after: "%not.base64" },
+      { after: wrong({ id: "x" }) },
+      { after: wrong({ value: null }) },
+      { after: wrong({ value: 43 }) },
+      { after: wrong({ value: "\0" }) },
+      {
+        after: encodeCrmCursor({
+          id,
+          field: "name",
+          direction: "asc",
+          value: name,
+        }),
+      },
+      { scope: "unknown" },
+      { sort: "lifetimeGiving" },
+      { dir: "x" },
+      { filter: "{" },
+      { filter: "null" },
+    ]) {
+      expect(() => parsePartyQuery(new URLSearchParams(params))).toThrow(Error);
+    }
+  });
+});
