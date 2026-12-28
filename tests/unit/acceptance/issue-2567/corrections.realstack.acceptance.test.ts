@@ -16,6 +16,9 @@ import { createPeopleImportJob } from "../../../../packages/api/src/admin/import
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { drain } from "../issue-2547/harness";
+import { holding, holdOf } from "../issue-2555/hold-world";
+import { storageDouble } from "../issue-2555/storage-double";
+import { age, logOf, sweeping } from "../issue-2555/sweep-world";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
@@ -129,6 +132,166 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
 
     return { s, id, world, request, confirm, rows };
   };
+
+  it("audits exactly one request with its actor and counts but no file or person values", async () => {
+    const { world, s, id } = await setup();
+    const { assignmentId, userId } = s.caller().assignment;
+
+    const download = await s.commands.downloadRows(
+      s.caller(),
+      { importId: id, planRevision: 1 },
+      {
+        record: async ({ action, resource, resourceId, facts }) => {
+          const answer = await world.work.rpc("record_export_audit", {
+            p_membership_id: assignmentId,
+            p_actor_user_id: userId,
+            p_action: action,
+            p_resource_type: resource,
+            p_resource_id: resourceId,
+            p_details: JSON.stringify(facts),
+            p_ip_address: null,
+            p_user_agent: null,
+          });
+
+          expect(answer).toMatchObject({ data: expect.any(String) });
+        },
+      },
+    );
+
+    if (download.outcome === "refused") {
+      throw new Error(download.code);
+    }
+
+    await new Response(download.stream).arrayBuffer();
+
+    const { rows } = await db.query(
+      "select user_id,details,ip_address,user_agent from public.audit_logs where tenant_id=$1 and action='import_rows_downloaded' and resource_type='import' and resource_id=$2",
+      [world.A, id],
+    );
+
+    expect(rows).toEqual([
+      {
+        user_id: userId,
+        details: { planRevision: 1, rowCount: 2, heldCount: 0 },
+        ip_address: null,
+        user_agent: null,
+      },
+    ]);
+  });
+
+  it.each([false, true])(
+    "keeps corrections under Legal hold and sweeps only what can expire (confirmed %s)",
+    async (confirmed) => {
+      const { world, s, id, request, confirm } = await setup(
+        [HEADER, "Ana,,ana@file,", "Cal,Reyes,cal@file,"].join("\n"),
+      );
+
+      const edited = saved(
+        await s.commands.editRows(s.caller(), { ...request, ...fix }),
+      );
+
+      const evidence = async () =>
+        (
+          await db.query(
+            `select e.actor_id,e.recorded_at,e.row_number,e.column_number,v.old_value,v.new_value
+       from public.imports_migration_plan_edits e left join public.imports_migration_plan_edit_values v
+       using(tenant_id,environment,import_id,revision,row_number,column_number) where e.import_id=$1`,
+            [id],
+          )
+        ).rows;
+
+      const before = await evidence();
+      expect(before).toMatchObject([
+        { old_value: "", new_value: "Reyes", row_number: 2, column_number: 2 },
+      ]);
+      await db.query("savepoint retained");
+      await expect(
+        db.query(
+          readFileSync(
+            "supabase/migrations/rollback_20270357460600_al2567_plan_edits.sql",
+            "utf-8",
+          )
+            .replace(/^BEGIN;$/mu, "")
+            .replace(/^COMMIT;$/mu, ""),
+        ),
+      ).rejects.toThrow("import_edits_are_kept");
+      await db.query("rollback to savepoint retained");
+
+      const finishAndCheck = async () => {
+        await checkRows(s, target(edited));
+        const started = await confirm(2);
+
+        if (started.outcome === "refused" || !started.job) {
+          throw new Error("Confirm failed");
+        }
+
+        await expect(
+          s.commands.editRows(s.caller(), {
+            ...target(started.import),
+            planRevision: 2,
+            ...fix,
+          }),
+        ).resolves.toMatchObject({
+          outcome: "refused",
+          code: "changed_elsewhere",
+        });
+        await sendJob(started.job, s.planBox.dispatcher);
+        await drain(
+          world.work,
+          createPeopleImportJob({
+            owners: s.owners,
+            access: s.ports.access,
+            registry: REGISTRY,
+          }),
+          s.planBox,
+        );
+        await db.query("savepoint confirmed");
+        await expect(
+          db.query(
+            "delete from public.imports_migration_plan_edits where import_id=$1",
+            [id],
+          ),
+        ).rejects.toMatchObject({ code: "55000" });
+        await db.query("rollback to savepoint confirmed");
+      };
+
+      if (confirmed) {
+        await finishAndCheck();
+      }
+
+      const { storage } = storageDouble();
+      const sweeps = sweeping(db, world, storage);
+      const holds = holding(db, world, sweeps, storage);
+      await age(db, id, confirmed ? 29 : 13);
+      await sweeps.startDeleting(
+        ...(confirmed
+          ? ["plan_edit_cell_values"]
+          : ["import_draft", "run_staging"]),
+      );
+      await sweeps.sweep();
+      await expect(evidence()).resolves.toEqual(before);
+      await sweeps.nextDay();
+      await age(db, id, 2);
+      const hold = holdOf(await holds.placeOn(id));
+      await sweeps.sweep();
+      await expect(evidence()).resolves.toEqual(before);
+      await expect(logOf(db, id)).resolves.toEqual([]);
+      await holds.release(hold.id);
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(evidence()).resolves.toEqual(
+        confirmed ? [{ ...before[0], old_value: null, new_value: null }] : [],
+      );
+      await expect(logOf(db, id)).resolves.toMatchObject([
+        {
+          artifact_retention_class: confirmed
+            ? "plan_edit_cell_values"
+            : "import_draft",
+        },
+      ]);
+    },
+    90_000,
+  );
 
   it("saves the database value, retries once, rejects stale edits and rechecks the latest correction against untouched bytes", async () => {
     const { s, id, request, confirm } = await setup();

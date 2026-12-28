@@ -171,10 +171,19 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       await expect(sweeps.run(event)).resolves.toMatchObject({
         next: "dispatched",
       });
+      const [upload] = sweeps.eventsOf(world.A);
+
+      if (!upload) {
+        throw new Error("Missing upload page");
+      }
+
+      await expect(sweeps.run(upload)).resolves.toMatchObject({
+        next: "dispatched",
+      });
       const [last] = sweeps.eventsOf(world.A);
 
       if (!last) {
-        throw new Error("Missing upload page");
+        throw new Error("Missing correction values page");
       }
 
       await expect(sweeps.run(last)).rejects.toThrow(/./);
@@ -243,15 +252,28 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
 
       sweeps.calls.length = 0;
       await sweeps.run(event);
+      const [upload] = sweeps.eventsOf(world.A);
+
+      if (!upload) {
+        throw new Error("Missing upload page");
+      }
+
+      await expect(sweeps.run(upload)).resolves.toMatchObject({
+        next: "dispatched",
+      });
       const [last] = sweeps.eventsOf(world.A);
 
       if (!last) {
-        throw new Error("Missing upload page");
+        throw new Error("Missing correction values page");
       }
 
       await sweeps.run(last);
 
       expect(sweeps.calls).toEqual([
+        "claim_workflow_chunk",
+        "report_import_sweep_page",
+        "complete_workflow_chunk",
+        "record_workflow_dispatch_outcome",
         "claim_workflow_chunk",
         "report_import_sweep_page",
         "complete_workflow_chunk",
@@ -278,7 +300,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       );
       const outcomes = await sweeps.sweep();
 
-      expect(outcomes).toHaveLength(4);
+      expect(outcomes).toHaveLength(5);
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         { state: "finished", seen_count: 122 },
       ]);
@@ -350,10 +372,10 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
            from pg_class c join pg_attribute a on a.attrelid = c.oid and not a.attisdropped
           where c.relkind in ('r', 'p') and a.attname = 'retention_class'
             and a.atttypid = 'public.imports_migration_retention_class'::regtype
-            and not exists (
+            and (c.relname = 'imports_migration_plan_edits' or not exists (
               select from pg_constraint k
                where k.conrelid = c.oid and k.contype = 'c' and k.conkey = array[a.attnum]
-                 and pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\(retention_class = ''run_evidence''::(public\\.)?imports_migration_retention_class\\)\\)$')
+                 and pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\(retention_class = ''run_evidence''::(public\\.)?imports_migration_retention_class\\)\\)$'))
           order by 1`,
       );
 

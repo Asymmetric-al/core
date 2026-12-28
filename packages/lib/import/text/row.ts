@@ -19,6 +19,7 @@ export interface MappedColumn {
 }
 
 export interface StagedColumns {
+  readonly includeFileCells?: boolean;
   readonly width: number;
   readonly mapped: ReadonlyMap<number, MappedColumn>;
   readonly protectedColumns: ReadonlySet<number>;
@@ -331,7 +332,9 @@ export function planStagedRow(
   }
 
   if (planned.disposition === "proposed") {
-    return planned;
+    return columns.includeFileCells
+      ? { ...planned, file_cells: cells }
+      : planned;
   }
 
   const shown = new Set(cells.map(({ column }) => column));

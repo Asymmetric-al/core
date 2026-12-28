@@ -32,6 +32,7 @@ import {
 } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { DownloadRows } from "./download-rows";
 import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import { ColumnsNotice } from "./columns-notice";
@@ -748,6 +749,19 @@ function OpenImport({
             onReplace={replace}
           />
         ) : null}
+        {current &&
+        isRefreshed &&
+        (shown === "review" || shown === "results") &&
+        !view.hidden &&
+        prepared !== null &&
+        plan !== null ? (
+          <DownloadRows
+            key={`${view.revision}/${address.group}`}
+            view={view}
+            chosen={shown === "review" ? address.group : null}
+            onRowAccess={onRowAccess}
+          />
+        ) : null}
         {shown === "results" && plan !== null ? (
           <>
             <Results
@@ -892,7 +906,6 @@ function CurrentImport({
         </Notice>
       )}
       <OpenImport
-        key={`${view.id}/${view.hidden}/${view.prepared !== null}`}
         correction={correction}
         current={
           turn >= visibleFrom && (kept.place !== "file" || found.isSuccess)

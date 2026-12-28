@@ -51,6 +51,7 @@ import {
 import type { KindName } from "./people";
 
 const NO_ROWS = {
+  seesCells: true,
   outcome: "found",
   rows: [],
   nextAfterRow: undefined,

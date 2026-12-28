@@ -4,6 +4,7 @@ import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { expect, test } from "vitest";
 
+import { POST as download } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
 import { POST as edit } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
 import { GET as read } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
@@ -104,6 +105,19 @@ test("#2567 the route counts before replacing, conceals values, returns a collea
   });
 
   hidden = true;
+
+  const hiddenDownload = await ask(
+    download,
+    new NextRequest(`${base}/download`, {
+      method: "POST",
+      headers: { ...callerHeaders(), "content-type": "application/json" },
+      body: JSON.stringify({ planRevision: 1 }),
+    }),
+  );
+
+  await expect(hiddenDownload.json()).resolves.toMatchObject({
+    code: "access_refused",
+  });
   expect(JSON.stringify(await rows("needs_fixing"))).not.toContain("a@b@org");
   await expect(send(replace)).resolves.toMatchObject({
     code: "access_refused",

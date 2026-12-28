@@ -24,6 +24,7 @@ const contentSchema = z.looseObject({
   address_from_service: z.boolean().default(false),
   effects: fileCells.default([]),
   cells: fileCells.optional(),
+  file_cells: fileCells.optional(),
   problems: z
     .array(z.looseObject({ code: text, column: whole, field: text.nullable() }))
     .default([]),
@@ -653,6 +654,10 @@ export function rowsOf(
         row: staged.content.ordinal,
         group: groupOf(reviewed, staged),
         ...visible(staged, reviewed.edits),
+        ...((staged.planned === "held" || staged.planned === "left_out") &&
+          staged.content.file_cells && {
+            file_cells: staged.content.file_cells,
+          }),
         excluded: reviewed.excluded.has(staged.content.ordinal),
         problems: staged.content.problems,
         reason_code: staged.reason_code,

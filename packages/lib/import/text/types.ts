@@ -230,6 +230,7 @@ export interface ImportPlanRow {
   readonly effects: readonly ImportPlanEffect[];
   readonly problems: readonly ImportPlanProblem[];
   readonly warnings: readonly ImportPlanWarning[];
+  readonly file_cells?: readonly ImportPlanCell[];
   readonly cells?: readonly ImportPlanCell[];
 }
 
@@ -244,6 +245,7 @@ export interface ImportStagedPlanReview extends Omit<
   ImportPlanReview,
   "excludedRows"
 > {
+  readonly includeFileCells?: boolean;
   readonly requiredFields: readonly string[];
 }
 

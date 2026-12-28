@@ -399,6 +399,9 @@ export function describeFileStep(
         "rereads a complete view after %i replacements between the two reads",
         async (count) => {
           const s = stage(world);
+          s.permissions.grantLevel(world.personOf(world.A), "manage", {
+            tenantId: world.A,
+          });
 
           const send = async (
             record: Awaited<ReturnType<typeof start>>,
@@ -721,6 +724,9 @@ export function describeFileStep(
         "leaves an %s file unread and listed, with one next step",
         async (verdict, code, happened) => {
           const s = stage(world);
+          s.permissions.grantLevel(world.personOf(world.A), "manage", {
+            tenantId: world.A,
+          });
           const sent = await sendFile(s, target(await start(s)), FILE);
           const { import: record } = accepted(sent);
           const event = await queued(sent);

@@ -392,9 +392,8 @@ describe("#2564 the sheet that was read", () => {
     );
     await open();
 
-    view = { ...withFile(READ), revision: 6 };
-
     answers.set("GET file", () => {
+      view = { ...withFile(READ), revision: 6 };
       const { reason, nextStep, status } = OUTCOMES.changed_elsewhere;
 
       answers.delete("GET file");

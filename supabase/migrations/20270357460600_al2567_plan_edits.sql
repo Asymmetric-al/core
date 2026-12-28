@@ -81,7 +81,7 @@ CREATE CONSTRAINT TRIGGER imports_migration_require_values
 ALTER TABLE public.imports_migration_plan_edits ENABLE ALWAYS TRIGGER imports_migration_require_values;
 
 COMMENT ON TABLE public.imports_migration_plan_edits IS
-  'People import plan_edits (AL-2567). tenant_guard grants: SELECT, INSERT on public.imports_migration_plan_edits';
+  'People import plan_edits (AL-2567). tenant_guard grants: SELECT, INSERT, DELETE on public.imports_migration_plan_edits';
 ALTER TABLE public.imports_migration_plan_edits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.imports_migration_plan_edits FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.imports_migration_plan_edits FROM PUBLIC, anon, authenticated, service_role;
@@ -111,7 +111,7 @@ CREATE TRIGGER imports_migration_plan_edits_no_truncate BEFORE TRUNCATE ON publi
 ALTER TABLE public.imports_migration_plan_edits ENABLE ALWAYS TRIGGER imports_migration_plan_edits_no_truncate;
 
 COMMENT ON TABLE public.imports_migration_plan_edit_values IS
-  'People import plan_edit_values (AL-2567). tenant_guard grants: SELECT, INSERT on public.imports_migration_plan_edit_values';
+  'People import plan_edit_values (AL-2567). tenant_guard grants: SELECT, INSERT, DELETE on public.imports_migration_plan_edit_values';
 ALTER TABLE public.imports_migration_plan_edit_values ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.imports_migration_plan_edit_values FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.imports_migration_plan_edit_values FROM PUBLIC, anon, authenticated, service_role;
@@ -1259,6 +1259,9 @@ BEGIN
                  'row', page.row_number,
                  'group', CASE page.outcome WHEN 'kept' THEN 'kept' ELSE page.planned END,
                  'cells', page.visible_cells,
+                 'file_cells', CASE WHEN page.planned IN ('held','left_out') THEN
+                     coalesce(page.content -> 'file_cells', page.visible_cells)
+                     ELSE page.visible_cells END,
                  'fixable', page.fixable_cells,
                  'excluded', page.content ? 'excluded',
                  'problems', page.content -> 'problems',
@@ -1606,8 +1609,15 @@ BEGIN
 
   v_from := (v_lease.chunk_key::bigint - 2) * v_lease.chunk_size;
 
-  SELECT p.content::jsonb ->> 'sourceRef' = v_import.file_id::text INTO v_same_file
+  SELECT p.content::jsonb ->> 'sourceRef' = v_import.file_id::text
+         AND old_map.sheet IS NOT DISTINCT FROM current_map.sheet INTO v_same_file
     FROM public.imports_migration_plan_revisions AS p
+    JOIN public.imports_migration_mapping_versions AS old_map
+      ON old_map.tenant_id = p.tenant_id AND old_map.environment = p.environment
+     AND old_map.import_id = p.import_id AND old_map.version = p.mapping_version
+    JOIN public.imports_migration_mapping_versions AS current_map
+      ON current_map.tenant_id = p.tenant_id AND current_map.environment = p.environment
+     AND current_map.import_id = p.import_id AND current_map.version = v_import.mapping_version
    WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
      AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision;
 

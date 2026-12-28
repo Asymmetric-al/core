@@ -229,7 +229,7 @@ export const OUTCOMES = {
   download_over_limit: {
     status: 422,
     reason: "This download has more than 1,000,000 rows.",
-    nextStep: "Filter the rows first, then download again.",
+    nextStep: "Filter the rows before downloading.",
   },
   file_over_limits: {
     status: 422,

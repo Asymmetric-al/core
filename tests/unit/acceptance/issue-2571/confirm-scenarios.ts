@@ -1018,6 +1018,9 @@ export function describeConfirm(
 
       it("is not called missing beside a review that is ready", async () => {
         const { s, id } = await reviewed(["Fresh"]);
+        s.permissions.grantLevel(world.personOf(world.A), "manage", {
+          tenantId: world.A,
+        });
         const access = failRead(s, 2);
 
         await expect(s.queries.readImport(s.caller(), id)).resolves.toEqual(
@@ -1087,6 +1090,12 @@ export function describeConfirm(
       it("is said to be unchecked when the right to start can't be read, not to be missing", async () => {
         const { s, id } = await reviewed(["Fresh"]);
 
+        const manage = s.permissions.grantLevel(
+          world.personOf(world.A),
+          "manage",
+          { tenantId: world.A },
+        );
+
         await expect(view(s, id)).resolves.toMatchObject({
           confirm: "Add 1 person",
           confirmUnchecked: false,
@@ -1100,6 +1109,7 @@ export function describeConfirm(
         });
         access.mockRestore();
 
+        manage.revoke();
         s.take("imports.run");
         await expect(view(s, id)).resolves.toMatchObject({
           confirm: undefined,

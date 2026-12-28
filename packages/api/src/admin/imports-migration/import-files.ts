@@ -722,6 +722,7 @@ export const reviewOf = (
   },
   catalog: PeopleFieldCatalog,
 ): ImportStagedPlanReview => ({
+  includeFileCells: true,
   mapping: {
     version: `${version}`,
     columns: columns.map(({ column, field, rules }) => ({

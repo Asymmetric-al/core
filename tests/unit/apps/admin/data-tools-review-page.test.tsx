@@ -1043,6 +1043,20 @@ describe("#2561 the results", () => {
 });
 
 describe("#2567 corrections in Review", () => {
+  it("offers a download only while Prepare can see file cells", async () => {
+    const view = importWith({ needs_fixing: 1, held: 2, left_out: 1 });
+    server.shows(view);
+    await openReview(server);
+    const name = "Download 4 rows";
+    expect(button(name)).toBeDefined();
+    server.shows({ ...view, prepared: null });
+    await readAgain();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    server.shows({ ...view, hidden: true });
+    await readAgain();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
   it("saves once on Enter, restores focus, and checks again only on request", async () => {
     const view = importWith({ needs_fixing: 1, new: 2 });
     server.shows(view);

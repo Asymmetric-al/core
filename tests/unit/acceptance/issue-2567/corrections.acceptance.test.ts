@@ -1,3 +1,4 @@
+import { downloadLimit } from "../../../../packages/api/src/admin/imports-migration/row-download";
 import { downloadScenarios } from "./download-scenarios";
 import { randomUUID } from "node:crypto";
 
@@ -549,4 +550,12 @@ test("a lost reply replays only the original correction and cannot undo a later 
       planRevision: 1,
     }),
   ).resolves.toMatchObject({ outcome: "recorded", changed: 1 });
+});
+
+test("#2567 accepts one million and refuses the next row before writing", () => {
+  expect(downloadLimit(1_000_000)).toBeUndefined();
+  expect(downloadLimit(1_000_001)).toMatchObject({
+    outcome: "refused",
+    code: "download_over_limit",
+  });
 });

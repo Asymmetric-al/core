@@ -1462,7 +1462,7 @@ export function describeEveryEnd(
           .mockImplementation(async (who) => {
             calls += 1;
 
-            if (calls === 3) {
+            if (calls === 4) {
               throw new Error("The access module did not answer");
             }
 

@@ -173,7 +173,7 @@ export function FileStep({
           onRead={readAgain}
         />
       ) : null}
-      {visible ? (
+      {!step.reading && !view.hidden ? (
         <IdReport
           report={step.prepared.idReport ?? []}
           workbook={file.sheet !== null}

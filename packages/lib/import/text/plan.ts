@@ -257,7 +257,12 @@ async function* stagedRows<Code extends string>(
 
 export async function planInParts<Code extends string>(
   read: ReadGroups<Code>,
-  { mapping, requiredFields, revisions }: ImportStagedPlanReview,
+  {
+    mapping,
+    requiredFields,
+    revisions,
+    includeFileCells = false,
+  }: ImportStagedPlanReview,
 ): Promise<
   | { readonly ok: true; readonly value: ImportPlanInParts<Code> }
   | { readonly ok: false; readonly code: Code | ImportTextErrorCode }
@@ -331,6 +336,7 @@ export async function planInParts<Code extends string>(
       rows: () =>
         stagedRows(read, summary, {
           ...staged,
+          includeFileCells,
           width: summary.columns.length,
           required,
         }),

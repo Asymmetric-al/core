@@ -40,3 +40,12 @@ test("#2567 runs the real correction contract in migrate", () => {
     "tests/unit/acceptance/issue-2567/corrections.realstack.acceptance.test.ts",
   ]);
 });
+
+test("#2567 writes only with the shared workbook writer and reads guarded review rows", () => {
+  const source = readFileSync(`${DOMAIN}row-download.ts`, "utf-8");
+  expect(source).toContain('import { writeWorkbook } from "@asym/lib/xlsx"');
+  expect(source).toContain("createReviewRecords(");
+  expect(source).not.toMatch(
+    /quotePrefix|inlineStr|csvSafe|\.replace\(|trigger|formula|encode|\.rpc\(/iu,
+  );
+});

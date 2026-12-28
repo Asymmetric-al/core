@@ -37,6 +37,7 @@ import {
   RefusedWriteError,
   writeRoute,
   writeRouteWithRefusal,
+  writeRouteNoContent,
 } from "@/features/mission-control/route-answer";
 
 const ROUTE = "/api/admin/data-tools";
@@ -472,3 +473,37 @@ export const changedAt = (error: Error | null) =>
   error instanceof RefusedWriteError
     ? editRefusalAnswer.safeParse(error.payload).data?.present?.changedAt
     : undefined;
+
+export async function downloadRows(
+  importId: string,
+  planRevision: number,
+  group: string | undefined,
+  signal: AbortSignal,
+) {
+  const response = await ownApiFetch(`${importRoute(importId)}/download`, {
+    ...jsonOf({ planRevision, group }),
+    method: "POST",
+    cache: "no-store",
+    signal,
+  });
+
+  if (!response.ok) {
+    return await writeRouteNoContent(
+      async () => await Promise.resolve(response),
+      CHANGE_FAILED,
+    );
+  }
+
+  const file = await response.blob();
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(file);
+
+  try {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "import-rows.xlsx";
+    link.click();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

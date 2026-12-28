@@ -278,7 +278,27 @@ describe("#2557 import routes", () => {
 
     const withoutName = async () => {
       const answer = await view(id);
-      expect(answer.prepared?.file).toEqual({ name: null });
+      expect(answer.prepared?.file).toEqual({
+        id: answer.prepared?.mapping?.fileId,
+        name: null,
+        advice: null,
+        letters: null,
+        otherSeparator: false,
+        readAgain: false,
+        readRevision: 1,
+        separator: ",",
+        sheet: null,
+        sheets: [],
+        state: "read",
+        summary: {
+          allRows: 5,
+          columns: 4,
+          formulas: null,
+          rows: 3,
+          sheet: "This type of file has one sheet.",
+          text: "Unicode (UTF-8)",
+        },
+      });
       expect(answer.prepared?.mapping).toMatchObject({
         fileId: expect.any(String),
         version: expect.any(Number),
