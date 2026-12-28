@@ -58,16 +58,14 @@ REVOKE ALL ON FUNCTION private.crm_match_kind(public.donors) FROM PUBLIC, anon, 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 DO $patch$
 DECLARE
-  target regprocedure;
-  before_parts text[];
-  after_parts text[];
+  change record;
   definition text;
   i integer;
 BEGIN
-  FOR target, before_parts, after_parts IN
-    VALUES
+  FOR change IN
+    SELECT * FROM (VALUES
       (
-        'tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid)'::regprocedure,
+        'tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid)',
         ARRAY[
           $part$p_type NOT IN ('Individual', 'Organization', 'Church')$part$,
           $part$      p_type,
@@ -86,7 +84,7 @@ BEGIN
         ]
       ),
       (
-        'private.crm_first_name_agrees(text,text,text,text)'::regprocedure,
+        'private.crm_first_name_agrees(text,text,text,text)',
         ARRAY[
           $part$coalesce(p_type, 'individual') = 'individual'$part$
         ],
@@ -95,7 +93,7 @@ BEGIN
         ]
       ),
       (
-        'private.find_crm_people(uuid,jsonb)'::regprocedure,
+        'private.find_crm_people(uuid,jsonb)',
         ARRAY[
           $part$(c.person).type, private.crm_present_name(c.person)$part$
         ],
@@ -104,7 +102,7 @@ BEGIN
         ]
       ),
       (
-        'private.check_crm_people(uuid,jsonb)'::regprocedure,
+        'private.check_crm_people(uuid,jsonb)',
         ARRAY[
           $part$(known.person).type, private.crm_present_name(known.person)$part$
         ],
@@ -112,21 +110,19 @@ BEGIN
           $part$private.crm_match_kind(known.person), private.crm_present_name(known.person)$part$
         ]
       )
+    ) AS v(target, before_parts, after_parts)
   LOOP
-    definition := pg_catalog.pg_get_functiondef(target);
-    FOR i IN 1..pg_catalog.cardinality(before_parts) LOOP
-      IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, before_parts[i])) <> 2 THEN
-        RAISE EXCEPTION 'AL-2279: expected exactly one match for % fragment %', target, i;
+    definition := pg_catalog.pg_get_functiondef(change.target::regprocedure);
+    FOR i IN 1..pg_catalog.cardinality(change.before_parts) LOOP
+      IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, change.before_parts[i])) <> 2 THEN
+        RAISE EXCEPTION 'AL-2279: expected exactly one match for % fragment %', change.target, i;
       END IF;
-      definition := pg_catalog.replace(definition, before_parts[i], after_parts[i]);
+      definition := pg_catalog.replace(definition, change.before_parts[i], change.after_parts[i]);
     END LOOP;
-    IF target = 'tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid)'::regprocedure THEN
-      SET LOCAL ROLE tenant_guard;
-      EXECUTE definition;
-      RESET ROLE;
-    ELSE
-      EXECUTE definition;
-    END IF;
+    -- Only its owner may replace a function, and those of tenant_guard have their own.
+    IF starts_with(change.target, 'tenant_guard.') THEN SET LOCAL ROLE tenant_guard; END IF;
+    EXECUTE definition;
+    RESET ROLE;
   END LOOP;
 END;
 $patch$;
