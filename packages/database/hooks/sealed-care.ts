@@ -27,7 +27,7 @@ import {
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
-import { useListLoadOptions } from "../load-failure";
+import { readErrorStatus, useListLoadOptions } from "../load-failure";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
 import type {
@@ -210,14 +210,53 @@ export function useSealedCarePeople(caseId: string) {
   });
 }
 
-export function useEmergencyReviews() {
-  const queryKey = sealedKey("reviews");
+const REVIEWS_KEY = sealedKey("reviews");
+const REVIEWS_INTERVAL_MS = 60_000;
+const REVIEWS_TIMEOUT_MS = 10_000;
 
+async function readReviews(signal: AbortSignal) {
+  const timeout = AbortSignal.timeout(REVIEWS_TIMEOUT_MS);
+
+  try {
+    return await read(
+      "emergency-access/reviews",
+      emergencyReviewsSchema,
+      AbortSignal.any([signal, timeout]),
+    );
+  } catch (error) {
+    if (
+      timeout.aborted &&
+      !signal.aborted &&
+      readErrorStatus(error) === undefined
+    ) {
+      throw new TypeError("The reviews took too long to load.", {
+        cause: error,
+      });
+    }
+
+    throw error;
+  }
+}
+
+export function useEmergencyReviews({ polled }: { polled: boolean }) {
   return useQuery({
-    ...useSealedCareRead(queryKey),
-    queryKey,
-    queryFn: ({ signal }) =>
-      read("emergency-access/reviews", emergencyReviewsSchema, signal),
+    ...useSealedCareRead(REVIEWS_KEY),
+    queryKey: REVIEWS_KEY,
+    refetchInterval: polled && REVIEWS_INTERVAL_MS,
+    queryFn: ({ signal }) => readReviews(signal),
+  });
+}
+
+export function useHasEmergencyReviews() {
+  return useQuery({
+    ...useSealedCareRead(REVIEWS_KEY),
+    queryKey: [...REVIEWS_KEY, "waiting"],
+    refetchInterval: REVIEWS_INTERVAL_MS,
+    queryFn: async ({ signal }) => {
+      const { reviews } = await readReviews(signal);
+
+      return reviews.length > 0;
+    },
   });
 }
 
@@ -412,7 +451,9 @@ export function useEndEmergencyAccess() {
 }
 
 export function useReviewEmergencyAccess(reviewId: string) {
-  return useSealedCareWrite(
+  const queryClient = useQueryClient();
+
+  const save = useSealedCareWrite(
     (review: { note: string } | { note: string; sawTakeOver: boolean }) =>
       write(
         "POST",
@@ -421,6 +462,14 @@ export function useReviewEmergencyAccess(reviewId: string) {
         review,
       ),
   );
+
+  return {
+    ...save,
+    newest: () =>
+      queryClient
+        .getQueryData<z.infer<typeof emergencyReviewsSchema>>(REVIEWS_KEY)
+        ?.reviews.find(({ id }) => id === reviewId),
+  };
 }
 
 export function useAddSealedCareEntry(caseId: string) {
