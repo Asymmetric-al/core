@@ -307,6 +307,23 @@ test("opens a contact form instead of fabricating a check-in; retains notes afte
   });
 });
 
+test("replaces both identically named care needs when the profile refreshes", () => {
+  const profile = (careGaps: string[]) => (
+    <PersonnelProfile
+      personnel={{ ...person, careGaps }}
+      activities={[]}
+      privateNotes={[]}
+    />
+  );
+
+  const { rerender } = render(profile(["Call home", "Call home"]));
+  expect(screen.getAllByText("Call home")).toHaveLength(2);
+
+  rerender(profile(["Arrange a visit"]));
+  expect(screen.queryByText("Call home")).toBeNull();
+  expect(screen.getByText("Arrange a visit")).toBeTruthy();
+});
+
 test("shows unassessed signals without meters and keeps plain contact text literal", () => {
   const json = JSON.stringify({
     type: "doc",
