@@ -22,6 +22,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView";
+import { documentCreates } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
 
 const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
@@ -261,6 +262,53 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     expect(asks()).toEqual({ back: false, load: false });
     client.clear();
   });
+
+  it.each([
+    ["missionary-giving", "Missionary"],
+    ["project", "Fund"],
+  ])(
+    "keeps the %s form guarded and its choices frozen until a retry opens one draft",
+    async (starter, label) => {
+      fixture.search = `template=${starter}`;
+
+      const { create, form, client } = renderFlow(() =>
+        Response.json({
+          missionaries: [{ id: "m-1", profile: { full_name: "Grace" } }],
+          funds: [{ id: "f-1", name: "Grace" }],
+        }),
+      );
+
+      const field = screen.getByRole("combobox", { name: label });
+      await waitFor(() => expect(field.hasAttribute("disabled")).toBe(false));
+      fireEvent.click(field);
+      fireEvent.click(await screen.findByRole("option", { name: "Grace" }));
+
+      const deliver = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(
+          Response.json({ id: SITE, collectionSlug: "pages" }),
+        );
+
+      create.mockImplementation((url, init) =>
+        documentCreates.send({
+          scope: "church",
+          request: new Request(new URL(url, "https://example.org"), init),
+          deliver,
+        }),
+      );
+
+      fireEvent.submit(form());
+      const retry = await screen.findByRole("button", { name: "Try again" });
+      expect(field.hasAttribute("disabled")).toBe(true);
+      expect(hasUnsavedForm()).toBe(true);
+      expect(fixture.push).not.toHaveBeenCalled();
+      fireEvent.click(retry);
+      await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+      expect(hasUnsavedForm()).toBe(false);
+      client.clear();
+    },
+  );
 
   it("selects and submits a missionary from a later directory page", async () => {
     fixture.search = "template=missionary-giving&missionaryId=m-201";

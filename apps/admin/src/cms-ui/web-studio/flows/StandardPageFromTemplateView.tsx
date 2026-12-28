@@ -34,6 +34,7 @@ import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
 import { useRouter, useSearchParams } from "../routing";
+import { useCreateRetry } from "../shell/web-studio-document-create";
 import { useStudioSites } from "../sites/studio-sites";
 import { slugFromTitle } from "./slug";
 import {
@@ -263,6 +264,10 @@ const draftResponseSchema = z.object({
 
 const draftRefusalSchema = z.object({
   error: z.string().optional().catch(undefined),
+  errors: z
+    .array(z.object({ message: z.string() }))
+    .optional()
+    .catch(undefined),
   fieldErrors: z
     .object({ slug: z.array(z.string()) })
     .optional()
@@ -274,6 +279,8 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
+  const retry = useCreateRetry();
+  const submitButton = useRef<HTMLButtonElement>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
   const [chosenSite, setChosenSite] = useState("");
@@ -469,7 +476,12 @@ function StandardPageFromTemplateViewContent() {
           return;
         }
 
-        setSubmitError(refusal?.error ?? slug ?? "Create failed");
+        setSubmitError(
+          refusal?.error ??
+            refusal?.errors?.[0]?.message ??
+            slug ??
+            "Create failed",
+        );
 
         return;
       }
@@ -491,6 +503,12 @@ function StandardPageFromTemplateViewContent() {
   });
 
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+
+  useLayoutEffect(() => {
+    if (retry && !isSubmitting) {
+      submitButton.current?.focus();
+    }
+  }, [retry, isSubmitting]);
 
   const hasTypedText = useSelector(form.store, ({ values }) =>
     Boolean(values.title.trim() || values.slug.trim()),
@@ -525,7 +543,9 @@ function StandardPageFromTemplateViewContent() {
       description="Start a draft page from a template's layout."
       cancelHref="/web-studio/collections/pages"
       error={submitError}
-      isSubmitting={isSubmitting}
+      submitRef={submitButton}
+      submitLabel={retry ? "Try again" : "Create draft"}
+      isSubmitting={isSubmitting || isCreated}
       canSubmit={
         Boolean(template) &&
         !noSite &&
@@ -536,7 +556,7 @@ function StandardPageFromTemplateViewContent() {
       onSubmit={(e) => {
         e.preventDefault();
 
-        if (form.state.isSubmitting || !referenceReady) {
+        if (isCreated || form.state.isSubmitting || !referenceReady) {
           return;
         }
 
@@ -544,10 +564,14 @@ function StandardPageFromTemplateViewContent() {
       }}
     >
       <DocumentLeaveGuard
-        isUnsaved={family === "standard" && hasTypedText && !isCreated}
+        isUnsaved={
+          !isCreated &&
+          (retry || isSubmitting || (family === "standard" && hasTypedText))
+        }
       />
       <StudioTemplateField
         id={FIELD_IDS.template}
+        disabled={retry || isSubmitting}
         preselectedTemplateId={templateParam}
         value={templateId}
         onValueChange={(id) => {
@@ -575,7 +599,7 @@ function StandardPageFromTemplateViewContent() {
           }}
           required
           error={fieldErrors.errors.site}
-          disabled={siteDisabled}
+          disabled={siteDisabled || retry || isSubmitting}
           placeholder="Choose a Site"
         >
           {siteFieldNote}
@@ -592,6 +616,8 @@ function StandardPageFromTemplateViewContent() {
                 <Input
                   id={FIELD_IDS.title}
                   required
+                  disabled={retry}
+                  readOnly={isSubmitting}
                   aria-invalid={fieldErrors.errors.title ? true : undefined}
                   aria-describedby={describedBy(
                     fieldErrors.errors.title &&
@@ -631,6 +657,8 @@ function StandardPageFromTemplateViewContent() {
                 <Input
                   id={FIELD_IDS.slug}
                   required
+                  disabled={retry}
+                  readOnly={isSubmitting}
                   aria-invalid={fieldErrors.errors.slug ? true : undefined}
                   value={field.state.value}
                   onChange={(e) => {
@@ -676,7 +704,7 @@ function StandardPageFromTemplateViewContent() {
           }}
           required
           error={fieldErrors.errors.reference}
-          disabled={referenceDisabled}
+          disabled={referenceDisabled || retry || isSubmitting}
           placeholder={
             family === "missionary" ? "Choose a missionary" : "Choose a fund"
           }
