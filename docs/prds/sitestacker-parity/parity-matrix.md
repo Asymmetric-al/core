@@ -27,7 +27,7 @@ Status values also include **`out-of-scope`** (we chose not to pursue).
 | #   | Area                                                                          | Built?       | Live?  | Confirmed? | Owning surface                                           |
 | --- | ----------------------------------------------------------------------------- | ------------ | ------ | ---------- | -------------------------------------------------------- |
 | 1   | CRM system-of-record foundation (formerly: Twenty CRM integration foundation) | Partial (v)  | unconf | No         | Mission Control                                          |
-| 2   | Full CRM depth & relationship graph                                           | Partial (v)  | unconf | No         | Mission Control                                          |
+| 2   | Full CRM depth & relationship graph                                           | No (planned) | No     | No         | Mission Control                                          |
 | 3   | Custom CRM fields & configurable entities                                     | ? (v)        | unconf | No         | Mission Control                                          |
 | 4   | Role & permission configuration                                               | Partial (v)  | unconf | No         | Mission Control                                          |
 | 5   | Campaign, designation, contribution ledger, giving cart                       | Partial (v)  | unconf | No         | Mission Control + public                                 |
@@ -140,16 +140,40 @@ questions**. Benchmark source root: `https://sitestacker.training`.
 ### 2. Full CRM depth & relationship graph
 
 - **Benchmark:** SiteStacker CRM relationships, households, organizations. (s)
-- **Current state:** CRM domain workflows built (phase 05); relationship graph
-  depth partial. The household + organization **party** tables (plus membership
-  and org profiles/`org_contacts`) that satisfy this row are delivered by
-  Phase 7 (Donor Identity/Credit Model) in Asym Postgres; phase 05 remains the
-  consumer of that graph. (v)
-- **Depends on:** #1; Phase 7 party tables.
-- **Acceptance test:** staff can navigate people ↔ households ↔ organizations ↔
-  giving relationships as one graph.
-- **Evidence:** `docs/ops/phase-evidence/2026-05-14_phase-05_crm-domain-workflows.md`.
-- **Open questions:** which relationship types are actually modeled.
+- **Current state:** **Planned, not built.** Phase 9 is specified by the
+  [Phase 9 PRD](./phase-09-full-crm-depth-relationship-graph.md),
+  [ADR-0247](../../adr/0247-party-model-topology-for-crm-depth.md), and the
+  active OpenSpec change
+  [`add-crm-people-model-and-relationship-graph`](../../../openspec/changes/add-crm-people-model-and-relationship-graph/proposal.md).
+  Foundational pieces already on `develop` (`public.parties` without
+  `party_kind`, `public.account_links`, `donors.party_id`,
+  `public.donor_merge_candidates`, `public.crm_audit_events`, and interim
+  native CRM routes) do not deliver Phase 9: `party_kind` (including "not
+  known"), `households`, `household_members`, organization subtype,
+  `org_contacts`, `crm_relationships`, `crm_relationship_types`, derived edge
+  and role views, kind-scoped staff lists (`/crm/people`, `/crm/households`,
+  `/crm/organizations`, `/crm/churches`), side-by-side duplicate review
+  (`/crm/duplicates`), the record shell, party-keyed notes/activity/timeline,
+  and Cmd-K search are unbuilt. The historical May 2026 `phase-05` file records
+  an earlier Twenty-era slice and is not Phase 9 build evidence.
+- **Status update discipline:** Built-vs-planned flips happen **at build time**
+  per the Phase 0 Built/Live/Confirmed discipline, with the final flip to
+  `Built` evidenced by the Phase 9 evidence file (#624). Documentation work
+  (#605) marks nothing as `Built`.
+- **Depends on:** #1; Phase 4 isolation plumbing + A9 merge contract; Phase 7
+  party spine (as amended by Phase 9 section C2); Phase 3 projection/export
+  floor. Phase 8 is a soft dependency (Audit-tab operations socket only).
+- **Acceptance test:** staff can open a person, church, organization, or
+  household and work across stored and derived relationships, kind-scoped
+  lists, and side-by-side duplicate review on one tenant-isolated party spine.
+- **Evidence:** Planning only — [AL-605](https://github.com/Asymmetric-al/core/issues/605),
+  [ADR-0247](../../adr/0247-party-model-topology-for-crm-depth.md), and the
+  active OpenSpec change above. Historical pre-Phase-9 note:
+  `docs/ops/phase-evidence/2026-05-14_phase-05_crm-domain-workflows.md`. Build
+  and live evidence remain pending (#624).
+- **Open questions:** none at the party-topology or relationship-type level
+  (settled by the Phase 9 PRD, ADR-0247, and the 28 December 2026 ruling on
+  unknown `party_kind`). Implementation and #624 evidence remain pending.
 
 ### 3. Custom CRM fields & configurable entities
 
