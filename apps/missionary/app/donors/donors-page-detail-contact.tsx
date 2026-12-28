@@ -350,20 +350,22 @@ function DonorPersonalDetails({
             <div className="size-10 rounded-xl bg-muted text-muted-foreground flex items-center justify-center shrink-0">
               <Building2 className="size-4" />
             </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
-                {selectedDonor.legal_name ? "Legal name" : "Title"}
-              </p>
-              {selectedDonor.legal_name ? (
-                <p className="text-sm font-medium text-foreground">
-                  {selectedDonor.legal_name}
-                </p>
-              ) : null}
-              {selectedDonor.title ? (
-                <p className="text-sm text-muted-foreground">
-                  {selectedDonor.title}
-                </p>
-              ) : null}
+            <div className="space-y-3">
+              {[
+                ["Legal name", selectedDonor.legal_name],
+                ["Title", selectedDonor.title],
+              ].map(([label, value]) =>
+                value ? (
+                  <div key={label}>
+                    <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground mb-1">
+                      {label}
+                    </p>
+                    <p className="text-sm font-medium text-foreground">
+                      {value}
+                    </p>
+                  </div>
+                ) : null,
+              )}
             </div>
           </div>
         </motion.div>

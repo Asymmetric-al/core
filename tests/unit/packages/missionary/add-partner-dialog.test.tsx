@@ -252,10 +252,20 @@ describe("AddPartnerDialog public form behavior", () => {
       target: { value: "Denver" },
     });
     await chooseExpectedGiving("Monthly");
-    const form = dialog.querySelector("form");
-    assert.isNotNull(form);
-    fireEvent.submit(form);
-    await screen.findByText("Choose who this partner is");
+    const save = within(dialog).getByRole("button", { name: "Add Partner" });
+    expect(save.hasAttribute("disabled")).toBe(false);
+    save.focus();
+    expect(document.activeElement).toBe(save);
+    fireEvent.click(save);
+    const error = await screen.findByText("Choose who this partner is");
+    const kind = screen.getByRole("combobox", { name: "Who is this partner?" });
+    expect(error.closest('[role="alert"]')).not.toBeNull();
+    expect(kind.getAttribute("aria-invalid")).toBe("true");
+    expect(
+      document.querySelector(`[id="${kind.getAttribute("aria-errormessage")}"]`)
+        ?.textContent,
+    ).toContain(error.textContent);
+    await waitFor(() => expect(document.activeElement).toBe(kind));
     expect(boundary.fetch).not.toHaveBeenCalled();
   });
 
@@ -562,8 +572,14 @@ describe("AddPartnerDialog public form behavior", () => {
       name: "Add Partner",
     });
 
+    expect(save.hasAttribute("disabled")).toBe(false);
     save.focus();
+    expect(document.activeElement).toBe(save);
     fireEvent.click(save);
+    await screen.findByText("Name must be at least 2 characters");
+    expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe(
+      "true",
+    );
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByLabelText("Name")),
     );

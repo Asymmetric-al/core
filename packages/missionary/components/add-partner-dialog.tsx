@@ -93,8 +93,16 @@ export function AddPartnerDialog({
 
   const form = useAsymForm({
     defaultValues: createInitialPartnerFormValues(),
+    canSubmitWhenInvalid: true,
     validators: {
       onChange: partnerSchema,
+    },
+    onSubmitInvalid: () => {
+      requestAnimationFrame(() => {
+        formRef.current
+          ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+          ?.focus();
+      });
     },
     onSubmit: async ({ value }) => {
       try {
@@ -171,7 +179,7 @@ export function AddPartnerDialog({
                 <field.TextField
                   className="sm:col-span-2"
                   label="Name"
-                  placeholder="Person, family or church"
+                  placeholder="Person, church or organization"
                 />
               )}
             </form.AppField>
@@ -190,6 +198,7 @@ export function AddPartnerDialog({
               {(field) => (
                 <field.SelectField
                   label="Who is this partner?"
+                  description="For a couple or family, choose “I don't know yet”. Your office can record who belongs together."
                   options={PARTNER_TYPE_OPTIONS}
                   placeholder="Choose one"
                 />
@@ -229,7 +238,10 @@ export function AddPartnerDialog({
 
             <form.Subscribe
               selector={(state) => ({
-                canSubmit: state.canSubmit && state.values.type !== null,
+                canSubmit: ![
+                  state.fieldMeta.name,
+                  state.fieldMeta.location,
+                ].some((field) => field?.isTouched && !field.isValid),
                 isSubmitting: state.isSubmitting,
               })}
             >

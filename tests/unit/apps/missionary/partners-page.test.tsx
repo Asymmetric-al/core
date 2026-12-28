@@ -445,6 +445,37 @@ describe("partner open on a phone", () => {
     expect(screen.getByText("Church")).toBeTruthy();
   });
 
+  it.each(["Person", "Household", "Organization"] as const)(
+    "shows the documented %s badge without a subtype",
+    async (type) => {
+      fixture.width = 390;
+      fixture.rows = [{ ...partner("r21-a", "Pat"), type }];
+      await renderPartners(
+        <>
+          <DonorsPageRoster />
+          <DonorsPageDetail />
+        </>,
+      );
+      fireEvent.click(rowFor("Pat"));
+      await screen.findByRole("heading", { name: "Pat" });
+      expect(screen.getByText(type)).toBeTruthy();
+    },
+  );
+
+  it("shows no kind or unknown badge for an anonymous partner", async () => {
+    fixture.width = 390;
+    fixture.rows = [{ ...partner("r21-a", "Hidden"), is_anonymous: true }];
+    await renderPartners(
+      <>
+        <DonorsPageRoster />
+        <DonorsPageDetail />
+      </>,
+    );
+    fireEvent.click(rowFor("Anonymous partner"));
+    await screen.findByRole("heading", { name: "Anonymous partner" });
+    expect(screen.queryByText(/^(Person|Kind not known)$/)).toBeNull();
+  });
+
   it("shows the organization subtype and its legal name on the contact tab", async () => {
     fixture.width = 390;
     fixture.rows = [
@@ -453,6 +484,7 @@ describe("partner open on a phone", () => {
         type: "Organization",
         org_type: "foundation",
         legal_name: "Maple Grove Foundation",
+        title: "Treasurer",
       },
     ];
     await renderPartners(
@@ -471,6 +503,9 @@ describe("partner open on a phone", () => {
       screen.findByText("Maple Grove Foundation"),
     ).resolves.toBeTruthy();
     expect(screen.getByText("Legal name")).toBeTruthy();
+    expect(
+      screen.getByText("Treasurer").previousElementSibling?.textContent,
+    ).toBe("Title");
   });
 
   it("shows an edge cue for tabs past either end of the rail", async () => {

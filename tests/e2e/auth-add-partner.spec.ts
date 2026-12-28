@@ -133,13 +133,6 @@ async function fill(page: Page, partner: typeof first) {
 
   const kind = dialog.getByRole("combobox", { name: "Who is this partner?" });
   await expect(kind).toContainText("Choose one");
-  await kind.click();
-  await page
-    .getByRole("option", {
-      name: partner === first ? "Person" : "I don't know yet",
-      exact: true,
-    })
-    .click();
 
   const frequency = dialog.getByRole("combobox", {
     name: "Expected giving frequency",
@@ -151,6 +144,24 @@ async function fill(page: Page, partner: typeof first) {
     .getByRole("option", { name: "Irregular or not known", exact: true })
     .click();
   await dialog.getByLabel("Location").fill(partner.location);
+
+  if (partner === first) {
+    await expect(
+      dialog.getByRole("button", { name: "Add Partner", exact: true }),
+    ).toBeEnabled();
+    await dialog.getByLabel("Location").press("Enter");
+    await expect(dialog.getByText("Choose who this partner is")).toBeVisible();
+    await expect(kind).toHaveAttribute("aria-invalid", "true");
+    await expect(kind).toBeFocused();
+  }
+
+  await kind.click();
+  await page
+    .getByRole("option", {
+      name: partner === first ? "Person" : "I don't know yet",
+      exact: true,
+    })
+    .click();
 
   return dialog;
 }
