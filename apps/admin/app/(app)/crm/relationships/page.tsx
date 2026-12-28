@@ -9,7 +9,11 @@ export const metadata: Metadata = { title: CRM_RELATIONSHIPS_PAGE_META.title };
 
 export default function CrmRelationshipsPage() {
   return (
-    <PageShell {...CRM_RELATIONSHIPS_PAGE_META}>
+    <PageShell
+      {...CRM_RELATIONSHIPS_PAGE_META}
+      className="max-sm:gap-2"
+      headerClassName="max-sm:pb-2 max-sm:[&_p]:hidden"
+    >
       <Suspense fallback={<Loading />}>
         <CrmRelationshipsPageClient />
       </Suspense>
