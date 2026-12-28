@@ -552,10 +552,8 @@ export function MediaUploadButton({
           {progress ? <p className="text-sm">{progress}</p> : null}
           {unavailable ? (
             <Alert role="status">
-              <AlertTitle className="line-clamp-none">
-                We can’t check your uploads right now.
-              </AlertTitle>
               <AlertDescription>
+                <p>We can’t check your uploads right now.</p>
                 <Button
                   type="button"
                   variant="outline"
@@ -570,8 +568,8 @@ export function MediaUploadButton({
           {problem ? (
             <Alert ref={refusal} variant="destructive" tabIndex={-1}>
               <AlertTitle>Check your upload</AlertTitle>
-              <AlertDescription className="wrap-anywhere">
-                {problem}
+              <AlertDescription>
+                <p className="wrap-anywhere">{problem}</p>
               </AlertDescription>
             </Alert>
           ) : null}
