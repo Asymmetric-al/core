@@ -20038,6 +20038,18 @@ export type Database = {
         Args: { p_staged_gift_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      cms_media_preparation: {
+        Args: {
+          p_action: string | null;
+          p_actor_id: string | null;
+          p_asset_id: string | null;
+          p_assignment_id: string | null;
+          p_attempt: number | null;
+          p_payload: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       cms_media_uploads: {
         Args: {
           p_asset_id: string | null;

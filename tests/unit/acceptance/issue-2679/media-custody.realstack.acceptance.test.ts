@@ -813,6 +813,211 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("admits one preparation and fences late declarations, failure and success by attempt", async () => {
+      await inTx(async () => {
+        const owner = {
+          sub: id.UStaffA,
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
+        };
+
+        const started = await queryAs(
+          "authenticated",
+          owner,
+          "select public.start_cms_media_upload($1,$2,1024,'image/png',$3,$4) as receipt",
+          [
+            id.TA,
+            randomUUID(),
+            sampleHashA,
+            { alt: "Lake", credit: null, folder: null },
+          ],
+          { keepWrite: true },
+        );
+
+        expect(started.code, started.message).toBeNull();
+
+        const asset = readText(
+          readRow(readColumn(started.rows[0], "receipt")).assetId,
+        );
+
+        const call = (
+          action: string,
+          attempt = 0,
+          payload: unknown = {},
+          role = "service_role",
+          tenant = id.TA,
+          user = id.UStaffA,
+          assignment = id.mStaffA,
+        ) =>
+          queryAs(
+            role,
+            {},
+            "select public.cms_media_preparation($1,$2,$3,$4,$5,$6,$7) as result",
+            [tenant, asset, user, assignment, action, attempt, payload],
+            { keepWrite: true },
+          );
+
+        const result = async (
+          action: string,
+          attempt = 0,
+          payload: unknown = {},
+        ) => {
+          const response = await call(action, attempt, payload);
+          expect(response.code, response.message).toBeNull();
+
+          return readRow(readColumn(response.rows[0], "result"));
+        };
+
+        for (const role of ["anon", "authenticated"]) {
+          expect((await call("begin", 0, {}, role)).code).toBe("42501");
+        }
+
+        expect(
+          (
+            await call(
+              "begin",
+              0,
+              {},
+              "service_role",
+              id.TB,
+              id.UStaffB,
+              id.mStaffB,
+            )
+          ).code,
+        ).toBe("P0002");
+        expect(
+          (
+            await call(
+              "begin",
+              0,
+              {},
+              "service_role",
+              id.TA,
+              id.UMulti,
+              id.mMultiA,
+            )
+          ).code,
+        ).toBe("P0002");
+        await expect(result("begin")).resolves.toMatchObject({
+          outcome: "started",
+          attempt: 1,
+        });
+        const running = await result("begin");
+        expect(running).toMatchObject({
+          outcome: "current",
+          status: "preparing",
+          since: expect.any(String),
+        });
+        const source = { size: 1024, type: "image/png", sha256: sampleHashA };
+        const masterKey = `${id.TA}/${sampleHashB}/${randomUUID()}`;
+
+        const variant = {
+          key: `${masterKey}-w320`,
+          width: 320,
+          height: 240,
+          byte_size: 384,
+          mime_type: "image/png",
+          sha256: sampleHashA,
+        };
+
+        const output = {
+          source: sampleHashA,
+          processor: "sharp-v1",
+          profile: "web-v1",
+          contentHash: sampleHashB,
+          masterKey,
+          width: 640,
+          height: 480,
+          byteSize: 900,
+          mimeType: "image/png",
+          variants: { w320: variant },
+        };
+
+        await expect(result("source", 1, source)).resolves.toMatchObject({
+          outcome: "verified",
+        });
+        await expect(
+          result("declare", 1, { ...output, variants: {} }),
+        ).resolves.toMatchObject({ outcome: "mismatch" });
+        await expect(result("declare", 1, output)).resolves.toMatchObject({
+          outcome: "declared",
+        });
+        await expect(
+          result("ready", 1, { ...output, profile: null }),
+        ).resolves.toMatchObject({ outcome: "mismatch" });
+        await expect(
+          result("ready", 1, {
+            ...output,
+            variants: { w320: { ...variant, sha256: sampleHashB } },
+          }),
+        ).resolves.toMatchObject({ outcome: "mismatch" });
+
+        const bypass = await queryAs(
+          "service_role",
+          {},
+          "select public.publish_media_finalize($1,$2,$3,now(),$4)",
+          [id.TA, asset, sampleHashB, masterKey],
+        );
+
+        expect(bypass.code).toBe("42501");
+        await db.query(
+          "update private.cms_media_intakes set attempt_started_at=now()-interval '5 minutes',attempt_until=now()-interval '1 second' where asset_id=$1",
+          [asset],
+        );
+        await expect(result("ready", 1, output)).resolves.toMatchObject({
+          outcome: "current",
+          status: "delayed",
+        });
+        await expect(result("begin")).resolves.toMatchObject({
+          outcome: "started",
+          attempt: 2,
+        });
+
+        for (const action of ["declare", "ready", "fail", "source"]) {
+          await expect(result(action, 1, output)).resolves.toMatchObject({
+            outcome: "current",
+            status: "preparing",
+          });
+        }
+
+        await expect(result("source", 2, source)).resolves.toMatchObject({
+          outcome: "verified",
+        });
+        await expect(result("declare", 2, output)).resolves.toMatchObject({
+          outcome: "declared",
+        });
+        await db.query(
+          "update authz.memberships set is_active=false where id=$1",
+          [id.mStaffA],
+        );
+        expect((await call("ready", 2, output)).code).toBe("42501");
+        await db.query(
+          "update authz.memberships set is_active=true where id=$1",
+          [id.mStaffA],
+        );
+        await expect(result("ready", 2, output)).resolves.toMatchObject({
+          outcome: "published",
+        });
+        await expect(
+          result("fail", 1, { reason: "invalid" }),
+        ).resolves.toMatchObject({ outcome: "current", status: "ready" });
+
+        const proof = await db.query(
+          "select verified_source_sha256,processor_version,profile_version,manifest_sha256,verified_at from private.cms_media_intakes where asset_id=$1",
+          [asset],
+        );
+
+        expect(proof.rows).toEqual([
+          {
+            verified_source_sha256: sampleHashA,
+            processor_version: "sharp-v1",
+            profile_version: "web-v1",
+            manifest_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+            verified_at: expect.any(Date),
+          },
+        ]);
+      });
+    });
+
     it("checks pre-release uploads against the original declaration before accepting them", async () => {
       await inTx(async () => {
         const check = (size: number, type: string, assignment = id.mStaffA) =>
