@@ -489,7 +489,11 @@ export function describeOneHeavyJob(
       await expect(
         all.s.commands.buildPlan(all.s.caller(), target(record)),
       ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
-      await expect(pressConfirm(all.s, two)).resolves.toMatchObject({
+      await expect(
+        pressConfirm(all.s, two, {
+          expectedRevision: record.revision - 1,
+        }),
+      ).resolves.toMatchObject({
         import: { status: "waiting_to_start" },
       });
       await expect(readImport(all.s, two)).resolves.toEqual(record);

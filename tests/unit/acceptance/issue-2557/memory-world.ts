@@ -155,6 +155,7 @@ interface Row extends PlannedImport {
 
 interface Stored extends Reviewed {
   row: Row;
+  confirmedRevision?: number;
   readonly mappings: { [key: string]: Json }[];
   readonly outcomes: Map<number, RowOutcome>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
@@ -590,7 +591,19 @@ export function memoryWorld(
     const { row } = stored;
     const firstKey = `workflow-chunk/import/${row.id}/${row.plan_revision}/1`;
 
-    if (row.plan_revision !== args.p_plan_revision) {
+    const replay =
+      confirmations.has(operation) && steps.get(operation) === row.id;
+
+    if (steps.has(operation) && !replay) {
+      return undefined;
+    }
+
+    if (
+      row.plan_revision !== args.p_plan_revision ||
+      (row.confirmed_at !== null &&
+        !replay &&
+        stored.confirmedRevision !== args.p_expected_revision)
+    ) {
       return { outcome: "changed_elsewhere" };
     }
 
@@ -604,10 +617,6 @@ export function memoryWorld(
 
     if (row.revision !== args.p_expected_revision) {
       return { outcome: "changed_elsewhere" };
-    }
-
-    if (steps.has(operation)) {
-      return undefined;
     }
 
     if (isOutOfDate(row)) {
@@ -635,6 +644,7 @@ export function memoryWorld(
     const actorId = people.get(tenant) ?? "";
 
     confirmations.add(operation);
+    stored.confirmedRevision = row.revision;
     change(stored, operation, {
       status: waits ? "waiting_to_start" : "importing",
       started_at: waits ? null : new Date().toISOString(),
@@ -1428,9 +1438,7 @@ export function memoryWorld(
     }
 
     const counted =
-      name === "confirm_data_import" &&
-      stored.row.confirmed_at !== null &&
-      stored.row.plan_revision === args.p_plan_revision;
+      name === "confirm_data_import" && stored.row.confirmed_at !== null;
 
     if (!counted && !(await isOn(tenant, stored.row.kind))) {
       return { outcome: "not_switched_on" };

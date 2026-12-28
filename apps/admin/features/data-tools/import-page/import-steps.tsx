@@ -44,6 +44,7 @@ import { useDecisions } from "./use-decisions";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
 import { changeProblem, useImportChange } from "./use-import-change";
 
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
 
 interface Sending {
@@ -502,6 +503,7 @@ function OpenImport({
   const refused = refusalOf(change.error)?.code;
   const outOfDate = refused === "check_out_of_date";
   const keepsChoices = place === "columns" && refused === "changed_elsewhere";
+  const confirmedSince = view.confirmed && isUnknownOutcome(change.error);
 
   const step: StepProps = {
     view,
@@ -645,7 +647,7 @@ function OpenImport({
         ) : null}
         {shown === "results" && plan !== null ? <Results view={view} /> : null}
         <Problem
-          error={keepsChoices ? null : change.error}
+          error={keepsChoices || confirmedSince ? null : change.error}
           otherwise={changeProblem(change.error)}
           nextStep={
             outOfDate && prepared === null

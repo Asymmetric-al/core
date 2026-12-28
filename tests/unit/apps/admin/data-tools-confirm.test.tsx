@@ -76,6 +76,27 @@ afterEach(async () => {
 });
 
 describe("#2571 pressing Confirm", () => {
+  it("clears the lost reply once a refresh shows the import is confirmed", async () => {
+    const message =
+      "We didn't get an answer. Try again: nothing happens twice.";
+
+    server.shows(ready());
+    server.on("POST confirm", () => {
+      throw new Error("offline");
+    });
+    await openReview(server);
+    await press(button("Add 2 people"));
+    await pass(10_000);
+
+    expect(screen.getByText(message)).toBeDefined();
+    server.shows(ready({ ...STARTED_VIEW, revision: 8 }));
+    await readAgain();
+
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(screen.queryByText(message)).toBeNull();
+    expect(server.askedFor("POST confirm")).toHaveLength(4);
+  });
+
   it("sends the revision that the page shows", async () => {
     server.shows(ready());
     server.on("POST confirm", () => answer({ ...saved(), started: true }));

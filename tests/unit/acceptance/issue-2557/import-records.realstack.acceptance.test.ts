@@ -1188,12 +1188,13 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       }),
     ).resolves.toMatchObject({ outcome: "recorded" });
     await expect(
-      ask(member, "confirm_data_import", {
+      callAs(db, member, "confirm_data_import", {
         p_may_wait: true,
         ...press,
+        p_tenant_id: member.tenant,
         p_operation_id: id,
       }),
-    ).resolves.toMatchObject({ outcome: "existing" });
+    ).resolves.toEqual({ code: "22023", message: "operation_id_is_used" });
   });
 
   it("keeps the storage contract, and is reached only through its guarded functions", async () => {

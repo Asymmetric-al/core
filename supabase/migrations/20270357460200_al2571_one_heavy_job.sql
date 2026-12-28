@@ -771,6 +771,7 @@ DECLARE
   v_request_id uuid;
   v_waits boolean;
   v_now timestamptz;
+  v_replay boolean;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -795,7 +796,30 @@ BEGIN
 
   v_key := 'workflow-chunk/import/' || v_import.id::text || '/' || v_import.plan_revision::text || '/1';
 
-  IF v_import.confirmed_at IS NOT NULL AND v_import.plan_revision = p_plan_revision THEN
+  SELECT s.import_id = v_import.id AND s.step = 'import_confirmed'
+    INTO v_replay
+    FROM public.imports_migration_import_steps AS s
+   WHERE s.tenant_id = v_ctx.tenant_id
+     AND s.environment = v_environment
+     AND s.operation_id = p_operation_id;
+
+  IF FOUND AND NOT v_replay THEN
+    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+  END IF;
+
+  IF v_import.confirmed_at IS NOT NULL THEN
+    IF v_import.plan_revision IS DISTINCT FROM p_plan_revision
+       OR (v_replay IS NOT TRUE AND NOT EXISTS (
+         SELECT FROM public.imports_migration_import_steps AS s
+          WHERE s.tenant_id = v_ctx.tenant_id
+            AND s.environment = v_environment
+            AND s.import_id = v_import.id
+            AND s.step = 'import_confirmed'
+            AND s.revision - 1 = p_expected_revision
+       )) THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+    END IF;
+
     SELECT r.id
       INTO v_request_id
       FROM public.workflow_dispatch_requests AS r
@@ -828,16 +852,6 @@ BEGIN
      OR v_import.plan_revision IS DISTINCT FROM p_plan_revision
      OR v_import.revision IS DISTINCT FROM p_expected_revision THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
-  END IF;
-
-  PERFORM
-    FROM public.imports_migration_import_steps AS s
-   WHERE s.tenant_id = v_ctx.tenant_id
-     AND s.environment = v_environment
-     AND s.operation_id = p_operation_id;
-
-  IF FOUND THEN
-    RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
   END IF;
 
   IF (v_import.plan_started_at >= v_now - interval '24 hours') IS NOT TRUE THEN

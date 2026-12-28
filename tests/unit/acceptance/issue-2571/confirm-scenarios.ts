@@ -288,7 +288,7 @@ export function describeConfirm(
         ).resolves.toEqual(refused("request_refused"));
       });
 
-      it("gives the same import to a repeated press, whatever revision it names", async () => {
+      it("replays the same press or the same view, and refuses a different view", async () => {
         const { s, id, record } = await reviewed(["Fresh"]);
 
         const press = {
@@ -303,7 +303,7 @@ export function describeConfirm(
         for (const again of [
           press,
           { ...press, operationId: randomUUID() },
-          { expectedRevision: record.revision + 5 },
+          { ...press, expectedRevision: record.revision + 5 },
         ]) {
           await expect(pressConfirm(s, id, again)).resolves.toMatchObject({
             outcome: "existing",
@@ -311,6 +311,30 @@ export function describeConfirm(
             import: { id: first.import.id, revision: first.import.revision },
           });
         }
+
+        await expect(
+          pressConfirm(s, id, {
+            expectedRevision: record.revision + 5,
+          }),
+        ).resolves.toEqual(CHANGED);
+      });
+
+      it("refuses another import's operation even after both were confirmed", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        const second = await toReview(s, fileOf(["Fresh"]), 1);
+        const operationId = randomUUID();
+        await started(s, id, { operationId });
+        await started(s, second.id);
+
+        const before = await world.recorded();
+
+        await expect(
+          pressConfirm(s, second.id, {
+            operationId,
+            expectedRevision: second.revision,
+          }),
+        ).resolves.toEqual(refused("request_refused"));
+        await expect(world.recorded()).resolves.toEqual(before);
       });
     });
 
