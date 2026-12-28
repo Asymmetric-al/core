@@ -3,6 +3,12 @@ import { getTableColumns } from "@payloadcms/db-postgres/drizzle";
 import {
   check,
   foreignKey,
+  index,
+  pgSchema,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
   unique,
   uniqueIndex,
 } from "@payloadcms/db-postgres/drizzle/pg-core";
@@ -133,6 +139,38 @@ const rawCheck = (name: string, definition: string) =>
   check(name, sql.raw(definition.replace(/^CHECK \((.*)\)$/s, "$1")));
 
 export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
+  schema.tables.save_receipts = pgSchema("cms").table(
+    "save_receipts",
+    {
+      tenant: text("tenant").notNull(),
+      locale: text("locale").notNull().default("en"),
+      saveKey: uuid("save_key").notNull(),
+      actor: uuid("actor").notNull(),
+      operation: text("operation").notNull(),
+      collection: text("collection").notNull(),
+      documentId: uuid("document_id").notNull(),
+      contentDigest: text("content_digest").notNull(),
+      savedAt: timestamp("saved_at", { withTimezone: true }).notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.tenant, table.locale, table.saveKey] }),
+      index("save_receipts_created_at_idx").on(table.createdAt),
+      rawCheck("save_receipts_tenant_check", tenantCheck("tenant")),
+      check("save_receipts_locale_check", sql`locale = 'en'`),
+      check(
+        "save_receipts_operation_check",
+        sql`operation in ('create', 'update', 'restore')`,
+      ),
+      check(
+        "save_receipts_digest_check",
+        sql`content_digest ~ '^[0-9a-f]{64}$'`,
+      ),
+    ],
+  );
+
   const presentations = schema.tables.site_presentations;
 
   if (!presentations) {

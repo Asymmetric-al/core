@@ -65,6 +65,11 @@ describe("Payload PostgreSQL schema", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("includes private save receipts in the generated schema without exposing a collection", () => {
+    expect(payload.db.tables.save_receipts).toBeDefined();
+    expect(payload.collections).not.toHaveProperty("save_receipts");
+  });
+
   it("keeps layout blocks in one JSON column, so no block or block-item table exists (D-18: WP6 part 2b sets blocksAsJSON, index 3)", () => {
     expect(
       Object.keys(tables).filter(

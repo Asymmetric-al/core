@@ -990,11 +990,15 @@ async function runChecks(options) {
            AND relkind IN ('r', 'p')) AS tables,
         (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
            AND relkind IN ('r', 'p')
-           AND oid <> 'cms.payload_migrations'::regclass
+           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass)
            AND has_table_privilege('cms_runtime', oid, 'SELECT')
            AND has_table_privilege('cms_runtime', oid, 'INSERT')
            AND has_table_privilege('cms_runtime', oid, 'UPDATE')
            AND has_table_privilege('cms_runtime', oid, 'DELETE')) AS runtime_rw_tables,
+        (has_table_privilege('cms_runtime', 'cms.save_receipts', 'SELECT')
+          AND has_table_privilege('cms_runtime', 'cms.save_receipts', 'INSERT')
+          AND has_table_privilege('cms_runtime', 'cms.save_receipts', 'DELETE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.save_receipts', 'UPDATE')) AS receipt_grants,
         has_table_privilege('cms_runtime', 'cms.payload_migrations', 'SELECT') AS ledger_select,
         (has_table_privilege('cms_runtime', 'cms.payload_migrations', 'INSERT')
           OR has_table_privilege('cms_runtime', 'cms.payload_migrations', 'UPDATE')
@@ -1025,10 +1029,10 @@ async function runChecks(options) {
       own,
     );
     record(
-      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only",
+      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only and receipts cannot be updated",
       own.tables > 0 &&
-        // Every table but Payload's migration ledger, which it may only read.
-        own.runtime_rw_tables === own.tables - 1 &&
+        own.runtime_rw_tables === own.tables - 2 &&
+        own.receipt_grants &&
         own.ledger_select &&
         !own.ledger_write &&
         own.runtime_extra_tables === 0 &&
@@ -1136,6 +1140,7 @@ async function runChecks(options) {
         // The sentinel shows the recorder sees the adapter's statements; the
         // pinned release may issue none at all while starting.
         proof.identity?.current_user === "cms_runtime" &&
+          proof.identity.receipts &&
           proof.sentinelRecorded &&
           proof.schemaChangesAtStartup.length === 0 &&
           proof.schemaChanges.length === 0 &&
