@@ -22,8 +22,8 @@ import type { Json } from "@asym/database/types";
 
 const claimRowSchema = z
   .object({
-    id: z.uuid(),
-    tenant_id: z.uuid(),
+    id: z.guid(),
+    tenant_id: z.guid(),
     root_session_id: z.string(),
     session_id: z.string(),
     accountable_run_id: z.string(),
@@ -44,11 +44,11 @@ const claimRowSchema = z
 
 const conflictRowSchema = z
   .object({
-    id: z.uuid(),
-    tenant_id: z.uuid(),
+    id: z.guid(),
+    tenant_id: z.guid(),
     root_session_id: z.string(),
     field_path: z.string(),
-    claim_ids: z.array(z.uuid()),
+    claim_ids: z.array(z.guid()),
     risk: z.enum(EVE_SHARED_CONTEXT_RISKS),
     created_at: z.string(),
   })
@@ -56,12 +56,12 @@ const conflictRowSchema = z
 
 const resolutionRowSchema = z
   .object({
-    id: z.uuid(),
-    tenant_id: z.uuid(),
-    conflict_id: z.uuid(),
+    id: z.guid(),
+    tenant_id: z.guid(),
+    conflict_id: z.guid(),
     resolver_actor_id: z.string(),
     policy_id: z.string(),
-    selected_claim_ids: z.array(z.uuid()),
+    selected_claim_ids: z.array(z.guid()),
     evidence: z.array(eveSharedContextEvidenceSchema),
     outcome: z.string(),
     created_at: z.string(),
