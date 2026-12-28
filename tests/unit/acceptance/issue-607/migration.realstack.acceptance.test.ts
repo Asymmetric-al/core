@@ -151,7 +151,7 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
       "delete from crm_relationship_types where tenant_id=$1 and key='family'",
     ],
   ])(
-    "refuses rollback with a %s type in just one organization and no edges",
+    "refuses rollback when a type is %s in just one organization and there are no edges",
     async (_, customize) => {
       const sql = readFileSync(`supabase/migrations/${down}`, "utf-8");
 
@@ -300,8 +300,8 @@ describe.skipIf(!ADMIN_URL)("AL-607 on an isolated migration replay", () => {
         race(
           () =>
             holder.query(
-              "select 1 from private.import_bindings where party_id=any($1) for update",
-              [[a, b]],
+              "select 1 from private.import_bindings where tenant_id=$1 and party_id=$2 for update",
+              [A, a],
             ),
           () => commands(db).add("family", a, b, "sibling"),
           () => commands(other).add("reports_to", b, a, "field_leader"),
