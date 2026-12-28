@@ -379,10 +379,8 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT jsonb_build_object('receipt_requests', private.due_receipt_requests(2)) -> 'receipt_requests' AS requests",
         );
 
-        expect(rows[0]?.requests).toEqual(
-          gifts.map((gift) =>
-            expect.objectContaining({ staged_gift_id: gift }),
-          ),
+        expect(rows[0]?.requests).toMatchObject(
+          gifts.map((gift) => ({ staged_gift_id: gift })),
         );
       }));
 
