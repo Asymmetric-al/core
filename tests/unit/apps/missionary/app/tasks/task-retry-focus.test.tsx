@@ -17,7 +17,7 @@ import TasksPage, {
   useTasksPageView,
 } from "../../../../../../apps/missionary/app/tasks/page-client";
 import { renderLoaded } from "../../task-server";
-import { serveTasks, taskList } from "./task-requests";
+import { jsonBody, serveTasks, taskList } from "./task-requests";
 import type { TaskAnswer } from "./task-requests";
 
 afterEach(cleanup);
@@ -415,11 +415,11 @@ test.each([403, 404, 410])(
     );
     await screen.findByText("Couldn’t load tasks for Dawn.");
     expect(screen.queryByText("Completion 1")).toBeNull();
-    await act(async () => {
-      screen.queryByRole("button", { name: "Delete task" })?.click();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Delete task" })).toBeNull();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
     });
     expect(sent).toEqual([]);
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     await screen.findByText("Completion 1");
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -492,4 +492,107 @@ test("restores the partner edit after a worker setup interruption and a failed c
   await screen.findByText("Call partner");
   await screen.findByRole("dialog", { name: "Edit Task" });
   expect(screen.getByDisplayValue("Call after lunch")).toBeTruthy();
+});
+
+test("reopening a stale completed row sends its own version instead of a newer active row", async () => {
+  const error = vi.spyOn(console, "error").mockReturnValue();
+  onTestFinished(() => error.mockRestore());
+  const initial = completions(7);
+  const older = initial[5];
+
+  if (!older) {
+    throw new Error("Expected sixth completion");
+  }
+
+  const movedVersion = 2;
+
+  const moved: Task = {
+    ...older,
+    status: "waiting",
+    row_version: movedVersion,
+  };
+
+  let rows = initial;
+  let failContinuation = false;
+  const writes: { path: string; body: ReturnType<typeof jsonBody> }[] = [];
+
+  serveTasks(
+    (path) => {
+      if (failContinuation && path.includes("cursor=")) {
+        return Response.json({ error: "Busy" }, { status: 503 });
+      }
+
+      return rows;
+    },
+    (path, init) => {
+      const body = jsonBody(init);
+      writes.push({ path, body });
+
+      if (body.expectedVersion !== movedVersion) {
+        return Response.json(
+          {
+            code: "task_changed",
+            error: "This task was changed in the meantime.",
+            task: moved,
+          },
+          { status: 409 },
+        );
+      }
+
+      return Response.json({
+        rowVersion: movedVersion + 1,
+        task: {
+          ...moved,
+          status: "not_started",
+          row_version: movedVersion + 1,
+        },
+      });
+    },
+  );
+
+  const { getQueryClient } = await import("@asym/database/providers");
+  const client = getQueryClient();
+  await renderLoaded(<DonorTasks donorId="donor-1" donorName="Dawn" />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Load more tasks: Completed" }),
+  );
+  await screen.findByText("Completion 6");
+
+  rows = [...initial.slice(0, 5), moved, ...initial.slice(6)];
+  failContinuation = true;
+  await act(() =>
+    client.refetchQueries({ queryKey: ["missionary", "tasks", "view"] }),
+  );
+  await screen.findByRole("button", { name: "Retry" });
+
+  const staleCompletedCheckbox = screen.getByRole("checkbox", {
+    name: "Mark Completion 6 complete",
+    checked: true,
+  });
+
+  await screen.findByRole("checkbox", {
+    name: "Mark Completion 6 complete",
+    checked: false,
+  });
+
+  fireEvent.click(staleCompletedCheckbox);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toEqual({
+    path: "/api/missionary/tasks/done-6",
+    body: { status: "not_started", expectedVersion: 1 },
+  });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Mark Completion 6 complete",
+        checked: true,
+      }),
+    ).toBeNull(),
+  );
+  expect(
+    screen.getByRole("checkbox", {
+      name: "Mark Completion 6 complete",
+      checked: false,
+    }),
+  ).toBeTruthy();
 });

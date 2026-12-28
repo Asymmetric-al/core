@@ -538,6 +538,37 @@ function useTaskSource(
     [alsoRequest, cache, main.data, request, second.data],
   );
 
+  const taskForStatus = useCallback(
+    (
+      taskId: string,
+      nextStatus: "completed" | "not_started",
+    ): Task | undefined => {
+      const views =
+        nextStatus === "not_started"
+          ? [
+              (alsoRequest && cache.view(alsoRequest)) ?? second.data,
+              (request && cache.view(request)) ?? main.data,
+            ]
+          : [
+              (request && cache.view(request)) ?? main.data,
+              (alsoRequest && cache.view(alsoRequest)) ?? second.data,
+            ];
+
+      const matches = views
+        .flatMap(loadedTasks)
+        .filter(({ id }) => id === taskId);
+
+      return (
+        matches.find((item) =>
+          nextStatus === "not_started"
+            ? item.status === "completed"
+            : item.status !== "completed",
+        ) ?? matches[0]
+      );
+    },
+    [alsoRequest, cache, main.data, request, second.data],
+  );
+
   const changeStatus = useCallback(
     async (
       taskId: string,
@@ -546,10 +577,10 @@ function useTaskSource(
     ): Promise<boolean> => {
       const { result, repeated } = await once(`${status} ${taskId}`, () =>
         write(
-          shownTask(taskId) ?? { id: taskId },
+          taskForStatus(taskId, status) ?? { id: taskId },
           { method: "PATCH", change: { status } },
           (ok, stored) => {
-            const task = shownTask(taskId);
+            const task = taskForStatus(taskId, status);
             const card = moving.current.get(taskId);
 
             if (!ok || !task) {
@@ -584,7 +615,7 @@ function useTaskSource(
 
       return result.saved;
     },
-    [cache, once, shownTask, write],
+    [cache, once, taskForStatus, write],
   );
 
   const completeTask = useCallback(
