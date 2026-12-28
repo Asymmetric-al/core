@@ -417,7 +417,14 @@ describe("Locations page", () => {
 });
 
 describe("Locations list tab", () => {
-  async function editFromList(action: "Cancel" | "Save changes", filter = "") {
+  async function editFromList(
+    action: "Cancel" | "Save changes",
+    options: {
+      filter?: string;
+      via?: "name" | "actions" | "row";
+    } = {},
+  ) {
+    const { filter = "", via = "name" } = options;
     const clinic = LOCATIONS[0];
 
     assert.isDefined(clinic);
@@ -449,12 +456,32 @@ describe("Locations list tab", () => {
       );
     }
 
-    const opener = await screen.findByRole("button", {
+    const nameButton = await screen.findByRole("button", {
       name: "Nairobi team house",
     });
 
-    opener.focus();
-    fireEvent.click(opener);
+    const actionsButton = await screen.findByRole("button", {
+      name: "Actions for Nairobi team house",
+    });
+
+    let opener = nameButton;
+
+    if (via === "actions") {
+      opener = actionsButton;
+      actionsButton.focus();
+      fireEvent.click(actionsButton);
+      const editItem = await screen.findByRole("menuitem", { name: "Edit" });
+      editItem.focus();
+      fireEvent.click(editItem);
+    } else if (via === "row") {
+      const row = nameButton.closest("tr");
+      assert.isNotNull(row);
+      document.body.focus();
+      fireEvent.click(row);
+    } else {
+      nameButton.focus();
+      fireEvent.click(nameButton);
+    }
 
     const editor = await screen.findByRole("dialog", { name: "Edit location" });
 
@@ -502,10 +529,79 @@ describe("Locations list tab", () => {
     },
   );
 
-  it("returns focus to List if a saved title no longer matches the search", async () => {
-    const { list } = await editFromList("Save changes", "Nairobi");
+  it.each([
+    ["Cancel", "Actions for Nairobi team house"],
+    ["Save changes", "Actions for Riverside team house"],
+  ] as const)(
+    "returns focus to the row actions button on page two after %s from the Actions menu",
+    async (action, name) => {
+      const { opener } = await editFromList(action, { via: "actions" });
 
-    await expect(screen.findByText("No locations match")).resolves.toBeTruthy();
+      await expect(screen.findByRole("button", { name })).resolves.toBe(opener);
+      await waitFor(() => expect(document.activeElement).toBe(opener));
+    },
+  );
+
+  it("returns focus to the row primary button on page two after cancelling a row-click edit", async () => {
+    const { opener } = await editFromList("Cancel", { via: "row" });
+
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it.each(["name", "actions"] as const)(
+    "returns focus to List if a saved title no longer matches the search (%s)",
+    async (via) => {
+      const { list } = await editFromList("Save changes", {
+        filter: "Nairobi",
+        via,
+      });
+
+      await expect(
+        screen.findByText("No locations match"),
+      ).resolves.toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(list));
+    },
+  );
+
+  it("returns focus to List after deleting a location from the editor", async () => {
+    const locations = [...LOCATIONS];
+    const view = render(<LocationsPage locations={locations} />);
+    const list = screen.getByRole("tab", { name: "List" });
+
+    fireEvent.mouseDown(list);
+    fireEvent.click(list);
+
+    const actionsButton = await screen.findByRole("button", {
+      name: "Actions for Nairobi team house",
+    });
+
+    actionsButton.focus();
+    fireEvent.click(actionsButton);
+    const editItem = await screen.findByRole("menuitem", { name: "Edit" });
+    editItem.focus();
+    fireEvent.click(editItem);
+
+    const editor = await screen.findByRole("dialog", { name: "Edit location" });
+    remove.mockImplementationOnce(async (id: string) => {
+      view.rerender(
+        <LocationsPage
+          locations={locations.filter((entry) => entry.id !== id)}
+        />,
+      );
+    });
+    fireEvent.click(
+      within(editor).getByRole("button", { name: "Delete location" }),
+    );
+
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Delete Nairobi team house?",
+    });
+
+    fireEvent.click(
+      within(confirm).getByRole("button", { name: "Delete location" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(list));
   });
 

@@ -136,7 +136,8 @@ export function LocationsWorkspace({
   const [isAdding, setIsAdding] = useState(false);
   const [view, setView] = useState("map");
   const listTab = useRef<HTMLButtonElement>(null);
-  const editTrigger = useRef<Element | null>(null);
+  const editTrigger = useRef<HTMLElement | null>(null);
+  const hasExplicitEditTrigger = useRef(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
@@ -167,14 +168,28 @@ export function LocationsWorkspace({
     setIsEditorOpen(true);
   };
 
+  const handleEditTrigger = useCallback((element: HTMLElement | null) => {
+    editTrigger.current = element;
+    hasExplicitEditTrigger.current = true;
+  }, []);
+
   const handleEdit = useCallback((location: Location) => {
-    editTrigger.current = document.activeElement;
+    if (!hasExplicitEditTrigger.current) {
+      editTrigger.current =
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body
+          ? document.activeElement
+          : null;
+    }
+
+    hasExplicitEditTrigger.current = false;
     setSelectedLocation(location);
     setIsEditorOpen(true);
   }, []);
 
   const returnToList = useCallback(
-    () => (editTrigger.current?.isConnected ? true : listTab.current),
+    () =>
+      editTrigger.current?.isConnected ? editTrigger.current : listTab.current,
     [],
   );
 
@@ -360,6 +375,7 @@ export function LocationsWorkspace({
             }
             onAdd={handleAdd}
             onEdit={handleEdit}
+            onEditTrigger={handleEditTrigger}
             onDelete={handleDelete}
           />
         </TabsContent>
