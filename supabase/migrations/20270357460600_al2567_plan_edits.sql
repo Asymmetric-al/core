@@ -1645,9 +1645,9 @@ BEGIN
      WHERE g.planned = 'needs_decision'
   ), reviewed AS MATERIALIZED (
     SELECT q.*, b.choice, b.rows_before, n.rows_now
-      FROM (SELECT DISTINCT CASE WHEN v_same_file THEN a.row_number END AS original, a.content_key, a.reason_code, a.record_id, a.record_revision, a.fitted,
+      FROM (SELECT DISTINCT a.content_key, a.reason_code, a.record_id, a.record_revision, a.fitted,
                               a.refused_choice
-              FROM asked AS a) AS q
+              FROM asked AS a WHERE v_same_file IS NOT TRUE) AS q
      CROSS JOIN LATERAL (
        SELECT pg_catalog.min(e.decision) AS choice,
               pg_catalog.array_agg(e.row_number ORDER BY e.row_number) AS rows_before
@@ -1656,7 +1656,6 @@ BEGIN
           AND e.environment = v_import.environment
           AND e.import_id = v_import.id
           AND e.plan_revision = v_import.reviewed_plan_revision
-          AND (q.original IS NULL OR e.row_number = q.original)
           AND e.content_key = q.content_key
           AND e.reason_code = q.reason_code
           AND e.record_id IS NOT DISTINCT FROM q.record_id
@@ -1672,11 +1671,21 @@ BEGIN
           AND w.environment = v_import.environment
           AND w.import_id = v_import.id
           AND w.plan_revision = v_import.checking_revision
-          AND (q.original IS NULL OR w.row_number = q.original)
           AND w.content_key = q.content_key
      ) AS n
      WHERE b.choice IS DISTINCT FROM q.refused_choice
        AND pg_catalog.cardinality(b.rows_before) >= pg_catalog.cardinality(n.rows_now)
+    UNION ALL
+    SELECT a.content_key, a.reason_code, a.record_id, a.record_revision, a.fitted,
+           a.refused_choice, e.decision, ARRAY[a.row_number], ARRAY[a.row_number]
+      FROM asked AS a
+      JOIN public.imports_migration_staged_rows AS e
+        ON e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
+       AND e.import_id = v_import.id AND e.plan_revision = v_import.reviewed_plan_revision
+       AND e.row_number = a.row_number AND e.content_key = a.content_key
+       AND e.reason_code = a.reason_code AND e.record_id IS NOT DISTINCT FROM a.record_id
+       AND e.record_revision IS NOT DISTINCT FROM a.record_revision AND e.fitted_record_ids = a.fitted
+     WHERE v_same_file AND e.decision IS NOT NULL AND e.decision IS DISTINCT FROM a.refused_choice
   ), carried AS (
     SELECT a.row_number, r.choice, (
              SELECT d.actor_id
