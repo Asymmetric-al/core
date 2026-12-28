@@ -2561,6 +2561,13 @@
       "name": "save_receipts",
       "schema": "cms",
       "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
         "tenant": {
           "name": "tenant",
           "type": "text",
@@ -2642,13 +2649,14 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "save_receipts_tenant_locale_save_key_pk": {
-          "name": "save_receipts_tenant_locale_save_key_pk",
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "save_receipts_tenant_locale_save_key_key": {
+          "name": "save_receipts_tenant_locale_save_key_key",
+          "nullsNotDistinct": false,
           "columns": ["tenant", "locale", "save_key"]
         }
       },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "save_receipts_tenant_check": {

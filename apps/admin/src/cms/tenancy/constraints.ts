@@ -5,7 +5,6 @@ import {
   foreignKey,
   index,
   pgSchema,
-  primaryKey,
   text,
   timestamp,
   uuid,
@@ -142,6 +141,7 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
   schema.tables.save_receipts = pgSchema("cms").table(
     "save_receipts",
     {
+      id: uuid("id").primaryKey().defaultRandom(),
       tenant: text("tenant").notNull(),
       locale: text("locale").notNull().default("en"),
       saveKey: uuid("save_key").notNull(),
@@ -156,7 +156,11 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
         .defaultNow(),
     },
     (table) => [
-      primaryKey({ columns: [table.tenant, table.locale, table.saveKey] }),
+      unique("save_receipts_tenant_locale_save_key_key").on(
+        table.tenant,
+        table.locale,
+        table.saveKey,
+      ),
       index("save_receipts_created_at_idx").on(table.createdAt),
       rawCheck("save_receipts_tenant_check", tenantCheck("tenant")),
       check("save_receipts_locale_check", sql`locale = 'en'`),

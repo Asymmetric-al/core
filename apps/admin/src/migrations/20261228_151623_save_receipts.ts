@@ -5,6 +5,7 @@ import type { MigrateDownArgs, MigrateUpArgs } from "@payloadcms/db-postgres";
 export async function up({ db }: MigrateUpArgs): Promise<void> {
   await db.execute(sql`
    CREATE TABLE "cms"."save_receipts" (
+    "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
     "tenant" text NOT NULL,
     "locale" text DEFAULT 'en' NOT NULL,
     "save_key" uuid NOT NULL,
@@ -15,7 +16,7 @@ export async function up({ db }: MigrateUpArgs): Promise<void> {
     "content_digest" text NOT NULL,
     "saved_at" timestamp with time zone NOT NULL,
     "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT "save_receipts_tenant_locale_save_key_pk" PRIMARY KEY("tenant","locale","save_key"),
+    CONSTRAINT "save_receipts_tenant_locale_save_key_key" UNIQUE("tenant","locale","save_key"),
     CONSTRAINT "save_receipts_tenant_check" CHECK (((tenant IS NOT NULL) AND ((tenant)::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text))),
     CONSTRAINT "save_receipts_locale_check" CHECK (locale = 'en'),
     CONSTRAINT "save_receipts_operation_check" CHECK (operation in ('create', 'update', 'restore')),
