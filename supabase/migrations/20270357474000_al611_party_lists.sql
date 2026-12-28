@@ -155,7 +155,8 @@ AS $rows$
                  THEN p.security_level ELSE 'restricted' END AS level OFFSET 0
    ) AS effective
    CROSS JOIN LATERAL (
-     SELECT authz.staff_party_name(p.display_name, p.public_alias, effective.level) AS name,
+     -- Keep the shown sort value within the cursor limit even after JSON escaping.
+     SELECT pg_catalog.left(authz.staff_party_name(p.display_name, p.public_alias, effective.level), 200) AS name,
             effective.level IN ('standard', 'sensitive') AS named OFFSET 0
    ) AS shown
    CROSS JOIN (SELECT s.plain, s.pattern FROM authz.search_term(p_term) AS s OFFSET 0) AS term

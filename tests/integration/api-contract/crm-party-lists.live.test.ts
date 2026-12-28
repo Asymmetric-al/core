@@ -513,8 +513,51 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
     expect((await request({ after })).status).toBe(400);
   });
 
-  test("pages a full pair of 100-character names both ways without splitting Unicode", async () => {
-    const fullName = `${"𐐀".repeat(100)} ${"𐐁".repeat(100)}`;
+  test("pages normalized guest names at the cursor boundary in both directions", async () => {
+    const part = "\u0958".repeat(200);
+
+    const guests = await db.query<{ id: string }>(
+      `select public.donor_party_for_insert($1,null,$2,'guest@unit.test') id
+       from generate_series(1,2)`,
+      [tenant.tenantId, `${part} ${part}`],
+    );
+
+    const guestIds = guests.rows.map((row) => row.id).toSorted();
+
+    try {
+      for (const dir of ["asc", "desc"]) {
+        const params = { q: "\u0958", dir, limit: "1" };
+        const first = await read(params);
+
+        const last = await read({
+          ...params,
+          after: z.string().parse(first.nextCursor),
+        });
+
+        expect([...first.rows, ...last.rows].map((row) => row.id)).toEqual(
+          dir === "asc" ? guestIds : guestIds.toReversed(),
+        );
+        expect(first.rows[0]?.displayName).toBe("\u0915\u093C".repeat(100));
+        expect(last.nextCursor).toBeNull();
+      }
+
+      expect((await read({ q: "\u0958 \u0958" })).rows).toEqual([]);
+    } finally {
+      await db.query(
+        "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+        [tenant.tenantId, guestIds],
+      );
+    }
+  });
+
+  test.each([
+    [
+      "a full pair of 100-character Unicode names",
+      `${"𐐀".repeat(100)} ${"𐐁".repeat(100)}`,
+    ],
+    ["200 JSON escapes", "\u0001".repeat(200)],
+  ])("pages %s both ways", async (_, fullName) => {
+    const q = [...fullName].slice(0, 100).join("");
     await db.query(
       "update public.parties set display_name=$1 where tenant_id=$2 and id=any($3::uuid[])",
       [fullName, tenant.tenantId, ids],
@@ -522,7 +565,7 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
 
     try {
       for (const dir of ["asc", "desc"]) {
-        const params = { scope: "people", q: "𐐀".repeat(100), limit: "3", dir };
+        const params = { scope: "people", q, limit: "3", dir };
         const first = await read(params);
 
         const last = await read({
@@ -534,6 +577,9 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
           dir === "asc" ? ids : ids.toReversed(),
         );
         expect(last.hasMore).toBe(false);
+        expect(first.rows[0]?.displayName).toBe(
+          [...fullName].slice(0, 200).join(""),
+        );
       }
     } finally {
       await db.query(
