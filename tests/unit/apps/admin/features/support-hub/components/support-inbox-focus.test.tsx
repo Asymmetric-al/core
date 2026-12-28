@@ -617,7 +617,7 @@ test("finds an unlinked contact by name and labels the result as a contact", asy
   expect(table.getByText("Mina Patel")).toBeTruthy();
   expect(table.getByText("Joining a team")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Columns" }));
   await expect(
     screen.findByRole("menuitemcheckbox", { name: "Contact" }),
   ).resolves.toBeTruthy();

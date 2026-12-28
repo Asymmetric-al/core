@@ -1,4 +1,4 @@
--- Rollback of 20270357366574_al2899_support_handover.sql.
+-- Rollback of 20270357366577_al2899_support_handover.sql.
 -- Refuses while a receiving carer, a sealed intake or withdrawn mail exists.
 
 BEGIN;
