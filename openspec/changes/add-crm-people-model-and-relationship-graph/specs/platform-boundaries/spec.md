@@ -4,14 +4,15 @@
 
 ### Requirement: CRM Party Model Owns Operational People And Links Adjacent Truth
 
-Asym Postgres MUST own CRM truth through `public.parties`, the relationship graph, party-keyed notes and activity, and CRM audit, while Twenty CRM stays retired. CRM MUST link to, and MUST NOT own, gift, receipt, statement, CMS, or communication truth. Tenant isolation MUST use composite keys, ENABLE and FORCE RLS, and guarded commands; `withTenant` takes no new callers.
+Within the operational layer, Asym Postgres MUST own the CRM party, graph, party-keyed note, activity, and audit records, and Twenty CRM stays retired. The people and relationship model MUST link to gift, receipt, statement, CMS, and communication records and MUST NOT become their write authority. Tenant isolation MUST use composite keys, ENABLE and FORCE RLS, and guarded commands; `withTenant` takes no new callers.
 
 #### Scenario: CRM links to adjacent domain truth without owning it
 
 - GIVEN a CRM party has associated gifts, receipts, statements, public CMS pages, or outbound communications
 - WHEN Mission Control displays those domains in CRM context
 - THEN CRM references the owning domain's records by key or read model
-- AND CRM never becomes the write authority for financial, receipt, statement, CMS, or communication truth
+- AND the people and relationship model never becomes the write authority for financial, receipt, statement, CMS, or communication records
+- AND the accepted ownership split between operational truth and public content stays in force
 
 #### Scenario: New CRM writes use guarded commands rather than withTenant
 
@@ -20,12 +21,19 @@ Asym Postgres MUST own CRM truth through `public.parties`, the relationship grap
 - THEN it runs through a guarded SQL command in the command lane of `docs/security/tenant-guard.md` under composite keys and FORCE RLS
 - AND it adds no new caller to `withTenant`
 
+#### Scenario: A CRM change commits with its audit and activity or not at all
+
+- GIVEN an authorized staff member changes a party, household, organization, contact, relationship, or note
+- WHEN the guarded command commits
+- THEN the change, its `crm_audit_events` row, and the `crm_activity_events` row it requires are stored in one transaction
+- AND when the audit write or the activity write fails, none of the three is stored
+
 #### Scenario: Derived relationships and display roles never cross the authorization boundary
 
 - GIVEN a party has stored relationships, derived supports or household edges, or derived display roles
 - WHEN an authorization decision runs on any surface
-- THEN `authz.memberships` alone grants permissions
-- AND derived CRM relationships or roles never widen data visibility or grant portal access
+- THEN it uses the selected active assignment from `authz.memberships` and the existing capability, tenant, Legal Entity, subject, purpose, and projection checks
+- AND CRM relationships and derived display roles never widen data visibility or grant portal access
 
 #### Scenario: Member Care and raw payment details stay outside CRM boundaries
 

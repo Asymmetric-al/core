@@ -4,7 +4,7 @@
 
 ### Requirement: Mission Control CRM Uses Kind-Scoped Lists And Duplicate Review
 
-Mission Control MUST provide the `/crm` route family with kind-scoped lists (`/crm/people`, `/crm/households`, `/crm/organizations`, and `/crm/churches` pinning `org_type = 'church'`) supporting search, filters, URL state, and keyset pagination, plus work queues (`/crm/relationships`, `/crm/duplicates` side-by-side review without merging, `/crm/tasks`). `/crm/activity` is excluded, `/crm/files` and `/crm/settings` are deferred, and legacy `?donor=` URLs MUST NOT remain as aliases.
+`/crm` MUST list every party the caller can read, with a filter for records whose kind is not known. `/crm/people`, `/crm/households`, `/crm/organizations`, and `/crm/churches` (pinning `org_type = 'church'`) MUST share its list engine with search, filters, URL state, and keyset pagination. `/crm/duplicates` MUST open the shared comparison without merging. `/crm/relationships` and `/crm/tasks` are work queues. `/crm/activity` is excluded; `/crm/files` and `/crm/settings` are deferred.
 
 #### Scenario: Staff searches and filters kind-scoped CRM lists with URL state
 
@@ -17,7 +17,8 @@ Mission Control MUST provide the `/crm` route family with kind-scoped lists (`/c
 
 - GIVEN a tenant has parties whose `party_kind` is `NULL` (not known)
 - WHEN staff opens `/crm/people`, `/crm/households`, or `/crm/organizations`
-- THEN unclassified parties are not silently labeled as `'person'` and remain distinguishable for explicit classification on `/crm`
+- THEN unclassified parties are absent from these lists and are never labeled as a person
+- AND `/crm` lists them with the kind "Not known" and offers a filter for them
 
 #### Scenario: Churches route pins organization records with org_type church
 
@@ -27,16 +28,16 @@ Mission Control MUST provide the `/crm` route family with kind-scoped lists (`/c
 
 #### Scenario: Staff inspects possible duplicates side by side on /crm/duplicates
 
-- GIVEN a tenant has open `donor_merge_candidates` pairs
-- WHEN authorized staff opens `/crm/duplicates`
-- THEN each candidate pair displays side-by-side record details and match signals within the tenant
-- AND no merge, undo, or shell purge executes from this surface
+- GIVEN a tenant has open `donor_merge_candidates` pairs that the caller may see
+- WHEN authorized staff opens `/crm/duplicates` and one of the pairs
+- THEN the pair opens in the one comparison that the Phase 4 merge workbench uses
+- AND opening and comparing a pair executes no merge, undo, or shell purge
 
-#### Scenario: Excluded routes, deferred routes, and legacy donor URLs are not served as aliases
+#### Scenario: Excluded and deferred routes are not served
 
-- GIVEN Phase 9 rejects `/crm/activity`, defers `/crm/files` (Phase 29) and `/crm/settings` (Phase 11/12), and retires pre-Phase-9 `?donor=` drawer URLs
-- WHEN a caller requests `/crm/activity` or a retired `?donor=` URL once the legacy surface is replaced
-- THEN no `/crm/activity` route exists and no redirect or alias preserves `?donor=` URL shapes
+- GIVEN Phase 9 rejects `/crm/activity` and defers `/crm/files` (Phase 29) and `/crm/settings` (Phase 11/12)
+- WHEN a caller requests one of these addresses
+- THEN no such route exists
 
 #### Scenario: Narrow surfaces do not expose staff CRM lists or duplicate queues
 
@@ -44,9 +45,32 @@ Mission Control MUST provide the `/crm` route family with kind-scoped lists (`/c
 - WHEN that user navigates their surface
 - THEN staff CRM lists, relationships, staff notes, and duplicate queues are unavailable on that surface
 
+### Requirement: Every CRM Record Has One Canonical Page
+
+Each kind MUST have a canonical detail route `/crm/<kind>/[id]` that renders one shared record shell. From a list the same shell MUST open in an intercepting drawer, and on direct navigation or refresh it MUST render as a full page. A record whose kind is not known MUST open in the same shell. URL shapes from before Phase 9, such as `?donor=`, MUST NOT remain as redirects or aliases.
+
+#### Scenario: A record opens as a drawer from a list and as a page from its address
+
+- GIVEN authorized staff can read a person, a household, an organization, and a record whose kind is not known
+- WHEN staff opens one of them from a list, and then opens the same address directly or refreshes it
+- THEN the list opens the record shell in a drawer, and the direct address renders the same shell as a full page
+- AND closing the drawer returns to the same list state
+
+#### Scenario: A record that the caller cannot read looks like one that does not exist
+
+- GIVEN a party of tenant B, or a party that the caller cannot read
+- WHEN staff of tenant A opens its address
+- THEN the answer is the same as for an address without a record
+
+#### Scenario: Old URL shapes end with the surface they belong to
+
+- GIVEN the CRM surface from before Phase 9 has been replaced
+- WHEN a caller opens one of its URL shapes, such as `?donor=`
+- THEN no redirect or alias leads from it to a record
+
 ### Requirement: One Global Search Finds Every CRM Record
 
-Mission Control MUST offer one global CRM search over party names and donor email and phone. Results MUST be grouped by kind, MUST stay inside the caller's tenant, and MUST NOT show a field the caller cannot read on the record itself.
+The existing Mission Control Cmd-K palette MUST offer one CRM record search over party names and donor email and phone, and MUST keep its navigation and fund search. Results MUST be grouped by kind and stay inside the caller's tenant. Member Care and giving-derived facts MUST stay out of index, matching, ranking, and snippets. A field outside the caller's record projection MUST NOT produce a match or disclose a record.
 
 #### Scenario: Staff finds a record of any kind through global search
 
@@ -54,6 +78,13 @@ Mission Control MUST offer one global CRM search over party names and donor emai
 - WHEN authorized staff enters at least two characters of a name, or of a donor's email or phone
 - THEN matching parties of the caller's tenant are returned grouped by kind, with unknown kinds in a group of their own
 - AND no result or snippet contains Member Care content, giving-derived facts, or a field the caller cannot read on the record itself
+
+#### Scenario: A hidden field never produces a match
+
+- GIVEN a record holds a value that the caller cannot read on the record itself
+- WHEN the caller searches for that value
+- THEN the record is not returned because of it
+- AND count, order, and highlighting give no hint that the value exists
 
 #### Scenario: Special characters and small typing errors still find the record
 

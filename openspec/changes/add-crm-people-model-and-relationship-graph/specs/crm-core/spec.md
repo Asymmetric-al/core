@@ -18,7 +18,7 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 
 - GIVEN a tenant creates a household or an organization subtype row
 - WHEN the subtype row is written
-- THEN its primary key `(tenant_id, id)` equals the owning `public.parties` row's `(tenant_id, id)`
+- THEN its key `(tenant_id, id)` equals the `(tenant_id, id)` of its `public.parties` row
 - AND a subtype row referencing a missing party or a party of a different `party_kind` is rejected
 
 #### Scenario: Church is modeled as an organization subtype
@@ -28,12 +28,13 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 - THEN `public.parties.party_kind` is `'org'` and the organization subtype carries `org_type = 'church'`
 - AND `'church'` is rejected as a `party_kind` value
 
-#### Scenario: Household cannot act as a legal donor on a gift
+#### Scenario: Household is never a legal donor or a ministry worker
 
 - GIVEN a party exists with `party_kind = 'household'`
-- WHEN any write attempts to bind a donor row to that household party or add a second donor key to a gift
-- THEN the database rejects the household donor binding
+- WHEN a write binds a donor row or a ministry worker row to that party, on insert or on update
+- THEN the database refuses the write
 - AND gifts retain a single hard-credit legal donor key (`donor_id`)
+- AND the household may still own a commitment with explicitly captured household intent
 
 #### Scenario: Merged state reads from the tombstone and lifecycle status stays closed
 
@@ -77,9 +78,9 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 #### Scenario: Unclassified party cannot be merged or redirected
 
 - GIVEN a party has `party_kind IS NULL`
-- WHEN a merge or redirect operation names that party as either the merged-away record or the surviving record
-- THEN the operation is refused
-- AND no `merged_into_party_id` pointer or redirect is written
+- WHEN a guarded command or a direct write names that party, or a donor of that party, as the merged or the surviving record in `merged_into_party_id` or `donor_merge_redirects`
+- THEN the database refuses the write
+- AND no pointer or redirect is stored
 
 #### Scenario: Reserved or non-canonical party_kind values are rejected
 
@@ -89,7 +90,7 @@ A CRM person MUST be a row of `public.parties` with no `persons` table or `perso
 
 ### Requirement: Relationship Graph Uses Single Time-Bound Edges And Derived Views
 
-Stored relationships MUST use one canonical time-bound row per edge in `crm_relationships`, ended rather than deleted, never mirrored pairs, typed by a seeded `crm_relationship_types` catalog that blocks derived kinds. Supports (`supports_policy_v1`), `household_members`, and `org_contacts` MUST be `security_invoker` views with provenance. Derived edges and derived display roles MUST NOT grant permissions; `authz.memberships` alone grants permissions.
+Stored relationships MUST use one time-bound row per edge in `crm_relationships`, ended rather than deleted, never mirrored, typed by a seeded catalog that blocks derived kinds. Separately named `security_invoker` views MUST derive supports (`supports_policy_v1`), household membership from `household_members`, and contacts from `org_contacts`, with provenance. Relationships and derived display roles MUST NOT grant or widen access.
 
 #### Scenario: Stored edge writes one canonical row and ends without deleting
 
@@ -115,7 +116,8 @@ Stored relationships MUST use one canonical time-bound row per edge in `crm_rela
 
 - GIVEN a party appears in `household_members`, `org_contacts`, `crm_relationships`, or the derived-roles view `(party_id, role_key, since, until, provenance)`
 - WHEN authorization evaluates portal, staff, or data access for a login
-- THEN `authz.memberships` alone determines permissions
+- THEN the decision uses the selected active assignment and the existing capability, tenant, Legal Entity, subject, purpose, and projection checks
+- AND no CRM relationship or derived display role grants access or widens an existing grant
 - AND `packages/auth` has zero import dependency on the derived-roles view
 
 #### Scenario: Household memberships stay grandfathered and future groups wait for Phase 37
@@ -133,14 +135,21 @@ Stored relationships MUST use one canonical time-bound row per edge in `crm_rela
 
 ### Requirement: Possible Duplicates Are Shown Side By Side Without Merging
 
-Possible duplicate donor pairs MUST be stored in `donor_merge_candidates` within one tenant; `crm_merge_candidates` MUST NOT be extended. Staff MUST be able to inspect candidate pairs side by side with match signals inside their tenant without executing a merge, undo, or purge. Candidate pairs MUST never auto-merge or span tenants.
+Possible duplicate donor pairs MUST be stored in `donor_merge_candidates` within one tenant and MUST NOT merge by themselves. Staff MUST be able to compare an open pair side by side when they can read both surviving records, showing only permitted fields and approved match explanations, without executing a merge, undo, or purge. A pair with a protected person MUST be left out without a trace.
 
 #### Scenario: Staff compares possible duplicate pairs side by side without merging
 
-- GIVEN tenant A has an open `donor_merge_candidates` pair with match signals
-- WHEN an authorized staff member of tenant A opens duplicate review
-- THEN both candidate records and their differing fields and match signals are displayed side by side
+- GIVEN tenant A has an open `donor_merge_candidates` pair whose donors resolve to two distinct surviving records that the caller can read
+- WHEN an authorized staff member of tenant A opens the pair
+- THEN both records are displayed side by side with the differing fields that the caller can read on the records themselves and with approved match explanations
 - AND no merge, undo, or shell purge executes from this review
+
+#### Scenario: A pair that the caller may not see leaves no trace
+
+- GIVEN an open pair in which an original or surviving donor is a protected person, a record is not readable by the caller, or both donors resolve to one survivor
+- WHEN staff opens duplicate review
+- THEN the pair is absent from the list, its count, and its filter options
+- AND no name, identifier, or match signal of the pair is returned
 
 #### Scenario: Unclassified candidate record is flagged as not mergeable
 

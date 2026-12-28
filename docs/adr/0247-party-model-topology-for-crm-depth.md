@@ -23,7 +23,8 @@ expensive mistakes in CRM engineering. Salesforce Nonprofit Success Pack's
 household-account model forced a full re-platform to Nonprofit Cloud, and SAP
 Customer-Vendor Integration (CVI) required multi-year migrations once customers
 and vendors had diverged from Business Partners. Locking the party and
-relationship topology at zero shipped party data avoids that retrofit.
+relationship topology before organizations hold large amounts of party data
+avoids that retrofit.
 
 Several adjacent decisions are already settled and are linked rather than
 re-decided here:
@@ -77,17 +78,29 @@ topology rulings.
   owner's ruling of 28 December 2026:
   - `party_kind` may be `NULL`, meaning the kind is **not known**.
   - Only a documented fact fills `party_kind`, never a guess from a default.
+    These are the documented facts:
+    - staff state the kind of the record;
+    - the imported file states it;
+    - the record is a ministry worker's, which makes it a person;
+    - the donor record was created as a church, a foundation, or an
+      organization.
+
+    The default value `individual` of `donors.type` is not a fact, and neither
+    is a word in a name.
+
   - Once `party_kind` is set to a non-null value, it never changes.
-  - A household is created as a household. A record that already exists never
-    becomes one, because every such record is somebody's donor or worker record,
-    and a household is a group of people that neither gives nor works.
-  - A party whose `party_kind` is `NULL` can be neither merged nor redirected
-    (refused as either source or surviving target).
+  - A household is created as a household, together with its subtype row, from
+    documented household evidence. A record that already exists never becomes
+    one. Binding a donor or a ministry worker to a household is refused, on
+    insert and on update.
+  - A party whose `party_kind` is `NULL` can be neither merged nor redirected,
+    neither as the merged record nor as the surviving one.
 - **Shared-PK subtypes for households and organizations.** Planned `households`
-  and organization subtype tables share the party's primary key `(tenant_id, id)`
-  with a kind-matched composite foreign key `(tenant_id, id, party_kind)` to
-  `public.parties (tenant_id, id, party_kind)`. A subtype row IS its party,
-  never a second record.
+  and organization subtype tables share the party's `id`. Within a tenant the
+  party is identified by its existing unique key `(tenant_id, id)`, and the
+  subtype row references it through a kind-matched composite foreign key
+  `(tenant_id, id, party_kind)` to `public.parties (tenant_id, id, party_kind)`.
+  A subtype row IS its party, never a second record.
 - **Churches are organizations.** Church is not a `party_kind`. A church is an
   organization (`party_kind = 'org'`) with `org_type = 'church'` on the
   organization subtype, where `org_type` is `TEXT` with a named `CHECK`
@@ -96,7 +109,9 @@ topology rulings.
 - **Donor binding.** Every donor has exactly one party through `donors.party_id`
   (`NOT NULL`, composite `(tenant_id, party_id)` FK to `public.parties`, already
   enforced on `develop`). There is no second donor key on gifts. A household is
-  never the legal donor on a gift and cannot be a donor's party.
+  never the legal donor on a gift and cannot be a donor's party. It may own a
+  commitment with explicitly captured household intent (Phase 16) and may
+  receive recognition.
   `donors.party_type` and `donors.person_id` are never created. Frozen receipt
   snapshots copy the resolved `party_kind` (and `org_type` for organization
   legal donors) at issuance; a frozen copy is never live dual truth.
@@ -109,9 +124,15 @@ topology rulings.
     and is never a `lifecycle_status` value (PRD A12 guardrail).
   - `parties.tags` stores flat labels on the party spine; tag taxonomy stays in
     Phase 11.
-  - `parties.merged_into_party_id` is a nullable composite same-tenant foreign
-    key to `public.parties` (no self-pointer; same non-null `party_kind`;
-    refused when either party's `party_kind` is `NULL`).
+  - `parties.merged_into_party_id` is a nullable pointer to the surviving party
+    of the same tenant and the same kind, through the composite foreign key
+    `(tenant_id, merged_into_party_id, party_kind)`. A row never points at
+    itself. Postgres does not check such a key while one of its columns is
+    empty, so `CHECK (merged_into_party_id IS NULL OR party_kind IS NOT NULL)`
+    is required beside it.
+  - `donor_merge_redirects` is the separate donor-level redirect. The same rule
+    holds there through each donor's party, for direct writes as well as for
+    commands.
 - **Duplicate candidate store.** `public.donor_merge_candidates` is the store
   for possible duplicates. `crm_merge_candidates` is not extended (and was
   dropped on `develop` in `20261121030001_drop_crm_merge_candidates.sql`).
@@ -154,11 +175,12 @@ topology rulings.
 
 ### 4. Derived edges and derived roles are read-only views and never grant permissions (PRD A6–A7, section D)
 
-- **Derived edges.** Supports, household membership (`household_members`), and
-  organization contacts (`org_contacts`) are `security_invoker = true` SQL
-  views, never persisted as `crm_relationships` rows. They merge with stored
-  edges in one `UNION ALL` read surface with provenance labels and keyset
-  pagination.
+- **Derived edges.** Three separately named `security_invoker = true` views
+  derive supports, household membership from the table `household_members`, and
+  organization contacts from the table `org_contacts`. Those two tables own the
+  time-bound source records. No derived edge is stored as a `crm_relationships`
+  row. Derived and stored edges meet in one `UNION ALL` read surface with
+  provenance labels and stable keyset pagination.
 - **Supports policy.** The supports edge follows a named, versioned policy
   (`supports_policy_v1`: a settled, adjustment-folded gift in the trailing 365
   days, or eligible current recurring intent, or an explicitly qualifying
@@ -176,10 +198,13 @@ topology rulings.
 - **Frozen view contract.** The derived-roles view output shape
   `(party_id, role_key, since, until, provenance)` is a frozen contract verified
   by a schema-shape unit test.
-- **Authorization boundary.** **`authz.memberships` alone gives permissions.**
-  Derived edges and derived roles never grant a permission, portal access, or
-  data visibility. A CI dependency gate prevents `packages/auth` from importing
-  the derived-roles view, paired with a runtime negative test.
+- **Authorization boundary.** `authz.memberships` remains the source of a
+  person's roles in a tenant. Authorization uses the selected active assignment
+  and the existing capability, tenant, Legal Entity, subject, purpose, and
+  projection checks. **CRM relationships and derived display roles never grant
+  access and never widen an existing grant.** A CI dependency gate prevents
+  `packages/auth` from importing the derived-roles view, paired with a runtime
+  negative test.
 - `applicant` is a reserved mobilization domain table, not a role row.
 
 ### 5. Groups guardrail: `household_members` grandfathered once; future group kinds wait for Phase 37 (PRD A8)
@@ -205,6 +230,9 @@ topology and are never weakened:
   `ENABLE` and `FORCE ROW LEVEL SECURITY`, the `tenant_guard_isolation` policy,
   and explicit `REVOKE`/`GRANT`. Server work follows ADR-0224 and the command
   lane of `docs/security/tenant-guard.md`. `withTenant` takes no new callers.
+- **One transaction per change (PRD A17).** A staff-facing CRM change, its
+  `crm_audit_events` row, and the `crm_activity_events` row it requires commit
+  together or not at all.
 - **Member Care exclusion.** `member_care_private_notes` and Member Care cases
   remain sealed by RLS and structurally absent from general CRM notes,
   relationships, timeline, Overview, and search (zero care-case existence
@@ -266,8 +294,8 @@ Rejected alternatives map directly to documented failure modes:
 - Phase 7 and Phase 9 build on the live `public.parties` table on `develop`
   without re-creating `persons` or adding `donors.party_type`.
 - Imports and legacy paths that lack a documented kind leave `party_kind` as
-  `NULL` until staff or a documented source classifies the party; merge and
-  redirect commands must reject `party_kind IS NULL` at either endpoint.
+  `NULL` until staff or a documented source classifies the party. The database
+  refuses a merge or redirect with an unknown kind at either end.
 - Every future relationship screen, derived view, and staff list reads one
   tenant-scoped party spine and one `UNION ALL` graph surface with explicit
   provenance and caller-token or guarded-command enforcement.

@@ -25,15 +25,15 @@ repository's apps, packages, database objects, and security boundaries.
   (`org_profiles`), and `org_contacts` under composite tenant keys, FORCE RLS,
   and guarded commands.
 - Add `crm_relationship_types` (seeded catalog rejecting derived kinds) and
-  `crm_relationships` (single time-bound edge), plus `security_invoker = true`
-  derived edge views (`supports_policy_v1`, `household_members`, `org_contacts`),
-  one `UNION ALL` relationship read surface with provenance, and the frozen
-  derived-roles view.
-- Deliver kind-scoped Mission Control staff lists (`/crm/people`,
-  `/crm/households`, `/crm/organizations`, `/crm/churches`) with search,
-  filters, URL state, and parameterized keyset pagination, one global CRM
-  search, and side-by-side duplicate review over `donor_merge_candidates`
-  without merging.
+  `crm_relationships` (single time-bound edge), plus three separately named
+  `security_invoker = true` views that derive supports, household membership, and
+  organization contacts, one `UNION ALL` relationship read surface with
+  provenance, and the frozen derived-roles view.
+- Deliver Mission Control staff lists (`/crm` for every record, and
+  `/crm/people`, `/crm/households`, `/crm/organizations`, `/crm/churches`) with
+  search, filters, URL state, and parameterized keyset pagination, one CRM record
+  search in the existing Cmd-K palette, and side-by-side duplicate review over
+  `donor_merge_candidates` without merging.
 - Complete the route family with the per-kind detail pages and `@drawer` shell,
   party-keyed notes and activity, the relationship and task queues, and governed
   list export.
@@ -57,28 +57,40 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
 - **Parties supertype and shared-PK subtypes:** `public.parties` holds every
   person, household, organization, and unclassified ("not known") record. A
   person has no subtype table (`persons` is retired). `households` and
-  `org_profiles` share `(tenant_id, id)` with `public.parties` through a
-  kind-matched composite foreign key `(tenant_id, id, party_kind)`.
+  `org_profiles` share the `id` of their party, identified within the tenant by
+  the unique key `(tenant_id, id)`, through a kind-matched composite foreign key
+  `(tenant_id, id, party_kind)`.
 - **"Not known" `party_kind` (`NULL`):** `party_kind` is nullable (`TEXT` +
   `CHECK (party_kind IN ('person', 'household', 'org'))`). A trigger prevents
   changing `party_kind` once it is non-null, and refuses `'household'` on a row
-  that already exists. A household is therefore always created as one, and no
-  concurrent write can leave a donor or worker on a household. Merge and redirect constraints and
-  commands refuse any party with `party_kind IS NULL` as source or target.
-- **Donor binding:** `donors.party_id` (`NOT NULL`, composite same-tenant FK)
-  stays the sole donor-to-party link; a constraint trigger refuses binding a
-  donor to a `party_kind = 'household'` party. Gifts keep a single legal-donor
-  key (`donor_id`).
+  that already exists. A household party and its subtype row are created together
+  from documented household evidence.
+- **Merge and redirect safety:** the same-kind foreign key and
+  `CHECK (merged_into_party_id IS NULL OR party_kind IS NOT NULL)` refuse a merge
+  with an unknown kind at either end. `donor_merge_redirects` follows the same
+  rule through each donor's party. Both hold for direct writes, not only for
+  commands.
+- **Donor and worker binding:** `donors.party_id` (`NOT NULL`, composite
+  same-tenant FK) stays the sole donor-to-party link. Triggers refuse a
+  `party_kind = 'household'` party for a donor and for a ministry worker, on
+  insert and on update, and a worker's party is always a person. Gifts keep a
+  single legal-donor key (`donor_id`). A household may own a commitment with
+  explicitly captured household intent.
 - **Relationships and derived views:** `crm_relationships` stores one canonical
   time-bound row per edge (never mirrored pairs; ended with `ended_at`).
   `crm_relationship_types` blocks derived kinds at DB (`CHECK`), API, and test
-  layers. Derived views (`security_invoker = true`) compute supports under
-  `supports_policy_v1`, `household_members`, and `org_contacts`, and union with
-  stored edges carrying provenance. Derived display roles expose the frozen
+  layers. Three derived views (`security_invoker = true`, each with a name of its
+  own) compute supports under `supports_policy_v1`, household membership from the
+  table `household_members`, and contacts from the table `org_contacts`, and union
+  with stored edges carrying provenance. Derived display roles expose the frozen
   contract `(party_id, role_key, since, until, provenance)` and never feed
   `packages/auth`.
 - **Duplicate review:** `public.donor_merge_candidates` is the read source for
-  side-by-side duplicate review. `crm_merge_candidates` stays dropped.
+  side-by-side duplicate review. `crm_merge_candidates` stays dropped. The read
+  runs on the caller's token and leaves out, without a trace, a pair with a
+  protected person, with a record the caller cannot read, or with only one
+  surviving record. `/crm/duplicates` opens the one comparison that the Phase 4
+  merge workbench uses.
 
 ### 2. Affected apps, packages, APIs, and stores (planned)
 
@@ -95,11 +107,13 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   app routes stay thin.
 - **Database types/hooks (`packages/database/`):** generated database types
   (`bun run db:types`) and route-backed hooks; no browser database client.
-- **Admin UI (`apps/admin/app/(app)/crm/`):** `/crm/people`, `/crm/households`,
-  `/crm/organizations`, `/crm/churches` (the organization list with `org_type`
-  pinned to church), and the global CRM search palette (using shared `@asym/ui` `base-maia` / `DataTableResponsive`
-  primitives, URL-as-state, Next.js App Router layout + Suspense), and
-  `/crm/duplicates` side-by-side comparison view without merge actions.
+- **Admin UI (`apps/admin/app/(app)/crm/`):** `/crm`, `/crm/people`,
+  `/crm/households`, `/crm/organizations`, and `/crm/churches` (the organization
+  list with `org_type` pinned to church) on one list engine, using shared
+  `@asym/ui` `base-maia` / `DataTableResponsive` primitives, URL-as-state, and
+  Next.js App Router layout + Suspense; the CRM record search in the existing
+  Cmd-K palette, which keeps its navigation and fund search; and
+  `/crm/duplicates` with the shared comparison and no merge action.
 - **Later tasks of this change:** per-kind detail routes + `@drawer` record
   shell, party-keyed `crm_notes`, the `crm_activity_events` timeline,
   `/crm/relationships`, `/crm/tasks`, and governed list CSV export (ADR-0212).
@@ -114,11 +128,18 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   governed mutations run as `tenant_guard`-owned `SECURITY DEFINER` SQL
   commands with `SET search_path = ''` and explicit capability checks per
   `docs/security/tenant-guard.md`. `withTenant` takes no new callers.
-- **Authorization and privacy:** `authz.memberships` alone grants permissions
-  (enforced by CI import gate forbidding `packages/auth` from importing derived
-  roles); giving-derived edges require FINANCE visibility and honor anonymity;
-  Member Care remains absent from every CRM read, count, filter, and search;
-  no staff card-data entry surface is introduced (PRD A11).
+- **Authorization and privacy:** authorization keeps its existing sources: the
+  selected active assignment from `authz.memberships` with the capability, tenant,
+  Legal Entity, subject, purpose, and projection checks. CRM relationships and
+  derived display roles never grant or widen access (a CI import gate forbids
+  `packages/auth` from importing derived roles). Giving-derived edges require
+  FINANCE visibility and honor anonymity; Member Care remains absent from every
+  CRM read, count, filter, and search; a field the caller cannot read never
+  produces a search match; no staff card-data entry surface is introduced
+  (PRD A11).
+- **One transaction per change (PRD A17):** a staff-facing change, its
+  `crm_audit_events` row, and the `crm_activity_events` row it requires commit
+  together or not at all.
 
 ## Risks / Trade-offs
 
@@ -144,9 +165,10 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   (forward -> rollback -> forward catalog equality).
 - **Verification:** red-green-refactor TDD with two-tenant real-database tests
   for every new table, trigger, view, and guarded command; permanent negative
-  tests for unknown-kind merge/redirect refusal, immutability, household-as-donor
-  refusal, derived-kind catalog rejection, FINANCE visibility/anonymity,
-  Member Care exclusion, authz import gate, and `, % ( )` keyset round-trip.
+  tests for unknown-kind merge/redirect refusal, immutability, refusal of a
+  household as a donor's or worker's party, derived-kind catalog rejection,
+  FINANCE visibility/anonymity, Member Care exclusion, hidden duplicate pairs,
+  authz import gate, and `, % ( )` keyset round-trip.
 - **Rollback:** before real tenant data exists in the new tables, each slice's
   guarded rollback script reverses its objects cleanly; after real data ships,
   migrations are forward-only.

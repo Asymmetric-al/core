@@ -154,7 +154,8 @@ questions**. Benchmark source root: `https://sitestacker.training`.
   and role views, kind-scoped staff lists (`/crm/people`, `/crm/households`,
   `/crm/organizations`, `/crm/churches`), side-by-side duplicate review
   (`/crm/duplicates`), the record shell, party-keyed notes/activity/timeline,
-  and Cmd-K search are unbuilt. The historical May 2026 `phase-05` file records
+  and the CRM record search in the existing Cmd-K palette are unbuilt. The
+  historical May 2026 `phase-05` file records
   an earlier Twenty-era slice and is not Phase 9 build evidence.
 - **Status update discipline:** Built-vs-planned flips happen **at build time**
   per the Phase 0 Built/Live/Confirmed discipline, and the final flip to `Built`

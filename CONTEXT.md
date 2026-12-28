@@ -2272,8 +2272,8 @@ merging or redirecting an unclassified party
 A time-bound membership linking a person party to a household party
 (`household_members`), carrying role (`spouse`, `partner`, `child`) and include
 flags. Ended via `ended_at` rather than deleted; grandfathered for households
-only (not the template for Phase 37 groups). Grants zero portal access or
-permissions (`authz.memberships` alone grants permissions).
+only (not the template for Phase 37 groups). Grants no portal access and no
+permission.
 _Avoid_: household account absorbing persons, household membership as portal
 access, copying household_members for teams
 
@@ -2287,12 +2287,14 @@ _Avoid_: org contact as legal donor, org contact as authorization grant,
 storing org contacts in crm_relationships
 
 **Surviving record**:
-The single canonical party (or donor) kept after a non-destructive merge. The
-merged-away record is never deleted; its tombstone pointer
-(`merged_into_party_id`) points to the surviving record, and `merged` state is
-read from that pointer rather than stored in `lifecycle_status`. A party whose
-kind is not known cannot be a merged or surviving record.
-_Avoid_: merged as a lifecycle status, destructive delete of merged records,
+The canonical record kept after a deliberate same-tenant merge. A merged party
+points to its survivor through `merged_into_party_id`, and `merged` is read from
+that pointer rather than stored in `lifecycle_status`. Donor redirects keep their
+own donor-level lineage. A merge keeps the losing record. Only a separately
+authorized, completeness-gated purge may remove an unneeded one, which gives up
+Undo and keeps audit, lineage, and frozen history. Neither end of a merge may
+have an unknown kind.
+_Avoid_: merged as a lifecycle status, a merge that deletes the losing record,
 merging an unclassified party
 
 **Restricted start** (Phase 28 D1):
@@ -2593,8 +2595,7 @@ A stored edge is a `crm_relationships` row — one canonical, typed, time-bound
 row per relationship, ended rather than deleted, never a mirrored reciprocal
 pair. A derived edge is a read-only view computed from source truth (supports
 from the giving ledger, household membership, organization contacts), never
-persisted as a row and never granting a permission (`authz.memberships` alone
-grants permissions).
+persisted as a row and never granting or widening access.
 _Avoid_: persisting derived kinds, reciprocal mirror records, hard-deleting
 relationships, edges as permissions, edges for gift-level facts
 
