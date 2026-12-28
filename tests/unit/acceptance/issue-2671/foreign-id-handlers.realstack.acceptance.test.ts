@@ -13,9 +13,12 @@ import {
   vi,
 } from "vitest";
 
+import { PATCH as editComment } from "../../../../packages/api/src/admin/comments/comment";
 import { GET as readGift } from "../../../../packages/api/src/admin/contribution-operations/route";
 import { relinkPOST as relinkGift } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { GET as readPerson } from "../../../../packages/api/src/admin/crm/detail";
+import { DELETE_NAMED_VIEW as deleteNamedView } from "../../../../packages/api/src/admin/crm/table-preferences/route";
+import { DELETE as deleteLocation } from "../../../../packages/api/src/admin/locations/index";
 import { GET as readCareProfile } from "../../../../packages/api/src/admin/member-care/directory-detail";
 import {
   DELETE as endCareEmergency,
@@ -44,9 +47,17 @@ import {
   POST as startSealedCase,
 } from "../../../../packages/api/src/admin/member-care/sealed-cases";
 import { POST as endMembership } from "../../../../packages/api/src/admin/members/revoke";
+import { POST as saveAutomationRule } from "../../../../packages/api/src/admin/mission-control-automations/route";
+import { GET as readAdminPost } from "../../../../packages/api/src/admin/posts/post";
 import { POST as renameSite } from "../../../../packages/api/src/admin/sites/identity";
+import { PATCH as updateInboundRoute } from "../../../../packages/api/src/admin/support-hub/inbound-route";
 import { POST as transferConversation } from "../../../../packages/api/src/admin/support-hub/transfer";
+import { GET as readSupportTicket } from "../../../../packages/api/src/admin/support/ticket";
 import { cancelRecurring as stopMonthlyGift } from "../../../../packages/api/src/donor-portal/recurring-routes";
+import { DELETE as deleteEveMemory } from "../../../../packages/api/src/eve/admin-memory/route";
+import { POST as mutateEveLaunch } from "../../../../packages/api/src/eve/launch-readiness/route";
+import { POST as mutateEveRetention } from "../../../../packages/api/src/eve/retention/route";
+import { GET as readMissionaryMetrics } from "../../../../packages/api/src/missionaries/metrics";
 import { PATCH as changeSupporter } from "../../../../packages/api/src/missionary-portal/donor";
 import { PATCH as changeTask } from "../../../../packages/api/src/missionary-portal/task";
 import { GET as readComments } from "../../../../packages/api/src/posts/comments";
@@ -68,6 +79,7 @@ import type { JsonObject } from "@asym/database/types";
 vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "foreign-id-sweep");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "foreign-id-sweep-service-role");
 });
 
 type Send = (method: string, path: string, body?: JsonObject) => NextRequest;
@@ -103,6 +115,142 @@ const ROUTES: RouteCase[] = [
       endMembership(
         send("POST", "/admin/members/revoke", {
           membershipId: valueOf(target, "authz.memberships"),
+          reason: "Sweep",
+        }),
+      ),
+  },
+  {
+    family: "Mission Control CRM",
+    act: "delete a named table view",
+    kind: "staff",
+    call: (target, send) => {
+      const viewId = valueOf(target, "public.crm_table_named_views");
+
+      return deleteNamedView(
+        send(
+          "DELETE",
+          `/admin/crm/table-preferences/views/${viewId}?tableId=crm.giftHistory`,
+        ),
+        { params: Promise.resolve({ viewId }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control comments",
+    act: "edit a comment",
+    kind: "staff",
+    call: (target, send) => {
+      const commentId = valueOf(target, "public.post_comments");
+
+      return editComment(
+        send("PATCH", `/admin/comments/${commentId}`, { content: "Sweep" }),
+        { params: Promise.resolve({ commentId }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control posts",
+    act: "read a post",
+    kind: "staff",
+    call: (target, send) => {
+      const postId = valueOf(target, "public.posts");
+
+      return readAdminPost(send("GET", `/admin/posts/${postId}`), {
+        params: Promise.resolve({ postId }),
+      });
+    },
+  },
+  {
+    family: "Mission Control locations",
+    act: "delete a location",
+    kind: "staff",
+    call: (target, send) =>
+      deleteLocation(
+        send("DELETE", "/admin/locations", {
+          id: valueOf(target, "public.locations"),
+        }),
+      ),
+  },
+  {
+    family: "Mission Control support tickets",
+    act: "read a ticket",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "public.support_tickets", "public_id");
+
+      return readSupportTicket(send("GET", `/admin/support/tickets/${id}`), {
+        params: Promise.resolve({ id }),
+      });
+    },
+  },
+  {
+    family: "Mission Control support hub",
+    act: "update an inbound route",
+    kind: "operator",
+    call: (target, send) => {
+      const routeId = valueOf(target, "public.support_inbound_routes");
+
+      return updateInboundRoute(
+        send("PATCH", `/admin/support-hub/inbound-routes/${routeId}`, {
+          isActive: false,
+        }),
+        { params: Promise.resolve({ routeId }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control automations",
+    act: "update an automation rule",
+    kind: "operator",
+    call: (target, send) =>
+      saveAutomationRule(
+        send("POST", "/admin/mission-control-automations", {
+          id: valueOf(target, "public.mission_control_automation_rules"),
+          name: "Sweep rule",
+          mode: "simple",
+          trigger: { kind: "contribution_issue_created" },
+          conditions: [{ kind: "always" }],
+          actions: [{ kind: "create_task", issueType: "receipt_failed" }],
+          runMode: "review_first",
+          enabled: false,
+        }),
+      ),
+  },
+  {
+    family: "Mission Control missionaries",
+    act: "read missionary metrics",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "public.missionaries");
+
+      return readMissionaryMetrics(send("GET", `/missionaries/${id}/metrics`), {
+        params: Promise.resolve({ id }),
+      });
+    },
+  },
+  {
+    family: "Eve admin memory",
+    act: "delete a memory entry",
+    kind: "operator",
+    call: (target, send) =>
+      deleteEveMemory(
+        send("DELETE", "/eve/admin-memory", {
+          entryId: valueOf(target, "public.eve_admin_memory_entries"),
+          expectedVersion: Number(
+            valueOf(target, "public.eve_admin_memory_entries", "version"),
+          ),
+        }),
+      ),
+  },
+  {
+    family: "Eve retention",
+    act: "clear a retention hold",
+    kind: "operator",
+    call: (target, send) =>
+      mutateEveRetention(
+        send("POST", "/eve/retention", {
+          action: "clear_hold",
+          holdId: valueOf(target, "public.eve_retention_holds"),
           reason: "Sweep",
         }),
       ),
@@ -638,5 +786,49 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
     });
+
+    it(
+      "Eve launch readiness (withPlatformOperation): refuses a foreign grantee without touching the service-role client",
+      LONG,
+      async () => {
+        const { north, south } = sweep.organizations;
+
+        const route: RouteCase = {
+          family: "Eve launch readiness",
+          act: "grant permission to a foreign profile",
+          kind: "operator",
+          call: (target, send) =>
+            mutateEveLaunch(
+              send("POST", "/eve/launch-readiness", {
+                kind: "permission",
+                profileId: valueOf(target, "operator profile"),
+                permission: "release.review",
+                enabled: true,
+                reason: "Sweep grant",
+              }),
+            ),
+        };
+
+        for (const [own, foreign] of [
+          [north, south],
+          [south, north],
+        ] as const) {
+          await expect(answerTo(route, own, foreign)).resolves.toEqual({
+            unexpected: [],
+            status: 404,
+            shown: [],
+            wrote: [],
+          });
+          await expect(answerTo(route, own, foreign, foreign)).resolves.toEqual(
+            {
+              unexpected: [],
+              status: 401,
+              shown: [],
+              wrote: [],
+            },
+          );
+        }
+      },
+    );
   },
 );
