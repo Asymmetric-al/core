@@ -1,9 +1,10 @@
 {
   "reasons": [
-    "AL-2899 (20270357366577): the handover from Support to Member Care seals a conversation in three private tables that no other login can reach, and removes it from Support. The two withdraw functions run as their owner because tenant_guard may not delete Support rows; each checks the organization setting and refuses unless a sealed copy exists. The two mail readers run as the caller and match received addresses against writers in open intakes. The other private functions answer whether one received mail was sealed and store how many files it had."
+    "AL-2899 (20270357366577): the handover from Support to Member Care seals a conversation in three private tables that no other login can reach, and removes it from Support. The two withdraw functions run as their owner because tenant_guard may not delete Support rows; each checks the organization setting and refuses unless a sealed copy exists. Three mail helpers run as the caller. They read reply identifiers and compare addresses with writers in open intakes. The other private functions answer whether one received mail was sealed and store how many files it had."
   ],
   "entries": [
     "private.inbound_email_is_withdrawn(uuid,uuid) EXECUTE",
+    "private.mail_reply_ids(text[]) EXECUTE",
     "private.mail_sender(text) EXECUTE",
     "private.open_care_senders(uuid) EXECUTE",
     "private.record_withdrawn_mail_files(uuid,uuid,text,integer,integer,text) EXECUTE",
@@ -12,7 +13,6 @@
     "tenant_guard.holds_care_access(uuid,uuid) EXECUTE",
     "tenant_guard.lock_sealed_care_intake(uuid,uuid,uuid) EXECUTE",
     "tenant_guard.lock_support_handover(uuid,boolean) EXECUTE",
-    "tenant_guard.mail_reply_ids(text[]) EXECUTE",
     "tenant_guard.mail_thread_key(text,text) EXECUTE",
     "tenant_guard.seal_later_reply(uuid,uuid,uuid) EXECUTE",
     "tenant_guard.seal_received_mail(uuid,uuid,uuid,boolean) EXECUTE",

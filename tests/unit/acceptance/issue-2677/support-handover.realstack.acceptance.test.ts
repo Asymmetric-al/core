@@ -2264,6 +2264,84 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
+    it.each(["empty", "transport", "available"] as const)(
+      "keeps a new writer's reply to a closed intake private after empty text, then %s",
+      (last) =>
+        tx(async (tenant) => {
+          const { intake } = await handedOver(tenant);
+          await ok("CARER", "set_sealed_care_intake_closed", [intake, true]);
+          const from = "new-writer@outside.example.test";
+          const inbound = await receive(db, tenant, { from });
+
+          const ordinary = await receive(db, tenant, {
+            from: "other@outside.example.test",
+          });
+
+          const messageId = "<no-text@outside.example.test>";
+
+          const attempt = (empty: boolean) =>
+            work(db, "inbound_email_record_body", [
+              tenant,
+              inbound,
+              "attempt_failed",
+              empty ? 1 : 2,
+              null,
+              null,
+              empty ? messageId : null,
+              empty && last !== "transport" ? FIRST_MAIL : null,
+              empty && last === "transport" ? [OUR_REPLY] : null,
+              empty ? "provider returned empty body" : "unavailable",
+            ]);
+
+          const attempts =
+            last === "transport" ? ["empty", "transport"] : ["empty"];
+
+          for (const response of attempts) {
+            await expect(attempt(response === "empty")).resolves.toMatchObject({
+              code: null,
+              r: { updated: true },
+            });
+            await checkSenderWhileFetching(inbound, ordinary);
+          }
+
+          const finish =
+            last === "available"
+              ? readBody(db, tenant, inbound, {
+                  from,
+                  messageId,
+                  answers: FIRST_MAIL,
+                  text: "Text arrived",
+                })
+              : failBody(tenant, inbound);
+
+          await expect(finish).resolves.toMatchObject({
+            code: null,
+            r: { updated: true },
+          });
+          await failBody(tenant, inbound);
+          await expect(
+            expectPlace(tenant, inbound, "care"),
+          ).resolves.toMatchObject({ id: intake });
+          await expect(intakes("CARER")).resolves.toMatchObject({
+            items: [{ id: intake, new_reply: true, closed_at: null }],
+          });
+
+          const expectedText = {
+            empty: "This email contained no text.",
+            transport: "The message text could not be fetched.",
+            available: "Text arrived",
+          };
+
+          expect((await messages(intake)).at(-1)).toMatchObject({
+            text: expectedText[last],
+          });
+          const next = await deliver(db, tenant, { from, answers: messageId });
+          await expect(
+            expectPlace(tenant, next.inbound, "care"),
+          ).resolves.toMatchObject({ id: intake });
+        }),
+    );
+
     it.each(["before", "after"])(
       "protects a known sender during retrieval and makes a failed fetch readable %s handover",
       (order) =>

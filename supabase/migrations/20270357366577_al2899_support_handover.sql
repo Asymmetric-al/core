@@ -20,6 +20,8 @@
 --    follows it, whatever the inbox. Conflicting references that include
 --    Care, or a possible reply from a sender in an open intake, go to Care
 --    separately. Otherwise Support can act even if a parent never arrives.
+--    Even an empty body can carry reply headers. Keep them through retries
+--    and protect the reply until its text arrives or retrieval ends.
 -- 4. Who receives: people with live Member Care access whom a colleague with
 --    that access named. An intake waits for them all. Once a carer starts a
 --    sealed case from it, it belongs to the participants of that case.
@@ -294,6 +296,28 @@ ALTER FUNCTION private.open_care_senders(UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.open_care_senders(UUID) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.open_care_senders(UUID) TO tenant_guard;
 
+CREATE FUNCTION private.mail_reply_ids(p_headers TEXT[])
+RETURNS TEXT[]
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT ARRAY(
+    SELECT DISTINCT candidate
+      FROM pg_catalog.regexp_split_to_table(
+        pg_catalog.array_to_string(p_headers, ' '), '[[:space:]]+|(?<=>)(?=<)'
+      ) AS candidate
+     WHERE candidate <> ''
+  );
+$$;
+
+COMMENT ON FUNCTION private.mail_reply_ids(TEXT[]) IS
+  'Every message id in In-Reply-To and References, including several in a single header (AL-2899).';
+ALTER FUNCTION private.mail_reply_ids(TEXT[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.mail_reply_ids(TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.mail_reply_ids(TEXT[]) TO tenant_guard;
+
 -- The policy cannot expose the list of writers or of excluded messages.
 -- Give staff only the ids of unfinished fetches they may already see.
 CREATE FUNCTION authz.staff_pending_support_mail()
@@ -312,6 +336,13 @@ AS $$
      AND NOT EXISTS (
        SELECT 1 FROM private.open_care_senders((SELECT authz.current_tenant_id())) AS writer
         WHERE writer.address = private.mail_sender(i.from_email)
+     )
+     AND NOT EXISTS (
+       SELECT 1 FROM private.sealed_care_intake_messages AS m
+        WHERE m.tenant_id = i.tenant_id
+          AND m.message_id_header = ANY (
+            private.mail_reply_ids(i.references_headers || i.in_reply_to_header)
+          )
      );
 $$;
 
@@ -935,28 +966,6 @@ REVOKE ALL ON FUNCTION tenant_guard.mail_thread_key(TEXT, TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.mail_thread_key(TEXT, TEXT) TO tenant_guard;
 
-CREATE FUNCTION tenant_guard.mail_reply_ids(p_headers TEXT[])
-RETURNS TEXT[]
-LANGUAGE sql
-IMMUTABLE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-  SELECT ARRAY(
-    SELECT DISTINCT candidate
-      FROM pg_catalog.regexp_split_to_table(
-        pg_catalog.array_to_string(p_headers, ' '), '[[:space:]]+|(?<=>)(?=<)'
-      ) AS candidate
-     WHERE candidate <> ''
-  );
-$$;
-
-COMMENT ON FUNCTION tenant_guard.mail_reply_ids(TEXT[]) IS
-  'Every message id in In-Reply-To and References, including several in a single header (AL-2899).';
-ALTER FUNCTION tenant_guard.mail_reply_ids(TEXT[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION tenant_guard.mail_reply_ids(TEXT[]) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.mail_reply_ids(TEXT[]) TO tenant_guard;
-
 CREATE FUNCTION tenant_guard.sealed_care_intake_of_mail(
   p_tenant_id UUID,
   p_answers TEXT[],
@@ -971,7 +980,7 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   WITH headers AS (
-    SELECT tenant_guard.mail_reply_ids(p_answers) AS ids
+    SELECT private.mail_reply_ids(p_answers) AS ids
   ), named AS (
     SELECT DISTINCT i.id, i.conversation_id
       FROM private.sealed_care_intake_messages AS m
@@ -1043,7 +1052,9 @@ AS $$
             WHERE m.tenant_id = i.tenant_id AND m.intake_id = p_intake_id
          ), 0),
          'received', i.from_email,
-         CASE WHEN i.body_retrieval_status = 'failed' THEN 'The message text could not be fetched.'
+         CASE WHEN i.body_retrieval_status = 'failed' AND i.body_retrieval_error = 'provider returned empty body'
+              THEN 'This email contained no text.'
+              WHEN i.body_retrieval_status = 'failed' THEN 'The message text could not be fetched.'
               ELSE COALESCE(i.parsed_text, '') END,
          CASE WHEN i.body_retrieval_status = 'available' AND COALESCE(i.parsed_text, '') !~ '[^[:space:]]'
               THEN i.parsed_html END,
@@ -2146,11 +2157,17 @@ BEGIN
        AND m.id = p_inbound_email_id
        AND m.body_retrieval_status <> 'available';
   ELSIF p_status = 'attempt_failed' THEN
+    -- Even without text the provider may have returned reply headers.
+    -- A later transport failure must not erase them, or change a finished mail.
     UPDATE public.email_inbound_messages AS m
-       SET body_retrieval_attempts = COALESCE(p_attempts, m.body_retrieval_attempts),
+       SET message_id_header = COALESCE(p_message_id_header, m.message_id_header),
+           in_reply_to_header = COALESCE(p_in_reply_to_header, m.in_reply_to_header),
+           references_headers = COALESCE(p_references_headers, m.references_headers),
+           body_retrieval_attempts = COALESCE(p_attempts, m.body_retrieval_attempts),
            body_retrieval_error = p_error
      WHERE m.tenant_id = p_tenant_id
-       AND m.id = p_inbound_email_id;
+       AND m.id = p_inbound_email_id
+       AND m.body_retrieval_status IN ('pending', 'processing');
   ELSIF p_status = 'failed' AND p_attempts IS NULL THEN
     UPDATE public.email_inbound_messages AS m
        SET body_retrieval_status = 'failed'
@@ -2350,7 +2367,7 @@ BEGIN
   END IF;
 
   v_found := FALSE;
-  v_header_candidates := tenant_guard.mail_reply_ids(ARRAY[p_in_reply_to_header] || p_references_headers);
+  v_header_candidates := private.mail_reply_ids(ARRAY[p_in_reply_to_header] || p_references_headers);
 
   IF pg_catalog.cardinality(v_header_candidates) > 0 THEN
     -- Several references to the same conversation are one answer. More than

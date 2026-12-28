@@ -111,9 +111,12 @@ guarded functions are in `20270357366577_al2899_support_handover.sql`;
   or replies to a message Core does not know. Receiving carers can start a
   case or close the intake. A sender or subject alone cannot join two threads.
 - **While Core fetches the email**, Support cannot see the sender or subject
-  of mail from anyone who wrote in an open sealed conversation. If the fetch
-  fails for good, receiving carers see a separate intake explaining that the
-  text was unavailable. Other failed fetches stay visible to Support.
+  of mail from anyone who wrote in an open sealed conversation. Reply headers
+  can arrive without text. Core keeps them through retries and protects replies
+  to sealed conversations even when the writer is new. If no text arrives, the
+  same references still decide where the mail belongs. Without a known thread,
+  a failed fetch from a writer in an open sealed conversation goes to receiving
+  carers as a separate intake. Other failed fetches stay visible to Support.
 - **Other mail** follows the ordinary inbox rules. If the references point
   to several Support conversations, another inbox or an unknown message, it
   starts a new conversation in the selected inbox. If the address itself is
