@@ -403,6 +403,7 @@ export default function CrmDuplicatesPageClient() {
               aria-label="Filter by confidence"
               variant="outline"
               size="sm"
+              spacing={1}
               value={[activeConfidence]}
               onValueChange={handleConfidenceChange}
               className="flex-wrap"
@@ -423,6 +424,7 @@ export default function CrmDuplicatesPageClient() {
               aria-label="Filter by record kind"
               variant="outline"
               size="sm"
+              spacing={1}
               value={[activeKind]}
               onValueChange={handleKindChange}
               className="flex-wrap"

@@ -331,6 +331,34 @@ describe("DuplicatePairComparison shared component", () => {
     expect(fullText).not.toContain("$120.00");
   });
 
+  it("leaves out the First gift row and says why when canReadGiving is true and current readers return no first gift date", () => {
+    const base = makePairDetail();
+
+    const noFirstGift = makePairDetail({
+      canReadGiving: true,
+      left: {
+        ...base.left,
+        giving: base.left.giving
+          ? { ...base.left.giving, firstGiftOn: null }
+          : null,
+      },
+      right: {
+        ...base.right,
+        giving: base.right.giving
+          ? { ...base.right.giving, firstGiftOn: null }
+          : null,
+      },
+    });
+
+    wrap(<DuplicatePairComparison pair={noFirstGift} />);
+    expect(screen.queryByRole("rowheader", { name: /first gift/i })).toBeNull();
+    expect(
+      screen.getByText(
+        "First gift date isn't shown because current giving readers don't provide it.",
+      ),
+    ).toBeTruthy();
+  });
+
   it("shows no raw signal keys anywhere in text or attributes", () => {
     const { container } = wrap(
       <DuplicatePairComparison pair={makePairDetail()} />,

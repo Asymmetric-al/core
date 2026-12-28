@@ -165,6 +165,7 @@ export default defineConfig({
     "**/auth-crm-reads.spec.ts",
     "**/auth-crm-lists.spec.ts",
     "**/auth-crm-relationships.spec.ts",
+    "**/auth-crm-duplicates.spec.ts",
     "**/auth-member-care.spec.ts",
     "**/auth-sealed-care.spec.ts",
     "**/auth-worker-record.spec.ts",

@@ -12,7 +12,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@asym/ui/components/shadcn/collapsible";
-import { Label } from "@asym/ui/components/shadcn/label";
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { cn } from "@asym/ui/lib/utils";
 import { AlertTriangle, ArrowUpRight, ChevronDown, Info } from "lucide-react";
@@ -389,7 +388,13 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
         left: renderGivingTotalsCell(left),
         right: renderGivingTotalsCell(right),
       },
-      {
+    );
+
+    if (
+      (left.giving?.firstGiftOn ?? null) !== null ||
+      (right.giving?.firstGiftOn ?? null) !== null
+    ) {
+      rows.push({
         key: "first-gift",
         label: "First gift",
         differs:
@@ -399,17 +404,18 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
             Boolean(right.giving?.giftCountMore),
         left: renderFirstGiftCell(left),
         right: renderFirstGiftCell(right),
-      },
-      {
-        key: "last-gift",
-        label: "Last gift",
-        differs:
-          (left.giving?.lastGiftOn ?? null) !==
-          (right.giving?.lastGiftOn ?? null),
-        left: renderDateValue(left.giving?.lastGiftOn),
-        right: renderDateValue(right.giving?.lastGiftOn),
-      },
-    );
+      });
+    }
+
+    rows.push({
+      key: "last-gift",
+      label: "Last gift",
+      differs:
+        (left.giving?.lastGiftOn ?? null) !==
+        (right.giving?.lastGiftOn ?? null),
+      left: renderDateValue(left.giving?.lastGiftOn),
+      right: renderDateValue(right.giving?.lastGiftOn),
+    });
   }
 
   return rows;
@@ -692,7 +698,10 @@ export function DuplicatePairComparison({
               </span>
             ) : null}
           </div>
-          <div className="flex min-h-8 items-center gap-2">
+          <label
+            htmlFor={onlyDiffId}
+            className="inline-flex min-h-8 cursor-pointer items-center gap-2 py-1 text-sm font-medium select-none"
+          >
             <Switch
               id={onlyDiffId}
               checked={onlyDifferences}
@@ -704,8 +713,8 @@ export function DuplicatePairComparison({
                 }
               }}
             />
-            <Label htmlFor={onlyDiffId}>Only differences</Label>
-          </div>
+            <span>Only differences</span>
+          </label>
         </div>
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
           <Info aria-hidden="true" className="size-3.5 shrink-0" />
@@ -716,12 +725,12 @@ export function DuplicatePairComparison({
       <div
         role="grid"
         aria-label="Possible duplicate comparison"
-        className="rounded-lg border bg-card"
+        className="overflow-x-clip rounded-lg border bg-card"
       >
         <div
           ref={stickyHeaderRef}
           role="rowgroup"
-          className="sticky top-12 z-20 rounded-t-lg border-b bg-card/95 backdrop-blur-xs"
+          className="sticky top-12 z-20 border-b bg-card"
         >
           <div
             role="row"
@@ -812,6 +821,14 @@ export function DuplicatePairComparison({
             </div>
           </CollapsibleContent>
         </Collapsible>
+      ) : null}
+      {pair.canReadGiving &&
+      (pair.left.giving?.firstGiftOn ?? null) === null &&
+      (pair.right.giving?.firstGiftOn ?? null) === null ? (
+        <p className="text-xs text-muted-foreground">
+          First gift date isn&apos;t shown because current giving readers
+          don&apos;t provide it.
+        </p>
       ) : null}
     </div>
   );
