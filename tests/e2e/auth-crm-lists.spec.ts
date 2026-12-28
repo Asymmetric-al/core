@@ -271,6 +271,166 @@ test.describe("CRM lists on the caller’s session", () => {
     }
   });
 
+  test("keeps the space during a pause and sends one request and history entry for a typed date", async ({
+    page,
+  }) => {
+    await owner(page);
+    await page.goto(`/${DEMO}/crm`);
+    await expect(
+      list(page).locator("[data-grid-row-primary]").first(),
+    ).toBeVisible();
+    await search(page).fill("Jordan ");
+    await expect(page).toHaveURL(
+      (url) => url.searchParams.get("q") === "Jordan",
+    );
+    await expect(search(page)).toHaveValue("Jordan ");
+    await search(page).pressSequentially("Hale");
+    await expect(page).toHaveURL(
+      (url) => url.searchParams.get("q") === "Jordan Hale",
+    );
+    await filters(page).click();
+
+    const dates: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      const filter = url.searchParams.get("filter");
+
+      if (
+        url.pathname === "/api/admin/crm/parties" &&
+        filter?.includes("createdAt")
+      ) {
+        dates.push(filter);
+      }
+    });
+
+    const history = await page.evaluate(() => window.history.length);
+    const date = page.getByLabel("Created after", { exact: true });
+    await date.click();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("01022026", { delay: 150 });
+    await expect(date).toHaveValue("2026-01-02");
+    await expect(
+      page.getByRole("button", { name: "Remove Created after Jan 2, 2026" }),
+    ).toBeVisible();
+    await expect(page).toHaveURL((url) =>
+      Boolean(url.searchParams.get("filter")?.includes("2026-01-02")),
+    );
+    await expect.poll(() => dates.length).toBe(1);
+    expect(dates[0]).toContain("2026-01-02");
+    expect(await page.evaluate(() => window.history.length)).toBe(history + 1);
+  });
+
+  test("waits at twenty pages, then moves one window forward and one page back at a time", async ({
+    page,
+  }) => {
+    test.setTimeout(600_000);
+    const env = localStack();
+    const term = `Window ${randomUUID().slice(0, 8)}`;
+    const ids = Array.from({ length: 1051 }, () => randomUUID());
+
+    const filter = JSON.stringify({
+      and: [{ field: "tags", op: "any", value: [term] }],
+    });
+
+    const records = list(page);
+    const primary = records.locator("[data-grid-row-primary]");
+
+    const earlier = records.getByRole("button", {
+      name: "Show earlier records",
+    });
+
+    const next = records.getByRole("button", { name: "Show the next records" });
+
+    const firstVisible = () =>
+      records.getByRole("table").evaluate((table) => {
+        const top =
+          table.querySelector("thead")?.getBoundingClientRect().bottom ?? 0;
+
+        return [...table.querySelectorAll("[data-grid-row-primary]")]
+          .find((row) => row.getBoundingClientRect().bottom > top)
+          ?.getAttribute("title");
+      });
+
+    const partyRequest = (request: { url: () => string }) =>
+      new URL(request.url()).pathname === "/api/admin/crm/parties";
+
+    try {
+      await withOwner(env, (db) =>
+        db.query(
+          `insert into public.parties(id,tenant_id,display_name,party_kind,party_kind_source,tags)
+         select id,$1,$2::text||' '||lpad(n::text,4,'0'),'person','staff',array[$2::text] from unnest($3::uuid[]) with ordinality as f(id,n)`,
+          [DEMO, term, ids],
+        ),
+      );
+      await owner(page);
+      let requests = 0;
+      page.on("request", (request) => {
+        if (partyRequest(request)) {
+          requests += 1;
+        }
+      });
+      await page.goto(`/${DEMO}/crm?filter=${encodeURIComponent(filter)}`);
+      await expect(primary.first()).toHaveAttribute("title", `${term} 0001`);
+
+      for (let count = 50; count <= 1000; count += 50) {
+        await expect(
+          records.getByText(`${count.toLocaleString("en-US")}+ records`, {
+            exact: true,
+          }),
+        ).toBeVisible();
+        await primary.last().press("Control+End");
+      }
+
+      await expect(records.getByText("1,000 records shown")).toBeVisible();
+      await expect(next).toBeVisible();
+      await expect(primary.last()).toHaveAttribute("title", `${term} 1000`);
+      await expect(primary.last()).toBeInViewport();
+      const before = await firstVisible();
+      expect(before).toContain(term);
+      await expect(
+        page.waitForRequest(partyRequest, { timeout: 3000 }),
+      ).rejects.toThrow(/Timeout/);
+      expect(await firstVisible()).toBe(before);
+      expect(requests).toBe(20);
+      const previous = page.url();
+
+      await next.click();
+      await expect(primary.first()).toHaveAttribute("title", `${term} 1001`);
+      await expect(primary.first()).toBeFocused();
+      await expect(page).toHaveURL(
+        (url) => url.href !== previous && url.searchParams.has("after"),
+      );
+      const shared = page.url();
+      await earlier.click();
+      await expect(primary.first()).toHaveAttribute("title", `${term} 0951`);
+      await expect(primary.first()).toBeFocused();
+      await earlier.click();
+      await expect(primary.first()).toHaveAttribute("title", `${term} 0901`);
+      await expect(primary.first()).toBeFocused();
+      await expect(page).toHaveURL(
+        (url) => url.href !== shared && url.href !== previous,
+      );
+      await page.goBack();
+      await expect(page).toHaveURL(previous);
+      await expect(primary.first()).toHaveAttribute("title", `${term} 0951`);
+      await page.goto(shared);
+      await page.reload();
+      await expect(primary.first()).toHaveAttribute("title", `${term} 1001`);
+      await earlier.click();
+      await expect(primary.first()).toHaveAttribute("title", `${term} 0001`);
+      await expect(primary.first()).toBeFocused();
+      await expect(page).toHaveURL((url) => !url.searchParams.has("after"));
+    } finally {
+      await withOwner(env, (db) =>
+        db.query(
+          "delete from public.parties where tenant_id=$1 and id=any($2::uuid[])",
+          [DEMO, ids],
+        ),
+      );
+    }
+  });
+
   test("a person without CRM access cannot open the list or fetch its records", async ({
     page,
   }) => {
