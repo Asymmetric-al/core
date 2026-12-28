@@ -13,6 +13,7 @@ import type {
   ReceiptFilePendingReason,
   ReceiptFileState,
 } from "@asym/api/receipt-files/staff-state";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -32,13 +33,17 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useOwnApiDownload } from "@asym/ui/hooks";
+import {
+  focusOn,
+  useFocusHandoff,
+  useLoadRetry,
+  useOwnApiDownload,
+} from "@asym/ui/hooks";
 import { useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { Clock } from "lucide-react";
-import { useId, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 
 import {
-  ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
   contributionDetailQueryKey,
   invalidateContributionOperationQueries,
 } from "./contribution-detail-query";
@@ -52,11 +57,6 @@ import {
   writeRouteWithRefusal,
 } from "@/features/mission-control/route-answer";
 import { runDetached } from "@/lib/detached";
-
-type ReceiptFileFieldState =
-  | ReceiptFileState
-  | { state: "none" }
-  | { state: "forbidden" };
 
 const PENDING_LINES: Readonly<Record<ReceiptFilePendingReason, string>> = {
   awaiting_answer:
@@ -84,110 +84,8 @@ export function receiptFilePdfUrl(contributionId: string): string {
   return `${receiptFileStateUrl(contributionId)}/pdf`;
 }
 
-async function fetchReceiptFileState(
-  contributionId: string,
-): Promise<ReceiptFileFieldState> {
-  const response = await ownApiFetch(receiptFileStateUrl(contributionId), {
-    headers: { accept: "application/json" },
-  });
-
-  if (response.status === 404) {
-    return { state: "none" };
-  }
-
-  if (response.status === 403) {
-    return { state: "forbidden" };
-  }
-
-  if (!response.ok) {
-    throw new Error(READ_FAILED_LINE);
-  }
-
-  const parsed = receiptFileStateSchema.safeParse(await response.json());
-
-  if (!parsed.success) {
-    throw new Error(READ_FAILED_LINE);
-  }
-
-  return parsed.data;
-}
-
-function pendingLine(state: ReceiptFileFieldState): string {
-  if (state.state === "none") {
-    return NO_RECEIPT_LINE;
-  }
-
-  if (state.state === "forbidden") {
-    return FORBIDDEN_LINE;
-  }
-
-  if (state.state === "unavailable") {
-    return receiptFileUnavailableMessage(state.reason);
-  }
-
-  if (state.state === "pending") {
-    return PENDING_LINES[state.reason];
-  }
-
-  return READ_FAILED_LINE;
-}
-
-export function ReceiptFileField({
-  contributionId,
-}: {
-  contributionId: string;
-}) {
-  const { download, buttonProps } = useOwnApiDownload();
-
-  const query = useQuery({
-    queryKey: [
-      ...ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
-      contributionId,
-      "receipt-file",
-    ],
-    queryFn: () => fetchReceiptFileState(contributionId),
-    refetchOnWindowFocus: false,
-    retry: false,
-    staleTime: 30_000,
-  });
-
-  if (query.isPending) {
-    return <Skeleton className="h-8 w-28" />;
-  }
-
-  if (query.isError) {
-    return (
-      <span className="flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground">{READ_FAILED_LINE}</span>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={query.isFetching}
-          onClick={() => runDetached(query.refetch())}
-        >
-          Retry
-        </Button>
-      </span>
-    );
-  }
-
-  if (query.data.state === "ready") {
-    return (
-      <Button
-        variant="outline"
-        size="sm"
-        {...buttonProps}
-        onClick={() => runDetached(download(receiptFilePdfUrl(contributionId)))}
-      >
-        Download PDF
-      </Button>
-    );
-  }
-
-  if (
-    query.data.state === "pending" &&
-    query.data.reason === "awaiting_safe_reissue"
-  ) {
+function ReceiptFileStatus({ file }: { file: ReceiptFileState }) {
+  if (file.state === "pending" && file.reason === "awaiting_safe_reissue") {
     return (
       <div role="status" className="grid gap-1">
         <span className="inline-flex items-center gap-1">
@@ -206,11 +104,183 @@ export function ReceiptFileField({
       role="status"
       className="inline-flex items-center gap-1 text-muted-foreground"
     >
-      {query.data.state === "pending" && (
-        <Clock aria-hidden className="size-4" />
+      {file.state === "pending" && (
+        <>
+          <Clock aria-hidden className="size-4" />
+          {PENDING_LINES[file.reason]}
+        </>
       )}
-      {pendingLine(query.data)}
+      {file.state === "unavailable" &&
+        receiptFileUnavailableMessage(file.reason)}
+      {file.state === "ready" && "The PDF was ready at the last check."}
     </span>
+  );
+}
+
+type ReceiptFileFieldState =
+  | ReceiptFileState
+  | { state: "forbidden" }
+  | { state: "none" };
+
+export function ReceiptFileField({
+  contributionId,
+}: {
+  contributionId: string;
+}) {
+  const { download, buttonProps } = useOwnApiDownload();
+  const fieldRef = useRef<HTMLDivElement>(null);
+  const downloadRef = useRef<HTMLButtonElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+
+  const landInField = useCallback(
+    () =>
+      downloadRef.current ??
+      fieldRef.current?.querySelector<HTMLElement>("[role='status']") ??
+      fieldRef.current,
+    [],
+  );
+
+  const downloadHandoff = useFocusHandoff(
+    () => focusOn(retryRef.current) || focusOn(landInField()),
+  );
+
+  const queryKey = [
+    ...contributionDetailQueryKey(contributionId),
+    "receipt-file",
+  ];
+
+  const query = useQuery<ReceiptFileFieldState>({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const response = await ownApiFetch(receiptFileStateUrl(contributionId), {
+        headers: { accept: "application/json" },
+        signal,
+      });
+
+      if (response.status === 403) {
+        return { state: "forbidden" };
+      }
+
+      if (response.status === 404) {
+        return { state: "none" };
+      }
+
+      if (!response.ok) {
+        throw Object.assign(new Error(READ_FAILED_LINE), {
+          status: response.status,
+        });
+      }
+
+      return receiptFileStateSchema.parse(
+        await response.json().catch(() => null),
+      );
+    },
+    ...useListLoadOptions(queryKey, 0),
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+    staleTime: 30_000,
+  });
+
+  const {
+    error: retryError,
+    retrying,
+    retry,
+    failureView,
+  } = useLoadRetry({
+    error: query.error,
+    loading: query.isFetching,
+    onRetry: () => query.refetch({ cancelRefetch: false }),
+    landing: landInField,
+    retryRef,
+    resetKey: contributionId,
+  });
+
+  if (query.isPending && !retryError) {
+    return (
+      <div ref={fieldRef}>
+        <Skeleton className="h-8 w-28" />
+      </div>
+    );
+  }
+
+  const file =
+    query.data &&
+    query.data.state !== "forbidden" &&
+    query.data.state !== "none"
+      ? query.data
+      : undefined;
+
+  const { data, loadError, refreshError } = readKeptLoad({
+    data: file,
+    error: query.isPending ? retryError : query.error,
+  });
+
+  if (
+    !loadError &&
+    (query.data?.state === "forbidden" || query.data?.state === "none")
+  ) {
+    return (
+      <div ref={fieldRef}>
+        <span role="status" className="text-muted-foreground">
+          {query.data.state === "forbidden" ? FORBIDDEN_LINE : NO_RECEIPT_LINE}
+        </span>
+      </div>
+    );
+  }
+
+  if (data?.state === "ready" && !refreshError) {
+    const rechecking = query.fetchStatus !== "idle";
+
+    return (
+      <div ref={fieldRef}>
+        <span key="receipt-file-download" ref={downloadHandoff}>
+          <Button
+            ref={downloadRef}
+            variant="outline"
+            size="sm"
+            {...buttonProps}
+            disabled={buttonProps.disabled || rechecking}
+            focusableWhenDisabled
+            onClick={() => {
+              if (!rechecking) {
+                runDetached(download(receiptFilePdfUrl(contributionId)));
+              }
+            }}
+          >
+            Download PDF
+          </Button>
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div ref={fieldRef} key="receipt-file-retry-panel" className="grid gap-1">
+      {data ? <ReceiptFileStatus file={data} /> : null}
+      {loadError || refreshError ? (
+        <span
+          key="receipt-file-retry-notice"
+          ref={failureView}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <span role="status" className="text-muted-foreground">
+            {refreshError
+              ? "This receipt file status may be out of date."
+              : READ_FAILED_LINE}
+          </span>
+          <Button
+            ref={retryRef}
+            variant="outline"
+            size="sm"
+            disabled={retrying || query.isFetching}
+            focusableWhenDisabled
+            onClick={retry}
+          >
+            Retry
+          </Button>
+        </span>
+      ) : null}
+    </div>
   );
 }
 

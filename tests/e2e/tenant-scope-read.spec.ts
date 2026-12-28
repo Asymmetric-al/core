@@ -1,15 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-import { documentScope as namedScope } from "./helpers/n2-on";
 import { documentScope, TENANTS } from "./helpers/tenant-address";
 
 function marker(prefix: string, assignment: string) {
   return `<span hidden data-tenant-scope="${prefix}" data-tenant-assignment="${assignment}"></span>`;
 }
 
-for (const { name, read, prefix } of [
-  { name: "tenant address", read: documentScope, prefix: `/${TENANTS.second}` },
-  { name: "tenant domain", read: namedScope, prefix: "" },
+for (const { name, prefix } of [
+  { name: "tenant address", prefix: `/${TENANTS.second}` },
+  { name: "tenant domain", prefix: "" },
 ]) {
   test(`${name} reads the surviving streamed marker and its assignment together`, async ({
     page,
@@ -21,7 +20,7 @@ for (const { name, read, prefix } of [
       setTimeout(() => document.querySelector("body > span")?.remove(), 200);
     });
 
-    expect(await read(page)).toEqual({ prefix, assignment: "new" });
+    expect(await documentScope(page)).toEqual({ prefix, assignment: "new" });
   });
 
   test(`${name} refuses persistent duplicates even when both scopes agree`, async ({
@@ -30,7 +29,9 @@ for (const { name, read, prefix } of [
     const same = marker(prefix, "same");
     await page.setContent(`${same}<div hidden>${same}</div>`);
 
-    await expect(read(page, 2000)).rejects.toThrow(/data-tenant-scope.*2/s);
+    await expect(documentScope(page, 2000)).rejects.toThrow(
+      /data-tenant-scope.*2/s,
+    );
   });
 }
 

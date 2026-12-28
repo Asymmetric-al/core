@@ -637,6 +637,38 @@ describe.skipIf(!ADMIN_URL)(
           await expect(openItem(who)).resolves.toEqual(first);
         }));
 
+      it("keeps the later automatic card refusal when requeued after an exhausted donor read", () =>
+        inTx(db, async () => {
+          const { gift, op } = await duePause();
+          const manual = await resumeOp(db, gift);
+          await expect(
+            endAttempts(db, manual, {
+              result: "not_performed",
+              errorCode: "subscription_unread",
+            }),
+          ).resolves.toMatchObject({ outcome: "dead_letter" });
+          await look(db, op);
+          const restart = await lastOp(db, gift, "resume_collection");
+          await answerHold(db, gift, restart, {
+            result: "refused",
+            errorCode: "card_missing",
+          });
+          const who = await finance(gift);
+          const first = await openItem(who);
+          expect(first.summary).toBe(ordinarySummary(gift));
+
+          await look(db, op);
+          await setControl(gift, "quarantined");
+          await expect(openItem(who)).resolves.toEqual(first);
+
+          await setControl(gift, "managed");
+          await expect(claim(db, restart)).resolves.toMatchObject({
+            outcome: "claimed",
+          });
+          await setControl(gift, "quarantined");
+          await expect(openItem(who)).resolves.toEqual(first);
+        }));
+
       it("shows quarantine when a donor restart parks after a card refusal", () =>
         inTx(db, async () => {
           const { gift, op, restart } = await dueRestart();

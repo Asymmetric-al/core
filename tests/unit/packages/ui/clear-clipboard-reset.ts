@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export function clearClipboardReset() {
+export function setBrowserCookie(cookie: string) {
   const {
     jsdom: { cookieJar },
   } = z
@@ -21,10 +21,9 @@ export function clearClipboardReset() {
     })
     .parse(cookieJar);
 
-  setCookieSync.call(
-    cookieJar,
-    "asym_clipboard_reset=; Path=/; Max-Age=0",
-    document.URL,
-    { http: false },
-  );
+  setCookieSync.call(cookieJar, cookie, document.URL, { http: false });
+}
+
+export function clearClipboardReset() {
+  setBrowserCookie("asym_clipboard_reset=; Path=/; Max-Age=0");
 }
