@@ -27,7 +27,7 @@ import {
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
-import { useListLoadOptions } from "../load-failure";
+import { readErrorStatus, useListLoadOptions } from "../load-failure";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
 import type {
@@ -210,6 +210,7 @@ export function useSealedCarePeople(caseId: string) {
   });
 }
 
+const REVIEWS_KEY = sealedKey("reviews");
 const REVIEWS_INTERVAL_MS = 60_000;
 const REVIEWS_TIMEOUT_MS = 10_000;
 
@@ -223,7 +224,11 @@ async function readReviews(signal: AbortSignal) {
       AbortSignal.any([signal, timeout]),
     );
   } catch (error) {
-    if (timeout.aborted && !signal.aborted) {
+    if (
+      timeout.aborted &&
+      !signal.aborted &&
+      readErrorStatus(error) === undefined
+    ) {
       throw new TypeError("The reviews took too long to load.", {
         cause: error,
       });
@@ -234,22 +239,18 @@ async function readReviews(signal: AbortSignal) {
 }
 
 export function useEmergencyReviews({ polled }: { polled: boolean }) {
-  const queryKey = sealedKey("reviews");
-
   return useQuery({
-    ...useSealedCareRead(queryKey),
-    queryKey,
+    ...useSealedCareRead(REVIEWS_KEY),
+    queryKey: REVIEWS_KEY,
     refetchInterval: polled && REVIEWS_INTERVAL_MS,
     queryFn: ({ signal }) => readReviews(signal),
   });
 }
 
 export function useHasEmergencyReviews() {
-  const queryKey = sealedKey("reviews", "waiting");
-
   return useQuery({
-    ...useSealedCareRead(queryKey),
-    queryKey,
+    ...useSealedCareRead(REVIEWS_KEY),
+    queryKey: [...REVIEWS_KEY, "waiting"],
     refetchInterval: REVIEWS_INTERVAL_MS,
     queryFn: async ({ signal }) => {
       const { reviews } = await readReviews(signal);

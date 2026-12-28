@@ -458,6 +458,21 @@ describe("the list of emergency access to review (AL-2671)", () => {
     expect(asked).toHaveLength(3);
   });
 
+  it("goes away inside a case, with the text of an open review, when the notice is refused", async () => {
+    vi.useFakeTimers();
+    open("member_care", "/care/cases/one", <EmergencyReviews caseId={CASE} />);
+    await pass(1000);
+    fireEvent.click(screen.getByRole("button", reviewButton));
+    await pass(1000);
+    fireEvent.change(noteField(), { target: { value: NOTE } });
+    answer = failed(403);
+    await pass(60_000);
+    expect(asked).toHaveLength(3);
+    expect(screen.queryByText(WORDS)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText(review.reason)).toBeNull();
+  });
+
   it.each([
     ["answers the same", waiting],
     ["fails in passing", failed(500)],

@@ -1,5 +1,6 @@
 "use client";
 
+import { readErrorStatus } from "@asym/database/load-failure";
 import {
   EMERGENCY_REASON_LIMIT,
   emergencyReasonSchema,
@@ -158,6 +159,28 @@ function ReviewDialog({
   onClose: () => void;
 }) {
   const save = useReviewEmergencyAccess(review.id);
+  const [read, setRead] = useState<EmergencyReview | null>(review);
+
+  const submit = async (note: string) => {
+    const seen = read ?? review;
+    setRead(seen);
+
+    try {
+      await save.mutateAsync(
+        seen.taken_over === null
+          ? { note }
+          : { note, sawTakeOver: seen.taken_over },
+      );
+    } catch (error) {
+      if (readErrorStatus(error) === 409) {
+        setRead(null);
+      }
+
+      throw error;
+    }
+
+    toast.success("Review saved");
+  };
 
   return (
     <CareTextDialog
@@ -168,14 +191,7 @@ function ReviewDialog({
       failure="Your review may not be saved. Your note is kept; try again."
       submit="Mark as reviewed"
       submitting="Saving…"
-      onSubmit={async (note) => {
-        await save.mutateAsync(
-          review.taken_over === null
-            ? { note }
-            : { note, sawTakeOver: review.taken_over },
-        );
-        toast.success("Review saved");
-      }}
+      onSubmit={submit}
       onClose={onClose}
     >
       <div className="flex flex-col gap-2">

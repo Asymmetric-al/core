@@ -793,6 +793,49 @@ describe("emergency access to review (AL-2899)", () => {
     ]);
   });
 
+  it("says what a participant had read, not what came while the review was open", async () => {
+    const mine = { ...review, case_id: CASE, case_purpose: "Loss" };
+    const send = `POST ${API}/emergency-access/reviews/${USE}`;
+    answer(`GET ${API}/emergency-access/reviews`, {
+      reviews: [{ ...mine, taken_over: false }],
+    });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    const dialog = await screen.findByRole("dialog");
+    write("What did you find or do?", "I spoke with Ode.");
+    answer(`GET ${API}/emergency-access/reviews`, {
+      reviews: [{ ...mine, taken_over: true }],
+    });
+    comeBack();
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("They also took over this case"),
+    );
+    answer(send, { error: "x" }, 500);
+    press("Mark as reviewed");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Your review may not be saved. Your note is kept; try again.",
+    );
+    answer(
+      send,
+      {
+        error: "This changed. Read it again.",
+        code: "SEALED_CARE_REVIEW_CHANGED",
+      },
+      409,
+    );
+    press("Mark as reviewed");
+    await screen.findByText("This changed. Read it again.");
+    answer(send, { changed: true });
+    press("Mark as reviewed");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.mock.calls.map(([, body]) => body)).toEqual([
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: true },
+    ]);
+  });
+
   it("shows a new use when somebody comes back, and takes the list away on a refusal", async () => {
     show(<EmergencyReviews />);
     await waitFor(() => expect(kept()).toContain('"reviews":[]'));
