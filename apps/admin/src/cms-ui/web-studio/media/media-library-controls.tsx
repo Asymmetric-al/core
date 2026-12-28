@@ -459,8 +459,10 @@ export function MediaUploadButton({
           </DialogHeader>
           {progress ? <p className="text-sm">{progress}</p> : null}
           {unavailable ? (
-            <Alert>
-              <AlertTitle>We can’t check your uploads right now.</AlertTitle>
+            <Alert role="status">
+              <AlertTitle className="line-clamp-none">
+                We can’t check your uploads right now.
+              </AlertTitle>
               <AlertDescription>
                 <Button
                   type="button"

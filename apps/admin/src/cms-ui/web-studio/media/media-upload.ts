@@ -262,7 +262,7 @@ export async function readUploads(): Promise<RecoveryEntry[]> {
     const saved = library.get(item.assetId);
 
     if (saved) {
-      if (item.operationId && item.operationId === last) {
+      if (item.operationId && (!item.registered || item.operationId === last)) {
         const changed =
           item.details &&
           (item.details.alt !== saved.alt ||

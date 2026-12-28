@@ -200,7 +200,10 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
         credit: null,
         folder: null,
       },
-      expect.objectContaining({ operationId: expect.any(String) }),
+      expect.any(Object),
+    );
+    expect(adapter.upload.mock.calls[0]?.[2]?.operationId).toMatch(
+      /^[0-9a-f-]{36}$/,
     );
     finish({ ok: true, id: ASSET });
     await waitFor(() => expect(onUploaded).toHaveBeenCalledWith(ASSET));

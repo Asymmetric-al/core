@@ -20,6 +20,7 @@ import {
   containMediaFile,
   deleteMediaFile,
   mediaAddress,
+  readUploads,
   registerUploadedMedia,
   uploadMediaFile,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
@@ -56,6 +57,7 @@ beforeEach(() => {
   documentFetch.mockReset();
   request.mockReset().mockImplementation((input, init) => {
     if (
+      input === "/api/cms/media/status" ||
       input === "/api/cms/media/start" ||
       input === "/api/cms/media/finalize" ||
       input === "/api/cms/media/delete" ||
@@ -68,7 +70,10 @@ beforeEach(() => {
       return mediaRequests(input, init);
     }
 
+    const address = z.string().parse(input);
+
     if (
+      !address.startsWith("/web-studio/api/media?") &&
       input !== SIGNED &&
       input !== "/web-studio/api/web-studio/media/register" &&
       input !== "/web-studio/api/web-studio/media/remove"
@@ -76,7 +81,7 @@ beforeEach(() => {
       throw new Error("Unexpected media request");
     }
 
-    return documentFetch(input, init);
+    return documentFetch(address, init);
   });
   vi.stubGlobal("File", NodeFile);
   vi.stubGlobal("crypto", webcrypto);
@@ -163,9 +168,17 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     const firstCall = mediaRequests.mock.calls[0];
     assert.isDefined(firstCall);
     const startBody = z.string().parse(firstCall[1].body);
-    expect(JSON.parse(startBody)).toEqual({
-      operationId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-      sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+
+    const { operationId, sha256, ...declared } = z
+      .looseObject({
+        operationId: z.guid(),
+        sha256: z.string(),
+      })
+      .parse(JSON.parse(startBody));
+
+    expect(operationId).toBeTruthy();
+    expect(sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(declared).toEqual({
       details,
       byteSize: 4,
       mimeType: "image/jpeg",
@@ -276,7 +289,9 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
 
     const starts = mediaRequests.mock.calls
       .filter(([path]) => path.endsWith("/start"))
-      .map(([, init]) => JSON.parse(z.string().parse(init.body)));
+      .map(([, init]) =>
+        z.json().parse(JSON.parse(z.string().parse(init.body))),
+      );
 
     expect(starts).toEqual([
       expect.objectContaining({ operationId }),
@@ -286,6 +301,75 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(
       /well|tok|signedUrl|sha256/i,
     );
+  });
+
+  it("checks both stores after losing browser state and shows different saved details without a write", async () => {
+    const upload = {
+      operationId: crypto.randomUUID(),
+      assetId: ASSET,
+      details,
+      byteSize: 4,
+      mimeType: "image/jpeg",
+      startedAt: new Date().toISOString(),
+      resumeUntil: null,
+      registered: false,
+      status: "ready",
+      next: "library",
+      reason: null,
+    };
+
+    mediaRequests.mockImplementation(async () =>
+      json(200, { uploads: [upload] }),
+    );
+    const saved = { ...details, alt: "Already in the library" };
+    documentFetch.mockResolvedValueOnce(
+      json(200, { docs: [{ id: ASSET, ...saved }] }),
+    );
+    await expect(readUploads()).resolves.toMatchObject([
+      { assetId: ASSET, status: "conflict", saved, details, next: "none" },
+    ]);
+    documentFetch.mockResolvedValueOnce(json(200, { docs: [] }));
+    await expect(readUploads()).resolves.toMatchObject([
+      { assetId: ASSET, status: "ready", next: "library" },
+    ]);
+    documentFetch.mockResolvedValueOnce(json(503, {}));
+    await expect(readUploads()).rejects.toThrow(/check the library/);
+    expect(
+      mediaRequests.mock.calls.every(
+        ([path, init]) =>
+          path === "/api/cms/media/status" && init.method === "GET",
+      ),
+    ).toBe(true);
+    expect(
+      documentFetch.mock.calls.every(
+        ([, init]) => !init?.method || init.method === "GET",
+      ),
+    ).toBe(true);
+  });
+
+  it("shows both versions when a different file or new details are sent under the same key", async () => {
+    const original = { byteSize: 4, mimeType: "image/jpeg", details };
+
+    mediaRequests.mockResolvedValueOnce(
+      json(409, {
+        original,
+        requested: {
+          ...original,
+          details: { ...details, alt: "Another well" },
+        },
+      }),
+    );
+
+    const result = await uploadMediaFile(photo(), {
+      ...details,
+      alt: "Another well",
+    });
+
+    assert.isFalse(result.ok);
+    expect(result.message).toContain("A new well");
+    expect(result.message).toContain("Another well");
+    expect(result.message).toContain("Nothing was replaced");
+    expect(documentFetch).not.toHaveBeenCalled();
   });
 
   it("does not register an unrelated or unreadable finalize answer", async () => {
