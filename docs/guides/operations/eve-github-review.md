@@ -79,6 +79,8 @@ service-role value, or environment file is mounted into the sandbox.
    pull request and head commit. Confirm the hidden review marker matches the
    run UUID in both audit rows and Eve posts no duplicate. A new session, turn
    or head commit gets its own marker, even on the same pull request.
+   Redelivering a webhook from GitHub starts a new turn, so it can post a second
+   review.
 
 ## Emergency response
 

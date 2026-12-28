@@ -14,6 +14,7 @@ import {
   prepareEveSharedContextClaim,
 } from "../../../../packages/api/src/eve/shared-context/validation";
 
+import type { EveAuditStore } from "../../../../packages/api/src/eve/audit";
 import type {
   EveSharedContextClaim,
   EveSharedContextStore,
@@ -347,7 +348,7 @@ describe("Eve shared run context", () => {
     await expect(targetKeyFor("review.docs")).resolves.toBe(dotted);
   });
 
-  it("records a governed resolution without deleting competing claims", async () => {
+  function resolveDisagreement(auditStore: EveAuditStore) {
     const first = prepare(validWrite()).claim;
 
     const second = prepare(
@@ -364,13 +365,6 @@ describe("Eve shared run context", () => {
     assert.isDefined(conflict);
     const appendResolution = vi.fn().mockResolvedValue(undefined);
 
-    const identity = createServiceEveSessionIdentity({
-      initiatorId: "verified-initiator",
-      initiatorType: "system",
-      serviceId: "eve-service",
-      tenantId,
-    });
-
     const store: EveSharedContextStore = {
       appendClaim: unexpected("appendClaim"),
       appendResolution,
@@ -378,11 +372,9 @@ describe("Eve shared run context", () => {
       loadSnapshot: unexpected("loadSnapshot"),
     };
 
-    const auditAppend = vi.fn().mockResolvedValue(undefined);
-
-    const resolution = await resolveEveSharedContextConflict({
+    const resolving = resolveEveSharedContextConflict({
       accountableRunId: rootSessionId,
-      auditStore: { append: auditAppend },
+      auditStore,
       authorize: vi.fn().mockResolvedValue({
         actionId: "engineering.shared_context.resolve",
         decision: "allow",
@@ -390,7 +382,12 @@ describe("Eve shared run context", () => {
         trustZone: "engineering",
         writeClass: "operational",
       }),
-      identity,
+      identity: createServiceEveSessionIdentity({
+        initiatorId: "verified-initiator",
+        initiatorType: "system",
+        serviceId: "eve-service",
+        tenantId,
+      }),
       resolution: {
         conflictId: conflict.id,
         evidence: [
@@ -406,9 +403,31 @@ describe("Eve shared run context", () => {
       store,
     });
 
+    return { appendResolution, conflict, first, resolving, second };
+  }
+
+  it("records a governed resolution without deleting competing claims", async () => {
+    const append = vi.fn().mockResolvedValue(undefined);
+
+    const { appendResolution, conflict, first, resolving, second } =
+      resolveDisagreement({ append });
+
+    const resolution = await resolving;
+
     expect(resolution.selectedClaimIds).toEqual([first.id]);
     expect(appendResolution).toHaveBeenCalledWith(resolution);
     expect(conflict.claimIds).toEqual([first.id, second.claim.id]);
-    expect(auditAppend).toHaveBeenCalledOnce();
+    expect(append).toHaveBeenCalledOnce();
+  });
+
+  it("says that a resolution is stored when only its audit fails", async () => {
+    const { appendResolution, resolving } = resolveDisagreement({
+      append: vi.fn().mockRejectedValue(new Error("audit unavailable")),
+    });
+
+    await expect(resolving).rejects.toThrow(
+      "resolution was stored but not audited",
+    );
+    expect(appendResolution).toHaveBeenCalledOnce();
   });
 });
