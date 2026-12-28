@@ -438,6 +438,43 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
     }
   });
 
+  it("counts names separately without email and compares names for a shared address", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    s.offer(CRM_PEOPLE_FIELDS);
+
+    const { id, plan } = await toReview(
+      s,
+      [
+        "first_name,last_name,email",
+        "สมชาย,Smith,",
+        "สมชาย,Smith,",
+        "สมชาย,Smith,sam@example.org",
+        "สมชาย,Smith,SAM@example.org",
+        "สมศรี,Smith,sam@example.org",
+        "สมชาย,Smith,another@example.org",
+      ].join("\n"),
+      1,
+      [
+        { column: 1, field: "first_name" },
+        { column: 2, field: "last_name" },
+        { column: 3, field: "email" },
+      ],
+    );
+
+    expect(plan?.new).toBe(6);
+    await expect(
+      asked(db, world.staffOf(world.A), "count_data_import_people", {
+        p_tenant_id: world.A,
+        p_import_id: id,
+        p_left_out_fields: [],
+      }),
+    ).resolves.toMatchObject({
+      data: { people: { new: 5, updates: 0, not_writable: 0 } },
+    });
+  });
+
   it("finds an import that has no plan yet, with nobody to write", async () => {
     const world = await makeWorld();
     const s = await columnsStage(world);

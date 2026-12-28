@@ -137,7 +137,7 @@ SET search_path = ''
 SET jit = off
 AS $$
   WITH plan AS MATERIALIZED (
-    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) - p_left_out_fields AS emails,
+    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_id']) AS households,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_person']) AS seconds,
@@ -150,30 +150,19 @@ AS $$
        AND p.environment = p_import.environment
        AND p.import_id = p_import.id
        AND p.revision = p_import.plan_revision
-  -- Printable ASCII with only single interior spaces already has the owner's normal form
-  -- except for case. OFFSET 0 keeps PostgreSQL from repeating both folds in the null tests.
   ), every_row AS MATERIALIZED (
     SELECT r.row_number, r.planned, r.record_id,
-           CASE WHEN r.planned = 'new' AND plan.emails <> '[]'::jsonb
-                      AND NOT ('first_name' = ANY (p_left_out_fields)) THEN (
-             SELECT pg_catalog.jsonb_build_array(pair.first_name, pair.email)
+           CASE WHEN r.planned = 'new' AND plan.emails <> '[]'::jsonb THEN (
+             SELECT pg_catalog.jsonb_build_array(m.first_name, m.email)
                FROM (
-                 SELECT CASE WHEN raw.first_name COLLATE "C" ~ '^[!-~]+( [!-~]+)*$'
-                             THEN pg_catalog.lower(raw.first_name)
-                             ELSE private.crm_folded_text(raw.first_name) END AS first_name,
-                        CASE WHEN raw.email COLLATE "C" ~ '^[!-~]+( [!-~]+)*$'
-                             THEN pg_catalog.lower(raw.email)
-                             ELSE public.normalize_email(private.normalize_safety_text(raw.email)) END AS email
-                   FROM (
-                     SELECT pg_catalog.min(e.item ->> 'value') FILTER (WHERE e.item ->> 'field' = 'first_name') AS first_name,
-                            (pg_catalog.array_agg(e.item ->> 'value' ORDER BY e.place)
-                              FILTER (WHERE plan.emails ? (e.item ->> 'field')))[1] AS email
-                       FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
-                   ) AS raw
-                  WHERE raw.first_name IS NOT NULL AND raw.email IS NOT NULL
-                 OFFSET 0
-               ) AS pair
-              WHERE pair.first_name IS NOT NULL AND pair.email IS NOT NULL)
+                 SELECT pg_catalog.min(e.item ->> 'value') FILTER (WHERE e.item ->> 'field' = 'first_name') AS first_name,
+                        public.normalize_email(private.normalize_safety_text(
+                          (pg_catalog.array_agg(e.item ->> 'value' ORDER BY e.place)
+                            FILTER (WHERE plan.emails ? (e.item ->> 'field')))[1])) AS email
+                   FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
+                  WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+                 OFFSET 0) AS m
+              WHERE m.first_name IS NOT NULL AND m.email IS NOT NULL)
            END AS name_and_email,
            CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
            (pg_catalog.cardinality(p_left_out_fields) = 0
@@ -228,23 +217,29 @@ AS $$
   ), planned AS MATERIALIZED (
     SELECT e.* FROM every_row AS e WHERE e.is_writable
   ), additions AS (
-    SELECT d.file_source_id, coalesce(d.name_and_email, pg_catalog.to_jsonb(d.row_number)) AS person_key,
+    SELECT d.file_source_id, d.person_key,
            pg_catalog.first_value(d.file_source_id) OVER (pairs ORDER BY d.row_number) AS first_source_id,
            pg_catalog.bool_or(d.file_source_id IS NULL) OVER pairs AS has_unbound
-      FROM planned AS d
-     WHERE d.planned = 'new'
-    WINDOW pairs AS (PARTITION BY coalesce(d.name_and_email, pg_catalog.to_jsonb(d.row_number)))
+      FROM (
+        SELECT s.row_number, s.file_source_id,
+               coalesce(CASE WHEN s.is_shared THEN (
+                          SELECT pg_catalog.jsonb_build_array(n.first_name, s.name_and_email -> 1)
+                            FROM (SELECT private.crm_folded_text(s.name_and_email ->> 0) AS first_name OFFSET 0) AS n
+                           WHERE n.first_name IS NOT NULL) END,
+                        pg_catalog.to_jsonb(s.row_number)) AS person_key
+          FROM (
+            SELECT p.row_number, p.file_source_id, p.name_and_email,
+                   p.name_and_email IS NOT NULL
+                     AND pg_catalog.count(*) OVER (PARTITION BY p.name_and_email -> 1) > 1 AS is_shared
+              FROM planned AS p
+             WHERE p.planned = 'new'
+          ) AS s
+        OFFSET 0) AS d
+    WINDOW pairs AS (PARTITION BY d.person_key)
   )
   SELECT pg_catalog.jsonb_build_object(
     'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable))
-    -- With no source IDs, grouping by the pair suffices. A missing pair counts once per row.
-    || CASE WHEN NOT EXISTS (SELECT FROM planned WHERE file_source_id IS NOT NULL)
-       THEN (SELECT pg_catalog.jsonb_build_object(
-               'new', pg_catalog.count(DISTINCT d.name_and_email) FILTER (WHERE d.planned = 'new')
-                      + pg_catalog.count(*) FILTER (WHERE d.planned = 'new' AND d.name_and_email IS NULL),
-               'updates', pg_catalog.count(DISTINCT d.record_id) FILTER (WHERE d.planned <> 'new'))
-               FROM planned AS d)
-       WHEN EXISTS (
+    || CASE WHEN EXISTS (
          SELECT FROM planned AS d
           WHERE d.file_source_id IS NOT NULL
           GROUP BY d.file_source_id
