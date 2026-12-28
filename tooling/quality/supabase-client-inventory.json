@@ -8517,7 +8517,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/import-files.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1067,
+    "line": 1068,
     "column": 49,
     "kind": "call",
     "name": "caller",
@@ -8526,7 +8526,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/import-files.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1111,
+    "line": 1112,
     "column": 30,
     "kind": "call",
     "name": "caller",
@@ -8688,7 +8688,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/columns.acceptance.test.ts",
     "scope": "test",
-    "line": 241,
+    "line": 283,
     "column": 20,
     "kind": "call",
     "name": "failingOnce",
@@ -8697,7 +8697,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/columns.acceptance.test.ts",
     "scope": "test",
-    "line": 655,
+    "line": 745,
     "column": 34,
     "kind": "call",
     "name": "caller",
@@ -8706,7 +8706,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/columns.acceptance.test.ts",
     "scope": "test",
-    "line": 777,
+    "line": 867,
     "column": 54,
     "kind": "call",
     "name": "caller",
@@ -8715,7 +8715,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/harness.ts",
     "scope": "test",
-    "line": 72,
+    "line": 75,
     "column": 47,
     "kind": "call",
     "name": "caller",
@@ -8724,7 +8724,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/harness.ts",
     "scope": "test",
-    "line": 91,
+    "line": 94,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -8733,7 +8733,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 71,
+    "line": 244,
     "column": 45,
     "kind": "call",
     "name": "caller",
@@ -8742,7 +8742,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 135,
+    "line": 308,
     "column": 48,
     "kind": "call",
     "name": "caller",
@@ -8751,7 +8751,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 145,
+    "line": 318,
     "column": 46,
     "kind": "call",
     "name": "caller",
@@ -8760,7 +8760,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 168,
+    "line": 341,
     "column": 50,
     "kind": "call",
     "name": "caller",
@@ -8769,7 +8769,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 303,
+    "line": 481,
     "column": 40,
     "kind": "call",
     "name": "caller",
@@ -8778,7 +8778,16 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 390,
+    "line": 535,
+    "column": 40,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
+    "scope": "test",
+    "line": 668,
     "column": 29,
     "kind": "call",
     "name": "caller",
@@ -8787,7 +8796,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 528,
+    "line": 877,
     "column": 40,
     "kind": "call",
     "name": "caller",
@@ -8796,7 +8805,16 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 1159,
+    "line": 1460,
+    "column": 25,
+    "kind": "call",
+    "name": "failingOnce",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
+    "scope": "test",
+    "line": 1569,
     "column": 24,
     "kind": "call",
     "name": "failingOnce",
@@ -8805,8 +8823,26 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 1519,
+    "line": 1929,
     "column": 28,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 323,
+    "column": 41,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2560/rights.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 418,
+    "column": 39,
     "kind": "call",
     "name": "caller",
     "database": "structural"
@@ -9746,24 +9782,6 @@
     "kind": "call",
     "name": "caller",
     "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2569/live-people.ts",
-    "scope": "test",
-    "line": 124,
-    "column": 5,
-    "kind": "call",
-    "name": "clientOf",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2569/live-people.ts",
-    "scope": "test",
-    "line": 124,
-    "column": 5,
-    "kind": "call",
-    "name": "clientOf",
-    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2569/live-people.ts",
