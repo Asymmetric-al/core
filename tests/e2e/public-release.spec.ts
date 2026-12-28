@@ -801,7 +801,13 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
     "a Site without a publication",
   );
 
-  const portalLink = `/auth/hand-off?site=${site.id}`;
+  const portalLink = `${releaseOrigin("localhost")}/auth/hand-off?site=${site.id}&to=portal`;
+
+  const withoutPortalLink = (body: string) =>
+    body
+      .replaceAll(portalLink, "")
+      .replaceAll(portalLink.replace("&", "&amp;"), "")
+      .replaceAll(portalLink.replace("&", String.raw`\u0026`), "");
 
   for (const path of ["/", "/about-us", "/missionaries"]) {
     const before = await databaseReads(db);
@@ -811,7 +817,7 @@ test("a Site that has published nothing answers 404 with a plain not-found page 
     expect(raw.headers["x-robots-tag"], path).toBe("noindex");
     expect(raw.headers.location, path).toBeUndefined();
 
-    const answer = `${JSON.stringify(raw.headers)}\n${raw.body.replaceAll(portalLink, "")}`;
+    const answer = `${JSON.stringify(raw.headers)}\n${withoutPortalLink(raw.body)}`;
 
     for (const secret of ["x-asym-", ...Object.values(site)]) {
       expect(

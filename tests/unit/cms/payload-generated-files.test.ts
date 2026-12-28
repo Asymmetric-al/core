@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   copyFileSync,
-  globSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -38,11 +37,17 @@ const migrationNames = (extension: string) =>
 let outputDir: string;
 const output = (file: string) => path.join(outputDir, file);
 
-const configSource = (directory: string) => `import path from "node:path";
+const configSource = (
+  directory: string,
+) => `import assert from "node:assert/strict";
+import path from "node:path";
 import config from ${JSON.stringify(pathToFileURL(path.join(adminDir, "payload.config.ts")).href)};
 
-const moved = (file) =>
-  path.join(${JSON.stringify(directory)}, path.relative(${JSON.stringify(adminDir)}, file));
+const moved = (configured, expected) => {
+  assert.equal(path.relative(${JSON.stringify(adminDir)}, configured), expected);
+
+  return path.join(${JSON.stringify(directory)}, expected);
+};
 
 export default config.then((built) => ({
   ...built,
@@ -51,16 +56,17 @@ export default config.then((built) => ({
     ...built.admin,
     importMap: {
       ...built.admin.importMap,
-      baseDir: moved(built.admin.importMap.baseDir),
+      baseDir: moved(built.admin.importMap.baseDir, ""),
       importMapFile: moved(
         built.admin.importMap.importMapFile ?? ${JSON.stringify(path.join(adminDir, IMPORT_MAP))},
+        ${JSON.stringify(IMPORT_MAP)},
       ),
     },
   },
   typescript: {
     ...built.typescript,
     autoGenerate: false,
-    outputFile: moved(built.typescript.outputFile),
+    outputFile: moved(built.typescript.outputFile, ${JSON.stringify(TYPES)}),
   },
   db: {
     ...built.db,
@@ -68,23 +74,43 @@ export default config.then((built) => ({
       const adapter = built.db.init(args);
 
       return Object.assign(adapter, {
-        migrationDir: moved(adapter.migrationDir),
+        migrationDir: moved(adapter.migrationDir, ${JSON.stringify(MIGRATIONS)}),
       });
     },
   },
 }));
 `;
 
+const unfinished = new Set<Promise<unknown>>();
+
+const endGroup = (leader: number | undefined) => {
+  if (leader === undefined) {
+    return;
+  }
+
+  try {
+    process.kill(-leader, "SIGKILL");
+  } catch (error) {
+    if (!(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ESRCH"
+    )) {
+      throw error;
+    }
+  }
+};
+
 const run = async (
+  signal: AbortSignal,
   command: string,
   args: string[],
-  options: { cwd: string; env?: NodeJS.ProcessEnv; signal: AbortSignal },
+  options: { cwd: string; env?: NodeJS.ProcessEnv },
 ) => {
-  const { cwd, env, signal } = options;
+  signal.throwIfAborted();
 
   const child = spawn(command, args, {
-    cwd,
-    env,
+    ...options,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -98,26 +124,29 @@ const run = async (
   child.stdout.on("data", collect);
   child.stderr.on("data", collect);
 
-  const stopGroup = () => {
-    if (child.pid !== undefined && child.exitCode === null) {
-      process.kill(-child.pid, "SIGKILL");
-    }
-  };
+  const closed = once(child, "close");
+  const stop = () => endGroup(child.pid);
 
-  signal.addEventListener("abort", stopGroup, { once: true });
-  await once(child, "close");
-  signal.removeEventListener("abort", stopGroup);
+  unfinished.add(closed);
+  signal.addEventListener("abort", stop, { once: true });
 
-  return { code: child.exitCode, text: Buffer.concat(chunks).toString() };
+  try {
+    await closed;
+  } finally {
+    signal.removeEventListener("abort", stop);
+    unfinished.delete(closed);
+  }
+
+  expect(child.exitCode, Buffer.concat(chunks).toString()).toBe(0);
 };
 
-const payload = async (signal: AbortSignal, ...args: string[]) => {
-  const { code, text } = await run(
+const payload = (signal: AbortSignal, ...args: string[]) =>
+  run(
+    signal,
     process.execPath,
     [path.join(repoRoot, "scripts/cms/run-payload-command.mjs"), ...args],
     {
       cwd: repoRoot,
-      signal,
       env: {
         ...serverEnv({
           SKIP_ENV_VALIDATION: "1",
@@ -126,14 +155,15 @@ const payload = async (signal: AbortSignal, ...args: string[]) => {
           PAYLOAD_SECRET: "generated-files",
           PAYLOAD_DATABASE_URI: "postgresql://nobody@127.0.0.1:1/none",
           PAYLOAD_CONFIG_PATH: output("payload.config.mts"),
+          PAYLOAD_TS_OUTPUT_PATH: output(TYPES),
+          CMS_WEB_STUDIO_NATIVE_MEDIA: "true",
+          CMS_WEB_STUDIO_NATIVE_NAVIGATION: "true",
+          CMS_WEB_STUDIO_NATIVE_PAGES: "true",
         }),
         NODE_ENV: "test",
       },
     },
   );
-
-  expect(code, text).toBe(0);
-};
 
 beforeAll(() => {
   outputDir = mkdtempSync(path.join(tmpdir(), "core-payload-generated-"));
@@ -154,7 +184,8 @@ beforeAll(() => {
   }
 });
 
-afterAll(() => {
+afterAll(async () => {
+  await Promise.allSettled(unfinished);
   rmSync(outputDir, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -171,9 +202,10 @@ describe("the files Payload generates from Web Studio's configuration (AL-1343)"
     async ({ signal }) => {
       await payload(signal, "generate:importmap");
       await run(
+        signal,
         process.execPath,
         [path.join(repoRoot, "scripts/dev/postprocess-payload-importmap.mjs")],
-        { cwd: outputDir, signal },
+        { cwd: outputDir },
       );
 
       expect(
@@ -190,10 +222,11 @@ describe("the files Payload generates from Web Studio's configuration (AL-1343)"
       await payload(signal, "migrate:create", "missing", "--skip-empty");
 
       expect(
-        globSync("**/*_missing.ts", {
-          cwd: outputDir,
-          exclude: ["node_modules"],
-        }).map((file) => readFileSync(output(file), "utf-8")),
+        readdirSync(output(MIGRATIONS))
+          .filter((file) => file.endsWith("_missing.ts"))
+          .map((file) =>
+            readFileSync(output(path.join(MIGRATIONS, file)), "utf-8"),
+          ),
         "Run `bun run cms:migrate:create` and commit the migration.",
       ).toEqual([]);
     },
@@ -229,11 +262,12 @@ export const unknown: CollectionSlug = "no-such-collection";
 
       await expect(
         run(
+          signal,
           "bun",
           ["run", "tsc", "--noEmit", "--project", output("tsconfig.json")],
-          { cwd: adminDir, signal },
+          { cwd: adminDir },
         ),
-      ).resolves.toEqual({ code: 0, text: "" });
+      ).resolves.toBeUndefined();
     },
     TIME_LIMIT,
   );

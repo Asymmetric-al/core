@@ -331,6 +331,9 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       "apps/admin/tsconfig.json",
       "bun.lock",
       "packages/lib/cms/public-menu.ts",
+      "scripts/cms/generate-importmap.mjs",
+      "scripts/cms/lib/paths.mjs",
+      "scripts/cms/lib/payload-runtime.mjs",
       "scripts/lib/format-source.mts",
       "scripts/lib/format-options.mts",
       "tooling/typescript-config/base.json",
@@ -356,6 +359,8 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       "apps/donor/package.json",
       "apps/donor/tsconfig.json",
       "packages/api/src/cms/public/a-new-reader.ts",
+      "scripts/cms/README.md",
+      "scripts/dev/a-new-script.mjs",
     ]) {
       expect(search([file]), file).toEqual([]);
     }

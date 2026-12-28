@@ -69,7 +69,7 @@ const WEB_STUDIO_INPUTS = new Set([
 ]);
 
 const WEB_STUDIO_SOURCE =
-  /^apps\/admin\/(?:(?:app\/\(payload\)\/|src\/(?:cms|cms-ui|migrations)\/).+\.[cm]?[jt]sx?|src\/migrations\/.+\.json)$/;
+  /^(?:(?:apps\/admin\/(?:app\/\(payload\)|src\/(?:cms|cms-ui|migrations))|scripts\/cms)\/.+\.[cm]?[jt]sx?|apps\/admin\/src\/migrations\/.+\.json)$/;
 
 const PRINCIPAL_SOURCE = /\.(?:tsx?|mts|m?js)$/;
 const MANIFESTS = new Set(["package.json", "bun.lock", "turbo.json"]);
