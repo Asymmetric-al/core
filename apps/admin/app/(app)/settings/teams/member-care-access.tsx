@@ -245,6 +245,7 @@ export function MemberCareAccessDialog({
   onChanged,
   held,
   readFailed,
+  readLabel,
   onReadAgain,
   onUnknown,
 }: {
@@ -327,6 +328,7 @@ export function MemberCareAccessDialog({
                 {error ? null : (
                   <ReadAfterWriteFailed
                     readFailed={readFailed}
+                    readLabel={readLabel}
                     onReadAgain={onReadAgain}
                   />
                 )}

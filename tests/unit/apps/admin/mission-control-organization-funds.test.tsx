@@ -12,6 +12,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import {
   afterEach,
   assert,
@@ -20,6 +22,7 @@ import {
   expect,
   it,
   onTestFinished,
+  test,
   vi,
 } from "vitest";
 
@@ -28,6 +31,10 @@ import type {
   OrganizationFundsSummaryResponse,
 } from "@asym/database/types";
 import { MissionControlNavigationSearch } from "../../../../apps/admin/features/mission-control/components/navigation-search";
+import {
+  ALL_TIME_PERIOD,
+  OrganizationFundShortcuts,
+} from "../../../../apps/admin/features/mission-control/components/organization-fund-shortcuts";
 import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 
@@ -150,6 +157,73 @@ afterEach(() => {
   client.clear();
   vi.unstubAllGlobals();
 });
+
+function shortcutsPage(queryClient: QueryClient) {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <h1>Reports</h1>
+      <OrganizationFundShortcuts
+        period={ALL_TIME_PERIOD}
+        periodLabel="All time"
+      />
+    </QueryClientProvider>
+  );
+}
+
+test.each([
+  { status: "success", error: null, expected: "Building Fund", reads: 0 },
+  {
+    status: "error",
+    error: new Error("Refresh failed"),
+    expected: "Couldn’t refresh the pinned organization funds",
+    reads: 1,
+  },
+])(
+  "preserves the server heading when a fund summary $status is cached before hydration",
+  async ({ status, error, expected, reads }) => {
+    const server = new QueryClient();
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(shortcutsPage(server));
+    server.clear();
+    const page = within(host);
+    const heading = page.getByRole("heading", { name: "Reports" });
+    expect(host.textContent).toBe("Reports");
+
+    client.setQueryData(summaryKey, summary(FUNDS));
+
+    if (error) {
+      client.setDefaultOptions({ queries: { retry: false } });
+      summaryCalls.mockResolvedValue(new Response(null, { status: 503 }));
+
+      await client
+        .query({
+          queryKey: summaryKey,
+          queryFn: vi.fn<() => Promise<never>>().mockRejectedValue(error),
+        })
+        .catch(() => undefined);
+    }
+
+    expect(client.getQueryState(summaryKey)).toMatchObject({ status, error });
+
+    const onRecoverableError = vi.fn<(error: unknown) => void>();
+
+    const root = await act(async () =>
+      hydrateRoot(host, shortcutsPage(client), { onRecoverableError }),
+    );
+
+    try {
+      await waitFor(() =>
+        expect(client.getQueryState(summaryKey)?.fetchStatus).toBe("idle"),
+      );
+      expect(summaryCalls).toHaveBeenCalledTimes(reads);
+      expect(page.getByText(expected)).toBeTruthy();
+      expect.soft(onRecoverableError).not.toHaveBeenCalled();
+      expect(page.getByRole("heading", { name: "Reports" })).toBe(heading);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
 
 describe("AL-2681 WP8d PR 2: the Home organization-funds strip", () => {
   it("shows the pinned funds beside Quick actions for admin.reports.view, all time", async () => {

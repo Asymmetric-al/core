@@ -21,12 +21,32 @@ export const CRM_NOTE_FILL_COLUMN_ID = "title";
 
 const CRM_RECORD_LINK_TYPES = new Set(["donor_profile", "organization"]);
 
+const UUID_DIGITS = /^[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}$/i;
+
+function usualUuidSpelling(id: string): string | null {
+  const digits = id.startsWith("{") && id.endsWith("}") ? id.slice(1, -1) : id;
+
+  if (!UUID_DIGITS.test(digits)) {
+    return null;
+  }
+
+  const hex = digits.replaceAll("-", "").toLowerCase();
+
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
 /** `/crm?donor=` for notes linked to a CRM record; null otherwise. */
 export function crmNoteLinkedRecordHref(note: CrmNoteRow): string | null {
   return note.linkedRecordId &&
     note.linkedRecordType &&
     CRM_RECORD_LINK_TYPES.has(note.linkedRecordType)
-    ? `/crm?donor=${encodeURIComponent(note.linkedRecordId)}`
+    ? `/crm?donor=${encodeURIComponent(usualUuidSpelling(note.linkedRecordId) ?? note.linkedRecordId)}`
     : null;
 }
 

@@ -13,7 +13,7 @@ import {
 } from "@asym/database/hooks";
 import type { MissionaryTaskCache } from "@asym/database/hooks";
 import { TaskSchema } from "@asym/database/missionary-tasks";
-import { readLoadFailure } from "@asym/database/load-failure";
+import { readLoadFailure, readRefusalKind } from "@asym/database/load-failure";
 import {
   isBoardStatus,
   loadedTasks,
@@ -538,6 +538,37 @@ function useTaskSource(
     [alsoRequest, cache, main.data, request, second.data],
   );
 
+  const taskForStatus = useCallback(
+    (
+      taskId: string,
+      nextStatus: "completed" | "not_started",
+    ): Task | undefined => {
+      const views =
+        nextStatus === "not_started"
+          ? [
+              (alsoRequest && cache.view(alsoRequest)) ?? second.data,
+              (request && cache.view(request)) ?? main.data,
+            ]
+          : [
+              (request && cache.view(request)) ?? main.data,
+              (alsoRequest && cache.view(alsoRequest)) ?? second.data,
+            ];
+
+      const matches = views
+        .flatMap(loadedTasks)
+        .filter(({ id }) => id === taskId);
+
+      return (
+        matches.find((item) =>
+          nextStatus === "not_started"
+            ? item.status === "completed"
+            : item.status !== "completed",
+        ) ?? matches[0]
+      );
+    },
+    [alsoRequest, cache, main.data, request, second.data],
+  );
+
   const changeStatus = useCallback(
     async (
       taskId: string,
@@ -546,10 +577,10 @@ function useTaskSource(
     ): Promise<boolean> => {
       const { result, repeated } = await once(`${status} ${taskId}`, () =>
         write(
-          shownTask(taskId) ?? { id: taskId },
+          taskForStatus(taskId, status) ?? { id: taskId },
           { method: "PATCH", change: { status } },
           (ok, stored) => {
-            const task = shownTask(taskId);
+            const task = taskForStatus(taskId, status);
             const card = moving.current.get(taskId);
 
             if (!ok || !task) {
@@ -584,7 +615,7 @@ function useTaskSource(
 
       return result.saved;
     },
-    [cache, once, shownTask, write],
+    [cache, once, taskForStatus, write],
   );
 
   const completeTask = useCallback(
@@ -779,13 +810,15 @@ function useTaskSource(
   );
 
   const loadMore = useCallback(
-    async (lane: TaskLane = "list"): Promise<void> => {
-      if (!request) {
+    async (lane: TaskLane = "list", view: "main" | "second" = "main") => {
+      const target = view === "second" ? alsoRequest : request;
+
+      if (!target) {
         return;
       }
 
       try {
-        await cache.loadMore(request, lane);
+        await cache.loadMore(target, lane);
       } catch (error) {
         console.error("Task page error:", error);
 
@@ -794,7 +827,7 @@ function useTaskSource(
         }
       }
     },
-    [cache, refuse, request],
+    [alsoRequest, cache, refuse, request],
   );
 
   const reading =
@@ -835,6 +868,9 @@ function useTaskSource(
     loading,
     refreshPending:
       loading || (countsFailure.retained !== null && totals.isFetching),
+    accessRefused:
+      readRefusalKind(mainFailure.blocking) !== null ||
+      readRefusalKind(secondFailure.blocking) !== null,
     error: loading ? null : (blockingFailure?.message ?? null),
     refreshError:
       blockingFailure || refusalStands || !signedIn
@@ -883,5 +919,6 @@ export function useDonorTasks({
     ...source,
     open: view?.lanes.list,
     completed: secondView?.lanes.list,
+    loadMoreCompleted: () => source.loadMore("list", "second"),
   };
 }

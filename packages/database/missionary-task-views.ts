@@ -41,6 +41,7 @@ export type LoadedLane = {
   next: string | null;
   total: number | null;
   more: "idle" | "loading" | "failed";
+  hasLoadedMore?: boolean;
 };
 
 export type LoadedTaskView = {
@@ -332,6 +333,7 @@ export function appendTasks(
           ],
           next: page.next,
           more: "idle",
+          hasLoadedMore: true,
         }
       : lane,
   );
