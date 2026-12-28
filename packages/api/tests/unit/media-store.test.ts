@@ -182,7 +182,10 @@ const declareRpc = finalizeRpc.extend({
   p_height: z.number(),
 });
 
-async function mediaRpc(fnName: string, params: RpcParams) {
+async function mediaRpc(
+  fnName: string,
+  params: RpcParams,
+): Promise<{ data: unknown; error: unknown }> {
   fakeState.rpcCalls.push({ fn: fnName, params: structuredClone(params) });
 
   if (fakeState.customRpcHandler) {
@@ -191,6 +194,72 @@ async function mediaRpc(fnName: string, params: RpcParams) {
     if (custom !== null) {
       return custom;
     }
+  }
+
+  if (fnName === "cms_media_preparation") {
+    const since = new Date().toISOString();
+    const { p_action: action } = params;
+    const body = z.record(z.string(), z.json()).parse(params.p_payload);
+    const target = assetRpc.parse(params);
+
+    if (action === "begin") {
+      return { data: { outcome: "started", attempt: 1, since }, error: null };
+    }
+
+    if (action === "fail") {
+      const rejected = !["service", "waiting"].includes(
+        z.string().parse(body.reason),
+      );
+
+      if (rejected) {
+        const row = defined(fakeState.rows.get(target.p_asset_id));
+        row.status = "failed";
+      }
+
+      return {
+        data: {
+          outcome: "recorded",
+          status: rejected ? "failed" : "retry",
+          reason: rejected ? body.reason : "service",
+          since,
+        },
+        error: null,
+      };
+    }
+
+    if (action === "source") {
+      const checked = await mediaRpc("check_cms_media_source", {
+        ...target,
+        p_actor_id: params.p_actor_id,
+        p_assignment_id: params.p_assignment_id,
+        p_sha256: body.sha256,
+        p_byte_size: body.size,
+        p_mime_type: body.type,
+      });
+
+      return { data: { outcome: checked.data }, error: checked.error };
+    }
+
+    if (action === "declare") {
+      return await mediaRpc("declare_media_finalize", {
+        ...target,
+        p_master_key: body.masterKey,
+        p_content_hash: body.contentHash,
+        p_variants: body.variants,
+        p_mime_type: body.mimeType,
+        p_width: body.width,
+        p_height: body.height,
+        p_byte_size: body.byteSize,
+      });
+    }
+
+    expect(action).toBe("ready");
+
+    return await mediaRpc("publish_media_finalize", {
+      ...target,
+      p_content_hash: body.contentHash,
+      p_expected_master_key: body.masterKey,
+    });
   }
 
   if (fnName === "check_cms_media_source") {
@@ -212,7 +281,9 @@ async function mediaRpc(fnName: string, params: RpcParams) {
 
       row.status = "failed";
 
-      return { data: "invalid", error: null };
+      const tooLarge = z.number().parse(params.p_byte_size) > MEDIA_MAX_BYTES;
+
+      return { data: tooLarge ? "size" : "invalid", error: null };
     }
 
     return { data: "verified", error: null };
@@ -866,6 +937,80 @@ describe("media-store custody and Sharp sanitization", () => {
     fakeState.nextStreamError = null;
     fakeState.nextUploadError = null;
     fakeState.nextUpdateError = null;
+  });
+
+  it("returns the running attempt without downloading or starting another transform", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    const since = new Date().toISOString();
+
+    fakeState.customRpcHandler = async (name) =>
+      name === "cms_media_preparation"
+        ? {
+            data: {
+              outcome: "current",
+              status: "preparing",
+              since,
+              reason: null,
+            },
+            error: null,
+          }
+        : null;
+
+    await expect(
+      finalizeMediaUpload(authA, { assetId, lane: "cms" }),
+    ).rejects.toMatchObject({
+      status: 202,
+      progress: {
+        id: assetId,
+        status: "preparing",
+        since,
+        reason: null,
+        next: "check",
+      },
+    });
+
+    expect(fakeState.streamDownloadCalls).toEqual([]);
+    expect(fakeState.uploadCalls).toEqual([]);
+  });
+
+  it("leaves cleanup to the owner when the source check returns a newer rejection", async () => {
+    const assetId = randomUUID();
+    const since = new Date().toISOString();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+      bytes: await createDirtyJpeg(120, 90),
+      contentType: "image/jpeg",
+      version: 1,
+    });
+
+    fakeState.customRpcHandler = async (name, params) => {
+      if (name !== "cms_media_preparation") {
+        return null;
+      }
+
+      return {
+        data:
+          params.p_action === "begin"
+            ? { outcome: "started", attempt: 1, since }
+            : {
+                outcome: "current",
+                status: "failed",
+                since,
+                reason: "invalid",
+              },
+        error: null,
+      };
+    };
+
+    await expect(
+      finalizeMediaUpload(authA, { assetId, lane: "cms" }),
+    ).rejects.toMatchObject({
+      status: 409,
+      progress: { id: assetId, status: "failed", next: "choose" },
+    });
+    expect(fakeState.uploadCalls).toEqual([]);
+    expect(fakeState.removeCalls).toEqual([]);
   });
 
   it("checks the assignment and expiry before asking Storage for a picture", async () => {

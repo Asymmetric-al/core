@@ -20,11 +20,18 @@ const PNG_ANIMATION_CHUNKS = new Set(["acTL", "fcTL", "fdAT"]);
 const WEBP_ANIMATION_CHUNKS = new Set(["ANIM", "ANMF"]);
 const WEBP_ANIMATION_FLAG = 0x02;
 
+export class AnimatedImageError extends ApiHttpError {
+  constructor() {
+    super(
+      415,
+      "Animated images are not allowed; upload a still JPEG, PNG or WebP",
+    );
+    this.name = "AnimatedImageError";
+  }
+}
+
 function refuseAnimation(): never {
-  throw new ApiHttpError(
-    415,
-    "Animated images are not allowed; upload a still JPEG, PNG or WebP",
-  );
+  throw new AnimatedImageError();
 }
 
 function isAsciiLetter(byte: number): boolean {

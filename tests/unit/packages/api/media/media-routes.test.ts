@@ -805,7 +805,16 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     expect(response.status).toBe(200);
     const body: unknown = await response.json();
     expect(body).toHaveProperty("asset.id", assetId);
-    expect(body).toHaveProperty("asset.status", "ready");
+    expect(body).toEqual({
+      asset: {
+        id: assetId,
+        status: "ready",
+        since: null,
+        reason: null,
+        next: "library",
+      },
+    });
+
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: tenantA }),
       { assetId, lane: "cms", signal: request.signal },

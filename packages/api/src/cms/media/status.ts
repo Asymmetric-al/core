@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { probeCmsUpload } from "../../storage/media-store";
+import { preparationAction } from "./receipt";
 import { readCmsUploads } from "./reads";
 
 import type { uploadReceipt, UploadStatus } from "./receipt";
@@ -20,7 +21,7 @@ async function currentStatus(
     return {
       ...entry,
       status: entry.status,
-      next: entry.status === "ready" ? "library" : "none",
+      next: preparationAction(entry.status),
     };
   }
 

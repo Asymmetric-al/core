@@ -26,16 +26,27 @@ export const declaration = z.object({
   details: uploadDetails,
 });
 
-export const uploadReceipt = declaration.extend({
-  assetId: z.guid(),
-  operationId: z.guid().nullable(),
-  details: uploadDetails.nullable(),
-  startedAt: z.iso.datetime({ offset: true }),
-  resumeUntil: z.iso.datetime({ offset: true }).nullable(),
-  registered: z.boolean(),
-  reason: z.enum(["size", "type", "source", "invalid", "abandoned"]).nullable(),
+export const preparationState = z.object({
+  since: z.iso.datetime({ offset: true }).nullable().optional(),
+  reason: z
+    .enum([
+      "size",
+      "type",
+      "source",
+      "invalid",
+      "abandoned",
+      "animated",
+      "pixels",
+      "unsupported",
+      "service",
+    ])
+    .nullable(),
   status: z.enum([
     "uploading",
+    "preparing",
+    "delayed",
+    "retry",
+    "support",
     "ready",
     "failed",
     "expired",
@@ -44,18 +55,48 @@ export const uploadReceipt = declaration.extend({
   ]),
 });
 
+export function preparationAction(
+  status: z.infer<typeof preparationState>["status"],
+) {
+  const actions = {
+    uploading: "check",
+    preparing: "check",
+    delayed: "finish",
+    retry: "finish",
+    support: "support",
+    ready: "library",
+    failed: "choose",
+    expired: "choose",
+    contained: "none",
+    deleted: "none",
+  } as const;
+
+  return actions[status];
+}
+
+export const uploadReceipt = declaration.extend({
+  assetId: z.guid(),
+  operationId: z.guid().nullable(),
+  details: uploadDetails.nullable(),
+  startedAt: z.iso.datetime({ offset: true }),
+  resumeUntil: z.iso.datetime({ offset: true }).nullable(),
+  registered: z.boolean(),
+  ...preparationState.shape,
+});
+
 export const uploadStatus = uploadReceipt.extend({
-  status: z.enum([
-    "waiting",
-    "uploaded",
-    "unknown",
-    "ready",
-    "failed",
-    "expired",
-    "contained",
-    "deleted",
+  status: preparationState.shape.status
+    .exclude(["uploading"])
+    .or(z.enum(["waiting", "uploaded", "unknown"])),
+  next: z.enum([
+    "send",
+    "finish",
+    "check",
+    "library",
+    "none",
+    "choose",
+    "support",
   ]),
-  next: z.enum(["send", "finish", "check", "library", "none"]),
 });
 
 export type UploadStatus = z.infer<typeof uploadStatus>;

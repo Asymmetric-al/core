@@ -12,6 +12,10 @@ import type { Database, Json, JsonObject } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import {
+  beginPicturePreparation,
+  PictureProgressError,
+} from "./picture-preparation";
 import { imageHeaderType } from "./image-container";
 import { createImageTransforms } from "./image-transforms";
 import {
@@ -368,6 +372,7 @@ export interface MediaVariantMetadata {
 }
 
 export interface MediaAssetRecord {
+  preparationStartedAt?: string;
   id: string;
   tenantId: string;
   status: MediaStatus;
@@ -615,15 +620,35 @@ async function markFailedIfUploading(
   }
 }
 
+function hasStorageTransport<Bucket extends object>(
+  bucket: Bucket,
+): bucket is Bucket & { fetch: typeof fetch } {
+  return "fetch" in bucket && typeof bucket.fetch === "function";
+}
+
 async function uploadObjectIfAbsent(
   admin: ReturnType<typeof requireMediaAdminClient>,
   key: string,
   bytes: Buffer,
   mimeType: MediaMimeType,
+  deadline?: AbortSignal,
 ): Promise<void> {
-  const { error } = await admin.storage
-    .from(MEDIA_BUCKET)
-    .upload(key, bytes, { contentType: mimeType, upsert: false });
+  const bucket = admin.storage.from(MEDIA_BUCKET);
+
+  if (deadline) {
+    deadline.throwIfAborted();
+
+    if (hasStorageTransport(bucket)) {
+      const transport = bucket.fetch;
+      bucket.fetch = (url, init) =>
+        transport(url, { ...init, signal: deadline });
+    }
+  }
+
+  const { error } = await bucket.upload(key, bytes, {
+    contentType: mimeType,
+    upsert: false,
+  });
 
   if (error && !isAlreadyExistsStorageError(error)) {
     throw new ApiHttpError(502, "Failed to persist sanitized media object");
@@ -635,12 +660,6 @@ type StoredVariantDigestJson = StoredVariantJson & { sha256?: string };
 const CMS_READ_TIMEOUT_MS = 15_000;
 
 type MediaAdmin = ReturnType<typeof requireMediaAdminClient>;
-
-function hasStorageTransport<Bucket extends object>(
-  bucket: Bucket,
-): bucket is Bucket & { fetch: typeof fetch } {
-  return "fetch" in bucket && typeof bucket.fetch === "function";
-}
 
 function mediaReader(admin: MediaAdmin, input: FinalizeInput) {
   return async (key: string, maxBytes?: number) => {
@@ -690,10 +709,29 @@ function mediaReader(admin: MediaAdmin, input: FinalizeInput) {
   };
 }
 
+type StoredImage = {
+  byteSize: number;
+  mimeType: MediaMimeType;
+  sha256: string;
+  dimensions?: { width: number; height: number };
+};
+
+function matchesImage(
+  actual: { width: number; height: number; mimeType: MediaMimeType },
+  expected: StoredImage,
+) {
+  return (
+    actual.mimeType === expected.mimeType &&
+    (!expected.dimensions ||
+      (actual.width === expected.dimensions.width &&
+        actual.height === expected.dimensions.height))
+  );
+}
+
 async function verifyStoredObjectIntegrity(
   read: ReturnType<typeof mediaReader>,
   key: string,
-  expected: { byteSize: number; mimeType: MediaMimeType; sha256: string },
+  expected: StoredImage,
 ): Promise<boolean> {
   const { data, error } = await read(key, expected.byteSize);
 
@@ -716,7 +754,7 @@ async function verifyStoredObjectIntegrity(
   try {
     const meta = await assertZeroMetadata(bytes);
 
-    return meta.mimeType === expected.mimeType;
+    return matchesImage(meta, expected);
   } catch {
     return false;
   }
@@ -725,7 +763,7 @@ async function verifyStoredObjectIntegrity(
 async function verifyStoredObjectMetadata(
   read: ReturnType<typeof mediaReader>,
   key: string,
-  expected: { byteSize: number; mimeType: MediaMimeType; sha256: string },
+  expected: StoredImage,
 ): Promise<void> {
   const { data, error } = await read(key, expected.byteSize);
 
@@ -740,7 +778,7 @@ async function verifyStoredObjectMetadata(
 
   if (
     bytes.byteLength !== expected.byteSize ||
-    verified.mimeType !== expected.mimeType ||
+    !matchesImage(verified, expected) ||
     actualHash !== expected.sha256
   ) {
     throw new ApiHttpError(500, "Stored media failed integrity verification");
@@ -1099,16 +1137,15 @@ async function checkCmsSource(
   admin: MediaAdmin,
   auth: AuthenticatedContext,
   assetId: string,
-  source?: { size: number; type: MediaMimeType | null; sha256: string | null },
 ) {
   const { data, error } = await admin.rpc("check_cms_media_source", {
     p_tenant_id: requireAdmittedTenantId(auth),
     p_actor_id: auth.userId,
     p_assignment_id: auth.assignment?.assignmentId ?? null,
     p_asset_id: assetId,
-    p_byte_size: source?.size ?? null,
-    p_mime_type: source?.type ?? null,
-    p_sha256: source?.sha256 ?? null,
+    p_byte_size: null,
+    p_mime_type: null,
+    p_sha256: null,
   });
 
   checkCmsPermission(error);
@@ -1120,20 +1157,8 @@ async function checkCmsSource(
     );
   }
 
-  if (
-    data === "ready" ||
-    data === (source ? "verified" : "uploading") ||
-    (source?.type === null && data === "invalid") ||
-    (source && source.size > MEDIA_MAX_BYTES && data === "size")
-  ) {
+  if (data === "ready" || data === "uploading") {
     return;
-  }
-
-  if (["size", "type", "source"].includes(data)) {
-    throw new ApiHttpError(
-      422,
-      "The image we received doesn’t match the file you chose. Choose the original image.",
-    );
   }
 
   throw new ApiHttpError(409, "This upload is no longer open.");
@@ -1178,7 +1203,20 @@ export async function finalizeMediaUpload(
     await checkCmsSource(admin, auth, assetId);
   }
 
+  const stagingPath = buildMediaStagingKey(tenantId, assetId);
+
+  const cleanStaging = async () => {
+    await admin.storage
+      .from(MEDIA_BUCKET)
+      .remove([stagingPath])
+      .catch(() => undefined);
+  };
+
   if (existing.status === "ready") {
+    if (input.lane === "cms") {
+      await cleanStaging();
+    }
+
     return toMediaAssetRecord(existing);
   }
 
@@ -1186,11 +1224,27 @@ export async function finalizeMediaUpload(
     throw new ApiHttpError(404, "Media asset not found");
   }
 
-  const stagingPath = buildMediaStagingKey(tenantId, assetId);
+  const preparation =
+    input.lane === "cms"
+      ? await beginPicturePreparation(
+          admin,
+          tenantId,
+          assetId,
+          auth.userId,
+          auth.assignment?.assignmentId ?? null,
+        )
+      : null;
 
-  const read = mediaReader(admin, input);
+  const deadline = preparation ? AbortSignal.timeout(110_000) : undefined;
 
-  return await withMediaTransformSlot(async () => {
+  const signal =
+    deadline && input.signal
+      ? AbortSignal.any([deadline, input.signal])
+      : (deadline ?? input.signal);
+
+  const read = mediaReader(admin, { ...input, signal });
+
+  const transform = async () => {
     const current = await fetchMediaAssetRow(admin, tenantId, assetId);
 
     if (!current) {
@@ -1212,11 +1266,11 @@ export async function finalizeMediaUpload(
         await read(stagingPath);
 
       if (
-        input.lane === "cms" &&
+        preparation &&
         downloadError instanceof ApiHttpError &&
         downloadError.status === 413
       ) {
-        await checkCmsSource(admin, auth, assetId, {
+        await preparation.verify({
           size: MEDIA_MAX_BYTES + 1,
           type: null,
           sha256: null,
@@ -1244,6 +1298,8 @@ export async function finalizeMediaUpload(
           throw new ApiHttpError(
             409,
             "The image hasn’t arrived. Check the upload and send it again.",
+            undefined,
+            "missing_stage",
           );
         }
 
@@ -1268,8 +1324,8 @@ export async function finalizeMediaUpload(
             }
           : null;
 
-      if (evidence) {
-        await checkCmsSource(admin, auth, assetId, evidence);
+      if (evidence && preparation) {
+        await preparation.verify(evidence);
 
         if (!evidence.type) {
           shouldCleanStaging = true;
@@ -1285,10 +1341,8 @@ export async function finalizeMediaUpload(
       try {
         sanitizedMaster = await sanitizeMasterImage(rawBytes);
       } catch (error) {
-        if (isClientValidationError(error)) {
-          await (evidence
-            ? checkCmsSource(admin, auth, assetId, { ...evidence, type: null })
-            : markFailedIfUploading(admin, tenantId, assetId));
+        if (!preparation && isClientValidationError(error)) {
+          await markFailedIfUploading(admin, tenantId, assetId);
 
           shouldCleanStaging = true;
         }
@@ -1325,10 +1379,8 @@ export async function finalizeMediaUpload(
           });
         }
       } catch (error) {
-        if (isClientValidationError(error)) {
-          await (evidence
-            ? checkCmsSource(admin, auth, assetId, { ...evidence, type: null })
-            : markFailedIfUploading(admin, tenantId, assetId));
+        if (!preparation && isClientValidationError(error)) {
+          await markFailedIfUploading(admin, tenantId, assetId);
 
           shouldCleanStaging = true;
         }
@@ -1403,6 +1455,7 @@ export async function finalizeMediaUpload(
             byteSize: sanitizedMaster.bytes.byteLength,
             mimeType: sanitizedMaster.mimeType,
             sha256: sanitizedMaster.contentHash,
+            dimensions: preparation ? sanitizedMaster : undefined,
           },
         );
 
@@ -1436,6 +1489,7 @@ export async function finalizeMediaUpload(
                 byteSize: variant.bytes.byteLength,
                 mimeType: variant.mimeType,
                 sha256: variant.sha256,
+                dimensions: preparation ? variant : undefined,
               },
             );
 
@@ -1444,6 +1498,22 @@ export async function finalizeMediaUpload(
               break;
             }
           }
+        }
+
+        if (
+          preparation &&
+          (Object.keys(candidateVariants).length !== encodedVariants.length ||
+            encodedVariants.some((variant) => {
+              const stored = candidateVariants[variant.name];
+
+              return (
+                stored?.width !== variant.width ||
+                stored.height !== variant.height ||
+                stored.sha256 !== variant.sha256
+              );
+            }))
+        ) {
+          allValid = false;
         }
 
         if (allValid) {
@@ -1478,21 +1548,35 @@ export async function finalizeMediaUpload(
           };
         }
 
-        const { data: declareData, error: declareError } = await admin.rpc(
-          "declare_media_finalize",
-          {
-            p_tenant_id: tenantId,
-            p_asset_id: assetId,
-            p_content_hash: sanitizedMaster.contentHash,
-            p_master_key: masterKey,
-            p_variants: variantsJson,
-            p_mime_type: sanitizedMaster.mimeType,
-            p_byte_size: sanitizedMaster.bytes.byteLength,
-            p_width: sanitizedMaster.width,
-            p_height: sanitizedMaster.height,
-            p_now: new Date().toISOString(),
-          },
-        );
+        const outputs = {
+          contentHash: sanitizedMaster.contentHash,
+          masterKey,
+          variants: variantsJson,
+          mimeType: sanitizedMaster.mimeType,
+          byteSize: sanitizedMaster.bytes.byteLength,
+          width: sanitizedMaster.width,
+          height: sanitizedMaster.height,
+          source: evidence?.sha256,
+          processor: "sharp-v1",
+          profile: "web-v1",
+        };
+
+        deadline?.throwIfAborted();
+
+        const { data: declareData, error: declareError } = preparation
+          ? await preparation.write("declare", outputs)
+          : await admin.rpc("declare_media_finalize", {
+              p_tenant_id: tenantId,
+              p_asset_id: assetId,
+              p_content_hash: sanitizedMaster.contentHash,
+              p_master_key: masterKey,
+              p_variants: variantsJson,
+              p_mime_type: sanitizedMaster.mimeType,
+              p_byte_size: sanitizedMaster.bytes.byteLength,
+              p_width: sanitizedMaster.width,
+              p_height: sanitizedMaster.height,
+              p_now: new Date().toISOString(),
+            });
 
         if (declareError) {
           if (input.lane === "cms") {
@@ -1543,6 +1627,7 @@ export async function finalizeMediaUpload(
             masterKey,
             sanitizedMaster.bytes,
             sanitizedMaster.mimeType,
+            deadline,
           );
 
           for (const variant of encodedVariants) {
@@ -1558,6 +1643,7 @@ export async function finalizeMediaUpload(
               vKey,
               variant.bytes,
               variant.mimeType,
+              deadline,
             );
           }
 
@@ -1565,6 +1651,7 @@ export async function finalizeMediaUpload(
             byteSize: sanitizedMaster.bytes.byteLength,
             mimeType: sanitizedMaster.mimeType,
             sha256: sanitizedMaster.contentHash,
+            dimensions: preparation ? sanitizedMaster : undefined,
           });
 
           for (const variant of encodedVariants) {
@@ -1579,20 +1666,22 @@ export async function finalizeMediaUpload(
               byteSize: variant.bytes.byteLength,
               mimeType: variant.mimeType,
               sha256: variant.sha256,
+              dimensions: preparation ? variant : undefined,
             });
           }
         }
 
-        const { data: publishData, error: publishError } = await admin.rpc(
-          "publish_media_finalize",
-          {
-            p_tenant_id: tenantId,
-            p_asset_id: assetId,
-            p_content_hash: sanitizedMaster.contentHash,
-            p_now: new Date().toISOString(),
-            p_expected_master_key: masterKey,
-          },
-        );
+        deadline?.throwIfAborted();
+
+        const { data: publishData, error: publishError } = preparation
+          ? await preparation.write("ready", outputs)
+          : await admin.rpc("publish_media_finalize", {
+              p_tenant_id: tenantId,
+              p_asset_id: assetId,
+              p_content_hash: sanitizedMaster.contentHash,
+              p_now: new Date().toISOString(),
+              p_expected_master_key: masterKey,
+            });
 
         if (publishError) {
           if (input.lane === "cms") {
@@ -1637,13 +1726,40 @@ export async function finalizeMediaUpload(
       throw new ApiHttpError(409, "Media generation changed during finalize");
     } finally {
       if (shouldCleanStaging) {
-        await admin.storage
-          .from(MEDIA_BUCKET)
-          .remove([stagingPath])
-          .catch(() => undefined);
+        await cleanStaging();
       }
     }
-  }, input.signal);
+  };
+
+  try {
+    const asset = await withMediaTransformSlot(transform, signal);
+
+    return preparation
+      ? { ...asset, preparationStartedAt: preparation.since }
+      : asset;
+  } catch (error) {
+    if (!preparation) {
+      throw error;
+    }
+
+    if (
+      error instanceof ApiHttpError &&
+      (error.status === 403 || error.status === 404)
+    ) {
+      throw error;
+    }
+
+    const current =
+      error instanceof PictureProgressError
+        ? error
+        : await preparation.fail(error instanceof ApiHttpError ? error : null);
+
+    if (current.discardSource) {
+      await cleanStaging();
+    }
+
+    throw current;
+  }
 }
 
 interface ReadVariantInput {
