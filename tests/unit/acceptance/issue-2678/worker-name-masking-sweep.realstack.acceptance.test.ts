@@ -1168,6 +1168,8 @@ const SERVES_NO_WORKER_NAME = {
     "outcome or refusal code only",
   "tenant_guard.set_crm_party_kind(uuid,uuid[],text,text)":
     "outcomes and codes for the supplied party ids",
+  "tenant_guard.scan_crm_duplicates_now(uuid,integer)":
+    "only counts, work left or a busy response",
   "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
     "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":

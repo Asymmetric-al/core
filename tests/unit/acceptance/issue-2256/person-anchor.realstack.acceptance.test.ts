@@ -703,24 +703,29 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         rows(
           `SELECT t.tgname, t.tgfoid = 'private.import_person_touch()'::regprocedure AS touch,
                   t.tgenabled, t.tgtype, a.attname,
-                  t.tgargs = convert_to('donor','UTF8') || decode('00','hex')
-                    || convert_to(a.attname::text,'UTF8') || decode('00','hex')
-                    || convert_to('latch','UTF8') || decode('00','hex') AS donor_latch
+                  encode(t.tgargs, 'escape') AS arguments, t.tgqual IS NOT NULL AS conditional
            FROM pg_trigger t
            LEFT JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attnum::text = t.tgattr::text
            WHERE t.tgrelid = 'public.donor_merge_candidates'::regclass AND NOT t.tgisinternal
            ORDER BY t.tgname`,
         ),
-        "the two donor columns fire the person touch trigger",
+        "both donors have conditional touch, delete and decision triggers",
       ).resolves.toEqual(
-        ["existing_donor_id", "incoming_donor_id"].map((column) => ({
-          tgname: `import_person_touch_${column}`,
-          touch: true,
-          tgenabled: "O",
-          tgtype: 29,
-          attname: column,
-          donor_latch: true,
-        })),
+        [
+          ["decide", 17, "status", "self"],
+          ["delete", 9, null, "latch"],
+          ["touch", 21, undefined, "latch"],
+        ].flatMap(([action, tgtype, attribute, mode]) =>
+          ["existing_donor_id", "incoming_donor_id"].map((column) => ({
+            tgname: `import_person_${action}_${column}`,
+            touch: true,
+            tgenabled: "O",
+            tgtype,
+            attname: attribute === undefined ? column : attribute,
+            arguments: `donor\\000${column}\\000${mode}\\000`,
+            conditional: true,
+          })),
+        ),
       );
     }));
 
