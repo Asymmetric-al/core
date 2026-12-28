@@ -3,6 +3,7 @@
 export {
   useDonorRecurring,
   useMonthlyChange,
+  useMonthlyGiftProof,
   useMonthlyPauseReview,
   useMonthlyRestart,
   type MonthlyCardSetup,

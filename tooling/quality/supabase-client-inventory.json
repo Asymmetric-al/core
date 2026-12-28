@@ -29,7 +29,7 @@
   {
     "file": "apps/admin/lib/admin-access.ts",
     "scope": "production",
-    "line": 182,
+    "line": 186,
     "column": 32,
     "kind": "call",
     "name": "createClient",
@@ -47,7 +47,7 @@
   {
     "file": "apps/admin/src/cms/auth/supabase-strategy.ts",
     "scope": "production",
-    "line": 72,
+    "line": 74,
     "column": 1,
     "kind": "wrapper",
     "name": "createDefaultSupabaseClient",
@@ -56,7 +56,7 @@
   {
     "file": "apps/admin/src/cms/auth/supabase-strategy.ts",
     "scope": "production",
-    "line": 77,
+    "line": 79,
     "column": 10,
     "kind": "factory",
     "name": "createServerClient",
@@ -66,7 +66,7 @@
   {
     "file": "apps/admin/src/cms/auth/supabase-strategy.ts",
     "scope": "production",
-    "line": 397,
+    "line": 399,
     "column": 22,
     "kind": "call",
     "name": "createDefaultSupabaseClient",
@@ -1236,6 +1236,33 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/src/auth/doorway-monthly-gift-proof.ts",
+    "scope": "production",
+    "line": 102,
+    "column": 24,
+    "kind": "call",
+    "name": "signedInPerson",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-monthly-gift-proof.ts",
+    "scope": "production",
+    "line": 180,
+    "column": 24,
+    "kind": "call",
+    "name": "signedInPerson",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-monthly-gift-proof.ts",
+    "scope": "production",
+    "line": 216,
+    "column": 26,
+    "kind": "call",
+    "name": "signedInPerson",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
     "line": 510,
@@ -1393,7 +1420,7 @@
   {
     "file": "packages/api/src/auth/website-hand-off.ts",
     "scope": "production",
-    "line": 257,
+    "line": 251,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1402,7 +1429,7 @@
   {
     "file": "packages/api/src/auth/website-hand-off.ts",
     "scope": "production",
-    "line": 664,
+    "line": 665,
     "column": 20,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1537,7 +1564,7 @@
   {
     "file": "packages/api/src/email/mail-part.ts",
     "scope": "production",
-    "line": 278,
+    "line": 315,
     "column": 7,
     "kind": "call",
     "name": "mailClient",
@@ -1546,7 +1573,7 @@
   {
     "file": "packages/api/src/email/mail-part.ts",
     "scope": "production",
-    "line": 317,
+    "line": 741,
     "column": 9,
     "kind": "call",
     "name": "mailClient",
@@ -3529,7 +3556,7 @@
   {
     "file": "packages/api/src/workflows/functions/website-recheck.ts",
     "scope": "production",
-    "line": 160,
+    "line": 164,
     "column": 28,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -4135,7 +4162,7 @@
   {
     "file": "packages/auth/context.ts",
     "scope": "production",
-    "line": 229,
+    "line": 231,
     "column": 19,
     "kind": "factory",
     "name": "createServerClient",
@@ -4145,7 +4172,7 @@
   {
     "file": "packages/auth/context.ts",
     "scope": "production",
-    "line": 231,
+    "line": 233,
     "column": 19,
     "kind": "factory",
     "name": "createClient",
@@ -4155,7 +4182,7 @@
   {
     "file": "packages/auth/context.ts",
     "scope": "production",
-    "line": 248,
+    "line": 250,
     "column": 1,
     "kind": "wrapper",
     "name": "createBearerSupabaseClient",
@@ -4164,7 +4191,7 @@
   {
     "file": "packages/auth/context.ts",
     "scope": "production",
-    "line": 257,
+    "line": 259,
     "column": 10,
     "kind": "factory",
     "name": "createClient",
@@ -10904,7 +10931,16 @@
   {
     "file": "tests/unit/acceptance/issue-2681/fair-mail-turns.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 538,
+    "line": 483,
+    "column": 26,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/fair-mail-turns.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 586,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -10961,6 +10997,15 @@
     "scope": "test",
     "line": 1315,
     "column": 22,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/mail-run-until-time.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 133,
+    "column": 24,
     "kind": "call",
     "name": "receiptClient",
     "database": "generated"
@@ -18423,6 +18468,15 @@
     "kind": "call",
     "name": "deliverWith",
     "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/email/mail-part-time-limit.test.ts",
+    "scope": "test",
+    "line": 83,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/email/template-store.test.ts",
@@ -26171,7 +26225,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 120,
+    "line": 121,
     "column": 1,
     "kind": "wrapper",
     "name": "fakeRpcClient",
@@ -26180,7 +26234,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 125,
+    "line": 126,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -26189,7 +26243,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 149,
+    "line": 150,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeStatusClient",
@@ -26198,7 +26252,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 151,
+    "line": 152,
     "column": 13,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -26207,7 +26261,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 256,
+    "line": 257,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",
@@ -26216,7 +26270,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 316,
+    "line": 317,
     "column": 24,
     "kind": "call",
     "name": "createFakeStatusClient",
@@ -26225,7 +26279,7 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 373,
+    "line": 374,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",
@@ -26234,7 +26288,16 @@
   {
     "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
     "scope": "test",
-    "line": 449,
+    "line": 452,
+    "column": 18,
+    "kind": "call",
+    "name": "fakeRpcClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
+    "scope": "test",
+    "line": 502,
     "column": 18,
     "kind": "call",
     "name": "fakeRpcClient",

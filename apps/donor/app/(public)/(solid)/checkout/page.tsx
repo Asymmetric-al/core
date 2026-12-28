@@ -3,7 +3,7 @@ import {
   readEntrySite,
   readWebsiteSiteId,
   servedReturnUrl,
-  websiteHomeReturn,
+  websiteHomeName,
 } from "@asym/api/auth/website-hand-off";
 import { isCoreName } from "@asym/auth/core-names";
 import { bindSignedInDocument } from "@asym/auth/session-document";
@@ -85,10 +85,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
   const host = requestHeaders.get("host")?.trim() ?? "";
   const coreName = isCoreName(host);
 
-  const [siteId, websiteHome] = coreName
-    ? [null, null]
-    : await Promise.all([readWebsiteSiteId(host), websiteHomeReturn(host)]);
-
+  const siteId = coreName ? null : await readWebsiteSiteId(host);
   const session = coreName ? await readSession() : SIGNED_OUT;
   const email = session.state === "signed_in" ? session.email : null;
 
@@ -105,7 +102,7 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
       siteId={entry?.siteId ?? siteId}
       accountOrigin={siteId ? coreDonorOrigin() : null}
       websiteHost={coreName ? null : host}
-      websiteHome={websiteHome}
+      websiteHomeName={coreName ? null : websiteHomeName(host)}
       accountLinks={coreName}
       turnstileSiteKey={clientEnv.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
       signedInEmail={email}

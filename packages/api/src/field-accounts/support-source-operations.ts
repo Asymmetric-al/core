@@ -65,7 +65,7 @@ const saveSchema = z.object({
     .refine(
       (sources) => new Set(sources.map(({ id }) => id)).size === sources.length,
     ),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const isRefused = (error: { code: string; hint: string }) =>

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { differs, oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
@@ -65,6 +67,11 @@ const tenants = [
 ] as const;
 
 type Trace = readonly Observation[];
+
+type ReportPlan = (
+  | Request
+  | (Scan & { repeatBlock?: true; lowerRetryId?: boolean })
+)[];
 
 const marker = "synthetic-prohibited-content";
 
@@ -566,7 +573,7 @@ function explainsHandoffs(
 }
 
 async function runDispatch(
-  plan: History,
+  plan: ReportPlan,
   observe: (checkpoint: string, value: unknown) => void,
 ) {
   const table = new WorkflowLedgerTable();
@@ -684,7 +691,11 @@ async function runDispatch(
 
       table.retryClaimFails = retryFault === "claim";
       table.retryEndFails = retryFault === "end";
-      table.staffClaims.clear();
+
+      if (command.kind !== "scan" || !command.repeatBlock) {
+        table.staffClaims.clear();
+      }
+
       const deliveredElsewhere: Row[] = [];
 
       for (const { arrival, email } of entryAt(inbox, index).retries) {
@@ -694,6 +705,10 @@ async function runDispatch(
           arrival === "stranded",
           new Date(clock).toISOString(),
         );
+
+        if (command.kind === "scan" && command.lowerRetryId) {
+          row.id = fixtureId("dddddddd-dddd-4ddd-8ddd-", 0);
+        }
 
         if (arrival === "held") {
           table.staffClaims.add(retryClaim(email));
@@ -2428,7 +2443,9 @@ type ReportScan = {
 };
 
 type Report = {
-  blockedRetry?: "held" | "claim" | "reschedule";
+  blockedRetry?: "held" | "claim" | "park" | "reschedule";
+  persistent?: true;
+  lowerRetryId?: boolean;
   resumeFirstMessage?: true;
   rows: ("refuse" | "throw" | "disabled")[];
   scans: ReportScan[];
@@ -2468,11 +2485,20 @@ const reportScans: fc.Arbitrary<ReportScan> = fc.record(
 const reportSequence = fc.array(reportScans, { minLength: 1, maxLength: 3 });
 
 const reportCases: fc.Arbitrary<Report> = fc.oneof(
-  fc.record({
-    blockedRetry: fc.constantFrom("held", "claim", "reschedule"),
-    rows: fc.tuple(),
-    scans: fc.tuple(),
-  }),
+  fc.oneof(
+    fc.record({
+      blockedRetry: fc.constantFrom("held", "claim", "reschedule", "park"),
+      rows: fc.tuple(),
+      scans: fc.tuple(),
+    }),
+    fc.record({
+      blockedRetry: fc.constantFrom("held", "claim", "park"),
+      persistent: fc.constant(true),
+      lowerRetryId: fc.boolean(),
+      rows: fc.tuple(),
+      scans: fc.tuple(),
+    }),
+  ),
   fc.record({
     rows: fc.array(fc.constantFrom("refuse", "throw", "disabled"), {
       minLength: 1,
@@ -2487,7 +2513,7 @@ const reportCases: fc.Arbitrary<Report> = fc.oneof(
   }),
 );
 
-function resolveReport(history: Report): History {
+function resolveReport(history: Report): ReportPlan {
   if (history.blockedRetry) {
     const oneSlot = { ...scan(10, "accept", -1, 1), limit: 1 as const };
     const held: Scan = { ...oneSlot, retries: ["held"] };
@@ -2496,16 +2522,25 @@ function resolveReport(history: Report): History {
       return [{ ...held, retryFault: "reschedule" }, oneSlot];
     }
 
+    const fault: Pick<Scan, "fault" | "retryFault"> = {
+      ...(history.blockedRetry === "claim" && { retryFault: "claim" }),
+      ...(history.blockedRetry === "park" && { fault: "deadLetter" }),
+    };
+
     const first: Scan =
       history.blockedRetry === "held"
         ? held
-        : { ...oneSlot, retries: ["exhausted"], retryFault: "claim" };
+        : { ...oneSlot, retries: ["exhausted"], ...fault };
+
+    const next = history.persistent
+      ? { ...oneSlot, ...fault, delay: 0, repeatBlock: true as const }
+      : oneSlot;
 
     return [
       { ...request(0, 0, "refuse"), area: "donations" },
-      first,
-      oneSlot,
-      oneSlot,
+      { ...first, lowerRetryId: history.lowerRetryId },
+      next,
+      next,
     ];
   }
 
@@ -2593,8 +2628,15 @@ const RETRY_UNPARKED = "an attachment retry whose request cannot be updated";
 const RETRY_UNRELEASED =
   "an ended attachment retry whose claim release is refused";
 
-const RETRY_YIELDED = "waiting work progresses after a blocked retry";
-const HELD_BEFORE_GIFT = "a held retry gives the next scan to a waiting gift";
+const BLOCKED_WORK_COMPLETED =
+  "the waiting gift and the blocked attachment retry both finish";
+
+const HELD_WITH_GIFT = "a gift waits while another worker holds the retry";
+
+const UNCLAIMED_WITH_GIFT = "a gift waits while the retry claim is unavailable";
+
+const REPEATED_BLOCK = "the retry remains blocked when the scan runs again";
+const STILL_HELD = "another worker keeps holding the retry across scans";
 
 const reportHistories = {
   arbitrary: reportCases,
@@ -2685,18 +2727,57 @@ const reportHistories = {
     RETRY_UNENDED,
     RETRY_UNPARKED,
     RETRY_UNRELEASED,
-    RETRY_YIELDED,
+    BLOCKED_WORK_COMPLETED,
+    REPEATED_BLOCK,
   ],
   constructed: [
     {
-      name: HELD_BEFORE_GIFT,
-      enters: [RETRY_HELD, RETRY_YIELDED],
+      name: HELD_WITH_GIFT,
+      enters: [RETRY_HELD, BLOCKED_WORK_COMPLETED],
       build: (): Report => ({ blockedRetry: "held", rows: [], scans: [] }),
     },
     {
-      name: "an unavailable retry claim gives the next scan to a waiting gift",
-      enters: [RETRY_UNCLAIMED, RETRY_YIELDED],
+      name: UNCLAIMED_WITH_GIFT,
+      enters: [BLOCKED_WORK_COMPLETED],
       build: (): Report => ({ blockedRetry: "claim", rows: [], scans: [] }),
+    },
+    {
+      name: STILL_HELD,
+      enters: [RETRY_HELD, REPEATED_BLOCK],
+      build: (): Report => ({
+        blockedRetry: "held",
+        persistent: true,
+        lowerRetryId: false,
+        rows: [],
+        scans: [],
+      }),
+    },
+    {
+      name: "the retry claim stays unavailable across scans",
+      enters: [RETRY_UNCLAIMED, REPEATED_BLOCK],
+      build: (): Report => ({
+        blockedRetry: "claim",
+        persistent: true,
+        lowerRetryId: false,
+        rows: [],
+        scans: [],
+      }),
+    },
+    {
+      name: "the retry can be parked after the first scan",
+      enters: [BLOCKED_WORK_COMPLETED],
+      build: (): Report => ({ blockedRetry: "park", rows: [], scans: [] }),
+    },
+    {
+      name: "the retry cannot be parked across scans",
+      enters: [RETRY_UNPARKED, REPEATED_BLOCK],
+      build: (): Report => ({
+        blockedRetry: "park",
+        persistent: true,
+        lowerRetryId: false,
+        rows: [],
+        scans: [],
+      }),
     },
     {
       name: "refusal to reschedule a held retry reaches the scan report",
@@ -3012,6 +3093,23 @@ const reportHistories = {
         ],
       }),
     },
+    ...(
+      [
+        ["held", RETRY_HELD],
+        ["claim", RETRY_UNCLAIMED],
+        ["park", RETRY_UNPARKED],
+      ] as const
+    ).map(([blockedRetry, state]) => ({
+      name: `${state} across scans with a lower retry ID`,
+      enters: [state, REPEATED_BLOCK],
+      build: (): Report => ({
+        blockedRetry,
+        persistent: true,
+        lowerRetryId: true,
+        rows: [],
+        scans: [],
+      }),
+    })),
   ],
 };
 
@@ -3118,7 +3216,7 @@ function addRetryStates(
   }
 }
 
-function reportStates(plan: History, trace: Trace) {
+function reportStates(plan: ReportPlan, trace: Trace) {
   const states = new Set<string>();
   const inbox = inboxAt(plan);
   const { steps } = readRun(trace);
@@ -3141,11 +3239,31 @@ function reportStates(plan: History, trace: Trace) {
     const sent = sentAs(steps, i);
 
     if (
-      cmd.limit === 1 &&
-      sent.length === 1 &&
-      step.awaitedRetries.length > 0
+      cmd.repeatBlock &&
+      step.rows.some(
+        (row) =>
+          isRetryRow(row) &&
+          row.status === "failed" &&
+          step.awaitedRetries.includes(row.subject_id),
+      )
     ) {
-      states.add(RETRY_YIELDED);
+      states.add(REPEATED_BLOCK);
+    }
+
+    if (
+      cmd.limit === 1 &&
+      step.rows.some(
+        (row) =>
+          row.product_area === "donations" && row.status === "dispatched",
+      ) &&
+      step.rows.some(
+        (row) =>
+          isRetryRow(row) &&
+          row.status === "dead_letter" &&
+          !step.awaitedRetries.includes(row.subject_id),
+      )
+    ) {
+      states.add(BLOCKED_WORK_COMPLETED);
     }
 
     let failed =
@@ -3283,12 +3401,12 @@ const recordedRetries = (step: Step) =>
     )
     .sort();
 
-function reportObligations(plan: History, trace: Trace) {
-  const { steps } = readRun(trace);
+function reportOrder(plan: ReportPlan, steps: Step[], giftSlot?: number) {
   const inbox = inboxAt(plan);
   const held = new Set<string>();
   const waiting: InboxMessage[] = [];
   const retries: OwedRetry[] = [];
+  const gift = plan[0];
 
   return plan.map((cmd, i) => {
     const step = steps[i];
@@ -3371,9 +3489,16 @@ function reportObligations(plan: History, trace: Trace) {
     }
 
     const arrivals = entryAt(inbox, i).retries;
-    const occupied = cmd.limit === 1 && arrivals.length > 0;
 
-    for (const row of cmd.fault === "read" || occupied
+    if (i === giftSlot && gift?.kind === "request") {
+      const row = steps[0]?.rows.find(
+        (item) => rowKey(item) === commandKey(gift),
+      );
+
+      sends.push(`request:${row?.id}`);
+    }
+
+    for (const row of cmd.fault === "read" || cmd.limit === 1
       ? []
       : (steps[i - 1]?.rows ?? [])) {
       const claim = claimOf(row.tenant_id, row.subject_type, row.subject_id);
@@ -3423,7 +3548,7 @@ function reportObligations(plan: History, trace: Trace) {
       failed.add(READ_ATTACHMENT_RETRIES);
     }
 
-    for (const retry of cmd.fault === "read" ? [] : retries) {
+    for (const retry of cmd.fault === "read" || i === giftSlot ? [] : retries) {
       const id = retryRow(step, retry.email)?.id;
       const claim = retryClaim(retry.email);
 
@@ -3447,16 +3572,16 @@ function reportObligations(plan: History, trace: Trace) {
         continue;
       }
 
-      if (cmd.limit === 1 && sends.length > 0) {
-        continue;
-      }
-
       if (cmd.retryFault === "claim" || cmd.retryFault === "reschedule") {
         failed.add(endAttachmentRetryOf(id));
         continue;
       }
 
-      if (before.has(claim) || arrivedAs(retry, "held")) {
+      if (
+        (cmd.repeatBlock && cmd.fault !== "deadLetter") ||
+        before.has(claim) ||
+        arrivedAs(retry, "held")
+      ) {
         continue;
       }
 
@@ -3488,22 +3613,34 @@ function reportObligations(plan: History, trace: Trace) {
   });
 }
 
-function checkReport(
-  plan: History,
-  trace: Trace,
-  expected: ReturnType<typeof reportObligations>,
-) {
-  const law = "reported recovery failures";
-  const incomplete = completed(trace, plan, law);
+function reportObligations(plan: ReportPlan, trace: Trace) {
+  const { steps } = readRun(trace);
+  const first = plan[0];
+  const last = plan.at(-1);
 
-  if (incomplete) {
-    return incomplete;
+  if (first?.kind !== "request" || last?.kind !== "scan" || last.limit !== 1) {
+    return [reportOrder(plan, steps)];
   }
 
-  const { steps } = readRun(trace);
+  const orders = plan.flatMap((cmd, i) =>
+    cmd.kind === "scan" ? [reportOrder(plan, steps, i)] : [],
+  );
 
+  if (last.repeatBlock) {
+    orders.push(reportOrder(plan, steps));
+  }
+
+  return orders;
+}
+
+function checkReportOrder(
+  plan: History,
+  steps: Step[],
+  order: ReturnType<typeof reportObligations>[number],
+  law: string,
+) {
   for (const [i, step] of steps.entries()) {
-    const owed = entryAt(expected, i);
+    const owed = entryAt(order, i);
 
     if (entryAt(plan, i).kind !== "scan") {
       continue;
@@ -3553,6 +3690,99 @@ function checkReport(
         "a claim the scan could not release is gone",
         law,
       );
+    }
+  }
+
+  return pass;
+}
+
+function checkReport(
+  plan: ReportPlan,
+  trace: Trace,
+  expected: ReturnType<typeof reportObligations>,
+) {
+  const law = "reported recovery failures";
+  const incomplete = completed(trace, plan, law);
+
+  if (incomplete) {
+    return incomplete;
+  }
+
+  const { steps } = readRun(trace);
+  const gift = plan[0];
+  const last = plan.at(-1);
+
+  if (gift?.kind === "request" && last?.kind === "scan" && last.limit === 1) {
+    const origin = steps[0]?.rows.find(
+      (row) => rowKey(row) === commandKey(gift),
+    );
+
+    const scansAfterRefusal = steps.slice(1);
+
+    for (const step of scansAfterRefusal) {
+      const row = step.rows.find((item) => item.id === origin?.id);
+
+      if (
+        !row ||
+        rowKey(row) !== commandKey(gift) ||
+        (row.status !== "dispatched" &&
+          row.status !== "pending" &&
+          row.status !== "failed")
+      ) {
+        return violation("history", "recovery lost the waiting gift", law);
+      }
+
+      if (step.calls.some((call) => !call.claimed)) {
+        return violation(
+          "history",
+          "gift sent without its live work claim",
+          law,
+        );
+      }
+    }
+
+    const previous = steps.at(-2);
+    const current = steps.at(-1);
+
+    if (
+      last.repeatBlock &&
+      previous &&
+      current &&
+      !scansAfterRefusal.some((step) => step.calls.length) &&
+      current.at === previous.at &&
+      isDeepStrictEqual(current.rows, previous.rows) &&
+      isDeepStrictEqual(current.awaitedRetries, previous.awaitedRetries) &&
+      isDeepStrictEqual(current.remainingClaims, previous.remainingClaims)
+    ) {
+      return violation(
+        "history",
+        "the same blocked ledger state recurred with the gift still due",
+        law,
+      );
+    }
+  }
+
+  const verdicts = expected.map((order) =>
+    checkReportOrder(plan, steps, order, law),
+  );
+
+  if (verdicts.every((verdict) => verdict.kind === "violation")) {
+    const matchingSends = expected.findIndex((order) =>
+      order.every(
+        (owed, i) =>
+          entryAt(plan, i).kind !== "scan" ||
+          owed.sends.length === entryAt(steps, i).calls.length,
+      ),
+    );
+
+    return entryAt(verdicts, Math.max(0, matchingSends));
+  }
+
+  if (last?.kind === "scan" && last.limit === 1) {
+    const receipt = checkReceipt(plan, trace, scriptedOutcomes(plan));
+
+    if (receipt.kind === "violation") {
+      return { ...receipt, law };
     }
   }
 
@@ -4253,17 +4483,19 @@ oracleProperty({
   id: "workflow.ledger.reports-recovery-failures",
   law: {
     statement:
-      "For every recovery scan, a step that fails for a cause other than a row's own refusal does not pass silently: the scan does not end as a success, and its report tells each such step apart from the others by what the step attempted and by the request, message or settings record it concerns, or by the list it could not read or update. Those steps are a thrown handoff, a claim release that did not succeed, an unreadable inbox, deferred inbox list or due queue, a deferred inbox outcome that was not recorded, a batch of exhausted requests whose update could not be confirmed, an unreadable list of retrying attachments, and an exhausted attachment retry whose claim could not be asked for or whose request or email could not be updated, and the report names no other step. An email stops awaiting its attachment retry once that request is dead, and only then: a retry another worker holds or has delivered keeps its record. After a failed step the scan still sends every due request and waiting message within its capacity. In a full batch a blocked retry gives the next scan to already waiting work. The scan keeps no claim whose release succeeded, and it ends as a success when no step failed.",
+      "For every recovery scan, a step that fails for a cause other than a row's own refusal does not pass silently: the scan does not end as a success, and its report tells each such step apart from the others by what the step attempted and by the request, message or settings record it concerns, or by the list it could not read or update. Those steps are a thrown handoff, a claim release that did not succeed, an unreadable inbox, deferred inbox list or due queue, a deferred inbox outcome that was not recorded, a batch of exhausted requests whose update could not be confirmed, an unreadable list of retrying attachments, and an exhausted attachment retry whose claim could not be asked for or whose request or email could not be updated, and the report names no other step. An email stops awaiting its attachment retry once that request is dead, and only then: a retry another worker holds or has delivered keeps its record. After a failed step the scan still sends every due request and waiting message within its capacity. A due gift can go first or wait behind an exhausted retry. Recovery must not cycle through the same blocked state while the gift remains due. It sends the gift once under its live claim, records its receipt and ends the retry once unblocked. The scan keeps no claim whose release succeeded, and it ends as a success when no step failed.",
     authority: [
       NOT_SILENT,
       ROUTINE,
+      RECORD,
       CLAIM,
       REPAIR,
+      DEDUPE,
       ISOLATION,
       BOUNDED,
       OUTCOME,
     ].join("\n"),
-    limits: `No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Payloads are valid and no other writer moves a row outside an attachment retry, so a refused release is owed once per send and once per attachment retry the scan claimed. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. In the single-slot histories a retry is due before the one refused gift. The first scan starts after both are due, the next gives the gift a turn, and a third can finish the retry. Other histories have capacity for every due row. A retry arrives already exhausted or already dead; another worker holds or delivers it only in the scan it arrives in. A staff handoff that was accepted without a record on the request is outside. A batch fault uses a one-attempt budget, and it also refuses the update of an attachment retry's request. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request.${
+    limits: `No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Payloads are valid and no other writer moves a row outside an attachment retry, so a refused release is owed once per send and once per attachment retry the scan claimed. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. A single-row scan can select either due row, including on arrival. Two subsequent unblocked scans have capacity for both. Separate histories repeat the same blockage with no new work. The cycle witness assumes a deterministic scan whose scheduling state is in the ledger, with the same clock and external claims. It sets no priority or deadline and cannot establish progress through an unbounded sequence of different states. A separate single-row history checks a failed reschedule without a gift. Other histories have capacity for every due row. A retry arrives already exhausted or already dead. Outside the repeated blockage another worker holds or delivers it only in the scan it arrives in. A staff handoff that was accepted without a record on the request is outside. A batch fault uses a one-attempt budget, and it also refuses the update of an attachment retry's request. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request.${
       SIMULATION
     }`,
   },
@@ -4283,9 +4515,72 @@ oracleProperty({
     {
       name: "lose a waiting handoff behind a held attachment retry",
       law: "reported recovery failures",
-      history: { constructed: HELD_BEFORE_GIFT },
+      history: { constructed: HELD_WITH_GIFT },
       corrupt: changeTrace((steps) => {
-        entryAt(steps, 2).calls.splice(0);
+        for (const step of steps.slice(1)) {
+          step.calls = step.calls.filter(
+            (call) => call.row?.product_area !== "donations",
+          );
+        }
+      }),
+    },
+    {
+      name: "send the waiting gift without its live claim",
+      law: "reported recovery failures",
+      history: { constructed: HELD_WITH_GIFT },
+      corrupt: changeTrace((steps) => {
+        const [gift] = steps.slice(1).flatMap((step) => step.calls);
+        defined(gift).claimed = false;
+      }),
+    },
+    {
+      name: "return to the same blocked state with the gift still due",
+      law: "reported recovery failures",
+      history: { constructed: STILL_HELD },
+      corrupt: changeTrace((steps) => {
+        const gift = entryAt(entryAt(steps, 0).rows, 0);
+        const retry = defined(entryAt(steps, 1).rows.find(isRetryRow));
+
+        for (const step of steps.slice(1)) {
+          step.calls = [];
+          step.rows = structuredClone([gift, retry]);
+        }
+      }),
+    },
+    {
+      name: "send the waiting gift twice",
+      law: "reported recovery failures",
+      history: { constructed: UNCLAIMED_WITH_GIFT },
+      corrupt: changeTrace((steps) => {
+        const slots = steps.slice(1);
+        const [gift] = slots.flatMap((step) => step.calls);
+        const other = defined(slots.find((step) => !step.calls.length));
+        other.calls.push(defined(gift));
+      }),
+    },
+    {
+      name: "lose the accepted gift receipt after a blocked retry",
+      law: "reported recovery failures",
+      history: { constructed: HELD_WITH_GIFT },
+      corrupt: changeTrace((steps) => {
+        const last = defined(steps.at(-1));
+
+        const gift = defined(
+          last.rows.find((row) => row.product_area === "donations"),
+        );
+
+        gift.event_ids = [];
+      }),
+    },
+    {
+      name: "leave the exhausted retry waiting after its claim becomes available",
+      law: "reported recovery failures",
+      history: { constructed: UNCLAIMED_WITH_GIFT },
+      corrupt: changeTrace((steps) => {
+        const last = defined(steps.at(-1));
+        const retry = defined(last.rows.find(isRetryRow));
+        retry.status = "failed";
+        last.awaitedRetries.push(retry.subject_id);
       }),
     },
     {

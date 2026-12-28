@@ -5,7 +5,7 @@ import {
   PAGE_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
-import { Button } from "@asym/ui/components/shadcn/button";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import {
   FieldError,
   FieldLegend,
@@ -13,28 +13,49 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
 import { useQuery } from "@tanstack/react-query";
 import { useQueryState } from "nuqs";
 import { useId, useRef, useState } from "react";
 
 import { IMPORTS_ADDRESS } from "../tabs";
 import { kindsKey, readKinds, startImport } from "./import-api";
-import { Choice, Problem, SubmitButton } from "./parts";
+import { Choice, Notice, Problem, SubmitButton, TryAgain } from "./parts";
 import { changeProblem, useImportChange } from "./use-import-change";
-
-import { runDetached } from "@/lib/detached";
 
 export function NewImport() {
   const id = useId();
   const router = useTenantRouter();
   const choices = useRef<HTMLDivElement>(null);
+  const loadFailureRef = useRef<HTMLDivElement>(null);
+  const emptyNoticeRef = useRef<HTMLDivElement>(null);
   const [linked] = useQueryState("kind");
   const [chosen, setChosen] = useState<string>();
   const [missing, setMissing] = useState(false);
 
   const offered = useQuery({
+    ...useListLoadOptions(kindsKey),
     queryKey: kindsKey,
     queryFn: async ({ signal }) => await readKinds(signal),
+  });
+
+  const { data, loadError, refreshError } = readKeptLoad(offered);
+
+  const retryHandoff = useFocusHandoff((from) => {
+    if (offered.isPending) {
+      return false;
+    }
+
+    return (
+      focusOn(
+        choices.current?.querySelector<HTMLElement>(
+          '[role="radio"][aria-checked="true"]',
+        ) ?? choices.current?.querySelector<HTMLElement>('[role="radio"]'),
+      ) ||
+      focusOn(emptyNoticeRef.current) ||
+      focusOn(loadFailureRef.current) ||
+      focusOn(pageHeading(from))
+    );
   });
 
   const start = useImportChange({
@@ -51,27 +72,45 @@ export function NewImport() {
     );
   }
 
-  if (offered.isError) {
+  if (!data) {
     return (
-      <Problem error={offered.error} otherwise={PAGE_WORDS.notLoaded}>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-3"
-          onClick={() => {
-            runDetached(offered.refetch());
-          }}
-        >
-          {PAGE_WORDS.tryAgain}
-        </Button>
-      </Problem>
+      <div key="load-failure" ref={loadFailureRef}>
+        <div ref={retryHandoff}>
+          <Problem
+            error={loadError}
+            otherwise={loadError?.message ?? PAGE_WORDS.notLoaded}
+          >
+            <TryAgain query={offered} />
+          </Problem>
+        </div>
+      </div>
     );
   }
 
-  if (offered.data.kinds.length === 0) {
+  const notice = refreshError ? (
+    <div key="refresh-notice" ref={retryHandoff}>
+      <Notice
+        title={PAGE_WORDS.notRefreshed}
+        nextStep={PAGE_WORDS.notRefreshedNote}
+      >
+        <TryAgain
+          query={{
+            refetch: async () =>
+              await offered.refetch({ cancelRefetch: false }),
+          }}
+        />
+      </Notice>
+    </div>
+  ) : null;
+
+  if (data.kinds.length === 0) {
     return (
-      <div className="flex flex-col gap-1 text-sm">
+      <div
+        key="empty-kinds"
+        ref={emptyNoticeRef}
+        className="flex flex-col gap-1 text-sm"
+      >
+        {notice}
         <p className="font-medium">{NEW_IMPORT_WORDS.noKinds}</p>
         <p className="text-muted-foreground">
           {NEW_IMPORT_WORDS.noKindsNextStep}
@@ -82,10 +121,11 @@ export function NewImport() {
 
   const busy = start.isPending || start.isSuccess;
 
-  const kind =
-    chosen ?? offered.data.kinds.find((each) => each.kind === linked)?.kind;
+  const kind = data.kinds.find(
+    (each) => each.kind === (chosen ?? linked),
+  )?.kind;
 
-  return (
+  const form = (
     <form
       className="flex max-w-xl flex-col gap-6"
       onSubmit={(event) => {
@@ -123,7 +163,7 @@ export function NewImport() {
             setMissing(false);
           }}
         >
-          {offered.data.kinds.map((each) => (
+          {data.kinds.map((each) => (
             <Choice
               key={each.kind}
               id={`${id}-${each.kind}`}
@@ -143,5 +183,12 @@ export function NewImport() {
       <Problem error={start.error} otherwise={changeProblem(start.error)} />
       <SubmitButton busy={busy}>{NEW_IMPORT_WORDS.start}</SubmitButton>
     </form>
+  );
+
+  return (
+    <>
+      {notice}
+      {form}
+    </>
   );
 }

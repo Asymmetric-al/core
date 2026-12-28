@@ -11,13 +11,16 @@ import type {
   OrganizationFundSummary,
 } from "@asym/database/types";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   MetricCard,
   MetricGrid,
 } from "@asym/ui/components/primitives/metric-card";
 import { ButtonLink } from "@asym/ui/components/shadcn/button";
+import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { ArrowRight } from "lucide-react";
-import { useId } from "react";
+import { useId, useRef } from "react";
+import type { Ref } from "react";
 
 import { mixedCurrencyNotice } from "./mixed-currency-notice";
 
@@ -162,10 +165,12 @@ function incompleteText(completeness: FundCompleteness | undefined) {
 export function OrganizationFundShortcutsView({
   completeness,
   funds,
+  headingRef,
   periodLabel,
 }: {
   completeness?: FundCompleteness;
   funds: readonly OrganizationFundSummary[];
+  headingRef?: Ref<HTMLHeadingElement>;
   periodLabel: string;
 }) {
   const headingId = useId();
@@ -181,7 +186,7 @@ export function OrganizationFundShortcutsView({
       className="@container/funds flex flex-col gap-3"
     >
       <div className="flex flex-col gap-1">
-        <h2 id={headingId} className="text-lg font-semibold">
+        <h2 ref={headingRef} id={headingId} className="text-lg font-semibold">
           Organization funds
         </h2>
         <p className="text-sm text-muted-foreground">
@@ -215,9 +220,19 @@ export function OrganizationFundShortcuts({
   enabled?: boolean;
 }) {
   const hydrated = useIsHydrated();
+  const heading = useRef<HTMLHeadingElement>(null);
 
-  const { summary, isError } = useOrganizationFundsSummary(period, {
-    enabled,
+  const { summary, isError, isLoading, onRefresh } =
+    useOrganizationFundsSummary(period, {
+      enabled,
+    });
+
+  const { failureView, error, retry, retrying } = useLoadRetry({
+    error: isError,
+    loading: isLoading,
+    onRetry: () => onRefresh({ cancelRefetch: false }),
+    landing: (from) => heading.current ?? pageHeading(from),
+    resetKey: enabled ? JSON.stringify([period.dateFrom, period.dateTo]) : null,
   });
 
   const nothingPinned =
@@ -227,19 +242,32 @@ export function OrganizationFundShortcuts({
     return null;
   }
 
-  if (isError) {
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Couldn’t load the pinned organization funds.
-      </p>
-    );
-  }
-
-  return summary ? (
-    <OrganizationFundShortcutsView
-      completeness={summary.completeness}
-      funds={summary.funds}
-      periodLabel={periodLabel}
-    />
-  ) : null;
+  return (
+    <>
+      {error ? (
+        <div ref={failureView} aria-busy={retrying}>
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: summary
+                ? "Couldn’t refresh the pinned organization funds"
+                : "Couldn’t load the pinned organization funds.",
+              message: summary
+                ? "These figures may be out of date."
+                : "Try again to check which funds are pinned.",
+              onRetry: retry,
+            }}
+          />
+        </div>
+      ) : null}
+      {summary ? (
+        <OrganizationFundShortcutsView
+          completeness={summary.completeness}
+          funds={summary.funds}
+          headingRef={heading}
+          periodLabel={periodLabel}
+        />
+      ) : null}
+    </>
+  );
 }

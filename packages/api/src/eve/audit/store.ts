@@ -10,11 +10,11 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
 
 const auditRowSchema = z.object({
-  id: z.uuid(),
-  run_id: z.uuid().nullable(),
-  tenant_id: z.uuid().nullable(),
+  id: z.guid(),
+  run_id: z.guid().nullable(),
+  tenant_id: z.guid().nullable(),
   actor_id: z.string(),
-  actor_profile_id: z.uuid().nullable(),
+  actor_profile_id: z.guid().nullable(),
   actor_role: z.string().nullable(),
   identity_mode: z.enum(EVE_AUDIT_IDENTITY_MODES),
   initiator_type: z.string(),
