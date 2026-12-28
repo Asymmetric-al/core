@@ -264,7 +264,7 @@ const evidenceAndHousehold = (
       ]),
 ];
 
-const reasonOf = (
+export const reasonOf = (
   progress: Progress,
   matched?: MatchedOutcome,
   bindingSaved = false,

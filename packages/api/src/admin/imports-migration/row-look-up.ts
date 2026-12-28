@@ -7,8 +7,8 @@ import {
   isAddition,
   isResult,
   matchedOutcome,
+  reasonOf,
 } from "./row-writer";
-import type { MatchedRow } from "./row-writer";
 import {
   needsFillIn,
   ownPortWrites,
@@ -172,8 +172,8 @@ const uncertain = ({ part, found }: Known) =>
 const isWhole = ({ part, found }: Known) =>
   found.outcome === "written" && found.did.length >= part.answers;
 
-function foundMatched(
-  { ordinal, planned }: MatchedRow,
+function foundOutcome(
+  { ordinal, planned }: ChunkRow,
   known: readonly Known[],
 ): RowOutcome | undefined {
   if (
@@ -192,6 +192,20 @@ function foundMatched(
     }
   }
 
+  if (planned === "new") {
+    const person = known[0]?.found;
+
+    return person?.outcome === "written"
+      ? {
+          row: ordinal,
+          addedRecordId: person.personId,
+          reasonCode: known.every(isWhole)
+            ? reasonOf(progress)
+            : "row_unfinished",
+        }
+      : undefined;
+  }
+
   const matched = matchedOutcome(progress, planned);
 
   return matched === "not_filled_in"
@@ -199,25 +213,10 @@ function foundMatched(
     : {
         row: ordinal,
         matched,
-        reasonCode: known.every(isWhole) ? undefined : "row_unfinished",
-      };
-}
-
-function foundNew(
-  { ordinal }: ChunkRow,
-  known: readonly Known[],
-): RowOutcome | undefined {
-  const [person] = known;
-
-  return person?.found.outcome === "written"
-    ? {
-        row: ordinal,
-        addedRecordId: person.found.personId,
-        reasonCode: known.every(({ found }) => found.outcome === "written")
-          ? undefined
+        reasonCode: known.every(isWhole)
+          ? reasonOf(progress, matched)
           : "row_unfinished",
-      }
-    : undefined;
+      };
 }
 
 export async function lookUpRows(
@@ -294,8 +293,7 @@ export async function lookUpRows(
       continue;
     }
 
-    const outcome =
-      row.planned === "new" ? foundNew(row, known) : foundMatched(row, known);
+    const outcome = foundOutcome(row, known);
 
     if (outcome === undefined) {
       wrotePart = true;

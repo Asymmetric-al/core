@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import { PERSON_REFUSALS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import type { FoundWrite } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { workflowChunkEvent } from "../../../../packages/api/src/workflows/events";
@@ -69,10 +71,25 @@ export function describeEveryEnd(
 
     type Setting = ReturnType<typeof setting>;
 
+    const confirmReview = async ({ s, box }: Setting, id: string) => {
+      const answer = await pressConfirm(s, id);
+
+      if (answer.outcome === "refused") {
+        throw new Error(answer.code);
+      }
+
+      if (answer.job !== undefined) {
+        await sendJob(answer.job, box.dispatcher);
+      }
+
+      return id;
+    };
+
     const confirmFile = async (
-      { s, people, box }: Setting,
+      all: Setting,
       { added, filledIn, same }: Readonly<typeof SMALL> = PAPER,
     ) => {
+      const { s, people } = all;
       const known = named("Known", filledIn);
       const unchanged = named("Same", same);
 
@@ -105,17 +122,7 @@ export function describeEveryEnd(
         ),
       );
 
-      const answer = await pressConfirm(s, id);
-
-      if (answer.outcome === "refused") {
-        throw new Error(answer.code);
-      }
-
-      if (answer.job !== undefined) {
-        await sendJob(answer.job, box.dispatcher);
-      }
-
-      return id;
+      return await confirmReview(all, id);
     };
 
     const press = async (
@@ -1361,6 +1368,111 @@ export function describeEveryEnd(
     });
 
     describe("the look-up", () => {
+      it.each(["stop", "protected on replay"] as const)(
+        "keeps a refused email alongside a saved employer after a crash (%s)",
+        async (path) => {
+          const all = setting();
+          const { s } = all;
+          const person = all.people.know("Ana");
+
+          const { file, columns } = csv([
+            {
+              first_name: "Ana",
+              employer: "Northside",
+              email: "ana@example.org",
+            },
+          ]);
+
+          const { id } = await toReview(s, file, 1, columns);
+          await confirmReview(all, id);
+          s.crm.emails.set("ana@example.org", randomUUID());
+          await expect(
+            run(all, firstEvent(all), failingAt("record_import_outcomes")),
+          ).rejects.toThrow();
+
+          if (path === "stop") {
+            await press(all, id, "stop");
+          } else {
+            s.answers.deceased = (idOfPerson) => idOfPerson === person;
+          }
+
+          await takeUpAgain(all);
+          await drainAll(all);
+          expect(s.crm.personOf(person).fields.get("employer")?.value).toBe(
+            "Northside",
+          );
+          expect(s.crm.personOf(person).details).toEqual([]);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { outcome: "filled_in", reason_code: "email_taken" },
+          ]);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+          });
+        },
+      );
+
+      it.each([false, true])(
+        "keeps each refusal after adding people and asking for evidence (interrupted: %s)",
+        async (interrupted) => {
+          const all = setting();
+          const { s } = all;
+          const receipts = new Map<string, FoundWrite>();
+
+          const { file, columns } = csv(
+            PERSON_REFUSALS.map((_, index) => ({
+              first_name: `Ana${index}`,
+              opted_in: "2021-04-01",
+            })),
+          );
+
+          const { id } = await toReview(s, file, 1, columns);
+          await confirmReview(all, id);
+
+          s.crm.hooks.answer = ({ port, request }) => {
+            if (port !== "keepOptInEvidence") {
+              throw new Error("Unexpected follow-up");
+            }
+
+            const code = PERSON_REFUSALS[request.origin.row - 2];
+
+            if (code === undefined) {
+              throw new Error("Unexpected evidence row");
+            }
+
+            receipts.set(request.identity, {
+              outcome: "written",
+              personId: request.personId,
+              requested: 1,
+              did: [code],
+            });
+
+            return { outcome: "refused", code };
+          };
+
+          s.answers.wrote = (identity) => receipts.get(identity);
+
+          if (interrupted) {
+            await expect(
+              run(all, firstEvent(all), failingAt("record_import_outcomes")),
+            ).rejects.toThrow();
+            await press(all, id, "stop");
+            await takeUpAgain(all);
+          }
+
+          await drainAll(all);
+          expect(s.asked).toHaveLength(PERSON_REFUSALS.length);
+          await expect(world.outcomes(id)).resolves.toMatchObject(
+            PERSON_REFUSALS.map((code) => ({
+              outcome: "added",
+              reason_code: code,
+            })),
+          );
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+          });
+        },
+      );
+
       const wroteThenRightGone = async (
         prepare: (all: Setting) => void = () => undefined,
       ) => {
