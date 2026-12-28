@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
+import type { PartyViewsResponse } from "@asym/database/types";
 import {
   createLoader,
   createSerializer,
 } from "../../../../../apps/admin/node_modules/nuqs/dist/index.js";
 import {
+  columnsFromOverrides,
+  listDelta,
   listParsers,
   listState,
-  listDelta,
+  missingViewAddress,
+  overridesFromColumns,
+  readColumnOverrides,
+  resolvePartyView,
+  writeColumnOverrides,
 } from "../../../../../apps/admin/app/(app)/crm/list-address";
 
 const read = createLoader(listParsers);
@@ -59,16 +66,25 @@ describe("CRM list addresses", () => {
     );
   });
 
-  it("only writes changes and distinguishes clearing a kind default from restoring it", () => {
-    const people = listState("people", read(""));
-    expect(people.filters).toEqual({
+  it("only writes changes and defaults every scope to active records", () => {
+    const active = {
       and: [{ field: "lifecycleStatus", op: "in", value: ["active"] }],
-    });
-    expect(write(listDelta(people))).toBe("");
-    const all = listState("all", read(""));
-    expect(all.filters).toEqual({ and: [] });
-    expect(write(listDelta(all))).toBe("");
-    const cleared = { ...people, filters: all.filters };
+    };
+
+    for (const scope of [
+      "all",
+      "people",
+      "churches",
+      "organizations",
+      "households",
+    ] as const) {
+      const state = listState(scope, read(""));
+      expect(state.filters).toEqual(active);
+      expect(write(listDelta(state))).toBe("");
+    }
+
+    const people = listState("people", read(""));
+    const cleared = { ...people, filters: { and: [] } };
     expect(listState("people", read(write(listDelta(cleared))))).toEqual(
       cleared,
     );
@@ -122,5 +138,162 @@ describe("CRM list addresses", () => {
     expect(write(old, listDelta({ ...state, search: "  " }))).toBe(
       "?donor=123",
     );
+  });
+
+  it("encodes column differences, empty resets and drops unknown names", () => {
+    expect(readColumnOverrides(null)).toBeUndefined();
+    expect(readColumnOverrides("")).toEqual({});
+    expect(readColumnOverrides("phone,-email,unknown,-name")).toEqual({
+      phone: true,
+      email: false,
+    });
+
+    expect(writeColumnOverrides({}, {})).toBeNull();
+    expect(writeColumnOverrides({ phone: true }, { phone: true })).toBeNull();
+    expect(writeColumnOverrides({}, { phone: true })).toBe("");
+    expect(writeColumnOverrides({ phone: true, email: false }, {})).toBe(
+      "-email,phone",
+    );
+
+    const address = write({ columns: "" });
+    expect(read(address).columns).toBe("");
+    expect(readColumnOverrides(read(address).columns)).toEqual({});
+  });
+
+  it("converts between widest columns and differences without drift", () => {
+    const widest = {
+      phone: false,
+      location: false,
+      createdAt: false,
+      orgType: false,
+      worker: false,
+      memberCount: false,
+      contactCount: false,
+      nextTaskSummary: false,
+      kind: false,
+    };
+
+    const untouched = columnsFromOverrides(widest, {});
+    expect(overridesFromColumns(widest, untouched)).toEqual({});
+
+    const edited = columnsFromOverrides(widest, {
+      phone: true,
+      email: false,
+    });
+
+    expect(edited).toContain("phone");
+    expect(edited).not.toContain("email");
+    expect(overridesFromColumns(widest, edited)).toEqual({
+      phone: true,
+      email: false,
+    });
+  });
+
+  it("separates chosen and shown views, matches UUIDs case-insensitively and reports unreadable links", () => {
+    const active = {
+      id: "90d39da8-cd85-43cd-97af-751f84d77ab5",
+      name: "Active people",
+      isSystem: true,
+      position: 1,
+      systemKey: "active",
+      updatedAt: "2026-01-05T10:00:00.000123Z",
+      visibility: "private" as const,
+      viewType: "table" as const,
+      definition: {
+        version: 1 as const,
+        viewType: "table" as const,
+        filters: {
+          and: [
+            {
+              field: "lifecycleStatus" as const,
+              op: "in" as const,
+              value: ["active" as const],
+            },
+          ],
+        },
+        sort: [{ field: "name" as const, dir: "asc" as const }] as [
+          { field: "name"; dir: "asc" },
+        ],
+        columns: ["name" as const, "lifecycleStatus" as const],
+      },
+    };
+
+    const own = {
+      ...active,
+      id: "2132683b-713b-4453-bd0c-c38258f6085d",
+      name: "My people",
+      isSystem: false,
+      position: null,
+      systemKey: null,
+    };
+
+    const broken = {
+      id: "bbe194f6-aa0c-4719-96bf-bd7fb97698f5",
+      name: "Old saved view",
+      isSystem: false,
+      position: null,
+      systemKey: null,
+      updatedAt: "2026-01-05T10:00:00.000123Z",
+      definition: null,
+      code: "view_unusable" as const,
+      error: "This view can't be used any more",
+    };
+
+    const data: PartyViewsResponse = {
+      tableId: "crm.people",
+      views: [active, own, broken],
+      defaultViewId: active.id,
+      userDefaultViewId: null,
+      tenantDefaultViewId: null,
+      canManageTenantDefaults: false,
+    };
+
+    const upper = resolvePartyView(data, own.id.toUpperCase(), null);
+    expect(upper.chosen?.id).toBe(own.id);
+    expect(upper.shown?.id).toBe(own.id);
+    expect(upper.notice).toBe("");
+
+    const brokenResult = resolvePartyView(data, broken.id, null);
+    expect(brokenResult.chosen?.id).toBe(broken.id);
+    expect(brokenResult.shown?.id).toBe(active.id);
+    expect(brokenResult.notice).toBe(
+      "This view can't be used any more. Showing Active people.",
+    );
+
+    const missingId = "11111111-2222-4333-8444-555555555555";
+    const missingWithFilter = resolvePartyView(data, missingId, '{"and":[]}');
+    expect(missingWithFilter.chosen).toBeUndefined();
+    expect(missingWithFilter.shown?.id).toBe(active.id);
+    expect(missingWithFilter.fallback).toBe(false);
+    expect(missingWithFilter.fromLink).toBe(true);
+    expect(missingWithFilter.notice).toBe(
+      "This view is private or was deleted. Showing the filters from the link.",
+    );
+
+    const missingCorrupt = resolvePartyView(data, missingId, "NOT_JSON");
+    expect(missingCorrupt.fallback).toBe(true);
+    expect(missingCorrupt.fromLink).toBe(false);
+    expect(missingCorrupt.notice).toBe(
+      "This view is private or was deleted. Showing Active people.",
+    );
+
+    const ownCorrupt = resolvePartyView(data, own.id, "NOT_JSON");
+    expect(ownCorrupt.chosen?.id).toBe(own.id);
+    expect(ownCorrupt.shown?.id).toBe(own.id);
+    expect(ownCorrupt.notice).toBe(
+      "The filters in this link can't be read. Showing My people.",
+    );
+
+    const patch = missingViewAddress(
+      own,
+      read(`?view=${own.id}&q=smith`),
+      listState("people", read(`?view=${own.id}&q=smith`), own.definition),
+    );
+
+    expect(patch).toEqual({
+      filter: JSON.stringify(own.definition.filters),
+      sort: "name:asc",
+    });
+    expect(patch).not.toHaveProperty("q");
   });
 });

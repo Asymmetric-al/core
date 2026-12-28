@@ -33,8 +33,19 @@ let diffCrmColumnVisibility: (
   defaults: Visibility,
 ) => Visibility;
 
+let applyCrmColumnToggle: (
+  current: Visibility,
+  next: Visibility,
+  defaults: Visibility,
+) => Visibility;
+
 beforeAll(async () => {
-  ({ resolveCrmGridLayout, crmGridLayoutColumns, diffCrmColumnVisibility } =
+  ({
+    resolveCrmGridLayout,
+    crmGridLayoutColumns,
+    diffCrmColumnVisibility,
+    applyCrmColumnToggle,
+  } =
     await import("../../../../../apps/admin/app/(app)/crm/use-crm-grid-layout"));
 });
 
@@ -200,6 +211,34 @@ describe("CRM grid layout", () => {
     expect(
       diffCrmColumnVisibility({ tags: true, owner: false }, { tags: false }),
     ).toEqual({ tags: true, owner: false });
+  });
+
+  it("preserves hidden overrides on a narrow width when toggling another column", () => {
+    const defaults = { tags: false, owner: false };
+    const current = { tags: true, owner: false };
+
+    const toggledOff = applyCrmColumnToggle(
+      current,
+      { tags: false, owner: false },
+      defaults,
+    );
+
+    expect(toggledOff).toEqual({ owner: false });
+
+    const roundTripped = applyCrmColumnToggle(
+      {},
+      { tags: true, owner: false },
+      defaults,
+    );
+
+    expect(roundTripped).toEqual({ tags: true });
+    expect(
+      applyCrmColumnToggle(
+        roundTripped,
+        { tags: false, owner: false },
+        defaults,
+      ),
+    ).toEqual({});
   });
 });
 

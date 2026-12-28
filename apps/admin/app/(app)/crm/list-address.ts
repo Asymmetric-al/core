@@ -1,18 +1,22 @@
 import {
   CRM_SEARCH_MAX_LENGTH,
-  readPartyCursor,
+  partyDefinitionSchema,
   partyFiltersSchema,
   partySortSchema,
   partyTextSchema,
+  readPartyCursor,
 } from "@asym/database/types";
 import type {
   PartyDefinition,
   PartyFilters,
   PartyScope,
   PartySort,
+  PartyView,
+  PartyViewsResponse,
 } from "@asym/database/types";
 import { createMultiParser } from "nuqs";
 import type { inferParserType } from "nuqs";
+import { z } from "zod";
 
 const once = createMultiParser<string>({
   parse: (values) => (values.length === 1 ? (values[0] ?? null) : null),
@@ -31,22 +35,31 @@ export const listParsers = {
 
 const byName: PartySort = { field: "name", dir: "asc" };
 
-function defaultFilters(scope: PartyScope): PartyFilters {
+const ALL_COLUMNS = partyDefinitionSchema.shape.columns.element.options;
+const KNOWN_COLUMNS = new Set<string>(ALL_COLUMNS);
+
+export type UsablePartyView = PartyView & { definition: PartyDefinition };
+
+export function sameId(
+  a: string | null | undefined,
+  b: string | null | undefined,
+) {
+  return Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+}
+
+export function defaultFilters(): PartyFilters {
   return {
-    and:
-      scope === "all"
-        ? []
-        : [{ field: "lifecycleStatus", op: "in", value: ["active"] }],
+    and: [{ field: "lifecycleStatus", op: "in", value: ["active"] }],
   };
 }
 
-function parseFilter(filter: string | null) {
+export function parseFilter(filter: string | null) {
   if (!filter) {
     return null;
   }
 
   try {
-    return partyFiltersSchema.safeParse(JSON.parse(filter)).data;
+    return partyFiltersSchema.safeParse(JSON.parse(filter)).data ?? null;
   } catch {
     return null;
   }
@@ -88,7 +101,7 @@ export function listState(
     scope,
     search: partyTextSchema.safeParse(search).data ?? "",
     filters:
-      parseFilter(params.filter) ?? defaults?.filters ?? defaultFilters(scope),
+      parseFilter(params.filter) ?? defaults?.filters ?? defaultFilters(),
     sort,
     after: readPartyCursor(params.after, scope, sort) ? params.after : null,
   };
@@ -96,23 +109,230 @@ export function listState(
 
 export type PartyListState = ReturnType<typeof listState>;
 
-export function listDelta({
-  scope,
-  filters,
-  sort,
-  search,
-  after,
-}: PartyListState) {
+export function listDelta({ filters, sort, search, after }: PartyListState) {
   const filter = JSON.stringify(filters);
 
   return {
     q: search.trim() || null,
     email: null,
-    filter: filter === JSON.stringify(defaultFilters(scope)) ? null : filter,
+    filter: filter === JSON.stringify(defaultFilters()) ? null : filter,
     sort:
       sort.field === byName.field && sort.dir === byName.dir
         ? null
         : `${sort.field}:${sort.dir}`,
     after,
   };
+}
+
+export function readColumnOverrides(raw: string | null) {
+  if (raw === null) {
+    return;
+  }
+
+  const overrides: Record<string, boolean> = {};
+
+  for (const entry of raw.split(",")) {
+    if (!entry) {
+      continue;
+    }
+
+    const hidden = entry.startsWith("-");
+    const id = hidden ? entry.slice(1) : entry;
+
+    if (id !== "name" && KNOWN_COLUMNS.has(id)) {
+      overrides[id] = !hidden;
+    }
+  }
+
+  return overrides;
+}
+
+export function sameColumnOverrides(
+  a: Record<string, boolean>,
+  b: Record<string, boolean>,
+) {
+  return ALL_COLUMNS.every((id) => id === "name" || a[id] === b[id]);
+}
+
+export function writeColumnOverrides(
+  overrides: Record<string, boolean>,
+  baseline: Record<string, boolean>,
+): string | null {
+  if (sameColumnOverrides(overrides, baseline)) {
+    return null;
+  }
+
+  return ALL_COLUMNS.filter(
+    (id) => id !== "name" && overrides[id] !== undefined,
+  )
+    .map((id) => (overrides[id] ? id : `-${id}`))
+    .join(",");
+}
+
+export function columnsFromOverrides(
+  widest: Record<string, boolean>,
+  overrides: Record<string, boolean>,
+): PartyDefinition["columns"] {
+  const effective = { ...widest, ...overrides };
+
+  return ALL_COLUMNS.filter(
+    (field) => field === "name" || effective[field] !== false,
+  );
+}
+
+export function overridesFromColumns(
+  widest: Record<string, boolean>,
+  columns: readonly string[],
+) {
+  const selected = new Set(columns);
+  const overrides: Record<string, boolean> = {};
+
+  for (const field of ALL_COLUMNS) {
+    if (field === "name") {
+      continue;
+    }
+
+    const inView = selected.has(field);
+    const inWidest = widest[field] !== false;
+
+    if (inView !== inWidest) {
+      overrides[field] = inView;
+    }
+  }
+
+  return overrides;
+}
+
+export function sameColumns(a: readonly string[], b: readonly string[]) {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
+
+function readFilterStatus(filterParam: string | null) {
+  if (filterParam === null) {
+    return "none" as const;
+  }
+
+  return parseFilter(filterParam) ? ("valid" as const) : ("invalid" as const);
+}
+
+export function resolvePartyView(
+  data: PartyViewsResponse | undefined,
+  requested: string | null,
+  filterParam: string | null,
+) {
+  const first = data?.views.find(
+    (view): view is UsablePartyView =>
+      view.isSystem && view.definition !== null,
+  );
+
+  if (!data || !first) {
+    return {
+      chosen: undefined,
+      shown: undefined,
+      first,
+      notice: "",
+      fallback: false,
+      fromLink: false,
+    };
+  }
+
+  const requestedId = z.guid().safeParse(requested).data;
+  const targetId = requestedId ?? data.defaultViewId;
+  const found = data.views.find((view) => sameId(view.id, targetId));
+  const filter = readFilterStatus(filterParam);
+
+  if (found?.definition) {
+    return {
+      chosen: found,
+      shown: found,
+      first,
+      notice:
+        filter === "invalid"
+          ? `The filters in this link can't be read. Showing ${found.name}.`
+          : "",
+      fallback: false,
+      fromLink: false,
+    };
+  }
+
+  if (found) {
+    return {
+      chosen: found,
+      shown: first,
+      first,
+      notice:
+        filter === "valid"
+          ? `${found.error}. Showing the filters from the link.`
+          : `${found.error}. Showing ${first.name}.`,
+      fallback: filter !== "valid",
+      fromLink: filter === "valid",
+    };
+  }
+
+  if (filter === "valid") {
+    return {
+      chosen: undefined,
+      shown: first,
+      first,
+      notice:
+        "This view is private or was deleted. Showing the filters from the link.",
+      fallback: false,
+      fromLink: true,
+    };
+  }
+
+  return {
+    chosen: undefined,
+    shown: first,
+    first,
+    notice: `This view is private or was deleted. Showing ${first.name}.`,
+    fallback: true,
+    fromLink: false,
+  };
+}
+
+export function partyViewAddress(view: UsablePartyView, state: PartyListState) {
+  const { sort, filters } = state;
+  const standard = view.definition.sort[0];
+  const delta = listDelta(state);
+  const filter = JSON.stringify(filters);
+
+  return {
+    ...delta,
+    view: view.id,
+    filter:
+      view.isSystem && filter === JSON.stringify(view.definition.filters)
+        ? null
+        : filter,
+    sort:
+      view.isSystem &&
+      sort.field === standard.field &&
+      sort.dir === standard.dir
+        ? null
+        : `${sort.field}:${sort.dir}`,
+  };
+}
+
+export function missingViewAddress(
+  view: UsablePartyView,
+  params: inferParserType<typeof listParsers>,
+  state: PartyListState,
+) {
+  const patch: Partial<Record<keyof typeof listParsers, string | null>> = {};
+
+  if (!z.guid().safeParse(params.view).success) {
+    patch.view = view.id;
+  }
+
+  if (!view.isSystem) {
+    if (!params.filter) {
+      patch.filter = JSON.stringify(state.filters);
+    }
+
+    if (!params.sort) {
+      patch.sort = `${state.sort.field}:${state.sort.dir}`;
+    }
+  }
+
+  return Object.keys(patch).length ? patch : null;
 }

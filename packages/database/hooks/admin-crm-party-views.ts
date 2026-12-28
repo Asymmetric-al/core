@@ -1,19 +1,25 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
+import { runDetached } from "../detached";
 import {
   partyViewSchema,
   partyViewsResponseSchema,
 } from "../types/crm-parties";
-import type { PartyDefinition, PartyViewTableId } from "../types/crm-parties";
+import type {
+  PartyDefinition,
+  PartyView,
+  PartyViewsResponse,
+  PartyViewTableId,
+} from "../types/crm-parties";
 import { useListLoadOptions } from "../load-failure";
 import { ADMIN_CRM_RECORDS_QUERY_KEY } from "./admin-crm-detail";
 
 const root = "/api/admin/crm/table-preferences";
 
-type Edit =
+export type PartyViewEdit =
   | { action: "create"; name: string; definition: PartyDefinition }
   | {
       action: "update";
@@ -25,7 +31,92 @@ type Edit =
   | { action: "delete"; id: string }
   | { action: "personal" | "organization"; activeViewId: string | null };
 
-function requestFor(tableId: PartyViewTableId, edit: Edit) {
+function sameViewId(
+  a: string | null | undefined,
+  b: string | null | undefined,
+) {
+  return Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+}
+
+function compareText(a: string, b: string) {
+  if (a < b) {
+    return -1;
+  }
+
+  return a > b ? 1 : 0;
+}
+
+function compareViews(a: PartyView, b: PartyView) {
+  if (a.isSystem !== b.isSystem) {
+    return a.isSystem ? -1 : 1;
+  }
+
+  if (a.position !== b.position) {
+    if (a.position === null) {
+      return 1;
+    }
+
+    if (b.position === null) {
+      return -1;
+    }
+
+    return a.position - b.position;
+  }
+
+  return compareText(a.name, b.name) || compareText(a.id, b.id);
+}
+
+export function applyPartyViewWrite(
+  current: PartyViewsResponse,
+  edit: PartyViewEdit,
+  saved: PartyView | null,
+): PartyViewsResponse {
+  let views = current.views;
+  let userDefaultViewId = current.userDefaultViewId;
+  let tenantDefaultViewId = current.tenantDefaultViewId;
+
+  if ((edit.action === "create" || edit.action === "update") && saved) {
+    views = [
+      ...views.filter((view) => !sameViewId(view.id, saved.id)),
+      saved,
+    ].toSorted(compareViews);
+  } else if (edit.action === "delete") {
+    views = views.filter((view) => !sameViewId(view.id, edit.id));
+
+    if (sameViewId(userDefaultViewId, edit.id)) {
+      userDefaultViewId = null;
+    }
+
+    if (sameViewId(tenantDefaultViewId, edit.id)) {
+      tenantDefaultViewId = null;
+    }
+  } else if (edit.action === "personal") {
+    userDefaultViewId = edit.activeViewId;
+  } else if (edit.action === "organization") {
+    tenantDefaultViewId = edit.activeViewId;
+  }
+
+  const personal = views.find((view) => sameViewId(view.id, userDefaultViewId));
+
+  const organization = views.find(
+    (view) => view.isSystem && sameViewId(view.id, tenantDefaultViewId),
+  );
+
+  const first =
+    views.find((view) => view.isSystem && view.definition !== null) ??
+    views.find((view) => view.isSystem);
+
+  return {
+    ...current,
+    views,
+    defaultViewId:
+      (personal ?? organization ?? first)?.id ?? current.defaultViewId,
+    userDefaultViewId: personal?.id ?? null,
+    tenantDefaultViewId: organization?.id ?? null,
+  };
+}
+
+function requestFor(tableId: PartyViewTableId, edit: PartyViewEdit) {
   switch (edit.action) {
     case "create": {
       return {
@@ -72,6 +163,42 @@ const failure = z.object({
   error: z.string().optional(),
 });
 
+export function partyViewErrorMessage(
+  edit: PartyViewEdit,
+  status: number,
+  details: z.infer<typeof failure> | undefined,
+) {
+  if (status === 403) {
+    return {
+      message:
+        edit.action === "organization"
+          ? "You can't choose the view for everyone."
+          : "You can't change views here any more.",
+      conflict: false,
+    };
+  }
+
+  if (details?.code === "view_changed" || status === 404) {
+    return {
+      message:
+        "This view was changed in another tab. Try again to replace it, or save yours as a new view.",
+      conflict: true,
+    };
+  }
+
+  if (status >= 500) {
+    return {
+      message: "Couldn't save your changes. Try again.",
+      conflict: false,
+    };
+  }
+
+  return {
+    message: details?.error || "Couldn't save your changes. Try again.",
+    conflict: false,
+  };
+}
+
 export class PartyViewError extends Error {
   readonly status: number;
   readonly conflict: boolean;
@@ -83,7 +210,7 @@ export class PartyViewError extends Error {
   }
 }
 
-async function save(tableId: PartyViewTableId, edit: Edit) {
+async function save(tableId: PartyViewTableId, edit: PartyViewEdit) {
   const { path, method, body } = requestFor(tableId, edit);
 
   const response = await ownApiFetch(root + path, {
@@ -98,16 +225,21 @@ async function save(tableId: PartyViewTableId, edit: Edit) {
       await response.json().catch(() => null),
     ).data;
 
-    const conflict =
-      details?.code === "view_changed" || response.status === 404;
+    if (
+      edit.action === "delete" &&
+      (response.status === 404 ||
+        (response.status === 409 && details?.code === "view_changed"))
+    ) {
+      return null;
+    }
 
-    throw new PartyViewError(
-      conflict
-        ? "This view changed or was deleted in another tab. You can save your work as a new view."
-        : (details?.error ?? "Couldn’t save your changes. Try again."),
+    const { message, conflict } = partyViewErrorMessage(
+      edit,
       response.status,
-      conflict,
+      details,
     );
+
+    throw new PartyViewError(message, response.status, conflict);
   }
 
   if (edit.action === "create" || edit.action === "update") {
@@ -136,7 +268,7 @@ export function useCrmPartyViews(tableId: PartyViewTableId) {
       });
 
       if (!response.ok) {
-        throw new PartyViewError("Couldn’t load views.", response.status);
+        throw new PartyViewError("Couldn't load views.", response.status);
       }
 
       return partyViewsResponseSchema
@@ -146,9 +278,26 @@ export function useCrmPartyViews(tableId: PartyViewTableId) {
   });
 
   const mutation = useMutation({
-    mutationFn: async (edit: Edit) => await save(tableId, edit),
-    onSuccess: async () => await client.invalidateQueries({ queryKey }),
+    mutationFn: async (edit: PartyViewEdit) => await save(tableId, edit),
+    onSuccess: (saved, edit) => {
+      client.setQueryData<PartyViewsResponse>(queryKey, (current) =>
+        current ? applyPartyViewWrite(current, edit, saved) : current,
+      );
+      runDetached(client.invalidateQueries({ queryKey }));
+    },
+    onError: async (error) => {
+      if (
+        error instanceof PartyViewError &&
+        (error.status === 403 || error.status === 404 || error.status === 409)
+      ) {
+        await client.refetchQueries({ queryKey });
+      }
+    },
   });
 
-  return { query, mutation };
+  return {
+    query,
+    mutation,
+    readCached: () => client.getQueryData<PartyViewsResponse>(queryKey),
+  };
 }
