@@ -14,7 +14,16 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
 
   const events = async (ids: string[]) =>
     (
-      await db.query(
+      await db.query<{
+        id: string;
+        actor_profile_id: string;
+        source_surface: string;
+        operation: string;
+        resource_id: string;
+        changed_fields: string[];
+        before_snapshot: unknown;
+        after_snapshot: unknown;
+      }>(
         `select e.id,actor_profile_id,source_surface,operation,resource_id,changed_fields,before_snapshot,after_snapshot
     from crm_audit_events e join private.crm_audit_values v on (v.tenant_id,v.event_id)=(e.tenant_id,e.id)
     where e.tenant_id=$1 and resource_type='relationship' and resource_id=any($2) order by created_at`,
@@ -167,16 +176,18 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
         "crm_relationships_staff_history",
       );
       const changed = await change(first, "regional_rep");
-      expect(changed).toEqual({
-        outcome: "changed",
-        previousRelationshipId: first,
-        relationshipId: expect.any(String),
-      });
       const replacement = changed.relationshipId;
 
       if (!replacement) {
         throw new Error("Missing replacement edge");
       }
+
+      expect(changed).toEqual({
+        outcome: "changed",
+        previousRelationshipId: first,
+        relationshipId: replacement,
+      });
+      expect(replacement).not.toBe(first);
 
       expect(
         (
@@ -274,6 +285,35 @@ describe.skipIf(!ADMIN_URL)("AL-607 relationship history", () => {
         { id: survivor.relationshipId, active: true },
         { id: duplicate.relationshipId, active: false },
       ]);
+    }));
+
+  it("allows two staff members to share a role with just one primary", () =>
+    rollback(async () => {
+      const colleague = await party(db, "person");
+      const target = await party(db, "person");
+      await db.query(
+        `insert into account_links(tenant_id,user_id,party_id,linked_via)
+          values ($1,'55555555-5555-5555-5555-555555555555',$2,'invitation')`,
+        [A, colleague],
+      );
+      await expect(
+        add("staff_assignment", staff, target, "donor_rep", true),
+      ).resolves.toMatchObject({ outcome: "added" });
+      await expect(
+        add("staff_assignment", colleague, target, "donor_rep", true),
+      ).resolves.toEqual({ outcome: "other_primary" });
+      await expect(
+        add("staff_assignment", colleague, target, "donor_rep"),
+      ).resolves.toMatchObject({ outcome: "added" });
+      expect(
+        (
+          await db.query(
+            `select count(distinct from_party_id)::int staff, count(*) filter (where is_primary)::int primaries
+        from crm_relationships where tenant_id=$1 and to_party_id=$2 and ended_at is null and relationship_role='donor_rep'`,
+            [A, target],
+          )
+        ).rows,
+      ).toEqual([{ staff: 2, primaries: 1 }]);
     }));
 
   it("rolls back the edge with a refused audit write", () =>

@@ -38,7 +38,7 @@ describe.skipIf(!ADMIN_URL)(
 
               const valid =
                 left === "person" &&
-                right &&
+                right !== null &&
                 (allowed === "any" || right === allowed);
 
               const refusal =

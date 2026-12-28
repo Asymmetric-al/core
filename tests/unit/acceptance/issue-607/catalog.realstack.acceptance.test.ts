@@ -72,7 +72,10 @@ describe.skipIf(!ADMIN_URL)("AL-607 catalog and storage", () => {
         );
       }
 
-      await db.query("delete from tenants where id=any($1)", [ids]);
+      await db.query("delete from tenants where id=$1", [ids[0]]);
+      await db.query("set local session_replication_role=replica");
+      await db.query("delete from tenants where id=$1", [ids[1]]);
+      await db.query("set local session_replication_role=origin");
 
       for (const tenant of ids) {
         await expect(catalog(tenant)).resolves.toEqual([]);

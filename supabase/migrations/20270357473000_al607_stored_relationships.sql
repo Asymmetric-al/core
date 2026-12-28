@@ -143,6 +143,11 @@ CREATE TRIGGER tenants_crm_relationship_types AFTER INSERT ON public.tenants
 CREATE FUNCTION private.crm_relationship_types_before_tenant_delete()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
+  -- Replica mode skips the foreign key that protects types with relationship history.
+  IF pg_catalog.current_setting('session_replication_role') = 'replica'
+     AND EXISTS (SELECT FROM public.crm_relationships WHERE tenant_id = OLD.id) THEN
+    RAISE EXCEPTION 'Relationship history exists' USING ERRCODE = '23503', CONSTRAINT = 'crm_relationships_tenant_fk';
+  END IF;
   DELETE FROM public.crm_relationship_types WHERE tenant_id = OLD.id;
   RETURN OLD;
 END;
@@ -150,6 +155,7 @@ $$;
 REVOKE ALL ON FUNCTION private.crm_relationship_types_before_tenant_delete() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 CREATE TRIGGER tenants_crm_relationship_types_delete BEFORE DELETE ON public.tenants
   FOR EACH ROW EXECUTE FUNCTION private.crm_relationship_types_before_tenant_delete();
+ALTER TABLE public.tenants ENABLE ALWAYS TRIGGER tenants_crm_relationship_types_delete;
 
 INSERT INTO public.crm_relationship_types
   (tenant_id, key, forward_label, inverse_label, from_party_kinds, to_party_kinds, role_vocabulary, requires_staff_from)

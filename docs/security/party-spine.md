@@ -219,6 +219,8 @@ fresh audit event UUID and the source surface. The writers return an
 An add checks both parties under shared locks in ID order. These locks wait
 for merge and archive updates even when the keys stay the same. An end or
 role change locks the parties before the edge. An ended edge stays in place.
+Even in replica mode, tenant deletion clears the catalog and refuses to
+remove an organization with any relationship history.
 Rollback refuses stored history or customized types. It retains the shared
 audit vocabulary because other writers and permanent events may use it.
 

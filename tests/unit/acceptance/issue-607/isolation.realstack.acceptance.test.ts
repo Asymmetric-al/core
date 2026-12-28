@@ -256,6 +256,15 @@ describe.skipIf(!ADMIN_URL)("AL-607 isolation", () => {
         [tenant],
         "crm_relationships_type_fk",
       );
+      await db.query("set local session_replication_role=replica");
+      await denied(
+        db,
+        "23503",
+        "delete from tenants where id=$1",
+        [tenant],
+        "crm_relationships_tenant_fk",
+      );
+      await db.query("set local session_replication_role=origin");
       expect(
         (
           await db.query("select 1 from crm_relationships where tenant_id=$1", [
