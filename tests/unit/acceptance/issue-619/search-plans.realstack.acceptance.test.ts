@@ -92,12 +92,22 @@ describe.skipIf(!ADMIN_URL)("AL-619 indexed search", () => {
           `insert into public.donors(tenant_id,party_id,email,phone)
       select tenant_id,id,case when display_name='John' then 'hello@orchard.test' else id||'@example.test' end,
       case when display_name='John' then '+1 (908) 221-6654' else '555000'||right(display_name,6) end
-      from public.parties where tenant_id=$1 and party_kind_source='staff'`,
+      from public.parties where tenant_id=$1 and party_kind_source='staff'
+        and (display_name='John' or display_name like 'Example %0')`,
           [id.TA],
         );
         await db.query(
-          "analyze public.donors; set local enable_seqscan=default; discard plans",
+          `select pg_catalog.gin_clean_pending_list(index_name::regclass)
+             from unnest(array['public.crm_search_party_name_idx','public.crm_search_donor_email_idx','public.crm_search_donor_phone_idx']) as index_name;
+           analyze public.donors; set local enable_seqscan=default; discard plans`,
         );
+
+        const population = await db.query(
+          "select count(*)::integer as parties from public.parties where tenant_id=$1",
+          [id.TA],
+        );
+
+        expect(population.rows).toEqual([{ parties: 100_000 }]);
         const as = keepAs(db, id);
         const staff = caller(id, "US", "mS", "TA");
         const plans: string[] = [];

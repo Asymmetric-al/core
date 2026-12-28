@@ -45,11 +45,14 @@ BEGIN ATOMIC
   WITH matches AS (
     SELECT p.id, NULL::uuid AS email_id, NULL::uuid AS phone_id,
            shown.name AS value, term AS needle,
-           -- A hidden name or contact edit must not reorder two aliases.
+           -- Look up the unique donor only for name hits. A hidden name
+           -- or contact edit must not reorder two aliases.
            CASE WHEN p.security_level IN ('standard','sensitive')
-                THEN GREATEST(p.updated_at, d.updated_at) END AS touched
+                THEN GREATEST(p.updated_at, (
+                  SELECT d.updated_at FROM public.donors d
+                   WHERE (d.tenant_id, d.party_id) = (p.tenant_id, p.id)
+                )) END AS touched
       FROM public.parties p
-      LEFT JOIN public.donors d ON (d.tenant_id, d.party_id) = (p.tenant_id, p.id)
      CROSS JOIN LATERAL (
        SELECT authz.crm_search_fold(authz.staff_party_name(p.display_name, p.public_alias, p.security_level)) AS name
      ) shown
