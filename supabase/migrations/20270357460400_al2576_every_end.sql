@@ -60,6 +60,7 @@ SET LOCAL search_path = '';
 ALTER TABLE public.imports_migration_imports
   ADD COLUMN handed_out_to integer NOT NULL DEFAULT 0,
   ADD COLUMN writing_token bigint,
+  ADD COLUMN failed_start_token bigint CHECK (failed_start_token > 0),
   ADD CONSTRAINT imports_migration_imports_writing_check
     CHECK (writing_token IS NULL OR (writing_token > 0 AND handed_out_to > 0 AND status IN ('importing', 'stopping'))),
   ADD COLUMN look_up_requested boolean NOT NULL DEFAULT false,
@@ -75,8 +76,8 @@ ALTER TABLE public.imports_migration_imports
                       'done', 'needs_attention', 'stopped', 'failed')),
   DROP CONSTRAINT imports_migration_imports_started_check,
   ADD CONSTRAINT imports_migration_imports_started_check
-    CHECK (CASE WHEN status IN ('importing', 'stopping', 'done', 'needs_attention', 'failed') THEN started_at IS NOT NULL
-                WHEN status = 'stopped' THEN true
+    CHECK (CASE WHEN status IN ('importing', 'stopping', 'done', 'needs_attention') THEN started_at IS NOT NULL
+                WHEN status IN ('stopped', 'failed') THEN true
                 ELSE started_at IS NULL END),
   DROP CONSTRAINT imports_migration_imports_confirmed_check,
   ADD CONSTRAINT imports_migration_imports_confirmed_check
@@ -133,7 +134,7 @@ CREATE TRIGGER imports_migration_imports_status_forward_only
   AFTER UPDATE ON public.imports_migration_imports
   FOR EACH ROW EXECUTE FUNCTION private.imports_migration_forward_only(
     'status',
-    '{"states": ["draft", "checking_file", "ready_to_review", "waiting_to_start", "importing", "stopping", "done", "needs_attention", "stopped", "failed"], "forward": ["draft>checking_file", "checking_file>ready_to_review", "ready_to_review>importing", "ready_to_review>waiting_to_start", "waiting_to_start>importing", "waiting_to_start>stopped", "importing>stopping", "importing>done", "importing>needs_attention", "importing>stopped", "importing>failed", "stopping>done", "stopping>needs_attention", "stopping>stopped", "stopping>failed"], "terminal": ["done", "needs_attention", "stopped", "failed"]}'
+    '{"states": ["draft", "checking_file", "ready_to_review", "waiting_to_start", "importing", "stopping", "done", "needs_attention", "stopped", "failed"], "forward": ["draft>checking_file", "checking_file>ready_to_review", "ready_to_review>importing", "ready_to_review>waiting_to_start", "waiting_to_start>importing", "waiting_to_start>stopped", "waiting_to_start>failed", "importing>stopping", "importing>done", "importing>needs_attention", "importing>stopped", "importing>failed", "stopping>done", "stopping>needs_attention", "stopping>stopped", "stopping>failed"], "terminal": ["done", "needs_attention", "stopped", "failed"]}'
   );
 ALTER TABLE public.imports_migration_imports
   ENABLE ALWAYS TRIGGER imports_migration_imports_status_forward_only;
@@ -221,6 +222,7 @@ SELECT fields.record_type, fields.field_key, surfaces.surface, false, false, fal
   FROM (VALUES
     ('imports_migration_imports', 'handed_out_to'),
     ('imports_migration_imports', 'writing_token'),
+    ('imports_migration_imports', 'failed_start_token'),
     ('imports_migration_imports', 'look_up_requested'),
     ('imports_migration_imports', 'part_saved'),
     ('imports_migration_imports', 'kept_saved_count'),
@@ -290,7 +292,7 @@ DECLARE
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
     'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count', 'kept_saved_count',
     'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
-    'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'look_up_requested', 'part_saved', 'name', 'file_name'];
+    'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'failed_start_token', 'look_up_requested', 'part_saved', 'name', 'file_name'];
   v_when_finished text[] := ARRAY['name', 'file_name'];
   v_new jsonb;
   v_old jsonb;
@@ -694,6 +696,7 @@ BEGIN
 
   UPDATE public.imports_migration_imports AS i
      SET status = CASE
+           WHEN i.status = 'waiting_to_start' AND v_code = 'repeated_failure' THEN 'failed'
            WHEN i.status = 'waiting_to_start' THEN 'stopped'
            WHEN v_written OR v_code = 'write_not_confirmed' THEN 'needs_attention'
            WHEN v_code IN ('cancelled_by_person', 'stopped_by_person') THEN 'stopped'
@@ -788,7 +791,7 @@ DECLARE
   v_code text;
   v_import public.imports_migration_imports%ROWTYPE;
 BEGIN
-  IF (p_import.status IN ('importing', 'stopping')) IS NOT TRUE
+  IF (p_import.status IN ('waiting_to_start', 'importing', 'stopping')) IS NOT TRUE
      OR tenant_guard.import_has_open_request(p_import)
      OR tenant_guard.import_is_being_written(p_import) THEN
     RETURN;
@@ -798,7 +801,7 @@ BEGIN
 
   IF p_import.look_up_requested OR NOT v_unknown THEN
     v_code := CASE WHEN v_unknown THEN 'write_not_confirmed'
-                   WHEN p_import.status = 'importing' THEN 'repeated_failure'
+                   WHEN p_import.status IN ('waiting_to_start', 'importing') THEN 'repeated_failure'
                    ELSE p_import.importing_stopped END;
     request_id := tenant_guard.end_import(p_import, v_code, p_import.handed_out_to, false);
     IF v_code IN ('repeated_failure', 'write_not_confirmed') THEN
@@ -1174,7 +1177,7 @@ BEGIN
      OR (v_import.importing_stopped = v_code AND v_import.status IN ('needs_attention', 'stopped'))
      OR (p_wish = 'stop' AND v_import.status = 'stopping') THEN
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token', 'request', NULL);
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token', 'request', NULL);
   END IF;
 
   IF v_import.status IN ('done', 'needs_attention', 'stopped', 'failed') THEN
@@ -1211,7 +1214,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'recorded',
-    'import', pg_catalog.to_jsonb(v_import) - 'writing_token',
+    'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token',
     'request', (
       SELECT pg_catalog.jsonb_build_object('id', r.id, 'import_id', r.subject_id, 'context', r.context)
         FROM public.workflow_dispatch_requests AS r
@@ -1288,7 +1291,7 @@ BEGIN
        AND r.status = 'pending';
 
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token', 'request_id', v_request_id);
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token', 'request_id', v_request_id);
   END IF;
 
   SELECT s.is_on
@@ -1483,7 +1486,7 @@ BEGIN
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token', 'request_id', v_request_id);
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token', 'request_id', v_request_id);
 END;
 $$;
 
@@ -1520,7 +1523,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
-    'import', pg_catalog.to_jsonb(v_import) - 'writing_token',
+    'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token',
     'time_zone', private.imports_ministry_time_zone(v_import.tenant_id),
     'stopped_for', CASE WHEN v_import.importing_stopped = 'authority_lost'
                         THEN tenant_guard.import_person_name(v_import.tenant_id, v_import.confirmed_by) END,
@@ -2476,9 +2479,9 @@ REVOKE ALL ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boole
 GRANT EXECUTE ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean) TO service_role;
 
 -- Called when a delivery has no retry left. It decides and closes in one transaction, or it
--- changes nothing at all: then the request keeps its deadline and the sends the scan has left
--- for it. That is so for an import that waits or has ended, for a delivery that isn't the newest
--- one of its request, and while anybody else still works for the import.
+-- leaves the request its deadline and remaining sends. While waiting, remember which handoff
+-- actually reached a worker and failed. An undelivered retry has a newer token and can be
+-- requested again. Pausing gives a send back and never calls this function.
 CREATE FUNCTION tenant_guard.give_up_import(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -2548,7 +2551,7 @@ BEGIN
    WHERE i.tenant_id = p_tenant_id
      AND i.environment = private.imports_environment()
      AND i.id::text = v_request.subject_id
-     AND i.status IN ('importing', 'stopping')
+     AND i.status IN ('waiting_to_start', 'importing', 'stopping')
      FOR UPDATE OF i;
 
   IF NOT FOUND
@@ -2564,6 +2567,25 @@ BEGIN
                AND l.dispatch_request_id = p_dispatch_request_id
                AND l.fencing_token = p_held_token) IS NOT TRUE) THEN
     RETURN v_unchanged;
+  END IF;
+
+  IF v_import.status = 'waiting_to_start' THEN
+    IF v_request.status <> 'dead_letter' THEN
+      IF p_held_token IS NOT NULL THEN
+        UPDATE public.imports_migration_imports AS i
+           SET failed_start_token = p_held_token
+         WHERE i.tenant_id = v_import.tenant_id
+           AND i.environment = v_import.environment
+           AND i.id = v_import.id;
+      END IF;
+      RETURN v_unchanged;
+    END IF;
+
+    IF (v_request.last_error_code = 'workflow_chunk_abandoned'
+        AND v_lease.dispatch_request_id = p_dispatch_request_id
+        AND v_lease.fencing_token = v_import.failed_start_token) IS NOT TRUE THEN
+      RETURN v_unchanged;
+    END IF;
   END IF;
 
   -- A request that was sent directly is still pending, and the scan would send it again. The
@@ -2749,6 +2771,7 @@ AS $$
           SELECT DISTINCT ON (r.tenant_id) r.id
             FROM public.workflow_dispatch_requests AS r
            WHERE r.status = 'dead_letter'
+             AND coalesce(r.dead_letter_at, r.created_at) >= pg_catalog.now() - interval '30 days'
              AND r.workflow_name = 'workflows/chunk.requested'
              AND r.subject_type = 'import'
              AND NOT EXISTS (

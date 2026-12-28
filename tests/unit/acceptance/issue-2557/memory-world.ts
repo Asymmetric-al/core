@@ -201,6 +201,7 @@ interface Row extends PlannedImport {
 }
 
 interface Stored extends Reviewed {
+  failedStartToken?: number;
   row: Row;
   readonly mappings: { [key: string]: Json }[];
   readonly outcomes: Map<number, RowOutcome>;
@@ -532,7 +533,7 @@ export function memoryWorld(
     partSaved: boolean,
   ) => {
     if (row.status === "waiting_to_start") {
-      return "stopped";
+      return code === "repeated_failure" ? "failed" : "stopped";
     }
 
     const hasWritten = [...outcomes.values()].some(
@@ -681,11 +682,33 @@ export function memoryWorld(
       call.status === "processing" ||
       (call.status !== "dead_letter" &&
         (!isNewest || own?.status === "completed")) ||
-      !RUNNING.has(row.status) ||
+      (!RUNNING.has(row.status) && row.status !== "waiting_to_start") ||
       isAtWork ||
       (await hasOpenRequest(row.id, call.id))
     ) {
       return false;
+    }
+
+    if (row.status === "waiting_to_start") {
+      if (call.status !== "dead_letter") {
+        if (token !== null) {
+          stored.failedStartToken = token;
+        }
+
+        return false;
+      }
+
+      if (
+        call.last_error_code !== "workflow_chunk_abandoned" ||
+        own?.dispatch_request_id !== call.id ||
+        own.fencing_token !== stored.failedStartToken
+      ) {
+        return false;
+      }
+
+      await endImport(stored, "repeated_failure");
+
+      return true;
     }
 
     if (["pending", "failed"].includes(call.status)) {
@@ -1189,7 +1212,11 @@ export function memoryWorld(
     const found = new Map<string, string>();
 
     for (const asked of latest.values()) {
-      if (asked.status === "dead_letter") {
+      if (
+        asked.status === "dead_letter" &&
+        Date.parse(asked.dead_letter_at ?? asked.created_at) >=
+          Date.now() - 30 * 86_400_000
+      ) {
         found.set(asked.tenant_id, asked.id);
       }
     }

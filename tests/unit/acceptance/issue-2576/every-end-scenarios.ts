@@ -1002,6 +1002,85 @@ export function describeEveryEnd(
         });
       });
 
+      it("ends a waiting import after workers failed every send, then starts the third", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        const three = await confirmFile(all, SMALL);
+        await run(all);
+
+        for (let attempt = 0; attempt < GIVEN_UP_AFTER; attempt += 1) {
+          await failLast(all, failingAt("start_waiting_import"));
+          await expect(endOf(all, two)).resolves.toMatchObject({
+            status: "waiting_to_start",
+          });
+          await takeUpAgain(all);
+        }
+
+        await expect(requestsOf(two)).resolves.toMatchObject([
+          { status: "dead_letter" },
+        ]);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "failed",
+          reason: "repeated_failure",
+          recorded: 0,
+        });
+        await expect(requestsOf(three)).resolves.toHaveLength(1);
+        await net(all);
+        await drainAll(all);
+        await expect(endOf(all, three)).resolves.toMatchObject({
+          status: "done",
+        });
+        expectSignal(all, two, "repeated_failure");
+      });
+
+      it("does not exhaust a waiting start while the kind is paused", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        await changeSwitch(world, world.A, "people_import", false);
+
+        for (let attempt = 0; attempt <= GIVEN_UP_AFTER; attempt += 1) {
+          await expect(
+            run(all, firstEvent(all), world.work, LAST_ATTEMPT),
+          ).resolves.toEqual({ outcome: "paused" });
+          await takeUpAgain(all);
+        }
+
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+        await changeSwitch(world, world.A, "people_import", true);
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+        });
+        expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
+      });
+
+      it("asks for the waiting import again after dispatch alone gave up", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        all.box.events.splice(0);
+
+        for (const { id } of await requestsOf(two)) {
+          await world.work.setRequest(id, {
+            status: "dead_letter",
+            lease_expires_at: null,
+          });
+        }
+
+        await expect(net(all)).resolves.toEqual({ requested: 1, failed: 0 });
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+        });
+        expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
+      });
+
       it("asks again for a waiting import whose start used up all its sends", async () => {
         const all = setting();
         await confirmFile(all, SMALL);

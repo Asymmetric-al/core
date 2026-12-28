@@ -1038,6 +1038,19 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
 
       expect(data).toContain(request);
 
+      await db.query(
+        `update ${LEDGER} set dead_letter_at = now() - interval '31 days' where id = $1`,
+        [request],
+      );
+
+      const old = await asService(db, "list_given_up_import_starts", {
+        p_limit: 100,
+      });
+
+      expect(
+        z.object({ data: z.array(z.guid()) }).parse(old).data,
+      ).not.toContain(request);
+
       for (const [name, more] of [
         ["give_up_import", { p_held_token: null }],
         [

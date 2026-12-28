@@ -1767,6 +1767,7 @@ ALTER TABLE public.imports_migration_imports
   DROP CONSTRAINT imports_migration_imports_part_saved_check,
   DROP CONSTRAINT imports_migration_imports_writing_check,
   DROP COLUMN writing_token,
+  DROP COLUMN failed_start_token,
   DROP COLUMN handed_out_to,
   DROP COLUMN look_up_requested,
   DROP COLUMN part_saved,
@@ -1788,7 +1789,7 @@ DELETE FROM public.field_policies
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
    AND record_type = 'imports_migration_imports'
-   AND field_key IN ('handed_out_to', 'writing_token', 'look_up_requested', 'part_saved', 'kept_saved_count');
+   AND field_key IN ('handed_out_to', 'writing_token', 'failed_start_token', 'look_up_requested', 'part_saved', 'kept_saved_count');
 
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
