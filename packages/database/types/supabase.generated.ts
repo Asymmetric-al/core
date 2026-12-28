@@ -21255,6 +21255,17 @@ export type Database = {
             };
             Returns: Json;
           };
+      crm_derived_roles: {
+        Args: { p_party_id: string | null; p_tenant_id: string };
+        Returns: {
+          party_id: string;
+          provenance: string;
+          role_key: string;
+          since: string;
+          tenant_id: string;
+          until: string;
+        }[];
+      };
       crm_donor_giving_keys: {
         Args: {
           p_after_id?: string | null;
