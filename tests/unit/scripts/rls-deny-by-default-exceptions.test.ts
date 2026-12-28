@@ -58,6 +58,7 @@ const fileRef = (p: string): [string, number] | null => {
 const ROUTINE = /^(\w+)\.(\w+) \(SECURITY (DEFINER|INVOKER), owner postgres\)$/;
 
 const BACKFILL_CALLS = new Map([
+  ["private.crm_donor_giving", "private.record_crm_donor_giving("],
   ["private.crm_donor_giving_pending", "private.record_crm_donor_giving("],
   ["private.donor_giving", "private.rebuild_donor_giving("],
   ["private.giving_month", "private.rebuild_giving_month("],
