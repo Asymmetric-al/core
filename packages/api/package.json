@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./agent-access": "./src/agent-access/index.ts",
+    "./files/uploads-closed": "./src/files/uploads-closed.ts",
     "./money": "./src/money/index.ts",
     "./posts": "./src/posts/index.ts",
     "./posts/post": "./src/posts/post.ts",
