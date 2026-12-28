@@ -833,7 +833,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
 
       await expect
         .soft(stopImport(clientOf(world.work), anchor, "authority_lost"))
-        .resolves.toBe(true);
+        .resolves.toBe("stopped");
       await expect(storedImport(one.id)).resolves.toEqual(before);
     });
 

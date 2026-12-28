@@ -2242,6 +2242,20 @@ export function describeEveryEnd(
         return { all, id, other };
       };
 
+      const deliveryFor = ({ box }: Setting, id: string) => {
+        const index = box.events.findIndex(
+          ({ data }) => workflowChunkEvent.parse(data).subject.id === id,
+        );
+
+        const event = index === -1 ? undefined : box.events.splice(index, 1)[0];
+
+        if (event === undefined) {
+          throw new Error("No delivery for this import");
+        }
+
+        return event;
+      };
+
       const unfinished = async ({ s }: Setting, id: string) => {
         const page = await s.queries.readImport(s.caller(), id);
 
@@ -2315,12 +2329,7 @@ export function describeEveryEnd(
             ).resolves.toEqual({ outcome: "paused" });
             await takeUpAgain(all);
 
-            const retry = all.box.events.findIndex(
-              ({ data }) => workflowChunkEvent.parse(data).subject.id === id,
-            );
-
-            expect(retry).toBeGreaterThanOrEqual(0);
-            await run(all, all.box.events.splice(retry, 1)[0]);
+            await run(all, deliveryFor(all, id));
             await drainAll(all);
             await expect(endOf(all, second)).resolves.toMatchObject({
               status: "done",
@@ -2455,6 +2464,11 @@ export function describeEveryEnd(
           ),
         ).rejects.toThrow();
         await expect(requestsOf(second)).resolves.toHaveLength(1);
+        await expect(
+          run(all, deliveryFor(all, second), world.work, LAST_ATTEMPT),
+        ).resolves.toEqual({ outcome: "paused" });
+        await run(all, deliveryFor(all, id));
+        await run(all, deliveryFor(all, second));
         await drainAll(all);
         await expect(world.duplicates(id)).resolves.toHaveLength(1);
         await expect(endOf(all, second)).resolves.toMatchObject({
