@@ -22,6 +22,7 @@ const SHOWS_OLD: ReadonlySet<string | undefined> = new Set([
 
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly same: string;
+  readonly resume?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
@@ -37,15 +38,19 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
 }) {
-  const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
+  const known = useRef<{
+    readonly request: ImportChange<Answer>;
+    readonly ids: string[];
+  }>(null);
 
   return useMutation({
-    mutationFn: async ({ same, carryOut }: ImportChange<Answer>) => {
-      if (known.current?.same !== same) {
-        known.current = { same, ids: [] };
+    mutationFn: async (asked: ImportChange<Answer>) => {
+      if (known.current?.request.same !== asked.same) {
+        known.current = { request: asked, ids: [] };
       }
 
-      const { ids } = known.current;
+      const { ids, request } = known.current;
+      const { carryOut } = asked.resume ? request : asked;
 
       return await carryOut((step) => (ids[step] ??= crypto.randomUUID()));
     },
@@ -60,6 +65,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
 
       if (
         partlySaved ||
+        known.current?.request.resume ||
         isWithdrawn(error) ||
         SHOWS_OLD.has(refusalOf(error)?.code)
       ) {

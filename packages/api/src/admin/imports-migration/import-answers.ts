@@ -86,6 +86,7 @@ const columnRulesSchema = z.object({
 });
 
 const mappingSchema = z.object({
+  version: row.optional(),
   headerRow: row,
   separator: separatorSchema,
   confirmed: z.boolean(),

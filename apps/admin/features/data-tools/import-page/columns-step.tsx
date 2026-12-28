@@ -23,13 +23,15 @@ import {
 } from "./column-decisions";
 import type { OpenPoint } from "./column-decisions";
 import { IdProblems } from "./id-report";
-import { checkRows, confirmColumns } from "./import-api";
-import type { ColumnChoice } from "./import-api";
+import { checkRows, confirmColumns, readImport } from "./import-api";
+import type { ColumnChoice, Edit } from "./import-api";
 import type { Decision, KeptColumns, Mapping } from "./kept-step";
 import { LeaveOutSeveral } from "./leave-out-several";
 import { Choice, SubmitButton } from "./parts";
 import { answerBefore, SourceQuestion, sourceOf } from "./source-question";
 import type { PreparedStepProps } from "./step-props";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 const FROM_SERVICE = "yes";
 const NOT_FROM_SERVICE = "no";
@@ -194,6 +196,32 @@ function controlFor(
   );
 }
 
+async function checkSavedRows(edit: Edit, previousVersion: number | undefined) {
+  try {
+    return await checkRows(edit);
+  } catch (error) {
+    if (!isUnknownOutcome(error) || previousVersion === undefined) {
+      throw error;
+    }
+
+    const latest = await readImport(
+      edit.importId,
+      new AbortController().signal,
+    ).catch(() => undefined);
+
+    if (
+      latest?.prepared?.mapping?.version === previousVersion + 1 &&
+      latest.prepared.mapping.confirmed &&
+      latest.revision > edit.expectedRevision &&
+      (latest.plan !== null || latest.check?.state === "running")
+    ) {
+      return { importId: edit.importId, revision: latest.revision };
+    }
+
+    throw error;
+  }
+}
+
 export function ColumnsStep({
   view,
   prepared,
@@ -293,10 +321,13 @@ export function ColumnsStep({
       return found === undefined ? [] : [choiceFor(found)];
     });
 
+    let recorded: Awaited<ReturnType<typeof confirmColumns>> | undefined;
+
     change({
-      same: `columns/${view.revision}/${JSON.stringify([columns, source, addressService ?? null])}`,
+      same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, source, addressService])}`,
+      resume: true,
       carryOut: async (operationId) => {
-        const { importId, revision } = await confirmColumns(
+        recorded ??= await confirmColumns(
           {
             importId: view.id,
             operationId: operationId(0),
@@ -307,13 +338,14 @@ export function ColumnsStep({
           addressService,
         );
 
+        const { importId } = recorded;
+        const revision = view.revision + 1;
         partSaved(revision);
 
-        const checked = await checkRows({
-          importId,
-          operationId: operationId(1),
-          expectedRevision: revision,
-        });
+        const checked = await checkSavedRows(
+          { importId, operationId: operationId(1), expectedRevision: revision },
+          mapping.version,
+        );
 
         allSaved(checked.revision);
 

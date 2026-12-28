@@ -268,6 +268,174 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+describe("#2560 a lost answer while saving columns", () => {
+  const saved = (version: number) => ({
+    confirmed: true,
+    version,
+    columns: columns(false, {
+      notes: true,
+      rules: {
+        override: { reason: REASON, yours: true, at: "2027-05-01T12:00:00Z" },
+      },
+    }).map((each) =>
+      each.column === 2
+        ? {
+            ...each,
+            field: "born",
+            rules: { dateFormat: "day_first" as const },
+          }
+        : each,
+    ),
+  });
+
+  const lost = (): never => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  const press = async () => {
+    await click("button", "Check the rows");
+    await pass(5000);
+    await pass();
+  };
+
+  const requests = (name: string) =>
+    sentTo(`POST ${name}`).map((body) =>
+      z
+        .object({ operationId: z.guid(), expectedRevision: z.number() })
+        .parse(body),
+    );
+
+  const oneRequest = (name: string, revision: number) => {
+    const calls = requests(name);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls.map(({ operationId }) => operationId)).size).toBe(1);
+    expect(
+      new Set(calls.map(({ expectedRevision }) => expectedRevision)),
+    ).toEqual(new Set([revision]));
+  };
+
+  const begin = async () => {
+    await open(importAt(3, { version: 1 }));
+    await edit();
+    replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
+  };
+
+  it.each(["running", "done"])(
+    "moves to Review when this mapping's check is %s",
+    async (state) => {
+      await begin();
+      replies.set("POST plan", () => {
+        shows(
+          importAt(
+            5,
+            saved(2),
+            state === "done"
+              ? { plan: PLAN }
+              : {
+                  check: {
+                    state: "running",
+                    startedAt: "2027-05-01T12:00:00Z",
+                    working: true,
+                  },
+                },
+          ),
+        );
+
+        return lost();
+      });
+      await press();
+      expect(
+        screen.queryByRole("heading", { name: "Confirm your columns" }),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain(
+        "We didn't get an answer",
+      );
+      oneRequest("columns", 3);
+      oneRequest("plan", 4);
+    },
+  );
+
+  it.each(["columns", "plan"])(
+    "repeats the original requests after a refresh and a lost %s answer",
+    async (step) => {
+      await begin();
+      replies.set(`POST ${step}`, () => {
+        shows(importAt(4, saved(2)));
+
+        return lost();
+      });
+      await press();
+      expect(document.body.textContent).toContain("We didn't get an answer");
+
+      replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
+      replies.set("POST plan", () => {
+        shows(importAt(5, saved(2), { plan: PLAN }));
+
+        return answer({ importId: ID, revision: 5 });
+      });
+      await press();
+      oneRequest("columns", 3);
+      oneRequest("plan", 4);
+      expect(
+        screen.queryByRole("heading", { name: "Confirm your columns" }),
+      ).toBeNull();
+    },
+  );
+
+  it.each(["changed choices", "a refusal"])(
+    "starts new requests after %s",
+    async (change) => {
+      await begin();
+      replies.set("POST plan", () => {
+        shows(importAt(4, saved(2)));
+
+        return change === "a refusal" ? refuse("file_over_limits") : lost();
+      });
+      await press();
+
+      if (change === "changed choices") {
+        fireEvent.change(reasonField() ?? document.body, {
+          target: { value: "Another reason" },
+        });
+      }
+
+      replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
+      replies.set("POST plan", () => refuse("file_over_limits"));
+      await press();
+
+      for (const step of ["columns", "plan"]) {
+        expect(
+          new Set(requests(step).map(({ operationId }) => operationId)).size,
+        ).toBe(2);
+      }
+
+      expect(requests("columns").at(-1)?.expectedRevision).toBe(4);
+      expect(requests("plan").at(-1)?.expectedRevision).toBe(5);
+    },
+  );
+
+  it("does not check a colleague's newer mapping on a repeat", async () => {
+    await begin();
+    replies.set("POST plan", () => {
+      shows(importAt(7, { confirmed: true, version: 3 }, { plan: PLAN }));
+
+      return lost();
+    });
+    await press();
+    expectDraft();
+    expect(screen.getByText(MEANWHILE)).toBeDefined();
+    replies.set("POST columns", () => answer({ importId: ID, revision: 7 }));
+    replies.set("POST plan", () => refuse("changed_elsewhere"));
+    await press();
+    expectDraft();
+    oneRequest("columns", 3);
+    oneRequest("plan", 4);
+    expect(screen.getByText(MEANWHILE)).toBeDefined();
+    expect(screen.getByText("Your choices aren't saved yet.")).toBeDefined();
+    expect(document.body.textContent).not.toContain("We didn't get an answer");
+  });
+});
+
 describe("#2559 unsaved choices on the Columns step", () => {
   it("stay, with the person, when a check ends in the background", async () => {
     await open(
