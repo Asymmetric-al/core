@@ -141,6 +141,12 @@ export const SEALED_CARE_ACTIONS = [
   "emergency_started",
   "emergency_ended",
   "emergency_reviewed",
+  "intake_transferred",
+  "intake_opened",
+  "intake_opened_in_emergency",
+  "intake_closed",
+  "intake_reopened",
+  "intake_linked",
 ] as const;
 
 export const sealedCareLogSchema = z.object({
@@ -178,6 +184,105 @@ export const emergencyReviewsSchema = z.object({
 
 export const startedSealedCaseSchema = z.object({ id: z.guid() });
 
+export const sealedCareReceiverSchema = z.object({
+  userId: z.guid("Choose a person."),
+  receives: z.boolean(),
+});
+
+export const sealedCareReceivingSchema = z.object({
+  people: z.array(
+    z.object({
+      user_id: z.guid(),
+      name: z.string(),
+      is_you: z.boolean(),
+      has_access: z.boolean(),
+      receives: z.boolean(),
+      named_at: moment.nullable(),
+      named_by_name: z.string().nullable(),
+    }),
+  ),
+});
+
+export const startCaseFromIntakeSchema = startSealedCaseSchema.extend({
+  personnelId: z.guid("Choose who this case is about."),
+});
+
+export const sealedCareIntakesSchema = z.object({
+  receives: z.boolean(),
+  has_receiver: z.boolean(),
+  waiting_for_receiver: z.int().nonnegative(),
+  items: z.array(
+    z.object({
+      id: z.guid(),
+      subject: z.string(),
+      sender_name: z.string().nullable(),
+      sender_email: z.string(),
+      transferred_at: moment,
+      last_arrived_at: moment,
+      new_reply: z.boolean(),
+      closed_at: moment.nullable(),
+      personnel_id: z.guid().nullable(),
+    }),
+  ),
+  has_more: z.boolean(),
+});
+
+export const sealedCareCaseIntakesSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.guid(),
+      subject: z.string(),
+      transferred_at: moment,
+      last_arrived_at: moment,
+      new_reply: z.boolean(),
+    }),
+  ),
+});
+
+const intakeMessageSchema = z.object({
+  id: z.guid(),
+  message_no: z.int().positive(),
+  kind: z.enum(["received", "reply", "note", "system"]),
+  author_name: z.string().nullable(),
+  author_email: z.string().nullable(),
+  text: z.string(),
+  html: z.string().nullable(),
+  posted_at: moment,
+  arrived_after: z.boolean(),
+  was_sent: z.boolean().nullable(),
+  file_count: z.int().nonnegative().nullable(),
+  file_names: z.array(z.string()),
+});
+
+export const sealedCareIntakeSchema = z.object({
+  id: z.guid(),
+  subject: z.string(),
+  sender_name: z.string().nullable(),
+  sender_email: z.string(),
+  transferred_at: moment,
+  source: z.enum(["support", "email"]).default("support"),
+  transferred_by_name: z.string().nullable(),
+  closed_at: moment.nullable(),
+  standing: z.enum(["receiver", ...SEALED_CARE_STANDINGS, "emergency"]),
+  case: z
+    .object({
+      id: z.guid(),
+      personnel_id: z.guid(),
+      purpose: z.string(),
+    })
+    .nullable(),
+  people: z.array(
+    z.object({
+      user_id: z.guid(),
+      name: z.string(),
+      is_you: z.boolean(),
+      until: moment.nullable(),
+    }),
+  ),
+  messages: z.array(intakeMessageSchema),
+  next_before_no: z.int().nullable(),
+});
+
 export const sealedCareEntryReceiptSchema = z.object({ entry_no: z.int() });
 
 export const sealedCareChangeSchema = z.object({ changed: z.boolean() });
@@ -195,6 +300,16 @@ export type SealedCareLogItem = z.infer<
 export type SealedCareRole = z.infer<typeof careRoleSchema>;
 
 export type EmergencyAccess = z.infer<typeof emergencySchema>;
+
+export type SealedCareReceiver = z.infer<
+  typeof sealedCareReceivingSchema
+>["people"][number];
+
+export type SealedCareIntakes = z.infer<typeof sealedCareIntakesSchema>;
+
+export type SealedCareIntake = z.infer<typeof sealedCareIntakeSchema>;
+
+export type SealedCareIntakeMessage = z.infer<typeof intakeMessageSchema>;
 
 export type EmergencyReview = z.infer<
   typeof emergencyReviewsSchema

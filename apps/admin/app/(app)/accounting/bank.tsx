@@ -5,6 +5,7 @@ import type {
   BankObservation,
   BankStatement,
 } from "@asym/api/admin/accounting/bank-answer";
+import { FILES_CLOSED } from "@asym/api/files/uploads-closed";
 import {
   Alert,
   AlertDescription,
@@ -219,8 +220,14 @@ function ObservationItem({
   );
 }
 
-function Changed({ changed }: { changed: BankChanged }) {
-  const { title, details } = changedWords(changed);
+function Changed({
+  changed,
+  filesCanBeAdded,
+}: {
+  changed: BankChanged;
+  filesCanBeAdded: boolean;
+}) {
+  const { title, details } = changedWords(changed, filesCanBeAdded);
 
   return (
     <Alert role="status">
@@ -248,6 +255,8 @@ export function BankActivity({
   const [changed, setChanged] = useState<BankChanged | null>(null);
   const reading = useBank(legalEntityId, filters);
   const { first, observations } = reading;
+  const filesClosed = first?.filesCanBeAdded === false;
+  const filesOpen = first?.filesCanBeAdded === true && !reading.failed;
 
   const change = useBankChange(heading, (done) => {
     setTask(null);
@@ -347,7 +356,10 @@ export function BankActivity({
           What your bank statements say, and what your team confirmed by hand.
           Nothing here changes a gift or your books.
         </p>
-        {canManage ? null : (
+        {filesClosed ? (
+          <p className="text-sm text-muted-foreground">{FILES_CLOSED}</p>
+        ) : null}
+        {canManage || !filesOpen ? null : (
           <p className="text-sm text-muted-foreground">
             Finance staff and administrators of this organization can import
             statements.
@@ -360,18 +372,22 @@ export function BankActivity({
         failed={reading.failed}
         retry={reading.retry}
       />
-      {changed ? <Changed changed={changed} /> : null}
+      {changed ? (
+        <Changed changed={changed} filesCanBeAdded={!filesClosed} />
+      ) : null}
       {first && canManage ? form(first) : null}
       {first && canManage && !busy ? (
         <div className="flex flex-wrap gap-2">
           {first.accounts.length > 0 ? (
             <>
-              <Button
-                variant="outline"
-                onClick={() => start({ at: "import", replaces: null })}
-              >
-                Import a statement
-              </Button>
+              {filesClosed ? null : (
+                <Button
+                  variant="outline"
+                  onClick={() => start({ at: "import", replaces: null })}
+                >
+                  Import a statement
+                </Button>
+              )}
               <Button
                 variant="outline"
                 onClick={() => start({ at: "confirm", replaces: null })}
@@ -388,7 +404,7 @@ export function BankActivity({
       {first && first.accounts.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {canManage
-            ? "Add a bank account to import its statements."
+            ? `Add a bank account to ${filesClosed ? "confirm by hand what it shows" : "import its statements"}.`
             : "There’s no bank account here yet."}
         </p>
       ) : null}
@@ -399,6 +415,7 @@ export function BankActivity({
             accounts={first.accounts}
             canManage={canManage}
             changeable={settled}
+            filesCanBeAdded={first.filesCanBeAdded}
             onReplace={(statement) =>
               start({ at: "import", replaces: statement })
             }

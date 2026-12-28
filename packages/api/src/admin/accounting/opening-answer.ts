@@ -113,6 +113,7 @@ export const openingReviewSchema = z.object({
       keptByName: z.string().nullable(),
     }),
   ),
+  filesCanBeAdded: z.boolean(),
   giftsBefore: z.array(
     z.object({
       fundId: z.string().nullable(),

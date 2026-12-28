@@ -339,12 +339,11 @@ describe.skipIf(!ADMIN_URL)(
       return { pi, donation: intake.donationId };
     }
 
-    async function adopt(
+    async function openListedPayment(
       side: Side,
-      admin: Staff,
       paidAt: number | null = null,
       existingPi?: string,
-    ): Promise<AdoptedGift> {
+    ) {
       const pi = existingPi ?? (await sourceIntake(side)).pi;
       await comparePayments(side, listing(pi, { paid_at: paidAt }));
       await role(db, null);
@@ -354,15 +353,30 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, pi],
       );
 
-      const adopted = await asCaller(
-        db,
-        admin,
+      return { pi, item: readRowId(opened.rows[0]) };
+    }
+
+    const decideToAdopt = (
+      client: Client,
+      side: Side,
+      who: Staff,
+      item: string,
+    ) =>
+      asCaller(
+        client,
+        who,
         "SELECT public.resolve_parked_provider_work('event_case', $1, 0, 'adopt', 'Provider listing shows the collection', true, NULL, $2::jsonb) AS r",
-        [
-          readRowId(opened.rows[0]),
-          JSON.stringify([{ fund_id: side.fund, amount: AMOUNT }]),
-        ],
+        [item, JSON.stringify([{ fund_id: side.fund, amount: AMOUNT }])],
       );
+
+    async function adopt(
+      side: Side,
+      admin: Staff,
+      paidAt: number | null = null,
+      existingPi?: string,
+    ): Promise<AdoptedGift> {
+      const { pi, item } = await openListedPayment(side, paidAt, existingPi);
+      const adopted = await decideToAdopt(db, side, admin, item);
 
       expect(adopted.ok, adopted.message).toBe(true);
       const donation = readText(readCommand(adopted.rows[0]).donationId);
@@ -2037,5 +2051,150 @@ describe.skipIf(!ADMIN_URL)(
           datedBy(success.stripeEventId),
         );
       }));
+
+    it.each(["REPEATABLE READ", "SERIALIZABLE"] as const)(
+      "the staff decision refuses %s with 25001 and changes nothing, then succeeds at READ COMMITTED",
+      (level) =>
+        twoSessions(db, requiredFixture(ADMIN_URL), async (s1, _s2, { A }) => {
+          const admin = await committedStaff(A);
+
+          const { gift, item, success } = await committed(async () => {
+            const adopted = await adopt(A, admin);
+            const opened = await contradict(A, adopted);
+
+            return {
+              gift: adopted,
+              item: opened,
+              success: await pays(A, adopted),
+            };
+          });
+
+          const beforeRest = await withoutDating(A.tenant);
+          const beforeDates = await datingRows(A.tenant);
+
+          await s1.query(`BEGIN ISOLATION LEVEL ${level}`);
+          const refused = await decide(s1, admin, item);
+          await s1.query("ROLLBACK");
+
+          expect(refused).toMatchObject({
+            ok: false,
+            code: "25001",
+            message: "read_committed_required",
+          });
+          await expect(withoutDating(A.tenant)).resolves.toBe(beforeRest);
+          await expect(datingRows(A.tenant)).resolves.toBe(beforeDates);
+          await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+          await expect(auditOf(A.tenant)).resolves.toEqual([]);
+
+          await s1.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+          const allowed = await decide(s1, admin, item);
+          await s1.query("COMMIT");
+
+          wentThrough(allowed);
+          await expect(datingOf(gift.donation)).resolves.toEqual(
+            datedBy(success.stripeEventId),
+          );
+          await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+        }),
+    );
+
+    it.each(["REPEATABLE READ", "SERIALIZABLE"] as const)(
+      "the adoption of a listed payment refuses %s with 25001 too, then succeeds at READ COMMITTED",
+      (level) =>
+        twoSessions(db, requiredFixture(ADMIN_URL), async (s1, _s2, { A }) => {
+          const admin = await committedStaff(A);
+          const { item } = await committed(() => openListedPayment(A));
+
+          await s1.query(`BEGIN ISOLATION LEVEL ${level}`);
+          const refused = await decideToAdopt(s1, A, admin, item);
+          await s1.query("ROLLBACK");
+
+          expect(refused).toMatchObject({
+            ok: false,
+            code: "25001",
+            message: "read_committed_required",
+          });
+
+          await s1.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+          const allowed = await decideToAdopt(s1, A, admin, item);
+          await s1.query("COMMIT");
+
+          wentThrough(allowed);
+        }),
+    );
+
+    it.each(["REPEATABLE READ", "SERIALIZABLE"] as const)(
+      "two sessions dismissing two cases at once under %s are both refused with 25001 and leave both cases open and the gift undated",
+      (level) =>
+        twoSessions(db, requiredFixture(ADMIN_URL), async (s1, s2, { A }) => {
+          const admin = await committedStaff(A);
+
+          const { gift, items, success } = await committed(async () => {
+            const adopted = await adopt(A, admin);
+            const opened: string[] = [];
+
+            for (const [, first] of CONTRADICTIONS) {
+              opened.push(await contradict(A, adopted, first));
+            }
+
+            return {
+              gift: adopted,
+              items: opened,
+              success: await pays(A, adopted),
+            };
+          });
+
+          const [one, two] = items;
+          const beforeRest = await withoutDating(A.tenant);
+          const beforeDates = await datingRows(A.tenant);
+
+          await s1.query(`BEGIN ISOLATION LEVEL ${level}`);
+          await s1.query("SET LOCAL lock_timeout = '3s'");
+          await s2.query(`BEGIN ISOLATION LEVEL ${level}`);
+          await s2.query("SET LOCAL lock_timeout = '3s'");
+
+          const [first, second] = await Promise.all([
+            decide(s1, admin, requiredFixture(one)),
+            decide(s2, admin, requiredFixture(two)),
+          ]);
+
+          await s1.query("ROLLBACK");
+          await s2.query("ROLLBACK");
+
+          expect(first).toMatchObject({
+            ok: false,
+            code: "25001",
+            message: "read_committed_required",
+          });
+          expect(second).toMatchObject({
+            ok: false,
+            code: "25001",
+            message: "read_committed_required",
+          });
+          await expect(withoutDating(A.tenant)).resolves.toBe(beforeRest);
+          await expect(datingRows(A.tenant)).resolves.toBe(beforeDates);
+          await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+          await expect(auditOf(A.tenant)).resolves.toEqual([]);
+
+          const secondPid = await pidOf(s2);
+          await s1.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+          wentThrough(await decide(s1, admin, requiredFixture(one)));
+          await s2.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+
+          const waited = await waits(
+            s2,
+            secondPid,
+            decide(s2, admin, requiredFixture(two)),
+          );
+
+          await s1.query("COMMIT");
+          wentThrough(await waited());
+
+          await expect(datingOf(gift.donation)).resolves.toEqual(
+            datedBy(success.stripeEventId),
+          );
+          await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+        }),
+    );
   },
 );

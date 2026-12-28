@@ -244,14 +244,14 @@ test("names supporters as the readers who lose a public update", async () => {
   ).toBeTruthy();
 });
 
-test("names approved followers as the readers who lose a partners-only update", async () => {
+test("names givers and approved followers as the readers who lose a partners-only update", async () => {
   published = [post("post-3", "Team news", "published", "partners_only")];
   renderWithDrafts(<WorkerFeed />);
   const { dialog } = await openDeleteFor("Team news");
 
   expect(
     within(dialog).getByText(
-      "Approved followers will no longer see it, and its reactions and comments will be lost.",
+      "People who have given to you and approved followers will no longer see it, and its reactions and comments will be lost.",
     ),
   ).toBeTruthy();
 });

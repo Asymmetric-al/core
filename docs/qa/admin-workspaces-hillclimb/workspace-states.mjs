@@ -422,7 +422,10 @@ export function createStates(meta, fixtureBundle) {
       widths: ["desktop"],
       ready: () => meta.crmFirstName,
       setup: async (page) =>
-        clickFirst(page, [page.getByRole("button", { name: /^view$/i })]),
+        clickFirst(page, [
+          page.getByRole("button", { name: /^(?:toggle )?columns$/i }),
+          page.getByRole("button", { name: /^view$/i }),
+        ]),
     },
     {
       area: "crm",

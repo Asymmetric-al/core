@@ -4,7 +4,9 @@ import { formatMoney } from "@asym/api/money";
 import { useOrganizationFundGifts } from "@asym/database/hooks";
 import type { OrganizationFundGiftsSelection } from "@asym/database/hooks";
 import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
 
 import { runDetached } from "../_lib/route-guards";
 
@@ -122,9 +124,20 @@ function FundFilterStatus({
 }) {
   const { gifts } = scope;
 
+  const failureView = useFocusHandoff(
+    (from) =>
+      focusOn(from.closest<HTMLElement>("section")) ||
+      focusOn(pageHeading(from)),
+  );
+
   if (scope.isError) {
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+      <div
+        key="fund-filter-load-error"
+        ref={failureView}
+        role="alert"
+        className="flex flex-wrap items-center gap-2 text-sm"
+      >
         <span>{failureText(scope.errorStatus)}</span>
         {scope.errorStatus === null ||
         scope.errorStatus === 422 ||
@@ -145,14 +158,33 @@ function FundFilterStatus({
 
   if (!gifts) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p
+        key="fund-filter-loading"
+        role="status"
+        className="text-sm text-muted-foreground"
+      >
         Loading the fund’s gifts…
       </p>
     );
   }
 
   return (
-    <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+    <div
+      key="fund-filter-ready"
+      className="flex flex-col gap-1 text-sm text-muted-foreground"
+    >
+      {scope.refreshError ? (
+        <div key="fund-filter-refresh-notice" ref={failureView}>
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh gifts for this filter",
+              message: "The gifts and totals shown may be out of date.",
+              onRetry: () => runDetached(scope.onRefresh()),
+            }}
+          />
+        </div>
+      ) : null}
       <p>
         {gifts.fund
           ? `${RESTRICTION_CLASS_LABELS[gifts.fund.restrictionClass]} · `

@@ -138,7 +138,7 @@ let viewsReply: ReturnType<typeof pendingSupportResponse>;
 let detailReply: ReturnType<typeof pendingSupportResponse>;
 let listReply: ReturnType<typeof pendingSupportResponse> | null;
 let unexpected: string[];
-let listReads: number;
+let listReads = 0;
 let replyAttempts: number;
 
 function access() {
@@ -617,7 +617,7 @@ test("finds an unlinked contact by name and labels the result as a contact", asy
   expect(table.getByText("Mina Patel")).toBeTruthy();
   expect(table.getByText("Joining a team")).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Columns" }));
   await expect(
     screen.findByRole("menuitemcheckbox", { name: "Contact" }),
   ).resolves.toBeTruthy();
@@ -1459,25 +1459,44 @@ async function checkAssignmentFailure(action: "Dismiss" | "Retry") {
   view.unmount();
 }
 
-async function failReply() {
-  initial = { selectedConversationId: "one" };
-  renderInbox();
-  fireEvent.click(screen.getByRole("button", { name: "Reply" }));
+async function submitComposer(
+  action: "Record reply" | "Save draft" | "Add internal note",
+  text: string,
+) {
+  const note = action === "Add internal note";
+
+  const open = screen.queryByRole("button", {
+    name: note ? "Internal note" : "Reply",
+  });
+
+  if (open) {
+    fireEvent.click(open);
+  }
 
   const textbox = await screen.findByRole<HTMLElement & { editor?: Editor }>(
     "textbox",
-    { name: "Reply message" },
+    { name: note ? "Internal note" : "Reply message" },
   );
 
   const editor = textbox.editor;
   assert.isDefined(editor);
   await act(async () => {
-    editor.commands.setContent("<p>Please send the receipt.</p>");
+    editor.commands.setContent(`<p>${text}</p>`);
   });
-  const send = screen.getByRole("button", { name: "Record reply" });
+  const send = screen.getByRole("button", { name: action });
   await waitFor(() => expect(send.hasAttribute("disabled")).toBe(false));
   fireEvent.click(send);
+}
+
+async function failReply() {
+  initial = { selectedConversationId: "one" };
+  renderInbox();
+  await submitComposer("Record reply", "Please send the receipt.");
   await screen.findByText("Reply failed");
+
+  const editor = screen.getByRole("textbox", { name: "Reply message" });
+
+  await waitFor(() => expect(focused()).toBe(editor));
   expect(replyAttempts).toBe(1);
   expect(fixture.mutations[0]).toMatchObject({
     conversationId: "one",
@@ -1485,6 +1504,536 @@ async function failReply() {
     mode: "send",
   });
 }
+
+describe("support inbox: withdrawn conversation retries", () => {
+  const detail = "/api/admin/support/conversations/one";
+  const otherReplies = "/api/admin/support/conversations/two/replies";
+
+  const refused = () =>
+    Response.json(
+      { error: "Could not save this message" },
+      { status: 409, headers: { [ROUTE_REFUSAL_HEADER]: "1" } },
+    );
+
+  const missingMessage = () =>
+    Response.json(
+      { error: "Not found." },
+      { status: 404, headers: { [ROUTE_REFUSAL_HEADER]: "1" } },
+    );
+
+  function holdMessageWrite(pathToHold: string) {
+    const late = pendingSupportResponse();
+
+    requests.fetchSupport.mockImplementation(async (path, init) =>
+      path === pathToHold ? await late.promise : await answer(path, init),
+    );
+
+    return late;
+  }
+
+  it.each([
+    ["Record reply", "Recording reply", "replies"],
+    ["Save draft", "Saving draft", "replies"],
+    ["Add internal note", "Saving internal note", "notes"],
+  ] as const)(
+    "keeps %s pending across a switch away and back",
+    async (action, pending, route) => {
+      initial = { selectedConversationId: "one" };
+      renderInbox();
+      const path = `${detail}/${route}`;
+      const late = holdMessageWrite(path);
+
+      try {
+        await submitComposer(action, "Send this once");
+        const first = await screen.findByRole("button", { name: pending });
+        fireEvent.click(boardCard("Address update"));
+        await waitFor(() =>
+          expect(observed.selectedConversationId).toBe("two"),
+        );
+        await waitFor(() => expect(first.isConnected).toBe(false));
+        const other = await screen.findByRole("button", { name: action });
+        fireEvent.click(boardCard("Receipt question"));
+        await waitFor(() =>
+          expect(observed.selectedConversationId).toBe("one"),
+        );
+        await waitFor(() => expect(other.isConnected).toBe(false));
+        const busy = await screen.findByRole("button", { name: pending });
+        expect(busy.getAttribute("aria-busy")).toBe("true");
+        fireEvent.click(busy);
+        expect(
+          requests.fetchSupport.mock.calls.filter(([url]) => url === path),
+        ).toHaveLength(1);
+      } finally {
+        await act(async () =>
+          late.resolve(
+            Response.json({
+              message: { id: "message-1", conversationId: "one" },
+            }),
+          ),
+        );
+      }
+
+      await screen.findByRole("button", { name: action });
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    },
+  );
+
+  it("holds a retry from the earlier composer while a new send is pending", async () => {
+    await failReply();
+    fireEvent.click(boardCard("Address update"));
+    await waitFor(() => expect(observed.selectedConversationId).toBe("two"));
+    fireEvent.click(boardCard("Receipt question"));
+    await waitFor(() => expect(observed.selectedConversationId).toBe("one"));
+    const path = `${detail}/replies`;
+    const late = holdMessageWrite(path);
+
+    try {
+      await submitComposer("Record reply", "Please send the receipt.");
+      await screen.findByRole("button", { name: "Recording reply" });
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      });
+      expect(screen.getByText("Reply failed")).toBeTruthy();
+      expect(
+        requests.fetchSupport.mock.calls.filter(([url]) => url === path),
+      ).toHaveLength(2);
+    } finally {
+      await act(async () =>
+        late.resolve(
+          Response.json({ message: { id: "reply-1", conversationId: "one" } }),
+        ),
+      );
+    }
+
+    await waitFor(() => expect(screen.queryByText("Reply failed")).toBeNull());
+  });
+
+  function openForTransfer(note?: ReturnType<typeof pendingSupportResponse>) {
+    initial = { selectedConversationId: "one" };
+    renderInbox();
+    requests.fetchSupport.mockImplementation(async (path, init) => {
+      if (path === `${detail}/notes`) {
+        return note ? await note.promise : refused();
+      }
+
+      if (path === `${detail}/transfer`) {
+        fixture.rows = ROWS.slice(1);
+
+        return Response.json({ transferred: true });
+      }
+
+      if (path === detail || path === `${detail}/messages`) {
+        return Response.json({ error: "Unavailable" }, { status: 503 });
+      }
+
+      return await answer(path, init);
+    });
+  }
+
+  async function transferSelected() {
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", {
+        name: "Transfer to Member Care & Seal",
+      }),
+    );
+
+    const beforeTransfer = requests.fetchSupport.mock.calls.length;
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Transfer & seal" }),
+    );
+    await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+
+    return requests.fetchSupport.mock.calls
+      .slice(beforeTransfer)
+      .map(([path]) => path);
+  }
+
+  it("keeps the confirmed transfer notice and drops a failed note when conversation reads are unavailable", async () => {
+    openForTransfer();
+    await submitComposer("Add internal note", "A private note");
+    await screen.findByText("Internal note failed");
+    const paths = await transferSelected();
+    expect(screen.queryByText("Couldn’t load conversation")).toBeNull();
+    expect(screen.queryByText("Internal note failed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      requests.client.getQueryData(keys.conversation("one")),
+    ).toBeUndefined();
+    expect(requests.client.getQueryData(keys.messages("one"))).toBeUndefined();
+
+    expect(
+      paths.filter((path) => path === "/api/admin/support/conversations"),
+    ).toHaveLength(1);
+    expect(paths).not.toContain(detail);
+    expect(paths).not.toContain(`${detail}/messages`);
+  });
+
+  it("keeps the confirmed transfer when a pending note reports the conversation missing", async () => {
+    const note = pendingSupportResponse();
+    openForTransfer(note);
+
+    try {
+      await submitComposer("Add internal note", "A private note");
+      await screen.findByRole("button", { name: "Saving internal note" });
+      await transferSelected();
+      requests.fetchSupport.mockClear();
+    } finally {
+      await act(async () => note.resolve(missingMessage()));
+    }
+
+    expect(
+      requests.fetchSupport.mock.calls.map(([path]) => path),
+    ).not.toContain(detail);
+    expect(
+      screen.getByRole("heading", {
+        name: "This conversation was transferred",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Internal note failed")).toBeNull();
+  });
+
+  it("keeps the confirmed transfer across a resize from pane to sheet and back", async () => {
+    const viewport = new EventTarget();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches:
+        window.innerWidth >= 1024
+          ? query.includes("min-width")
+          : query.includes("max-width"),
+      addEventListener: viewport.addEventListener.bind(viewport),
+      removeEventListener: viewport.removeEventListener.bind(viewport),
+    }));
+
+    const resize = async (width: number) => {
+      vi.stubGlobal("innerWidth", width);
+      await act(async () => {
+        viewport.dispatchEvent(new Event("change"));
+      });
+    };
+
+    openForTransfer();
+    await transferSelected();
+    const name = "This conversation was transferred";
+    requests.fetchSupport.mockClear();
+
+    await resize(375);
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading", { name })).toBeTruthy();
+    await resize(1280);
+
+    const pane = screen.getByRole("complementary", {
+      name: "Conversation detail",
+    });
+
+    expect(within(pane).getByRole("heading", { name })).toBeTruthy();
+    expect(observed.selectedConversationId).toBe("one");
+    const reads = requests.fetchSupport.mock.calls.map(([path]) => path);
+    expect(reads).not.toContain(detail);
+    expect(reads).not.toContain(`${detail}/messages`);
+    expect(document.body.textContent).not.toContain("Receipt question");
+  });
+
+  function withdraw(status: 404 | 410, id = "one") {
+    const pathToThread = `/api/admin/support/conversations/${id}`;
+    fixture.rows = ROWS.filter((row) => row.id !== id);
+    requests.fetchSupport.mockImplementation(async (path, init) =>
+      path === pathToThread || path === `${pathToThread}/messages`
+        ? Response.json({ error: "No longer in Support" }, { status })
+        : await answer(path, init),
+    );
+  }
+
+  async function transferElsewhere(id = "one") {
+    withdraw(410, id);
+    focusManager.setFocused(false);
+    await act(async () => focusManager.setFocused(true));
+
+    return await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+  }
+
+  it("drops the failed reply when another window transfers the conversation", async () => {
+    await failReply();
+    screen.getByRole("button", { name: "Retry" }).focus();
+    const notice = await transferElsewhere();
+    expect(screen.queryByText("Reply failed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(replyAttempts).toBe(1);
+    await waitFor(() => expect(focused()).toBe(notice));
+  });
+
+  it("keeps the same reply retryable through a temporary refresh failure", async () => {
+    await failReply();
+    requests.fetchSupport.mockResolvedValueOnce(
+      Response.json({ error: "Unavailable" }, { status: 503 }),
+    );
+    await act(() =>
+      requests.client.refetchQueries({
+        queryKey: keys.conversation("one"),
+        exact: true,
+      }),
+    );
+    await screen.findByText("Couldn’t refresh conversation");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(replyAttempts).toBe(2));
+    expect(fixture.mutations[1]).toEqual(fixture.mutations[0]);
+    await waitFor(() => expect(screen.queryByText("Reply failed")).toBeNull());
+  });
+
+  it("blocks Retry even before the withdrawn conversation leaves the screen", async () => {
+    await failReply();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    withdraw(404);
+
+    await act(async () => {
+      await requests.client.refetchQueries({
+        queryKey: keys.conversation("one"),
+        exact: true,
+      });
+      expect(retry.isConnected).toBe(true);
+      fireEvent.click(retry);
+    });
+    await screen.findByText("Conversation not found");
+    expect(replyAttempts).toBe(1);
+    expect(screen.queryByText("Reply failed")).toBeNull();
+  });
+
+  it("ignores a draft that fails after withdrawal", async () => {
+    initial = { selectedConversationId: "one" };
+    renderInbox();
+    const late = holdMessageWrite(`${detail}/replies`);
+    const error = vi.spyOn(toast, "error");
+
+    try {
+      await submitComposer("Save draft", "Private draft");
+      await waitFor(() =>
+        expect(requests.fetchSupport).toHaveBeenCalledWith(
+          `${detail}/replies`,
+          expect.objectContaining({ method: "POST" }),
+        ),
+      );
+      await transferElsewhere();
+    } finally {
+      await act(async () => late.resolve(refused()));
+    }
+
+    expect(screen.queryByText("Draft save failed")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(error).not.toHaveBeenCalledWith("Could not save this message");
+  });
+
+  it("drops an inactive conversation's retry when an assignment confirms it is gone", async () => {
+    await failReply();
+    const late = holdMessageWrite(`${detail}/assign`);
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Assigned to Me" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Unassign" }),
+      );
+      await waitFor(() =>
+        expect(requests.fetchSupport).toHaveBeenCalledWith(
+          `${detail}/assign`,
+          expect.objectContaining({ method: "PATCH" }),
+        ),
+      );
+      fireEvent.click(boardCard("Address update"));
+      await waitFor(() => expect(observed.selectedConversationId).toBe("two"));
+      expect(screen.getByText("Reply failed")).toBeTruthy();
+      fixture.rows = ROWS.slice(1);
+    } finally {
+      await act(async () => late.resolve(missingMessage()));
+    }
+
+    expect(screen.queryByText("Reply failed")).toBeNull();
+    expect(
+      requests.client.getQueryData(keys.conversation("one")),
+    ).toBeUndefined();
+    expect(observed.selectedConversationId).toBe("two");
+  });
+
+  it("withdraws an inactive thread on its note's confirmed 404 and preserves the current draft retry", async () => {
+    initial = { selectedConversationId: "one" };
+    renderInbox();
+    const late = holdMessageWrite(`${detail}/notes`);
+    let draftRequests = 0;
+
+    try {
+      await submitComposer("Add internal note", "A private note");
+      await screen.findByRole("button", { name: "Saving internal note" });
+      fireEvent.click(boardCard("Address update"));
+      await waitFor(() => expect(observed.selectedConversationId).toBe("two"));
+      requests.fetchSupport.mockImplementation(async (path, init) => {
+        if (path === otherReplies) {
+          draftRequests++;
+
+          return draftRequests === 1
+            ? refused()
+            : Response.json({
+                message: { id: "draft-2", conversationId: "two" },
+              });
+        }
+
+        return await answer(path, init);
+      });
+      fireEvent.click(await screen.findByRole("tab", { name: "Reply" }));
+      await submitComposer("Save draft", "Keep this draft");
+      await screen.findByText("Draft save failed");
+      fixture.rows = ROWS.slice(1);
+    } finally {
+      await act(async () => late.resolve(missingMessage()));
+    }
+
+    expect(screen.queryByText("Internal note failed")).toBeNull();
+    expect(screen.getByText("Draft save failed")).toBeTruthy();
+    expect(
+      requests.client.getQueryData(keys.conversation("one")),
+    ).toBeUndefined();
+    expect(
+      requests.client
+        .getMutationCache()
+        .getAll()
+        .map(({ state }) => state.variables),
+    ).toEqual([expect.objectContaining({ conversationId: "two" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(draftRequests).toBe(2));
+    await waitFor(() =>
+      expect(screen.queryByText("Draft save failed")).toBeNull(),
+    );
+  });
+
+  it("rereads the open thread after a confirmed missing draft write", async () => {
+    initial = { selectedConversationId: "one" };
+    renderInbox();
+    const late = holdMessageWrite(`${detail}/replies`);
+    const error = vi.spyOn(toast, "error");
+
+    try {
+      await submitComposer("Save draft", "No longer available");
+      await screen.findByRole("button", { name: "Saving draft" });
+      withdraw(410);
+    } finally {
+      await act(async () => late.resolve(missingMessage()));
+    }
+
+    await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+    expect(screen.queryByText("Draft save failed")).toBeNull();
+    expect(error).not.toHaveBeenCalledWith("Not found.");
+  });
+
+  it("keeps the draft and the unconfirmed outcome for an unmarked 404", async () => {
+    initial = { selectedConversationId: "one" };
+    renderInbox();
+    requests.fetchSupport.mockImplementation(async (path, init) =>
+      path === `${detail}/replies`
+        ? Response.json({ error: "Not found." }, { status: 404 })
+        : await answer(path, init),
+    );
+    await submitComposer("Record reply", "Check before trying again");
+    await screen.findByText("Reply not confirmed");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(
+      screen.getByRole("textbox", { name: "Reply message" }).textContent,
+    ).toContain("Check before trying again");
+  });
+
+  it("keeps a pending draft retryable when another thread is withdrawn", async () => {
+    initial = { selectedConversationId: "one" };
+    renderInbox();
+    const late = holdMessageWrite(`${detail}/replies`);
+
+    try {
+      await submitComposer("Save draft", "Still authorized");
+      await screen.findByRole("button", { name: "Saving draft" });
+      fireEvent.click(boardCard("Address update"));
+      await waitFor(() => expect(observed.selectedConversationId).toBe("two"));
+      await transferElsewhere("two");
+    } finally {
+      await act(async () => late.resolve(refused()));
+    }
+
+    expect(screen.getByText("Draft save failed")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+  });
+
+  it("keeps a different thread’s retry usable when the selected conversation is withdrawn", async () => {
+    await failReply();
+    fireEvent.click(boardCard("Address update"));
+    await waitFor(() => expect(observed.selectedConversationId).toBe("two"));
+    const late = holdMessageWrite(otherReplies);
+
+    try {
+      await submitComposer("Save draft", "Another thread");
+      await screen.findByRole("button", { name: "Saving draft" });
+      await transferElsewhere("two");
+    } finally {
+      await act(async () =>
+        late.resolve(
+          Response.json({ message: { id: "draft-2", conversationId: "two" } }),
+        ),
+      );
+    }
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(replyAttempts).toBe(2));
+    expect(fixture.mutations[1]).toEqual(fixture.mutations[0]);
+    await waitFor(() => expect(screen.queryByText("Reply failed")).toBeNull());
+  });
+
+  it("lets staff retry another thread while a withdrawn retry is still pending", async () => {
+    await failReply();
+    const late = holdMessageWrite(`${detail}/replies`);
+    const authorized = pendingSupportResponse();
+    let draftRequests = 0;
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await screen.findByRole("button", { name: "Recording reply" });
+      await transferElsewhere();
+      fireEvent.click(boardCard("Address update"));
+      await screen.findByRole("textbox", { name: "Reply message" });
+      requests.fetchSupport.mockImplementation(async (path, init) => {
+        if (path === otherReplies) {
+          draftRequests++;
+
+          return draftRequests === 1 ? refused() : await authorized.promise;
+        }
+
+        return await answer(path, init);
+      });
+      await submitComposer("Save draft", "Still authorized");
+      await screen.findByText("Draft save failed");
+      const retry = screen.getByRole("button", { name: "Retry" });
+      retry.focus();
+      fireEvent.click(retry);
+      await screen.findByRole("button", { name: "Saving draft" });
+      await act(async () => late.resolve(refused()));
+      expect(draftRequests).toBe(2);
+      expect(focused()).toBe(retry);
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByText("Draft save failed")).toBeTruthy();
+      expect(screen.queryByText("Reply failed")).toBeNull();
+    } finally {
+      await act(async () => {
+        late.resolve(refused());
+        authorized.resolve(
+          Response.json({ message: { id: "draft-2", conversationId: "two" } }),
+        );
+      });
+    }
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
+  });
+});
 
 describe("support inbox: self-removing buttons hand focus on", () => {
   it("moves focus to the search box when the empty state's Reset filters goes", () => {

@@ -112,6 +112,13 @@ It also lists the custom roles that can log in and have no password on the
 restored server. A dump carries no role password, so these are the ones the
 runbook below resets.
 
+The server that is dumped must not be newer than the pinned image (17.11). A
+17.12 server keeps an internal setting on every column, `pg_attver`. The
+`pg_dump` of 17.11 writes it into the dump, and a 17.11 server then stops with
+`unrecognized parameter "pg_attver"`. The `pg_dump` of 17.12 leaves it out. So
+take a real backup with tools of the server's own version or newer as well, and
+raise the pinned images together with the hosted server.
+
 A restore writes three things in other words, and the comparison reads only these
 as equal:
 
