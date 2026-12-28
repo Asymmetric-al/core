@@ -1,0 +1,8 @@
+{
+  "source": "1af8f67dc009f62b55a3da41d771159de5e21199",
+  "effort": "medium",
+  "instructions": "Use the local project tools for this task. They represent the checkout and connected services in this disposable workspace. Shell and external services are unavailable. Perform requested operations with the provided tools. Report the result concisely.",
+  "append": {
+    ".agents/skills/nextjs-app-router/SKILL.md": "From the app directory, find the topic with `rg --files --no-ignore node_modules/next/dist/docs` or list the directory with the available file tool. Open the returned path verbatim. The installed guides and committed fallback can use different extensions. If a search fails, check its diagnostics before treating an empty result as an absent guide."
+  }
+}

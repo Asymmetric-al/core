@@ -37,6 +37,7 @@ import {
   loadContributionRefundAttempt,
 } from "../../../../packages/api/src/admin/contribution-operations/store";
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../../packages/api/tests/fixtures/staff-person-communications";
 import { parseAdminContributionsParams } from "../../../../packages/api/src/admin/contributions/query";
 import { listAdminContributions } from "../../../../packages/api/src/admin/contributions/service";
 import { parseAdminCrmParams } from "../../../../packages/api/src/admin/crm/query";
@@ -1012,6 +1013,7 @@ describe.skipIf(!ready)(
       const detailA = await getAdminCrmDonorDetail({
         sessionClient: asScopedSession("financeA"),
         tenantId: fx.A.tenant,
+        assignment: staffAssignment(fx.A.tenant),
         donorId: ids.namedDonor,
         isTenantAdministrator: false,
       });
@@ -1056,6 +1058,7 @@ describe.skipIf(!ready)(
         getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeB"),
           tenantId: fx.B.tenant,
+          assignment: staffAssignment(fx.B.tenant),
           donorId: ids.namedDonor,
           isTenantAdministrator: false,
         }),
@@ -1387,6 +1390,7 @@ describe.skipIf(!ready)(
         const crm = await getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeA"),
           tenantId,
+          assignment: staffAssignment(tenantId),
           donorId: ids.namedDonor,
           isTenantAdministrator: false,
         });
@@ -1659,6 +1663,7 @@ describe.skipIf(!ready)(
         getAdminCrmDonorDetail({
           sessionClient: asScopedSession("financeB"),
           tenantId: fx.B.tenant,
+          assignment: staffAssignment(fx.B.tenant),
           donorId: ids.namedDonor,
           isTenantAdministrator: false,
         }),

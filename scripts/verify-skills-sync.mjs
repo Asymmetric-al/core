@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { parseSyncArgs } from "./lib/skill-sync-args.mjs";
 
 const __filename = import.meta.filename;
 const __dirname = import.meta.dirname;
@@ -48,44 +49,6 @@ Options:
 
 Checks that generated skill mirrors match canonical sources without writing
 to the working tree. Run \`bun run skills:sync\` to update mirrors.`);
-}
-
-function parseArgs(argv) {
-  let parsedRoot = null;
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index];
-
-    if (argument === "--help" || argument === "-h") {
-      return { help: true, repoRoot: parsedRoot };
-    }
-
-    if (argument === "--repo-root") {
-      const value = argv[index + 1];
-
-      if (!value || value.startsWith("-")) {
-        throw new Error("Unknown argument: --repo-root requires a path");
-      }
-
-      parsedRoot = value;
-      index += 1;
-      continue;
-    }
-
-    if (argument.startsWith("--repo-root=")) {
-      parsedRoot = argument.slice("--repo-root=".length);
-
-      if (!parsedRoot) {
-        throw new Error("Unknown argument: --repo-root requires a path");
-      }
-
-      continue;
-    }
-
-    throw new Error(`Unknown argument: ${argument}`);
-  }
-
-  return { help: false, repoRoot: parsedRoot };
 }
 
 function resolveGitDir(repoRoot) {
@@ -346,7 +309,7 @@ async function renderExpectedMirrors(repoRoot, syncScriptPath) {
 }
 
 async function main() {
-  const options = parseArgs(process.argv.slice(2));
+  const options = parseSyncArgs(process.argv.slice(2));
 
   if (options.help) {
     printHelp();

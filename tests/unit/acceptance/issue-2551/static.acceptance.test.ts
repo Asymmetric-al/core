@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportProfile } from "@asym/lib/import/profiles";
@@ -177,6 +177,55 @@ ${body}`;
 
   it("finds no caller that goes past the check", () => {
     expect(callerProblems(sources)).toEqual([]);
+  });
+
+  it("checks current import targets without resolving unrelated dependencies", () => {
+    const file = "packages/lib/run.ts";
+
+    const body =
+      'import "./other"; import "./import"; const options = { bounds: 1 };';
+
+    const files = new Map([[file, body]]);
+    using has = vi.spyOn(files, "has");
+
+    expect(callerProblems(files)).toEqual([]);
+
+    files.set("packages/lib/import/index.ts", "");
+    expect(callerProblems(files)).toEqual([`${file}: sets bounds`]);
+
+    files.set("packages/lib/import.ts", "");
+    expect(callerProblems(files)).toEqual([]);
+
+    files.delete("packages/lib/import.ts");
+    files.set(file, body.replace("bounds", "maxRows"));
+    expect(callerProblems(files)).toEqual([`${file}: sets maxRows`]);
+
+    files.delete("packages/lib/import/index.ts");
+    expect(callerProblems(files)).toEqual([]);
+    expect(has).not.toHaveBeenCalledWith("packages/lib/other.ts");
+  });
+
+  it("includes direct domain importers only while their relative target resolves", () => {
+    const file = "packages/api/src/admin/run.ts";
+
+    const body =
+      'import "./imports-migration/fixture.js"; import "xlsx"; const limit = 16_384;';
+
+    const files = new Map([
+      [file, body],
+      ["packages/lib/run.ts", body],
+      [phase30, ""],
+    ]);
+
+    expect(libraryProblems(files)).toEqual([`${file}: imports xlsx`]);
+    expect(limitProblems(files, everyVersion)).toEqual([
+      `${file}: states the profile limit 16384`,
+    ]);
+    expect(limitProblems(files, [])).toEqual([]);
+
+    files.delete(phase30);
+    expect(libraryProblems(files)).toEqual([]);
+    expect(limitProblems(files, everyVersion)).toEqual([]);
   });
 
   it.each([

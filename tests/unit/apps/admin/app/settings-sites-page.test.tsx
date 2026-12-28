@@ -83,16 +83,6 @@ function settings(overrides: Partial<Settings> = {}): Settings {
   };
 }
 
-function deferred<T>() {
-  let settle!: (value: T) => void;
-
-  const promise = new Promise<T>((resolve) => {
-    settle = resolve;
-  });
-
-  return { promise, resolve: settle };
-}
-
 type SiteServer = {
   reads: (Reply | Promise<Reply>)[];
   lastRead: Reply;
@@ -315,7 +305,7 @@ describe("Mission Control's Sites screen (T4)", () => {
   });
 
   it("shows a busy region while the read loads", async () => {
-    const pending = deferred<Reply>();
+    const pending = Promise.withResolvers<Reply>();
     server.reads.push(pending.promise);
     const view = show();
     const busy = await view.findByText("Loading Sites…");
@@ -418,7 +408,7 @@ describe("Mission Control's Sites screen (T4)", () => {
 
     await waitFor(() => expect(document.activeElement).toBe(field));
     fireEvent.change(field, { target: { value: "  Typed site​ " } });
-    const pending = deferred<Reply>();
+    const pending = Promise.withResolvers<Reply>();
     server.posts["/api/admin/sites"] = [pending.promise];
     server.reads.push({
       status: 200,
@@ -481,7 +471,7 @@ describe("Mission Control's Sites screen (T4)", () => {
     const dialog = await view.findByRole("dialog", { name: "Create a Site" });
     const field = within(dialog).getByLabelText("Site name");
     fireEvent.change(field, { target: { value: "Spanish site" } });
-    const pending = deferred<Reply>();
+    const pending = Promise.withResolvers<Reply>();
     server.posts["/api/admin/sites"] = [pending.promise];
     const form = field.closest("form");
     assert.isNotNull(form);
@@ -557,7 +547,7 @@ describe("Mission Control's Sites screen (T4)", () => {
     dialog = await view.findByRole("alertdialog", {
       name: "Deactivate Spanish site?",
     });
-    const pending = deferred<Reply>();
+    const pending = Promise.withResolvers<Reply>();
     server.posts["/api/admin/sites/status"] = [pending.promise];
     server.reads.push({
       status: 200,
@@ -634,7 +624,7 @@ describe("Mission Control's Sites screen (T4)", () => {
 
   it("reactivates without asking, once for two clicks", async () => {
     const view = await loaded();
-    const pending = deferred<Reply>();
+    const pending = Promise.withResolvers<Reply>();
     server.posts["/api/admin/sites/status"] = [pending.promise];
     server.reads.push({
       status: 200,
@@ -682,7 +672,7 @@ describe("Mission Control's Sites screen (T4)", () => {
     fireEvent.change(field, { target: { value: " Hope Givers " } });
     expect(save.disabled).toBe(false);
 
-    const first = deferred<Reply>();
+    const first = Promise.withResolvers<Reply>();
     server.posts["/api/admin/sites/brand"] = [first.promise];
     server.reads.push({
       status: 200,
@@ -718,7 +708,7 @@ describe("Mission Control's Sites screen (T4)", () => {
     const again = nameField(view);
 
     fireEvent.change(again, { target: { value: "Second name" } });
-    const second = deferred<Reply>();
+    const second = Promise.withResolvers<Reply>();
     server.posts["/api/admin/sites/brand"] = [second.promise];
     const form = again.closest("form");
     assert.isNotNull(form);
@@ -890,7 +880,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
 
   it("F1: sends no second save while one is in flight, though a refresh changes the stored name", async () => {
     const view = await loaded();
-    const first = deferred<Reply>();
+    const first = Promise.withResolvers<Reply>();
     server.posts[BRAND] = [
       first.promise,
       { status: 200, body: { brand: { display_name: "Third name" } } },
@@ -915,7 +905,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
 
   it("F1: shows the first save's refusal after a refresh replaced the stored name", async () => {
     const view = await loaded();
-    const first = deferred<Reply>();
+    const first = Promise.withResolvers<Reply>();
     server.posts[BRAND] = [first.promise];
     fireEvent.change(nameField(view), { target: { value: "a\u0001b" } });
     fireEvent.click(view.getByRole("button", { name: "Save" }));
@@ -949,7 +939,7 @@ describe("Mission Control's Sites screen, the fix round of pull request 2827", (
       body: settings({ sites: [DEFAULT_SITE, OLD, OLDER, SPANISH] }),
     };
     const view = await loaded();
-    const pending = deferred<Reply>();
+    const pending = Promise.withResolvers<Reply>();
     server.posts[STATUS] = [pending.promise];
     fireEvent.click(view.getByRole("button", { name: "Reactivate Old site" }));
 
@@ -1394,8 +1384,8 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
 
     fireEvent.change(nameInput, { target: { value: "GiveHope In Flight" } });
 
-    const saveDeferred = deferred<Reply>();
-    const refreshDeferred = deferred<Reply>();
+    const saveDeferred = Promise.withResolvers<Reply>();
+    const refreshDeferred = Promise.withResolvers<Reply>();
     server.posts[IDENTITY] = [saveDeferred.promise];
     server.reads.push(refreshDeferred.promise);
 
@@ -1470,7 +1460,7 @@ describe("AL-2671 N2 part 3 PR A: Site public identity and default-off footer cr
 
     saveButton.focus();
     expect(document.activeElement).toBe(saveButton);
-    const pendingReply = deferred<Reply>();
+    const pendingReply = Promise.withResolvers<Reply>();
     server.posts[IDENTITY] = [pendingReply.promise];
     fireEvent.click(saveButton);
     await waitFor(() => expect(nameInput.disabled).toBe(true));

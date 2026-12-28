@@ -823,6 +823,7 @@ export function EmailWorkspace({
       title={UNKNOWN_SAVE_TITLE}
       write={templatesReread.write}
       readFailed={templatesReread.readFailed}
+      readLabel="Reload email templates"
       onReadAgain={templatesReread.readAgain}
     />
   ) : null;

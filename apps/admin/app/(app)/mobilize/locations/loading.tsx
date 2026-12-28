@@ -17,7 +17,7 @@ export default function Loading() {
       <div role="status" className="flex flex-col gap-5">
         <span className="sr-only">Loading locations…</span>
         <Skeleton className="h-9 w-40" />
-        <div className="aspect-square max-h-150 w-full">
+        <div className="aspect-square max-h-locations-map w-full">
           <Skeleton className="h-full rounded-xl" />
         </div>
       </div>

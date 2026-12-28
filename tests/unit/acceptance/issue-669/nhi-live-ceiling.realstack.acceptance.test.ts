@@ -48,7 +48,7 @@ describe.skipIf(!ADMIN_URL)(
         depsIn(db, ref.tenantId),
       );
 
-    it("shrinks when the owner stops being an administrator, and not to less than the owner still holds", () =>
+    it("is empty once the owner stops being an administrator, because that stops the agent", () =>
       inTx(db, async () => {
         const { tenant, admin } = await organization(db);
         const owner = await staff(db, { tenant }, "admin");
@@ -68,7 +68,11 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           changeStaffRole(db, admin, owner.assignment, "finance"),
         ).resolves.toBe(owner.assignment);
-        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+        await expect(context(ref)).resolves.toEqual({
+          ok: false,
+          reason: "inactive",
+        });
+        await expect(ceiling(ref)).resolves.toEqual([]);
       }));
 
     it("is empty once the owner's membership is revoked", () =>
@@ -82,7 +86,7 @@ describe.skipIf(!ADMIN_URL)(
         await endAssignment(db, admin, owner.assignment);
         await expect(context(ref)).resolves.toEqual({
           ok: false,
-          reason: "owner_revoked",
+          reason: "inactive",
         });
         await expect(ceiling(ref)).resolves.toEqual([]);
       }));
@@ -118,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("comes back with the owner's old team, because that is the same membership again", () =>
+    it("does not come back with the owner's old team, although that is the same membership again", () =>
       inTx(db, async () => {
         const { owner, admin } = await organization(db);
         const account = await accountOf(db, owner);
@@ -136,20 +140,17 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           changeStaffRole(db, admin, moved, "finance"),
         ).resolves.toBe(owner.assignment);
-        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+        await expect(ceiling(ref)).resolves.toEqual([]);
 
-        await role(db, null);
-        await db.query(
-          "UPDATE authz.service_accounts SET credential_epoch = credential_epoch + 1 WHERE id = $1",
-          [account],
-        );
-        await expect(context(ref)).resolves.toEqual({
-          ok: false,
-          reason: "epoch_mismatch",
-        });
+        for (const credentialEpoch of [0, 1]) {
+          await expect(context({ ...ref, credentialEpoch })).resolves.toEqual({
+            ok: false,
+            reason: "inactive",
+          });
+        }
       }));
 
-    it("comes back when a person who left accepts a new invitation to the old team", () =>
+    it("does not come back when a person who left accepts a new invitation to the old team", () =>
       inTx(db, async () => {
         const { owner, admin } = await organization(db);
         const account = await accountOf(db, owner);
@@ -167,7 +168,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           acceptAs(db, admin, { user: owner.user, email: readText(email) }),
         ).resolves.toBe(owner.assignment);
-        await expect(ceiling(ref)).resolves.toEqual(["admin.crm.manage"]);
+        await expect(ceiling(ref)).resolves.toEqual([]);
       }));
 
     it("is empty once the owner moves to another team, because that is another membership", () =>
@@ -182,7 +183,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.not.toBe(owner.assignment);
         await expect(context(ref)).resolves.toEqual({
           ok: false,
-          reason: "owner_revoked",
+          reason: "inactive",
         });
         await expect(ceiling(ref)).resolves.toEqual([]);
       }));

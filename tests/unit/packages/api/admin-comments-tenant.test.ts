@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "./checked-fetch";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "../../../../packages/api/src/admin/comments/comment";
@@ -6,18 +7,7 @@ import { GET } from "../../../../packages/api/src/admin/comments/index";
 import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 import { jsonObjectSchema } from "../../../../packages/database/types/json";
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const TENANT_A = "00000000-0000-0000-0000-0000000000aa";
 

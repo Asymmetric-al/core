@@ -52,8 +52,7 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
 
     for (let n = 1; n <= 11; n++) {
       const row = lines.find((l) => new RegExp(`^\\|\\s*\\**T${n}\\b`).test(l));
-      expect(row, `table row for T${n}`).toBeDefined();
-      assert.isDefined(row);
+      assert.isDefined(row, `table row for T${n}`);
       expect(
         row.split("|").filter((c) => c.trim()).length,
       ).toBeGreaterThanOrEqual(4);

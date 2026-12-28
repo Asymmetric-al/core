@@ -112,6 +112,11 @@ const staffWorkerNames = (org: Org) => [
 const unmaskedLoginNames = (org: Org) =>
   unmasked(org, (n) => [n.loginFirst, n.loginLast]);
 
+const noteAuthorNames = (org: Org) => [
+  ...unmaskedLoginDisplay(org),
+  ...maskedPublic(org),
+];
+
 const own = (org: Org, level: Level) => [names(org, level).publicName];
 const ownLabel = (org: Org, level: Level) => [labelOf(org, level)];
 
@@ -739,6 +744,43 @@ const READERS = {
           `select public.crm_relationships_page(${t(x)}, null, null, null, false, 0, 200, now()) as r`,
       ),
     },
+  "authz.crm_note_author_names()": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        () => "select * from authz.crm_note_author_names()",
+        "any staff",
+        noteAuthorNames,
+      )(org),
+      ...asWorkers("select * from authz.crm_note_author_names()", () => [])(
+        org,
+      ),
+      ...asDonor(
+        () => "select * from authz.crm_note_author_names()",
+        () => [],
+      )(org),
+    ],
+  },
+  "public.crm_notes_page(uuid,text,text,boolean,integer,integer)": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        (o) =>
+          `select public.crm_notes_page(${t(o)}, null, 'createdAt', true, 0, 100) as r`,
+        "any staff",
+        noteAuthorNames,
+      )(org),
+      ...asWorkers(
+        `select public.crm_notes_page(${t(org)}, null, 'createdAt', true, 0, 100) as r`,
+        () => [],
+      )(org),
+    ],
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.crm_notes_page(${t(x)}, null, 'createdAt', true, 0, 100) as r`,
+    ),
+  },
   "tenant_guard.read_accounting_fund_mapping(uuid,uuid)": {
     audience: "public",
     calls: asStaff(
@@ -756,6 +798,27 @@ const READERS = {
           )(org, x),
       ),
   },
+  "tenant_guard.read_field_support_sources(uuid,uuid,text,uuid,text,text,uuid)":
+    {
+      audience: "public",
+      calls: asStaff(
+        (o) =>
+          `select public.read_field_support_sources(${t(o)}, '${ids[o].entity}', 'all', null, null, null, null) as r`,
+        { capability: "field_accounts.view_assignments" },
+        (o) => [...unmasked(o, (n) => [n.staff]), ...maskedPublic(o)],
+      ),
+      cross: (org, x) =>
+        [
+          `${t(x)}, '${ids[x].entity}'`,
+          `${t(org)}, '${ids[x].entity}'`,
+        ].flatMap((args) =>
+          crossAs(
+            { kind: "staff", role: "finance" },
+            () =>
+              `select public.read_field_support_sources(${args}, 'all', null, null, null, null) as r`,
+          )(org, x),
+        ),
+    },
 } satisfies Record<string, Reader>;
 
 const NOT_CALLED = {
@@ -822,10 +885,16 @@ const SERVES_NO_WORKER_NAME = {
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
+  "public.staff_donor_activities(uuid,integer)":
+    "a person's activities and the notes linked to the person: type, title, words, amount and time, and no author",
   "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
     "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",
   "public.search_crm_donors(uuid,text)": "donors' names",
+  "public.search_donor_ids(uuid,text,integer)":
+    "the ids of the donors it matched; no name of anyone",
+  "public.search_support_tickets(uuid,text,text[],text,text,uuid,integer)":
+    "support tickets, with the contact's name as it was given",
   "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
     "the givers' names; a gift's worker is an id",
   "public.staff_gift_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
@@ -881,18 +950,26 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.pin_organization_fund(uuid,uuid)": "fund ids",
   "tenant_guard.list_payment_legal_entities(uuid)": "legal entities' names",
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
+  "tenant_guard.read_data_imports(uuid,boolean,text,text,uuid,date,date,integer,integer)":
+    "imports by name, status and counts, and the login name of the staff member who started each, never of one whose own record is restricted or high risk; ministry administrators only (AL-2562)",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.approve_native_books(uuid,uuid,bigint,text,boolean,text,uuid,uuid)":
+    "whether the books of a legal entity started, or the one reason why not; it returns no name (AL-3702)",
+  "tenant_guard.read_opening_package(uuid,uuid,bigint)":
+    "the balances of an opening and what staff wrote about each, the login names of the staff members who saved a version or kept a file, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
     "a bank's own words about each payment, what staff wrote about the ones confirmed by hand, and the login names of the staff members who recorded each; staff who may open Accounting only (AL-1086, to be decided with FR-124)",
+  "tenant_guard.read_payout(uuid,uuid,text,text,integer)":
+    "a payout's movements by provider id and gift id, the names of funds that have no worker (funds_missionary_kind_check), and a bank's own words about payments of about the same amount; a worker's lines come back as one sum without a name; staff who may open Accounting only (AL-1081, to be decided with FR-124)",
   "tenant_guard.check_bank_statement(uuid,uuid,uuid,uuid,text,jsonb,integer[],uuid)":
     "rows of the bank statement the caller just gave it",
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
     "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
-    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, the names of funds that have no worker (funds_missionary_kind_check), and whether a line is toward a missionary but never which one, which issue-3702/missionary-gifts.realstack covers (AL-3702, to be decided with FR-124)",
   "tenant_guard.post_accounting_entry(uuid,uuid,jsonb,text,uuid,uuid)":
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
@@ -912,6 +989,10 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_report_lines(uuid,uuid,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)":
     "entry lines, accounts and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_report_gaps(uuid,uuid,date)": "counts",
+  "tenant_guard.agent_read_accounting_report(uuid,bytea,text,date,date)":
+    "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
+  "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
+    "for an agent, what read_accounting_report_gaps answers its owner: counts",
   "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
     "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
@@ -927,6 +1008,8 @@ const SERVES_NO_WORKER_NAME = {
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
+  "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
+    "ids and a number",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
@@ -941,6 +1024,14 @@ const SERVES_NO_WORKER_NAME = {
     "the login name of the care staff member who used emergency access",
   "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
     "an id and a number; it stores the login name of the note's author",
+  "tenant_guard.list_agents(uuid,boolean,timestamp with time zone,uuid)":
+    "the names administrators gave agents, and the login name of the staff member who owns each; staff who manage members only (AL-2310, to be decided with FR-124)",
+  "tenant_guard.make_agent(uuid,uuid,text,text[],timestamp with time zone)":
+    "ids, rights and the name the caller just gave the agent; it stores no person's name",
+  "tenant_guard.set_agent_rights(uuid,uuid,text[],timestamp with time zone,timestamp with time zone)":
+    "ids and rights; its audit row carries the agent's name",
+  "tenant_guard.stop_agent(uuid,uuid,text)":
+    "ids, a time and a cause; its audit row carries the agent's name",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",
@@ -972,6 +1063,8 @@ const SERVES_NO_WORKER_NAME = {
     "ids, the security level and do_not_publish",
   "public.worker_alias_warnings()":
     "assignment ids and the kinds of source, never a name",
+  "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
+    "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":
     "ids and the receipt's eligibility and number",
   "tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean)":
@@ -1004,7 +1097,9 @@ const CENSUS_SQL = `
     select p.oid, n.nspname, p.proname, p.prorettype,
            pg_catalog.regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') as src,
            pg_catalog.has_function_privilege('anon', p.oid, 'execute')
-             or pg_catalog.has_function_privilege('authenticated', p.oid, 'execute') as request,
+             or pg_catalog.has_function_privilege('authenticated', p.oid, 'execute')
+             or (p.prosrc ~ '\\mbegin_agent_command\\M'
+                 and pg_catalog.has_function_privilege('service_role', p.oid, 'execute')) as request,
            ty.typcategory not in ('B', 'N', 'D')
              and p.prorettype <> all (array['void', 'trigger', 'uuid', 'uuid[]']::regtype[]) as carries_text
       from pg_catalog.pg_proc p
@@ -1545,7 +1640,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(correctionProblems()).resolves.toEqual([]);
     });
 
-    it(`the census: every function that calls a worker-name projection, and every function or view that returns a name, label or designation column and reads workers, is swept or named, as is every function a signed-in or anonymous caller can run that returns text and reads a person's or a fund's name, itself or in a function it calls; not called for lack of a fixture: ${Object.keys(NOT_CALLED).join(", ")}`, async () => {
+    it(`the census: every function that calls a worker-name projection, and every function or view that returns a name, label or designation column and reads workers, is swept or named, as is every function a signed-in or anonymous caller or an agent can run that returns text and reads a person's or a fund's name, itself or in a function it calls; not called for lack of a fixture: ${Object.keys(NOT_CALLED).join(", ")}`, async () => {
       await db.query("savepoint sweep_census");
 
       try {

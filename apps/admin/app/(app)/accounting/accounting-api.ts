@@ -90,13 +90,7 @@ export function isAlreadyStarted(error: Error | null) {
   );
 }
 
-export function isNoAccess(error: Error | null) {
-  return (
-    error !== null &&
-    "status" in error &&
-    (error.status === 403 || error.status === 404)
-  );
-}
+export { isNoAccess } from "@/features/mission-control/route-answer";
 
 const codedSchema = z.object({ code: z.string() });
 
@@ -241,7 +235,7 @@ export type BooksChange =
         legalEntityId: string;
         answers: BooksAnswers;
         expectedPreparation: number;
-        attested: true;
+        attested: boolean;
         attestationSha256: string;
       };
     }

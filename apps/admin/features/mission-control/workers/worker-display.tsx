@@ -1,3 +1,4 @@
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 
 import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
@@ -10,12 +11,36 @@ export const REASON_GUIDANCE =
 export const DO_NOT_PUBLISH_NOTE =
   "Withdraws their public profile, hides their updates from everyone except the author and reviewers, and stops new online gifts to them. Monthly gifts that already run go on.";
 
+export function loginLabel(worker: Pick<Worker, "hasLogin">) {
+  return worker.hasLogin ? "Linked" : "Not linked";
+}
+
 const LEVEL_VARIANTS = {
   standard: "secondary",
   sensitive: "info",
   restricted: "warning",
   high_risk: "destructive-subtle",
 } as const;
+
+export function RereadFailed({
+  title,
+  onRetry,
+}: {
+  title: string;
+  onRetry: () => void;
+}) {
+  return (
+    <DataGridRefreshNotice
+      className="px-0"
+      error={{
+        title,
+        message:
+          "Anything shown is from the last successful load and may be out of date.",
+        onRetry,
+      }}
+    />
+  );
+}
 
 export function WorkerBadges({
   worker,

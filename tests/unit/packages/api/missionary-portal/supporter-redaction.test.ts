@@ -63,7 +63,14 @@ const send = callerFetch(
       }
 
       case "/rest/v1/rpc/missionary_own_follower_requests": {
-        return Response.json(followerRows);
+        return Response.json(followerRows, {
+          headers: {
+            "content-range":
+              followerRows.length === 0
+                ? "*/0"
+                : `0-${followerRows.length - 1}/${followerRows.length}`,
+          },
+        });
       }
 
       default: {
@@ -366,6 +373,7 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
         gift("gift-unread", "donor-not-read", 4444),
       ],
       donors: [sageDonor],
+      giftHistoryComplete: true,
       monthlySupport: NO_MONTHLY_SUPPORT,
       tasks: [
         taskFor("task-rook", embedOf(rookDonor)),
