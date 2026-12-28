@@ -484,7 +484,7 @@ and surface, and a stable identity. Only the owner and guard can run them.
 They share the receipt namespace with `create_person`. The guard can read
 and insert the required columns of profiles and relationships, update profile
 fields and end relationships. It cannot change keys, delete or truncate.
-Existing donor rights cover both legacy fields. The entered-tenant check in
+Existing donor rights cover `name`, `organization` and `type`. The entered-tenant check in
 `private.insert_crm_organization_donor` keeps the email insert private.
 
 - `parties_guard_party_kind` calls `private.guard_party_kind` before an update.

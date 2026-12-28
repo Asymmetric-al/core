@@ -52,6 +52,9 @@ donor trigger records later `type` and `party_id` updates in
 edit or move as creation-time evidence. Removing a sealed row never changes
 a kind already recorded. A subsequent relationship or profile edit counts
 as use.
+When a record has no kind and its donor type says church, foundation or
+organization, staff must explicitly classify it as a person before making it
+a member, head or contact.
 
 ## Boundaries
 
@@ -77,7 +80,9 @@ a surface projection.
 Beyond `parties`, `donors` and `missionaries`, check household memberships,
 the head of each household and organization contacts, including ended
 relationships. A household's name or an organization's legal name can also
-contain the person's name.
+contain the person's name. Include the household's display name and audit
+values in the erasure review. Clearing values for the person's own party
+alone leaves the household's history intact.
 
 ## Lifecycle, tags and the surviving party
 
@@ -96,8 +101,8 @@ imported survivor as used and cannot name a withdrawn import.
 Staff retain the same read
 access to archived, deceased and merged parties in their organization.
 
-A merge command locks both parties in ID order and both donors in ID order
-before writing the pointer and the redirect. A donor redirect requires
+A merge command uses `tenant_guard.lock_crm_parties` for both parties, then
+locks both donors in ID order before writing the pointer and the redirect. A donor redirect requires
 READ COMMITTED, two parties of the same known kind and a survivor that
 has no redirect of its own. Moving a donor checks every redirect
 that names it at either end. A fixed transaction snapshot can miss a new
@@ -142,29 +147,33 @@ An inactive or deceased person can still be a member or contact.
 `update_crm_organization` changes the name and profile. It leaves contact
 details with the donor. Until the old list is retired, the donor mirrors the
 name, legal name and type (`church`, `foundation` or `organization`).
+Saving a field again repairs a stale donor copy of that field. The event
+uses the donor values for a repair alone and the official values when
+both change.
 `set_crm_party_kind` documents up to 100 different records. It returns a
 `partyId` and outcome per record in request order. An organization starts
-with the trimmed legal name from the donor. A person gets type `individual`.
+with the trimmed legal name from the donor. Without an explicit type it
+keeps a stored church or foundation. Choosing a person sets the donor type
+to `individual`. The audit records any previous organization type in its
+original spelling and the cleared value.
 An existing kind is permanent and a worker can only be a person.
 
 ### Locks and history
 
 The creation cores lock the receipt first. An organization with an email
-takes the same address lock as gift settlement. Commands lock all existing
-parties together in ascending UUID order with `FOR UPDATE`, recheck them,
-then take donor or relationship locks. Household writes process members in
-UUID order at READ COMMITTED. Ends look up the parties first, then check the
-same relationship under lock before changing it.
+takes the same address lock as gift settlement. All commands use
+`tenant_guard.lock_crm_parties` for the party lock order. It locks parties
+without a worker record first, then workers, each in ascending UUID order
+with `FOR UPDATE`. A giver who is also a worker can still deadlock with a
+settling gift. PostgreSQL rolls back one transaction in full.
+
+Commands recheck the parties under lock. They lock a donor before writing
+anything that could mark its import as used. Adding or ending a membership
+and choosing a head require READ COMMITTED. End commands look up the
+parties first, then check the same relationship under lock before changing it.
 
 Each changed record has an event. A household creation also records each
 membership. An implicit kind decision and clearing a head each get their own
 event. Field names stay on the event. Values go in `private.crm_audit_values`.
 Members and contacts appear by ID alone. Staff type the household name.
 No member name supplies it.
-
-### Erasing a person
-
-A household's typed name can contain a person's family name. Include that
-display name and the household's audit values in the person's erasure review.
-Clearing values for the person's own party alone leaves the household's
-history intact.
