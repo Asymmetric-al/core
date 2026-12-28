@@ -8448,6 +8448,7 @@ export type Database = {
           created_at: string;
           created_by: string;
           environment: string;
+          failed_start_token: number | null;
           file_bytes: number | null;
           file_id: string | null;
           file_name: string | null;
@@ -8463,6 +8464,7 @@ export type Database = {
           incomplete_count: number;
           kept_count: number | null;
           kept_outcome_count: number;
+          kept_saved_count: number;
           kind: string;
           last_plan_revision: number;
           left_out_count: number | null;
@@ -8515,6 +8517,7 @@ export type Database = {
           created_at?: string;
           created_by: string;
           environment: string;
+          failed_start_token?: number | null;
           file_bytes?: number | null;
           file_id?: string | null;
           file_name?: string | null;
@@ -8530,6 +8533,7 @@ export type Database = {
           incomplete_count?: number;
           kept_count?: number | null;
           kept_outcome_count?: number;
+          kept_saved_count?: number;
           kind: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
@@ -8581,6 +8585,7 @@ export type Database = {
           created_at?: string;
           created_by?: string;
           environment?: string;
+          failed_start_token?: number | null;
           file_bytes?: number | null;
           file_id?: string | null;
           file_name?: string | null;
@@ -8596,6 +8601,7 @@ export type Database = {
           incomplete_count?: number;
           kept_count?: number | null;
           kept_outcome_count?: number;
+          kept_saved_count?: number;
           kind?: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
@@ -9078,6 +9084,7 @@ export type Database = {
           recorded_at: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
+          saved_with_kept: boolean;
           tenant_id: string;
         };
         ComputedFields: never;
@@ -9090,6 +9097,7 @@ export type Database = {
           recorded_at?: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
+          saved_with_kept?: boolean;
           tenant_id: string;
         };
         Update: {
@@ -9101,6 +9109,7 @@ export type Database = {
           recorded_at?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number?: number;
+          saved_with_kept?: boolean;
           tenant_id?: string;
         };
         Relationships: [
