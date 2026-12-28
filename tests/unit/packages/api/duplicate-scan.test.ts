@@ -97,6 +97,36 @@ describe("AL-513 duplicate scan", () => {
     ]);
   });
 
+  it("leaves a stalled batch due and moves on even after earlier progress", async () => {
+    const first = randomUUID();
+    const second = randomUUID();
+    const due = async () => result([{ scan_id: first }, { scan_id: second }]);
+
+    const stalled = {
+      filed: { high: 0, possible: 0, low: 0 },
+      more: true,
+      crowded: 4,
+    };
+
+    const next = vi
+      .fn(async (id: string) => result(id === first ? stalled : batch))
+      .mockResolvedValueOnce(result({ ...batch, more: true }));
+
+    await expect(
+      runDuplicateScan(run, () => ({ due, next }), true),
+    ).resolves.toMatchObject({
+      finished: 1,
+      remaining: 1,
+      failed: 0,
+      filed: 12,
+    });
+    expect(next.mock.calls).toEqual([
+      [first, 100],
+      [first, 100],
+      [second, 100],
+    ]);
+  });
+
   it("keeps unfinished and busy scans due without reporting a failure", async () => {
     const pending = randomUUID();
     const busy = randomUUID();

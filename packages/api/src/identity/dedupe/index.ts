@@ -93,8 +93,11 @@ export async function scan(target: Human | Worker): Promise<Batch | Progress> {
     filed.low += batch.filed.low;
     crowded = batch.crowded;
 
-    if (!batch.more) {
-      return { filed, crowded, more: false };
+    if (
+      !batch.more ||
+      batch.filed.high + batch.filed.possible + batch.filed.low === 0
+    ) {
+      return { filed, crowded, more: batch.more };
     }
   }
 
