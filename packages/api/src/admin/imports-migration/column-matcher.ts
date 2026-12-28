@@ -23,6 +23,7 @@ const LEAST_SHARED = 0.75;
 const plainName = (text: string) =>
   text
     .normalize("NFKC")
+    .replaceAll(/[İı]/gu, "i")
     .toLowerCase()
     .replaceAll(/[^\p{L}\p{M}\p{N}]/gu, "");
 

@@ -50,6 +50,12 @@ describe("#2560 matching a header to a field", () => {
     ]);
   });
 
+  it("matches Turkish dotted and dotless i in field names", () => {
+    expect(
+      matched(["EMAİL", "FİRST NAME", "FıRST NAME"], CRM_PEOPLE_FIELDS),
+    ).toEqual([same("email"), same("first_name"), same("first_name")]);
+  });
+
   it("knows the exact key of a template", () => {
     expect(matched(["first_name", "cf_blood", "CF_BLOOD"])).toEqual([
       same("first_name"),

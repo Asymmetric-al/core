@@ -1139,6 +1139,15 @@ export function describeRights(
               "You can't edit First name, so you can't start this import.",
           },
         });
+        const newRows = await rowsIn(id, "new");
+        expect(newRows.length).toBeGreaterThan(0);
+
+        for (const row of newRows) {
+          expect(row.notice).toBe(
+            "This row won't be written: you can't edit First name.",
+          );
+        }
+
         await expect(confirm(id, ["first_name"])).resolves.toEqual({
           outcome: "refused",
           code: "required_field_not_editable",

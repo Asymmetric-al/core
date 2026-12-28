@@ -520,6 +520,7 @@ export const COLUMN_WORDS = {
   repeatedRestriction:
     "hold the same restriction. Keep just one of these columns in the file and choose the file again.",
   keepRestriction: "A restriction must stay with its own field.",
+  selectUndecided: "Select all undecided columns",
   leaveOut: "Leave out",
   leftOut: "Left out",
   required: "Your file needs a column for each of these:",
@@ -992,20 +993,39 @@ export const wasNotWritten = (field: string, firstRow?: number): string =>
     ? `Not written: ${field}. The person who confirmed this import can't edit it.`
     : `Not written from row ${whole(firstRow)} on: ${field}. The person who confirmed this import can't edit it any more.`;
 
-export const confirmFields = (columns: readonly string[]): string =>
-  `Confirm the field, choose another or leave out: ${inWords.format(columns)}.`;
+export const columnSentence = (
+  names: readonly string[],
+  before = "",
+  after = ".",
+) => ({
+  before,
+  names,
+  after,
+});
 
-export const chooseFields = (columns: readonly string[]): string =>
-  `Choose a field or leave out: ${inWords.format(columns)}.`;
+export const confirmFields = (columns: readonly string[]) =>
+  columnSentence(columns, "Confirm the field, choose another or leave out: ");
 
-export const sayWhyLeftOut = (columns: readonly string[]): string =>
-  `Say why you leave out ${inWords.format(columns)}.`;
+export const chooseFields = (columns: readonly string[]) =>
+  columnSentence(columns, "Choose a field or leave out: ");
 
-export const answerUnder = (columns: readonly string[]): string =>
-  `Answer the questions under ${inWords.format(columns)}.`;
+export const sayWhyLeftOut = (columns: readonly string[]) =>
+  columnSentence(columns, "Say why you leave out ");
 
-export const usedTwice = (columns: readonly string[], field: string): string =>
-  `${inWords.format(columns)} ${columns.length === 2 ? "both" : "all"} use ${field}. Only one column can.`;
+export const answerUnder = (columns: readonly string[]) =>
+  columnSentence(columns, "Answer the questions under ");
+
+export const usedTwice = (columns: readonly string[], field: string) =>
+  columnSentence(
+    columns,
+    "",
+    ` ${columns.length === 2 ? "both" : "all"} use ${field}. Only one column can.`,
+  );
+
+export const columnParts = (names: readonly string[]) =>
+  inWords.formatToParts(names);
+
+export const moreColumns = (count: number) => `and ${whole(count)} more`;
 
 export const noColumnFor = (fields: readonly string[]): string =>
   `No column is used for ${inWords.format(fields)}.`;
@@ -1018,9 +1038,6 @@ export const lockedColumnLabel = ({
 
 export const lockedRequired = (fields: readonly string[]): string =>
   `You can't edit ${inWords.format(fields)}. Every person in the file needs it, so ask somebody who can edit it.`;
-
-export const withReason = (column: string, reason: string): string =>
-  `${column}: ${reason}`;
 
 export const columnsLeftOut = (count: number): string =>
   `${whole(count)} ${count === 1 ? "column is" : "columns are"} left out.`;

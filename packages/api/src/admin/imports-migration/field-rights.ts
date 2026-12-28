@@ -115,6 +115,16 @@ export function blockingFields(
     return [];
   }
 
+  if (row.group === "new") {
+    const missing = fields.flatMap(({ key, required }) =>
+      required && locked.has(key) ? [key] : [],
+    );
+
+    if (missing.length > 0) {
+      return missing;
+    }
+  }
+
   const values = row.cells.flatMap(({ field, value }) =>
     field === null || value.trim() === "" ? [] : [{ field, value }],
   );

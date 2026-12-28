@@ -2,7 +2,6 @@ import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answ
 import {
   columnName,
   REVIEW_WORDS,
-  withReason,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useId } from "react";
 
@@ -11,7 +10,11 @@ function Listed({
   items,
 }: {
   title: string;
-  items: readonly { readonly key: number | string; readonly words: string }[];
+  items: readonly {
+    readonly key: number | string;
+    readonly words: string;
+    readonly header?: string;
+  }[];
 }) {
   const id = useId();
 
@@ -24,8 +27,14 @@ function Listed({
         {title}
       </h4>
       <ul className="list-disc pl-5">
-        {items.map(({ key, words }) => (
+        {items.map(({ key, words, header }) => (
           <li key={key} className="wrap-anywhere">
+            {header === undefined ? null : (
+              <>
+                <bdi>{header}</bdi>
+                {": "}
+              </>
+            )}
             {words}
           </li>
         ))}
@@ -60,7 +69,8 @@ export function ColumnsLeftOut({
       title={REVIEW_WORDS.leftOutColumns}
       items={columns.map(({ column, header, reason }) => ({
         key: column,
-        words: withReason(header?.trim() || columnName(column), reason),
+        header: header?.trim() || columnName(column),
+        words: reason,
       }))}
     />
   );

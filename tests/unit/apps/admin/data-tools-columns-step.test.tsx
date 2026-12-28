@@ -326,6 +326,45 @@ describe("#2560 a column on the Columns step", () => {
     expect(within(card("Shoe size")).getByText("Kenya")).toBeDefined();
   });
 
+  it("does not open an empty field picker for a previously saved field", async () => {
+    await open(
+      importWith(
+        { fields: [] },
+        [column(1, "Surname", { field: "last_name", chosen: true })],
+        {},
+        true,
+      ),
+    );
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("radio", { name: "Leave out" })).toBeDefined();
+  });
+
+  it("isolates file text in headings and the list before continuing", async () => {
+    const header = "\u202Eemail";
+    await open(importWith({}, [column(1, header)]));
+
+    const summary = screen.getByRole("region", {
+      name: "Before you can go on",
+    });
+
+    expect
+      .soft(document.querySelector("[data-column] h4 bdi")?.textContent)
+      .toBe(header);
+    expect(within(summary).getByText(header).tagName).toBe("BDI");
+  });
+
+  it("uses distinct keys for repeated headings on different restrictions", async () => {
+    const errors = vi.spyOn(console, "error");
+    await open(
+      importWith({ fields: [field("a", "First"), field("b", "Second")] }, [
+        column(1, "Same", { restriction: "a" }),
+        column(2, "Same", { restriction: "b" }),
+      ]),
+    );
+
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
+  });
+
   it("can still be left out when the person can edit no field", async () => {
     await open(
       importWith({ fields: [] }, [
@@ -725,6 +764,47 @@ describe("#2560 keeping restrictions in Columns", () => {
 describe("#2560 leaving out several columns at once", () => {
   const several = () =>
     screen.getByRole("group", { name: "Leave out several columns" });
+
+  it("summarizes a wide list and selects all undecided columns except restrictions", async () => {
+    const extra = Array.from({ length: 9 }, (_, i) =>
+      column(i + 2, `Heading ${i + 1}`),
+    );
+
+    await open(
+      importWith(
+        { fields: [...FIELDS, field("no_mail", "No mail", "restriction")] },
+        [
+          column(1, "First name", { proposed: "first_name" }),
+          ...extra,
+          column(11, "No mail", {
+            restriction: "no_mail",
+            proposed: "no_mail",
+          }),
+        ],
+      ),
+    );
+    await choose("First name", "Use as First name");
+    const description = nextButton().getAttribute("aria-describedby") ?? "";
+    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
+      toDo(),
+    );
+    expect.soft(toDo()).toContain("and 5 more");
+    expect.soft(toDo()).not.toContain("Heading 6");
+    await press("Leave out several columns");
+    await press("Select all undecided columns");
+    const boxes = within(several()).getAllByRole("checkbox");
+
+    expect(boxes).toHaveLength(9);
+    expect(
+      boxes.every((box) => box.getAttribute("aria-checked") === "true"),
+    ).toBe(true);
+    expect(
+      within(several()).queryByRole("checkbox", { name: "No mail" }),
+    ).toBeNull();
+    expect(
+      within(several()).queryByRole("checkbox", { name: "First name" }),
+    ).toBeNull();
+  });
 
   it("takes the columns without a decision and one reason", async () => {
     await open();

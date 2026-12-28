@@ -11,6 +11,7 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { FieldLabel } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
+import { memo } from "react";
 
 import type { DecidedColumn, OfferedField } from "./column-decisions";
 import { ColumnRules } from "./column-rules";
@@ -187,7 +188,7 @@ function Examples({ id, texts }: { id: string; texts: readonly string[] }) {
   );
 }
 
-export function ColumnCard({
+function Card({
   id,
   decided,
   fields,
@@ -207,8 +208,8 @@ export function ColumnCard({
   missing: boolean;
   missingId: string;
   needed: boolean;
-  onDecide: (decision: Decision) => void;
-  onRules: (rules: GivenRules, typed?: string) => void;
+  onDecide: (column: number, decision: Decision) => void;
+  onRules: (column: number, rules: GivenRules, typed?: string) => void;
 }) {
   const { column, name, decision, field, label, lostField, ruled } = decided;
   const isLeftOut = decision?.way === "leave";
@@ -230,7 +231,7 @@ export function ColumnCard({
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h4 id={id} className="min-w-0 text-sm font-medium wrap-anywhere">
-          {name}
+          <bdi>{name}</bdi>
         </h4>
         {label === undefined ? null : (
           <Badge
@@ -257,9 +258,10 @@ export function ColumnCard({
         canPick={fields.length > 0}
         describedBy={described.join(" ") || undefined}
         missing={missing}
-        onDecide={onDecide}
+        onDecide={(next) => onDecide(column.column, next)}
       />
-      {column.restriction === undefined &&
+      {fields.length > 0 &&
+      column.restriction === undefined &&
       (decision?.way === "field" || lostField) ? (
         <PickField
           id={`${id}-field`}
@@ -267,7 +269,7 @@ export function ColumnCard({
           fields={fields}
           lost={lostField}
           onPick={(key) => {
-            onDecide({ way: "field", field: key });
+            onDecide(column.column, { way: "field", field: key });
           }}
         />
       ) : null}
@@ -279,7 +281,7 @@ export function ColumnCard({
           missing={missing}
           describedBy={missingId}
           onReason={(reason) => {
-            onDecide({ way: "leave", reason });
+            onDecide(column.column, { way: "leave", reason });
           }}
         />
       ) : null}
@@ -291,10 +293,34 @@ export function ColumnCard({
           hidden={hidden}
           needed={needed}
           typed={decided.typed}
-          onChange={onRules}
+          onChange={(given, token) => onRules(column.column, given, token)}
         />
       )}
       {isLeftOut ? null : <IdProblems id={`${id}-ids`} problems={problems} />}
     </div>
   );
 }
+
+export const ColumnCard = memo(Card, (before, after) => {
+  const a = before.decided;
+  const b = after.decided;
+
+  return (
+    before.id === after.id &&
+    before.fields === after.fields &&
+    before.problems === after.problems &&
+    before.hidden === after.hidden &&
+    before.missing === after.missing &&
+    before.missingId === after.missingId &&
+    before.needed === after.needed &&
+    before.onDecide === after.onDecide &&
+    before.onRules === after.onRules &&
+    a.column === b.column &&
+    a.decision === b.decision &&
+    a.typed === b.typed &&
+    a.rules.dateFormat === b.rules.dateFormat &&
+    a.rules.country === b.rules.country &&
+    a.rules.blankTokens === b.rules.blankTokens &&
+    a.rules.override === b.rules.override
+  );
+});

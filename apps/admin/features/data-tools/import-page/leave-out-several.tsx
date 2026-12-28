@@ -70,6 +70,19 @@ export function LeaveOutSeveral({
             <FieldLegend variant="label">
               {COLUMN_WORDS.whichColumns}
             </FieldLegend>
+            <Button
+              type="button"
+              variant="outline"
+              size="multiline"
+              className="self-start"
+              onClick={() => {
+                setChosen(
+                  new Set(undecided.map(({ column }) => column.column)),
+                );
+              }}
+            >
+              {COLUMN_WORDS.selectUndecided}
+            </Button>
             {undecided.map(({ column: { column }, name }) => (
               <div key={column} className="flex min-w-0 items-start gap-2">
                 <Checkbox
