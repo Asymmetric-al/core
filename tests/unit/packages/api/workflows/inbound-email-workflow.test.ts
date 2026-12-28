@@ -126,6 +126,7 @@ const inboundCommand = z.looseObject({
   p_expected_tenant_id: z.string().optional(),
   p_tenant_id: z.string().optional(),
   p_inbound_email_id: z.string().optional(),
+  p_dispatch_request_id: z.string().optional(),
   p_status: z.string().optional(),
   p_attempts: z.number().nullish(),
   p_parsed_text: z.string().nullish(),
@@ -214,7 +215,17 @@ function createInboundClientMock(
       });
     }
 
-    if (fn === "inbound_email_record_body") {
+    if (
+      fn === "inbound_email_record_dispatch_body" &&
+      args.p_dispatch_request_id !== CLAIM_ID
+    ) {
+      throw new Error("Missing current dispatch on body write");
+    }
+
+    if (
+      fn === "inbound_email_record_body" ||
+      fn === "inbound_email_record_dispatch_body"
+    ) {
       if (matches) {
         if (args.p_status === "available") {
           if (args.p_attempts === null || args.p_references_headers === null) {
@@ -352,6 +363,23 @@ function createInboundClientMock(
 
     if (call.method === "POST" && pathname.startsWith("/rest/v1/rpc/")) {
       const args = inboundCommand.parse(await call.json());
+
+      if (pathname === "/rest/v1/rpc/inbound_email_dispatch_state") {
+        if (
+          args.p_expected_tenant_id !== TENANT_ID ||
+          args.p_inbound_email_id !== row?.id ||
+          !args.p_dispatch_request_id
+        ) {
+          throw new Error("Expected a scoped dispatch check");
+        }
+
+        return Response.json({
+          outcome:
+            args.p_dispatch_request_id === options.linkedRequestId
+              ? "current"
+              : "superseded",
+        });
+      }
 
       const { data, error } = await rpc(
         pathname.slice("/rest/v1/rpc/".length),
@@ -1003,6 +1031,16 @@ describe("attachment persistence after listing", () => {
       () => unconfirmedSteps().slice(0, 3),
     ],
     ["confirming the listing", () => unconfirmedSteps()],
+    [
+      "confirming the listing after the route was superseded",
+      () => [
+        ...unconfirmedSteps().slice(0, 3),
+        {
+          id: "route-to-support-hub",
+          handler: () => ({ superseded: true }),
+        },
+      ],
+    ],
   ] as const)(
     "ends a staff attachment retry as failed when an inactive organization holds it at %s",
     async (_label, steps) => {

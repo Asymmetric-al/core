@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
+import { readColumn, readText } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -77,7 +78,9 @@ function extractTransactionBody(filePath: string) {
 }
 
 const LATER_SUPPORT_MIGRATIONS = [
+  "20270357366577_al2899_support_handover.sql",
   "20270357366591_al3339_support_move_source.sql",
+  "20270357366592_al3339_inbound_dispatch_order.sql",
 ];
 
 async function rollBackLaterSupport(db: Client) {
@@ -86,9 +89,17 @@ async function rollBackLaterSupport(db: Client) {
       extractTransactionBody(`supabase/migrations/rollback_${file}`),
     );
   }
+
+  const answer = await db.query(
+    "SELECT pg_catalog.pg_get_functiondef('public.admin_workflow_run_summaries()'::regprocedure) AS definition",
+  );
+
+  return readText(readColumn(answer.rows[0], "definition"));
 }
 
-async function reapplyLaterSupport(db: Client) {
+async function reapplyLaterSupport(db: Client, summary: string) {
+  await db.query(summary);
+
   for (const file of LATER_SUPPORT_MIGRATIONS) {
     await db.query(extractTransactionBody(`supabase/migrations/${file}`));
   }
@@ -292,7 +303,7 @@ describe.skipIf(!ADMIN_URL)(
       const downSql = extractDownSql(PR2_MIGRATION);
       const upSql = extractTransactionBody(PR2_MIGRATION);
 
-      await rollBackLaterSupport(db);
+      const summary = await rollBackLaterSupport(db);
       await db.query(extractDownSql(WAVE3_MIGRATION));
       await expect(wave3PolicyName(db)).resolves.toEqual([
         "member_invitation_dispatch_insert",
@@ -349,7 +360,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await db.query(extractTransactionBody(WAVE3_MIGRATION));
-      await reapplyLaterSupport(db);
+      await reapplyLaterSupport(db, summary);
       await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
@@ -501,14 +512,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
-      await rollBackLaterSupport(db);
+      const summary = await rollBackLaterSupport(db);
       await db.query(extractDownSql(WAVE3_MIGRATION));
       await db.query(extractDownSql(PR2_MIGRATION));
       await db.query(extractDownSql(PR1_MIGRATION));
       await db.query(extractTransactionBody(PR1_MIGRATION));
       await db.query(extractTransactionBody(PR2_MIGRATION));
       await db.query(extractTransactionBody(WAVE3_MIGRATION));
-      await reapplyLaterSupport(db);
+      await reapplyLaterSupport(db, summary);
       await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
@@ -519,7 +530,8 @@ describe.skipIf(!ADMIN_URL)(
            pg_catalog.to_regprocedure('tenant_guard.support_send_reply(uuid,text,text,jsonb,text,text,jsonb)') IS NOT NULL AS pr2_ok,
            pg_catalog.to_regprocedure('tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)') IS NOT NULL AS pr2_worker_ok,
            pg_catalog.to_regprocedure('tenant_guard.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_guard_ok,
-           pg_catalog.to_regprocedure('public.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_api_ok`,
+           pg_catalog.to_regprocedure('public.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_api_ok,
+           pg_catalog.to_regprocedure('tenant_guard.inbound_email_dispatch_state(uuid,uuid,uuid)') IS NOT NULL AS dispatch_ok`,
       );
 
       expect(check.rows[0]).toEqual({
@@ -528,6 +540,7 @@ describe.skipIf(!ADMIN_URL)(
         pr2_worker_ok: true,
         move_guard_ok: true,
         move_api_ok: true,
+        dispatch_ok: true,
       });
     });
   },

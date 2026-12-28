@@ -63,6 +63,7 @@ export const inboundEmailEnvelopeSchema = z.object({
   tenantId: z.string().min(1).nullable(),
   resendEmailId: z.string().min(1),
   inboundEmailRowId: z.string().min(1).nullable().optional(),
+  dispatchRequestId: z.string().min(1).optional(),
   inboxId: z.string().min(1).nullable(),
   fromAddress: z.string().min(1),
   fromName: z.string().min(1).nullable().optional(),
@@ -81,7 +82,7 @@ export const inboundEmailEnvelopeSchema = z.object({
 export type InboundEmailEnvelope = z.infer<typeof inboundEmailEnvelopeSchema>;
 
 export interface InboundRouterResult {
-  status: "deferred" | "routed" | "skipped";
+  status: "deferred" | "routed" | "skipped" | "superseded";
   conversationId: string | null;
   messageId: string | null;
   reason: string;
@@ -95,6 +96,7 @@ const routeReplySchema = z.discriminatedUnion("outcome", [
     created: z.boolean(),
   }),
   z.object({ outcome: z.literal("tenant_inactive") }),
+  z.object({ outcome: z.literal("superseded") }),
 ]);
 
 function describeReplyIssue(error: z.ZodError): string {
@@ -215,26 +217,30 @@ export async function routeInboundToSupportHub(
     throw new Error("inbound_tenant_inactive");
   }
 
-  const { data, error } = await client.rpc(
-    "inbound_email_route_to_support_hub",
-    rpcArgs("inbound_email_route_to_support_hub", {
-      p_expected_tenant_id: parsed.data.tenantId,
-      p_inbound_email_id: parsed.data.inboundEmailRowId,
-      p_inbox_id: inboxId,
-      p_from_address: parsed.data.fromAddress,
-      p_from_name: parsed.data.fromName ?? null,
-      p_to_addresses: parsed.data.toAddresses,
-      p_cc_addresses: parsed.data.ccAddresses,
-      p_bcc_addresses: parsed.data.bccAddresses,
-      p_subject: parsed.data.subject,
-      p_message_id_header: parsed.data.messageIdHeader ?? null,
-      p_in_reply_to_header: parsed.data.inReplyToHeader,
-      p_references_headers: parsed.data.referencesHeaders,
-      p_body_text: parsed.data.bodyText,
-      p_body_html: parsed.data.bodyHtml,
-      p_received_at: parsed.data.receivedAt,
-    }),
-  );
+  const args = rpcArgs("inbound_email_route_to_support_hub", {
+    p_expected_tenant_id: parsed.data.tenantId,
+    p_inbound_email_id: parsed.data.inboundEmailRowId,
+    p_inbox_id: inboxId,
+    p_from_address: parsed.data.fromAddress,
+    p_from_name: parsed.data.fromName ?? null,
+    p_to_addresses: parsed.data.toAddresses,
+    p_cc_addresses: parsed.data.ccAddresses,
+    p_bcc_addresses: parsed.data.bccAddresses,
+    p_subject: parsed.data.subject,
+    p_message_id_header: parsed.data.messageIdHeader ?? null,
+    p_in_reply_to_header: parsed.data.inReplyToHeader,
+    p_references_headers: parsed.data.referencesHeaders,
+    p_body_text: parsed.data.bodyText,
+    p_body_html: parsed.data.bodyHtml,
+    p_received_at: parsed.data.receivedAt,
+  });
+
+  const { data, error } = parsed.data.dispatchRequestId
+    ? await client.rpc("inbound_email_route_dispatch", {
+        ...args,
+        p_dispatch_request_id: parsed.data.dispatchRequestId,
+      })
+    : await client.rpc("inbound_email_route_to_support_hub", args);
 
   if (error) {
     throw new Error(
@@ -251,6 +257,15 @@ export async function routeInboundToSupportHub(
   }
 
   const routed = reply.data;
+
+  if (routed.outcome === "superseded") {
+    return {
+      status: "superseded",
+      conversationId: null,
+      messageId: null,
+      reason: "A newer inbound request owns the routing decision.",
+    };
+  }
 
   if (routed.outcome === "tenant_inactive") {
     throw new Error("inbound_tenant_inactive");
