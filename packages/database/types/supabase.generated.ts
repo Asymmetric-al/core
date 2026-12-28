@@ -21448,7 +21448,11 @@ export type Database = {
         Returns: Json;
       };
       crm_party_rows: {
-        Args: { p_tenant_id: string; p_term?: string | null };
+        Args: {
+          p_join_touch?: boolean | null;
+          p_tenant_id: string;
+          p_term?: string | null;
+        };
         Returns: {
           contact_count: number;
           created_at: string;
@@ -21469,6 +21473,7 @@ export type Database = {
           phone: string;
           tags: string[];
           tenant_id: string;
+          worker_id: string;
         }[];
       };
       crm_relationships_page: {

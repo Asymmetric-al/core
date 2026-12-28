@@ -9,6 +9,7 @@ import {
 } from "../issue-2678/harness";
 import {
   migrated,
+  denied,
   party,
   household,
   joinHousehold,
@@ -132,13 +133,13 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
       );
       await db.query(
         `insert into donors(tenant_id,party_id,email,phone,mobile,work_phone,location)
-        select tenant_id,id,id||'@private.test','78901','78902','78903','Hidden town' from parties where id=any($1::uuid[])`,
+        select tenant_id,id,id||'@private.test',null,'78902',null,'Hidden town' from parties where id=any($1::uuid[])`,
         [[id.pMA, id.pM2]],
       );
       const rows = `public.crm_party_rows('${id.TA}'`;
       await expect(
         staff(
-          `select party_id,display_name,email,phone,location,tags,is_worker,has_login from ${rows}) where is_worker order by display_name,party_id`,
+          `select party_id,display_name,email,phone,location,tags,is_worker,worker_id,has_login from ${rows}) where is_worker order by display_name,party_id`,
         ),
       ).resolves.toEqual(
         [
@@ -152,6 +153,7 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
           location: null,
           tags: null,
           is_worker: true,
+          worker_id: party_id === id.pMA ? id.mA : id.m2,
           has_login: true,
         })),
       );
@@ -191,9 +193,10 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
   it("returns exactly the staff list fields and an inlined stable invoker plan", () =>
     seeded(async (id, staff) => {
       const query = `select * from public.crm_party_rows('${id.TA}') order by display_name,party_id limit 2`;
-      const [row] = await staff(query);
+      const page = await staff(query);
+      const [row] = page;
       expect(Object.keys(row ?? {}).join(" ")).toBe(
-        "tenant_id party_id party_kind org_type display_name lifecycle_status tags donor_id email phone location has_login is_worker household_party_id household_name member_count contact_count last_touch_at created_at",
+        "tenant_id party_id party_kind org_type display_name lifecycle_status tags donor_id email phone location has_login is_worker worker_id household_party_id household_name member_count contact_count last_touch_at created_at",
       );
       const plan = await staff(`explain ${query}`);
       expect(JSON.stringify(plan)).not.toContain(
@@ -227,13 +230,14 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
 
       const withdrawn = await party(db, "person", id.TA);
       const merged = await party(db, "person", id.TA);
+      const survivor = await party(db, "person", id.TA);
       await db.query(
         "update parties set import_archived_at=now(), display_name='withdrawn' where id=any($1::uuid[])",
         [[withdrawn, merged]],
       );
       await db.query(
         "update parties set merged_into_party_id=$2,display_name='merged' where id=$1",
-        [merged, withdrawn],
+        [merged, survivor],
       );
       const org = await party(db, "org", id.TA);
       await db.query(
@@ -249,7 +253,7 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
       );
       await expect(
         staff(
-          `select display_name,lifecycle_status from public.crm_party_rows('${id.TA}') where party_kind='person' and not is_worker order by display_name`,
+          `select display_name,lifecycle_status from public.crm_party_rows('${id.TA}') where party_kind='person' and not is_worker and party_id<>'${survivor}' order by display_name`,
         ),
       ).resolves.toEqual(
         [
@@ -296,6 +300,78 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
       ).resolves.toEqual([{ n: 500 }]);
     }));
 
+  it("returns identical rows and touch order with both plans in each selected tenant", () =>
+    rollback(async () => {
+      const id = fixtureIds();
+      await db.query(fixtureSql(id));
+      const other = id.TB;
+      const source = await party(db, "person", id.TA);
+      await db.query(
+        "update parties set updated_at='2020-01-01' where tenant_id=any($1::uuid[])",
+        [[id.TA, other]],
+      );
+      await db.query(
+        "update donors set updated_at=null where tenant_id=any($1::uuid[])",
+        [[id.TA, other]],
+      );
+      await db.query("update donors set updated_at='2022-01-01' where id=$1", [
+        id.dA,
+      ]);
+      await db.query("update donors set updated_at='2099-01-01' where id=$1", [
+        id.dAB,
+      ]);
+      await db.query(
+        "update parties set updated_at='2023-01-01', public_alias='Alias', security_level='restricted' where id=$1",
+        [id.pMA],
+      );
+      await db.query(
+        "update parties set merged_into_party_id=$2,updated_at='2021-01-01' where id=$1",
+        [source, id.pMA],
+      );
+      await denied(
+        db,
+        "23502",
+        "update parties set updated_at=null where id=$1",
+        [id.pM2],
+      );
+      const as = keepAs(db, id);
+
+      for (const [tenant, claims, first, year] of [
+        [id.TA, caller(id, "US", "mS", "TA"), id.pMA, 2023],
+        [id.TB, caller(id, "UBS", "mBS", "TB"), id.pDAB, 2099],
+      ] as const) {
+        const read = (join: boolean) =>
+          as(
+            "authenticated",
+            claims,
+            `select *,extract(year from last_touch_at)::int y from public.crm_party_rows('${tenant}',null,${join}) order by last_touch_at desc,party_id desc`,
+          );
+
+        const probes = await read(false);
+        const joined = await read(true);
+        expect(probes.code, probes.message).toBeNull();
+        expect(joined.code, joined.message).toBeNull();
+        expect(joined.rows).toEqual(probes.rows);
+        expect(joined.rows[0]).toMatchObject({ party_id: first, y: year });
+        expect(joined.rows.every((row) => row.tenant_id === tenant)).toBe(true);
+      }
+
+      const local = await as(
+        "authenticated",
+        caller(id, "US", "mS", "TA"),
+        `select party_id,extract(year from last_touch_at)::int y from public.crm_party_rows('${id.TA}')`,
+      );
+
+      expect(local.rows).toEqual(
+        expect.arrayContaining([
+          { party_id: id.pDA, y: 2022 },
+          { party_id: source, y: 2021 },
+          { party_id: id.pM2, y: 2020 },
+          { party_id: id.pDC, y: 2020 },
+        ]),
+      );
+    }));
+
   it("projects open membership, masked household, contact counts, preferred phone and server timestamps", () =>
     seeded(async (id, staff) => {
       const home = await household(db, id.TA);
@@ -334,6 +410,10 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
         [id.TA, member],
       );
       const rows = `public.crm_party_rows('${id.TA}'`;
+      const viaJoin = await staff(`select * from ${rows},'246',true)`);
+      await expect(
+        staff(`select * from ${rows},'246',false)`),
+      ).resolves.toEqual(viaJoin);
       await expect(
         staff(
           `select party_id,household_party_id, household_name,phone,has_login, last_touch_at='2099-01-01' as latest from ${rows},'246')`,
@@ -361,5 +441,347 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
           `select household_party_id,household_name from ${rows}) where party_id='${id.pMA}'`,
         ),
       ).resolves.toEqual([{ household_party_id: null, household_name: null }]);
+    }));
+
+  it.each([
+    ["restricted", "First alias"],
+    ["restricted", null],
+    ["high_risk", "Second alias"],
+    ["high_risk", null],
+  ])(
+    "hides household ties for %s with alias %s on both sides and in search",
+    (level, alias) =>
+      seeded(async (id, staff) => {
+        const home = await household(db, id.TA);
+        const partner = await party(db, "person", id.TA);
+        await db.query(
+          "update parties set display_name='Maple family',tags='{home}' where id=$1",
+          [home],
+        );
+        await db.query(
+          "alter table public.parties disable trigger parties_alias_check",
+        );
+        await db.query(
+          "update parties set display_name='Maple family worker',security_level=$2,public_alias=$3,tags='{hidden}' where id=$1",
+          [id.pMA, level, alias],
+        );
+        await db.query(
+          "alter table public.parties enable trigger parties_alias_check",
+        );
+
+        for (const member of [id.pMA, partner]) {
+          await db.query(joinHousehold, [
+            id.TA,
+            home,
+            member,
+            "2020-01-01",
+            null,
+            null,
+          ]);
+        }
+
+        const rows = `public.crm_party_rows('${id.TA}'`;
+
+        const fields =
+          "party_id,display_name,household_party_id,household_name,member_count::int";
+
+        const noHome = { household_party_id: null, household_name: null };
+
+        const visibleHome = {
+          party_id: home,
+          display_name: "Maple family",
+          ...noHome,
+          member_count: 1,
+        };
+
+        await expect(
+          staff(`select ${fields} from ${rows}) where party_id='${id.pMA}'`),
+        ).resolves.toEqual([
+          {
+            party_id: id.pMA,
+            display_name: alias ?? "Name withheld",
+            ...noHome,
+            member_count: null,
+          },
+        ]);
+        await expect(
+          staff(
+            `select household_party_id,household_name from ${rows}) where party_id='${partner}'`,
+          ),
+        ).resolves.toEqual([
+          { household_party_id: home, household_name: "Maple family" },
+        ]);
+        await expect(
+          staff(`select ${fields} from ${rows}) where party_kind='household'`),
+        ).resolves.toEqual([visibleHome]);
+        await expect(
+          staff(`select ${fields} from ${rows},'Maple family')`),
+        ).resolves.toEqual([visibleHome]);
+        await expect(
+          staff(
+            `select public.crm_party_facets('${id.TA}',null,null)->'tags' tags`,
+          ),
+        ).resolves.toEqual([{ tags: ["home"] }]);
+      }),
+  );
+
+  it.each(["standard", "sensitive", "restricted", "high_risk"])(
+    "follows each step of a merge whose last level is %s",
+    (level) =>
+      seeded(async (id, staff) => {
+        const a = await party(db, "person", id.TA);
+        const b = await party(db, "person", id.TA);
+        const c = await party(db, "person", id.TA);
+        const home = await household(db, id.TA);
+        await db.query(joinHousehold, [
+          id.TA,
+          home,
+          a,
+          "2020-01-01",
+          null,
+          null,
+        ]);
+        await db.query(
+          "update parties set display_name='Duplicate one', public_alias='First alias',tags='{lost}' where id=$1",
+          [a],
+        );
+        await db.query(
+          "update parties set display_name='Duplicate two',tags='{lost}' where id=$1",
+          [b],
+        );
+        await db.query(
+          "update parties set security_level=$2, public_alias='Survivor alias' where id=$1",
+          [c, level],
+        );
+        await db.query(
+          "insert into donors(tenant_id,party_id,email,phone,location) values ($1,$2,'duplicate@unit.test','73920','Town')",
+          [id.TA, a],
+        );
+        await db.query(
+          "update parties set merged_into_party_id=$2 where id=$1",
+          [a, b],
+        );
+        await db.query(
+          "update parties set merged_into_party_id=$2 where id=$1",
+          [b, c],
+        );
+        const rows = `public.crm_party_rows('${id.TA}'`;
+        const hidden = level === "restricted" || level === "high_risk";
+        const readA = `select display_name,email,phone,location,tags,household_party_id,household_name from ${rows}) where party_id='${a}'`;
+
+        const withheld = {
+          display_name: "First alias",
+          email: null,
+          phone: null,
+          location: null,
+          tags: null,
+          household_party_id: null,
+          household_name: null,
+        };
+
+        await expect(staff(readA)).resolves.toEqual([
+          hidden
+            ? withheld
+            : {
+                display_name: "Duplicate one",
+                email: "duplicate@unit.test",
+                phone: "73920",
+                location: "Town",
+                tags: ["lost"],
+                household_party_id: home,
+                household_name: "Church Ministry",
+              },
+        ]);
+        await expect(
+          staff(`select display_name from ${rows}) where party_id='${b}'`),
+        ).resolves.toEqual([
+          { display_name: hidden ? "Name withheld" : "Duplicate two" },
+        ]);
+        await expect(
+          staff(
+            `select member_count::int from ${rows}) where party_id='${home}'`,
+          ),
+        ).resolves.toEqual([{ member_count: hidden ? 0 : 1 }]);
+
+        for (const term of ["Duplicate one", "duplicate@unit.test", "73920"]) {
+          await expect(
+            staff(`select party_id from ${rows},'${term}')`),
+          ).resolves.toEqual(hidden ? [] : [{ party_id: a }]);
+        }
+
+        await expect(
+          staff(`select party_id from ${rows},'First alias')`),
+        ).resolves.toEqual(hidden ? [{ party_id: a }] : []);
+        await expect(
+          staff(
+            `select public.crm_party_facets('${id.TA}','person',null)->'tags' tags`,
+          ),
+        ).resolves.toEqual([{ tags: hidden ? [] : ["lost"] }]);
+        await db.query(
+          "update parties set security_level='restricted', public_alias='Middle alias' where id=$1",
+          [b],
+        );
+        await expect(staff(readA)).resolves.toEqual([withheld]);
+      }),
+  );
+
+  it("includes null organization type only for an untyped organization in scope", () =>
+    seeded(async (id, staff) => {
+      const types = (kind: string) =>
+        staff(
+          `select public.crm_party_facets('${id.TA}',${kind},null)->'orgTypes' types`,
+        );
+
+      await household(db, id.TA);
+      await expect(types("null")).resolves.toEqual([{ types: [] }]);
+      await party(db, "org", id.TA);
+      await expect(types("null")).resolves.toEqual([{ types: [null] }]);
+      await expect(types("'org'")).resolves.toEqual([{ types: [null] }]);
+      await expect(types("'person'")).resolves.toEqual([{ types: [] }]);
+    }));
+
+  it("keeps a protected organization's legal name out of search", () =>
+    seeded(async (id, staff) => {
+      const org = await party(db, "org", id.TA);
+      await db.query(
+        "insert into org_profiles(tenant_id,id,org_type,legal_name) values($1,$2,'church','Hidden Legal Label')",
+        [id.TA, org],
+      );
+      await db.query(
+        "update parties set security_level='high_risk',public_alias='Public label' where id=$1",
+        [org],
+      );
+      await expect(
+        staff(
+          `select party_id from public.crm_party_rows('${id.TA}','Hidden Legal Label')`,
+        ),
+      ).resolves.toEqual([]);
+      await expect(
+        staff(
+          `select party_id from public.crm_party_rows('${id.TA}','Public label')`,
+        ),
+      ).resolves.toEqual([{ party_id: org }]);
+    }));
+
+  it("keeps sensitive contact details and tags visible", () =>
+    seeded(async (id, staff) => {
+      await db.query(
+        "update parties set security_level='sensitive',tags='{open}' where id=$1",
+        [id.pMA],
+      );
+      await db.query(
+        "insert into donors(tenant_id,party_id,email,phone,location) values ($1,$2,'shown@unit.test','42988','Village')",
+        [id.TA, id.pMA],
+      );
+      await expect(
+        staff(
+          `select email,phone,location,tags from public.crm_party_rows('${id.TA}','shown@unit.test')`,
+        ),
+      ).resolves.toEqual([
+        {
+          email: "shown@unit.test",
+          phone: "42988",
+          location: "Village",
+          tags: ["open"],
+        },
+      ]);
+    }));
+
+  it("requires the CRM capability in SQL for both reads", () =>
+    seeded(async (id, staff) => {
+      await db.query(
+        `create or replace function authz.assignment_capabilities(p_assignment_id uuid) returns text[] language sql stable parallel safe set search_path='' as $$ select '{}'::text[] $$`,
+      );
+      await expect(
+        staff(
+          `select authz.assignment_is('staff') staff,authz.assignment_holds('admin.crm.manage') crm`,
+        ),
+      ).resolves.toEqual([{ staff: true, crm: false }]);
+      await expect(
+        staff(`select * from public.crm_party_rows('${id.TA}')`),
+      ).resolves.toEqual([]);
+      await expect(
+        staff(`select public.crm_party_facets('${id.TA}',null,null) facets`),
+      ).resolves.toEqual([{ facets: empty }]);
+    }));
+
+  it("prefers phone, then mobile, then work phone", () =>
+    seeded(async (id, staff) => {
+      await db.query(
+        "update donors set email='phone@example.test', work_phone=' 303 ' where id=$1",
+        [id.dA],
+      );
+
+      for (const [phone, mobile, preferred] of [
+        [" 101 ", "202", "101"],
+        [" ", "202", "202"],
+        ["\t\u00A0\uFEFF", "\n202\u3000", "202"],
+        [null, " ", "303"],
+      ]) {
+        await db.query("update donors set phone=$2,mobile=$3 where id=$1", [
+          id.dA,
+          phone,
+          mobile,
+        ]);
+        await expect(
+          staff(
+            `select phone from public.crm_party_rows('${id.TA}') where party_id='${id.pDA}'`,
+          ),
+        ).resolves.toEqual([{ phone: preferred }]);
+
+        for (const term of ["101", "202", "303"]) {
+          await expect(
+            staff(
+              `select party_id from public.crm_party_rows('${id.TA}','${term}') where party_id='${id.pDA}'`,
+            ),
+          ).resolves.toEqual(term === preferred ? [{ party_id: id.pDA }] : []);
+        }
+      }
+    }));
+
+  it("uses the same half-open interval for memberships, household totals and contacts", () =>
+    seeded(async (id, staff) => {
+      const current = await household(db, id.TA);
+      const future = await household(db, id.TA);
+      const member = await party(db, "person", id.TA);
+      const org = await party(db, "org", id.TA);
+      await db.query(
+        `insert into household_members(tenant_id,household_id,member_party_id,started_at,ended_at) values
+      ($1,$2,$4,now(),now()+interval '1 day'),($1,$3,$4,now()+interval '1 day',null),
+      ($1,$2,$5,now()-interval '1 day',now()),($1,$3,$5,now()+interval '2 days',null)`,
+        [id.TA, current, future, member, id.pMA],
+      );
+      await db.query(
+        "insert into org_profiles(tenant_id,id,org_type) values($1,$2,'school')",
+        [id.TA, org],
+      );
+      await db.query(
+        `insert into org_contacts(tenant_id,org_party_id,contact_party_id,started_at,ended_at) values
+      ($1,$2,$3,now(),now()+interval '1 day'),($1,$2,$4,now()-interval '1 day',now()),
+      ($1,$2,$5,now()+interval '1 day',null),($1,$2,$4,now()+interval '1 day',null)`,
+        [id.TA, org, member, id.pMA, id.pM2],
+      );
+      const rows = `public.crm_party_rows('${id.TA}')`;
+      await expect(
+        staff(
+          `select household_party_id from ${rows} where party_id='${member}'`,
+        ),
+      ).resolves.toEqual([{ household_party_id: current }]);
+      await expect(
+        staff(
+          `select household_party_id from ${rows} where party_id='${id.pMA}'`,
+        ),
+      ).resolves.toEqual([{ household_party_id: null }]);
+      await expect(
+        staff(
+          `select party_id,member_count::int from ${rows} where party_kind='household' order by member_count desc`,
+        ),
+      ).resolves.toEqual([
+        { party_id: current, member_count: 1 },
+        { party_id: future, member_count: 0 },
+      ]);
+      await expect(
+        staff(`select contact_count::int from ${rows} where party_id='${org}'`),
+      ).resolves.toEqual([{ contact_count: 1 }]);
     }));
 });

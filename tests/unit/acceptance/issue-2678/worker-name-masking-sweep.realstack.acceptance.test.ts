@@ -653,7 +653,7 @@ const READERS = {
         `select public.staff_crm_person_record('${ids[x].donor}') as r`,
     ),
   },
-  "public.crm_party_rows(uuid,text)": {
+  "public.crm_party_rows(uuid,text,boolean)": {
     audience: "staff_directory",
     calls: asStaff(
       (o) => `select * from public.crm_party_rows(${t(o)})`,
