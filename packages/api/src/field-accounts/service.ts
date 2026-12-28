@@ -131,7 +131,7 @@ const personCommandSchema = z.discriminatedUnion("action", [
       associate: z.boolean(),
       giveAccess: z.boolean(),
       startsAt: z.iso.datetime({ offset: true }).optional(),
-      commandId: z.uuid(),
+      commandId: z.guid(),
     })
     .refine(
       ({ associate, giveAccess, startsAt }) =>
@@ -143,13 +143,13 @@ const personCommandSchema = z.discriminatedUnion("action", [
     participantId: z.guid(),
     reason: supportAssociationEndReasonSchema,
     endsAt: z.iso.datetime({ offset: true }).optional(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
   z.strictObject({
     action: z.literal("withdraw_access"),
     supportAssignmentId: z.guid(),
     membershipId: z.guid(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   }),
 ]);
 
