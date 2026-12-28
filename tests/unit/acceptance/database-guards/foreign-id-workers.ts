@@ -2244,7 +2244,7 @@ export async function prepareWorkerRows(sweep: Sweep) {
     });
 
     const missionaryProfileRows = await db.query(
-      "SELECT id FROM public.profiles WHERE user_id = $1 LIMIT 1",
+      "SELECT id FROM public.profiles WHERE user_id = $1 ORDER BY id LIMIT 1",
       [organization.missionary.user],
     );
 
@@ -2629,16 +2629,19 @@ const setupEnsureRoutingReview: WorkerRoutineSetup = async (db) => {
   await db.query("DELETE FROM public.support_inbound_routing_reviews");
 };
 
-const setupReleaseInboundDispatch: WorkerRoutineSetup = async (db) => {
-  await db.query(
-    `UPDATE public.email_inbound_messages AS m
-        SET initial_dispatch_request_id = (
-          SELECT w.id
-            FROM public.workflow_dispatch_requests AS w
-           WHERE w.tenant_id = m.tenant_id
-           LIMIT 1
-        )`,
-  );
+const setupReleaseInboundDispatch: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  for (const organization of [organizations.north, organizations.south]) {
+    await db.query(
+      "UPDATE public.email_inbound_messages SET initial_dispatch_request_id = $2 WHERE id = $1",
+      [
+        idOf(organization, "public.email_inbound_messages"),
+        idOf(organization, "public.workflow_dispatch_requests"),
+      ],
+    );
+  }
 };
 
 const setupMailDeliveryRepair: WorkerRoutineSetup = async (db) => {
@@ -2677,18 +2680,19 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
 
       await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
     },
-    "public.check_correction_receipt_claim_current": async (db) => {
-      await db.query(
-        `UPDATE public.contribution_receipt_snapshots AS s
-            SET kind = 'email',
-                adjustment_id = (
-                  SELECT a.id
-                    FROM public.contribution_adjustments AS a
-                   WHERE a.tenant_id = s.tenant_id
-                     AND a.donation_id = s.donation_id
-                   LIMIT 1
-                )`,
-      );
+    "public.check_correction_receipt_claim_current": async (
+      db,
+      organizations,
+    ) => {
+      for (const organization of [organizations.north, organizations.south]) {
+        await db.query(
+          "UPDATE public.contribution_receipt_snapshots SET kind = 'email', adjustment_id = $2 WHERE id = $1",
+          [
+            idOf(organization, "public.contribution_receipt_snapshots"),
+            idOf(organization, "public.contribution_adjustments"),
+          ],
+        );
+      }
     },
     "public.claim_due_eve_engineering_monitors": async (db) => {
       await db.query(
@@ -2727,19 +2731,16 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
 
       await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
     },
-    "public.correction_receipt_latest_attempt": async (db) => {
-      await db.query(
-        `UPDATE public.email_send_logs AS l
-            SET metadata = jsonb_build_object(
-              'receiptSnapshotId',
-              (
-                SELECT s.id
-                  FROM public.contribution_receipt_snapshots AS s
-                 WHERE s.tenant_id = l.tenant_id
-                 LIMIT 1
-              )
-            )`,
-      );
+    "public.correction_receipt_latest_attempt": async (db, organizations) => {
+      for (const organization of [organizations.north, organizations.south]) {
+        await db.query(
+          "UPDATE public.email_send_logs SET metadata = jsonb_build_object('receiptSnapshotId', $2::text) WHERE tenant_id = $1",
+          [
+            organization.side.tenant,
+            idOf(organization, "public.contribution_receipt_snapshots"),
+          ],
+        );
+      }
     },
     "public.discard_backfilled_donor_avatar": async (db) => {
       await db.query(
@@ -2749,22 +2750,25 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
           )`,
       );
     },
-    "public.ensure_contribution_approval_sla_notifications": async (db) => {
-      await db.query(
-        `UPDATE public.contribution_correction_requests AS r
-            SET posted_gift_id = NULL,
-                donation_id = (
-                  SELECT d.id
-                    FROM public.donations AS d
-                   WHERE d.tenant_id = r.tenant_id
-                     AND d.intake_format = 'legacy_header'
-                   LIMIT 1
-                ),
-                requester_assignment_id = NULL,
-                request_command_id = NULL,
-                status = 'pending'
-          WHERE posted_gift_id IS NOT NULL`,
-      );
+    "public.ensure_contribution_approval_sla_notifications": async (
+      db,
+      organizations,
+    ) => {
+      for (const organization of [organizations.north, organizations.south]) {
+        await db.query(
+          `UPDATE public.contribution_correction_requests
+              SET posted_gift_id = NULL,
+                  donation_id = $2,
+                  requester_assignment_id = NULL,
+                  request_command_id = NULL,
+                  status = 'pending'
+            WHERE id = $1`,
+          [
+            idOf(organization, "public.contribution_correction_requests"),
+            idOf(organization, "legacy donation"),
+          ],
+        );
+      }
     },
     "public.inbound_email_ensure_routing_review": setupEnsureRoutingReview,
     "public.inbound_email_release_dispatch": setupReleaseInboundDispatch,
@@ -2785,23 +2789,21 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       organizations,
       onCleanup,
     ) => {
-      await db.query(
-        `UPDATE public.contribution_refund_attempts AS a
-            SET state = 'claimed',
-                provider_outcome = NULL,
-                finalized_at = NULL,
-                provider_reference_id = NULL,
-                recovery_context = jsonb_build_object(
-                  'approvalId',
-                  (
-                    SELECT r.id
-                      FROM public.contribution_correction_requests AS r
-                     WHERE r.tenant_id = a.tenant_id
-                       AND r.posted_gift_id IS NOT NULL
-                     LIMIT 1
-                  )
-                )`,
-      );
+      for (const organization of [organizations.north, organizations.south]) {
+        await db.query(
+          `UPDATE public.contribution_refund_attempts
+              SET state = 'claimed',
+                  provider_outcome = NULL,
+                  finalized_at = NULL,
+                  provider_reference_id = NULL,
+                  recovery_context = jsonb_build_object('approvalId', $2::text)
+            WHERE id = $1`,
+          [
+            idOf(organization, "public.contribution_refund_attempts"),
+            idOf(organization, "public.contribution_correction_requests"),
+          ],
+        );
+      }
 
       await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
     },
