@@ -1264,7 +1264,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const session = sessionClient(replay.url, await humanContext(db, staff));
 
-      const states = async () => {
+      const read = async () => {
         const request = new NextRequest(
           "https://admin.example.test/api/workflows/summaries",
         );
@@ -1290,18 +1290,20 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(response.status).toBe(200);
 
-        return Object.fromEntries(
-          workflowSummariesAnswerSchema
-            .parse(await response.json())
-            .summaries.filter((row) => row.subjectId === emailId)
+        return workflowSummariesAnswerSchema.parse(await response.json());
+      };
+
+      const states = async () =>
+        Object.fromEntries(
+          (await read()).summaries
+            .filter((row) => row.subjectId === emailId)
             .map((row) => [
               row.dispatchRequestId,
               [row.state, row.lastErrorCode],
             ]),
         );
-      };
 
-      return { staff, session, states };
+      return { staff, session, states, read };
     };
 
     it.each(["legacy", "recorded"])(
@@ -3840,6 +3842,356 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it(
+      "a body retry that exhausts before reaching the provider can be requested again without inventing attempts",
+      tracked(async () => {
+        const mail = await store(active);
+        await webhook(mail);
+        const { session } = await staffSummaries(mail.id);
+
+        const unconfigured = createInboundEmailProcessing({
+          readSystemKey: () => undefined,
+        });
+
+        const failBeforeProvider = async (
+          event: WorkflowDispatchInput["envelope"],
+        ) => {
+          const run = await new InngestTestEngine({
+            function: unconfigured,
+          }).execute({
+            events: [{ name: EMAIL_INBOUND_PROCESS_EVENT, data: event }],
+          });
+
+          expect(run.error).toMatchObject({
+            message: "inbound_email_provider_unconfigured",
+          });
+          await notifyFailure(event, run);
+
+          const stored = await db.query(
+            "SELECT body_retrieval_status, body_retrieval_attempts FROM public.email_inbound_messages WHERE id = $1",
+            [mail.id],
+          );
+
+          expect(stored.rows).toEqual([
+            { body_retrieval_status: "failed", body_retrieval_attempts: 0 },
+          ]);
+        };
+
+        await failBeforeProvider(requiredFixture(sent()[0]));
+        const first = await requestStaffRetry(session, mail.id);
+        await failBeforeProvider(first);
+        await scan();
+        expect(sent()).toHaveLength(2);
+        expect(provider()).toBe(0);
+
+        const next = await requestStaffRetry(session, mail.id);
+        expect(next.dispatchRequestId).not.toBe(first.dispatchRequestId);
+        expect(sent()).toHaveLength(3);
+        expect((await work(next)).result).toMatchObject({
+          body: { status: "available", attempts: 1 },
+        });
+        expect(wire.body).toHaveBeenCalledOnce();
+      }),
+    );
+
+    it(
+      "a second body request after handoff cannot claim another key while the retry is still pending",
+      tracked(async () => {
+        const mail = await store(active);
+        await webhook(mail);
+        const { session } = await staffSummaries(mail.id);
+        const first = requiredFixture(sent()[0]);
+        await failBody(first);
+        const retry = await requestStaffRetry(session, mail.id);
+        wire.body.mockResolvedValueOnce({
+          text: "",
+          html: null,
+          headers: null,
+        });
+        const attempt = await work(retry);
+        expect(attempt.error).toMatchObject({
+          message:
+            "inbound_body_retrieval_failed: provider returned empty body",
+        });
+
+        const row = await db.query(
+          "SELECT body_retrieval_status, body_retrieval_attempts FROM public.email_inbound_messages WHERE id = $1",
+          [mail.id],
+        );
+
+        expect(row.rows).toEqual([
+          { body_retrieval_status: "pending", body_retrieval_attempts: 2 },
+        ]);
+
+        const again = await session.rpc("support_request_inbound_retry", {
+          p_tenant_id: active,
+          p_inbound_email_id: mail.id,
+          p_kind: "body",
+        });
+
+        expect(again).toEqual({
+          data: { status: "active_retry_in_progress" },
+          error: null,
+        });
+        await expect(ledger(mail.id)).resolves.toHaveLength(2);
+      }),
+    );
+
+    it(
+      "only a live staff member can consume the exact failed body dispatch once",
+      tracked(async () => {
+        const { session, mail, original, older } = await failedStaffRetry();
+
+        const request = (
+          who: ReturnType<typeof sessionClient>,
+          failed: string | undefined,
+        ) =>
+          who.rpc("support_retry_inbound_body", {
+            p_tenant_id: active,
+            p_inbound_email_id: mail.id,
+            p_expected_dispatch_id: failed,
+          });
+
+        for (const actor of [
+          await caller(db, held, "admin"),
+          await caller(db, active, "donor"),
+        ]) {
+          const outsider = sessionClient(
+            replay.url,
+            await humanContext(db, actor),
+          );
+
+          await expect(
+            request(outsider, older.dispatchRequestId),
+          ).resolves.toMatchObject({ error: { code: "42501" } });
+        }
+
+        await expect(
+          request(session, original.dispatchRequestId),
+        ).resolves.toEqual({
+          data: { status: "not_needed" },
+          error: null,
+        });
+        await expect(ledger(mail.id)).resolves.toHaveLength(2);
+
+        const tabs = await Promise.all([
+          request(session, older.dispatchRequestId),
+          request(session, older.dispatchRequestId),
+        ]);
+
+        const results = tabs.map(({ data }) => readText(readRow(data).status));
+
+        expect(results.sort()).toEqual([
+          "active_retry_in_progress",
+          "retry_dispatched",
+        ]);
+
+        const winner = readRow(
+          tabs.find(({ data }) => readRow(data).status === "retry_dispatched")
+            ?.data,
+        );
+
+        const release = await session.rpc("support_finish_inbound_dispatch", {
+          p_tenant_id: active,
+          p_inbound_email_id: mail.id,
+          p_kind: "body",
+          p_claim_id: winner.claim_id,
+          p_request_id: null,
+          p_error_code: null,
+          p_error_message: null,
+        });
+
+        expect(release.data).toMatchObject({ claim_released: true });
+        await scan();
+        const latest = requiredFixture(sent().at(-1));
+        expect(latest.dispatchRequestId).toBe(readRowId(winner.request));
+        wire.body.mockResolvedValueOnce({
+          text: "",
+          html: null,
+          headers: null,
+        });
+        const attempt = await work(latest);
+        expect(attempt.error).toMatchObject({
+          message:
+            "inbound_body_retrieval_failed: provider returned empty body",
+        });
+        await expect(
+          request(session, older.dispatchRequestId),
+        ).resolves.toEqual({
+          data: { status: "active_retry_in_progress" },
+          error: null,
+        });
+        await notifyFailure(latest, attempt);
+        await expect(
+          request(session, older.dispatchRequestId),
+        ).resolves.toEqual({
+          data: { status: "not_needed" },
+          error: null,
+        });
+        await expect(ledger(mail.id)).resolves.toHaveLength(3);
+
+        const audit = await db.query(
+          "SELECT metadata->>'dispatchRequestId' AS dispatch FROM public.support_audit_log WHERE tenant_id = $1 AND verb = 'inbound_retry_requested' AND metadata->>'inboundEmailId' = $2",
+          [active, mail.id],
+        );
+
+        expect(audit.rows).toHaveLength(2);
+        expect(audit.rows).toContainEqual({
+          dispatch: latest.dispatchRequestId,
+        });
+      }),
+    );
+
+    it(
+      "lists current failed dispatches outside the latest 50 runs even when a newer attachment retry exists",
+      tracked(async () => {
+        const { session, mail, older } = await failedStaffRetry();
+        await requestStaffRetry(session, mail.id, "attachments");
+        const { mail: routing } = await routable(active);
+        await webhook(routing);
+        const event = requiredFixture(sent().at(-1));
+        await failRouting(event);
+        await recordInboundProcessingFailure(
+          dispatchClient(client),
+          {
+            tenantId: active,
+            inboundEmailRowId: routing.id,
+            dispatchRequestId: event.dispatchRequestId,
+          },
+          "inbound_routing_failed",
+        );
+        const foreign = await store(held);
+        await webhook(foreign);
+        await failBody(requiredFixture(sent().at(-1)));
+        await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+            (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key)
+           SELECT $1, 'other', 'other', 'other', i::text, 'other/' || i::text FROM generate_series(1, 51) i`,
+          [active],
+        );
+
+        const issues = () =>
+          session.rpc("admin_inbound_processing_issues", {
+            p_tenant_id: active,
+          });
+
+        const current = await issues();
+        expect(current.error).toBeNull();
+        expect(current.data).toEqual(
+          [
+            {
+              inbound_email_id: mail.id,
+              failed_dispatch_id: older.dispatchRequestId,
+              retry_kind: "body",
+            },
+            {
+              inbound_email_id: routing.id,
+              failed_dispatch_id: event.dispatchRequestId,
+              retry_kind: "routing",
+            },
+          ].sort((a, b) =>
+            a.inbound_email_id.localeCompare(b.inbound_email_id),
+          ),
+        );
+        const { read } = await staffSummaries(mail.id);
+        const answer = await read();
+        expect(answer.summaries).toHaveLength(50);
+        expect(
+          answer.summaries.every((row) => row.productArea === "other"),
+        ).toBe(true);
+        expect(answer.counts).toEqual({ urgent: 0, visible: 50 });
+        expect(answer.inboundRecovery).toEqual({
+          tenantId: active,
+          issues: [
+            {
+              inboundEmailRowId: mail.id,
+              failedDispatchRequestId: older.dispatchRequestId,
+              kind: "body",
+            },
+            {
+              inboundEmailRowId: routing.id,
+              failedDispatchRequestId: event.dispatchRequestId,
+              kind: "routing",
+            },
+          ].sort((a, b) =>
+            a.inboundEmailRowId.localeCompare(b.inboundEmailRowId),
+          ),
+        });
+
+        const donor = sessionClient(
+          replay.url,
+          await humanContext(db, await caller(db, active, "donor")),
+        );
+
+        await expect(
+          donor.rpc("admin_inbound_processing_issues", { p_tenant_id: active }),
+        ).resolves.toMatchObject({ error: { code: "42501" } });
+        await setDispatch(
+          requiredFixture(older.dispatchRequestId),
+          "dead_letter",
+        );
+        await expect(
+          session.rpc("support_retry_inbound_body", {
+            p_tenant_id: active,
+            p_inbound_email_id: mail.id,
+            p_expected_dispatch_id: older.dispatchRequestId,
+          }),
+        ).resolves.toMatchObject({ data: { status: "dead_letter" } });
+        await expect(
+          session.rpc("support_retry_inbound_routing", {
+            p_tenant_id: active,
+            p_inbound_email_id: routing.id,
+            p_expected_dispatch_id: event.dispatchRequestId,
+          }),
+        ).resolves.toMatchObject({ data: { status: "queued_for_recovery" } });
+        await expect(issues()).resolves.toEqual({ data: [], error: null });
+        await clearSupport(active);
+      }),
+    );
+
+    it(
+      "keeps held and linked messages out of recovery even with an inconsistent failed body",
+      tracked(async () => {
+        const { mail: heldMail } = await routable(active);
+        await webhook(heldMail);
+        const heldDispatch = requiredFixture(sent()[0]);
+        await pendingReviewFor(heldDispatch);
+
+        const { mail: linked, router } = await routable(active);
+        await webhook(linked);
+        const linkedDispatch = requiredFixture(sent()[1]);
+        wire.route.mockImplementationOnce(router.routeInboundToSupportHub);
+        expect((await work(linkedDispatch)).result).toMatchObject({
+          routing: { status: "routed" },
+        });
+
+        try {
+          await db.query(
+            "UPDATE public.email_inbound_messages SET body_retrieval_status = 'failed' WHERE id IN ($1, $2)",
+            [heldMail.id, linked.id],
+          );
+          const { session, read } = await staffSummaries(heldMail.id);
+          expect((await read()).inboundRecovery).toEqual({
+            tenantId: active,
+            issues: [],
+          });
+
+          for (const dispatch of [heldDispatch, linkedDispatch]) {
+            await expect(
+              session.rpc("support_retry_inbound_body", {
+                p_tenant_id: active,
+                p_inbound_email_id: dispatch.subject.id,
+                p_expected_dispatch_id: dispatch.dispatchRequestId,
+              }),
+            ).resolves.toEqual({ data: { status: "not_needed" }, error: null });
+            await expect(ledger(dispatch.subject.id)).resolves.toHaveLength(1);
+          }
+        } finally {
+          await clearSupport(active);
+        }
+      }),
+    );
+
+    it(
       "an older body retry and its delayed exhaustion cannot take over a newer staff retry",
       tracked(async () => {
         const { body, session, mail, older, original, exhausted } =
@@ -3898,6 +4250,193 @@ describe.skipIf(!ADMIN_URL)(
           text: "Hello",
         });
         expect(replayed.result).toEqual({ superseded: true });
+      }),
+    );
+
+    async function failedRoutingForRecovery() {
+      const { mail, router } = await routable(active);
+      const { session, read } = await staffSummaries(mail.id);
+      await webhook(mail);
+      const original = requiredFixture(sent()[0]);
+      const id = requiredFixture(original.dispatchRequestId);
+      wire.route.mockRejectedValueOnce(
+        new Error("inbound_route_reply_invalid"),
+      );
+      await notifyFailure(original, await work(original));
+      expect((await read()).inboundRecovery?.issues).toEqual([
+        {
+          kind: "routing",
+          inboundEmailRowId: mail.id,
+          failedDispatchRequestId: id,
+        },
+      ]);
+
+      const retry = () =>
+        session.rpc("support_retry_inbound_routing", {
+          p_tenant_id: active,
+          p_inbound_email_id: mail.id,
+          p_expected_dispatch_id: id,
+        });
+
+      return { mail, router, id, retry, read };
+    }
+
+    it(
+      "a routing retry waiting on a route save cannot release the new worker before delivery",
+      tracked(async () => {
+        const { mail, router, id, retry, read } =
+          await failedRoutingForRecovery();
+
+        const { context } = await routingAgent(mail.id);
+
+        try {
+          await db.query("BEGIN");
+
+          const saved = await asHumanInTx(
+            db,
+            context,
+            "SELECT public.support_save_inbound_route_and_resume($1, $2, $3, 'recipient', $4) AS saved",
+            [active, mail.id, `inbox-${active}`, mail.recipient],
+          );
+
+          const resumed = readRow(readRow(saved.rows[0]).saved);
+          const late = retry();
+
+          await vi.waitFor(
+            async () => {
+              const waits = await db.query(
+                "SELECT 1 FROM pg_catalog.pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_catalog.pg_blocking_pids(pid))",
+              );
+
+              expect(waits.rows).toHaveLength(1);
+            },
+            { timeout: 10_000 },
+          );
+          await db.query("COMMIT");
+          await expect(late).resolves.toEqual({
+            data: { status: "not_needed" },
+            error: null,
+          });
+          await expect(link(mail.id)).resolves.toBe(id);
+          expect((await read()).inboundRecovery?.issues).toEqual([]);
+          await scan();
+          const delivery = requiredFixture(sent()[1]);
+          expect(delivery.dispatchRequestId).toBe(
+            readRowId(resumed.primary_request),
+          );
+          wire.route.mockImplementationOnce(router.routeInboundToSupportHub);
+          expect((await work(delivery)).result).toMatchObject({
+            routing: { status: "routed" },
+          });
+        } finally {
+          await db.query("ROLLBACK");
+          await clearSupport(active);
+          await db.query(
+            "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
+            [active],
+          );
+        }
+      }),
+    );
+
+    it(
+      "a stopped routing failure cannot be released by a delayed staff request",
+      tracked(async () => {
+        wire.dispatch.mockResolvedValueOnce(outage);
+        const { mail, id, retry, read } = await failedRoutingForRecovery();
+        await setDispatch(id, "failed");
+        await scan();
+        await expect(dispatchStatus(id)).resolves.toBe("dead_letter");
+        expect((await read()).inboundRecovery?.issues).toEqual([]);
+        await expect(retry()).resolves.toEqual({
+          data: { status: "not_needed" },
+          error: null,
+        });
+        await expect(link(mail.id)).resolves.toBe(id);
+      }),
+    );
+
+    it(
+      "a new route owns the body fetch until it fails and an identical save preserves that failure",
+      tracked(async () => {
+        const { mail, first, save } = await sharedRoute();
+        const { session, read } = await staffSummaries(mail.id);
+        const target = { p_tenant_id: active, p_inbound_email_id: mail.id };
+        await webhook(mail);
+        const original = requiredFixture(sent()[0]);
+        await failBody(original);
+        const issues = async () => (await read()).inboundRecovery?.issues;
+
+        const failure = {
+          kind: "body",
+          inboundEmailRowId: mail.id,
+          failedDispatchRequestId: original.dispatchRequestId,
+        };
+
+        await expect(issues()).resolves.toEqual([failure]);
+
+        try {
+          const id = readRowId((await save(first)).primary_request);
+
+          const retry = () =>
+            session.rpc("support_retry_inbound_body", {
+              ...target,
+              p_expected_dispatch_id: id,
+            });
+
+          await scan();
+          const resumed = requiredFixture(sent()[1]);
+          expect(resumed.dispatchRequestId).toBe(id);
+
+          const pending = await db.query(
+            "SELECT body_retrieval_status, body_retrieval_attempts, body_retrieval_error FROM public.email_inbound_messages WHERE id = $1",
+            [mail.id],
+          );
+
+          expect(pending.rows).toEqual([
+            {
+              body_retrieval_status: "pending",
+              body_retrieval_attempts: 1,
+              body_retrieval_error: null,
+            },
+          ]);
+
+          const duringFetch: unknown[] = [];
+          wire.body.mockImplementationOnce(async () => {
+            duringFetch.push(
+              await issues(),
+              await retry(),
+              await session.rpc("support_request_inbound_retry", {
+                ...target,
+                p_kind: "body",
+              }),
+            );
+
+            return { text: "", html: null, headers: null };
+          });
+          const attempt = await work(resumed);
+          expect(duringFetch).toEqual([
+            [],
+            { data: { status: "not_needed" }, error: null },
+            { data: { status: "active_retry_in_progress" }, error: null },
+          ]);
+          await expect(ledger(mail.id)).resolves.toHaveLength(2);
+          await expect(issues()).resolves.toEqual([]);
+          await notifyFailure(resumed, attempt);
+          expect(readRowId((await save(first)).primary_request)).toBe(id);
+          await expect(issues()).resolves.toEqual([
+            { ...failure, failedDispatchRequestId: id },
+          ]);
+          await expect(retry()).resolves.toMatchObject({
+            data: { status: "retry_dispatched", reused: false },
+            error: null,
+          });
+        } finally {
+          await db.query(
+            "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
+            [active],
+          );
+        }
       }),
     );
 

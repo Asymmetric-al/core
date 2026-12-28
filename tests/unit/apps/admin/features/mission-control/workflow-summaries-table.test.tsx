@@ -271,36 +271,47 @@ describe("WorkflowSummariesTable (#298)", () => {
     expect(document.body.textContent).not.toMatch(/sk_|signed|stack|payload/i);
   });
 
-  it("shows a held email as waiting for an administrator, not as urgent", () => {
-    render(
-      <WorkflowSummariesTable
-        summaries={[
-          summary({
-            dispatchRequestId: "req-3",
-            subjectType: "email_inbound_message",
-            subjectId: "in-1",
-            state: "action_required",
-            // An older server still marks it urgent; it is not staff work.
-            notification: {
-              level: "urgent",
-              reason: "Staff action is required (inbound routing review).",
-            },
-          }),
-        ]}
-      />,
-    );
+  it.each([1200, 390])(
+    "identifies the active Support agent who can save a route at %i px",
+    (width) => {
+      vi.stubGlobal("innerWidth", width);
+      render(
+        <WorkflowSummariesTable
+          summaries={[
+            summary({
+              dispatchRequestId: "req-3",
+              productArea: "email",
+              workflowName: "email/inbound-email.process.requested",
+              subjectType: "email_inbound_message",
+              subjectId: "in-1",
+              state: "action_required",
+              lastErrorCode: null,
+              notification: {
+                level: "urgent",
+                reason: "Staff action is required (inbound routing review).",
+              },
+            }),
+          ]}
+        />,
+      );
 
-    const grid = screen.getByRole("table");
-    expect(within(grid).getByText("Held for routing")).toBeTruthy();
-    expect(within(grid).getByText("Waiting for an administrator")).toBeTruthy();
-    expect(within(grid).queryByText("Urgent")).toBeNull();
-    expect(within(grid).queryByText(/Staff action is required/)).toBeNull();
-    // The information stays: what it is and who resolves it.
-    expect(within(grid).getByText("Inbound email")).toBeTruthy();
-    expect(
-      within(grid).getByText(/ask an administrator to route it/i),
-    ).toBeTruthy();
-  });
+      const grid =
+        width === 390
+          ? screen.getByRole("list", { name: "Workflow runs" })
+          : screen.getByRole("table");
+
+      expect(within(grid).getByText("Held for routing")).toBeTruthy();
+      expect(within(grid).getByText("Waiting for Support")).toBeTruthy();
+      expect(grid.textContent).not.toMatch(/administrator/i);
+      expect(within(grid).queryByText("Urgent")).toBeNull();
+      expect(within(grid).queryByText(/Staff action is required/)).toBeNull();
+      // The information stays: what it is and who resolves it.
+      expect(grid.textContent).toContain("Inbound email");
+      expect(
+        within(grid).getByText(/active Support agent.*save a route.*API/i),
+      ).toBeTruthy();
+    },
+  );
 
   it("counts a current hold once and keeps its unknown run attribution visible", () => {
     const runs = [
@@ -327,8 +338,10 @@ describe("WorkflowSummariesTable (#298)", () => {
     );
 
     expect(screen.getByText("Unconfirmed")).toBeTruthy();
-    expect(screen.getByText("Waiting for an administrator")).toBeTruthy();
-    expect(screen.getByText(/ask an administrator to route it/i)).toBeTruthy();
+    expect(screen.getByText("Waiting for Support")).toBeTruthy();
+    expect(
+      screen.getByText(/active Support agent.*save a route.*API/i),
+    ).toBeTruthy();
     view.rerender(
       <WorkflowSummariesTable summaries={runs} status="notConfirmed" />,
     );

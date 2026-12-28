@@ -5,7 +5,10 @@ import {
   useRoutePathname as usePathname,
   useTenantRouter as useRouter,
 } from "@asym/auth/tenant-navigation";
-import { isTransientLoadFailure } from "@asym/database/load-failure";
+import {
+  isTransientLoadFailure,
+  readRefusalKind,
+} from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   MetricCard,
@@ -34,6 +37,7 @@ import { runDetached } from "../_lib/route-guards";
 
 import type { WorkflowSummariesAnswer } from "@asym/api/admin/workflows/summaries-answers";
 
+import { InboundRecovery } from "@/features/mission-control/components/InboundRecovery";
 import {
   parseWorkflowStatusFilter,
   summarizeWorkflowRuns,
@@ -47,11 +51,27 @@ const WORKFLOW_RUNS_UNAVAILABLE =
 
 const WORKFLOW_RUNS_UNREAD = "The workflow runs couldn’t be read.";
 
+function hasIncompleteResults(data: WorkflowSummariesAnswer | null) {
+  return data?.routingUnavailable || data?.recoveryUnavailable;
+}
+
+function readWorkflowRuns() {
+  return readRoute(
+    () => ownApiFetch("/api/admin/workflows/summaries?allowPartial=1"),
+    workflowSummariesAnswerSchema,
+    { refused: WORKFLOW_RUNS_UNAVAILABLE, unread: WORKFLOW_RUNS_UNREAD },
+    null,
+  );
+}
+
 export default function WorkflowsPageClient() {
   const [data, setData] = useState<WorkflowSummariesAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
+  const [focusAfterRefusal, setFocusAfterRefusal] = useState(0);
   const requestIdRef = useRef(0);
+  const retryingRef = useRef(false);
+  const handledRefusalRef = useRef(0);
   const contentRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -76,17 +96,10 @@ export default function WorkflowsPageClient() {
     runDetached(
       (async () => {
         try {
-          const payload = await readRoute(
-            () => ownApiFetch("/api/admin/workflows/summaries?allowPartial=1"),
-            workflowSummariesAnswerSchema,
-            {
-              refused: WORKFLOW_RUNS_UNAVAILABLE,
-              unread: WORKFLOW_RUNS_UNREAD,
-            },
-            null,
-          );
+          const payload = await readWorkflowRuns();
 
           if (requestIdRef.current === requestId) {
+            retryingRef.current = false;
             setData(payload);
             setError(null);
             setRetrying(false);
@@ -96,8 +109,9 @@ export default function WorkflowsPageClient() {
             const transient =
               error_ instanceof Error && isTransientLoadFailure(error_);
 
+            retryingRef.current = false;
             setData((previous) =>
-              previous?.routingUnavailable && transient ? previous : null,
+              hasIncompleteResults(previous) && transient ? previous : null,
             );
             setRetrying(false);
             setError(
@@ -116,6 +130,7 @@ export default function WorkflowsPageClient() {
 
     return () => {
       requestIdRef.current += 1;
+      retryingRef.current = false;
     };
   }, [loadSummaries]);
 
@@ -126,9 +141,13 @@ export default function WorkflowsPageClient() {
   // still be pending when Retry is pressed, and would then take that alert
   // for the outcome of the retry.
   useLayoutEffect(() => {
-    if (!focusAfterRetry.current) {
+    const refusalPending = focusAfterRefusal !== handledRefusalRef.current;
+
+    if (!focusAfterRetry.current && !refusalPending) {
       return;
     }
+
+    handledRefusalRef.current = focusAfterRefusal;
 
     if (!retrying) {
       focusAfterRetry.current = false;
@@ -142,14 +161,14 @@ export default function WorkflowsPageClient() {
 
     let targetRef: React.RefObject<HTMLElement | null> = loadingRef;
 
-    if (error || data?.routingUnavailable) {
+    if (error || hasIncompleteResults(data)) {
       targetRef = retryRef;
     } else if (data) {
       targetRef = summaryRef;
     }
 
     targetRef.current?.focus();
-  }, [data, error, retrying]);
+  }, [data, error, retrying, focusAfterRefusal]);
 
   // Focus the filter only once it shows Urgent, so it is announced with the
   // new value rather than the old one.
@@ -173,32 +192,65 @@ export default function WorkflowsPageClient() {
   const counts = summarizeWorkflowRuns(data?.summaries ?? []);
 
   function retry() {
-    if (focusAfterRetry.current) {
+    if (retryingRef.current) {
       return;
     }
 
+    retryingRef.current = true;
     focusAfterRetry.current = true;
     setRetrying(true);
     setError(null);
     loadSummaries();
   }
 
-  const partial = data?.routingUnavailable;
+  function applyRecoveryRead(answer: WorkflowSummariesAnswer) {
+    requestIdRef.current += 1;
+    retryingRef.current = false;
+    focusAfterRetry.current = false;
+    setRetrying(false);
+    setError(null);
+    setData(answer);
+  }
+
+  async function readForRecovery() {
+    try {
+      return await readWorkflowRuns();
+    } catch (error_) {
+      if (error_ instanceof Error && readRefusalKind(error_)) {
+        requestIdRef.current += 1;
+        retryingRef.current = false;
+        setRetrying(false);
+        setData(null);
+        setError(WORKFLOW_RUNS_UNAVAILABLE);
+        setFocusAfterRefusal((count) => count + 1);
+      }
+
+      throw error_;
+    }
+  }
+
+  const partial = hasIncompleteResults(data);
   let notice: ReactNode = null;
 
   if (error || partial) {
     notice = (
-      <Alert variant="warning">
+      <Alert variant="warning" aria-label="Workflow run status">
         <AlertTriangle aria-hidden="true" />
         <AlertTitle>
           {partial ? "Incomplete results" : "Couldn't load workflow runs"}
         </AlertTitle>
         <AlertDescription>
-          {partial ? (
+          {data?.routingUnavailable ? (
             <p>
               Some inbound email routing details are unavailable. Runs that need
               those details are hidden. Counts cover only the runs shown before
               filters.
+            </p>
+          ) : null}
+          {data?.recoveryUnavailable ? (
+            <p>
+              Inbound email recovery actions are unavailable. Retry to check
+              which messages need attention.
             </p>
           ) : null}
           {error ? (
@@ -223,6 +275,15 @@ export default function WorkflowsPageClient() {
       </Alert>
     );
   }
+
+  const recovery = data?.inboundRecovery ? (
+    <InboundRecovery
+      key={data.inboundRecovery.tenantId}
+      recovery={data.inboundRecovery}
+      readRuns={readForRecovery}
+      onRead={applyRecoveryRead}
+    />
+  ) : null;
 
   let body: ReactNode;
 
@@ -313,6 +374,7 @@ export default function WorkflowsPageClient() {
             />
           ) : null}
         </MetricGrid>
+        {recovery}
         <WorkflowSummariesTable
           summaries={data.summaries}
           status={status}
@@ -321,7 +383,12 @@ export default function WorkflowsPageClient() {
       </>
     );
   } else if (notice) {
-    body = notice;
+    body = (
+      <>
+        {notice}
+        {recovery}
+      </>
+    );
   } else {
     body = (
       <div

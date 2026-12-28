@@ -126,8 +126,6 @@ const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   all: "All runs",
   urgent: "Urgent",
   inProgress: "In progress",
-  // Inbound email held for a routing review waits on an administrator, not
-  // on staff, so it is its own filter and never under "Urgent".
   waitingOnStaff: "Held for routing review",
   handedOff: "Handed off",
   completed: "Completed",
@@ -150,11 +148,6 @@ export function parseWorkflowStatusFilter(
   return value && isStatusFilter(value) ? value : "all";
 }
 
-/**
- * Whether a run is urgent staff work. A held inbound email waits on an
- * administrator (no staff screen routes it), so it is never urgent here,
- * even from a server that still marks it so.
- */
 export function isUrgentWorkflowRun(
   run: RunStatus & Pick<WorkflowSummaryRow, "notification">,
 ): boolean {
@@ -250,19 +243,14 @@ function RecordName({ run }: { run: WorkflowSummaryRow }) {
   );
 }
 
-/**
- * The next step for a run staff cannot open: an inbound email held for a
- * routing review has no review screen in Mission Control yet, and only an
- * administrator can route it.
- */
 function heldRunNextStep(run: RunStatus): string | null {
   return workStatus(run) === "action_required"
-    ? "No review screen yet: ask an administrator to route it."
+    ? "An active Support agent can save a route through the Support Hub API."
     : null;
 }
 
 /** The Attention label for a held run: who it waits on, not urgency. */
-const HELD_RUN_ATTENTION = "Waiting for an administrator";
+const HELD_RUN_ATTENTION = "Waiting for Support";
 
 /**
  * Status sort order: what most needs staff first (failed, stopped, held,
@@ -536,7 +524,6 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
   },
   {
     id: "attention",
-    // Urgent first, then runs waiting on an administrator, then the rest.
     accessorFn: attentionRank,
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Attention" />
@@ -559,7 +546,7 @@ const COLUMNS: DataGridColumnDef<WorkflowSummaryRow>[] = [
         return (
           <span className="flex min-w-0 flex-col items-start gap-1">
             <Badge variant="outline">{HELD_RUN_ATTENTION}</Badge>
-            <span className="line-clamp-2 text-xs text-muted-foreground">
+            <span className="text-xs whitespace-normal text-muted-foreground">
               {nextStep}
             </span>
           </span>

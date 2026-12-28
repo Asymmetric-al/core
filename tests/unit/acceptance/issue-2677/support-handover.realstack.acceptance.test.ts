@@ -40,6 +40,23 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366577_al2899_support_handover.sql";
 
+const DISPATCH_MIGRATIONS = [
+  "20270357366592_al3339_inbound_dispatch_order.sql",
+  "20270357366593_al3339_inbound_staff_recovery.sql",
+];
+
+async function rollBackDispatch(db: Client) {
+  for (const file of DISPATCH_MIGRATIONS.toReversed()) {
+    await db.query(migrationBody(`supabase/migrations/rollback_${file}`));
+  }
+}
+
+async function reapplyDispatch(db: Client) {
+  for (const file of DISPATCH_MIGRATIONS) {
+    await db.query(migrationBody(`supabase/migrations/${file}`));
+  }
+}
+
 const PEOPLE = {
   AGENT: ["TA", "development", false, "Ada Agent"],
   COLLEAGUE: ["TA", "finance", false, "Col Colleague"],
@@ -1685,20 +1702,12 @@ describe.skipIf(!ADMIN_URL)(
             code: null,
             r: { outcome: "unchanged" },
           });
-          await db.query(
-            migrationBody(
-              "supabase/migrations/rollback_20270357366592_al3339_inbound_dispatch_order.sql",
-            ),
-          );
+          await rollBackDispatch(db);
           await expect(failRouting()).resolves.toMatchObject({
             code: null,
             r: { outcome: "recorded" },
           });
-          await db.query(
-            migrationBody(
-              "supabase/migrations/20270357366592_al3339_inbound_dispatch_order.sql",
-            ),
-          );
+          await reapplyDispatch(db);
 
           const rows = await afterHandover(tenant, reply);
 
@@ -3064,11 +3073,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("delete from private.sealed_care_intake_messages");
         await db.query("delete from private.sealed_care_intakes");
         await db.query("delete from private.sealed_care_receivers");
-        await db.query(
-          migrationBody(
-            "supabase/migrations/rollback_20270357366592_al3339_inbound_dispatch_order.sql",
-          ),
-        );
+        await rollBackDispatch(db);
         await db.query(back);
 
         const { rows } = await db.query(
@@ -3083,11 +3088,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(earlier)).not.toContain("routing_outcomes");
         expect(JSON.stringify(earlier)).not.toContain("handover");
         await db.query(migrationBody(MIGRATION));
-        await db.query(
-          migrationBody(
-            "supabase/migrations/20270357366592_al3339_inbound_dispatch_order.sql",
-          ),
-        );
+        await reapplyDispatch(db);
         await expect(definitions()).resolves.toEqual(forward);
       } finally {
         await db.query("rollback");

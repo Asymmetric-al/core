@@ -81,6 +81,7 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366577_al2899_support_handover.sql",
   "20270357366591_al3339_support_move_source.sql",
   "20270357366592_al3339_inbound_dispatch_order.sql",
+  "20270357366593_al3339_inbound_staff_recovery.sql",
 ];
 
 async function rollBackLaterSupport(db: Client) {
@@ -531,7 +532,9 @@ describe.skipIf(!ADMIN_URL)(
            pg_catalog.to_regprocedure('tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)') IS NOT NULL AS pr2_worker_ok,
            pg_catalog.to_regprocedure('tenant_guard.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_guard_ok,
            pg_catalog.to_regprocedure('public.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_api_ok,
-           pg_catalog.to_regprocedure('tenant_guard.inbound_email_dispatch_state(uuid,uuid,uuid)') IS NOT NULL AS dispatch_ok`,
+           pg_catalog.to_regprocedure('tenant_guard.inbound_email_dispatch_state(uuid,uuid,uuid)') IS NOT NULL AS dispatch_ok,
+           pg_catalog.to_regprocedure('public.admin_inbound_processing_issues(uuid,uuid)') IS NOT NULL AS issues_ok,
+           pg_catalog.to_regprocedure('public.support_retry_inbound_body(uuid,uuid,uuid)') IS NOT NULL AS retry_ok`,
       );
 
       expect(check.rows[0]).toEqual({
@@ -541,6 +544,8 @@ describe.skipIf(!ADMIN_URL)(
         move_guard_ok: true,
         move_api_ok: true,
         dispatch_ok: true,
+        issues_ok: true,
+        retry_ok: true,
       });
     });
   },

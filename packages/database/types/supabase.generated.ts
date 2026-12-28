@@ -18901,6 +18901,14 @@ export type Database = {
           total_received: number;
         }[];
       };
+      admin_inbound_processing_issues: {
+        Args: { p_after_id?: string | null; p_tenant_id: string };
+        Returns: {
+          failed_dispatch_id: string;
+          inbound_email_id: string;
+          retry_kind: string;
+        }[];
+      };
       admin_missionary_directory_rows: {
         Args: { p_limit?: number | null; p_offset?: number | null };
         Returns: {
@@ -26766,6 +26774,14 @@ export type Database = {
         Args: {
           p_batch_operation_id: string | null;
           p_confirm_resolved?: boolean | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      support_retry_inbound_body: {
+        Args: {
+          p_expected_dispatch_id: string | null;
+          p_inbound_email_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
