@@ -832,6 +832,74 @@ describeLive("AL-611 party routes through PostgREST", (stack) => {
     expect((await remove(own.id)).status).toBe(200);
   });
 
+  test("refuses oversized URL filters on save while keeping an earlier stored view readable and deletable", async () => {
+    const tooMany =
+      "This view has too many filter values to save. Remove some and try again.";
+
+    const withTag = (tag: string) => ({
+      ...definition,
+      filters: { and: [{ field: "tags", op: "any", value: [tag] }] },
+    });
+
+    const atLimit = withTag("a".repeat(7894));
+    const overAscii = withTag("a".repeat(7895));
+    const overCjk = withTag("界".repeat(878));
+
+    for (const oversized of [overAscii, overCjk]) {
+      const created = await createView(
+        viewRequest("POST", { name: "Too large", definition: oversized }),
+      );
+
+      expect(created.status).toBe(400);
+      await expect(created.json()).resolves.toMatchObject({ error: tooMany });
+    }
+
+    const fitResponse = await createView(
+      viewRequest("POST", { name: "At URL limit", definition: atLimit }),
+    );
+
+    expect(fitResponse.status).toBe(200);
+
+    const fitView = z
+      .object({ view: saved })
+      .parse(await fitResponse.json()).view;
+
+    const loadedFit = z.object({ filters: z.json() }).parse(fitView.definition);
+
+    expect(
+      (
+        await read({
+          scope: "people",
+          filter: JSON.stringify(loadedFit.filters),
+        })
+      ).rows,
+    ).toEqual([]);
+
+    const badUpdate = await updateView(
+      viewRequest(
+        "PUT",
+        { expectedUpdatedAt: fitView.updatedAt, definition: overCjk },
+        `/views/${fitView.id}`,
+      ),
+      { params: Promise.resolve({ viewId: fitView.id }) },
+    );
+
+    expect(badUpdate.status).toBe(400);
+    await expect(badUpdate.json()).resolves.toMatchObject({ error: tooMany });
+
+    await db.query(
+      "update public.crm_table_named_views set settings=$1 where id=$2 and tenant_id=$3",
+      [overAscii, fitView.id, tenant.tenantId],
+    );
+
+    const { views } = await loadViews();
+    expect(views.find((v) => v.id === fitView.id)).toMatchObject({
+      id: fitView.id,
+      definition: overAscii,
+    });
+    expect((await remove(fitView.id)).status).toBe(200);
+  });
+
   test("uses the personal choice, organization choice and first built-in view in order", async () => {
     const initial = await loadViews();
     const shared = initial.views[1];

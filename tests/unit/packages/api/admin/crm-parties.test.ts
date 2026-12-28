@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  PARTY_FILTER_URL_LIMIT,
   partyDefinitionSchema,
+  partyFilterFitsInUrl,
   partyFiltersSchema,
 } from "@asym/database/types";
 import {
@@ -97,6 +99,34 @@ describe("versioned CRM party definition", () => {
     expect(() =>
       partyDefinitionSchema.parse({ ...definition, ...delta }),
     ).toThrow(Error);
+  });
+
+  it("measures URL-encoded filters using URLSearchParams up to 8,000 characters", () => {
+    expect(PARTY_FILTER_URL_LIMIT).toBe(8000);
+
+    const tag = (value: string) =>
+      partyFiltersSchema.parse({
+        and: [{ field: "tags", op: "any", value: [value] }],
+      });
+
+    const atLimit = tag("a".repeat(7894));
+
+    const query = new URLSearchParams({
+      scope: "people",
+      limit: "50",
+      sort: "name",
+      dir: "asc",
+      filter: JSON.stringify(atLimit),
+    }).toString();
+
+    expect(query.split("&filter=")[1]).toHaveLength(PARTY_FILTER_URL_LIMIT);
+    expect(partyFilterFitsInUrl(atLimit)).toBe(true);
+    expect(partyFilterFitsInUrl(tag("a".repeat(7895)))).toBe(false);
+    expect(partyFilterFitsInUrl(tag("界".repeat(877)))).toBe(true);
+    expect(partyFilterFitsInUrl(tag("界".repeat(878)))).toBe(false);
+    expect(partyFilterFitsInUrl(tag(" ".repeat(7894)))).toBe(true);
+    expect(partyFilterFitsInUrl(tag("(".repeat(2631)))).toBe(true);
+    expect(partyFilterFitsInUrl(tag("(".repeat(2632)))).toBe(false);
   });
 });
 

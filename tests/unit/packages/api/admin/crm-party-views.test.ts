@@ -217,6 +217,88 @@ describe("party view routes", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("refuses a filter longer than 8,000 URL-encoded characters on create and update", async () => {
+    const tooMany =
+      "This view has too many filter values to save. Remove some and try again.";
+
+    const withTag = (tag: string) => ({
+      ...definition,
+      filters: { and: [{ field: "tags", op: "any", value: [tag] }] },
+    });
+
+    for (const tag of ["a".repeat(7895), "界".repeat(878), "(".repeat(2632)]) {
+      const oversized = withTag(tag);
+      await expectRejected(
+        await POST(
+          request("POST", { tableId, name: "Too big", definition: oversized }),
+        ),
+        tooMany,
+      );
+      await expectRejected(
+        await update(
+          request("PUT", {
+            tableId,
+            definition: oversized,
+            expectedUpdatedAt: own.updated_at,
+          }),
+          context,
+        ),
+        tooMany,
+      );
+    }
+
+    expect(calls).toHaveLength(0);
+
+    for (const tag of [
+      "a".repeat(7894),
+      "界".repeat(877),
+      " ".repeat(7894),
+      "(".repeat(2631),
+    ]) {
+      const fits = withTag(tag);
+      expect(
+        (
+          await POST(
+            request("POST", { tableId, name: "Fits", definition: fits }),
+          )
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await update(
+            request("PUT", {
+              tableId,
+              definition: fits,
+              expectedUpdatedAt: own.updated_at,
+            }),
+            context,
+          )
+        ).status,
+      ).toBe(200);
+    }
+  });
+
+  it("keeps a previously stored oversized filter readable and deletable", async () => {
+    const oversized = {
+      ...definition,
+      filters: {
+        and: [{ field: "tags", op: "any", value: ["a".repeat(10_000)] }],
+      },
+    };
+
+    invalid = { ...own, settings: oversized };
+    const result = await list(request("GET"));
+    expect(result.status).toBe(200);
+    await expect(result.json()).resolves.toMatchObject({
+      views: [
+        { id: first.id },
+        { id: recent.id },
+        { id: own.id, definition: oversized },
+      ],
+    });
+    expect((await DELETE(request("DELETE"), context)).status).toBe(200);
+  });
+
   it.each([
     ["schema version", { schema_version: 2 }],
     ["definition version", { settings: { ...definition, version: 2 } }],

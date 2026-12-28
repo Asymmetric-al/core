@@ -138,6 +138,16 @@ export const partyFiltersSchema = group(1).refine(
   (filters) => countPredicates(filters) <= maxPredicates,
 );
 
+export const PARTY_FILTER_URL_LIMIT = 8000;
+
+export function partyFilterFitsInUrl(filters: PartyFilters): boolean {
+  const encoded = new URLSearchParams({ filter: JSON.stringify(filters) })
+    .toString()
+    .slice("filter=".length);
+
+  return encoded.length <= PARTY_FILTER_URL_LIMIT;
+}
+
 export const partyDefinitionSchema = z.strictObject({
   version: z.literal(1),
   filters: partyFiltersSchema,

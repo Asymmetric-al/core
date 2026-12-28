@@ -1,5 +1,6 @@
 import {
   partyDefinitionSchema,
+  partyFilterFitsInUrl,
   partyViewTableSchema,
   rpcArgs,
   toJson,
@@ -234,6 +235,13 @@ export async function savePartyView(
   body: Create | Update,
 ): Promise<PartyView> {
   const { definition, position, visibility, viewType } = body;
+
+  if (definition && !partyFilterFitsInUrl(definition.filters)) {
+    throw new ApiHttpError(
+      400,
+      "This view has too many filter values to save. Remove some and try again.",
+    );
+  }
 
   const settings = toJson({
     definition,
