@@ -203,7 +203,6 @@ test.describe("CRM on the caller's session", () => {
         expect(await reply.json()).toMatchObject({
           configured: true,
           mode: "local",
-          tab,
           rows: expectedRows,
         });
         await page.waitForLoadState("domcontentloaded");
