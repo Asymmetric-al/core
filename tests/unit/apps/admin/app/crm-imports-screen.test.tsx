@@ -63,6 +63,7 @@ function status(overrides: Partial<Status> = {}): Status {
     created_at: "2026-12-22T15:00:00Z",
     legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
     reversal: null,
+    addresses: null,
     ...overrides,
   };
 }
@@ -1405,5 +1406,189 @@ describe("UI-116 starting an import", () => {
       ),
     ).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+const STATEMENT =
+  "These addresses came from the donors, or from our own contact with them. As far as we know, each one belongs to the donor on that record.";
+
+const CONFIRM_BUTTON = "Let these donors claim their records";
+
+const accounts = () =>
+  screen.queryByRole("region", { name: "Online accounts for these donors" });
+
+describe("AL-2671 confirming where an import's addresses came from", () => {
+  const show = (overrides: Partial<Status>) =>
+    render(
+      <QueryProvider>
+        <ImportBatchPanel status={status(overrides)} />
+      </QueryProvider>,
+    );
+
+  it.each<[string, Partial<Status>, boolean]>([
+    ["ready", { state: "ready" }, false],
+    ["committing", { state: "committing", phase: "apply" }, true],
+    ["paused while writing", { state: "paused", phase: "apply" }, true],
+    ["paused while checking", { state: "paused", phase: "validate" }, false],
+    ["committed", { state: "committed" }, true],
+    [
+      "committed without donors",
+      {
+        state: "committed",
+        expected: { ...SUMMARY, counts: { ...SUMMARY.counts, donor: 0 } },
+      },
+      false,
+    ],
+    ["reversing", { state: "reversing", phase: "reverse" }, false],
+    ["reversed", { state: "reversed" }, false],
+    ["stopped", { state: "stopped" }, false],
+  ])("offers it for a batch that is %s: %s", (_label, overrides, offered) => {
+    show(overrides);
+    expect(accounts() !== null).toBe(offered);
+  });
+
+  it("starts without the tick, asks for it and for a reason, and sends the confirmation once both are there", async () => {
+    let current = status({ state: "committed" });
+
+    const calls = serve(
+      () => current,
+      () => {
+        current = status({
+          state: "committed",
+          addresses: {
+            confirmed_at: "2026-12-28T12:00:00Z",
+            withdrawn_at: null,
+          },
+        });
+
+        return answer(current);
+      },
+    );
+
+    render(
+      <QueryProvider>
+        <Batch />
+      </QueryProvider>,
+    );
+    const tick = await screen.findByRole("checkbox", { name: STATEMENT });
+    expect(tick.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(screen.getByRole("button", { name: CONFIRM_BUTTON }));
+    expect(
+      screen.getByText(
+        "Tick the statement first. If you're not sure, leave this for later. Your import isn't affected.",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(tick);
+    fireEvent.click(screen.getByRole("button", { name: CONFIRM_BUTTON }));
+    expect(
+      screen.getByText("Give a reason. It is kept with the import's record."),
+    ).toBeTruthy();
+    expect(calls.filter(({ method }) => method === "POST")).toEqual([]);
+
+    fireEvent.change(screen.getByLabelText("How do you know?"), {
+      target: { value: "Our own gift receipts" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: CONFIRM_BUTTON }));
+
+    await expect(
+      screen.findByText(
+        "Donors from this import can claim their records. Confirmed on December 28, 2026.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(calls.filter(({ method }) => method === "POST")).toEqual([
+      {
+        method: "POST",
+        body: {
+          method: "confirm_import_addresses",
+          args: {
+            p_batch_id: BATCH_ID,
+            p_action: "confirm",
+            p_reason: "Our own gift receipts",
+          },
+        },
+      },
+    ]);
+    expect(screen.queryByRole("checkbox", { name: STATEMENT })).toBeNull();
+  });
+
+  it("keeps what was entered and shows the answer when the confirmation is refused", async () => {
+    serve(
+      () => status({ state: "committed" }),
+      () => answer({ error: "Import request refused." }, 409),
+    );
+    render(
+      <QueryProvider>
+        <Batch />
+      </QueryProvider>,
+    );
+    fireEvent.click(await screen.findByRole("checkbox", { name: STATEMENT }));
+    fireEvent.change(screen.getByLabelText("How do you know?"), {
+      target: { value: "Our own gift receipts" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: CONFIRM_BUTTON }));
+    await expect(
+      screen.findByText("Import request refused."),
+    ).resolves.toBeTruthy();
+    expect(screen.getByLabelText("How do you know?")).toHaveProperty(
+      "value",
+      "Our own gift receipts",
+    );
+  });
+
+  it("stops new claims after a question that says what stays", async () => {
+    const calls = serve(
+      () => status({ state: "committed" }),
+      () => answer(status({ state: "committed" })),
+    );
+
+    show({
+      state: "committed",
+      addresses: { confirmed_at: "2026-12-28T12:00:00Z", withdrawn_at: null },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Stop new claims" }));
+
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Stop new claims from this import?",
+    });
+
+    expect(
+      within(dialog).getByText(
+        "Donors who have already added their history keep it. Links that haven't been used stop working.",
+      ),
+    ).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "The list was bought" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Stop new claims" }),
+    );
+    await waitFor(() =>
+      expect(calls.at(-1)?.body ?? calls).toMatchObject({
+        method: "confirm_import_addresses",
+        args: { p_action: "withdraw", p_reason: "The list was bought" },
+      }),
+    );
+  });
+
+  it("says when new claims were stopped and lets an administrator confirm again", () => {
+    show({
+      state: "committed",
+      addresses: {
+        confirmed_at: "2026-12-20T12:00:00Z",
+        withdrawn_at: "2026-12-28T12:00:00Z",
+      },
+    });
+    expect(
+      screen.getByText(
+        "New claims from this import were stopped on December 28, 2026. Donors who have already added their history keep it.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("checkbox", { name: STATEMENT })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
   });
 });

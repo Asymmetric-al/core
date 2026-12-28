@@ -252,6 +252,10 @@ The first slice shipped in #3275 (17 December 2026) with the amount, payment-met
       the stored assignment; workers and funds before gifts; imported gifts
       posted and immutable. Exit: the fixture and large-tenant files import
       cleanly.
+- [x] 14.2 An administrator confirms, for a whole import, that its addresses
+      came from the donors; a donor of that import then claims their record
+      with a one-time link. A withdrawal and a reversal end it at once
+      (AL-2671 FR-114).
 
 ## 15. WP14 — Rest of the restricted-worker foundation (#2687)
 

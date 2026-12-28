@@ -61,6 +61,45 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-fff227477a6c
 - **THEN** the database refuses both
 - **AND** row isolation between tenants inside `cms` remains the responsibility of Payload's access functions, tested with two tenants
 
+### Requirement: An Imported Donor Claims Their Record Only After An Administrator Confirmed The Import's Addresses
+
+A donor whose record an import wrote MUST be able to claim it with a one-time link to the imported address while an administrator's confirmation of that import's addresses is in force, and MUST NOT be able to claim it without one.
+
+#### Scenario: An imported donor claims their record
+
+- **GIVEN** an administrator confirmed the addresses of a committed import
+- **WHEN** a person signed in with a donor's imported address asks for their giving history and opens the link sent to that address
+- **THEN** their login is linked to the imported record and they see its gifts, marked as recorded outside Asym
+- **AND** no message left Core before they asked
+
+#### Scenario: Nobody confirmed the import
+
+- **WHEN** a person asks for the record of an import whose addresses nobody confirmed
+- **THEN** no link is made and the record stays unlinked
+- **AND** the answer is the same as for a confirmed import and for an address nobody holds
+
+#### Scenario: The confirmation is withdrawn while a link is open
+
+- **GIVEN** a donor of a confirmed import holds an unused link
+- **WHEN** an administrator withdraws the confirmation, or starts to reverse the import, and the donor then opens the link
+- **THEN** the link is refused and nothing is linked
+- **AND** a claim that finished before stays as it is
+
+### Requirement: An Administrator Confirms The Addresses Of A Whole Import
+
+A tenant administrator who holds the import capability MUST confirm the addresses of a whole import with a reason, and the database MUST audit it and read it when a claim is asked for, when its link is made and when the link is used. It MUST NOT link a login, send a message or change a donor's record, and it MUST NOT count for an address that is not one person's or that changed after the import.
+
+#### Scenario: Someone who may not confirm tries to
+
+- **WHEN** a person without the import capability, an administrator of another organization, or a support grant sends the confirmation
+- **THEN** the database refuses it and writes neither a confirmation nor an audit row
+
+#### Scenario: The address is not one person's
+
+- **GIVEN** the addresses of an import are confirmed
+- **WHEN** a request names a shared mailbox such as an office address, an organization's record, an archived person, or an address that changed after the import
+- **THEN** no link is made
+
 ### Requirement: An Open Page Ends With The Assignment It Was Rendered For
 
 An open page of Mission Control, the missionary workspace or Web Studio MUST stop showing its content within 3 seconds, while it is visible and the server answers within half a second, of the end of the assignment it was rendered for, or of its person's loss of the tenant administrator flag.

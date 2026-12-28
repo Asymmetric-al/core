@@ -75,6 +75,25 @@ atomicity, expiry/replay/wrong-purpose/wrong-principal rejection, contact-change
 stability and narrow protected reads. Direct native endpoint/provider proof
 remains required. Document publication and mock success cannot activate any lane.
 
+## Amendments
+
+- **28 December 2026 (AL-2671 FR-114): addresses that came from an import.**
+  The owner decided that an administrator plays a part when donors are
+  imported, and that a donor who answers a one-time link from their own mailbox
+  proves the address and sets up their account. For an address that an import
+  wrote, the "current source claim/link policy" is the administrator's statement,
+  for that whole import, that its addresses came from the donors. The statement
+  makes an address usable for a claim. It proves nothing about a person and
+  grants nothing: the donor's proof stays the fresh, single-use link to the
+  mailbox, and staff action is still not donor possession. The statement is read
+  when a claim is asked for, when its link is made and when the link is used, so
+  a withdrawal or a reversal of the import counts at once. It never counts for
+  a shared mailbox, an organization's record, an archived or restricted person,
+  or an address that changed after the import. Without the statement an imported
+  address opens no claim, and the public answer is the same in every case. A
+  claim made before a withdrawal stays, as this decision already says for a
+  later change of contact.
+
 ## Related contracts
 
 - [AL-504 documentation scope](https://github.com/Asymmetric-al/core/issues/504)

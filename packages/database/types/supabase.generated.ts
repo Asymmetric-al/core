@@ -20088,6 +20088,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      confirm_import_addresses: {
+        Args: {
+          p_action: string | null;
+          p_batch_id: string | null;
+          p_reason: string | null;
+        };
+        Returns: Json;
+      };
       confirm_payment_account_onboarding: {
         Args: {
           p_livemode: boolean | null;

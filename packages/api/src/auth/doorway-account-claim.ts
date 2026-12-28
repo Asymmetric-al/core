@@ -47,7 +47,7 @@ const claimPath = () => `${appBasePath()}/auth/claim`;
 const refusedClaimView = (): DoorwayView => ({
   title: "This link can’t be used",
   message:
-    "It may have expired, been used already, or been replaced by a newer one. Check whether your giving history is on your account before asking for another link.",
+    "It may have expired, been used already or been replaced by a newer one, or the organization’s record may have changed. Check whether your giving history is on your account. If it isn’t, ask for another link or contact the organization.",
   link: { href: claimPath(), label: "Check your request" },
 });
 

@@ -495,9 +495,11 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
   [
     "Refused after finding the caller's import: the seeded import is in another phase",
     [
+      "public.confirm_import_addresses(uuid, text, text)",
       "public.resume_import(uuid, text, text)",
       "public.reverse_import(uuid, text, text)",
       "public.start_import_dry_run(uuid)",
+      "tenant_guard.confirm_import_addresses(uuid, uuid, text, text)",
       "tenant_guard.resume_import(uuid, uuid, text, text)",
       "tenant_guard.reverse_import(uuid, uuid, text, text)",
       "tenant_guard.start_import_dry_run(uuid, uuid)",

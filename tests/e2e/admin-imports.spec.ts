@@ -83,6 +83,7 @@ function status(overrides: Partial<Status> = {}): Status {
     created_at: "2026-12-22T15:00:00Z",
     legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
     reversal: null,
+    addresses: null,
     ...overrides,
   };
 }

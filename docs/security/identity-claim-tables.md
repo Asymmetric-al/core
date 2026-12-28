@@ -215,3 +215,32 @@ claims there (status `expired`, `resolved_at` set) after locking them without
 waiting, so a login holds at most one open claim in an organization; a start
 that meets another of the login's starts under way, or an open claim the
 token step holds, records `claim_already_open` and opens nothing.
+
+## Since a donor can claim an imported record (AL-2671 FR-114)
+
+`20270357366594_al2671_imported_donor_claim.sql` lets an administrator confirm,
+for a whole import, that its addresses came from the donors.
+
+- `private.import_address_confirmations` holds one row for each import: the
+  statement (`donor_addresses_v1`), who made it, under which assignment and
+  when, and the same three facts for its withdrawal. A new confirmation after a
+  withdrawal replaces the row; every reason stays in `audit_logs`
+  (`import.addresses_confirmed`, `import.addresses_withdrawn`).
+- `tenant_guard.confirm_import_addresses(tenant, batch, action, reason)` is the
+  only writer. It needs a tenant administrator's staff assignment with
+  `imports.commit`. A confirmation needs an import that is being written or is
+  committed and that nobody began to reverse. A withdrawal is always accepted.
+- `private.donor_email_provenance` does not change: an imported address stays
+  `unproven`. `private.account_claim_donor` and `private.account_claim_donor_by_id`
+  report it as `staff` while `private.import_address_confirmed(tenant, donor)`
+  is true. Start, token step and redemption each read it, so a withdrawal or the
+  start of a reversal refuses a link that is still open.
+- It is true only for an active, unarchived, unrestricted individual whose
+  address is still the one the import wrote (revision 1) and is not a shared
+  mailbox name (`private.is_shared_mailbox_name`: `office`, `info`, `giving` and
+  the like, and reserved example domains).
+- A confirmation links nobody and sends nothing. A claim that finished stays
+  after a withdrawal.
+- A withdrawal also closes the pending claims whose donor it leaves without a
+  proven address (`status = 'expired'`), claim rows locked last, so confirming
+  the import again does not revive a link sent before.
