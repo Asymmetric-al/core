@@ -203,6 +203,7 @@ interface Row extends PlannedImport {
 
 interface Stored extends Reviewed {
   failedStartToken?: number;
+  filingGivenUp?: boolean;
   row: Row;
   confirmedRevision?: number;
   readonly mappings: { [key: string]: Json }[];
@@ -364,7 +365,7 @@ export function memoryWorld(
   const isBusy = (tenant: string) =>
     runningImport(tenant) !== undefined || firstImporter.has(tenant);
 
-  const stillFiling = async (tenant: string) => {
+  const stillFiling = async (tenant: string, id?: string) => {
     const requests = await workflows.requests();
 
     return requests.some((request) => {
@@ -372,7 +373,10 @@ export function memoryWorld(
 
       return (
         stored !== undefined &&
-        ["done", "needs_attention"].includes(stored.row.status) &&
+        (id === undefined || stored.row.id === id) &&
+        ENDED.has(stored.row.status) &&
+        stored.row.importing_stopped !== "authority_lost" &&
+        !stored.filingGivenUp &&
         request.tenant_id === tenant &&
         request.subject_type === "import" &&
         request.context.planRevision === stored.row.plan_revision &&
@@ -600,7 +604,48 @@ export function memoryWorld(
       revision: stored.row.revision + 1,
     };
 
-    return await requestNext(stored.row.tenant_id);
+    const { row } = stored;
+
+    if (
+      code !== "authority_lost" &&
+      unfiledOf(stored).length > 0 &&
+      !(await stillFiling(row.tenant_id, row.id))
+    ) {
+      const requests = await workflows.requests();
+
+      const chunk =
+        1 +
+        Math.max(
+          0,
+          ...requests.flatMap((request) =>
+            request.tenant_id === row.tenant_id &&
+            request.subject_type === "import" &&
+            request.subject_id === row.id &&
+            request.context.planRevision === row.plan_revision
+              ? [whole.parse(request.context.chunk)]
+              : [],
+          ),
+        );
+
+      const filing = await workflows.create({
+        tenantId: row.tenant_id,
+        productArea: "imports-migration",
+        workflowName: "workflows/chunk.requested",
+        subject: { type: "import", id: row.id },
+        idempotencyKey: `workflow-chunk/import/${row.id}/${row.plan_revision}/${chunk}`,
+        context: {
+          planRevision: row.plan_revision ?? 0,
+          chunk,
+          actorId: row.acting_profile_id ?? "",
+        },
+      });
+
+      await requestNext(row.tenant_id);
+
+      return filing;
+    }
+
+    return await requestNext(row.tenant_id);
   };
 
   const beginStop = (stored: Stored, code: string) => {
@@ -633,8 +678,8 @@ export function memoryWorld(
     return isWritten ? undefined : await requestLookUp(stored);
   };
 
-  const failureOf = ({ row }: Stored) => {
-    const code = row.importing_stopped;
+  const failureOf = ({ row, filingGivenUp }: Stored) => {
+    const code = filingGivenUp ? "repeated_failure" : row.importing_stopped;
 
     return row.finished_at !== null &&
       (code === "repeated_failure" || code === "write_not_confirmed")
@@ -703,11 +748,27 @@ export function memoryWorld(
       call.status === "processing" ||
       (call.status !== "dead_letter" &&
         (!isNewest || own?.status === "completed")) ||
-      (!RUNNING.has(row.status) && row.status !== "waiting_to_start") ||
+      (!RUNNING.has(row.status) &&
+        row.status !== "waiting_to_start" &&
+        !(ENDED.has(row.status) && call.status === "dead_letter")) ||
       isAtWork ||
       (await hasOpenRequest(row.id, call.id))
     ) {
       return false;
+    }
+
+    if (ENDED.has(row.status)) {
+      if (
+        row.importing_stopped === "authority_lost" ||
+        stored.filingGivenUp ||
+        unfiledOf(stored).length === 0
+      ) {
+        return false;
+      }
+
+      stored.filingGivenUp = true;
+
+      return true;
     }
 
     if (row.status === "waiting_to_start") {
@@ -831,13 +892,21 @@ export function memoryWorld(
 
     if (name === "read_import_duplicates") {
       const wanted = z.array(whole).parse(args.p_rows);
+      const waiting = await stillFiling(tenant, stored.row.id);
+
+      const unfiled =
+        ENDED.has(stored.row.status) && !waiting ? unfiledOf(stored) : [];
 
       return {
         data: {
           outcome: "found",
           tenant_id: tenant,
           plan_revision: stored.row.plan_revision,
-          waiting: unfiledOf(stored).length > 0,
+          waiting,
+          unfinished: unfiled.length > 0,
+          unfiled: unfiled.flatMap(({ row }) =>
+            wanted.includes(row) ? [row] : [],
+          ),
           fitted: wanted.flatMap((number) => {
             const ids = stored.plans
               .get(stored.row.plan_revision ?? 0)
@@ -1096,9 +1165,13 @@ export function memoryWorld(
     const hasRight = isProved(row.acting_assignment_id);
 
     if (
-      ["stopped", "failed"].includes(row.status) ||
-      (row.status === "needs_attention" && row.importing_stopped !== null) ||
-      (ENDED.has(row.status) && !hasRight)
+      ENDED.has(row.status) &&
+      (!hasRight ||
+        stored.filingGivenUp ||
+        (row.importing_stopped !== null &&
+          (call.status === "dead_letter" ||
+            call.lease_expires_at === null ||
+            !(await stillFiling(row.tenant_id, row.id)))))
     ) {
       return "ended";
     }
@@ -1360,6 +1433,26 @@ export function memoryWorld(
     const { row, plans, outcomes } = stored;
 
     if (name === "request_waiting_import") {
+      if (
+        ENDED.has(row.status) &&
+        call.status === "dead_letter" &&
+        !requests.some(
+          (next) =>
+            next.subject_type === "import" &&
+            next.subject_id === row.id &&
+            next.created_at > call.created_at,
+        ) &&
+        (await closeGivenUp(stored, call, { p_held_token: null }))
+      ) {
+        return {
+          data: {
+            tenant_id: tenant,
+            outcome: "nothing_to_request",
+            ...failureOf(stored),
+          },
+        };
+      }
+
       const running = runningImport(tenant);
 
       const next =
@@ -1382,6 +1475,7 @@ export function memoryWorld(
           outcome: "found",
           tenant_id: tenant,
           is_waiting: row.status === "waiting_to_start",
+          is_filing: await stillFiling(tenant, row.id),
           is_stopping: row.status === "stopping",
           has_ended:
             ["stopped", "failed"].includes(row.status) ||
@@ -1432,9 +1526,13 @@ export function memoryWorld(
 
         await askToStop(stored, text.parse(args.p_code));
 
+        const closed = (await stillFiling(tenant, row.id))
+          ? "filing"
+          : "stopped";
+
         return {
           data: {
-            outcome: stored.row.status === "stopping" ? "stopping" : "stopped",
+            outcome: stored.row.status === "stopping" ? "stopping" : closed,
             tenant_id: tenant,
           },
         };
@@ -1498,6 +1596,7 @@ export function memoryWorld(
 
     const planned = [...plan.rows.values()].filter(
       (staged) =>
+        !ENDED.has(row.status) &&
         staged.position > from &&
         staged.position <= from + size &&
         isToWrite(staged),
@@ -1536,6 +1635,7 @@ export function memoryWorld(
           outcome: "settled",
           tenant_id: tenant,
           reason: stored.row.importing_stopped,
+          is_filing: await stillFiling(tenant, row.id),
         },
       };
     }
@@ -1626,6 +1726,7 @@ export function memoryWorld(
           tenant_id: tenant,
           row_count: row.row_count,
           is_stopping: isStopping,
+          is_filing: ENDED.has(stored.row.status),
           is_replay: row.handed_out_to >= from + size,
           plan_revision: row.plan_revision,
           confirmed_on: row.confirmed_at?.slice(0, 10) ?? null,

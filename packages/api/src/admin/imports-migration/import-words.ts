@@ -680,6 +680,12 @@ export const DUPLICATE_WORDS: Readonly<
   },
 };
 
+export const FILING_UNFINISHED =
+  "The list of possible duplicates wasn't finished. The people you added stay added.";
+
+export const DUPLICATE_UNFINISHED =
+  "The check for a possible duplicate wasn't finished for this person.";
+
 export const FILING_WORDS =
   "The list of possible duplicates isn't finished yet. The people you added stay added.";
 

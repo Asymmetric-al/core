@@ -15,9 +15,9 @@
 --    look up. give_up_running_import gives an import one look-up after its request was given up,
 --    and ends it without one the second time. look_up_requested stores that it had its look-up.
 --    part_saved stores that a part of a row was saved, so that the end can say so.
--- 4. The place of a ministry is held by importing and stopping, and is freed in the transaction
---    that leaves them. An import that is importing never has a stored reason any more, so
---    paused_import_still_writes is gone.
+-- 4. A ministry's place stays occupied while the import runs, stops or has an open filing.
+--    The next start can be requested as soon as writing ends. It waits for the filing to close.
+--    An import that is importing has no stored reason, so paused_import_still_writes is gone.
 -- 5. The human command end_data_import: cancel before any row was handed out, stop afterwards.
 --    It works while the kind is switched off. It answers with the request that is to be sent now.
 -- 6. Three worker entries. stop_claimed_import checks the worker token before storing a stop.
@@ -27,12 +27,12 @@
 -- 7. The net below: public.list_given_up_import_starts names a request that was given up at any
 --    batch, not only at the first, and still reads the ledger alone. request_waiting_import then
 --    does the same as give_up_import for the import that runs in that ministry.
--- 8. hold_import answers ended for an import that ended early, so a late event is quiet. An
---    import that ended with every row decided is still held while the right is intact, because
---    its possible duplicates are filed afterwards.
+-- 8. After an early end, hold_import allows only the open filing, while the right is intact.
+--    If the last writing request was closed, end_import requests a fresh chunk for the filing.
+--    filing_given_up records that recovery reported an abandoned filing.
 -- 9. list_sweep_artifacts: the rows of an import are in use only while it waits, runs or is
 --    stopping, or while the job files possible duplicates. private.imports_deletion_rule_version is 4.
---    Reviewed digest: 3cc46fb0f7d8b0704e8b4e1e7f9a6590efbd3023843630eda00b26cbbf996df1
+--    Reviewed digest: 686bc703d59b5ab1447492684bf30a7ae441b3e297e53d855fb4988beb3f4cb3
 -- 10. needs_attention stays terminal here: the way back to importing comes with the command that
 --    resumes an import.
 --
@@ -64,6 +64,8 @@ ALTER TABLE public.imports_migration_imports
   ADD COLUMN failed_start_token bigint CHECK (failed_start_token > 0),
   ADD CONSTRAINT imports_migration_imports_writing_check
     CHECK (writing_token IS NULL OR (writing_token > 0 AND handed_out_to > 0 AND status IN ('importing', 'stopping'))),
+  ADD COLUMN filing_given_up boolean NOT NULL DEFAULT false
+    CHECK (NOT filing_given_up OR (finished_at IS NOT NULL AND written_count > 0)),
   ADD COLUMN look_up_requested boolean NOT NULL DEFAULT false,
   ADD COLUMN part_saved boolean NOT NULL DEFAULT false,
   ADD COLUMN kept_saved_count integer NOT NULL DEFAULT 0 CHECK (kept_saved_count BETWEEN 0 AND kept_outcome_count),
@@ -227,6 +229,7 @@ SELECT fields.record_type, fields.field_key, surfaces.surface, false, false, fal
     ('imports_migration_imports', 'handed_out_to'),
     ('imports_migration_imports', 'writing_token'),
     ('imports_migration_imports', 'failed_start_token'),
+    ('imports_migration_imports', 'filing_given_up'),
     ('imports_migration_imports', 'look_up_requested'),
     ('imports_migration_imports', 'part_saved'),
     ('imports_migration_imports', 'kept_saved_count'),
@@ -296,8 +299,8 @@ DECLARE
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
     'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count', 'kept_saved_count',
     'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
-    'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'failed_start_token', 'look_up_requested', 'part_saved', 'name', 'file_name'];
-  v_when_finished text[] := ARRAY['name', 'file_name'];
+    'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'failed_start_token', 'filing_given_up', 'look_up_requested', 'part_saved', 'name', 'file_name'];
+  v_when_finished text[] := ARRAY['name', 'file_name', 'filing_given_up'];
   v_new jsonb;
   v_old jsonb;
   v_planned integer;
@@ -343,6 +346,7 @@ BEGIN
          AND (OLD.status = 'stopping' AND NEW.status <> 'stopping') IS NOT TRUE)
      OR (NEW.writing_token IS NOT NULL AND NEW.writing_token IS DISTINCT FROM OLD.writing_token
          AND (OLD.status <> 'importing' OR NEW.status <> 'importing'))
+     OR (OLD.filing_given_up AND NOT NEW.filing_given_up)
      OR (OLD.look_up_requested AND NOT NEW.look_up_requested)
      OR (NEW.checking_revision = OLD.checking_revision
          AND NEW.checking_assignment_id IS DISTINCT FROM OLD.checking_assignment_id)
@@ -510,6 +514,73 @@ BEGIN
 
   RETURN NEW;
 END;
+$$;
+
+CREATE FUNCTION tenant_guard.unfiled_import_rows(p_import public.imports_migration_imports)
+RETURNS SETOF integer
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT s.row_number
+    FROM public.imports_migration_staged_rows AS s
+    JOIN public.imports_migration_row_outcomes AS o
+      ON o.tenant_id = s.tenant_id AND o.environment = s.environment
+     AND o.import_id = s.import_id AND o.row_number = s.row_number
+   WHERE s.tenant_id = p_import.tenant_id AND s.environment = p_import.environment
+     AND s.import_id = p_import.id AND s.plan_revision = p_import.plan_revision
+     AND s.planned = 'new' AND s.reason_code IS NOT NULL
+     AND o.outcome = 'added'
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_row_duplicates AS d
+        WHERE d.tenant_id = s.tenant_id AND d.environment = s.environment
+          AND d.import_id = s.import_id AND d.row_number = s.row_number);
+$$;
+ALTER FUNCTION tenant_guard.unfiled_import_rows(public.imports_migration_imports) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.unfiled_import_rows(public.imports_migration_imports)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.unfiled_import_rows(public.imports_migration_imports) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.import_still_files_duplicates(p_tenant_id uuid, p_import_id uuid DEFAULT NULL::uuid)
+RETURNS boolean
+LANGUAGE sql
+ STABLE
+SET search_path = ''
+AS $$
+  WITH active AS MATERIALIZED (
+    SELECT CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                THEN r.subject_id::uuid END AS import_id,
+           r.context ->> 'planRevision' AS plan_revision
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.workflow_name = 'workflows/chunk.requested'
+       AND r.subject_type = 'import'
+       AND (p_import_id IS NULL OR r.subject_id = p_import_id::text)
+       AND r.status <> 'dead_letter'
+       AND r.lease_expires_at IS NOT NULL
+  )
+  SELECT EXISTS (
+    SELECT
+      FROM active AS a
+      JOIN public.imports_migration_imports AS i
+        ON i.tenant_id = p_tenant_id AND i.environment = (SELECT private.imports_environment())
+       AND i.id = a.import_id AND i.plan_revision::text = a.plan_revision
+      JOIN public.imports_migration_staged_rows AS s
+        ON s.tenant_id = i.tenant_id AND s.environment = i.environment
+       AND s.import_id = i.id AND s.plan_revision = i.plan_revision
+      JOIN public.imports_migration_row_outcomes AS o
+        ON o.tenant_id = s.tenant_id AND o.environment = s.environment
+       AND o.import_id = s.import_id AND o.row_number = s.row_number
+     WHERE i.status IN ('done', 'needs_attention', 'stopped', 'failed')
+       AND i.importing_stopped IS DISTINCT FROM 'authority_lost'
+       AND NOT i.filing_given_up
+       AND s.planned = 'new' AND s.reason_code IS NOT NULL
+       AND o.outcome = 'added'
+       AND NOT EXISTS (
+         SELECT FROM public.imports_migration_row_duplicates AS d
+          WHERE d.tenant_id = s.tenant_id AND d.environment = s.environment
+            AND d.import_id = s.import_id AND d.row_number = s.row_number));
 $$;
 
 CREATE FUNCTION tenant_guard.import_chunk_size(p_import public.imports_migration_imports)
@@ -686,6 +757,9 @@ DECLARE
   v_code text := coalesce(p_code, p_import.importing_stopped);
   v_part boolean;
   v_written boolean;
+  v_chunk integer;
+  v_request uuid;
+  v_next uuid;
 BEGIN
   v_part := p_wrote_part IS NOT FALSE
     OR (p_import.not_filled_in_count > 0 AND EXISTS (
@@ -722,7 +796,30 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  RETURN tenant_guard.request_next_import(p_import.tenant_id);
+  -- A delivery that was given up cannot carry the filing. Give it a fresh chunk after
+  -- all prior deliveries, so a completed lease never replays the last write as a filing.
+  IF p_import.written_count > 0 AND v_code <> 'authority_lost'
+     AND NOT tenant_guard.import_still_files_duplicates(p_import.tenant_id, p_import.id)
+     AND EXISTS (SELECT FROM tenant_guard.unfiled_import_rows(p_import)) THEN
+    SELECT coalesce(pg_catalog.max((r.context ->> 'chunk')::integer), 0) + 1
+      INTO v_chunk
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = p_import.tenant_id AND r.subject_type = 'import'
+       AND r.subject_id = p_import.id::text
+       AND r.context ->> 'planRevision' = p_import.plan_revision::text;
+
+    INSERT INTO public.workflow_dispatch_requests (
+      tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context
+    ) VALUES (
+      p_import.tenant_id, 'imports-migration', 'workflows/chunk.requested', 'import', p_import.id::text,
+      'workflow-chunk/import/' || p_import.id::text || '/' || p_import.plan_revision::text || '/' || v_chunk::text,
+      pg_catalog.jsonb_build_object(
+        'planRevision', p_import.plan_revision, 'chunk', v_chunk, 'actorId', p_import.acting_profile_id)
+    ) RETURNING id INTO v_request;
+  END IF;
+
+  v_next := tenant_guard.request_next_import(p_import.tenant_id);
+  RETURN coalesce(v_request, v_next);
 END;
 $$;
 ALTER FUNCTION tenant_guard.end_import(public.imports_migration_imports, text, integer, boolean) OWNER TO postgres;
@@ -898,7 +995,7 @@ BEGIN
                           OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))) THEN 'in_use'
            WHEN k.artifact_class = 'run_staging'
                 AND i.status IN ('waiting_to_start', 'importing', 'stopping') THEN 'in_use'
-           WHEN k.artifact_class = 'run_staging' AND i.status IN ('done', 'needs_attention')
+           WHEN k.artifact_class = 'run_staging' AND i.status IN ('done', 'needs_attention', 'stopped', 'failed')
                 AND tenant_guard.import_still_files_duplicates(i.tenant_id, i.id) THEN 'in_use'
            WHEN k.artifact_class = 'run_staging' AND i.status NOT IN ('stopped', 'failed') AND EXISTS (
              SELECT FROM public.imports_migration_held_rows AS h
@@ -1031,10 +1128,12 @@ BEGIN
     RETURN;
   END IF;
 
-  -- An import that ended with every row decided is still held: possible duplicates are filed then.
-  IF import.status IN ('stopped', 'failed')
-     OR (import.status = 'needs_attention' AND import.importing_stopped IS NOT NULL)
-     OR (import.status IN ('done', 'needs_attention') AND v_proved IS NOT TRUE) THEN
+  -- After an early end only the open filing may proceed. No row write has a token then.
+  IF import.finished_at IS NOT NULL AND (
+       v_proved IS NOT TRUE OR import.filing_given_up OR
+       (import.importing_stopped IS NOT NULL AND (
+          v_request.lease_expires_at IS NULL OR v_request.status = 'dead_letter'
+          OR NOT tenant_guard.import_still_files_duplicates(p_tenant_id, import.id)))) THEN
     outcome := 'ended';
     RETURN;
   END IF;
@@ -1501,7 +1600,7 @@ BEGIN
      OR (v_import.importing_stopped = v_code AND v_import.status IN ('needs_attention', 'stopped'))
      OR (p_wish = 'stop' AND v_import.status = 'stopping') THEN
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token', 'request', NULL);
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token' - 'filing_given_up', 'request', NULL);
   END IF;
 
   IF v_import.status IN ('done', 'needs_attention', 'stopped', 'failed') THEN
@@ -1538,7 +1637,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'recorded',
-    'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token',
+    'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token' - 'filing_given_up',
     'request', (
       SELECT pg_catalog.jsonb_build_object('id', r.id, 'import_id', r.subject_id, 'context', r.context)
         FROM public.workflow_dispatch_requests AS r
@@ -1662,7 +1761,7 @@ BEGIN
           WHERE j.import_id IS NULL));
 
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token', 'request_id', v_request_id);
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token' - 'filing_given_up', 'request_id', v_request_id);
   END IF;
 
   PERFORM pg_catalog.pg_advisory_xact_lock(
@@ -1859,7 +1958,7 @@ BEGIN
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token', 'request_id', v_request_id);
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token' - 'filing_given_up', 'request_id', v_request_id);
 END;
 $$;
 
@@ -1896,7 +1995,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
-    'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token',
+    'import', pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token' - 'filing_given_up',
     'time_zone', private.imports_ministry_time_zone(v_import.tenant_id),
     'stopped_for', CASE WHEN v_import.importing_stopped = 'authority_lost'
                         THEN tenant_guard.import_person_name(v_import.tenant_id, v_import.confirmed_by) END,
@@ -2073,6 +2172,83 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_duplicates(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_rows jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_filing boolean;
+  v_unfinished boolean;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  v_filing := v_import.finished_at IS NOT NULL AND tenant_guard.import_still_files_duplicates(p_tenant_id, p_import_id);
+  v_unfinished := v_import.finished_at IS NOT NULL AND NOT v_filing
+    AND EXISTS (SELECT FROM tenant_guard.unfiled_import_rows(v_import));
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'plan_revision', v_import.plan_revision,
+    'waiting', v_filing,
+    'unfinished', v_unfinished,
+    'unfiled', CASE WHEN v_unfinished AND pg_catalog.jsonb_array_length(p_rows) > 0 THEN (
+      SELECT coalesce(pg_catalog.jsonb_agg(u.row_number ORDER BY u.row_number), '[]'::jsonb)
+        FROM tenant_guard.unfiled_import_rows(v_import) AS u(row_number)
+       WHERE u.row_number IN (SELECT w.value::integer FROM pg_catalog.jsonb_array_elements_text(p_rows) AS w(value))
+    ) ELSE '[]'::jsonb END,
+    'fitted', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object('row', s.row_number, 'record_ids', s.fitted_record_ids)
+               ORDER BY s.row_number), '[]'::jsonb)
+        FROM pg_catalog.jsonb_array_elements_text(p_rows) AS wanted (value)
+        JOIN public.imports_migration_staged_rows AS s
+          ON s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.row_number = wanted.value::integer
+       WHERE s.fitted_record_ids IS NOT NULL),
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', d.row_number, 'added_record_id', o.added_record_id,
+                 'duplicate_id', d.duplicate_id, 'duplicate_kind', d.duplicate_kind,
+                 'other_record_id', d.other_record_id)
+               ORDER BY d.row_number), '[]'::jsonb)
+        FROM public.imports_migration_row_duplicates AS d
+        JOIN public.imports_migration_row_outcomes AS o
+          ON o.tenant_id = d.tenant_id
+         AND o.environment = d.environment
+         AND o.import_id = d.import_id
+         AND o.row_number = d.row_number
+       WHERE d.tenant_id = v_import.tenant_id
+         AND d.environment = v_import.environment
+         AND d.import_id = v_import.id
+         AND d.row_number IN (SELECT wanted.value::integer FROM pg_catalog.jsonb_array_elements_text(p_rows) AS wanted)
+         AND d.duplicate_id IS NOT NULL));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_job(
   p_tenant_id uuid,
   p_dispatch_request_id uuid
@@ -2202,7 +2378,7 @@ BEGIN
                  'chosen', coalesce(s.decision = 'use_match' AND s.reason_code <> 'address_from_service', false))
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
-       WHERE v_kind = 'import'
+       WHERE v_kind = 'import' AND v_import.finished_at IS NULL
          AND NOT s.omitted_at_confirmation
          AND s.tenant_id = v_import.tenant_id
          AND s.environment = v_import.environment
@@ -2301,6 +2477,7 @@ BEGIN
     'tenant_id', v_import.tenant_id,
     'row_count', v_import.row_count,
     'is_stopping', v_is_stopping,
+    'is_filing', v_import.finished_at IS NOT NULL,
     'is_replay', v_replay,
     'plan_revision', v_import.plan_revision,
     'confirmed_on', (v_import.confirmed_at AT TIME ZONE 'UTC')::date,
@@ -2365,7 +2542,8 @@ BEGIN
                                    AND c.item ->> 'field' = ANY (v_left_out))) END END
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
-       WHERE s.tenant_id = v_import.tenant_id
+       WHERE v_import.finished_at IS NULL
+         AND s.tenant_id = v_import.tenant_id
          AND s.environment = v_import.environment
          AND s.import_id = v_import.id
          AND s.plan_revision = v_import.plan_revision
@@ -2547,11 +2725,12 @@ AS $$
 DECLARE
   v_status text;
   v_stopped text;
+  v_id uuid;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT i.status, i.importing_stopped
-    INTO v_status, v_stopped
+  SELECT i.status, i.importing_stopped, i.id
+    INTO v_status, v_stopped, v_id
     FROM public.workflow_dispatch_requests AS r
     JOIN public.imports_migration_imports AS i
       ON i.tenant_id = r.tenant_id
@@ -2569,6 +2748,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found', 'tenant_id', p_tenant_id, 'is_waiting', v_status = 'waiting_to_start',
     'is_stopping', v_status = 'stopping',
+    'is_filing', v_status IN ('done', 'needs_attention', 'stopped', 'failed') AND tenant_guard.import_still_files_duplicates(p_tenant_id, v_id),
     'has_ended', v_status IN ('stopped', 'failed') OR (v_status = 'needs_attention' AND v_stopped IS NOT NULL));
 END;
 $$;
@@ -2682,7 +2862,9 @@ BEGIN
      AND i.id = v_import.id;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', CASE WHEN v_status = 'stopping' THEN 'stopping' ELSE 'stopped' END, 'tenant_id', p_tenant_id);
+    'outcome', CASE WHEN v_status = 'stopping' THEN 'stopping'
+                    WHEN tenant_guard.import_still_files_duplicates(p_tenant_id, v_import.id) THEN 'filing'
+                    ELSE 'stopped' END, 'tenant_id', p_tenant_id);
 END;
 $$;
 
@@ -2718,6 +2900,24 @@ BEGIN
 
   IF NOT FOUND THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  -- A delivery that died before reporting an abandoned filing is picked up by the scan.
+  IF EXISTS (
+    SELECT FROM public.workflow_dispatch_requests AS r
+      JOIN public.imports_migration_imports AS i
+        ON i.tenant_id = r.tenant_id AND i.id::text = r.subject_id AND i.environment = private.imports_environment()
+     WHERE r.id = p_dispatch_request_id AND r.tenant_id = p_tenant_id AND r.status = 'dead_letter'
+       AND i.finished_at IS NOT NULL AND NOT i.filing_given_up AND i.written_count > 0
+       AND NOT EXISTS (
+         SELECT FROM public.workflow_dispatch_requests AS next
+          WHERE next.tenant_id = r.tenant_id AND next.subject_id = r.subject_id
+            AND next.subject_type = r.subject_type AND next.created_at > r.created_at)) THEN
+    v_answer := tenant_guard.give_up_import(p_tenant_id, p_dispatch_request_id, NULL);
+    IF v_answer ? 'failure' THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'nothing_to_request', 'tenant_id', p_tenant_id, 'failure', v_answer -> 'failure');
+    END IF;
   END IF;
 
   -- The request may be one of an import that is over. The import that runs is the one to help.
@@ -2849,7 +3049,8 @@ BEGIN
      AND i.environment = v_import.environment
      AND i.id = v_import.id;
 
-  RETURN pg_catalog.jsonb_build_object('outcome', 'settled', 'tenant_id', p_tenant_id, 'reason', v_reason);
+  RETURN pg_catalog.jsonb_build_object('outcome', 'settled', 'tenant_id', p_tenant_id, 'reason', v_reason,
+    'is_filing', tenant_guard.import_still_files_duplicates(p_tenant_id, v_import.id));
 END;
 $$;
 REVOKE ALL ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean)
@@ -2929,7 +3130,9 @@ BEGIN
    WHERE i.tenant_id = p_tenant_id
      AND i.environment = private.imports_environment()
      AND i.id::text = v_request.subject_id
-     AND i.status IN ('waiting_to_start', 'importing', 'stopping')
+     AND i.plan_revision::text = v_request.context ->> 'planRevision'
+     AND (i.status IN ('waiting_to_start', 'importing', 'stopping')
+          OR (v_request.status = 'dead_letter' AND i.finished_at IS NOT NULL AND NOT i.filing_given_up))
      FOR UPDATE OF i;
 
   IF NOT FOUND
@@ -2945,6 +3148,21 @@ BEGIN
                AND l.dispatch_request_id = p_dispatch_request_id
                AND l.fencing_token = p_held_token) IS NOT TRUE) THEN
     RETURN v_unchanged;
+  END IF;
+
+  IF v_import.finished_at IS NOT NULL THEN
+    IF v_import.importing_stopped = 'authority_lost'
+       OR NOT EXISTS (SELECT FROM tenant_guard.unfiled_import_rows(v_import)) THEN
+      RETURN v_unchanged;
+    END IF;
+
+    UPDATE public.imports_migration_imports AS i
+       SET filing_given_up = true
+     WHERE i.tenant_id = p_tenant_id AND i.environment = v_import.environment AND i.id = v_import.id;
+
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'given_up', 'tenant_id', p_tenant_id,
+      'failure', pg_catalog.jsonb_build_object('import_id', v_import.id, 'code', 'repeated_failure'));
   END IF;
 
   IF v_import.status = 'waiting_to_start' THEN

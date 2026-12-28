@@ -13730,6 +13730,16 @@
         "public": "---",
         "export": "---"
       },
+      "filing_given_up": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "look_up_requested": {
         "type": "boolean",
         "nullable": false,

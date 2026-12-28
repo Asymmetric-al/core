@@ -75,6 +75,8 @@ import {
   FILE_STATE_WORDS,
   FILE_STOPPED_WORDS,
   DUPLICATE_WORDS,
+  DUPLICATE_UNFINISHED,
+  FILING_UNFINISHED,
   FILING_WORDS,
   GROUP_WORDS,
   HELD_ROW_WORDS,
@@ -1258,21 +1260,31 @@ export function createImportQueries({
       stopped_for: person,
       time_zone: zone,
     }: FoundImport,
-    asked: { readonly isFiling: boolean; readonly mayPrepare: boolean },
+    asked: {
+      readonly filing: boolean | "unfinished";
+      readonly mayPrepare: boolean;
+    },
   ): Promise<string | undefined> => {
     if (record.status === "waiting_to_start") {
       return `${await whyWaiting(caller, record, waitsFor, zone)} ${IMPORT_WORDS.canLeave}`;
     }
 
-    return asked.isFiling
-      ? FILING_WORDS
-      : noticeOf(
-          record,
-          asked.mayPrepare,
-          record.confirmed && mapping === null,
-          person,
-          zone,
-        );
+    const notice = noticeOf(
+      record,
+      asked.mayPrepare,
+      record.confirmed && mapping === null,
+      person,
+      zone,
+    );
+
+    if (asked.filing === false) {
+      return notice;
+    }
+
+    const words =
+      asked.filing === "unfinished" ? FILING_UNFINISHED : FILING_WORDS;
+
+    return notice === undefined ? words : `${notice} ${words}`;
   };
 
   const sourcesFor = async (
@@ -1302,15 +1314,13 @@ export function createImportQueries({
         };
   };
 
-  const isFiling = async (
+  const filingState = async (
     { subject, assignment }: ReviewCaller,
-    record: ImportRecord,
-  ): Promise<boolean | Refused> => {
-    const { id, status } = record;
-
+    { id, status, written }: ImportRecord,
+  ): Promise<boolean | "unfinished" | Refused> => {
     if (
-      (status !== "done" && status !== "needs_attention") ||
-      !isEveryRowDecided(record)
+      written === 0 ||
+      !["done", "needs_attention", "stopped", "failed"].includes(status)
     ) {
       return false;
     }
@@ -1320,14 +1330,18 @@ export function createImportQueries({
       subject.tenantId,
     ).readDuplicates(id, []);
 
-    return found.outcome === "refused" ? found : found.waiting;
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    return found.unfinished ? "unfinished" : found.waiting;
   };
 
   const duplicatesOf = async (
     { subject, assignment }: ReviewCaller,
     importId: string,
     listed: readonly { readonly row: ReviewRow }[],
-  ): Promise<ReadonlyMap<number, DuplicateSight> | Refused> => {
+  ): Promise<ReadonlyMap<number, DuplicateSight | "unfinished"> | Refused> => {
     const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
       reason === null ? [] : [row],
     );
@@ -1341,9 +1355,19 @@ export function createImportQueries({
       subject.tenantId,
     ).readDuplicates(importId, rows);
 
-    return found.outcome === "refused"
-      ? found
-      : await readDuplicateSights(owners, subject, found.rows);
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    const shown = new Map<number, DuplicateSight | "unfinished">(
+      await readDuplicateSights(owners, subject, found.rows),
+    );
+
+    for (const row of found.unfiled) {
+      shown.set(row, "unfinished");
+    }
+
+    return shown;
   };
 
   const fieldsFor = async (subject: AccessSubject) =>
@@ -1723,7 +1747,7 @@ export function createImportQueries({
       return sources;
     }
 
-    const filing = await isFiling(caller, record);
+    const filing = await filingState(caller, record);
     const possibleEnd = endFor(record);
 
     const mayEnd =
@@ -1731,7 +1755,7 @@ export function createImportQueries({
         ? undefined
         : await decide(subject, { key: "imports.run" });
 
-    if (filing !== true && filing !== false) {
+    if (filing !== true && filing !== false && filing !== "unfinished") {
       return filing;
     }
 
@@ -1788,10 +1812,10 @@ export function createImportQueries({
       confirmUnchecked:
         mayRun?.allowed === false && mayRun.reason !== "not_held",
       notice: await noticeFor(caller, found, {
-        isFiling: filing,
+        filing,
         mayPrepare: prepares,
       }),
-      filing,
+      filing: filing === true,
       rowsUnsure: mayHaveSavedMore(record) && !isEveryRowDecided(record),
       end: mayEnd?.allowed === true ? possibleEnd : undefined,
       endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
@@ -2105,8 +2129,20 @@ export function createImportQueries({
         rows: listed.map(({ row, sights }) => {
           const duplicate = duplicates.get(row.row);
 
+          const result = outcomeRow(row, outcome, sights, {
+            fields,
+            seesCells,
+          });
+
+          if (duplicate === "unfinished") {
+            return {
+              ...result,
+              notes: [...result.notes, DUPLICATE_UNFINISHED],
+            };
+          }
+
           return {
-            ...outcomeRow(row, outcome, sights, { fields, seesCells }),
+            ...result,
             ...(duplicate !== undefined && {
               duplicate: {
                 ...DUPLICATE_WORDS[duplicate.kind],

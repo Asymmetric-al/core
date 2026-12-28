@@ -32,11 +32,13 @@ Confirm accepts the rows omitted at confirmation as its last argument. The seven
 | `tenant_guard.import_has_unknown_rows(public.imports_migration_imports)`                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.import_is_being_written(public.imports_migration_imports)`                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.import_person_name(uuid, uuid)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.import_still_files_duplicates(uuid, uuid)`                                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid)`                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.read_data_import(uuid, uuid)`                                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.read_import_chunk(uuid, uuid, bigint)`                                            | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_import_chunk_sources(uuid, uuid, bigint)`                                    | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.read_import_duplicates(uuid, uuid, uuid, uuid, jsonb)`                            | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_import_job(uuid, uuid)`                                                      | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_waiting_import(uuid, uuid)`                                                  | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.record_import_outcomes(uuid, uuid, bigint, jsonb)`                                | DEFINER  | `tenant_guard` (owner), `service_role`  |
@@ -47,6 +49,7 @@ Confirm accepts the rows omitted at confirmation as its last argument. The seven
 | `tenant_guard.start_waiting_import(uuid, uuid)`                                                 | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.stop_claimed_import(uuid, uuid, bigint, text)`                                    | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.stop_import_job(uuid, uuid, text, boolean)`                                       | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.unfiled_import_rows(public.imports_migration_imports)`                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.paused_import_still_writes(uuid)`                                                 | INVOKER  | none (dropped)                          |
 | `tenant_guard.stop_import(public.imports_migration_imports, text)`                              | INVOKER  | none (dropped)                          |
 | `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)`                | INVOKER  | none (dropped)                          |

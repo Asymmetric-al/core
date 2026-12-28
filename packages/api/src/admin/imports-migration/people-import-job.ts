@@ -516,7 +516,7 @@ export function createPeopleImportJob({
       async () => await stopImport(client, ref, code, isStartCheck),
     );
 
-    if (answer === "stopping") {
+    if (answer === "stopping" || answer === "filing") {
       return await carrier.boundaryCheck(ref, client);
     }
 
@@ -689,6 +689,19 @@ export function createPeopleImportJob({
       return unfiled;
     }
 
+    const { authority } = await carrier.checkAuthority(work.tenantId, {
+      actingPerson,
+      needs: [{ key: "imports.run" }],
+    });
+
+    if (authority === "lost") {
+      return { more: false };
+    }
+
+    if (authority === "unknown") {
+      throw new Error("temporarily_unavailable");
+    }
+
     const recorded = await usable(
       work,
       await runImportsStep(
@@ -840,6 +853,10 @@ export function createPeopleImportJob({
         work.subject.id,
         settled.reason,
       );
+
+      if (settled.is_filing) {
+        return await finish(work, actingPerson, records, outcomes);
+      }
     }
 
     return {
@@ -928,7 +945,7 @@ export function createPeopleImportJob({
         return refusedFor("import_ended");
       }
 
-      if (state === "stopping") {
+      if (state === "stopping" || state === "filing") {
         return await carrier.boundaryCheck(ref, client);
       }
 
@@ -1009,6 +1026,10 @@ export function createPeopleImportJob({
 
         if (isClosed(chunk)) {
           return { stopped: closedReason(chunk), actorId };
+        }
+
+        if (chunk.is_filing) {
+          return await finish(...acting, completed);
         }
 
         if (chunk.is_stopping) {

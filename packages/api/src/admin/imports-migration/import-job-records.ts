@@ -58,6 +58,7 @@ const waitingSchema = z.object({
   is_waiting: z.boolean(),
   is_stopping: z.boolean(),
   has_ended: z.boolean(),
+  is_filing: z.boolean(),
 });
 
 const startSchema = z.object({
@@ -71,7 +72,7 @@ const startSchema = z.object({
 });
 
 const stoppedSchema = z.object({
-  outcome: z.enum(["stopped", "stopping", "unchanged"]),
+  outcome: z.enum(["stopped", "stopping", "filing", "unchanged"]),
   tenant_id: z.guid(),
 });
 
@@ -79,6 +80,7 @@ const settledSchema = z.object({
   outcome: z.literal("settled"),
   tenant_id: z.guid(),
   reason: outcomeCode.nullable(),
+  is_filing: z.boolean(),
 });
 
 const givenUpSchema = z.object({
@@ -113,6 +115,7 @@ const rowsSchema = z
     tenant_id: z.guid(),
     row_count: count,
     is_replay: z.boolean(),
+    is_filing: z.boolean(),
     is_stopping: z.boolean(),
     plan_revision: row,
     confirmed_on: z.iso.date(),
@@ -411,7 +414,7 @@ export async function readImportJob(
 export async function readImportState(
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
-): Promise<"ended" | "other" | "stopping" | "waiting"> {
+): Promise<"ended" | "filing" | "other" | "stopping" | "waiting"> {
   const answer = answeredOrEnded(
     waitingSchema,
     await client.rpc(
@@ -426,6 +429,10 @@ export async function readImportState(
 
   if (isUnavailable(answer)) {
     return "other";
+  }
+
+  if (answer.is_filing) {
+    return "filing";
   }
 
   if (answer.has_ended) {

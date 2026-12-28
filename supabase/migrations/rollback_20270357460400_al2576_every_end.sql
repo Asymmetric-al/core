@@ -565,6 +565,93 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_duplicates(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_rows jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'plan_revision', v_import.plan_revision,
+    'waiting', v_import.confirmed_at IS NOT NULL AND EXISTS (
+          SELECT
+            FROM public.imports_migration_staged_rows AS s
+           WHERE s.tenant_id = v_import.tenant_id
+             AND s.environment = v_import.environment
+             AND s.import_id = v_import.id
+             AND s.plan_revision = v_import.plan_revision
+             AND s.planned = 'new'
+             AND s.reason_code IS NOT NULL
+             AND (SELECT o.outcome
+                    FROM public.imports_migration_row_outcomes AS o
+                   WHERE o.tenant_id = s.tenant_id
+                     AND o.environment = s.environment
+                     AND o.import_id = s.import_id
+                     AND o.row_number = s.row_number
+                   LIMIT 1) = 'added'
+             AND (SELECT d.row_number
+                    FROM public.imports_migration_row_duplicates AS d
+                   WHERE d.tenant_id = s.tenant_id
+                     AND d.environment = s.environment
+                     AND d.import_id = s.import_id
+                     AND d.row_number = s.row_number
+                   LIMIT 1) IS NULL),
+    'fitted', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object('row', s.row_number, 'record_ids', s.fitted_record_ids)
+               ORDER BY s.row_number), '[]'::jsonb)
+        FROM pg_catalog.jsonb_array_elements_text(p_rows) AS wanted (value)
+        JOIN public.imports_migration_staged_rows AS s
+          ON s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.row_number = wanted.value::integer
+       WHERE s.fitted_record_ids IS NOT NULL),
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', d.row_number, 'added_record_id', o.added_record_id,
+                 'duplicate_id', d.duplicate_id, 'duplicate_kind', d.duplicate_kind,
+                 'other_record_id', d.other_record_id)
+               ORDER BY d.row_number), '[]'::jsonb)
+        FROM public.imports_migration_row_duplicates AS d
+        JOIN public.imports_migration_row_outcomes AS o
+          ON o.tenant_id = d.tenant_id
+         AND o.environment = d.environment
+         AND o.import_id = d.import_id
+         AND o.row_number = d.row_number
+       WHERE d.tenant_id = v_import.tenant_id
+         AND d.environment = v_import.environment
+         AND d.import_id = v_import.id
+         AND d.row_number IN (SELECT wanted.value::integer FROM pg_catalog.jsonb_array_elements_text(p_rows) AS wanted)
+         AND d.duplicate_id IS NOT NULL));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_job(
   p_tenant_id uuid,
   p_dispatch_request_id uuid
@@ -1463,6 +1550,46 @@ DROP FUNCTION tenant_guard.request_import_look_up(public.imports_migration_impor
 DROP FUNCTION tenant_guard.import_has_unknown_rows(public.imports_migration_imports);
 DROP FUNCTION tenant_guard.import_has_open_request(public.imports_migration_imports, uuid);
 DROP FUNCTION tenant_guard.import_is_being_written(public.imports_migration_imports);
+CREATE OR REPLACE FUNCTION tenant_guard.import_still_files_duplicates(p_tenant_id uuid, p_import_id uuid DEFAULT NULL::uuid)
+RETURNS boolean
+LANGUAGE sql
+ STABLE
+SET search_path = ''
+AS $$
+  WITH active AS MATERIALIZED (
+    SELECT CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                THEN r.subject_id::uuid END AS import_id,
+           r.context ->> 'planRevision' AS plan_revision
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = p_tenant_id
+       AND r.workflow_name = 'workflows/chunk.requested'
+       AND r.subject_type = 'import'
+       AND (p_import_id IS NULL OR r.subject_id = p_import_id::text)
+       AND r.status <> 'dead_letter'
+       AND r.lease_expires_at IS NOT NULL
+  )
+  SELECT EXISTS (
+    SELECT
+      FROM active AS a
+      JOIN public.imports_migration_imports AS i
+        ON i.tenant_id = p_tenant_id AND i.environment = (SELECT private.imports_environment())
+       AND i.id = a.import_id AND i.plan_revision::text = a.plan_revision
+      JOIN public.imports_migration_staged_rows AS s
+        ON s.tenant_id = i.tenant_id AND s.environment = i.environment
+       AND s.import_id = i.id AND s.plan_revision = i.plan_revision
+      JOIN public.imports_migration_row_outcomes AS o
+        ON o.tenant_id = s.tenant_id AND o.environment = s.environment
+       AND o.import_id = s.import_id AND o.row_number = s.row_number
+     WHERE i.status IN ('done', 'needs_attention')
+       AND s.planned = 'new' AND s.reason_code IS NOT NULL
+       AND o.outcome = 'added'
+       AND NOT EXISTS (
+         SELECT FROM public.imports_migration_row_duplicates AS d
+          WHERE d.tenant_id = s.tenant_id AND d.environment = s.environment
+            AND d.import_id = s.import_id AND d.row_number = s.row_number));
+$$;
+
+DROP FUNCTION tenant_guard.unfiled_import_rows(public.imports_migration_imports);
 DROP FUNCTION tenant_guard.import_chunk_size(public.imports_migration_imports);
 
 CREATE FUNCTION tenant_guard.stop_import(p_import public.imports_migration_imports, p_code text)
@@ -1820,6 +1947,7 @@ ALTER TABLE public.imports_migration_imports
   DROP COLUMN writing_token,
   DROP COLUMN failed_start_token,
   DROP COLUMN handed_out_to,
+  DROP COLUMN filing_given_up,
   DROP COLUMN look_up_requested,
   DROP COLUMN part_saved,
   DROP COLUMN kept_saved_count;
@@ -1840,7 +1968,7 @@ DELETE FROM public.field_policies
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
    AND record_type = 'imports_migration_imports'
-   AND field_key IN ('handed_out_to', 'writing_token', 'failed_start_token', 'look_up_requested', 'part_saved', 'kept_saved_count');
+   AND field_key IN ('handed_out_to', 'writing_token', 'failed_start_token', 'filing_given_up', 'look_up_requested', 'part_saved', 'kept_saved_count');
 
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
