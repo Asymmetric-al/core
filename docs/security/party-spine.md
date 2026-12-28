@@ -82,7 +82,7 @@ contain the person's name.
 
 ## Lifecycle, tags and the surviving party
 
-A party starts with `lifecycle_status = 'active'`. Staff can also record
+A party starts with `lifecycle_status = 'active'`. The other values are
 `inactive`, `archived` or `deceased`. A giving state and a stage of cultivation
 belong outside this field. An import withdrawal stays in `import_archived_at`.
 It does not change the lifecycle. The `tags` column is a flat text array that
