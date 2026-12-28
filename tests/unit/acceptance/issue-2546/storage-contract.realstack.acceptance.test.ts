@@ -1469,6 +1469,8 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         ]);
       };
 
+      await check(7);
+      await db.query(batch(`rollback_${COLUMNS_STEP}`));
       await check(6);
       await db.query(batch(`rollback_${ONE_HEAVY_JOB}`));
       await check(5);
@@ -1478,6 +1480,8 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await check(5);
       await db.query(batch(ONE_HEAVY_JOB));
       await check(6);
+      await db.query(batch(COLUMNS_STEP));
+      await check(7);
     });
 
     it("the rollback removes the contract, and the migration restores it", async () => {

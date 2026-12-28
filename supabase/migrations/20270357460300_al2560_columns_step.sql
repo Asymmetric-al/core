@@ -1071,7 +1071,6 @@ $$;
 ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) TO authenticated;
 
 CREATE FUNCTION public.record_import_lost_fields(
   p_dispatch_request_id uuid,
@@ -1122,7 +1121,6 @@ $$;
 ALTER FUNCTION public.count_data_import_people(uuid, uuid, jsonb) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.count_data_import_people(uuid, uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.count_data_import_people(uuid, uuid, jsonb) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 
