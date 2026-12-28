@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -9,6 +10,8 @@ import { ChevronLeft } from "lucide-react";
 import { useParams, useSearchParams } from "next/navigation";
 
 import { WithdrawnPages } from "./restriction-pages";
+import { UpdateReaders } from "./update-readers";
+import { UPDATES_CAPABILITY } from "./update-readers-api";
 import { AliasCheckFailed, AliasWarningNotice } from "./worker-alias";
 import {
   ConfirmLevelDialog,
@@ -74,22 +77,25 @@ function Row({ label, value }: { label: string; value: string }) {
 
 function AliasNotice({ assignmentId }: { assignmentId: string }) {
   const warnings = useAliasWarnings(true);
+  const kept = readKeptLoad(warnings);
 
-  if (warnings.isError) {
-    return (
-      <AliasCheckFailed
-        onRetry={() => {
-          warnings.refetch().catch(globalThis.reportError);
-        }}
-      />
-    );
-  }
+  const warning = kept.data?.find((item) => item.assignmentId === assignmentId);
 
-  const warning = warnings.data?.find(
-    (item) => item.assignmentId === assignmentId,
+  return (
+    <>
+      {warnings.isError ? (
+        <AliasCheckFailed
+          stale={kept.refreshError !== null}
+          onRetry={() => {
+            warnings
+              .refetch({ cancelRefetch: false })
+              .catch(globalThis.reportError);
+          }}
+        />
+      ) : null}
+      {warning ? <AliasWarningNotice warning={warning} /> : null}
+    </>
   );
-
-  return warning ? <AliasWarningNotice warning={warning} /> : null;
 }
 
 function WorkerControls({
@@ -131,12 +137,14 @@ function WorkerDetails({
   worker,
   canChange,
   canInvite,
+  canReview,
   read,
   securityHeld,
 }: {
   worker: Worker;
   canChange: boolean;
   canInvite: boolean;
+  canReview: boolean;
   read: ReadSource;
   securityHeld: boolean;
 }) {
@@ -179,6 +187,13 @@ function WorkerDetails({
       ) : (
         <p className="text-sm text-muted-foreground">{NOT_PERMITTED_TEXT}</p>
       )}
+      {canReview ? (
+        <UpdateReaders
+          key={`readers-${worker.assignmentId}`}
+          assignmentId={worker.assignmentId}
+          workerName={worker.displayName}
+        />
+      ) : null}
     </div>
   );
 }
@@ -190,7 +205,7 @@ export function WorkerRecord() {
   const canChange = capabilities.includes(SAFETY_CAPABILITY);
   const canInvite = capabilities.includes(MEMBERS_CAPABILITY);
   const query = useWorker(assignmentId);
-  const worker = query.data;
+  const { data: worker } = readKeptLoad(query);
 
   const securityHeld = useRereadAfterUnknown(
     workerQueryKey(assignmentId),
@@ -216,7 +231,9 @@ export function WorkerRecord() {
               variant="outline"
               size="sm"
               onClick={() => {
-                query.refetch().catch(globalThis.reportError);
+                query
+                  .refetch({ cancelRefetch: false })
+                  .catch(globalThis.reportError);
               }}
             >
               Try again
@@ -260,7 +277,9 @@ export function WorkerRecord() {
             variant="outline"
             size="sm"
             onClick={() => {
-              query.refetch().catch(globalThis.reportError);
+              query
+                .refetch({ cancelRefetch: false })
+                .catch(globalThis.reportError);
             }}
           >
             Try again
@@ -271,6 +290,7 @@ export function WorkerRecord() {
         worker={worker}
         canChange={canChange}
         canInvite={canInvite}
+        canReview={capabilities.includes(UPDATES_CAPABILITY)}
         read={query}
         securityHeld={securityHeld}
       />

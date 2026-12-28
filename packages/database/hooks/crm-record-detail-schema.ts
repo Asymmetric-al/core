@@ -91,6 +91,7 @@ const gift = z.looseObject({
   recordedOutsideAsym: z.literal(true).optional(),
   voided: z.literal(true).optional(),
   receiptLabel: z.string().optional(),
+  receiptDisplayStatus: sharedContribution.shape.receiptStatus.optional(),
 });
 
 const timelineEntry = z.looseObject({
@@ -185,6 +186,7 @@ export const crmRecordDetailSchema: z.ZodType<CrmDonorDetailResponse> =
         reason: z.string(),
       }),
     ),
+    duplicateWarningsTruncated: z.boolean().optional(),
     support,
     privacy: z.looseObject({
       roleGate: z.enum(["staff", "admin"]),

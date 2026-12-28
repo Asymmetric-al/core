@@ -27,7 +27,6 @@ import type { AfterErrorHook, AfterErrorResult, PayloadRequest } from "payload";
  */
 export type WebStudioRefusal = "no_session" | "no_selection" | "scope_mismatch";
 
-/** The response header that names a Web Studio refusal. */
 export const WEB_STUDIO_REFUSAL_HEADER = "x-asym-web-studio-refusal";
 
 const CONTEXT_KEY = "asymWebStudioRefusal";

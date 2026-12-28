@@ -5,15 +5,28 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
-import { readKeptLoad, useListLoadOptions } from "../load-failure";
-import { readRouteRefusal } from "../worker-record-state";
+import { isFinalAnswer } from "../command-keys";
+import { runDetached } from "../detached";
+import {
+  isTransientLoadFailure,
+  readKeptLoad,
+  useListLoadOptions,
+} from "../load-failure";
+import {
+  isWorkerRecordNotSetUpError,
+  readRouteRefusal,
+} from "../worker-record-state";
 
-import type { FetchNextPageOptions } from "@tanstack/react-query";
+import type {
+  FetchNextPageOptions,
+  InfiniteData,
+  Query,
+} from "@tanstack/react-query";
 
 /**
  * Missionary "Partners" donor rows.
@@ -71,6 +84,7 @@ export interface MissionaryDonorRow {
   last_gift_date: string | null;
   last_gift_amount: number | null;
   has_gift_history?: boolean | null;
+  updates_removed?: boolean | null;
   frequency: string;
   email: string;
   phone: string;
@@ -151,6 +165,7 @@ const partnerSchema = z.looseObject({
   last_gift_date: z.string().nullable(),
   last_gift_amount: z.number().nullable(),
   has_gift_history: z.boolean().nullish(),
+  updates_removed: z.boolean().nullish(),
   frequency: z.string(),
   email: z.string(),
   phone: z.string(),
@@ -184,6 +199,35 @@ const partnersPageSchema = z.looseObject({
 });
 
 const MISSIONARY_DONOR_PAGE_SIZE = 50;
+
+type RosterData = InfiniteData<MissionaryDonorRowsPage>;
+
+type RosterQuery = Query<MissionaryDonorRowsPage, Error, RosterData>;
+
+interface AccessAttempt {
+  sequence: number;
+  removed: boolean;
+  rowAtRetry?: MissionaryDonorRow;
+}
+
+interface AccessChanges {
+  latestStarted?: AccessAttempt;
+  latestConfirmed: number;
+  pending: number;
+}
+
+const accessChangesByRoster = new WeakMap<
+  RosterQuery,
+  Map<string, AccessChanges>
+>();
+
+const pausedRosterReads = new WeakMap<RosterQuery, number>();
+
+function findDonor(cached: RosterQuery, donorId: string) {
+  return cached.state.data?.pages
+    .flatMap((page) => page.donors)
+    .find((row) => row.id === donorId);
+}
 
 async function fetchMissionaryDonorRowsPage(
   offset: number,
@@ -245,6 +289,7 @@ export function useMissionaryDonorRows(
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     enabled: Boolean(missionaryId),
     staleTime: 30_000,
+    structuralSharing: false,
   });
 
   const query = useInfiniteQuery(options);
@@ -259,22 +304,160 @@ export function useMissionaryDonorRows(
 
   const kept = readKeptLoad(query);
 
-  const [pausedKey, setPausedKey] = useState<typeof queryKey | null>(null);
-
-  const interrupted =
-    kept.data !== undefined &&
-    (query.isPaused || (query.isFetching && pausedKey === queryKey));
-
-  const pendingKey = interrupted ? queryKey : null;
-
-  if (pausedKey !== pendingKey) {
-    setPausedKey(pendingKey);
-  }
-
   const data = useMemo(
     () => kept.data?.pages.flatMap((page) => page.donors) ?? [],
     [kept.data],
   );
+
+  const roster = { queryKey, exact: true };
+
+  const findRoster = () =>
+    client.getQueryCache().find<MissionaryDonorRowsPage, Error, RosterData>({
+      queryKey: roster.queryKey,
+      exact: roster.exact,
+    });
+
+  const refreshing =
+    kept.data !== undefined && (query.isPaused || query.isFetching)
+      ? findRoster()
+      : undefined;
+
+  useEffect(() => {
+    if (refreshing && query.isPaused) {
+      pausedRosterReads.set(refreshing, refreshing.state.dataUpdateCount);
+    }
+  }, [refreshing, query.isPaused]);
+
+  const interrupted =
+    refreshing !== undefined &&
+    (query.isPaused ||
+      pausedRosterReads.get(refreshing) === refreshing.state.dataUpdateCount);
+
+  function setCachedUpdateRemoval(
+    cached: RosterQuery,
+    donorId: string,
+    removed: boolean,
+  ) {
+    if (
+      !cached.state.data ||
+      isWorkerRecordNotSetUpError(cached.state.error) ||
+      (cached.state.error !== null &&
+        !isTransientLoadFailure(cached.state.error))
+    ) {
+      return;
+    }
+
+    cached.setState({
+      data: {
+        ...cached.state.data,
+        pages: cached.state.data.pages.map((page) => ({
+          ...page,
+          donors: page.donors.map((row) =>
+            row.id === donorId && !row.is_anonymous
+              ? { ...row, updates_removed: removed }
+              : row,
+          ),
+        })),
+      },
+    });
+  }
+
+  function beginUpdateRemoval(donorId: string, removed: boolean) {
+    const cached = findRoster();
+
+    if (!cached) {
+      return null;
+    }
+
+    const changes =
+      accessChangesByRoster.get(cached) ?? new Map<string, AccessChanges>();
+
+    const order: AccessChanges = changes.get(donorId) ?? {
+      latestConfirmed: 0,
+      pending: 0,
+    };
+
+    const previous = order.latestStarted;
+
+    const attempt: AccessAttempt = {
+      sequence: (previous?.sequence ?? 0) + 1,
+      removed,
+    };
+
+    if (previous?.removed === removed) {
+      previous.rowAtRetry = findDonor(cached, donorId);
+    }
+
+    accessChangesByRoster.set(cached, changes);
+    changes.set(donorId, order);
+    order.latestStarted = attempt;
+    order.pending += 1;
+
+    return async (answer: { ok: boolean; status?: number }) => {
+      try {
+        if (
+          findRoster() !== cached ||
+          attempt.sequence < order.latestConfirmed
+        ) {
+          return false;
+        }
+
+        const latest = attempt === order.latestStarted;
+
+        if (
+          !answer.ok &&
+          answer.status !== undefined &&
+          isFinalAnswer(answer.status)
+        ) {
+          return latest;
+        }
+
+        runDetached(
+          cached.cancel(
+            cached.isActive() ? { silent: true } : { revert: true },
+          ),
+        );
+
+        if (!answer.ok) {
+          runDetached(client.invalidateQueries(roster));
+
+          return latest;
+        }
+
+        order.latestConfirmed = attempt.sequence;
+
+        if (
+          latest ||
+          (attempt.rowAtRetry &&
+            attempt.rowAtRetry === findDonor(cached, donorId))
+        ) {
+          setCachedUpdateRemoval(cached, donorId, removed);
+        }
+
+        await client.invalidateQueries(roster);
+
+        if (attempt !== order.latestStarted || findRoster() !== cached) {
+          return false;
+        }
+
+        const current = findDonor(cached, donorId);
+
+        return (
+          current !== undefined &&
+          !current.is_anonymous &&
+          (current.updates_removed === null ||
+            current.updates_removed === undefined ||
+            current.updates_removed === removed)
+        );
+      } finally {
+        order.pending -= 1;
+
+        if (order.pending === 0) {
+          changes.delete(donorId);
+        }
+      }
+    };
+  }
 
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = query;
 
@@ -295,6 +478,7 @@ export function useMissionaryDonorRows(
     hasMore: hasNextPage,
     isLoadingMore: isFetchingNextPage,
     loadMore,
+    beginUpdateRemoval,
     /**
      * Nothing has loaded and a load is running or waiting. Offline, a load
      * with nothing cached waits for the connection: pending and paused, not

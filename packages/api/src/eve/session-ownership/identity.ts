@@ -27,7 +27,7 @@ const serviceIdentitySchema = z.object({
   initiatorId: z.string().trim().min(1).max(200),
   initiatorType: z.enum(["admin", "schedule", "system"]),
   serviceId: z.string().trim().min(1).max(200),
-  tenantId: z.uuid(),
+  tenantId: z.guid(),
 });
 
 const membershipRolesSchema = z.array(z.enum(["donor", "missionary", "staff"]));

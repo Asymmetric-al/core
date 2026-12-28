@@ -113,6 +113,10 @@ async function checkAccess(
     roleClass: "staff",
   });
 
+  if (auth.assignmentDenial === "reader_error") {
+    throw new AdminShellUnavailableError();
+  }
+
   // No user: sign-in. A signed-in person the resolver refused: /no-access,
   // never /login, which the proxy answers for a signed-in person by sending
   // them back to `next`, here, in a loop (council on the joined release,

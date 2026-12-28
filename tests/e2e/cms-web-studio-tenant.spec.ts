@@ -1220,8 +1220,6 @@ async function verifyAndCleanPasteTarget(page: Page, pasteTarget: string) {
 }
 
 function requireDefined<T>(value: T | undefined, label: string): T {
-  expect(value, label).toBeDefined();
-
   if (value === undefined) {
     throw new Error(`Missing ${label}.`);
   }
@@ -1277,7 +1275,6 @@ test("@cms a person in two organizations sees each one's pages, documents and me
       const otherTitle = `${other} ${stamp}`;
       const where = (place: string) => `${place}, ${own}'s organization`;
       const received = await switchRecordingResponses(page, tenant);
-      // What a REST call returns.
       expect(await restTitles(page, base, "pages", stamp)).toEqual([ownTitle]);
       expect(await restTitles(page, base, "media", stamp)).toEqual([
         `${own.toLowerCase()} ${stamp}`,
@@ -1365,7 +1362,6 @@ test("@cms once the person no longer holds the selected membership, the next pag
     ).status(),
   ).toBe(200);
 
-  // Revoke the row in the second organization.
   await revokeSecondOrganizationMembership(page);
 
   const rest = await page.request.get(`${base}/web-studio/api/pages?limit=1`, {
@@ -1624,6 +1620,29 @@ test("@cms Save in a page opened for one organization, after another tab switche
 
     expect(created.status).toBe(409);
     expect(messageBodySchema.parse(created.body).message).toBe(STALE_MESSAGE);
+
+    const fromTemplate = await page.evaluate(
+      async ({ s, site: siteId }) => {
+        const response = await fetch(
+          "/web-studio/api/web-studio/create-from-template",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              starterKey: "standard",
+              site: siteId,
+              title: `Template ${s}`,
+              slug: `template-${s}`,
+            }),
+          },
+        );
+
+        return response.status;
+      },
+      { s: stamp, site: await siteOf(other, base) },
+    );
+
+    expect(fromTemplate).toBe(403);
 
     // Nothing changed in either organization.
     expect(await restTitles(other, base, "pages", stamp)).toEqual([]);
@@ -3167,11 +3186,8 @@ const signInPage = (url: URL) => url.pathname === "/login";
 const browserErrorDocument = /^chrome-error:\/\//;
 
 async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
-  let release: () => void = () => undefined;
-
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: released, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   await page.route(matches, async (route) => {
     if (route.request().isNavigationRequest()) {
@@ -3399,17 +3415,12 @@ test("@cms what was copied in another tab while the organization choice was on i
   await page.goto(
     `${base}/web-studio/organization?next=${encodeURIComponent("/web-studio")}`,
   );
-  let release: () => void = () => undefined;
 
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
-  let posted: () => void = () => undefined;
-
-  const choicePosted = new Promise<void>((resolve) => {
-    posted = resolve;
-  });
+  const { promise: choicePosted, resolve: posted }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   await page.route(
     (url) => url.pathname === "/web-studio/organization",

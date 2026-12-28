@@ -413,7 +413,7 @@ function rosterHeading(from: HTMLElement | null) {
     ?.querySelector<HTMLElement>('[role="heading"]');
 }
 
-function DonorRosterResults({
+function DonorRosterResultsView({
   error,
   outdated,
   retrying,
@@ -558,6 +558,8 @@ function DonorRosterResults({
     </>
   );
 }
+
+const DonorRosterResults = React.memo(DonorRosterResultsView);
 
 function useLoadMoreFocus({
   allDonors,

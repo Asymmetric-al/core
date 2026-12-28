@@ -42,7 +42,7 @@ const SAFE_DETAIL_KEYS = new Set([
 const envelopeSchema = z
   .object({
     version: z.literal("eve-notification-v1"),
-    eventId: z.uuid(),
+    eventId: z.guid(),
     eventType: z.enum(EVE_ENGINEERING_MONITOR_TYPES),
     severity: z.enum(["low", "medium", "high", "critical"]),
     sourceKind: z.literal("engineering_monitor"),

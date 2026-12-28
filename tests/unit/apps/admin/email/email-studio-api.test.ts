@@ -180,9 +180,10 @@ describe("The email studio reads each answer through its route's schema (review 
   });
 
   it("reads a whole saved template", async () => {
-    answering(savedAnswer({ id: "tmpl_7", name: "Welcome back" }), 201);
+    const receipt = savedAnswer({ id: "tmpl_7", name: "Welcome back" });
+    answering(receipt, 201);
     await expect(persistEmailTemplate(metadata, exportResult)).resolves.toEqual(
-      { id: "tmpl_7", name: "Welcome back" },
+      receipt.template,
     );
   });
 });
@@ -211,7 +212,7 @@ describe("persistEmailTemplate", () => {
       exportResult,
     );
 
-    expect(saved).toEqual({ id: "tmpl_1", name: "Welcome" });
+    expect(saved).toEqual(templateRow({ id: "tmpl_1", name: "Welcome" }));
     expect(fetchMock).toHaveBeenCalledOnce();
     const call = fetchMock.mock.calls[0];
     assert.isDefined(call);

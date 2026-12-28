@@ -704,9 +704,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       idempotency_key: randomUUID(),
       request_id: randomUUID(),
     }),
-    "public.crm_notes": ({ marker }) => ({
+    "public.crm_notes": ({ marker, staff: author }) => ({
       idempotency_key: randomUUID(),
       title: `${marker} donor note`,
+      author_profile_id: author.user,
     }),
     "public.donation_intake_lines": ({ rows }) => ({
       fund_id: rows.get("public.funds")?.id,

@@ -198,7 +198,7 @@ export async function listMissionaryTaskPartners(
 
   for (let offset = 0; ;) {
     const response = await ownApiFetch(
-      `/api/missionary/donors?limit=${PARTNER_PAGE_SIZE}&offset=${offset}`,
+      `/api/missionary/donors?limit=${PARTNER_PAGE_SIZE}&offset=${offset}&view=task-picker`,
       { headers: { Accept: "application/json" }, signal },
     );
 

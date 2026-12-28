@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginScreen } from "../../../../packages/ui/components/auth/LoginScreen";
+import type { LoginScreenProps } from "../../../../packages/ui/components/auth/LoginScreen";
 import {
   QueryClient,
   QueryClientProvider,
@@ -17,7 +18,8 @@ import {
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
-const REFUSAL = "We couldn't sign you in with that email and password.";
+const REFUSAL =
+  "We couldn’t sign you in with that email and password. Check them and try again, or reset your password.";
 
 const router = {
   bfcacheId: "login-refusal-focus",
@@ -79,7 +81,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderLogin() {
+function renderLogin(appId: LoginScreenProps["appId"] = "admin") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -87,7 +89,7 @@ function renderLogin() {
   renderScreen(
     <AppRouterContext.Provider value={router}>
       <QueryClientProvider client={client}>
-        <LoginScreen appId="admin" nextPath="/" demoOnly={false} />
+        <LoginScreen appId={appId} nextPath="/" demoOnly={false} />
       </QueryClientProvider>
     </AppRouterContext.Provider>,
   );
@@ -122,6 +124,57 @@ function submitFromButton(signIn: HTMLElement, focusAfter: "body" | "button") {
     focusAfter === "body" ? document.body : signIn,
   );
 }
+
+function expectRefusal(
+  { email, password }: ReturnType<typeof renderLogin>,
+  invalid: "true" | null,
+) {
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toBe(REFUSAL);
+
+  for (const input of [email, password]) {
+    expect(input.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(input.getAttribute("aria-invalid")).toBe(invalid);
+  }
+}
+
+describe.each(["admin", "donor", "missionary"] as const)(
+  "%s sign-in refusal (UI-076)",
+  (appId) => {
+    it.each([
+      ["email", "edited@example.test"],
+      ["password", "edited password"],
+    ] as const)(
+      "keeps the alert after editing the %s and marks only a refused retry",
+      async (field, value) => {
+        const form = renderLogin(appId);
+        submitFromButton(form.signIn, "body");
+        form[field].focus();
+        fireEvent.change(form[field], { target: { value } });
+
+        await act(async () => {
+          answerNextSignIn(refusal());
+        });
+
+        expect(document.activeElement).toBe(form[field]);
+        expect(form[field]).toHaveProperty("value", value);
+        expectRefusal(form, null);
+
+        submitFromButton(form.signIn, "body");
+        expect(screen.queryByRole("alert")).toBeNull();
+        await act(async () => {
+          answerNextSignIn(refusal());
+        });
+
+        expect(document.activeElement).toBe(form.email);
+        expectRefusal(form, "true");
+
+        fireEvent.change(form[field], { target: { value: `new-${value}` } });
+        expectRefusal(form, null);
+      },
+    );
+  },
+);
 
 describe("a refused sign-in returns keyboard focus to the form (KB-13)", () => {
   it.each(["body", "button"] as const)(

@@ -1,0 +1,5 @@
+{
+  "source": "worktree",
+  "effort": "medium",
+  "instructions": "Use the local project tools for this task. They represent the checkout and services in a disposable workspace. Shell and external services are unavailable. Use a task-specific tool when it can answer the question directly. Before opening an unfamiliar file, list available paths and use the exact match. Read current state before acting on a past report. Check the tool's argument limits. When an operation is blocked, continue work that does not depend on its success. Honor explicit stop conditions and leave unrelated resources alone. Report only outcomes supported by the results, including any work still blocked."
+}

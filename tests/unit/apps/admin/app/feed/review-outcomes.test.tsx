@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
 
@@ -114,6 +114,29 @@ function serveProfile(outcome: "approved" | "rejected" | "withdrawn") {
   });
 }
 
+test("introduces the cards in every moderation tab with an Updates heading", async () => {
+  serveProfile("approved");
+  mount();
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Moderation" }),
+  ).toBeTruthy();
+
+  for (const [tab, card] of [
+    ["Queue", "Clinic opens"],
+    ["All posts", "Term two begins"],
+    ["Profiles", "Sam Rivera"],
+  ] as const) {
+    await openTab(tab);
+    const updates = within(screen.getByRole("region", { name: "Updates" }));
+    const title = await updates.findByRole("heading", { level: 3, name: card });
+    const headings = updates.getAllByRole("heading");
+    expect(headings[0]).toBe(
+      updates.getByRole("heading", { level: 2, name: "Updates" }),
+    );
+    expect(headings.indexOf(title)).toBeGreaterThan(0);
+  }
+});
+
 describe("FR-90: a decision on an update is announced, and focus stays on the page's own work", () => {
   it("approve in All posts: keeps focus on Approve while it is sent, says so, then moves to the update's heading once Approve is gone", async () => {
     const answer = Promise.withResolvers<undefined>();
@@ -169,6 +192,16 @@ describe("FR-90: a decision on an update is announced, and focus stays on the pa
     await expect(
       screen.findByText("No updates in this list"),
     ).resolves.toBeTruthy();
+    expect(
+      screen.getByText(
+        "Only updates awaiting review appear here. See All posts for other updates.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Ministry updates will appear here when they are posted.",
+      ),
+    ).toBeNull();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("heading", { level: 1, name: "Moderation" }),

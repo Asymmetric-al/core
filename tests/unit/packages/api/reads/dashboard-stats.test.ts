@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import "next/dist/server/node-environment-baseline";
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
 import { AuthClient } from "@supabase/supabase-js";
@@ -33,18 +34,7 @@ type QueryResult<T> = {
   error: { message: string } | null;
 };
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 function pageResult<T>(result: QueryResult<T>) {
   return {

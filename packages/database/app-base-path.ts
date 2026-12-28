@@ -14,7 +14,7 @@ export function appBasePath(): string {
   return process.env.CORE_APP_BASE_PATH ?? "";
 }
 
-function prefixPath(base: string, path: string): string {
+export function prefixPath(base: string, path: string): string {
   if (!base || !path.startsWith("/") || path.startsWith("//")) {
     return path;
   }

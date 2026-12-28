@@ -35,12 +35,6 @@ export function logMissing(what) {
 }
 
 /**
- * Waits until nothing on screen is still loading: no visible skeleton
- * (Core's `data-slot="skeleton"`, Payload's shimmer), no busy region and no
- * "Loading…" / "Loading Map" label. Up to 30s; a placeholder that never
- * resolves is then captured as it stands, with a warning.
- */
-/**
  * Resolves when `promise` settles or after `ms`, whichever comes first, and
  * logs when the limit was hit. Used for page and browser shutdown: a page
  * whose popup or editor is still open can make Playwright's close() wait
@@ -428,7 +422,10 @@ export function createStates(meta, fixtureBundle) {
       widths: ["desktop"],
       ready: () => meta.crmFirstName,
       setup: async (page) =>
-        clickFirst(page, [page.getByRole("button", { name: /^view$/i })]),
+        clickFirst(page, [
+          page.getByRole("button", { name: /^(?:toggle )?columns$/i }),
+          page.getByRole("button", { name: /^view$/i }),
+        ]),
     },
     {
       area: "crm",
