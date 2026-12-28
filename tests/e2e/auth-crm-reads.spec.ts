@@ -575,7 +575,7 @@ test("Cmd-K returns archives and omits merged recent IDs even with a protected s
            ($1,$6,'person','staff',$5,'active',null,null,'restricted','Safe alias'),
            ($1,$7,'person','staff',$5,'active',null,null,default,null),
            ($1,$8,'person','staff',$5,'active',null,$7,default,null),
-           ($1,$9,'person','staff',$5,'active',null,null,'restricted',null)`,
+           ($1,$9,'person','staff',$5,'active',null,null,'restricted','Former alias')`,
       [
         DEMO,
         archived,
@@ -591,12 +591,24 @@ test("Cmd-K returns archives and omits merged recent IDs even with a protected s
   );
 
   try {
-    await withOwner(owner, (db) =>
-      db.query(
+    await withOwner(owner, async (db) => {
+      await db.query("begin");
+      await db.query(
+        "alter table public.parties disable trigger parties_alias_check",
+      );
+      await db.query(
+        "update public.parties set public_alias=null where tenant_id=$1 and id=$2",
+        [DEMO, withheld],
+      );
+      await db.query(
+        "alter table public.parties enable trigger parties_alias_check",
+      );
+      await db.query(
         "update public.parties set merged_into_party_id=$1 where tenant_id=$2 and id=$3",
         [survivor, DEMO, middle],
-      ),
-    );
+      );
+      await db.query("commit");
+    });
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
     await page.goto(`/${DEMO}/`);
     const headers = await documentScopeHeaders(page);
