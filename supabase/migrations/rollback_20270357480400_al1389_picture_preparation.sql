@@ -7,6 +7,8 @@ DROP TRIGGER guard_picture_source ON private.cms_media_intakes;
 DROP FUNCTION private.guard_picture_preparation();
 DROP FUNCTION private.picture_manifest(jsonb);
 ALTER TABLE private.cms_media_intakes DROP CONSTRAINT picture_preparation_clock, DROP CONSTRAINT picture_preparation_proof;
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 CREATE OR REPLACE FUNCTION tenant_guard.cms_media_uploads(p_tenant_id uuid, p_operation_id uuid, p_asset_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -42,6 +44,8 @@ BEGIN
     LIMIT 100
   ) AS entries);
 END $$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION private.picture_progress(text,private.cms_media_intakes);
 NOTIFY pgrst, 'reload schema';

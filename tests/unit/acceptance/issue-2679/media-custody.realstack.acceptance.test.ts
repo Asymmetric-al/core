@@ -905,8 +905,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(running).toMatchObject({
           outcome: "current",
           status: "preparing",
-          since: expect.any(String),
         });
+        expect(running.since).toBeTypeOf("string");
         const source = { size: 1024, type: "image/png", sha256: sampleHashA };
         const masterKey = `${id.TA}/${sampleHashB}/${randomUUID()}`;
 
@@ -932,6 +932,21 @@ describe.skipIf(!ADMIN_URL)(
           variants: { w320: variant },
         };
 
+        await expect(result("declare", 1, output)).resolves.toMatchObject({
+          outcome: "mismatch",
+        });
+        await expect(result("ready", 1, output)).resolves.toMatchObject({
+          outcome: "mismatch",
+        });
+
+        const unfencedSource = await queryAs(
+          "service_role",
+          {},
+          "select public.check_cms_media_source($1,$2,$3,$4,1024,'image/png',$5)",
+          [id.TA, asset, id.UStaffA, id.mStaffA, sampleHashA],
+        );
+
+        expect(unfencedSource.code).toBe("42501");
         await expect(result("source", 1, source)).resolves.toMatchObject({
           outcome: "verified",
         });
@@ -950,6 +965,21 @@ describe.skipIf(!ADMIN_URL)(
             variants: { w320: { ...variant, sha256: sampleHashB } },
           }),
         ).resolves.toMatchObject({ outcome: "mismatch" });
+
+        await db.query("savepoint preparation_containment");
+        await db.query(
+          "update public.media_assets set status='contained' where id=$1",
+          [asset],
+        );
+
+        for (const action of ["ready", "fail", "begin"]) {
+          await expect(result(action, 1, output)).resolves.toMatchObject({
+            outcome: "current",
+            status: "contained",
+          });
+        }
+
+        await db.query("rollback to savepoint preparation_containment");
 
         const bypass = await queryAs(
           "service_role",
@@ -1002,7 +1032,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ outcome: "current", status: "ready" });
 
         const proof = await db.query(
-          "select verified_source_sha256,processor_version,profile_version,manifest_sha256,verified_at from private.cms_media_intakes where asset_id=$1",
+          "select verified_source_sha256,processor_version,profile_version,manifest_sha256 ~ '^[0-9a-f]{64}$' as hashed,verified_at is not null as verified from private.cms_media_intakes where asset_id=$1",
           [asset],
         );
 
@@ -1011,8 +1041,8 @@ describe.skipIf(!ADMIN_URL)(
             verified_source_sha256: sampleHashA,
             processor_version: "sharp-v1",
             profile_version: "web-v1",
-            manifest_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
-            verified_at: expect.any(Date),
+            hashed: true,
+            verified: true,
           },
         ]);
       });

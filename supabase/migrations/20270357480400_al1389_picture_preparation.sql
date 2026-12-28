@@ -242,7 +242,7 @@ BEGIN
       failure_code = CASE WHEN a.status = 'failed' THEN 'invalid' END,
       service_failures = service_failures + CASE WHEN reason = 'service' THEN 1 ELSE 0 END
       WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = p_asset_id RETURNING * INTO r;
-    result := '{"outcome":"current"}'::jsonb || private.picture_progress(a.status, r);
+    result := '{"outcome":"recorded"}'::jsonb || private.picture_progress(a.status, r);
   ELSE
     RAISE EXCEPTION 'Invalid preparation' USING ERRCODE = '22023';
   END CASE;
@@ -253,6 +253,8 @@ END $$;
 REVOKE ALL ON FUNCTION public.cms_media_preparation(uuid,uuid,uuid,uuid,text,bigint,jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.cms_media_preparation(uuid,uuid,uuid,uuid,text,bigint,jsonb) TO service_role;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 CREATE OR REPLACE FUNCTION tenant_guard.cms_media_uploads(p_tenant_id uuid, p_operation_id uuid, p_asset_id uuid)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -284,6 +286,8 @@ BEGIN
     LIMIT 100
   ) AS entries);
 END $$;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
