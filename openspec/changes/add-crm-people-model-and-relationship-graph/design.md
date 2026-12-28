@@ -87,14 +87,14 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   `packages/auth`.
 - **Duplicate review:** `public.donor_merge_candidates` is the read source for
   side-by-side duplicate review. `crm_merge_candidates` stays dropped. The read
-  runs on the caller's token. A pair is visible only when the caller can read
-  both original and both surviving donors, none of them is protected, and the
-  survivors are distinct. The rule holds before counting, filtering, and paging,
-  for a pair asked for by its ID, for direct reads under the `authenticated`
-  rights, and for duplicate warnings on a record. `/crm/duplicates` opens the one
-  comparison that the Phase 4 merge workbench uses. Opening a pair executes no
-  mutation; choosing a survivor and merging stay Phase 4's own authorized
-  actions.
+  runs on the caller's token. A pair is visible only when it is open, the caller
+  can read both original and both surviving donors, none of them is protected,
+  and the survivors are distinct. The rule holds before counting, filtering, and
+  paging, for a pair asked for by its ID, for direct reads under the
+  `authenticated` rights, and for duplicate warnings on a record.
+  `/crm/duplicates` opens the one comparison that the Phase 4 merge workbench
+  uses. Opening a pair executes no mutation; choosing a survivor and merging stay
+  Phase 4's own authorized actions.
 
 ### 2. Affected apps, packages, APIs, and stores (planned)
 
@@ -117,7 +117,8 @@ All five topology rulings are locked in ADR-0247 and are not duplicated here:
   `@asym/ui` `base-maia` / `DataTableResponsive` primitives, URL-as-state, and
   Next.js App Router layout + Suspense; the CRM record search in the existing
   Cmd-K palette, which keeps its navigation and fund search; and
-  `/crm/duplicates` with the shared comparison and no merge action.
+  `/crm/duplicates` with the shared Phase 4 comparison, where opening a pair
+  executes no mutation.
 - **Later tasks of this change:** per-kind detail routes + `@drawer` record
   shell, party-keyed `crm_notes`, the `crm_activity_events` timeline,
   `/crm/relationships`, `/crm/tasks`, and governed list CSV export (ADR-0212).
