@@ -79,7 +79,7 @@ const relation = z.object({
   name: z.string(),
   swept: z.boolean(),
   enabled: z.boolean(),
-  granted: z.array(z.string()),
+  grants: z.array(z.object({ role: z.string(), privilege: z.string() })),
   policies: z.array(policy),
 });
 
@@ -105,26 +105,37 @@ export async function tableCatalog(db: Client, only?: string) {
     `
     WITH readers AS (
       SELECT rolname, oid FROM pg_roles WHERE rolname IN ('anon','authenticated','tenant_guard')
+    ), rights AS (
+      SELECT privilege_type AS privilege FROM aclexplode(acldefault('r', current_user::regrole::oid))
     ), relations AS (
-      SELECT c.relrowsecurity AS enabled, n.nspname, c.relname, format('%I.%I', n.nspname, c.relname) AS name,
+      SELECT c.oid, c.relnamespace, c.relrowsecurity AS enabled, n.nspname, c.relname,
+        format('%I.%I', n.nspname, c.relname) AS name,
         c.relkind IN ('r','p') AND NOT c.relispartition
           AND n.nspname IN ('public','private','authz','platform')
           AND EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid
-                       AND a.attname = 'tenant_id' AND NOT a.attisdropped) AS swept,
-        ARRAY(SELECT r.rolname::text FROM readers r WHERE has_schema_privilege(r.oid, n.oid, 'USAGE')
-          AND has_any_column_privilege(r.oid, c.oid, 'SELECT')) AS granted
+                       AND a.attname = 'tenant_id' AND NOT a.attisdropped) AS swept
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relkind IN ('r','p','v','m','f') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     )
-    SELECT t.name, t.swept, t.enabled, t.granted,
+    SELECT t.name, t.swept, t.enabled, coalesce(g.grants, '[]') AS grants,
       coalesce((SELECT jsonb_agg(jsonb_build_object(
         'name', p.policyname, 'cmd', p.cmd, 'using', p.qual, 'check', p.with_check, 'roles', p.roles,
         'readers', ARRAY(SELECT r.rolname FROM readers r WHERE 'public' = ANY(p.roles)
           OR EXISTS (SELECT FROM pg_roles g WHERE g.rolname = ANY(p.roles) AND pg_has_role(r.oid, g.oid, 'USAGE')))))
         FROM pg_policies p WHERE p.schemaname = t.nspname AND p.tablename = t.relname
           AND p.permissive = 'PERMISSIVE' AND p.roles <> ARRAY['service_role']::name[]), '[]') AS policies
-    FROM relations t WHERE (t.swept AND ($1::text IS NULL OR t.name = $1))
-      OR (NOT t.swept AND cardinality(t.granted) > 0) ORDER BY t.name`,
+    FROM relations t
+    CROSS JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object('role', r.rolname, 'privilege', privilege)) AS grants
+      FROM readers r CROSS JOIN rights
+      WHERE (NOT t.swept OR privilege IN ('SELECT', 'TRUNCATE'))
+        AND ((t.swept AND privilege = 'TRUNCATE') OR has_schema_privilege(r.oid, t.relnamespace, 'USAGE'))
+        AND CASE WHEN privilege IN ('SELECT','INSERT','UPDATE','REFERENCES')
+          THEN has_any_column_privilege(r.oid, t.oid, privilege)
+          ELSE has_table_privilege(r.oid, t.oid, privilege) END
+    ) g
+    WHERE (t.swept AND ($1::text IS NULL OR t.name = $1))
+      OR (NOT t.swept AND g.grants IS NOT NULL) ORDER BY t.name`,
     [only ?? null],
   );
 
@@ -132,19 +143,31 @@ export async function tableCatalog(db: Client, only?: string) {
   const problems: string[] = [];
   const unused = new Set([...outside.keys(), ...exceptions.keys()]);
 
-  for (const { name, swept, enabled, granted, policies } of z
+  for (const { name, swept, enabled, grants, policies } of z
     .array(relation)
     .parse(rows)) {
     if (!swept) {
-      for (const role of granted) {
-        if (!unused.delete(`${name} ${role}`)) {
+      for (const { role, privilege } of grants) {
+        if (privilege !== "SELECT" || !unused.delete(`${name} ${role}`)) {
           problems.push(
-            `${name} readable by ${role} outside the sweep. Remove the grant, cover the table or add a reviewed reason in tenant-table-catalog.ts.`,
+            `${name} ${role} ${privilege} outside the sweep. Remove the grant, cover the table or record a reviewed exception with its reason in tenant-table-catalog.ts.`,
           );
         }
       }
 
       continue;
+    }
+
+    const granted: string[] = [];
+
+    for (const { role, privilege } of grants) {
+      if (privilege === "TRUNCATE") {
+        problems.push(
+          `${name} ${role} TRUNCATE bypasses row security. Revoke the grant.`,
+        );
+      } else if (privilege === "SELECT") {
+        granted.push(role);
+      }
     }
 
     const readers = new Set<string>();

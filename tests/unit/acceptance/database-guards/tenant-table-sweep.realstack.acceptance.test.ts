@@ -22,6 +22,7 @@ import {
   inTx,
   seeded,
 } from "../issue-2681/wp8a-rest1-harness";
+import { tableCatalog } from "./tenant-table-catalog";
 import {
   checkTableIsolation,
   prepareTableSweep,
@@ -36,6 +37,16 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const faults = [
+  {
+    table: "public.sweep_new_table",
+    sql: `CREATE TABLE public.sweep_new_table (tenant_id uuid);
+          ALTER TABLE public.sweep_new_table ENABLE ROW LEVEL SECURITY;
+          CREATE POLICY sweep_header_fallback ON public.sweep_new_table FOR SELECT TO tenant_guard
+          USING (tenant_id = coalesce(tenant_guard.current_tenant_id(),
+            (nullif(current_setting('request.headers', true), '')::jsonb->>'x-asym-tenant')::uuid))`,
+    profile: "wide",
+    problem: "unentered SELECT saw 1",
+  },
   {
     table: "public.sweep_new_table",
     sql: `CREATE TABLE public.sweep_new_table (tenant_id uuid);
@@ -263,6 +274,93 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    it.each([
+      {
+        target: "authz.sweep_writer",
+        sql: `CREATE TABLE authz.sweep_target (id uuid);
+              CREATE VIEW authz.sweep_writer AS SELECT id FROM authz.sweep_target;
+              GRANT INSERT, DELETE ON authz.sweep_writer TO authenticated`,
+        rights: ["authenticated INSERT", "authenticated DELETE"],
+      },
+      {
+        target: "sweep_extra.inbox",
+        sql: `CREATE SCHEMA sweep_extra;
+              GRANT USAGE ON SCHEMA sweep_extra TO authenticated;
+              CREATE TABLE sweep_extra.inbox (id uuid);
+              GRANT INSERT ON sweep_extra.inbox TO authenticated`,
+        rights: ["authenticated INSERT"],
+      },
+      {
+        target: "public.sweep_columns",
+        sql: `CREATE TABLE public.sweep_columns (id uuid, label text);
+              GRANT UPDATE (label), REFERENCES (id), INSERT (id) ON public.sweep_columns TO anon`,
+        rights: ["anon UPDATE", "anon REFERENCES", "anon INSERT"],
+      },
+      {
+        target: "authz.memberships",
+        sql: "GRANT TRUNCATE ON authz.memberships TO authenticated, anon, tenant_guard",
+        rights: [
+          "authenticated TRUNCATE",
+          "anon TRUNCATE",
+          "tenant_guard TRUNCATE",
+        ],
+      },
+    ])(
+      "reports the role and each unexpected grant on $target",
+      async ({ target, sql, rights }) => {
+        await db.query("SAVEPOINT unexpected_grant");
+
+        try {
+          await db.query(sql);
+          const { problems } = await tableCatalog(db);
+
+          for (const right of rights) {
+            expect(problems).toContainEqual(
+              expect.stringContaining(`${target} ${right}`),
+            );
+          }
+        } finally {
+          await db.query(
+            "ROLLBACK TO unexpected_grant; RELEASE unexpected_grant",
+          );
+        }
+      },
+    );
+
+    it("reports TRIGGER and the server's maintenance privilege outside the sweep", async () => {
+      await db.query("SAVEPOINT table_privileges");
+
+      try {
+        await db.query(`CREATE TABLE public.sweep_privileges (id uuid);
+          GRANT ALL ON public.sweep_privileges TO tenant_guard`);
+
+        const { rows } = await db.query(
+          "SELECT current_setting('server_version_num')::int >= 170000 AS maintain",
+        );
+
+        const { maintain } = z.object({ maintain: z.boolean() }).parse(rows[0]);
+        const { problems } = await tableCatalog(db);
+
+        const rights = [
+          "TRIGGER",
+          "TRUNCATE",
+          ...(maintain ? ["MAINTAIN"] : []),
+        ];
+
+        for (const right of rights) {
+          expect(problems).toContainEqual(
+            expect.stringContaining(
+              `public.sweep_privileges tenant_guard ${right}`,
+            ),
+          );
+        }
+      } finally {
+        await db.query(
+          "ROLLBACK TO table_privileges; RELEASE table_privileges",
+        );
+      }
+    });
+
     it("reports readable relations outside the sweep and a missing guard condition", async () => {
       await db.query("SAVEPOINT catalog_fault");
 
@@ -281,9 +379,9 @@ describe.skipIf(!ADMIN_URL)(
         const result = await checkTableIsolation(db, sweep, "public.parties");
 
         for (const problem of [
-          "sweep_extra.sample readable by authenticated",
-          "sweep_extra.summary readable by authenticated",
-          "public.sweep_alias readable by anon",
+          "sweep_extra.sample authenticated SELECT",
+          "sweep_extra.summary authenticated SELECT",
+          "public.sweep_alias anon SELECT",
           "public.parties sweep_check requires a tenant condition",
         ]) {
           expect(result.problems).toContainEqual(

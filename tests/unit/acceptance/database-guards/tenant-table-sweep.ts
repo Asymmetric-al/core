@@ -272,6 +272,7 @@ async function callersFor(
 
   for (const kind of ["anon", "entered", "unentered"]) {
     const dbRole = kind === "anon" ? "anon" : "tenant_guard";
+    const headerTenant = kind === "unentered" ? foreign : tenant;
 
     callers.push({
       direction,
@@ -285,7 +286,9 @@ async function callersFor(
       ids: {},
       claims: kind === "anon" ? JSON.stringify({ role: "anon" }) : "",
       headers:
-        kind === "anon" ? JSON.stringify({ "x-asym-tenant": tenant }) : "",
+        kind === "entered"
+          ? ""
+          : JSON.stringify({ "x-asym-tenant": headerTenant }),
     });
   }
 
