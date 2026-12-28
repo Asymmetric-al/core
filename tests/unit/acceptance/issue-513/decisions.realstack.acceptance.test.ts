@@ -65,6 +65,41 @@ describe.skipIf(!ADMIN_URL)("AL-513 who can search and who appears", () => {
       await expect(due(db)).resolves.not.toContain(id);
     }));
 
+  it("refuses staff whose assignment lost only CRM management at the command itself", () =>
+    rollback(async () => {
+      const tenant = await organization(db);
+      const staff = await addMember(db, tenant);
+      await matching(db, tenant);
+      await db.query(
+        "alter function authz.assignment_capabilities(uuid) rename to fixture_capabilities",
+      );
+      await db.query(`create function authz.assignment_capabilities(p_id uuid) returns text[]
+        language sql stable set search_path='' as
+        $$ select pg_catalog.array_remove(authz.fixture_capabilities(p_id),'admin.crm.manage') $$`);
+      await db.query(
+        "grant execute on function authz.assignment_capabilities(uuid) to tenant_guard",
+      );
+      await expect(
+        db.query(
+          "select 'admin.dashboard.access'=any(authz.assignment_capabilities($1)) as active, 'admin.crm.manage'=any(authz.assignment_capabilities($1)) as crm",
+          [staff.assignment],
+        ),
+      ).resolves.toMatchObject({ rows: [{ active: true, crm: false }] });
+      await expect(
+        callAs(db, staff, "scan_crm_duplicates_now", {
+          p_tenant_id: tenant,
+          p_limit: 10,
+        }),
+      ).resolves.toMatchObject({ code: "42501" });
+      await expect(candidates(db, tenant)).resolves.toEqual([]);
+      await expect(
+        db.query(
+          "select id from private.crm_duplicate_scans where tenant_id=$1",
+          [tenant],
+        ),
+      ).resolves.toMatchObject({ rows: [] });
+    }));
+
   it("keeps the worker in one organization, refuses foreign anchors and shares nothing with a browser", () =>
     rollback(async () => {
       const a = await organization(db);

@@ -156,57 +156,63 @@ describe("AL-513 duplicate scan", () => {
     expect(step).toHaveBeenCalledTimes(20);
   });
 
-  it("denies a staff caller without CRM management before opening a session", async () => {
-    const tenantId = randomUUID();
+  it.each([
+    { staffRole: null, status: 403 },
+    { staffRole: "development" as const, status: 401 },
+  ])(
+    "checks the CRM management right before requiring a session for $staffRole",
+    async ({ staffRole, status }) => {
+      const tenantId = randomUUID();
 
-    const userId = randomUUID();
+      const userId = randomUUID();
 
-    const post = createDuplicateSearch({
-      readAuth: async () => ({
-        userId,
-        assignment: {
+      const post = createDuplicateSearch({
+        readAuth: async () => ({
           userId,
-          assignmentId: randomUUID(),
-          tenantId,
-          membershipRole: "staff",
-          staffRole: null,
-          isTenantAdmin: false,
-          revision: "1",
-        },
-        tenantId,
-        profileId: randomUUID(),
-        email: null,
-        role: "admin",
-        isAuthenticated: true,
-        memberships: [
-          {
+          assignment: {
+            userId,
+            assignmentId: randomUUID(),
             tenantId,
-            role: "staff",
-            staffRole: null,
-            isActive: true,
+            membershipRole: "staff",
+            staffRole,
             isTenantAdmin: false,
+            revision: "1",
           },
-        ],
-      }),
-    });
+          tenantId,
+          profileId: randomUUID(),
+          email: null,
+          role: "admin",
+          isAuthenticated: true,
+          memberships: [
+            {
+              tenantId,
+              role: "staff",
+              staffRole,
+              isActive: true,
+              isTenantAdmin: false,
+            },
+          ],
+        }),
+      });
 
-    const transport = vi.fn();
-    vi.stubGlobal("fetch", transport);
+      const transport = vi.fn();
+      vi.stubGlobal("fetch", transport);
 
-    try {
-      const response = await post(
-        new NextRequest(
-          "https://admin.example.test/api/admin/crm/duplicates/scan",
-          { method: "POST" },
-        ),
-      );
+      try {
+        const response = await post(
+          new NextRequest(
+            "https://admin.example.test/api/admin/crm/duplicates/scan",
+            { method: "POST" },
+          ),
+        );
 
-      expect(response.status).toBe(403);
-      expect(transport).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+        expect(response.status).toBe(status);
+        expect(transport).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("does not wake the schedule for a finished search", async () => {
     const wake = vi.fn();
