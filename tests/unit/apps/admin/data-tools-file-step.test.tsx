@@ -982,10 +982,10 @@ describe("#2558 sending a file", () => {
   it("speaks of the stopped sending until the next save", async () => {
     const columns = {
       headerRow: 1,
-      separator: ",",
+      separator: "," as const,
       confirmed: false,
       columns: [],
-    } as const;
+    };
 
     await open();
     once("PUT file", () => {
