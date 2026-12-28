@@ -34,6 +34,7 @@ export const CMS_BROWSER_INPUTS = Object.freeze([
   "tests/e2e/lib/payload-db-failure.ts",
   "tests/e2e/playwright-shared.ts",
   "tests/e2e/run-progress-reporter.ts",
+  "tests/fixtures/existing-page-text.ts",
   "playwright.config.ts",
   "playwright.root-dir.cjs",
   "scripts/cms/**",

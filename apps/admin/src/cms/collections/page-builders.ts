@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { readEditingActor } from "../access/tenant-context";
+import { pageEditor } from "../page-editor";
 import {
   coreRichTextDocumentSchema,
   prepareDraftEditor,
@@ -131,6 +132,7 @@ const pageLayoutBlocks: Block[] = [
       {
         name: "body",
         type: "richText",
+        editor: pageEditor,
         required: true,
         jsonSchema: [coreRichTextDocumentSchema],
         hooks: { afterRead: [prepareDraftEditor] },

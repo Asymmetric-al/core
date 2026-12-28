@@ -20,7 +20,7 @@
   {
     "file": "apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page.tsx",
     "scope": "production",
-    "line": 84,
+    "line": 85,
     "column": 27,
     "kind": "call",
     "name": "openCoreSession",

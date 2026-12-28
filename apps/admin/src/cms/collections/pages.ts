@@ -11,6 +11,7 @@ import { siteField } from "./site-field";
 import { pagesGeneratePreviewURL } from "../../cms-ui/web-studio/adapters/preview-url";
 import { isNativePagesWebStudioEnabled } from "../../cms-ui/web-studio/feature-flags";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
+import { pageEditor } from "../page-editor";
 import {
   coreRichTextDocumentSchema,
   prepareDraftEditor,
@@ -145,6 +146,7 @@ export const Pages: CollectionConfig = tenantScoped(
       {
         name: "content",
         type: "richText",
+        editor: pageEditor,
         jsonSchema: [coreRichTextDocumentSchema],
         hooks: { afterRead: [prepareDraftEditor] },
         label: "Body text",
