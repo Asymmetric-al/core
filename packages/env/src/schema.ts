@@ -175,6 +175,7 @@ export const env = createEnv({
     PUBLIC_RELEASES_ENABLED: optionalBoolean,
     RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,
     SETTLEMENT_EVIDENCE_ENABLED: optionalBoolean,
+    UNSCANNED_FILE_UPLOADS_ENABLED: optionalBoolean,
     // Required in protected deployments: a keyless deploy would store and
     // ACK provider events whose workflow dispatch can never succeed.
     INNGEST_EVENT_KEY: requireInProtectedDeployments("INNGEST_EVENT_KEY"),
@@ -395,6 +396,7 @@ export const env = createEnv({
     PUBLIC_RELEASES_ENABLED: process.env.PUBLIC_RELEASES_ENABLED,
     RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,
     SETTLEMENT_EVIDENCE_ENABLED: process.env.SETTLEMENT_EVIDENCE_ENABLED,
+    UNSCANNED_FILE_UPLOADS_ENABLED: process.env.UNSCANNED_FILE_UPLOADS_ENABLED,
     DOCRAPTOR_API_KEY: process.env.DOCRAPTOR_API_KEY,
     PDF_STUDIO_NATIVE_BUILDER_ENABLED:
       process.env.PDF_STUDIO_NATIVE_BUILDER_ENABLED,

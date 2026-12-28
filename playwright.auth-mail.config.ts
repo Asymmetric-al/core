@@ -128,6 +128,7 @@ function binding(app: string): ServerBinding {
     env: playwrightServerEnv({
       ...env,
       OPERATIONS_NAMES: `localhost:${ADMIN_PORT}`,
+      UNSCANNED_FILE_UPLOADS_ENABLED: "true",
       AUTH_MAIL_ADMIN_LOG_FILE: adminServerLogFile(),
     }),
   };

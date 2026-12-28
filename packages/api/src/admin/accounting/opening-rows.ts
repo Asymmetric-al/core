@@ -207,7 +207,7 @@ export const openingReviewRow = z
     version: row.version,
     versions: row.versions,
   }))
-  .pipe(openingReviewSchema);
+  .pipe(openingReviewSchema.omit({ filesCanBeAdded: true }));
 
 export const openingUnknownRow = z.object({
   outcome: z.literal("refused"),
