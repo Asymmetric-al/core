@@ -148,6 +148,7 @@ export function PayoutList({
         titles={TITLES}
         shown={readings !== null}
         failed={list.failed}
+        retrying={list.retrying}
         retry={list.retry}
       />
       {readings?.length === 0 ? (

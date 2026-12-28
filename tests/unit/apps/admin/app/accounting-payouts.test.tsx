@@ -1257,6 +1257,40 @@ describe("AL-1080: the payouts page", () => {
     expect(real.queryByText(/only test payments/u)).toBeNull();
   });
 
+  it.each(["list", "payout"] as const)(
+    "shows progress while retrying a stale %s",
+    async (part) => {
+      const view = show(part === "list" ? PAGE : ONE);
+
+      const key =
+        part === "list"
+          ? ["admin", "accounting", "payouts", "list", ENTITY]
+          : ["admin", "accounting", "payouts", "payout", ENTITY, "po_second"];
+
+      await view.findByText(part === "list" ? "Your payouts" : "By fund");
+      await waitFor(() => expect(client.getQueryData(key)).toBeDefined());
+      answers[part] = lost;
+
+      await act(async () => {
+        await client.refetchQueries({ queryKey: key, exact: true });
+      });
+
+      const pending = Promise.withResolvers<Response>();
+      answers[part] = () => pending.promise;
+      const retry = await view.findByRole("button", { name: "Try again" });
+      fireEvent.click(retry);
+
+      try {
+        await waitFor(() => expect(retry.textContent).toBe("Loading…"));
+        expect(retry.getAttribute("aria-disabled")).toBe("true");
+      } finally {
+        pending.resolve(await usual[part](new URL("https://example.test")));
+      }
+
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+    },
+  );
+
   it("offers another try when the list or a payout can’t load", async () => {
     answers.list = lost;
     const view = show();
@@ -1296,9 +1330,15 @@ describe("AL-1080: the payouts page", () => {
     expect(view.queryByText("This payout couldn’t load")).toBeNull();
   });
 
-  it.each([404, 401, 403])(
-    "withdraws only the missing detail on 404 and all payouts on refusal (%i)",
-    async (status) => {
+  it.each([
+    [404, "payout_not_found", true],
+    [404, "not_permitted_or_not_found", false],
+    [404, "unknown", false],
+    [401, "payout_not_found", false],
+    [403, "payout_not_found", false],
+  ] as const)(
+    "keeps sibling payouts only when the server confirms list access (%i %s)",
+    async (status, code, keepList) => {
       const view = show();
       await view.findByRole("link", { name: /\$65\.92/u });
       const list = ["admin", "accounting", "payouts", "list", ENTITY];
@@ -1306,7 +1346,7 @@ describe("AL-1080: the payouts page", () => {
       expect(cached).toBeDefined();
       act(() => visit(ONE));
       await parts(view);
-      answers.payout = json({ error: "Unavailable" }, { status });
+      answers.payout = json({ code, error: "Unavailable" }, { status });
 
       const detail = [
         "admin",
@@ -1321,9 +1361,7 @@ describe("AL-1080: the payouts page", () => {
         await client.refetchQueries({ queryKey: detail, exact: true });
       });
       expect(client.getQueryData(detail)).toBeUndefined();
-      expect(client.getQueryData(list)).toBe(
-        status === 404 ? cached : undefined,
-      );
+      expect(client.getQueryData(list)).toBe(keepList ? cached : undefined);
       expect(document.body.textContent).not.toContain("$65.92");
     },
   );

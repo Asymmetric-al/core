@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { withOperation } from "../../shared/with-operation";
 import { createPayoutsService } from "./payouts-service";
-import { NO_STORE, failed, notFound, scopeOf } from "./responses";
+import { NO_STORE, failed, notFound, refuse, scopeOf } from "./responses";
 
 import type { OperationContext } from "../../shared/with-operation";
 import type { PayoutAnswer, PayoutsAnswer } from "./payouts-answer";
@@ -68,6 +68,10 @@ export const PAYOUT = withOperation<{
   );
 
   switch (result.outcome) {
+    case "payout_not_found": {
+      return refuse(404, "payout_not_found", "This payout wasn’t found.");
+    }
+
     case "not_permitted_or_not_found": {
       return notFound();
     }

@@ -63,6 +63,7 @@ export function usePayouts(legalEntityId: string) {
         runDetached(query.fetchNextPage({ cancelRefetch: false }));
       }
     },
+    retrying: query.isRefetching,
     retry: () => runDetached(query.refetch({ cancelRefetch: false })),
   };
 }
@@ -151,6 +152,7 @@ export function usePayout(legalEntityId: string, payoutId: string) {
         runDetached(query.fetchNextPage({ cancelRefetch: false }));
       }
     },
+    retrying: query.isRefetching,
     retry: () => runDetached(query.refetch({ cancelRefetch: false })),
   };
 }

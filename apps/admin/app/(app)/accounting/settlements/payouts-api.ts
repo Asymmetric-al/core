@@ -2,12 +2,16 @@ import {
   payoutAnswerSchema,
   payoutsAnswerSchema,
 } from "@asym/api/admin/accounting/payouts-answer";
-import { readErrorStatus } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 
 import { ACCOUNTING_QUERY_KEY } from "../accounting-api";
 
-import { readRoute } from "@/features/mission-control/route-answer";
+import {
+  readRefusalError,
+  readRoute,
+  readRouteAnswer,
+} from "@/features/mission-control/route-answer";
 
 const ROUTE = "/api/admin/accounting/payouts";
 
@@ -48,24 +52,27 @@ export async function loadPayouts(
   return answer.payouts;
 }
 
+const missingPayout = z.object({ code: z.literal("payout_not_found") });
+
 export class PayoutNotFoundError extends Error {
   override readonly name = "PayoutNotFoundError";
 }
 
 async function readPayout(url: string, signal?: AbortSignal) {
-  try {
-    return await readRoute(
-      () => ownApiFetch(url, { signal }),
-      payoutAnswerSchema,
-      PAYOUT_WORDS,
-    );
-  } catch (error) {
-    if (readErrorStatus(error) === 404) {
-      throw new PayoutNotFoundError(PAYOUT_WORDS.refused);
-    }
+  const response = await ownApiFetch(url, { signal });
 
-    throw error;
-  }
+  return await readRouteAnswer(
+    response,
+    payoutAnswerSchema,
+    PAYOUT_WORDS,
+    (body) => {
+      if (response.status === 404 && missingPayout.safeParse(body).success) {
+        throw new PayoutNotFoundError(PAYOUT_WORDS.refused);
+      }
+
+      return readRefusalError(body);
+    },
+  );
 }
 
 export async function loadPayout(

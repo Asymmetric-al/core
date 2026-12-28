@@ -386,7 +386,34 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
-    it("answers a stranger, another role and a wrong address alike, and asks the database for nothing it needn't", async () => {
+    it("confirms list access for a missing payout but never after the entity grant is withdrawn", async () => {
+      const { first } = await twoPayouts(db, A);
+      await readAll(db, id, A.account, providerOf(first));
+      await expect(opened(first.paid.id)).resolves.toMatchObject({
+        state: "found",
+      });
+
+      const missing = await open("po_never1seen");
+      expect(missing.status).toBe(404);
+      await expect(missing.json()).resolves.toMatchObject({
+        code: "payout_not_found",
+      });
+      await role(db, null);
+      await db.query(
+        "UPDATE authz.assignment_legal_entity_grants SET withdrawn_at = now() WHERE tenant_id = $1 AND assignment_id = $2",
+        [A.tenant, signedIn.assignment],
+      );
+
+      for (const payoutId of [first.paid.id, "po_never1seen", "not-a-payout"]) {
+        const refused = await open(payoutId);
+        expect(refused.status).toBe(404);
+        await expect(refused.json()).resolves.toMatchObject({
+          code: "not_permitted_or_not_found",
+        });
+      }
+    });
+
+    it("checks list scope on missing payouts and keeps malformed cursors and unknown options out of the database", async () => {
       const { first } = await twoPayouts(db, A);
       await readAll(db, id, A.account, providerOf(first));
 
@@ -401,7 +428,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       }
 
       expect((await list({ beforePayoutId: first.paid.id })).status).toBe(404);
-      expect(asked).toStrictEqual(["read_payout", "read_payout"]);
+      expect(asked).toStrictEqual([
+        "read_payout",
+        "read_payouts",
+        "read_payouts",
+        "read_payout",
+        "read_payouts",
+      ]);
 
       const foreign = await staff(db, B, "finance");
       await grantAllEntities(db, foreign);

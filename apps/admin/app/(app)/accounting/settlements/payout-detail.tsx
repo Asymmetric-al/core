@@ -213,6 +213,7 @@ export function PayoutDetail({
           titles={TITLES}
           shown={detail !== null}
           failed={reading.failed}
+          retrying={reading.retrying}
           retry={reading.retry}
         />
       )}
