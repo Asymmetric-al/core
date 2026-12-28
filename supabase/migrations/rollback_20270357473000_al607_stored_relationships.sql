@@ -1,5 +1,4 @@
--- AL-607. Keep the shared audit vocabulary. Permanent events and other
--- relationship writers may already be using the added field names.
+-- AL-607. Remove stored relationships only before first use.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

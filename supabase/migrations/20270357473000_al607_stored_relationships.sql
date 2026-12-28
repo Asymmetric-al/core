@@ -1,6 +1,5 @@
 -- AL-607. Store one directed row per relationship and retain ended assignments.
 -- Locks. The new foreign keys and tenant triggers briefly lock their parents.
--- The wider audit vocabulary needs ACCESS EXCLUSIVE but no scan of the event log.
 -- Recovery. A second run stops at CREATE FUNCTION (42723). Check for commit with
 --   SELECT to_regclass('public.crm_relationships') IS NOT NULL;
 -- Down: rollback_20270357473000_al607_stored_relationships.sql before first use.
@@ -174,20 +173,6 @@ SELECT t.record_type, k, s, false, false, false,
  CROSS JOIN unnest(t.fields) k
  CROSS JOIN unnest(ARRAY['mission_control','donor','missionary','public','export']) s;
 
--- The previous validated check implies this wider one. Do not scan the audit log under lock.
-ALTER TABLE public.crm_audit_events
-  DROP CONSTRAINT crm_audit_events_fields_check,
-  ADD CONSTRAINT crm_audit_events_fields_check CHECK (
-    cardinality(changed_fields) > 0 AND array_ndims(changed_fields) = 1
-    AND array_position(changed_fields, NULL) IS NULL
-    AND changed_fields <@ ARRAY[
-      'first_name','last_name','email','phone','address_street','address_street2','address_city','address_state','address_zip','address_country','body',
-      'display_name','party_kind','org_type','legal_name','ein','is_matching_gift_company',
-      'household_id','head_party_id','member_party_id','role','include_in_name','include_in_greeting',
-      'org_party_id','contact_party_id','started_at','ended_at',
-      'relationship_type','from_party_id','to_party_id','relationship_role','is_primary']
-  ) NOT VALID;
-
 -- Lock givers and other people first, then workers, then the edge.
 CREATE FUNCTION private.crm_relationship_problem(
   p_tenant_id uuid, p_from uuid, p_to uuid, p_type_id uuid, p_role text, p_primary boolean
@@ -205,11 +190,10 @@ BEGIN
   IF NOT FOUND THEN RETURN 'unknown_type'; END IF;
   IF p_from = p_to THEN RETURN 'same_party'; END IF;
 
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id, ARRAY[p_from, p_to]);
   FOR v_party IN
-    SELECT id, party_kind, merged_into_party_id, import_archived_at, lifecycle_status FROM public.parties p
+    SELECT id, party_kind, merged_into_party_id, import_archived_at, lifecycle_status FROM public.parties
      WHERE tenant_id = p_tenant_id AND id IN (p_from, p_to)
-     ORDER BY EXISTS (SELECT FROM public.missionaries m WHERE m.tenant_id = p.tenant_id AND m.party_id = p.id), p.id
-     FOR NO KEY UPDATE OF p
   LOOP
     v_seen := v_seen + 1;
     IF v_party.id = p_from THEN v_from := v_party.party_kind; ELSE v_to := v_party.party_kind; END IF;
@@ -290,11 +274,9 @@ RETURNS public.crm_relationships LANGUAGE plpgsql SECURITY INVOKER SET search_pa
 DECLARE
   v_edge public.crm_relationships;
 BEGIN
-  PERFORM p.id FROM public.parties p JOIN public.crm_relationships r
-    ON p.tenant_id = r.tenant_id AND p.id IN (r.from_party_id, r.to_party_id)
-   WHERE r.tenant_id = p_tenant_id AND r.id = p_relationship_id
-     ORDER BY EXISTS (SELECT FROM public.missionaries m WHERE m.tenant_id = p.tenant_id AND m.party_id = p.id), p.id
-     FOR NO KEY UPDATE OF p;
+  PERFORM tenant_guard.lock_crm_parties(p_tenant_id, ARRAY[r.from_party_id, r.to_party_id])
+    FROM public.crm_relationships r
+   WHERE r.tenant_id = p_tenant_id AND r.id = p_relationship_id;
   SELECT * INTO v_edge FROM public.crm_relationships
    WHERE tenant_id = p_tenant_id AND id = p_relationship_id FOR UPDATE;
   RETURN v_edge;
