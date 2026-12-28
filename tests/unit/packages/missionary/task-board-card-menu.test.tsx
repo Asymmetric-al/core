@@ -396,7 +396,11 @@ test("a second refusal from the menu takes the first one's notice away", async (
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   }
 
-  const [first, second] = toastError.mock.results.map(({ value }) => value);
+  const [first, second] = toastError.mock.results.flatMap((result) =>
+    result.type === "return" ? [result.value] : [],
+  );
+
+  expect(second).toBeDefined();
   expect(second).not.toBe(first);
   expect(toastDismiss.mock.calls).toEqual([[first]]);
 });

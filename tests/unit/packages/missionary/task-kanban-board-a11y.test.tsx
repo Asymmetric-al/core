@@ -504,7 +504,11 @@ test("a second failed move shows a notice of its own, and the first one is taken
     );
   }
 
-  const [first, second] = toastError.mock.results.map(({ value }) => value);
+  const [first, second] = toastError.mock.results.flatMap((result) =>
+    result.type === "return" ? [result.value] : [],
+  );
+
+  expect(second).toBeDefined();
   expect(second).not.toBe(first);
   expect(toastDismiss.mock.calls).toEqual([[first]]);
 });
