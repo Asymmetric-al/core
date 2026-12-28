@@ -24,7 +24,7 @@ export type CallerKind =
   | "missionary"
   | "anon";
 
-type Watched = { table: string; column: string | null };
+export type Watched = { table: string; column: string | null };
 
 export type Outcome = {
   ok: boolean;
@@ -34,27 +34,35 @@ export type Outcome = {
   wrote: string[];
 };
 
+const parameterRow = z.object({
+  name: z.string(),
+  type: z.string(),
+  optional: z.boolean(),
+});
+
 const routineRow = z.object({
   schema: z.string(),
   name: z.string(),
   signature: z.string(),
   operatorCommand: z.boolean(),
   capability: z.string().nullable(),
-  parameters: z.array(
-    z.object({ name: z.string(), type: z.string(), optional: z.boolean() }),
-  ),
+  parameters: z.array(parameterRow),
+});
+
+const catalogRow = routineRow.extend({
+  authenticated: z.boolean(),
+  anon: z.boolean(),
+  serviceOnly: z.boolean(),
 });
 
 const digests = z.object({ digests: z.array(z.string()) });
 const counters = z.object({ counters: z.array(z.string()) });
+const counterTotal = z.object({ total: z.string() });
 const texts = z.object({ text: z.string().nullable() });
 
 export type SweptRoutine = z.infer<typeof routineRow>;
 
-export async function executableBy(
-  db: pg.Client,
-  role: "authenticated" | "anon",
-) {
+export async function executableCatalog(db: pg.Client) {
   const { rows } = await db.query(
     `SELECT n.nspname AS schema, p.proname AS name,
             n.nspname || '.' || p.proname || '(' || pg_catalog.oidvectortypes(p.proargtypes) || ')' AS signature,
@@ -67,6 +75,17 @@ export async function executableBy(
               WHERE command.pronamespace = 'tenant_guard'::regnamespace
                 AND command.proname = p.proname
               ORDER BY 1 LIMIT 1) AS capability,
+            (pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE')
+              AND pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')) AS authenticated,
+            (pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE')
+              AND pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')) AS anon,
+            (pg_catalog.has_schema_privilege('service_role', n.oid, 'USAGE')
+              AND pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
+              AND p.prorettype <> 'trigger'::regtype
+              AND NOT (pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE')
+                AND pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+              AND NOT (pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE')
+                AND pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE'))) AS "serviceOnly",
             COALESCE((SELECT jsonb_agg(jsonb_build_object(
                         'name', p.proargnames[i],
                         'type', pg_catalog.format_type(p.proargtypes[i - 1], NULL),
@@ -74,15 +93,59 @@ export async function executableBy(
                         FROM generate_series(1, p.pronargs) AS i), '[]') AS parameters
        FROM pg_catalog.pg_proc AS p
        JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
-      WHERE pg_catalog.has_schema_privilege($1, n.oid, 'USAGE')
-        AND pg_catalog.has_function_privilege($1, p.oid, 'EXECUTE')
-        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
         AND p.prokind = 'f'
+        AND (
+          (pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE')
+            AND pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE'))
+          OR (pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE')
+            AND pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE'))
+          OR (pg_catalog.has_schema_privilege('service_role', n.oid, 'USAGE')
+            AND pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE')
+            AND p.prorettype <> 'trigger'::regtype)
+        )
       ORDER BY n.nspname COLLATE "C", p.proname COLLATE "C", p.oid`,
-    [role],
   );
 
-  return z.array(routineRow).parse(rows);
+  const parsed = z.array(catalogRow).parse(rows);
+
+  const toSwept = ({
+    schema,
+    name,
+    signature,
+    operatorCommand,
+    capability,
+    parameters,
+  }: z.infer<typeof catalogRow>): SweptRoutine => ({
+    schema,
+    name,
+    signature,
+    operatorCommand,
+    capability,
+    parameters,
+  });
+
+  return {
+    signedIn: parsed.filter((row) => row.authenticated).map(toSwept),
+    anonymous: parsed.filter((row) => row.anon).map(toSwept),
+    serviceOnly: parsed
+      .filter((row) => row.serviceOnly)
+      .map(({ schema, name, signature, parameters }) => ({
+        schema,
+        name,
+        signature,
+        parameters,
+      })),
+  };
+}
+
+export async function executableBy(
+  db: pg.Client,
+  role: "authenticated" | "anon",
+) {
+  const catalog = await executableCatalog(db);
+
+  return role === "authenticated" ? catalog.signedIn : catalog.anonymous;
 }
 
 const rowsOf = ({ table, column }: Watched, organization: Organization) =>
@@ -176,10 +239,45 @@ export async function openSweep(db: pg.Client) {
       [organizations.north, onlyIn(held.north, held.south)],
       [organizations.south, onlyIn(held.south, held.north)],
     ]),
+    baseFingerprints: new Map<Organization, Map<string, string>>(),
+    watchedTempReady: false,
   };
 }
 
 export type Sweep = Awaited<ReturnType<typeof openSweep>>;
+
+export async function ensureWatchedTempTable(sweep: Sweep) {
+  if (sweep.watchedTempReady) {
+    return;
+  }
+
+  await sweep.db.query(
+    `CREATE TEMP TABLE IF NOT EXISTS _sweep_watched (
+       place integer PRIMARY KEY,
+       oid oid NOT NULL
+     ) ON COMMIT DROP`,
+  );
+  await sweep.db.query("TRUNCATE TABLE pg_temp._sweep_watched");
+  await sweep.db.query(
+    `INSERT INTO pg_temp._sweep_watched (place, oid)
+     SELECT place::integer, watched
+       FROM unnest($1::oid[]) WITH ORDINALITY AS list (watched, place)`,
+    [sweep.watchedOids],
+  );
+  await sweep.db.query(
+    `DO $$
+     DECLARE
+       v_schema text;
+     BEGIN
+       SELECT nspname INTO v_schema FROM pg_catalog.pg_namespace WHERE oid = pg_catalog.pg_my_temp_schema();
+       IF v_schema IS NOT NULL THEN
+         EXECUTE format('GRANT USAGE ON SCHEMA %I TO PUBLIC', v_schema);
+         EXECUTE format('GRANT SELECT ON TABLE %I._sweep_watched TO PUBLIC', v_schema);
+       END IF;
+     END $$`,
+  );
+  sweep.watchedTempReady = true;
+}
 
 export async function fingerprint(
   { db }: Sweep,
@@ -243,14 +341,28 @@ export function ghostOf(organization: Organization): Organization {
 export const uniqueValuesOf = ({ rows }: Organization) =>
   JSON.stringify([...rows.values()]).match(UNIQUE_VALUES) ?? [];
 
-async function readCounters({ db, watchedOids }: Sweep) {
-  const { rows } = await db.query(
-    `SELECT array_agg((pg_stat_get_xact_tuples_inserted(watched)
-                     + pg_stat_get_xact_tuples_updated(watched)
-                     + pg_stat_get_xact_tuples_deleted(watched))::text ORDER BY place) AS counters
-       FROM unnest($1::oid[]) WITH ORDINALITY AS list (watched, place)`,
-    [watchedOids],
-  );
+export async function readCounterTotal({ db }: Sweep) {
+  const { rows } = await db.query({
+    name: "sweep_counter_total",
+    text: `SELECT COALESCE(SUM(
+              pg_stat_get_xact_tuples_inserted(oid)
+              + pg_stat_get_xact_tuples_updated(oid)
+              + pg_stat_get_xact_tuples_deleted(oid)
+            ), 0)::text AS total
+       FROM pg_temp._sweep_watched`,
+  });
+
+  return counterTotal.parse(rows[0]).total;
+}
+
+export async function readCounters({ db }: Sweep) {
+  const { rows } = await db.query({
+    name: "sweep_counters",
+    text: `SELECT array_agg((pg_stat_get_xact_tuples_inserted(oid)
+                     + pg_stat_get_xact_tuples_updated(oid)
+                     + pg_stat_get_xact_tuples_deleted(oid))::text ORDER BY place) AS counters
+       FROM pg_temp._sweep_watched`,
+  });
 
   return counters.parse(rows[0]).counters;
 }
@@ -401,15 +513,46 @@ export async function withCaller(
 ) {
   const { db, watched, seeded } = sweep;
   const values = sweep.values.get(organization) ?? [];
+  await ensureWatchedTempTable(sweep);
+
+  let base = sweep.baseFingerprints.get(organization);
+
+  if (!base) {
+    base = await fingerprint(sweep, watched, organization);
+    sweep.baseFingerprints.set(organization, base);
+  }
+
   await db.query("SAVEPOINT caller");
 
   try {
     await db.query("SET LOCAL statement_timeout = '10s'");
     await db.query("SET LOCAL track_counts = on");
+    await db.query("SET LOCAL jit = off");
+
+    const beforeBecome = await readCounters(sweep);
     await become(sweep, caller);
     await db.query("RESET ROLE");
-    const before = await fingerprint(sweep, watched, organization);
-    let seen = await readCounters(sweep);
+
+    const afterBecome = await readCounters(sweep);
+
+    const becameChanged = watched.filter(
+      (_, index) => afterBecome[index] !== beforeBecome[index],
+    );
+
+    const before = new Map(base);
+
+    if (becameChanged.length > 0) {
+      for (const [table, digest] of await fingerprint(
+        sweep,
+        becameChanged,
+        organization,
+      )) {
+        before.set(table, digest);
+      }
+    }
+
+    let seen = afterBecome;
+    let seenTotal = await readCounterTotal(sweep);
 
     await db.query(
       caller.kind === "anon"
@@ -436,26 +579,30 @@ export async function withCaller(
       const wrote: string[] = [];
 
       if (ok) {
-        const now = await readCounters(sweep);
+        const total = await readCounterTotal(sweep);
 
-        const changed = watched.filter(
-          (_, index) => now[index] !== seen[index],
-        );
+        if (total !== seenTotal) {
+          const now = await readCounters(sweep);
 
-        seen = now;
+          const changed = watched.filter(
+            (_, index) => now[index] !== seen[index],
+          );
 
-        if (changed.length > 0) {
-          await db.query("RESET ROLE");
+          seen = now;
+          seenTotal = total;
 
-          touched.push(...changed.map(({ table }) => table));
+          if (changed.length > 0) {
+            await db.query("RESET ROLE");
+            touched.push(...changed.map(({ table }) => table));
 
-          for (const [table, digest] of await fingerprint(
-            sweep,
-            changed,
-            organization,
-          )) {
-            if (before.get(table) !== digest) {
-              wrote.push(table);
+            for (const [table, digest] of await fingerprint(
+              sweep,
+              changed,
+              organization,
+            )) {
+              if (before.get(table) !== digest) {
+                wrote.push(table);
+              }
             }
           }
         }
@@ -464,7 +611,12 @@ export async function withCaller(
       await db.query("ROLLBACK TO SAVEPOINT call");
 
       if (!ok) {
-        seen = await readCounters(sweep);
+        const afterTotal = await readCounterTotal(sweep);
+
+        if (afterTotal !== seenTotal) {
+          seen = await readCounters(sweep);
+          seenTotal = afterTotal;
+        }
       }
 
       return {
