@@ -1176,13 +1176,16 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(donates()).toHaveLength(1);
   });
 
-  it("when the wait ends, Check again asks about the same payment without a second charge", async () => {
+  it("when the wait ends, Check again asks about the same anonymous payment without a second charge", async () => {
     let release!: () => void;
     stripe.confirmGate = new Promise<void>((resolve) => {
       release = resolve;
     });
     paymentAnswers = ["pending"];
     render(<CheckoutPageClient {...props()} />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /Give anonymously/ }),
+    );
     await fillAndGive();
     await waitFor(() => expect(stripe.confirms).toHaveLength(1));
     vi.useFakeTimers();
@@ -1199,6 +1202,11 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(screen.getByText(CHECKOUT_WORDS.stillConfirming)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
     expect(paymentReads).toHaveLength(5);
+    expect(donates()[0]?.body.isAnonymous).toBe(true);
+    expect(window.location.search).toContain("anonymous=1");
+    expect(
+      screen.queryByRole("button", { name: "Start a new gift" }),
+    ).toBeNull();
     paymentAnswers = ["paid"];
     await act(async () => {
       const check = screen.getByRole("button", { name: "Check again" });
@@ -4560,6 +4568,74 @@ describe("the choice to give without a name travels with the gift (AL-2671)", ()
     const back = new URL(String(confirmed.confirmParams.return_url));
     expect(carried(back)).toBe("1");
     await expect(ticked()).resolves.toBe(true);
+  });
+
+  const returnToAnonymousPayment = async (arrival: string) => {
+    window.history.replaceState({}, "", `/checkout?fund_id=${FUND}&amount=25`);
+    stripe.outcomes = ["processing"];
+    paymentAnswers = ["pending"];
+    const first = render(<CheckoutPageClient {...onWebsite()} />);
+    fireEvent.click(await box());
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.pending);
+    expect(donates()[0]?.body.isAnonymous).toBe(true);
+    const [confirmation] = stripe.confirms;
+    assert.isDefined(confirmation);
+    const back = new URL(String(confirmation.confirmParams.return_url));
+    expect(back.searchParams.get("anonymous")).toBe("1");
+    first.unmount();
+    newPage();
+
+    if (arrival !== "reload") {
+      back.searchParams.set("payment_intent_client_secret", SECRET);
+      back.searchParams.set("redirect_status", "succeeded");
+      window.history.replaceState({}, "", back);
+    }
+
+    const unmatched = arrival === "unmatched bank return";
+
+    if (unmatched) {
+      window.sessionStorage.clear();
+    }
+
+    const reads = paymentReads.length;
+
+    const search = Object.fromEntries(
+      new URL(window.location.href).searchParams,
+    );
+
+    render(<CheckoutPageClient {...onWebsite(search)} />);
+    await screen.findByText(
+      unmatched ? CHECKOUT_WORDS.stillConfirming : CHECKOUT_WORDS.pending,
+    );
+    expect(window.location.search).toContain("anonymous=1");
+    expect(window.location.search).not.toContain(SECRET);
+    expect(screen.queryByText(CHECKOUT_WORDS.received)).toBeNull();
+
+    expect(donates()).toHaveLength(1);
+    expect(stripe.confirms).toHaveLength(1);
+
+    return reads;
+  };
+
+  it.each(["reload", "bank return"])(
+    "keeps the anonymous choice with an open payment after a %s",
+    async (arrival) => {
+      const reads = await returnToAnonymousPayment(arrival);
+      await waitFor(() => expect(paymentReads.length).toBeGreaterThan(reads));
+      expect(paymentReads.at(-1)).toEqual(paymentReads[0]);
+      expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    },
+  );
+
+  it("keeps the anonymous choice with an open payment when starting a new gift after an unmatched bank return", async () => {
+    const reads = await returnToAnonymousPayment("unmatched bank return");
+    expect(paymentReads).toHaveLength(reads);
+    fireEvent.click(screen.getByRole("button", { name: "Start a new gift" }));
+    await expect(ticked()).resolves.toBe(true);
+    expect(window.location.search).toContain("anonymous=1");
+    expect(donates()).toHaveLength(1);
+    expect(stripe.confirms).toHaveLength(1);
   });
 
   it("a tick that only comes from the setting is not written into the page's address", async () => {
@@ -8853,6 +8929,35 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       ).searchParams.get("next") ?? "";
 
     const SENTENCE = /Your earlier gift was anonymous, so this one starts that/;
+
+    it("keeps the anonymous restart on its open first payment after a reload", async () => {
+      onTestFinished(await setupCheckoutSessionSignal());
+      answers(terms, {
+        ...terms,
+        restartedAs: [{ ...running, state: "unconfirmed" }],
+      });
+      stripe.outcomes = ["processing"];
+      paymentAnswers = ["pending"];
+      const first = visit(START);
+      fireEvent.click(await box());
+      await give();
+      await screen.findByText(CHECKOUT_WORDS.pending);
+      expect(sent()).toEqual([true]);
+      expect(here()).toBe(`${START}&anonymous=1`);
+      const reads = paymentReads.length;
+      reopen(first, here());
+      await screen.findByText(CHECKOUT_WORDS.pending);
+      await waitFor(() => expect(paymentReads.length).toBeGreaterThan(reads));
+      expect(paymentReads[0]?.body).toMatchObject({
+        monthly: true,
+        key: submissions()[0]?.body.key,
+      });
+      expect(paymentReads.at(-1)).toEqual(paymentReads[0]);
+      expect(here()).toBe(`${START}&anonymous=1`);
+      expect(screen.queryByText(CHECKOUT_WORDS.received)).toBeNull();
+      expect(sent()).toEqual([true]);
+      expect(stripe.confirms).toHaveLength(1);
+    });
 
     it("a tick lasts through a reload and a new sign-in", async () => {
       answers(terms);
