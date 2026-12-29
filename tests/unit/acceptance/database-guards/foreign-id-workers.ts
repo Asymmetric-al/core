@@ -112,6 +112,12 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
         "Reads tenant_guard.import_purge_mode, tenant_guard.import_purge_due, and tenant_guard.import_batch_anchors and claims the next expired import across all organizations",
       whyCallerCannotChoose: "Takes no arguments",
     },
+    "public.crm_duplicate_scans_due(integer)": {
+      touches:
+        "Upserts and updates private.crm_duplicate_scans for active public.tenants with public.donors and returns up to p_limit opaque scan IDs across all active organizations",
+      whyCallerCannotChoose:
+        "Takes only p_limit (integer); orders due organizations globally by last_offered_at, last_finished_at, id with no organization or row argument",
+    },
     "public.claim_media_generation_purges(uuid, integer, uuid)": {
       touches:
         "Reads public.media_storage_generations and public.media_assets and inserts public.media_purge_claims across all organizations for purge-eligible generations",
@@ -727,6 +733,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     record_id: "receipt delivery",
     refresh_digest: "authz.agent_tokens:refresh_digest",
     request_id: "public.workflow_dispatch_requests",
+    scan_id: "private.crm_duplicate_scans",
     selector: "public.protected_action_links:selector",
     separate_from: "public.parties",
     settings_id: "public.tenant_email_settings",

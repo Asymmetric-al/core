@@ -296,8 +296,8 @@
       "lines": [
         16
       ],
-      "path_ref": "Workflow service-role hub (9 workflow_admin_wrapper callers)",
-      "reason": "Defines requireWorkflowAdminClient for background Inngest functions that run without a user JWT. Hands the service-role client exclusively to nine tracked workflow_admin_wrapper callers: dispatch-recovery-scan.ts, giving-contract-check.ts, import-schedule.ts, inbound-email-processing.ts, mail-schedule.ts, money-schedule.ts, receipt-file-schedule.ts, settlement-schedule.ts and website-recheck.ts. Legacy P3 (donation-saga-recovery.ts), P5 (stripe-event-processing.ts) and workflow-smoke.ts no longer call it.",
+      "path_ref": "Workflow service-role hub (10 workflow_admin_wrapper callers)",
+      "reason": "Defines requireWorkflowAdminClient for background Inngest functions that run without a user JWT. Hands the service-role client exclusively to ten tracked workflow_admin_wrapper callers: dispatch-recovery-scan.ts, duplicate-scan.ts, giving-contract-check.ts, import-schedule.ts, inbound-email-processing.ts, mail-schedule.ts, money-schedule.ts, receipt-file-schedule.ts, settlement-schedule.ts and website-recheck.ts. Legacy P3 (donation-saga-recovery.ts), P5 (stripe-event-processing.ts) and workflow-smoke.ts no longer call it.",
       "follow_up": "#2261"
     },
     {
