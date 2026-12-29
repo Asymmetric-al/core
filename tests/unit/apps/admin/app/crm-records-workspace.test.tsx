@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
+import { useSyncExternalStore } from "react";
 import { RecordDrawerHost } from "../../../../../apps/admin/app/(app)/crm/record-drawer-host";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -1138,4 +1140,280 @@ test("drops the focus target when focus moves elsewhere, a filter changes, or th
   } finally {
     client.setDefaultOptions(original);
   }
+});
+
+function showWithHistory(
+  initial: string,
+  read: (params: URLSearchParams) => Promise<Response>,
+  scope: PartyScope = "all",
+) {
+  const history = { entries: [initial], index: 0 };
+  const listeners = new Set<() => void>();
+
+  function notify() {
+    for (const listener of listeners) {
+      listener();
+    }
+  }
+
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+
+  const request = vi.fn(async (path: string) => {
+    if (path.includes("/facets?")) {
+      return Response.json({
+        tags: ["Across pages"],
+        lifecycleStatuses: ["active", "archived"],
+        kinds: ["person", null],
+        orgTypes: ["school", null],
+      });
+    }
+
+    return await read(new URL(path, location.origin).searchParams);
+  });
+
+  vi.stubGlobal("fetch", request);
+
+  function Navigated() {
+    const address = useSyncExternalStore(
+      subscribe,
+      () => history.entries[history.index] ?? "",
+    );
+
+    return (
+      <AppRouterContext.Provider value={router}>
+        <QueryProvider>
+          <NuqsTestingAdapter
+            hasMemory
+            searchParams={address}
+            onUrlUpdate={(event) => {
+              changed(event);
+
+              if (event.options.history === "replace") {
+                history.entries[history.index] = event.queryString;
+              } else {
+                history.entries = [
+                  ...history.entries.slice(0, history.index + 1),
+                  event.queryString,
+                ];
+                history.index = history.entries.length - 1;
+              }
+
+              notify();
+            }}
+          >
+            <List scope={scope} />
+          </NuqsTestingAdapter>
+        </QueryProvider>
+      </AppRouterContext.Provider>
+    );
+  }
+
+  render(<Navigated />);
+
+  return {
+    request,
+    back: () => {
+      history.index = Math.max(0, history.index - 1);
+      act(notify);
+    },
+    forward: () => {
+      history.index = Math.min(history.entries.length - 1, history.index + 1);
+      act(notify);
+    },
+  };
+}
+
+function fullWindowPages(startPage: number) {
+  return Array.from({ length: 20 }, (_, i) => ({
+    rows: [
+      {
+        ...partyRow,
+        id: `p-${startPage + i}`,
+        displayName: `Row ${startPage + i}`,
+      },
+    ],
+    limit: 50,
+    hasMore: true,
+    nextCursor: cursor(startPage + i + 1),
+  }));
+}
+
+function pageByCursor(params: URLSearchParams, lastPage = 40) {
+  const after = params.get("after");
+
+  const index = after
+    ? Array.from({ length: lastPage + 5 }, (_, i) => i).find(
+        (i) => cursor(i) === after,
+      )
+    : 0;
+
+  const page = index ?? 0;
+
+  return Response.json({
+    rows: [{ ...partyRow, id: `p-${page}`, displayName: `Row ${page}` }],
+    limit: 50,
+    hasMore: page < lastPage,
+    nextCursor: page < lastPage ? cursor(page + 1) : null,
+  });
+}
+
+async function clickEarlier() {
+  const button = await screen.findByRole("button", {
+    name: "Show earlier records",
+  });
+
+  await waitFor(() => expect(button).toHaveProperty("disabled", false));
+  fireEvent.click(button);
+}
+
+test("returns to the preceding page after Back and Forward, and empties known starts on filter change", async () => {
+  const pages = fullWindowPages(0);
+
+  getQueryClient().setQueryData(
+    ["admin", "crm", "records", "listing", partyQuery],
+    {
+      pages,
+      pageParams: pages.map((_, i) => ({
+        after: i === 0 ? null : cursor(i),
+        earlier: [],
+      })),
+    },
+  );
+
+  const nav = showWithHistory("", async (params) => pageByCursor(params, 20));
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Show the next records" }),
+  );
+  await screen.findByRole("button", { name: "Row 20" });
+
+  nav.back();
+  await screen.findByRole("button", { name: "Row 0" });
+
+  nav.forward();
+  await screen.findByRole("button", { name: "Row 20" });
+
+  await clickEarlier();
+  await screen.findByRole("button", { name: "Row 19" });
+  expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(cursor(19));
+
+  fireEvent.click(screen.getByRole("button", { name: "Filters" }));
+  fireEvent.click(screen.getByText("Across pages"));
+  await waitFor(() =>
+    expect(changed.mock.lastCall?.[0].searchParams.has("filter")).toBe(true),
+  );
+
+  nav.back();
+  await screen.findByRole("button", { name: "Row 19" });
+
+  await clickEarlier();
+  await screen.findByRole("button", { name: "Row 0" });
+  expect(changed.mock.lastCall?.[0].searchParams.has("after")).toBe(false);
+});
+
+test("keeps positions before window two across window three and slices them on Back", async () => {
+  const pages = fullWindowPages(20);
+
+  getQueryClient().setQueryData(
+    [
+      "admin",
+      "crm",
+      "records",
+      "listing",
+      { ...partyQuery, after: cursor(20) },
+    ],
+    {
+      pages,
+      pageParams: pages.map((_, i) => ({
+        after: cursor(20 + i),
+        earlier: i === 0 ? [null, cursor(18), cursor(19)] : [],
+      })),
+    },
+  );
+
+  const nav = showWithHistory(`?after=${cursor(20)}`, async (params) =>
+    pageByCursor(params, 40),
+  );
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Show the next records" }),
+  );
+  await screen.findByRole("button", { name: "Row 40" });
+
+  nav.back();
+  await screen.findByRole("button", { name: "Row 20" });
+
+  nav.forward();
+  await screen.findByRole("button", { name: "Row 40" });
+
+  await clickEarlier();
+  await screen.findByRole("button", { name: "Row 39" });
+  expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(cursor(39));
+
+  nav.back();
+  await screen.findByRole("button", { name: "Row 20" });
+
+  await clickEarlier();
+  await screen.findByRole("button", { name: "Row 19" });
+  expect(changed.mock.lastCall?.[0].searchParams.get("after")).toBe(cursor(19));
+});
+
+test("disables Show the next records while the list is updating", async () => {
+  const pages = fullWindowPages(0);
+
+  getQueryClient().setQueryData(
+    ["admin", "crm", "records", "listing", partyQuery],
+    {
+      pages,
+      pageParams: pages.map((_, i) => ({
+        after: i === 0 ? null : cursor(i),
+        earlier: [],
+      })),
+    },
+  );
+
+  const pendingRefresh = Promise.withResolvers<Response>();
+
+  const request = show([], "", "all", async (params) => {
+    if (params.get("after") === null) {
+      return await pendingRefresh.promise;
+    }
+
+    return pageByCursor(params);
+  });
+
+  const next = await screen.findByRole("button", {
+    name: "Show the next records",
+  });
+
+  expect(next).toHaveProperty("disabled", false);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText("Updating records…");
+  expect(next).toHaveProperty("disabled", true);
+  fireEvent.click(next);
+  expect(changed).not.toHaveBeenCalled();
+  expect(
+    request.mock.calls.some(([path]) => path.includes(`after=${cursor(20)}`)),
+  ).toBe(false);
+
+  pendingRefresh.resolve(
+    Response.json({
+      rows: [{ ...partyRow, id: "p-0", displayName: "Row 0" }],
+      limit: 50,
+      hasMore: true,
+      nextCursor: cursor(1),
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("Updating records…")).toBeNull(),
+  );
+  expect(
+    screen.getByRole("button", { name: "Show the next records" }),
+  ).toHaveProperty("disabled", false);
 });

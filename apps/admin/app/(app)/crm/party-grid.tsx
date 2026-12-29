@@ -167,27 +167,56 @@ export function crmDonorReportUnavailableReason({
   return null;
 }
 
+function earlierBefore(
+  known: (string | null)[],
+  cursor: string | null,
+): (string | null)[] {
+  const index = known.indexOf(cursor);
+
+  return index > 0 ? known.slice(0, index) : [];
+}
+
+function mergeKnown(
+  known: (string | null)[],
+  chain: (string | null)[],
+): (string | null)[] {
+  if (!chain.length) {
+    return known;
+  }
+
+  const tail = known.indexOf(chain.at(-1) ?? null);
+
+  return tail === -1 ? chain : [...chain, ...known.slice(tail + 1)];
+}
+
 export function usePartyList(scope: PartyScope) {
   const [params, write] = useQueryStates(listParsers, { history: "push" });
   const state = listState(scope, params);
   const { after } = state;
 
+  const basis = JSON.stringify({
+    scope: state.scope,
+    search: state.search,
+    sort: state.sort,
+    filters: state.filters,
+  });
+
   const [position, setPosition] = useState({
     address: after,
     start: after,
-    earlier: [] as (string | null)[],
+    known: [] as (string | null)[],
+    basis,
   });
 
-  const navigated = position.address !== after;
+  const reset = position.basis !== basis;
+  const navigated = reset || position.address !== after;
 
   const current = navigated
     ? {
         address: after,
         start: after,
-        earlier: position.earlier.slice(
-          0,
-          Math.max(0, position.earlier.indexOf(after)),
-        ),
+        known: reset ? [] : position.known,
+        basis,
       }
     : position;
 
@@ -196,14 +225,24 @@ export function usePartyList(scope: PartyScope) {
   }
 
   const { start } = current;
-  const grid = useCrmParties({ ...state, after: start }, current.earlier);
+
+  const grid = useCrmParties(
+    { ...state, after: start },
+    earlierBefore(current.known, start),
+  );
+
   const facets = useCrmPartyFacets(scope);
 
   const scroll = useLatestCallback((index: number) => {
     const cursor = grid.cursorFor(index);
 
     if (cursor !== after && grid.rows[index]) {
-      setPosition({ ...current, address: cursor });
+      const known = mergeKnown(current.known, [
+        ...grid.earlier,
+        ...grid.pageStarts,
+      ]);
+
+      setPosition({ ...current, address: cursor, known });
       runDetached(write({ after: cursor }, { history: "replace" }));
     }
   });
@@ -212,7 +251,7 @@ export function usePartyList(scope: PartyScope) {
     next: Partial<PartyListState>,
     history: "push" | "replace" = "push",
   ) {
-    setPosition({ address: null, start: null, earlier: [] });
+    setPosition({ address: null, start: null, known: [], basis });
     runDetached(
       write(listDelta({ ...state, ...next, after: null }), { history }),
     );
@@ -227,12 +266,19 @@ export function usePartyList(scope: PartyScope) {
 
     const next = direction === "next";
     const cursor = next ? grid.nextWindow : (grid.earlier.at(-1) ?? null);
+    const chain = [...grid.earlier, ...grid.pageStarts];
 
-    const earlier = next
-      ? [...grid.earlier, ...grid.pageStarts]
-      : grid.earlier.slice(0, -1);
+    let known: (string | null)[];
 
-    setPosition({ address: cursor, start: cursor, earlier });
+    if (next) {
+      known = mergeKnown(current.known, [...chain, cursor]);
+    } else if (grid.earlier.length) {
+      known = mergeKnown(current.known, chain);
+    } else {
+      known = [];
+    }
+
+    setPosition({ address: cursor, start: cursor, known, basis });
     runDetached(write({ after: cursor }, { history: "push" }));
   }
 
