@@ -1,7 +1,8 @@
 -- AL-625. Align CRM commitment giver naming and giving-detail access with the relationship graph.
 -- Locks. Replace existing functions in place without changing signatures, owners or grants.
--- Recovery. CREATE OR REPLACE runs again unchanged. Check that both readers are installed:
+-- Recovery. CREATE OR REPLACE runs again unchanged. Check that all three readers are installed:
 -- SELECT pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.staff_pledge_givers(uuid)'::regprocedure), 'private.crm_giving_hidden') > 0
+--    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.staff_monthly_gifts()'::regprocedure), 'private.crm_giving_hidden') > 0
 --    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)'::regprocedure), 'authz.staff_named_merges') > 0;
 -- Down: rollback_20270357475160_al625_commitment_names.sql
 
@@ -79,6 +80,99 @@ BEGIN
        AND p.donor_id = p_donor_id
        AND p.id <> ALL (v_withheld);
   END IF;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.staff_monthly_gifts()
+ RETURNS TABLE(group_id uuid, donor_id uuid, needs_proof boolean, commitment_status text, monthly_cents bigint, currency text, created_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant_id uuid := authz.current_tenant_id();
+  v_sees_unnamed boolean;
+BEGIN
+  IF v_tenant_id IS NULL
+     OR authz.staff_read() IS NOT TRUE
+     OR authz.assignment_holds('contributions.view_detail') IS NOT TRUE THEN
+    RETURN;
+  END IF;
+
+  v_sees_unnamed := authz.assignment_is('staff', ARRAY['finance']::authz.staff_role[]) IS TRUE
+    OR authz.assignment_holds('contributions.manage_settings') IS TRUE;
+
+  RETURN QUERY
+  WITH begun AS MATERIALIZED (
+    SELECT g.id, g.donor_id, g.needs_proof, g.is_anonymous, g.commitment_status, g.currency, g.created_at
+      FROM public.recurring_groups AS g
+     WHERE g.tenant_id = v_tenant_id
+       AND g.commitment_status IN ('active', 'past_due', 'stop_pending', 'cancelled')
+  ),
+  named AS MATERIALIZED (
+    SELECT asked.donor_id
+      FROM (
+        SELECT DISTINCT b.donor_id
+          FROM begun AS b
+         WHERE b.donor_id IS NOT NULL
+           AND NOT b.needs_proof
+      ) AS asked
+     WHERE private.crm_giving_hidden(v_tenant_id, (
+             SELECT d.party_id FROM public.donors AS d WHERE d.tenant_id = v_tenant_id AND d.id = asked.donor_id)) IS FALSE
+       AND (v_sees_unnamed
+            OR private.donor_chose_anonymity_by_id(v_tenant_id, asked.donor_id) IS FALSE)
+  )
+  SELECT b.id,
+         n.donor_id,
+         b.needs_proof,
+         b.commitment_status,
+         money.cents,
+         b.currency,
+         b.created_at
+    FROM begun AS b
+    LEFT JOIN named AS n
+      ON n.donor_id = b.donor_id
+     AND NOT b.needs_proof
+     AND (v_sees_unnamed OR NOT b.is_anonymous)
+    LEFT JOIN LATERAL (
+      SELECT c.id
+        FROM public.recurring_cohorts AS c
+       WHERE c.tenant_id = v_tenant_id
+         AND c.group_id = b.id
+       ORDER BY c.created_at DESC, c.id DESC
+       LIMIT 1
+    ) AS cohort ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT leg.id
+        FROM public.recurring_execution_legs AS leg
+       WHERE leg.tenant_id = v_tenant_id
+         AND leg.cohort_id = cohort.id
+         AND leg.is_current
+       ORDER BY leg.leg_index
+       LIMIT 1
+    ) AS running ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT pg_catalog.sum(COALESCE(item.active_cents, term.amount_cents))::bigint AS cents
+        FROM public.recurring_lines AS line
+       CROSS JOIN LATERAL (
+         SELECT signed.amount_cents
+           FROM public.recurring_line_terms AS signed
+          WHERE signed.tenant_id = v_tenant_id
+            AND signed.group_id = b.id
+            AND signed.line_id = line.id
+            AND signed.by_kind = 'intake'
+          ORDER BY signed.version_num DESC
+          LIMIT 1
+       ) AS term
+        LEFT JOIN public.recurring_item_bindings AS item
+          ON item.tenant_id = v_tenant_id
+         AND item.leg_id = running.id
+         AND item.line_id = line.id
+         AND item.is_current
+       WHERE line.tenant_id = v_tenant_id
+         AND line.group_id = b.id
+         AND line.status = 'active'
+    ) AS money ON TRUE;
 END;
 $function$;
 

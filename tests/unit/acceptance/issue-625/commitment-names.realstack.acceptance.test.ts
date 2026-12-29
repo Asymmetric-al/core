@@ -544,6 +544,100 @@ describe.skipIf(!ADMIN_URL)("AL-625 CRM commitment names", () => {
       }
     }));
 
+  it.each([
+    ["survivor", 1, 1, "restricted"],
+    ["middle", 2, 1, "high_risk"],
+    ["last", 2, 2, "restricted"],
+  ] as const)(
+    "withholds both commitments when a login at the %s merge step is protected elsewhere",
+    (_step, length, linked, level) =>
+      setup(async () => {
+        for (const [org, other, who] of [
+          [tenant, otherTenant, "finance"],
+          [otherTenant, tenant, "foreignStaff"],
+        ] as const) {
+          const source = await party(db, "person", org);
+          const middle = await party(db, "person", org);
+          const last = length === 2 ? await party(db, "person", org) : middle;
+          const elsewhere = await party(db, "person", other);
+          const giverId = randomUUID();
+          const pledge = randomUUID();
+          const user = randomUUID();
+          const stored = "Merged Example";
+
+          await protect(elsewhere, level);
+          await db.query("set local session_replication_role=replica");
+          await db.query(
+            "insert into donors(id,tenant_id,party_id,name,type,status) values ($1,$2,$3,$4,'individual','active')",
+            [giverId, org, source, stored],
+          );
+          await db.query(
+            "insert into donor_pledges(id,tenant_id,donor_id,amount,currency,frequency,status) values ($1,$2,$3,1400,'usd','monthly','active')",
+            [pledge, org, giverId],
+          );
+
+          const monthly = await insertMonthly(org, giverId, 1500);
+
+          await db.query(
+            "update parties set merged_into_party_id=$2 where id=$1",
+            [source, middle],
+          );
+
+          if (length === 2) {
+            await db.query(
+              "update parties set merged_into_party_id=$2 where id=$1",
+              [middle, last],
+            );
+          }
+
+          await db.query("set local session_replication_role=origin");
+
+          const named = await page(stored, who, "{pledges}");
+          expect(named.map((row) => row.recordId).sort()).toEqual(
+            [pledge, monthly].sort(),
+          );
+
+          await db.query("set local session_replication_role=replica");
+          await db.query("insert into auth.users(id,email) values ($1,$2)", [
+            user,
+            `${user}@example.test`,
+          ]);
+          await db.query(
+            "insert into account_links(tenant_id,party_id,user_id,linked_via) values ($1,$2,$3,'account_claim'),($4,$5,$3,'account_claim')",
+            [org, linked === 1 ? middle : last, user, other, elsewhere],
+          );
+          await db.query("set local session_replication_role=origin");
+
+          const rows = await page(null, who, "{pledges}");
+
+          for (const [key, noun] of [
+            [pledge, "pledge"],
+            [monthly, "monthly gift"],
+          ] as const) {
+            expect(rows.find((row) => row.recordId === key)).toMatchObject({
+              displayName: `Anonymous ${noun}`,
+              primaryContactName: "Anonymous",
+              donorId: null,
+            });
+          }
+
+          await expect(page(stored, who, "{pledges}")).resolves.toEqual([]);
+          await expect(
+            read(
+              `select donor_id, giver_withheld from public.staff_pledge_givers() where pledge_id='${pledge}'`,
+              who,
+            ),
+          ).resolves.toEqual([{ donor_id: null, giver_withheld: true }]);
+          await expect(
+            read(
+              `select donor_id from public.staff_monthly_gifts() where group_id='${monthly}'`,
+              who,
+            ),
+          ).resolves.toEqual([{ donor_id: null }]);
+        }
+      }),
+  );
+
   it("checks every step of a merge before naming a giver on both pledges and monthly gifts", () =>
     setup(async () => {
       await name("Zzz Merged Giver", "Orgmarker Corp");
