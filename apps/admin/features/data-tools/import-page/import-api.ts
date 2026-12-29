@@ -488,10 +488,12 @@ export async function downloadRows(
   });
 
   if (!response.ok) {
-    return await writeRouteNoContent(
+    await writeRouteNoContent(
       async () => await Promise.resolve(response),
       CHANGE_FAILED,
     );
+
+    return;
   }
 
   const file = await response.blob();
