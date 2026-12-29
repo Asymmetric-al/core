@@ -1216,7 +1216,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       amountCents: 2500,
       monthly: true,
       coverFees: true,
-      anonymous: false,
+      anonymous: null,
       sourceSiteId: SITE,
       returnUrl: null,
     });
@@ -1240,29 +1240,61 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       amountCents: null,
       monthly: false,
       coverFees: false,
-      anonymous: false,
+      anonymous: null,
       sourceSiteId: null,
       returnUrl: null,
     });
   });
 
-  it("reads the choice to give without a name from exactly 1, and never for a gift that starts again", () => {
-    expect(
-      ["1", "0", "true", "yes", "", undefined].map(
-        (anonymous) => readCheckoutLink({ fund_id: FUND, anonymous }).anonymous,
-      ),
-    ).toEqual([true, false, false, false, false, false]);
-    expect(readCheckoutLink({ restart: SITE, anonymous: "1" }).anonymous).toBe(
-      false,
-    );
-  });
+  it.each([
+    [
+      "a gift",
+      { fund_id: FUND, frequency: "monthly" },
+      [true, null, null, null, null, null],
+    ],
+    [
+      "a gift that starts again",
+      { restart: SITE },
+      [true, false, null, null, null, null],
+    ],
+  ])(
+    "reads the choice to give without a name for %s from exactly 1, and 0 only for one that starts again",
+    (_what, link, choices) => {
+      expect(
+        ["1", "0", "true", "yes", "", undefined].map(
+          (anonymous) => readCheckoutLink({ ...link, anonymous }).anonymous,
+        ),
+      ).toEqual(choices);
+    },
+  );
 
   it.each([
-    [true, "1"],
-    [false, null],
+    [true, "&anonymous=1"],
+    [false, "&anonymous=0"],
+    [null, ""],
   ])(
-    "the path and the hand-off carry a box that is ticked (%s) as %s, and read back the same",
-    (anonymous, value) => {
+    "the path of a gift that starts again carries only its ID and the box (%s)",
+    (anonymous, rest) => {
+      const path = checkoutPath({
+        target: { kind: "fund", id: FUND },
+        amountCents: 2500,
+        monthly: true,
+        coverFees: true,
+        anonymous,
+        sourceSiteId: SITE,
+        restart: { groupId: SITE, known: [] },
+      });
+
+      expect(path).toBe(`/checkout?restart=${SITE}${rest}`);
+    },
+  );
+
+  it.each([
+    [true, "1", true],
+    [false, null, null],
+  ])(
+    "the path and the hand-off carry a box that is ticked (%s) as %s, and read it back",
+    (anonymous, value, read) => {
       const gift = {
         target: { kind: "fund" as const, id: FUND },
         amountCents: 2500,
@@ -1289,7 +1321,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
         expect(searchParams.get("anonymous")).toBe(value);
         expect(
           readCheckoutLink(Object.fromEntries(searchParams)).anonymous,
-        ).toBe(anonymous);
+        ).toBe(read);
       }
     },
   );

@@ -72,6 +72,7 @@ import {
 } from "./checkout-restart";
 import type { RestartedGift } from "./checkout-restart";
 import {
+  anonymousFlag,
   checkoutPath,
   giftHandOffHref,
   giftScope,
@@ -1101,6 +1102,7 @@ function GiveForm(props: {
   onBusy?: (busy: boolean) => void;
   onTargetRefused: () => void;
   onRestartRefused?: () => void;
+  onAnonymousChoice?: RestartedGift["onAnonymousChoice"];
   renderAfterGift?: RestartedGift["renderAfterGift"];
 }) {
   const stripe = useStripe();
@@ -2448,7 +2450,10 @@ function GiveForm(props: {
           }
           disabled={busy}
           checked={anonymous}
-          onCheckedChange={(checked) => setAnonymousChoice(checked)}
+          onCheckedChange={(checked) => {
+            setAnonymousChoice(checked);
+            props.onAnonymousChoice?.(checked);
+          }}
         />
         <label
           id="checkout-anonymous-label"
@@ -2592,7 +2597,10 @@ function CheckoutGift(
     Partial<
       Pick<
         RestartedGift,
-        "renderIntro" | "renderAfterGift" | "onRestartRefused"
+        | "renderIntro"
+        | "renderAfterGift"
+        | "onRestartRefused"
+        | "onAnonymousChoice"
       >
     >,
 ) {
@@ -2725,20 +2733,20 @@ function CheckoutGift(
     }
   }, []);
 
-  const startsAnonymous = link.anonymous === true;
-  const { anonymousChoice } = donorDetails;
+  const anonymousChoice =
+    donorDetails.anonymousChoice ?? link.anonymous ?? null;
 
   const anonymous =
     anonymousChoice ??
-    (startsAnonymous || nameStartFor(mode, config) !== "show");
+    (link.restart?.wasAnonymous === true ||
+      nameStartFor(mode, config) !== "show");
 
   const isRestart = link.restart !== undefined;
-  const wantedInAddress = anonymousChoice ?? startsAnonymous;
   useEffect(() => {
     if (!isRestart) {
-      keepAnonymousInAddress(wantedInAddress);
+      keepAnonymousInAddress(anonymousFlag(anonymousChoice, false));
     }
-  }, [isRestart, wantedInAddress]);
+  }, [isRestart, anonymousChoice]);
 
   useEffect(() => {
     if (sessionEnded()) {
@@ -3032,7 +3040,7 @@ function CheckoutGift(
     target: link.target,
     amountCents: cents,
     coverFees,
-    anonymous,
+    anonymous: anonymous || anonymousChoice,
   };
 
   const signInHref = `/login?next=${encodeURIComponent(
@@ -3539,6 +3547,7 @@ function CheckoutGift(
                 setTargetRefused(true);
               }}
               onRestartRefused={props.onRestartRefused}
+              onAnonymousChoice={props.onAnonymousChoice}
               renderAfterGift={props.renderAfterGift}
             />
           </Elements>
@@ -3575,6 +3584,7 @@ export function CheckoutPageClient(props: CheckoutPageClientProps) {
       <RestartCheckout
         key={restart.groupId}
         groupId={restart.groupId}
+        anonymous={props.link.anonymous ?? null}
         onCore={props.surface === "donor_account"}
         signedInUserId={
           props.signedInEmail ? (props.signedInUserId ?? null) : null

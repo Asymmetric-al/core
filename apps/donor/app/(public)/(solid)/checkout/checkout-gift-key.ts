@@ -1797,15 +1797,15 @@ export function takeSecretFromAddress(): string | null {
   }
 }
 
-export function keepAnonymousInAddress(anonymous: boolean) {
+export function keepAnonymousInAddress(flag: "1" | "0" | null) {
   const url = new URL(window.location.href);
 
-  if ((url.searchParams.get("anonymous") === "1") === anonymous) {
+  if (url.searchParams.get("anonymous") === flag) {
     return;
   }
 
-  if (anonymous) {
-    url.searchParams.set("anonymous", "1");
+  if (flag) {
+    url.searchParams.set("anonymous", flag);
   } else {
     url.searchParams.delete("anonymous");
   }

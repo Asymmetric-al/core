@@ -162,7 +162,7 @@ export const RESTART_WORDS = {
   noFinalDate:
     "Your earlier gift had a last gift date. This one has none and runs until you stop it.",
   wasAnonymous:
-    "Your earlier gift was anonymous. Tick this box if this one should be too.",
+    "Your earlier gift was anonymous, so this one starts that way. Untick the box to give with your name.",
   checkAgain:
     "Your earlier gift changed while you were here, so nothing was charged. Check the details, then choose Give again.",
   monthlyUnavailable: "Monthly giving isn't available online right now.",

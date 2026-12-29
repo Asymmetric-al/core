@@ -27,7 +27,7 @@ export type CheckoutLink = {
   amountCents: number | null;
   monthly: boolean;
   coverFees: boolean;
-  anonymous?: boolean;
+  anonymous?: boolean | null;
   sourceSiteId: string | null;
   returnUrl: string | null;
   restart?: Restart;
@@ -38,7 +38,7 @@ export type CheckoutTerms = {
   amountCents: number | null;
   monthly?: boolean;
   coverFees: boolean;
-  anonymous?: boolean;
+  anonymous?: boolean | null;
   sourceSiteId: string | null;
   returnUrl?: string | null;
   restart?: Restart;
@@ -67,11 +67,24 @@ export function parseTypedAmount(text: string): number | null {
   return cents > 0 && cents < 10_000_000_000 ? cents : null;
 }
 
+export function anonymousFlag(
+  choice: boolean | null | undefined,
+  isRestart: boolean,
+): "1" | "0" | null {
+  if (choice) {
+    return "1";
+  }
+
+  return isRestart && choice === false ? "0" : null;
+}
+
 export function readCheckoutLink(
   params: CheckoutSearchParams,
   publicReturn: (raw: string | null) => string | null = () => null,
 ): CheckoutLink {
   const restarted = first(params.restart);
+  const flag = first(params.anonymous);
+  const anonymous = flag === "1" || null;
 
   if (restarted && UUID.test(restarted)) {
     return {
@@ -79,7 +92,7 @@ export function readCheckoutLink(
       amountCents: null,
       monthly: true,
       coverFees: false,
-      anonymous: false,
+      anonymous: flag === "0" ? false : anonymous,
       sourceSiteId: null,
       returnUrl: null,
       restart: { groupId: restarted.toLowerCase(), known: [] },
@@ -94,7 +107,7 @@ export function readCheckoutLink(
     amountCents: parseCheckoutAmountCents(first(params.amount)),
     monthly: first(params.frequency)?.toLowerCase() === "monthly",
     coverFees: first(params.coverFees) === "1",
-    anonymous: first(params.anonymous) === "1",
+    anonymous,
     sourceSiteId: source && UUID.test(source) ? source.toLowerCase() : null,
     returnUrl: publicReturn(first(params.return)),
   };
@@ -128,17 +141,30 @@ function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
 
   params.set("coverFees", input.coverFees ? "1" : "0");
 
-  if (input.anonymous) {
-    params.set("anonymous", "1");
+  const flag = anonymousFlag(input.anonymous, false);
+
+  if (flag) {
+    params.set("anonymous", flag);
   }
 }
 
-export const restartPath = (groupId: string) =>
-  `/checkout?restart=${encodeURIComponent(groupId)}`;
+export function restartPath(
+  groupId: string,
+  anonymous: boolean | null | undefined,
+): string {
+  const params = new URLSearchParams({ restart: groupId });
+  const flag = anonymousFlag(anonymous, true);
+
+  if (flag) {
+    params.set("anonymous", flag);
+  }
+
+  return `/checkout?${params.toString()}`;
+}
 
 export function checkoutPath(input: CheckoutTerms): string {
   if (input.restart) {
-    return restartPath(input.restart.groupId);
+    return restartPath(input.restart.groupId, input.anonymous);
   }
 
   const params = new URLSearchParams();

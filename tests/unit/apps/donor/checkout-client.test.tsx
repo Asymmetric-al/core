@@ -4570,6 +4570,124 @@ describe("the choice to give without a name travels with the gift (AL-2671)", ()
     expect(window.location.search).toBe(`?fund_id=${FUND}`);
   });
 
+  describe.each([
+    ["a guest on the website", onWebsite, "/api/donate?cadence=monthly"],
+    ["a signed-in donor on the account", onAccount, "/api/donate/recurring"],
+  ])("a monthly gift of %s", (_who, client, route) => {
+    const monthlyLink = `/checkout?fund_id=${FUND}&amount=25.00&frequency=monthly&coverFees=0`;
+
+    const visit = (path: string) => {
+      window.history.replaceState({}, "", path);
+
+      return render(
+        <CheckoutPageClient
+          {...client(Object.fromEntries(new URL(path, ORIGIN).searchParams))}
+        />,
+      );
+    };
+
+    const sent = () =>
+      calls
+        .filter(({ url }) => url.startsWith("/api/donate"))
+        .map(({ body }) => requestBody.parse(body.monthlyGift ?? body))
+        .map(({ isAnonymous }) => isAnonymous);
+
+    const give = async () => {
+      await screen.findByTestId("payment-element");
+
+      const button = await screen.findByRole("button", {
+        name: "Give $25.00 monthly",
+      });
+
+      if (client === onWebsite) {
+        for (const [label, value] of [
+          ["Email", "gail@example.test"],
+          ["First name", "Gail"],
+          ["Last name", "Guest"],
+        ] as const) {
+          fireEvent.change(screen.getByLabelText(label), { target: { value } });
+        }
+      }
+
+      await waitFor(() => expect(inert(button)).toBe(false));
+      const before = sent().length;
+      fireEvent.click(button);
+      await waitFor(() => expect(sent()).toHaveLength(before + 1));
+    };
+
+    beforeEach(() => {
+      settingAnswers("show");
+      configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+      donateAnswers = [{ status: 503, body: {} }];
+    });
+
+    it.each([
+      ["&anonymous=1", true],
+      ["", false],
+    ])("follows a link with '%s'", async (search, start) => {
+      visit(`${monthlyLink}${search}`);
+      await expect(ticked()).resolves.toBe(start);
+      await give();
+      expect(sent()).toEqual([start]);
+      expect(calls.at(-1)?.url).toBe(route);
+    });
+
+    it("keeps a click through a reload", async () => {
+      const first = visit(monthlyLink);
+      fireEvent.click(await box());
+      await waitFor(() =>
+        expect(window.location.search).toContain("&anonymous=1"),
+      );
+      first.unmount();
+      newPage();
+
+      visit(`${window.location.pathname}${window.location.search}`);
+      await expect(ticked()).resolves.toBe(true);
+      await give();
+      expect(sent()).toEqual([true]);
+    });
+  });
+
+  it("a monthly gift keeps a click through a new sign-in, up to the request", async () => {
+    settingAnswers("show");
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2027-04-30" };
+    donateAnswers = [{ status: 401, body: { error: "sign_in_required" } }];
+
+    const give = async () => {
+      const button = await screen.findByRole("button", {
+        name: "Give $25.00 monthly",
+      });
+
+      await waitFor(() => expect(inert(button)).toBe(false));
+      fireEvent.click(button);
+    };
+
+    const first = render(
+      <CheckoutPageClient {...onAccount({ frequency: "monthly" })} />,
+    );
+
+    fireEvent.click(await box());
+    await give();
+    const next = nextOf(await hrefBy("Sign in again"));
+    expect(next.searchParams.get("frequency")).toBe("monthly");
+    first.unmount();
+    newPage();
+
+    render(
+      <CheckoutPageClient
+        {...onAccount(Object.fromEntries(next.searchParams))}
+      />,
+    );
+    await expect(ticked()).resolves.toBe(true);
+    await give();
+
+    const sent = () =>
+      calls.filter(({ url }) => url === "/api/donate/recurring");
+
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent().map(({ body }) => body.isAnonymous)).toEqual([true, true]);
+  });
+
   it("'Give again' starts from the address again", async () => {
     settingAnswers("show");
     render(<CheckoutPageClient {...onAccount({ anonymous: "1" })} />);
@@ -8503,14 +8621,14 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     restartAnswers = bodies.map((body) => ({ status: 200, body }));
   };
 
-  const address = () =>
+  const address = (search: Record<string, string> = {}) =>
     checkoutTargets.readCheckoutLink({
       restart: OLD,
       amount: "999",
       fund_id: OTHER_FUND,
       coverFees: "1",
-      anonymous: "1",
       sourceSiteId: SITE,
+      ...search,
     });
 
   const open = (
@@ -8644,10 +8762,14 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
         "Your earlier gift had a last gift date. This one has none and runs until you stop it.",
       ),
     ).toBeTruthy();
-    expect(screen.getByText(/Your earlier gift was anonymous/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your earlier gift was anonymous, so this one starts that way. Untick the box to give with your name.",
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByRole("checkbox", { name: /Give anonymously/ }),
-    ).toHaveProperty("ariaChecked", "false");
+    ).toHaveProperty("ariaChecked", "true");
 
     typeInto(screen.getByLabelText("Amount (USD)"), "12.00");
     fireEvent.click(screen.getByRole("checkbox", { name: /Add the card fee/ }));
@@ -8656,6 +8778,214 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(submissions()[0]?.body).toMatchObject({
       lines: [{ fundId: FUND, amountCents: 1200 }],
       coverFees: false,
+      isAnonymous: true,
+    });
+  });
+
+  describe("the box to give without a name (AL-2671)", () => {
+    const box = () => screen.findByRole("checkbox", { name: /anonymously/i });
+
+    const ticked = async () =>
+      (await box()).getAttribute("aria-checked") === "true";
+
+    const setting = (nameStart: string) => {
+      configAnswer.body = {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: null,
+        nameStart,
+      };
+    };
+
+    const visit = (path: string) => {
+      window.history.replaceState({}, "", path);
+      const read = Object.fromEntries(new URL(path, "http://x").searchParams);
+
+      return open({ link: checkoutTargets.readCheckoutLink(read) });
+    };
+
+    const here = () => `${window.location.pathname}${window.location.search}`;
+
+    const sent = () => submissions().map(({ body }) => body.isAnonymous);
+
+    const START = `/checkout?restart=${OLD}`;
+
+    beforeEach(() => setting("show"));
+
+    it.each([
+      [false, "", "show", false],
+      [true, "", "show", true],
+      [false, "", "hide", true],
+      [false, "&anonymous=1", "show", true],
+      [true, "&anonymous=0", "show", false],
+      [true, "&anonymous=0", "hide", false],
+      [true, "&anonymous=no", "show", true],
+    ])(
+      "with an earlier gift that was anonymous (%s), '%s' in the address and a setting of %s, starts at %s",
+      async (wasAnonymous, search, nameStart, start) => {
+        setting(nameStart);
+        answers({ ...terms, wasAnonymous });
+        visit(`${START}${search}`);
+        await screen.findByTestId("payment-element");
+        await waitFor(() => expect(ticked()).resolves.toBe(start));
+        expect(here()).toBe(`${START}${search.replace("&anonymous=no", "")}`);
+        await give();
+        await waitFor(() => expect(sent()).toEqual([start]));
+      },
+    );
+
+    it.each([
+      [false, true, "&anonymous=1"],
+      [true, false, "&anonymous=0"],
+    ])(
+      "with an earlier gift that was anonymous (%s), a click to %s lasts through a reload and a new sign-in",
+      async (wasAnonymous, wanted, search) => {
+        answers({ ...terms, wasAnonymous });
+        const [accepted] = donateAnswers;
+        assert.isDefined(accepted);
+        const refused = { status: 401, body: { error: "sign_in_required" } };
+        donateAnswers = [refused, refused, accepted];
+        const first = visit(START);
+        await screen.findByTestId("payment-element");
+        fireEvent.click(await box());
+        await expect(ticked()).resolves.toBe(wanted);
+        await waitFor(() => expect(here()).toBe(`${START}${search}`));
+        await give();
+        await screen.findByRole("link", { name: "Sign in again" });
+        first.unmount();
+        newPage();
+        getQueryClient().clear();
+
+        const reloaded = visit(here());
+        await expect(ticked()).resolves.toBe(wanted);
+        await give();
+
+        const signIn = new URL(
+          hrefOf(await screen.findByRole("link", { name: "Sign in again" })),
+          "http://x",
+        );
+
+        expect(signIn.searchParams.get("next")).toBe(`${START}${search}`);
+        reloaded.unmount();
+        newPage();
+        getQueryClient().clear();
+
+        visit(signIn.searchParams.get("next") ?? "");
+        await expect(ticked()).resolves.toBe(wanted);
+        await give();
+        await screen.findByText("Your gift was received.");
+        expect(sent()).toEqual([wanted, wanted, wanted]);
+      },
+    );
+
+    it("takes a box that the earlier gift ticked along to a new sign-in", async () => {
+      answers({ ...terms, wasAnonymous: true });
+      donateAnswers = [{ status: 401, body: { error: "sign_in_required" } }];
+      visit(START);
+      await give();
+      expect(
+        hrefOf(await screen.findByRole("link", { name: "Sign in again" })),
+      ).toBe(`/login?next=${encodeURIComponent(`${START}&anonymous=1`)}`);
+    });
+
+    it("keeps the click when another tab was first and the donor starts another gift", async () => {
+      answers(terms, { ...terms, restartedAs: [running] });
+      donateAnswers = [
+        { status: 409, body: { error: "restart_exists" } },
+        ...donateAnswers,
+      ];
+      visit(START);
+      await screen.findByTestId("payment-element");
+      fireEvent.click(await box());
+      await give();
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Start another monthly gift",
+        }),
+      );
+      await expect(ticked()).resolves.toBe(true);
+      await give();
+      await screen.findByText("Your gift was received.");
+      expect(sent()).toEqual([true, true]);
+    });
+
+    it("keeps the click for another destination of the same gift", async () => {
+      answers({ ...terms, destinations: [wells, ruth] });
+      visit(START);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Start Clean water again" }),
+      );
+      fireEvent.click(await box());
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Choose another destination",
+        }),
+      );
+      expect(here()).toBe(`${START}&anonymous=1`);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start Ruth Example again" }),
+      );
+      await expect(ticked()).resolves.toBe(true);
+    });
+
+    it("forgets that the donor unticked it once that gift is given, so the next one starts anonymous", async () => {
+      const both = {
+        ...terms,
+        wasAnonymous: true,
+        destinations: [wells, ruth],
+      };
+
+      answers(both, { ...both, restartedAs: [running] });
+      visit(START);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Start Clean water again" }),
+      );
+      await screen.findByTestId("payment-element");
+      fireEvent.click(await box());
+      await waitFor(() => expect(here()).toBe(`${START}&anonymous=0`));
+      await give();
+      await screen.findByText("Your gift was received.");
+      expect(sent()).toEqual([false]);
+      await waitFor(() => expect(here()).toBe(START));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Start another destination" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Start Ruth Example again" }),
+      );
+      await expect(ticked()).resolves.toBe(true);
+    });
+
+    it("goes along on every other way to sign in or to the donor's own account", async () => {
+      const link = address({ anonymous: "1" });
+      const next = `/login?next=${encodeURIComponent(`${START}&anonymous=1`)}`;
+      const out = open({ link, signedInEmail: null, signedInUserId: null });
+      expect(
+        hrefOf(await screen.findByRole("link", { name: /^Sign in/ })),
+      ).toBe(next);
+      out.unmount();
+
+      restartAnswers = [{ status: 401, body: { error: "sign_in_required" } }];
+      const ended = open({ link });
+      expect(
+        hrefOf(await screen.findByRole("link", { name: /^Sign in/ })),
+      ).toBe(next);
+      ended.unmount();
+
+      open({
+        link,
+        surface: "website",
+        signedInEmail: null,
+        signedInUserId: null,
+        accountLinks: false,
+        accountOrigin: "https://donor.asymmetric.al",
+        siteId: SITE,
+        websiteHost: "give.example.org",
+      });
+      expect(
+        hrefOf(await screen.findByRole("link", { name: /Donor Portal/ })),
+      ).toBe(`https://donor.asymmetric.al${START}&anonymous=1`);
     });
   });
 
@@ -8777,6 +9107,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
         publishableKey: "pk_test_1",
         connectedAccountId: "acct_1",
         wayBackHost: "give.example.org",
+        nameStart: "show",
       },
     };
     donateAnswers = [{ status: 401, body: { error: "sign_in_required" } }];
