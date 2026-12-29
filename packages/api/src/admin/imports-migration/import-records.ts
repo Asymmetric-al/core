@@ -11,6 +11,8 @@ import type { SentRules } from "./column-schemas";
 import { COLUMN_MODES, LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
 import type { ColumnMode } from "./column-labels";
 import { columnModesSchema, withModes } from "./column-modes";
+import { DATA_TOOLS_KEYS } from "./data-tools-levels";
+import type { DataToolsKey } from "./data-tools-levels";
 import { historySchema } from "./import-history";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
@@ -350,6 +352,8 @@ const REFUSALS = {
   column_closed: "access_refused",
   name_needed: "name_needed",
   column_always_used: "column_always_used",
+  column_cannot_replace: "column_cannot_replace",
+  replace_not_held: "replace_not_held",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -371,6 +375,8 @@ const refusedSchema = z.object({
     "column_closed",
     "name_needed",
     "column_always_used",
+    "column_cannot_replace",
+    "replace_not_held",
   ]),
 });
 
@@ -408,12 +414,19 @@ const waitsForSchema = z.object({
 
 export type WaitsFor = Readonly<z.output<typeof waitsForSchema>>;
 
+const replacesSchema = z.record(z.string(), count);
+
 const peopleSchema = z.object({
   new: count,
   updates: count,
   uncertain: z.boolean().optional(),
   source_conflict: z.boolean().optional(),
+  replaces: replacesSchema.optional(),
 });
+
+export const needSchema = z.strictObject({ key: z.enum(DATA_TOOLS_KEYS) });
+
+const ONLY_RUN: readonly DataToolsKey[] = ["imports.run"];
 
 const confirmationMapping = z
   .strictObject({
@@ -421,7 +434,7 @@ const confirmationMapping = z
     columns: z.array(
       z.strictObject({
         field: z.string().nullable(),
-        mode: z.literal("ignore").optional(),
+        mode: z.enum(["ignore", "replace"]).optional(),
         override: z
           .strictObject({
             column: z.int().positive(),
@@ -489,6 +502,13 @@ const foundSchema = z
     stopped_for: z.string().nullable(),
     waits_for: waitsForSchema.nullable(),
     people: peopleSchema.nullable(),
+    needs: z
+      .array(needSchema)
+      .nullish()
+      .transform((needs) => needs?.map(({ key }) => key) ?? ONLY_RUN),
+    replaces: replacesSchema
+      .nullish()
+      .transform((replaces) => replaces ?? undefined),
     check_opened: z.boolean(),
     mapping: z.union([mappingSchema, confirmationMapping]).nullable(),
     left_out_fields: z.array(
@@ -522,6 +542,9 @@ const foundSchema = z
   });
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
+
+export const needsBesideRun = ({ needs }: Pick<FoundImport, "needs">) =>
+  needs.filter((key) => key !== "imports.run");
 
 const writableSchema = z.object({
   outcome: z.literal("found"),

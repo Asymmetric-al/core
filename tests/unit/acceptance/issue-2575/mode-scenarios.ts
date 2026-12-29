@@ -819,7 +819,7 @@ export function describeModes(
       it.each([
         ["an earlier plan", { planRevision: 7 }, "changed_elsewhere"],
         ["a column the file doesn't have", { column: 9 }, "changed_elsewhere"],
-        ["a choice Asym doesn't offer", { mode: "replace" }, "request_refused"],
+        ["a choice Asym doesn't offer", { mode: "clear" }, "request_refused"],
         ["no column", { column: 0 }, "request_refused"],
       ])("refuses %s, and changes nothing", async (_, changes, code) => {
         const { id } = await plan(two);

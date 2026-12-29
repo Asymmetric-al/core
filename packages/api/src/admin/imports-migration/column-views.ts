@@ -13,7 +13,7 @@ import type {
 
 import { rememberedColumns } from "./remembered-columns";
 import type { ColumnMode } from "./column-labels";
-import { alwaysUsed, findsPeople, modeOf } from "./column-modes";
+import { alwaysUsed, findsPeople, modeOf, whyNotReplace } from "./column-modes";
 import { findingsOf } from "./column-rules";
 import {
   hiddenColumns,
@@ -40,7 +40,9 @@ import {
   paddedNumbers,
   refusedColumn,
   REPAIR_WORDS,
+  REPLACE_WORDS,
   shortenedIds,
+  valuesWillChange,
 } from "./import-words";
 import type { Advice, ProtectedColumn } from "./import-words";
 
@@ -163,12 +165,24 @@ export const leftOutView = (
         ];
   });
 
+export type ReplaceRight = "held" | "not_held" | "unreadable";
+
+export interface ModesViewer {
+  readonly seesFile: boolean;
+  readonly isOpen: boolean;
+  readonly isChecked: boolean;
+  readonly replaces: Readonly<Record<string, number>> | undefined;
+  readonly mayReplace: ReplaceRight | undefined;
+}
+
 export interface ColumnModeView {
   readonly column: number;
   readonly header: string | null;
   readonly label: string;
   readonly mode: ColumnMode;
+  readonly modes: readonly ColumnMode[];
   readonly mayChoose: boolean;
+  readonly changes: string | null;
   readonly note: string | null;
 }
 
@@ -176,10 +190,7 @@ export function columnModesView(
   { columns, confirmed }: Pick<ImportMapping, "columns" | "confirmed">,
   fields: readonly PeopleField[],
   locked: readonly Pick<PeopleField, "key">[],
-  {
-    seesFile,
-    isOpen,
-  }: { readonly seesFile: boolean; readonly isOpen: boolean },
+  { seesFile, isOpen, isChecked, replaces, mayReplace }: ModesViewer,
 ): readonly ColumnModeView[] {
   const closed = new Set(locked.map(({ key }) => key));
   const hidden = hiddenColumns(columns, fields, closed);
@@ -193,13 +204,59 @@ export function columnModesView(
     }
 
     const always = alwaysUsed(stored, fields);
-    const mode = modeOf(stored, fields);
+    const mode = modeOf(stored, columns, fields);
+    const notReplaced = whyNotReplace(stored, columns, fields);
+    const isEditable = isOpen && !closed.has(field.key);
+    const isOffered = isEditable && seesFile && always !== "restriction";
 
-    const note =
-      always ??
-      (mode === "ignore" && findsPeople(stored, fields)
-        ? "still_finds"
-        : undefined);
+    const offered: ColumnMode[] = [
+      "fill_empty",
+      ...(mayReplace === "held" && notReplaced === undefined
+        ? (["replace"] as const)
+        : []),
+      ...(always === undefined ? (["ignore"] as const) : []),
+    ];
+
+    const modes = isOffered ? offered : [];
+
+    const noteOf = (): keyof typeof MODE_NOTES | undefined => {
+      if (mode === "replace" && mayReplace === "not_held") {
+        return modes.length > 0 ? "replace_not_yours" : "replace_set";
+      }
+
+      if (mode === "replace" && mayReplace === "unreadable") {
+        return "replace_unchecked";
+      }
+
+      if (always !== undefined) {
+        return always;
+      }
+
+      if (mode === "ignore" && findsPeople(stored, fields)) {
+        return "still_finds";
+      }
+
+      if (!isOffered || notReplaced === "not_replaceable") {
+        return undefined;
+      }
+
+      if (mayReplace === "unreadable") {
+        return "replace_unchecked";
+      }
+
+      return mayReplace === "held" &&
+        notReplaced === "another_column" &&
+        mode !== "ignore"
+        ? "another_column"
+        : undefined;
+    };
+
+    const count = isChecked ? replaces?.[field.key] : undefined;
+
+    const promised =
+      count === undefined ? REPLACE_WORDS.nextCheck : valuesWillChange(count);
+
+    const note = noteOf();
 
     return [
       {
@@ -207,8 +264,9 @@ export function columnModesView(
         header: seesFile ? header : null,
         label: field.label,
         mode,
-        mayChoose:
-          isOpen && seesFile && always === undefined && !closed.has(field.key),
+        modes,
+        mayChoose: modes.some((each) => each !== mode),
+        changes: mode === "replace" && isEditable ? promised : null,
         note: note === undefined ? null : MODE_NOTES[note],
       },
     ];

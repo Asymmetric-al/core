@@ -1,0 +1,265 @@
+import { randomUUID } from "node:crypto";
+
+import type { JsonObject } from "@asym/database/types";
+
+import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { drain } from "../issue-2547/harness";
+import type { World as Workflow } from "../issue-2547/harness";
+import { REGISTRY } from "../issue-2552/harness";
+import {
+  checkRows,
+  pressConfirm,
+  readImport,
+  saved,
+  stage,
+  target,
+  toColumns,
+  turnOn,
+} from "../issue-2557/harness";
+import type { World } from "../issue-2557/harness";
+import {
+  csv,
+  FIELDS,
+  idOf,
+  knownPeople,
+  SINGLE_FIELDS,
+} from "../issue-2568/known-people";
+import { boundSources } from "../issue-2569/people";
+
+export type Row = Readonly<Record<string, string>>;
+
+export const REPLACE = "imports.replace_values";
+
+export const WITHOUT_REPLACE: readonly DataToolsKey[] = [
+  "imports.view",
+  "imports.prepare",
+  "imports.run",
+];
+
+const WITH_REPLACE: readonly DataToolsKey[] = [...WITHOUT_REPLACE, REPLACE];
+
+const COLUMNS = [...FIELDS, ...SINGLE_FIELDS];
+
+export const labelOf = (key: string) =>
+  COLUMNS.find((field) => field.key === key)?.label ?? "";
+
+export async function replaceStage<Given extends World>(
+  world: Given,
+  {
+    held = WITH_REPLACE,
+    bound = false,
+  }: { readonly held?: readonly DataToolsKey[]; readonly bound?: boolean } = {},
+) {
+  await turnOn(world);
+  const bindings = bound ? boundSources() : undefined;
+  const s = stage(world, held, bindings);
+  const people = knownPeople(s, SINGLE_FIELDS);
+
+  const plan = async (rows: readonly Row[], more: JsonObject = {}) => {
+    const { file, columns } = csv(rows, COLUMNS);
+
+    return await checkRows(
+      s,
+      target(
+        saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(await toColumns(s, file, 1)),
+            columns,
+            ...more,
+          }),
+        ),
+      ),
+    );
+  };
+
+  const columnOf = async (importId: string, key: string) => {
+    const { client, subject } = s.caller();
+
+    const found = await createImportRecords(client, subject.tenantId).read(
+      importId,
+    );
+
+    return found.outcome === "refused"
+      ? 0
+      : (found.mapping?.columns.find(({ field }) => field === key)?.column ??
+          0);
+  };
+
+  const press = async (
+    importId: string,
+    key: string,
+    mode: string,
+    changes: JsonObject = {},
+    caller = s.caller(),
+  ) => {
+    const { plan: checked, revision } = await readImport(s, importId);
+
+    return await s.commands.chooseMode(caller, {
+      operationId: randomUUID(),
+      importId,
+      expectedRevision: revision,
+      planRevision: checked?.revision ?? 1,
+      column: await columnOf(importId, key),
+      mode,
+      ...changes,
+    });
+  };
+
+  const choose = async (importId: string, key: string, mode = "replace") =>
+    saved(await press(importId, key, mode));
+
+  const checkAgain = async (importId: string) =>
+    await checkRows(s, target(await readImport(s, importId)));
+
+  const replacing = async (importId: string, ...keys: readonly string[]) => {
+    for (const key of keys) {
+      await choose(importId, key);
+    }
+
+    return await checkAgain(importId);
+  };
+
+  const settleValues = async (
+    importId: string,
+    key: string,
+    options: Readonly<Record<string, string | null>>,
+  ) => {
+    const column = await columnOf(importId, key);
+
+    const found = await s.queries.readValues(s.caller(), { importId, column });
+
+    if (found.outcome === "refused") {
+      throw new Error(found.code);
+    }
+
+    for (const { row, source } of found.values) {
+      saved(
+        await s.commands.chooseValue(s.caller(), {
+          ...target(await readImport(s, importId)),
+          column,
+          row,
+          optionId: options[source] ?? null,
+        }),
+      );
+    }
+
+    return await checkAgain(importId);
+  };
+
+  const decide = async (
+    importId: string,
+    row: number,
+    choice: string,
+    seenDecision: number | null = null,
+  ) => {
+    const { plan: checked } = await readImport(s, importId);
+
+    const { revision } = saved(
+      await s.commands.decideRow(s.caller(), {
+        operationId: randomUUID(),
+        importId,
+        planRevision: checked?.revision ?? 1,
+        row,
+        seenDecision,
+        choice,
+      }),
+    );
+
+    return revision;
+  };
+
+  const start = async (importId: string) => {
+    const confirmed = await pressConfirm(s, importId);
+
+    if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+      throw new Error(
+        confirmed.outcome === "refused" ? confirmed.code : "No job",
+      );
+    }
+
+    await sendJob(confirmed.job, s.planBox.dispatcher);
+
+    return confirmed;
+  };
+
+  const work = async (source: Workflow = world.work, owners = s.owners) =>
+    await drain(
+      source,
+      createPeopleImportJob({
+        owners,
+        ...(bindings !== undefined && { sources: bindings.sources }),
+        access: s.ports.access,
+        registry: REGISTRY,
+      }),
+      s.planBox,
+    );
+
+  const view = async (importId: string, caller = s.caller()) => {
+    const found = await s.queries.readImport(caller, importId);
+
+    if (found.outcome === "refused") {
+      throw new Error(found.code);
+    }
+
+    return found;
+  };
+
+  return {
+    world,
+    s,
+    people,
+    bindings,
+    plan,
+    columnOf,
+    press,
+    choose,
+    checkAgain,
+    replacing,
+    settleValues,
+    decide,
+    start,
+    work,
+    run: async (importId: string) => {
+      await start(importId);
+
+      return await work();
+    },
+    view,
+    shown: async (importId: string, key: string, caller = s.caller()) =>
+      (await view(importId, caller)).columnModes.find(
+        ({ label }) => label === labelOf(key),
+      ),
+    groupsOf: async (importId: string) =>
+      Object.fromEntries(
+        (await view(importId)).groups.flatMap(({ group, rows }) =>
+          rows > 0 ? [[group, rows]] : [],
+        ),
+      ),
+    rowsIn: async (importId: string, group: string) => {
+      const { plan: checked } = await readImport(s, importId);
+
+      const found = await s.queries.readRows(s.caller(), {
+        importId,
+        planRevision: checked?.revision ?? 1,
+        group,
+      });
+
+      if (found.outcome === "refused") {
+        throw new Error(found.code);
+      }
+
+      return found.rows;
+    },
+    valueOf: (name: string, key: string) =>
+      s.crm.personOf(idOf(name)).fields.get(key)?.value,
+    detailsOf: (name: string) =>
+      s.crm
+        .personOf(idOf(name))
+        .details.map(({ field, values }) => [field, ...values]),
+  };
+}
+
+export type ReplaceStage = Awaited<ReturnType<typeof replaceStage>>;

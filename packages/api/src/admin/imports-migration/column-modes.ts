@@ -18,7 +18,15 @@ type StoredModes = z.output<typeof columnModesSchema>;
 
 export type AlwaysUsed = "required" | "restriction";
 
-type Fields = readonly Pick<PeopleField, "key" | "kind" | "required">[];
+type Fields = readonly Pick<
+  PeopleField,
+  "cardinality" | "key" | "kind" | "partOf" | "required"
+>[];
+
+export interface ChosenMode {
+  readonly column: number;
+  readonly mode: ColumnMode;
+}
 
 const IDENTIFYING: ReadonlySet<PeopleFieldKind> = new Set([
   "email",
@@ -32,7 +40,11 @@ const SINGLE_VALUES: ReadonlySet<PeopleFieldKind> = new Set([
   "yes_no",
 ]);
 
-export const canReplace = ({ kind, cardinality, partOf }: PeopleField) =>
+export const canReplace = ({
+  kind,
+  cardinality,
+  partOf,
+}: Pick<PeopleField, "cardinality" | "kind" | "partOf">) =>
   cardinality === "single" && partOf === undefined && SINGLE_VALUES.has(kind);
 
 export const withModes = (
@@ -67,19 +79,71 @@ export const findsPeople = (
 ): boolean =>
   fields.some(({ key, kind }) => key === field && IDENTIFYING.has(kind));
 
-export const modeOf = (column: ImportColumn, fields: Fields): ColumnMode =>
+export const isIgnored = (column: ImportColumn, fields: Fields): boolean =>
   column.mode === "ignore" &&
   column.field !== null &&
-  alwaysUsed(column, fields) === undefined
-    ? "ignore"
-    : "fill_empty";
+  alwaysUsed(column, fields) === undefined;
 
-export const ignoredColumns = (
+export type NotReplaceable = "another_column" | "not_replaceable";
+
+export function whyNotReplace(
+  column: ImportColumn,
   columns: readonly ImportColumn[],
   fields: Fields,
-): readonly number[] =>
+): NotReplaceable | undefined {
+  const field = fields.find(({ key }) => key === column.field);
+
+  if (
+    field === undefined ||
+    !canReplace(field) ||
+    alwaysUsed(column, fields) === "restriction"
+  ) {
+    return "not_replaceable";
+  }
+
+  return columns.some(
+    (other) =>
+      other.column !== column.column &&
+      other.field === column.field &&
+      !isIgnored(other, fields),
+  )
+    ? "another_column"
+    : undefined;
+}
+
+export function modeOf(
+  column: ImportColumn,
+  columns: readonly ImportColumn[],
+  fields: Fields,
+): ColumnMode {
+  if (isIgnored(column, fields)) {
+    return "ignore";
+  }
+
+  return column.mode === "replace" &&
+    whyNotReplace(column, columns, fields) === undefined
+    ? "replace"
+    : "fill_empty";
+}
+
+export const chosenModes = (
+  columns: readonly ImportColumn[],
+  fields: Fields,
+): readonly ChosenMode[] =>
+  columns.flatMap((column) => {
+    const mode = modeOf(column, columns, fields);
+
+    return mode === "fill_empty" ? [] : [{ column: column.column, mode }];
+  });
+
+export const replacedFields = (
+  columns: readonly ImportColumn[],
+  fields: Fields,
+): string[] =>
   columns.flatMap((column) =>
-    modeOf(column, fields) === "ignore" ? [column.column] : [],
+    column.field !== null && modeOf(column, columns, fields) === "replace"
+      ? [column.field]
+      : [],
   );
 
 export const columnsToWrite = (
@@ -87,7 +151,7 @@ export const columnsToWrite = (
   fields: Fields,
 ): readonly ImportColumn[] =>
   columns.map((column) =>
-    modeOf(column, fields) === "ignore" ? { ...column, field: null } : column,
+    isIgnored(column, fields) ? { ...column, field: null } : column,
   );
 
 export const columnsToRead = (
@@ -95,7 +159,7 @@ export const columnsToRead = (
   fields: Fields,
 ): readonly ImportColumn[] =>
   columns.map((column) =>
-    modeOf(column, fields) === "ignore" && !findsPeople(column, fields)
+    isIgnored(column, fields) && !findsPeople(column, fields)
       ? { ...column, field: null }
       : column,
   );

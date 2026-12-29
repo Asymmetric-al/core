@@ -29,6 +29,7 @@ import {
   NOT_PLANNED,
   planChunk,
   peopleIn,
+  replacedIn,
   planGone,
   recordsOf,
   rowsOf,
@@ -98,6 +99,15 @@ const writableIn = (plan: Plan, keys: readonly string[]) => {
     ).length,
   };
 };
+
+const NOBODY = { new: 0, updates: 0, replaces: undefined };
+
+const ONLY_RUN = [{ key: "imports.run" }];
+
+const needsOf = (plan: Plan) =>
+  replacedIn(plan).length === 0
+    ? ONLY_RUN
+    : [...ONLY_RUN, { key: "imports.replace_values" }];
 
 const HOUR_MS = 3_600_000;
 
@@ -204,6 +214,7 @@ interface Row extends PlannedImport {
   readonly confirmed_by: string | null;
   readonly acting_profile_id: string | null;
   readonly acting_assignment_id: string | null;
+  readonly acting_needs: { readonly key: string }[] | null;
   readonly importing_stopped: string | null;
   readonly started_at: string | null;
   readonly finished_at: string | null;
@@ -1687,7 +1698,7 @@ export function memoryWorld(
         ? undefined
         : writableIn(planned, [...leftOut.keys()]);
 
-    if (writable?.source_conflict) {
+    if (writable !== undefined && "source_conflict" in writable) {
       return { outcome: "needs_fixing" };
     }
 
@@ -1706,6 +1717,7 @@ export function memoryWorld(
       confirmed_by: tenant,
       acting_profile_id: actorId,
       acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
+      acting_needs: planned === undefined ? ONLY_RUN : needsOf(planned),
     });
     files.forget(row.id);
     turns.push(stored);
@@ -2242,7 +2254,10 @@ export function memoryWorld(
           is_stopping: status === "stopping",
           tenant_id: tenant,
           acting_profile_id: row.acting_profile_id,
-          acting_needs: [{ key: "imports.run" }],
+          acting_needs:
+            stored.row.finished_at === null
+              ? stored.row.acting_needs
+              : ONLY_RUN,
           profile_id: "staff-import",
           profile_version: "1",
           waiting:
@@ -3008,7 +3023,8 @@ export function memoryWorld(
     }
 
     const number = whole.parse(args.p_column);
-    const mode = z.enum(["fill_empty", "ignore"]).parse(args.p_mode);
+
+    const mode = z.enum(["fill_empty", "replace", "ignore"]).parse(args.p_mode);
 
     const columns = mappedSchema.parse(
       mappings[(row.mapping_version ?? 0) - 1] ?? NOT_MAPPED,
@@ -3030,8 +3046,11 @@ export function memoryWorld(
       return { outcome: "changed_elsewhere" };
     }
 
-    if (mode === "ignore" && chosen.restrictionField !== undefined) {
-      return { outcome: "column_always_used" };
+    if (mode !== "fill_empty" && chosen.restrictionField !== undefined) {
+      return {
+        outcome:
+          mode === "ignore" ? "column_always_used" : "column_cannot_replace",
+      };
     }
 
     const known = (row.column_modes ?? []).filter(({ column, field }) =>
@@ -3040,18 +3059,24 @@ export function memoryWorld(
       ),
     );
 
-    const isIgnored = known.some(({ column }) => column === number);
+    const before = known.find(({ column }) => column === number)?.mode;
 
-    if (isIgnored === (mode === "ignore")) {
+    if ((before ?? "fill_empty") === mode) {
       return answer("existing", stored);
     }
 
-    const kept = known.filter(({ column }) => column !== number);
+    const kept = known.filter(
+      (each) =>
+        each.column !== number &&
+        !(each.mode === "replace" && each.field === chosen.field),
+    );
 
-    const next =
-      mode === "ignore"
-        ? [...kept, { column: number, field: chosen.field, mode }]
-        : kept;
+    const next = [
+      ...kept,
+      ...(mode === "fill_empty"
+        ? []
+        : [{ column: number, field: chosen.field, mode }]),
+    ].toSorted((one, other) => one.column - other.column);
 
     modeReceipts.set(operation, choice);
 
@@ -3152,6 +3177,11 @@ export function memoryWorld(
 
       const mapping = mappings[(row.mapping_version ?? 0) - 1];
 
+      const { replaces = null, ...counted } =
+        plan === undefined ? NOBODY : peopleIn(plan);
+
+      const planNeeds = plan === undefined ? null : needsOf(plan);
+
       return {
         outcome: "found",
         import: { ...row },
@@ -3163,7 +3193,9 @@ export function memoryWorld(
         shown_status: await shownStatus(stored),
         time_zone: "Asia/Bangkok",
         stopped_for: row.importing_stopped === "authority_lost" ? GRACE : null,
-        people: isCounted && plan !== undefined ? peopleIn(plan) : null,
+        people: isCounted && plan !== undefined ? counted : null,
+        needs: row.confirmed_at === null ? planNeeds : row.acting_needs,
+        replaces: row.confirmed_at === null ? replaces : null,
         waits_for: waitsFor(stored),
         check_opened: plans.has(row.checking_revision ?? 0),
         mapping: mapping
@@ -3382,6 +3414,7 @@ export function memoryWorld(
           confirmed_by: null,
           acting_profile_id: null,
           acting_assignment_id: null,
+          acting_needs: null,
           importing_stopped: null,
           started_at: null,
           finished_at: null,
@@ -3491,13 +3524,19 @@ export function memoryWorld(
     if (name === "count_data_import_people") {
       const plan = stored.plans.get(stored.row.plan_revision ?? 0);
 
+      const { replaces, ...counted } =
+        plan === undefined
+          ? { ...NOBODY, not_writable: 0 }
+          : writableIn(plan, z.array(text).parse(args.p_left_out_fields));
+
       return {
         outcome: "found",
         tenant_id: tenant,
-        people:
-          plan === undefined
-            ? { new: 0, updates: 0, not_writable: 0 }
-            : writableIn(plan, z.array(text).parse(args.p_left_out_fields)),
+        people: {
+          ...counted,
+          ...(replaces !== undefined &&
+            stored.row.confirmed_at === null && { replaces }),
+        },
       };
     }
 

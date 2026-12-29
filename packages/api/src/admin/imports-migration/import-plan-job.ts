@@ -11,9 +11,10 @@ import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { risksRestriction } from "./column-labels";
 import {
+  chosenModes,
   columnsToRead,
   columnsToWrite,
-  ignoredColumns,
+  replacedFields,
   withModes,
 } from "./column-modes";
 import {
@@ -133,6 +134,7 @@ const validationAnswers = z.array(
           z.object({
             field: z.string(),
             kept: z.literal(false),
+            replaces: z.literal(true).optional(),
             result: z.string(),
           }),
         ]),
@@ -227,6 +229,27 @@ const inOrder = <Answer>(
 const valuesOf = (effects: ChunkRow["effects"]) =>
   effects.map(({ column: _, ...value }) => value);
 
+const replacesAsAsked = (
+  { values, replace = [] }: PersonToValidate,
+  answer: ValidationAnswer,
+) =>
+  answer.outcome === "refused" ||
+  answer.changes.every((change) => {
+    if (change.kept || change.replaces === undefined) {
+      return true;
+    }
+
+    const isSame = ({ field }: { readonly field: string }) =>
+      field === change.field;
+
+    return (
+      replace.includes(change.field) &&
+      answer.changes.filter(isSame).length === 1 &&
+      values.filter((each) => isSame(each) && each.value.trim() !== "")
+        .length === 1
+    );
+  });
+
 interface ChunkToGroup {
   readonly source: PlanSource;
   readonly namespace: KnownSource | undefined;
@@ -289,8 +312,8 @@ async function groupRows(
 
   const validated = async (
     people: readonly PersonToValidate[],
-  ): Promise<ReadonlyMap<number, ValidationAnswer>> =>
-    inOrder(
+  ): Promise<ReadonlyMap<number, ValidationAnswer>> => {
+    const checked = inOrder(
       people,
       people.length === 0
         ? []
@@ -298,6 +321,17 @@ async function groupRows(
             await owners.validate({ ...question, people }),
           ),
     );
+
+    for (const person of people) {
+      const answer = checked.get(person.row);
+
+      if (answer !== undefined && !replacesAsAsked(person, answer)) {
+        throw new Error("unexpected_failure");
+      }
+    }
+
+    return checked;
+  };
 
   const idFields = free.some(({ match }) => hasBoundId(match))
     ? sourceFields(await owners.peopleFields(question.actingPerson))
@@ -333,6 +367,8 @@ async function groupRows(
 
   await keep();
 
+  const { replace = [] } = source.use;
+
   const candidates = free.map(({ staged, match }) => ({
     staged,
     records: fittedBy(match),
@@ -355,6 +391,7 @@ async function groupRows(
               row: staged.row,
               values: valuesOf(staged.effects),
               record,
+              ...(replace.length > 0 && { replace }),
               ...emailMatch,
             },
           ];
@@ -542,12 +579,19 @@ async function stageFile(
 
   const { fields } = catalog;
   const columns = withModes(source.mapping.columns, source.column_modes ?? []);
-  const ignored = ignoredColumns(columns, fields);
-  const use = columnUseOf(columnsToWrite(columns, fields), fields);
+  const modes = chosenModes(columns, fields);
+  const replace = replacedFields(columns, fields);
+  const written = columnUseOf(columnsToWrite(columns, fields), fields);
 
-  if (use === undefined) {
+  if (written === undefined) {
     return { stopped: "address_source_needed" };
   }
+
+  const use = { ...written, ...(replace.length > 0 && { replace }) };
+
+  const ignored = new Set(
+    modes.flatMap(({ column, mode }) => (mode === "ignore" ? [column] : [])),
+  );
 
   const file = await openCleanFile(owners, held, catalog.fields, keep);
 
@@ -605,7 +649,7 @@ async function stageFile(
   const opened = await usable(
     work,
     await records.open(
-      storedPlan(plan, source.decisions_from, use, ignored, planned.hasEdits),
+      storedPlan(plan, source.decisions_from, use, modes, planned.hasEdits),
     ),
   );
 
@@ -634,11 +678,11 @@ async function stageFile(
 
   const fileRow = (content: ImportPlanRow): FileRow => {
     const effects = content.effects.filter(
-      ({ column }) => !ignored.includes(column),
+      ({ column }) => !ignored.has(column),
     );
 
     const matching = content.effects.filter(({ column }) =>
-      ignored.includes(column),
+      ignored.has(column),
     );
 
     const householdId = idIn(effects, "household_id");

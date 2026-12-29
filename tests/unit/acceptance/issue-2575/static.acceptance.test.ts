@@ -17,10 +17,11 @@ const PAGE = "apps/admin/features/data-tools/import-page/";
 const pageFiles = readdirSync(PAGE).map((file) => PAGE + file);
 
 describe("#2575 the choices for a column", () => {
-  it("are the two of today, by their names, and none makes a blank cell clear", () => {
-    expect(COLUMN_MODES).toEqual(["fill_empty", "ignore"]);
+  it("are the three of today, by their names, and none makes a blank cell clear", () => {
+    expect(COLUMN_MODES).toEqual(["fill_empty", "replace", "ignore"]);
     expect(MODE_NAMES).toEqual({
       fill_empty: "Fill empty only",
+      replace: "Replace",
       ignore: "Ignore",
     });
 

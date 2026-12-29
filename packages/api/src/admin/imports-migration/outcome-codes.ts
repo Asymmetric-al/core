@@ -315,6 +315,16 @@ export const OUTCOMES = {
     reason: "A restriction or a required field can't be ignored.",
     nextStep: "Keep this column on Fill empty only.",
   },
+  column_cannot_replace: {
+    status: 409,
+    reason: "Asym can't replace the values of this column.",
+    nextStep: "Keep this column on Fill empty only.",
+  },
+  replace_not_held: {
+    status: 403,
+    reason: "You don't have permission to replace existing values.",
+    nextStep: "Ask a person who may replace values to do this.",
+  },
   restriction_blank: {
     status: 409,
     reason: "Treating this text as blank could hide a restriction.",

@@ -298,6 +298,7 @@ export interface PersonToValidate {
   readonly row: number;
   readonly values: readonly PersonValue[];
   readonly record?: RecordVersion | undefined;
+  readonly replace?: readonly string[] | undefined;
   readonly separateFrom?: readonly string[] | undefined;
 }
 

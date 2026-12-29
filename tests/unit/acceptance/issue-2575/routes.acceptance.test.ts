@@ -149,7 +149,7 @@ describe("#2575 the route of a column's mode", () => {
     };
 
     for (const [body, importId, code] of [
-      [{ mode: "replace" }, id, "request_refused"],
+      [{ mode: "clear" }, id, "request_refused"],
       [{ column: 0 }, id, "request_refused"],
       [{ expectedRevision: 1 }, id, "changed_elsewhere"],
       [{}, randomUUID(), "import_not_found"],

@@ -162,7 +162,7 @@ describe.skipIf(!ADMIN_URL)("#2575 column modes on a real database", () => {
       data: { outcome: "column_always_used" },
     });
 
-    for (const mode of ["replace", "", null]) {
+    for (const mode of ["clear", "", null]) {
       await expect(call({ p_mode: mode })).resolves.toMatchObject({
         error: { code: "22023" },
       });
