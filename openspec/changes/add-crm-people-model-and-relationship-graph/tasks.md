@@ -36,8 +36,10 @@ remain unchecked until each slice merges with its tests and migration proof.
 ## 5. Side-By-Side Duplicate Review Without Merging (Planned)
 
 - [x] 5.0 (#513) Search one organization on request and on a schedule, and file undecided pairs for review without merging. The real-database tests in `tests/unit/acceptance/issue-513` cover isolation, eligibility, concurrent writers, import reversal and searches of 20,000 records.
-- [ ] 5.1 (#514) Build a caller-token, capability-checked read in `packages/api` over `public.donor_merge_candidates`. A pair is visible only when it is open, the caller can read both original and both surviving donors, none of them is protected, and the survivors are distinct; apply this before counting, filtering, paging, or opening a pair by ID. Enforce the same rule for direct reads under the `authenticated` rights and in the duplicate warnings of existing CRM screens. Return only permitted differing fields, approved match explanations, and whether an unknown kind blocks a merge; verify with two-tenant real-database tests of direct reads, counts, record warnings, and the review endpoint that a left-out pair reveals no record, count, or match signal.
-- [ ] 5.2 (#514) Open the shared comparison of the Phase 4 workbench from `/crm/duplicates`. Opening and comparing a pair executes no mutation; choosing a survivor and merging stay separately authorized actions of Phase 4. Verify with component tests and Playwright a11y/route checks.
+- [x] 5.1a (#514) Add caller-token, capability-checked read-only duplicate readers (`public.crm_duplicate_pairs`, `public.crm_duplicate_pair`, and the `authenticated`-only `RESTRICTIVE` policy `crm_duplicate_pairs_visible_only` on `public.donor_merge_candidates`) and `GET /api/admin/crm/duplicates` plus `GET /api/admin/crm/duplicates/[pairId]` in `packages/api/src/admin/crm/duplicates/`, hiding ineligible pairs identically to unknown IDs and gating giving figures on `contributions.view_detail`. Two-tenant real-database and API tests in `tests/unit/acceptance/issue-514/` and `tests/unit/packages/api/admin/crm-duplicates.test.ts` verify visibility, ordering, pagination, giving gates, and neutral 404 responses.
+- [ ] 5.1b (#514) Move the donor-detail duplicate warning query in `packages/api/src/admin/crm/detail/service.ts` onto `public.crm_duplicate_pairs` (currently guarded by `crm_duplicate_pairs_visible_only`), add `first_gift_on` to `public.crm_duplicate_pair` once an existing giving reader provides it, and add gift counts and money-at-stake ordering once Phase 13 giving facts exist.
+- [x] 5.2a (#514) Build the read-only `/crm/duplicates` review list and `/crm/duplicates/[pairId]` side-by-side comparison on the reusable `DuplicatePairComparison` component (`apps/admin/app/(app)/crm/duplicates/duplicate-pair-comparison.tsx`), defaulting to differing fields, flagging unknown-kind records as not mergeable, and executing no mutation. Verified by `tests/unit/apps/admin/app/crm-duplicates.test.tsx` and `tests/e2e/auth-crm-duplicates.spec.ts`.
+- [ ] 5.2b (#514) Add the interactive Phase 4 merge workbench controls (per-field selection, surviving-record preview, `previewMerge`, audited `executeMerge`, dismiss, and undo/unmerge) on top of `DuplicatePairComparison`, plus the CRM records multi-select entry point.
 
 ## 6. Record Pages, Engagement, And Remaining Routes (Planned)
 
@@ -50,7 +52,31 @@ remain unchecked until each slice merges with its tests and migration proof.
 
 ## 7. Cross-Slice Integration And Guardrails (Planned)
 
-- [ ] 7.1 (#622) Register permanent negative tests and CI gates covering cross-tenant isolation, unknown-kind merge/redirect refusal, authz import isolation, derived-roles schema shape, no-inline-contact-column lint, FINANCE/anonymity on giving edges, Member Care exclusion, and narrow-surface leak checks; verify all pass on CI.
+- [ ] 7.1 (#622) Register permanent negative tests and CI gates covering cross-tenant isolation, unknown-kind merge/redirect refusal, authz import isolation, derived-roles schema shape, no-inline-contact-column lint, FINANCE/anonymity on giving edges, Member Care exclusion, and narrow-surface leak checks; verify all pass on CI. Permanent negative tests already built across the Phase 9 / Phase 4 slices (remaining cross-surface bundle stays with #622):
+  - `tests/unit/acceptance/issue-570/isolation.realstack.acceptance.test.ts` (#570: tenant isolation, checked kinds, household refusal on donors and workers)
+  - `tests/unit/acceptance/issue-570/party-spine.realstack.acceptance.test.ts` (#570: unknown-kind preservation, immutability, no household conversion)
+  - `tests/unit/acceptance/issue-570/command-boundaries.realstack.acceptance.test.ts` (#570: cross-tenant and non-staff command refusals)
+  - `tests/unit/acceptance/issue-2278/party-lifecycle.realstack.acceptance.test.ts` (#2278: lifecycle CHECK rejection and unknown-kind tombstone refusal)
+  - `tests/unit/acceptance/issue-2278/redirects.realstack.acceptance.test.ts` (#2278: unknown-kind and cross-kind refusal on `donor_merge_redirects`)
+  - `tests/unit/acceptance/issue-2279/partners.realstack.acceptance.test.ts` (#2279: missionary tenant scope, anonymous/protected partner redaction, role refusals)
+  - `tests/unit/acceptance/issue-2279/readers.acceptance.test.ts` (#2279: inventory gate on remaining application readers of legacy donor columns)
+  - `tests/unit/acceptance/issue-620/audit-values.realstack.acceptance.test.ts` (#620: separation and owner-only access on `private.crm_audit_values`)
+  - `tests/unit/acceptance/issue-620/shared-mailbox.realstack.acceptance.test.ts` (#620: protected-worker silence and tenant boundary on shared-mailbox creation)
+  - `tests/unit/acceptance/issue-607/isolation.realstack.acceptance.test.ts` (#607: cross-tenant isolation and derived-kind CHECK/command rejection)
+  - `tests/unit/acceptance/issue-607/rules.realstack.acceptance.test.ts` (#607: endpoint-kind, role, self-edge, and active-uniqueness refusals)
+  - `tests/unit/acceptance/issue-608/visibility.realstack.acceptance.test.ts` (#608: FINANCE visibility, donor anonymity, protected merges, Member Care exclusion)
+  - `tests/unit/acceptance/issue-609/contract.realstack.acceptance.test.ts` (#609: frozen six-column role contract and SQL policy/authz exclusion)
+  - `tests/unit/acceptance/issue-609/portals.realstack.acceptance.test.ts` (#609: runtime proof that display roles and edges never widen portal or staff access)
+  - `tests/unit/config/crm-role-imports.test.ts` (#609: Oxlint import gate for `packages/auth`, `packages/api/src/auth`, and `packages/api/src/principal`)
+  - `tests/unit/scripts/migration-file-rules.test.ts` (#609: migration lint rejecting new inline contact columns on party tables)
+  - `tests/unit/acceptance/issue-611/party-rows.realstack.acceptance.test.ts` (#611: two-tenant list/facet isolation, protected masking, Member Care exclusion)
+  - `tests/unit/acceptance/issue-611/party-views.realstack.acceptance.test.ts` (#611: saved-view privacy, tenant isolation, system/sharing/board refusals)
+  - `tests/integration/api-contract/crm-party-lists.live.test.ts` (#611: literal `, % ( )` round-trip, keyset boundaries, cross-scope cursor refusals)
+  - `tests/unit/acceptance/issue-619/search.realstack.acceptance.test.ts` (#619: cross-tenant, protected-alias, Member Care, finance-provenance, and `, % ( )` search checks)
+  - `tests/unit/acceptance/issue-619/search-plans.realstack.acceptance.test.ts` (#619: structural check limiting search to allowed relations and one `UNION ALL`)
+  - `tests/unit/acceptance/issue-513/scan.realstack.acceptance.test.ts` (#513: tenant isolation and protected/merged/withdrawn exclusion in duplicate scans)
+  - `tests/unit/acceptance/issue-625/commitment-names.realstack.acceptance.test.ts` (#625: `contributions.view_detail` gate and protected-giver masking on commitments)
+  - `tests/unit/acceptance/issue-514/visibility.realstack.acceptance.test.ts` (#514: identical hidden/unknown pair responses across list, detail, table reads, and warnings)
 - [ ] 7.2 Record build and verification evidence before flipping Area 2 in `docs/prds/sitestacker-parity/parity-matrix.md` from planned to built.
 
 ## Not covered by this change
