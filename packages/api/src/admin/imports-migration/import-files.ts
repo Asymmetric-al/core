@@ -838,6 +838,7 @@ export const planFile = async (
       : sheetOf(file, { sheet: sheet.ordinal, headerRow });
 
   const keyOf = keyFor(mapping);
+  let active = edits;
 
   if (edits && replacement) {
     const result = await replacementEdits(read(), edits, keyOf);
@@ -846,20 +847,21 @@ export const planFile = async (
       return result;
     }
 
+    const { matching } = result;
+
     const carried = async function* carried() {
-      yield* result.matching;
+      yield* matching;
     };
 
-    return await planInParts<ReaderCode>(
-      () => correctedRows(read(), keyOf, carried),
-      review,
-    );
+    active = matching.length ? carried : undefined;
   }
 
-  return await planInParts<ReaderCode>(
-    () => correctedRows(read(), keyOf, edits),
+  const checked = await planInParts<ReaderCode>(
+    () => correctedRows(read(), keyOf, active),
     review,
   );
+
+  return { ...checked, hasEdits: active !== undefined };
 };
 
 export const requiredKeys = ({ fields }: PeopleFieldCatalog) =>

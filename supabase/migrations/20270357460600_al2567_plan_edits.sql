@@ -1,4 +1,4 @@
--- LOCK-REVIEWED: issue=AL-2567 People import is not active. The partial index and foreign keys target empty import tables. The new check is NOT VALID.
+-- LOCK-REVIEWED: issue=AL-2567 People import is not active. The foreign keys reference empty import tables. The new check is NOT VALID.
 -- Deletion rule version 6. Unconfirmed edits follow the draft. A confirmed import keeps
 -- attribution and loses only cell values 30 days after finishing. Both paths honor Legal hold.
 -- Reviewed digest: e88afe8fcf0afd329a81b4aff23cd7e5fef380f62a1d4e26c78d6d7efa361f58
@@ -18,10 +18,6 @@ ALTER TABLE public.imports_migration_imports
   ADD COLUMN edited_plan_revision integer,
   ADD CONSTRAINT imports_migration_check_edits
     CHECK (confirmed_at IS NULL OR edited_plan_revision IS DISTINCT FROM plan_revision) NOT VALID;
-
-CREATE INDEX imports_migration_rows_with_edits
-  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, row_number)
-  WHERE content ? 'excluded' OR content #> '{correction,applied}' IS NOT NULL;
 
 CREATE TABLE public.imports_migration_plan_edits (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -766,10 +762,10 @@ BEGIN
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id
          AND e.mapping_version = v_import.mapping_version)
       OR EXISTS (
-        SELECT FROM public.imports_migration_staged_rows AS s
-         WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
-           AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
-           AND (s.content ? 'excluded' OR s.content #> '{correction,applied}' IS NOT NULL)))
+        SELECT FROM public.imports_migration_plan_revisions AS p
+         WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
+           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
+           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true'))
         FROM public.imports_migration_mapping_versions AS m
        WHERE m.tenant_id = v_import.tenant_id
          AND m.environment = v_import.environment
@@ -877,10 +873,10 @@ BEGIN
          AND e.import_id = v_import.id AND e.file_id = v_import.file_id
          AND e.mapping_version = v_import.mapping_version)
       OR EXISTS (
-        SELECT FROM public.imports_migration_staged_rows AS s
-         WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
-           AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
-           AND (s.content ? 'excluded' OR s.content #> '{correction,applied}' IS NOT NULL)) THEN
+        SELECT FROM public.imports_migration_plan_revisions AS p
+         WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
+           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision
+           AND p.mapping_version = v_import.mapping_version AND p.content::jsonb ->> 'hasEdits' = 'true') THEN
     RAISE EXCEPTION 'review_existing_edits_first' USING ERRCODE = '22023';
   END IF;
 
@@ -1498,11 +1494,7 @@ BEGIN
              SELECT FROM public.imports_migration_plan_edits AS e
               WHERE e.tenant_id = p.tenant_id AND e.environment = p.environment
                 AND e.import_id = p.import_id AND e.plan_revision = p.revision)
-             OR EXISTS (
-             SELECT FROM public.imports_migration_staged_rows AS s
-              WHERE s.tenant_id = p.tenant_id AND s.environment = p.environment
-                AND s.import_id = p.import_id AND s.plan_revision = p.revision
-                AND (s.content ? 'excluded' OR s.content #> '{correction,applied}' IS NOT NULL)))),
+             OR p.content::jsonb ->> 'hasEdits' = 'true')),
       'decisions_from', v_import.reviewed_plan_revision,
       'mapping', (
         SELECT pg_catalog.jsonb_build_object(

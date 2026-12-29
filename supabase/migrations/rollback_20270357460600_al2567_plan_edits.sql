@@ -10,7 +10,6 @@ BEGIN
   END IF;
 END;
 $$;
-DROP INDEX public.imports_migration_rows_with_edits;
 DROP FUNCTION public.edit_import_problem_rows(uuid, uuid, uuid, uuid, integer, integer, text, jsonb);
 DROP FUNCTION public.read_import_cell_edits(uuid, bigint, integer, integer);
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;

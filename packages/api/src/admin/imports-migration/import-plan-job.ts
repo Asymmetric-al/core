@@ -507,7 +507,9 @@ async function stageFile(
 
   const opened = await usable(
     work,
-    await records.open(storedPlan(plan, source.decisions_from, use)),
+    await records.open(
+      storedPlan(plan, source.decisions_from, use, planned.hasEdits),
+    ),
   );
 
   if (isOver(opened)) {

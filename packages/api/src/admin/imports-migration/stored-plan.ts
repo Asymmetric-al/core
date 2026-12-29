@@ -73,12 +73,14 @@ export const storedPlan = (
   plan: ImportStagedPlan,
   decisionsFrom: number | null,
   use: ColumnUse,
+  hasEdits = false,
 ): string =>
   JSON.stringify({
     ...plan,
     schemaVersion: 3,
     rulesVersion: CELL_RULES_VERSION,
     decisionsFrom,
+    ...(hasEdits && { hasEdits }),
     use,
   });
 
