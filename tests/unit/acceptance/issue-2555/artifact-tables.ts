@@ -27,9 +27,18 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
-  ["draft", "An unconfirmed import: 14 days after its last step."],
-  ["checking_file", "An unconfirmed import: 14 days after its last step."],
-  ["ready_to_review", "An unconfirmed import: 14 days after its last step."],
+  [
+    "draft",
+    "An unconfirmed import: 14 days after its last step or change of name.",
+  ],
+  [
+    "checking_file",
+    "An unconfirmed import: 14 days after its last step or change of name.",
+  ],
+  [
+    "ready_to_review",
+    "An unconfirmed import: 14 days after its last step or change of name.",
+  ],
   [
     "waiting_to_start",
     "In use: its staging stays until the import has started and ended.",
@@ -49,6 +58,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 7,
-  digest: "84e9411c436d358b91ae027311ab72b450b47447c4b021642c0f3edca6e3e58c",
+  version: 8,
+  digest: "a68613977766064f2ce4a6e742fb81561641a281688bc29eb703f9e44b35ffa2",
 } as const;

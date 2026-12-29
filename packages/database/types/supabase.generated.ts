@@ -8438,6 +8438,51 @@ export type Database = {
           },
         ];
       };
+      imports_migration_import_activity: {
+        Row: {
+          activity: string;
+          actor_id: string;
+          environment: string;
+          import_id: string;
+          operation_id: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          sequence: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          activity: string;
+          actor_id: string;
+          environment: string;
+          import_id: string;
+          operation_id: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          sequence: number;
+          tenant_id: string;
+        };
+        Update: {
+          activity?: string;
+          actor_id?: string;
+          environment?: string;
+          import_id?: string;
+          operation_id?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          sequence?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_import_activity_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_import_steps: {
         Row: {
           actor_id: string;
@@ -25379,6 +25424,16 @@ export type Database = {
             };
             Returns: Json;
           };
+      rename_data_import: {
+        Args: {
+          p_expected_name_version: number | null;
+          p_import_id: string | null;
+          p_name: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       renew_workflow_chunk: {
         Args: {
           p_dispatch_request_id: string | null;

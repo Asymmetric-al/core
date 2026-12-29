@@ -74,6 +74,7 @@ const commands = {
   edit_import_problem_rows: prepare,
   confirm_data_import: run,
   end_data_import: run,
+  rename_data_import: keysOfLevel("manage"),
   read_data_import: read,
   read_data_import_file: read,
   read_data_import_plan: read,
@@ -92,6 +93,8 @@ const commands = {
 const needed = new Map<string, readonly DataToolsKey[]>(
   Object.entries(commands),
 );
+
+const needsEveryRight = new Set(["rename_data_import"]);
 
 const jobs = [
   {
@@ -205,8 +208,12 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_reason: "litigation",
         p_scope: "import",
         p_hold_id: randomUUID(),
+        p_expected_name_version: 0,
+        p_name: "Spring letter",
       }),
     );
+
+    const holds = (key: DataToolsKey) => rights.includes(key);
 
     for (const { name, args } of await catalog(db)) {
       const values = Object.fromEntries(
@@ -217,7 +224,12 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         ? await asServiceWithin(db, name, values)
         : await callAs(db, member, name, values);
 
-      const allowed = rights.some((key) => needed.get(name)?.includes(key));
+      const keys = needed.get(name) ?? [];
+
+      const allowed = needsEveryRight.has(name)
+        ? keys.every(holds)
+        : keys.some(holds);
+
       const status = "code" in answer ? answer.code : "answered";
 
       expect.soft(status, name).toBe(allowed ? "answered" : "42501");

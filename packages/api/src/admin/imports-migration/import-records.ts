@@ -299,6 +299,7 @@ const REFUSALS = {
   has_started_saving: "import_has_started_saving",
   already_ended: "import_ended",
   column_closed: "access_refused",
+  name_needed: "name_needed",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -316,6 +317,7 @@ const refusedSchema = z.object({
     "has_started_saving",
     "already_ended",
     "column_closed",
+    "name_needed",
   ]),
 });
 
@@ -376,6 +378,14 @@ const confirmationMapping = z.strictObject({
   ),
 });
 
+export const renameSchema = z
+  .object({
+    version: z.int().positive(),
+    renamed_at: z.string(),
+    renamed_by_name: z.string().nullable(),
+  })
+  .nullish();
+
 const foundSchema = z
   .object({
     outcome: z.literal("found"),
@@ -395,6 +405,7 @@ const foundSchema = z
     outcomes: z.record(z.string(), count).nullable(),
     reversal_deadline: z.string().nullable(),
     started_by_name: z.string().nullable(),
+    last_rename: renameSchema,
     shown_status: z.enum(IMPORT_STATUSES),
     time_zone: z.string(),
     stopped_for: z.string().nullable(),
@@ -590,6 +601,28 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_operation_id: operationId,
               p_import_id: importId,
               p_wish: wish,
+            }),
+          ),
+        ),
+      ),
+
+    rename: async (
+      operationId: string,
+      importId: string,
+      expectedVersion: number,
+      name: string,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "rename_data_import",
+            rpcArgs("rename_data_import", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_import_id: importId,
+              p_expected_name_version: expectedVersion,
+              p_name: name,
             }),
           ),
         ),

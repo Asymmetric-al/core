@@ -821,6 +821,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       record_revision: "r1",
       state: "held",
     }),
+    "public.imports_migration_import_activity": () => ({
+      ...runEvidence,
+      activity: "renamed",
+    }),
     "public.imports_migration_import_steps": () => ({
       ...runEvidence,
       step: "draft_started",

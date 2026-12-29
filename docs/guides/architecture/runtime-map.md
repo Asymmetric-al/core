@@ -226,6 +226,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/import-kinds`                           | Node.js (no `runtime` segment export) | Caller-session offered import kinds (`withImportsOperation`)            |
 | admin      | `/api/admin/data-tools/imports`                                | Node.js (no `runtime` segment export) | Caller-session list and start of imports (`withImportsOperation`)       |
 | admin      | `/api/admin/data-tools/imports/[importId]`                     | Node.js (no `runtime` segment export) | Caller-session view of one import (`withImportsOperation`)              |
+| admin      | `/api/admin/data-tools/imports/[importId]/name`                | Node.js (no `runtime` segment export) | Caller-session new name of an import (`withImportsOperation`)           |
 | admin      | `/api/admin/data-tools/imports/[importId]/file`                | Node.js (no `runtime` segment export) | Caller-session file of an import, in parts (`withImportsOperation`)     |
 | admin      | `/api/admin/data-tools/imports/[importId]/file/letters`        | Node.js (no `runtime` segment export) | Caller-session answer on a file's letters (`withImportsOperation`)      |
 | admin      | `/api/admin/data-tools/imports/[importId]/file/read`           | Node.js (no `runtime` segment export) | Caller-session new read of a file (`withImportsOperation`)              |

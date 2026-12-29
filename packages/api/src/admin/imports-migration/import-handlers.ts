@@ -749,6 +749,18 @@ export function createImportHandlers({
       } satisfies ConfirmedAnswer);
     },
 
+    async rename(asked: ImportRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      if (await hidesValues(asked.request, asked.subject)) {
+        throw refusal("access_refused");
+      }
+
+      const given = await givenIn(asked.request);
+
+      return savedAs(await commands.rename(asked, { ...given, importId }));
+    },
+
     async end(asked: ImportRequest): Promise<NextResponse> {
       return savedAs(
         await startJob(
