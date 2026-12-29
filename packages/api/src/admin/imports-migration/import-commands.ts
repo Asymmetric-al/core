@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import type { Json, RpcClient } from "@asym/database/types";
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportProfiles } from "@asym/lib/import/profiles";
-import { assertPlanCurrent } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
@@ -20,13 +19,13 @@ import {
   chosenEncoding,
   notReadYet,
   openCleanFile,
+  PROFILE,
   readHeadings,
   requiredKeys,
-  reviewOf,
 } from "./import-files";
 import type { CleanFile } from "./import-files";
 import { withJob } from "./import-job-request";
-import type { JobResult } from "./import-job-request";
+import type { JobResult, JobSubject } from "./import-job-request";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
 import {
@@ -35,6 +34,7 @@ import {
   SEPARATORS,
 } from "./import-records";
 import type {
+  EditTarget,
   ImportMapping,
   ImportRecord,
   ImportRecords,
@@ -45,6 +45,7 @@ import { CHOICE_WORDS, columnName } from "./import-words";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch } from "./record-sight";
+import { planRefusal } from "./plan-currency";
 import { choicesOf, createReviewRecords } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -58,8 +59,8 @@ import {
   listSourceNamespaces,
   registerSourceNamespace,
 } from "./source-namespaces";
-import { currentStoredPlan } from "./stored-plan";
 import { checkTarget, staffSwitchReader } from "./switch-state";
+import type { SwitchPause } from "./switch-state";
 import type { ActivationRegistry } from "./activation-registry";
 
 export interface ImportCommandPorts {
@@ -68,6 +69,7 @@ export interface ImportCommandPorts {
   readonly registry?: ActivationRegistry;
   readonly profiles?: ImportProfiles;
   readonly openReview?: typeof openImportReview;
+  readonly switchPause?: SwitchPause;
 }
 
 export interface ImportCaller {
@@ -96,6 +98,10 @@ export type DecidedResult =
   | (Refused & {
       readonly present?: MadeDecision & { readonly yours: boolean };
     });
+
+export type ConfirmResult =
+  | (Exclude<JobResult, Refused> & { readonly started: boolean })
+  | Refused;
 
 const edit = {
   operationId: z.guid(),
@@ -154,10 +160,11 @@ const reasonDecisionSchema = z.strictObject({
 });
 
 const confirmSchema = z.strictObject({
-  operationId: z.guid(),
-  importId: z.guid(),
+  ...edit,
   planRevision: z.int().positive(),
 });
+
+type ConfirmRequest = z.infer<typeof confirmSchema>;
 
 const partOf = (operationId: string, rows: readonly number[]) => {
   const digest = createHash("sha256")
@@ -220,11 +227,15 @@ async function nameSource(
     : { outcome: "named", id: registered.id };
 }
 
-export interface Opened<Request> {
-  readonly outcome: "open";
-  readonly owners: ImportOwners;
+interface Admitted<Request> {
+  readonly outcome: "admitted";
   readonly records: ImportRecords;
   readonly request: Request;
+}
+
+export interface Opened<Request> extends Omit<Admitted<Request>, "outcome"> {
+  readonly outcome: "open";
+  readonly owners: ImportOwners;
 }
 
 export interface Found {
@@ -232,6 +243,14 @@ export interface Found {
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
 }
+
+const checkOf = ({ id, check }: ImportRecord): JobSubject | undefined =>
+  check && {
+    type: "import_plan",
+    id,
+    planRevision: check.revision,
+    personId: check.personId,
+  };
 
 export type OpenImport = <Request extends { readonly importId: string }>(
   caller: ImportCaller,
@@ -264,12 +283,12 @@ export function createImportCommands({
         );
   };
 
-  const open = async <Request>(
+  const admit = async <Request>(
     { subject, client }: ImportCaller,
     key: DataToolsKey,
     schema: z.ZodType<Request>,
     given: Json,
-  ): Promise<Opened<Request> | Refused> => {
+  ): Promise<Admitted<Request> | Refused> => {
     const denied = await checkAccess(subject, key);
 
     if (denied !== undefined) {
@@ -278,15 +297,22 @@ export function createImportCommands({
 
     const request = schema.safeParse(given);
 
-    if (!request.success) {
-      return refuse("request_refused");
-    }
+    return request.success
+      ? {
+          outcome: "admitted",
+          records: createImportRecords(client, subject.tenantId),
+          request: request.data,
+        }
+      : refuse("request_refused");
+  };
 
-    const { tenantId } = subject;
-
+  const begin = async <Request>(
+    { subject, client }: ImportCaller,
+    { records, request }: Admitted<Request>,
+  ): Promise<Opened<Request> | Refused> => {
     const kind = await checkTarget(
       staffSwitchReader(client),
-      tenantId,
+      subject.tenantId,
       "people_import",
       registry,
     );
@@ -297,12 +323,20 @@ export function createImportCommands({
 
     return owners === undefined
       ? refuse("people_import_not_ready")
-      : {
-          outcome: "open",
-          owners,
-          records: createImportRecords(client, tenantId),
-          request: request.data,
-        };
+      : { outcome: "open", owners, records, request };
+  };
+
+  const open = async <Request>(
+    caller: ImportCaller,
+    key: DataToolsKey,
+    schema: z.ZodType<Request>,
+    given: Json,
+  ): Promise<Opened<Request> | Refused> => {
+    const admitted = await admit(caller, key, schema, given);
+
+    return admitted.outcome === "refused"
+      ? admitted
+      : await begin(caller, admitted);
   };
 
   const openImport: OpenImport = async (caller, key, schema, given) => {
@@ -367,24 +401,105 @@ export function createImportCommands({
 
     const stored = await records.readPlan(record.id, planRevision);
 
-    if (stored.outcome === "refused") {
-      return stored.code;
+    return stored.outcome === "refused"
+      ? stored.code
+      : planRefusal(stored.content, file, catalog, mapping);
+  };
+
+  const requestCheck = async (
+    { subject }: ImportCaller,
+    { records, request }: Opened<EditTarget>,
+    code: "changed_elsewhere" | "check_out_of_date",
+  ): Promise<ConfirmResult> => {
+    const decision = await dataTools.use(subject, { key: "imports.prepare" });
+
+    if (!decision.allowed) {
+      return refuse(
+        decision.reason === "not_held" ? code : "temporarily_unavailable",
+      );
     }
 
-    const plan = currentStoredPlan(stored.content);
+    const requested = await records.requestPlan(request);
 
-    if (plan === undefined) {
-      return "check_out_of_date";
+    return requested.outcome === "refused"
+      ? requested
+      : {
+          ...withJob(requested, checkOf(requested.import)),
+          started: false,
+        };
+  };
+
+  const recordConfirm = async ({
+    records,
+    request,
+  }: Pick<
+    Admitted<ConfirmRequest>,
+    "records" | "request"
+  >): Promise<ConfirmResult> => {
+    const { importId, planRevision } = request;
+    const { secondHeavyJob } = profiles.current(PROFILE);
+
+    const confirmed = await records.confirm(
+      request,
+      planRevision,
+      secondHeavyJob === "waiting_to_start",
+    );
+
+    if (confirmed.outcome === "refused") {
+      return confirmed;
     }
 
-    const { ok } = assertPlanCurrent(plan, {
-      ...plan,
-      sourceDigest: file.digest,
-      target: file.accepted.target,
-      ...reviewOf(mapping, catalog),
-    });
+    const { actingPersonId: personId } = confirmed.import;
 
-    return ok ? undefined : "check_out_of_date";
+    return {
+      ...withJob(
+        confirmed,
+        personId === undefined
+          ? undefined
+          : { type: "import", id: importId, planRevision, personId },
+      ),
+      started: true,
+    };
+  };
+
+  const confirmSeen = async (
+    caller: ImportCaller,
+    admitted: Admitted<ConfirmRequest>,
+    found: Found | Refused,
+  ): Promise<ConfirmResult> => {
+    const begun = await begin(caller, admitted);
+
+    if (begun.outcome === "refused") {
+      return begun;
+    }
+
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    const opened = { ...begun, found };
+
+    const { expectedRevision, planRevision } = opened.request;
+
+    if (found.import.revision !== expectedRevision) {
+      return await requestCheck(caller, opened, "changed_elsewhere");
+    }
+
+    const code = await isCurrent(caller, opened, planRevision);
+
+    if (code !== undefined && code !== "check_out_of_date") {
+      return refuse(code);
+    }
+
+    const answer =
+      code === undefined
+        ? ((await checkAccess(caller.subject, "imports.run")) ??
+          (await recordConfirm(opened)))
+        : refuse(code);
+
+    return answer.outcome === "refused" && answer.code === "check_out_of_date"
+      ? await requestCheck(caller, opened, answer.code)
+      : answer;
   };
 
   return {
@@ -616,15 +731,7 @@ export function createImportCommands({
 
       return requested.outcome === "refused"
         ? requested
-        : withJob(
-            requested,
-            requested.import.check && {
-              type: "import_plan",
-              id: requested.import.id,
-              planRevision: requested.import.check.revision,
-              personId: requested.import.check.personId,
-            },
-          );
+        : withJob(requested, checkOf(requested.import));
     },
 
     async decideRow(caller: ReviewCaller, given: Json): Promise<DecidedResult> {
@@ -808,47 +915,31 @@ export function createImportCommands({
       };
     },
 
-    async confirm(caller: ImportCaller, given: Json): Promise<JobResult> {
-      const opened = await openImport(
-        caller,
-        "imports.run",
-        confirmSchema,
-        given,
-      );
+    async confirm(caller: ImportCaller, given: Json): Promise<ConfirmResult> {
+      const admitted = await admit(caller, "imports.run", confirmSchema, given);
 
-      if (opened.outcome === "refused") {
-        return opened;
+      if (admitted.outcome === "refused") {
+        return admitted;
       }
 
-      const { request, records, found } = opened;
-      const { operationId, importId, planRevision } = request;
+      const { records, request } = admitted;
+      const found = await records.read(request.importId);
 
-      if (!found.import.confirmed) {
-        const code = await isCurrent(caller, opened, planRevision);
-
-        if (code !== undefined) {
-          return refuse(code);
-        }
+      if (found.outcome === "found" && found.import.confirmed) {
+        return await recordConfirm(admitted);
       }
 
-      const confirmed = await records.confirm(
-        operationId,
-        importId,
-        planRevision,
-      );
+      const answer = await confirmSeen(caller, admitted, found);
 
-      if (confirmed.outcome === "refused") {
-        return confirmed;
+      if (answer.outcome !== "refused") {
+        return answer;
       }
 
-      const { actingPersonId: personId } = confirmed.import;
+      const now = await records.read(request.importId);
 
-      return withJob(
-        confirmed,
-        personId === undefined
-          ? undefined
-          : { type: "import", id: importId, planRevision, personId },
-      );
+      return now.outcome === "found" && now.import.confirmed
+        ? await recordConfirm(admitted)
+        : answer;
     },
   };
 }

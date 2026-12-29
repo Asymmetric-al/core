@@ -92,7 +92,7 @@ describe("Eve sandbox file guardrails", () => {
     "packages/api/src/eve/governance/control.ts",
     "apps/admin/src/cms/access/tenant-access.ts",
     "apps/admin/app/admin/users/page.tsx",
-    "packages/api/src/cms/public/reader.ts",
+    "packages/api/src/cms/public/release.ts",
     "docs/guides/architecture/data-access-boundary.md",
     "apps/admin/app/admin/users",
     "apps/admin/src/cms/access",

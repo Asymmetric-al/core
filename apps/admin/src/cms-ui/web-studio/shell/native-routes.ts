@@ -1,11 +1,8 @@
 import { isString } from "../../../../lib/value-guards";
 import {
   WEB_STUDIO_COLLECTION_CONFIGS,
-  getEnabledWebStudioCollections,
   isWebStudioCollectionSlug,
 } from "../collections/config";
-
-import type { WebStudioCollectionSlug } from "../collections/config";
 
 const ADMIN_ROUTE = "/web-studio";
 
@@ -47,14 +44,6 @@ function segmentsAfterAdmin(pathname: string): string[] | null {
     .map((segment) => decodeURIComponent(segment));
 }
 
-function isEnabledNativeCollection(
-  slug: string | undefined,
-): slug is WebStudioCollectionSlug {
-  return getEnabledWebStudioCollections().some(
-    (collection) => collection.slug === slug,
-  );
-}
-
 /** Routes with their own StudioLayout must not render template chrome twice. */
 export function isWebStudioNativeTemplateRoute(pathname: string): boolean {
   const segments = segmentsAfterAdmin(pathname);
@@ -73,7 +62,11 @@ export function isWebStudioNativeTemplateRoute(pathname: string): boolean {
 
   const [area, collection] = segments;
 
-  if (area !== "collections" || !isEnabledNativeCollection(collection)) {
+  if (
+    area !== "collections" ||
+    !collection ||
+    !isWebStudioCollectionSlug(collection)
+  ) {
     return false;
   }
 

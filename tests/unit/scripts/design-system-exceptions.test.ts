@@ -39,7 +39,10 @@ test("does not let external marker allowances hide misspelled variants", async (
   const [result] = await engine.lintText(
     'export const Example = () => <div className="not-prose hovr:not-prose payload-admin-wrapper hovr:payload-admin-wrapper" />;',
     {
-      filePath: path.join(root, "apps/admin/src/cms-ui/root/Header.tsx"),
+      filePath: path.join(
+        root,
+        "apps/admin/src/cms-ui/web-studio/shell/studio-layout.tsx",
+      ),
     },
   );
 
@@ -247,10 +250,22 @@ describe("scoped design-system runtime boundaries", () => {
     }
   });
 
+  it.each(["Header", "Nav"])(
+    "does not exempt the retired Studio %s from class checks",
+    async (name) => {
+      await expect(
+        findings(
+          `apps/admin/src/cms-ui/root/${name}.tsx`,
+          'export const Probe = () => <div className="payload-admin-wrapper" />;',
+        ),
+      ).resolves.toContainEqual(
+        expect.objectContaining({ ruleId: "shadcn/no-unknown-classes" }),
+      );
+    },
+  );
+
   it("permits only sourced external CSS classes at their real entrypoints", async () => {
     for (const [file, classes] of [
-      ["apps/admin/src/cms-ui/root/Header.tsx", "payload-admin-wrapper"],
-      ["apps/admin/src/cms-ui/root/Nav.tsx", "payload-admin-wrapper"],
       [
         "apps/admin/src/cms-ui/web-studio/shell/studio-layout.tsx",
         "payload-admin-wrapper",
@@ -286,7 +301,7 @@ describe("scoped design-system runtime boundaries", () => {
 
     await expect(
       findings(
-        "apps/admin/src/cms-ui/root/Header.tsx",
+        "apps/admin/src/cms-ui/web-studio/shell/studio-layout.tsx",
         'export const Probe = () => <div className="payload-table-native" />;',
       ),
     ).resolves.toEqual(

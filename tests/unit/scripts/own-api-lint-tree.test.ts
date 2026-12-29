@@ -31,7 +31,7 @@ const RULE = "own-api/no-direct-call";
  */
 const PRODUCT_WORKSPACES = [
   { workspace: "apps/admin", file: "apps/admin/lib/admin-access.ts" },
-  { workspace: "apps/donor", file: "apps/donor/lib/cms/client.ts" },
+  { workspace: "apps/donor", file: "apps/donor/lib/public-release-request.ts" },
   {
     workspace: "apps/missionary",
     file: "apps/missionary/lib/route-policy.ts",

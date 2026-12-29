@@ -19,7 +19,13 @@ import {
 } from "./import-files";
 import { LIVE_IMPORT_OWNERS } from "./import-owners";
 import type { CustodyVerdict, ImportOwners } from "./import-owners";
-import { keptAlive, leaseKeeper, usable } from "./import-plan-job";
+import {
+  endedPart,
+  isOver,
+  keptAlive,
+  leaseKeeper,
+  usable,
+} from "./import-plan-job";
 import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
 import { checkTarget, jobSwitchReader } from "./switch-state";
@@ -213,12 +219,12 @@ export function createImportFileJob({
     },
 
     processChunk: carrier.actingStep(
-      async (work, { personId }, records) =>
+      async (work, actingPerson, records) =>
         await runImportsStep(
           {
             tenantId: identifier(work.tenantId),
             requestId: identifier(work.dispatchRequestId),
-            actorId: personId,
+            actorId: actingPerson.personId,
             chunk: work.chunk,
           },
           async () => {
@@ -229,8 +235,8 @@ export function createImportFileJob({
             const { custody } = owners;
             const stored = await usable(work, await records.readFile());
 
-            if (stored === undefined) {
-              return { result: { rows: 0 }, hasNext: false };
+            if (isOver(stored)) {
+              return endedPart(stored, actingPerson);
             }
 
             const keep = leaseKeeper(work);
@@ -250,17 +256,21 @@ export function createImportFileJob({
               "outcome" in file ? file : await readFacts(file, keep);
 
             if ("outcome" in facts) {
-              await usable(work, await records.stop(facts.code));
+              const recorded = await usable(
+                work,
+                await records.stop(facts.code),
+              );
 
-              return { result: { rows: 0 }, hasNext: false };
+              return isOver(recorded)
+                ? endedPart(recorded, actingPerson)
+                : { result: { rows: 0 }, hasNext: false };
             }
 
             const kept = await usable(work, await records.finish(facts));
 
-            return {
-              result: { rows: kept === undefined ? 0 : facts.rowCount },
-              hasNext: false,
-            };
+            return isOver(kept)
+              ? endedPart(kept, actingPerson)
+              : { result: { rows: facts.rowCount }, hasNext: false };
           },
           telemetry,
         ),

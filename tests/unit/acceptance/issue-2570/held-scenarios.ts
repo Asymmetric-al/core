@@ -22,6 +22,7 @@ import {
   checkRows,
   confirmHeader,
   MATCHES,
+  pressConfirm,
   readImport,
   readSentFile,
   readWith,
@@ -230,11 +231,7 @@ export function describeHeldRows(
     };
 
     const runImport = async (s: Stage, id: string, planRevision = 1) => {
-      const confirmed = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId: id,
-        planRevision,
-      });
+      const confirmed = await pressConfirm(s, id, { planRevision });
 
       if (confirmed.outcome === "refused" || confirmed.job === undefined) {
         throw new Error("The import did not start");

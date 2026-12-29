@@ -381,8 +381,7 @@ is recorded separately in the owning retirement change.
    representations of source state, not alternative write authority.
 
 The prototype admin `/api/cms/public/*` routes and public reader adapters were
-retired in WP6 part 2a (AL-2679). `apps/donor/lib/cms/client.ts` is an empty
-reader that no route imports; the public catch-all reads its release through
+retired in WP6 part 2a (AL-2679). The public catch-all reads its release through
 `packages/api/src/cms/public/release.ts`, and
 `scripts/verify/cms-public-sole-entry.mjs` refuses a public route that calls
 the CMS over HTTP or reads the `cms` schema.
@@ -390,7 +389,7 @@ the CMS over HTTP or reads the `cms` schema.
 The adopted Phase 22–24 Site/domain/locale serving specifications require their
 exact owner admission, immutable generation and qualification rules. Read the
 [CMS runtime guide](./cms-runtime.md) and
-[Web Studio implementation guide](./web-studio-living-spec.md) for the
+[historical Web Studio notes](./web-studio-living-spec.md) for the
 implementation-to-target boundary.
 
 ## Key Patterns
