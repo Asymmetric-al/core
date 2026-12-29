@@ -567,7 +567,6 @@ CREATE FUNCTION tenant_guard.pending_import_file_read(
 RETURNS uuid
 LANGUAGE sql
 STABLE
-STRICT
 SECURITY INVOKER
 SET search_path = ''
 AS $$
