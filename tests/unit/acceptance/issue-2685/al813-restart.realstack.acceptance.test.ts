@@ -1097,7 +1097,7 @@ describe.skipIf(!ADMIN_URL)(
           await kit.rows(
             `with copied as (
                select n, gen_random_uuid() as grp, gen_random_uuid() as coh, gen_random_uuid() as leg
-                 from generate_series(1,1000) n
+                 from generate_series(1,2500) n
              ), grp as (
                insert into public.recurring_groups
                select (jsonb_populate_record(g, jsonb_build_object('id',c.grp,'donor_id',null,'pred_group_id',null,

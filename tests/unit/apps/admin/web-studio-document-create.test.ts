@@ -1,0 +1,455 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createRequests,
+  isDocumentCreate,
+  UNCONFIRMED_CREATE,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
+
+const KEY = "x-asym-web-studio-save-key";
+const LOADED = "x-asym-web-studio-loaded-at";
+const id = "31ab3221-0e01-448e-b0a8-93d4ed220158";
+const updatedAt = "2026-12-28T01:00:00.000Z";
+const path = "/web-studio/api/navigation";
+const url = `https://admin.example.org${path}`;
+
+const success = () =>
+  Response.json({ doc: { id, updatedAt } }, { status: 201 });
+
+function editor() {
+  const creates = createRequests();
+
+  const calls: {
+    key: string | null;
+    url: string;
+    loaded: string | null;
+    method: string;
+    body: string;
+    at: number;
+  }[] = [];
+
+  const answer = vi.fn<() => Promise<Response>>();
+
+  const deliver = async (request: Request) => {
+    calls.push({
+      key: request.headers.get(KEY),
+      loaded: request.headers.get(LOADED),
+      url: request.url,
+      method: request.method,
+      at: Date.now(),
+      body: await request.text(),
+    });
+
+    return await answer();
+  };
+
+  const submit = (
+    label = "One",
+    scope = "church",
+    multipart = false,
+    destination = url,
+  ) => {
+    const body = JSON.stringify({ label });
+    const form = new FormData();
+    form.set("_payload", body);
+
+    const request = new Request(destination, {
+      method: "POST",
+      body: multipart ? form : body,
+    });
+
+    return creates.send({ request, scope, deliver });
+  };
+
+  const loseAll = async (destination = url) => {
+    answer.mockRejectedValue(new Error("offline"));
+    const pending = submit("One", "church", false, destination);
+    await vi.advanceTimersByTimeAsync(15_000);
+    const response = await pending;
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      error: UNCONFIRMED_CREATE,
+    });
+  };
+
+  return { creates, calls, answer, submit, loseAll };
+}
+
+describe("Web Studio create requests", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("only handles new documents, duplicate and template commands", () => {
+    for (const suffix of [
+      "pages",
+      "navigation",
+      "web-studio/create-from-template",
+      `navigation/${id}/duplicate`,
+      `pages/${id}/duplicate`,
+    ]) {
+      expect(isDocumentCreate("POST", `/web-studio/api/${suffix}`)).toBe(true);
+    }
+
+    expect(
+      isDocumentCreate("POST", `/web-studio/api/media/${id}/duplicate`),
+    ).toBe(false);
+
+    expect(isDocumentCreate("GET", path)).toBe(false);
+    expect(isDocumentCreate("PATCH", `${path}/${id}`)).toBe(false);
+    expect(isDocumentCreate("POST", "/web-studio/api/media")).toBe(false);
+    expect(
+      isDocumentCreate("POST", `/web-studio/api/pages/versions/${id}`),
+    ).toBe(false);
+  });
+
+  it("stops waiting for a stalled connection within thirty seconds and shares overlapping attempts", async () => {
+    const creates = createRequests();
+    const request = new Request(url, { method: "POST", body: "{}" });
+
+    const deliver = vi.fn(
+      (outgoing: Request) =>
+        new Promise<Response>((_resolve, reject) => {
+          outgoing.signal.addEventListener("abort", () =>
+            reject(new Error("Timed out")),
+          );
+        }),
+    );
+
+    const submit = () => creates.send({ request, scope: "church", deliver });
+    const pending = submit();
+    const again = submit();
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(deliver).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(20_001);
+    expect((await pending).status).toBe(503);
+    expect((await again).status).toBe(503);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(creates.paused("/navigation")).toBe(UNCONFIRMED_CREATE);
+  });
+
+  it.each(["network", "server", "unreadable", "no document"])(
+    "backs off and sends identical bytes and one key after %s",
+    async (failure) => {
+      const { answer, submit, calls } = editor();
+
+      const lost = async () => {
+        if (failure === "network") {
+          throw new Error("offline");
+        }
+
+        if (failure === "unreadable") {
+          return new Response("<html>");
+        }
+
+        return Response.json({}, { status: failure === "server" ? 502 : 200 });
+      };
+
+      answer
+        .mockImplementationOnce(lost)
+        .mockImplementationOnce(lost)
+        .mockImplementationOnce(lost)
+        .mockImplementationOnce(lost)
+        .mockImplementationOnce(lost)
+        .mockResolvedValueOnce(success());
+      const pending = submit();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await pending).status).toBe(201);
+      expect(calls.map((call) => call.at)).toEqual([
+        0, 500, 1500, 3500, 7500, 12_500,
+      ]);
+      expect(calls[0]?.key).toMatch(/^[a-f0-9-]{36}$/);
+      expect(new Set(calls.map((call) => call.key)).size).toBe(1);
+      expect(new Set(calls.map((call) => call.body))).toEqual(
+        new Set(['{"label":"One"}']),
+      );
+    },
+  );
+
+  it.each([3000, 9000])(
+    "accepts a %ims answer on both the first and manual attempts",
+    async (delay) => {
+      const creates = createRequests();
+      const request = new Request(url, { method: "POST", body: "{}" });
+
+      const deliver = vi.fn(
+        (outgoing: Request) =>
+          new Promise<Response>((resolve, reject) => {
+            const timer = setTimeout(() => resolve(success()), delay);
+
+            outgoing.signal.addEventListener("abort", () => {
+              clearTimeout(timer);
+              reject(new Error("Too soon"));
+            });
+          }),
+      );
+
+      const submit = () => creates.send({ request, scope: "church", deliver });
+
+      const first = submit();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((await first).status).toBe(201);
+      expect(deliver).toHaveBeenCalledOnce();
+      deliver.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      await submit();
+      const retry = submit();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect((await retry).status).toBe(201);
+      expect(deliver).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("never starts an automatic attempt outside the first twenty seconds", async () => {
+    const { answer, submit, calls } = editor();
+
+    answer.mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5400);
+      });
+
+      return new Response(null, { status: 503 });
+    });
+
+    const pending = submit();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await pending).status).toBe(503);
+    expect(calls.map((call) => call.at)).toEqual([0, 5900, 12_300, 19_700]);
+  });
+
+  it("keeps the menu key when its page drawer submits and closes", async () => {
+    const { creates, submit, answer, calls, loseAll } = editor();
+    await loseAll();
+    answer.mockImplementation(async () => success());
+    const page = url.replace("navigation", "pages");
+    await submit("Page", "church", false, page);
+    creates.close("/pages");
+    await submit();
+    expect(calls.at(-1)?.key).toBe(calls[0]?.key);
+    expect(calls.at(-2)?.key).not.toBe(calls[0]?.key);
+  });
+
+  it("keeps an unconfirmed copy separate from Save and forgets it only on document close", async () => {
+    const { creates, submit, answer, calls, loseAll } = editor();
+    const copy = `${url}/${id}/duplicate`;
+    const copyPath = `/navigation/${id}/duplicate`;
+    await loseAll(copy);
+    expect(creates.paused("/navigation")).toBeFalsy();
+    expect(creates.paused(copyPath)).toBe(UNCONFIRMED_CREATE);
+    creates.close("/pages");
+    answer.mockResolvedValueOnce(success());
+    await submit("One", "church", false, copy);
+    expect(calls.at(-1)?.key).toBe(calls[0]?.key);
+    await loseAll(copy);
+    const prior = calls.at(-1)?.key;
+    creates.close(copyPath);
+    answer.mockResolvedValueOnce(success());
+    await submit("One", "church", false, copy);
+    expect(calls.at(-1)?.key).not.toBe(prior);
+  });
+
+  it("confirms the previous request before sending changed text, and corrects a refusal on the same document", async () => {
+    const { answer, submit, calls, loseAll } = editor();
+    await loseAll();
+
+    answer
+      .mockResolvedValueOnce(success())
+      .mockResolvedValueOnce(
+        Response.json({ message: "Choose a label" }, { status: 400 }),
+      )
+      .mockResolvedValueOnce(success());
+
+    expect((await submit("Two")).status).toBe(400);
+    expect((await submit("Three")).ok).toBe(true);
+    expect(
+      calls
+        .slice(6)
+        .map(({ method, url: address, loaded, body }) => [
+          method,
+          address,
+          loaded,
+          body,
+        ]),
+    ).toEqual([
+      ["POST", url, null, '{"label":"One"}'],
+      ["PATCH", `${url}/${id}`, updatedAt, '{"label":"Two"}'],
+      ["PATCH", `${url}/${id}`, updatedAt, '{"label":"Three"}'],
+    ]);
+    expect(calls[6]?.key).toBe(calls[0]?.key);
+    expect(new Set(calls.slice(6).map((call) => call.key)).size).toBe(3);
+  });
+
+  it("bases a correction on our receipt even if the replay shows a newer edit", async () => {
+    const { answer, submit, calls, loseAll } = editor();
+    await loseAll();
+    const later = "2026-12-28T02:00:00.000Z";
+
+    answer
+      .mockResolvedValueOnce(
+        Response.json(
+          { doc: { id, updatedAt: later } },
+          {
+            status: 201,
+            headers: { "x-asym-web-studio-acknowledged-at": updatedAt },
+          },
+        ),
+      )
+      .mockImplementation(async () =>
+        Response.json(
+          { errors: [{ data: { code: "stale_document" } }] },
+          { status: 409 },
+        ),
+      );
+
+    expect((await submit("Two")).status).toBe(409);
+    expect(calls.at(-1)).toMatchObject({
+      method: "PATCH",
+      loaded: updatedAt,
+      body: '{"label":"Two"}',
+    });
+    expect((await submit("Three")).status).toBe(409);
+    expect(calls.at(-1)).toMatchObject({
+      method: "PATCH",
+      loaded: updatedAt,
+      body: '{"label":"Three"}',
+    });
+  });
+
+  it("looks up a missing follow-up answer before sending more edits", async () => {
+    const { answer, submit, calls, loseAll } = editor();
+    await loseAll();
+    answer.mockResolvedValueOnce(success());
+    const second = submit("Two");
+    await vi.waitFor(() => expect(calls.at(-1)?.method).toBe("PATCH"));
+    await vi.advanceTimersByTimeAsync(15_000);
+    const response = await second;
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toMatchObject({
+      error:
+        "This was created. We couldn't confirm your latest changes. Check your connection, then try again.",
+    });
+    answer.mockImplementation(async () => success());
+    await submit("Three");
+    expect(calls.slice(7).every((call) => call.method === "PATCH")).toBe(true);
+    expect(calls.at(-2)?.key).toBe(calls[7]?.key);
+    expect(calls.at(-1)?.body).toBe('{"label":"Three"}');
+  });
+
+  it.each([
+    {
+      status: 403,
+      reasons: [new Response(null, { status: 410 })],
+      asked: ["POST", "PATCH", "POST"],
+    },
+    { status: 410, reasons: [], asked: ["POST", "PATCH"] },
+  ])(
+    "starts afresh with the typed text after a deleted correction target ($status)",
+    async ({ status, reasons, asked }) => {
+      const { answer, submit, calls, loseAll } = editor();
+      await loseAll();
+      const lost = calls.length;
+
+      for (const reply of [
+        success(),
+        new Response(null, { status }),
+        ...reasons,
+        success(),
+      ]) {
+        answer.mockResolvedValueOnce(reply);
+      }
+
+      const gone = await submit("Two");
+      expect(gone.status).toBe(410);
+      await expect(gone.json()).resolves.toMatchObject({
+        message: "This was saved and has since been deleted.",
+      });
+
+      const questions = calls.slice(lost);
+      expect(questions.map((call) => call.method)).toEqual(asked);
+
+      for (const call of questions.filter(({ method }) => method === "POST")) {
+        expect(call).toMatchObject({
+          key: calls[0]?.key,
+          body: '{"label":"One"}',
+        });
+      }
+
+      await submit("Two");
+      expect(calls.at(-1)).toMatchObject({
+        method: "POST",
+        url,
+        body: '{"label":"Two"}',
+      });
+      expect(calls.at(-1)?.key).not.toBe(calls[0]?.key);
+    },
+  );
+
+  it.each([201, 403])(
+    "keeps correcting the same menu when a refusal was not about deletion (%i)",
+    async (status) => {
+      const { answer, submit, calls, loseAll } = editor();
+      await loseAll();
+      answer
+        .mockResolvedValueOnce(success())
+        .mockResolvedValueOnce(new Response(null, { status: 403 }))
+        .mockResolvedValueOnce(
+          status === 201 ? success() : new Response(null, { status }),
+        )
+        .mockResolvedValueOnce(success());
+      expect((await submit("Two")).status).toBe(403);
+      expect((await submit("Two")).status).toBe(201);
+      expect(calls.at(-1)).toMatchObject({
+        method: "PATCH",
+        url: `${url}/${id}`,
+        body: '{"label":"Two"}',
+      });
+    },
+  );
+
+  it("retains the key through sign-in and recognizes equivalent multipart form bodies", async () => {
+    const { submit, calls, answer } = editor();
+    answer
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(success());
+    expect((await submit("One", "church", true)).status).toBe(401);
+    expect((await submit("One", "church", true)).status).toBe(201);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.key).toBe(calls[1]?.key);
+    expect(calls[0]?.body).toBe(calls[1]?.body);
+  });
+
+  it.each(["close", "organization"])(
+    "forgets an unconfirmed request on %s",
+    async (action) => {
+      const { creates, submit, calls, answer, loseAll } = editor();
+      await loseAll();
+
+      if (action === "close") {
+        creates.close("/navigation");
+      }
+
+      answer.mockResolvedValueOnce(success());
+      await submit("New", action === "close" ? "church" : "other");
+      expect(calls[6]?.key).not.toBe(calls[0]?.key);
+      expect(calls[6]?.body).toBe('{"label":"New"}');
+    },
+  );
+
+  it.each([400, 403, 404, 409, 410, 413, 423])(
+    "ends on a definite %i refusal",
+    async (status) => {
+      const { submit, calls, answer } = editor();
+      answer
+        .mockResolvedValueOnce(new Response(null, { status }))
+        .mockResolvedValueOnce(success());
+      expect((await submit()).status).toBe(status);
+      await submit();
+      expect(calls).toHaveLength(2);
+      expect(calls[0]?.key).not.toBe(calls[1]?.key);
+    },
+  );
+});

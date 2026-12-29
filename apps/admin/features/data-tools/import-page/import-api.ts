@@ -1,6 +1,7 @@
 import {
   decidedAnswer,
-  FILE_HEADERS,
+  ENDS_THE_UPLOAD,
+  FILE_BUCKET,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -9,6 +10,7 @@ import {
   rowsAnswer,
   savedAnswer,
   SEARCH_HEADER,
+  uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
   ImportColumnAnswer,
@@ -17,9 +19,13 @@ import type {
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
 import { listAnswer } from "@asym/api/admin/imports-migration/import-list-answer";
-import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import {
+  PAGE_WORDS,
+  SIGNED_OUT,
+} from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
-import type { z } from "zod";
+import { putToSignedAddress } from "@asym/database/signed-upload";
+import { z } from "zod";
 
 import {
   readRoute,
@@ -65,16 +71,6 @@ const CHANGE_FAILED = {
   unknown: PAGE_WORDS.notKnown,
 } as const;
 
-const change = async (
-  address: string,
-  init: Pick<RequestInit, "body" | "headers">,
-) =>
-  await writeRoute(
-    () => ownApiFetch(address, { ...init, method: "POST" }),
-    savedAnswer,
-    CHANGE_FAILED,
-  );
-
 export type ImportSource = { readonly id: string } | { readonly name: string };
 
 type Body = Readonly<
@@ -96,7 +92,11 @@ const jsonOf = (body: Body) => ({
 });
 
 const post = async (address: string, body: Body) =>
-  await change(address, jsonOf(body));
+  await writeRoute(
+    () => ownApiFetch(address, { ...jsonOf(body), method: "POST" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
 
 export interface Edit {
   readonly importId: string;
@@ -138,15 +138,25 @@ export const readImport = async (importId: string, signal: AbortSignal) =>
   await read(importRoute(importId), importAnswer, signal);
 
 export async function readFileStart(
-  importId: string,
+  {
+    importId,
+    fileId,
+    expectedRevision,
+  }: { importId: string; fileId: string; expectedRevision: number },
   separator: Separator | null,
   signal: AbortSignal,
 ) {
-  const query =
-    separator === null ? "" : `?${new URLSearchParams({ separator })}`;
+  const query = new URLSearchParams({
+    fileId,
+    expectedRevision: String(expectedRevision),
+  });
+
+  if (separator !== null) {
+    query.set("separator", separator);
+  }
 
   return await read(
-    `${importRoute(importId)}/file${query}`,
+    `${importRoute(importId)}/file?${query}`,
     fileStartAnswer,
     signal,
   );
@@ -228,21 +238,96 @@ export const readOutcomes = async (
 export const startImport = async (kind: string, operationId: string) =>
   await post(`${ROUTE}/imports`, { kind, operationId });
 
-export const sendFile = async (
-  { importId, operationId, expectedRevision }: Edit,
-  file: File,
-) =>
-  await change(
-    `${importRoute(importId)}/file?${new URLSearchParams({ operationId, expectedRevision: `${expectedRevision}` })}`,
-    {
-      headers: {
-        "content-type": "application/octet-stream",
-        [FILE_HEADERS.name]: encodeURIComponent(file.name),
-        [FILE_HEADERS.size]: `${file.size}`,
-      },
-      body: file,
+const fileRoute = (
+  importId: string,
+  query: Readonly<Record<string, string>> = {},
+) => `${importRoute(importId)}/file?${new URLSearchParams(query)}`;
+
+const isRefusal = (status: number) =>
+  status >= 400 && status < 500 && status !== 408;
+
+const hasWords = async (response: Response) => {
+  try {
+    return z.looseObject({}).safeParse(await response.clone().json()).success;
+  } catch {
+    return false;
+  }
+};
+
+const upload = async (ask: () => Promise<Response>) =>
+  await writeRoute(
+    async () => {
+      const response = await ask();
+      const { status } = response;
+
+      return isRefusal(status) && !(await hasWords(response))
+        ? Response.json({}, { status })
+        : response;
     },
+    uploadAnswer,
+    CHANGE_FAILED,
   );
+
+export const startUpload = async (
+  { importId, ...edit }: Edit,
+  file: File,
+  signal: AbortSignal,
+) =>
+  await upload(() =>
+    ownApiFetch(`${importRoute(importId)}/file`, {
+      ...jsonOf({ ...edit, fileName: file.name, sizeBytes: file.size }),
+      method: "POST",
+      signal,
+    }),
+  );
+
+export const nextPart = async (
+  importId: string,
+  uploadId: string,
+  signal: AbortSignal,
+) =>
+  await upload(() =>
+    ownApiFetch(`${importRoute(importId)}/file`, {
+      ...jsonOf({ uploadId }),
+      method: "PUT",
+      signal,
+    }),
+  );
+
+export const sendPart = async (
+  address: string,
+  part: ArrayBuffer,
+  signal: AbortSignal,
+) =>
+  await putToSignedAddress(address, {
+    bucket: FILE_BUCKET,
+    contentType: "application/octet-stream",
+    body: part,
+    signal,
+  });
+
+export const cancelUpload = async (importId: string, uploadId: string) =>
+  await writeRoute(
+    () => ownApiFetch(fileRoute(importId, { uploadId }), { method: "DELETE" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
+
+export const readFileAgain = async (
+  { importId, ...edit }: Edit & { readonly readRevision: number },
+  uploadId: string,
+  separator?: Separator,
+) => {
+  const again = { ...edit, uploadId };
+
+  return await post(
+    `${importRoute(importId)}/file/read`,
+    separator === undefined ? again : { ...again, separator },
+  );
+};
+
+export const confirmLetters = async (importId: string, uploadId: string) =>
+  await post(`${importRoute(importId)}/file/letters`, { uploadId });
 
 export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,
@@ -281,7 +366,27 @@ export const confirmImport = async (
 export const isOutage = (error: Error): boolean =>
   !(error instanceof RefusedWriteError) || error.status >= 500;
 
-export const refusalOf = (error: Error | null): RefusalAnswer | undefined =>
-  error instanceof RefusedWriteError
-    ? refusalAnswer.safeParse(error.payload).data
-    : undefined;
+const SIGN_IN_NEEDED: RefusalAnswer = {
+  error: SIGNED_OUT.happened,
+  code: "sign_in_needed",
+  nextStep: SIGNED_OUT.nextStep,
+};
+
+export function refusalOf(error: Error | null): RefusalAnswer | undefined {
+  if (!(error instanceof RefusedWriteError)) {
+    return undefined;
+  }
+
+  return (
+    refusalAnswer.safeParse(error.payload).data ??
+    (error.status === 401 ? SIGN_IN_NEEDED : undefined)
+  );
+}
+
+const ENDING: ReadonlySet<string | undefined> = new Set([
+  ...ENDS_THE_UPLOAD,
+  "import_not_found",
+]);
+
+export const endsTheUpload = (error: Error): boolean =>
+  ENDING.has(refusalOf(error)?.code);

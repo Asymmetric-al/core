@@ -173,11 +173,14 @@ unchanged and outside the implementation hierarchy.
       report-level approval, obligation, payment, funding, or accounting state.
 - [ ] 6.3 Add private Receipt Evidence Assets, immutable many-to-many links,
       evidence-access projections, extraction/match suggestions, and human
-      confirmation.
+      confirmation. A suggestion that arrives after the confirmation changes
+      nothing.
 - [ ] 6.4 Add the shared tenant AI control plane with encrypted write-only
       credential revisions and purpose-specific capability bindings for
       provider/connection/model/region/budget/classification/evaluation/manual
-      fallback.
+      fallback. Evaluate a model on labelled synthetic receipts and report three
+      counts: suggestions offered of all cases, correct of those offered, and
+      wrong amounts. A model that offers nothing has no accuracy to report.
 - [ ] 6.5 Add quiet off-by-default Expense Program activation with complete
       cohort, schema, policy, route, currency, source, claimant, and preview
       proof.
@@ -194,7 +197,8 @@ unchanged and outside the implementation hierarchy.
       classification, safe-row acceptance, and no-silent-drop outcomes.
 - [ ] 6.10 Add immutable posted card evidence, business/personal/unresolved
       conservation, source adjustments, claim matching, PAN minimization, and
-      manual-path continuity.
+      manual-path continuity. A portion that the organization's card paid cannot
+      pass clean approval as claimant-paid.
 - [ ] 6.11 Add authenticated mobile claim capture, camera/file upload, offline
       drafts, idempotent resume, and online-only authoritative actions.
 

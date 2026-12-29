@@ -132,6 +132,7 @@ export function SubmitButton({
   return (
     <Button
       type="submit"
+      size="multiline"
       className="self-start"
       aria-disabled={busy ? true : undefined}
     >

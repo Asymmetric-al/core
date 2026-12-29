@@ -32,6 +32,14 @@ afterEach(closeStudio);
 
 const titles = () => savedTitles(network);
 
+const versions = () => [
+  ...new Set(
+    screen
+      .getAllByText("Versions", { selector: "dt" })
+      .map((term) => term.nextElementSibling?.textContent),
+  ),
+];
+
 async function saveDraft() {
   type("title", "One");
   await pass(100);
@@ -121,15 +129,25 @@ describe("FR-88: what a retry leaves behind", () => {
     await openStudioEditor();
     network.answers.push(failed(503));
     await typeUntilSaved(network, "One");
-    expect(screen.queryAllByText("1 saved version")).toHaveLength(0);
+    expect(versions()).toEqual(["1"]);
     await pass(5100);
-    expect(screen.getAllByText("1 saved version").length).toBeGreaterThan(0);
+    expect(versions()).toEqual(["2"]);
 
     network.answers.push(failed(503));
     await typeUntilSaved(network, "Two");
     await pass(5100);
     expect(titles()).toEqual(["One", "One", "Two", "Two"]);
-    expect(screen.getAllByText("1 saved version").length).toBeGreaterThan(0);
+    expect(versions()).toEqual(["2"]);
+  });
+
+  it("tells the bar of a published page that a draft is newer now", async () => {
+    await openStudioEditor({ isPublished: true });
+    network.answers.push(failed(503));
+    await typeUntilSaved(network, "One");
+    expect(screen.queryByText("Revert unavailable")).toBeNull();
+    await pass(5100);
+    expect(titles()).toEqual(["One", "One"]);
+    expect(screen.getByText("Revert unavailable")).toBeTruthy();
   });
 
   it.each([

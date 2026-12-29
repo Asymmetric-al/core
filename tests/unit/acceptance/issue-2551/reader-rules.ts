@@ -22,6 +22,7 @@ const LIMIT_NAMES = new Set([
   "maxCellBytes",
   "maxColumns",
   "maxFileBytes",
+  "maxRowBytes",
   "maxRows",
   "maxSlots",
 ]);
@@ -174,6 +175,7 @@ export function limitProblems(
       bounds.maxSlots,
       bounds.maxCellBytes,
       bounds.maxColumns,
+      ...(bounds.maxRowBytes === undefined ? [] : [bounds.maxRowBytes]),
     ]),
   );
 

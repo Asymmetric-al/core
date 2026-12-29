@@ -32,7 +32,9 @@ import {
   webStudioWithdrawEndpoint,
 } from "./src/cms/publish-endpoints";
 import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
+import { saveReceiptLoggingLevels } from "./src/cms/tenancy/save-receipt";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
+import { matchEveryFilterGroup } from "./src/cms/tenancy/filter-groups";
 
 const filename = fileURLToPath(import.meta.url);
 const dirname = path.dirname(filename);
@@ -171,4 +173,10 @@ export default buildConfig({
   typescript: {
     outputFile: path.resolve(dirname, "payload-types.ts"),
   },
-}).then(keepDocumentLocksInOrganization);
+})
+  .then((config) => {
+    Object.assign(config.loggingLevels, saveReceiptLoggingLevels);
+
+    return keepDocumentLocksInOrganization(config);
+  })
+  .then(matchEveryFilterGroup);

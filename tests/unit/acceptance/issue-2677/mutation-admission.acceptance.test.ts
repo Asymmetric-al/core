@@ -48,7 +48,7 @@ test("admits multipart editor uploads only on the care editor's surface", async 
   expect((await missionary(write())).status).toBe(415);
 });
 
-test("admits the bytes of a file only for the import they belong to", async () => {
+test("accepts import instructions but refuses file bytes at the app boundary", async () => {
   const address =
     "/api/admin/data-tools/imports/7b1a4c5e-3f0d-4e55-9a51-0d4c5b7e2f10/file";
 
@@ -62,10 +62,19 @@ test("admits the bytes of a file only for the import they belong to", async () =
       "a,b",
     );
 
-  const passed = (response: Response) =>
-    response.headers.get("x-middleware-next");
+  const next = await admin(
+    request(address, { origin, "content-type": "application/json" }, "{}"),
+  );
 
-  expect(passed(await admin(write(address, origin)))).toBe("1");
+  const put = new NextRequest(`${origin}${address}`, {
+    method: "PUT",
+    headers: { origin, "content-type": "application/octet-stream" },
+    body: "a,b",
+  });
+
+  expect(next.headers.get("x-middleware-next")).toBe("1");
+  expect((await admin(write(address, origin))).status).toBe(415);
+  expect((await admin(put)).status).toBe(415);
 
   for (const other of [
     address.replace("/file", ""),

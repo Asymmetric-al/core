@@ -19,6 +19,7 @@ import {
   checkImportReversal,
   checkTarget,
 } from "../../../../packages/api/src/admin/imports-migration/switch-state";
+import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { readPhase30Contract } from "../issue-2546/harness";
 import {
@@ -228,7 +229,7 @@ describe.skipIf(!ADMIN_URL)("#2552 import switches on a real database", () => {
           .join(", ");
 
         const { rows } = await db.query(
-          `select public.${name}(${names}) as data`,
+          `select ${dataToolsTestSchema(name)}.${name}(${names}) as data`,
           Object.values(args).map((value) =>
             Array.isArray(value) ? JSON.stringify(value) : value,
           ),
