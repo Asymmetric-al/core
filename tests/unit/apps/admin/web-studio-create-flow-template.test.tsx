@@ -16,12 +16,14 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { hasUnsavedWork } from "@asym/database/unsaved-work";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView";
+import { documentCreates } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
 
 const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
@@ -166,6 +168,29 @@ function renderFlow(
   return { create, fetchMock, form, client };
 }
 
+const GRACE = {
+  missionaries: [{ id: "m-1", profile: { full_name: "Grace" } }],
+  funds: [{ id: "f-1", name: "Grace" }],
+};
+
+async function chooseGrace(label: string) {
+  const field = screen.getByRole("combobox", { name: label });
+  await waitFor(() => expect(field.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(field);
+  fireEvent.click(await screen.findByRole("option", { name: "Grace" }));
+
+  return field;
+}
+
+function rememberedCreate(deliver: (request: Request) => Promise<Response>) {
+  return (url: string, init?: RequestInit) =>
+    documentCreates.send({
+      scope: "church",
+      request: new Request(new URL(url, "https://example.org"), init),
+      deliver,
+    });
+}
+
 describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates collection with three starters in code and adds the Site)", () => {
   it("offers the three starters without loading a template list, and creates from the one chosen", async () => {
     const { create, fetchMock, form, client } = renderFlow();
@@ -259,6 +284,134 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     });
     await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
     expect(asks()).toEqual({ back: false, load: false });
+    client.clear();
+  });
+
+  it.each([
+    ["missionary-giving", "Missionary"],
+    ["project", "Fund"],
+  ])(
+    "keeps the %s form guarded and its choices frozen until a retry opens one draft",
+    async (starter, label) => {
+      fixture.search = `template=${starter}`;
+
+      const { create, form, client } = renderFlow(() => Response.json(GRACE));
+      const field = await chooseGrace(label);
+      const first = Promise.withResolvers<Response>();
+
+      const deliver = vi
+        .fn<(request: Request) => Promise<Response>>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(
+          Response.json({ id: SITE, collectionSlug: "pages" }),
+        );
+
+      create.mockImplementation(rememberedCreate(deliver));
+
+      expect(hasUnsavedWork()).toBe(false);
+      fireEvent.submit(form());
+      await waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+      expect(hasUnsavedWork()).toBe(true);
+      first.resolve(new Response(null, { status: 401 }));
+
+      const retry = await screen.findByRole("button", { name: "Try again" });
+      expect(hasUnsavedWork()).toBe(true);
+      expect(field.hasAttribute("disabled")).toBe(true);
+      expect(hasUnsavedForm()).toBe(true);
+      expect(fixture.push).not.toHaveBeenCalled();
+      fireEvent.click(retry);
+      await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+      expect(hasUnsavedForm()).toBe(false);
+      expect(hasUnsavedWork()).toBe(false);
+      const header = "x-asym-web-studio-save-key";
+      const key = deliver.mock.calls[0]?.[0].headers.get(header);
+      expect(key).toBeTruthy();
+      expect(deliver.mock.calls[1]?.[0].headers.get(header)).toBe(key);
+      client.clear();
+    },
+  );
+
+  it.each([
+    ["missionary-giving", "Missionary", "admin-missionaries"],
+    ["project", "Fund", "admin-funds"],
+  ])(
+    "asks again about the same %s draft after its choice and its Site left the lists",
+    async (starter, label, directory) => {
+      fixture.search = `template=${starter}`;
+
+      const { create, fetchMock, form, client } = renderFlow(() =>
+        Response.json(GRACE),
+      );
+
+      const field = await chooseGrace(label);
+
+      const deliver = vi
+        .fn<(request: Request) => Promise<Response>>()
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(
+          Response.json({ id: SITE, collectionSlug: "pages" }),
+        );
+
+      create.mockImplementation(rememberedCreate(deliver));
+      fireEvent.submit(form());
+      const retry = await screen.findByRole("button", { name: "Try again" });
+
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ missionaries: [], funds: [] }),
+      );
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["web-studio", directory] });
+      });
+      fetchMock.mockResolvedValueOnce(Response.json({ sites: [] }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+      });
+      await waitFor(() => expect(field.textContent).not.toContain("Grace"));
+
+      fireEvent.click(retry);
+      await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+      expect(deliver).toHaveBeenCalledTimes(2);
+
+      const [first, again] = await Promise.all(
+        deliver.mock.calls.map(([request]) => request.text()),
+      );
+
+      expect(first).toContain(SITE);
+      expect(again).toBe(first);
+      client.clear();
+    },
+  );
+
+  it("asks for a new choice once the server has refused the draft that was waiting", async () => {
+    fixture.search = "template=project";
+
+    const { create, fetchMock, form, client } = renderFlow(() =>
+      Response.json(GRACE),
+    );
+
+    const field = await chooseGrace("Fund");
+
+    const deliver = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json({ error: "This fund is closed." }, { status: 422 }),
+      );
+
+    create.mockImplementation(rememberedCreate(deliver));
+    fireEvent.submit(form());
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    fetchMock.mockResolvedValueOnce(Response.json({ funds: [] }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["web-studio", "admin-funds"] });
+    });
+    fireEvent.click(retry);
+
+    await screen.findByText("This fund is closed.");
+    expect(field.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+    await screen.findByText("Choose a fund.");
+    expect(deliver).toHaveBeenCalledTimes(2);
     client.clear();
   });
 

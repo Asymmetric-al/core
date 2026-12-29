@@ -5,8 +5,10 @@ import {
   authMailCmsEnv,
   authMailDeliveryEnv,
   authMailEnvFromStatus,
+  authMailRunEnv,
   statusArguments,
 } from "../../../scripts/e2e/run-auth-mail.mjs";
+import { requireStrictSettings } from "../../../scripts/cms/lib/strict-scope.mjs";
 
 /**
  * Council round 2, B4: `bun run test:e2e:auth-mail` runs the Supabase Auth
@@ -214,10 +216,10 @@ test("keeps migrations and browser requests on the stack selected for the CMS jo
   expect(env.PLAYWRIGHT_DONOR_URL).toBe("http://localhost:39912");
 });
 
-test("passes the seeded login into a strict CMS run and preserves an explicit test login", () => {
+test("leaves missing strict CMS credentials missing and preserves an explicit test login", () => {
   const seeded = authMailCmsEnv({});
-  expect(seeded.DEMO_ADMIN_EMAIL).toBeTruthy();
-  expect(seeded.DEMO_PASSWORD).toBeTruthy();
+  expect(seeded.DEMO_ADMIN_EMAIL).toBeUndefined();
+  expect(seeded.DEMO_PASSWORD).toBeUndefined();
 
   const explicit = {
     DEMO_ADMIN_EMAIL: "staff@example.test",
@@ -225,4 +227,18 @@ test("passes the seeded login into a strict CMS run and preserves an explicit te
   };
 
   expect(authMailCmsEnv(explicit)).toMatchObject(explicit);
+});
+
+test("strict auth-mail refuses a caller E2E_AUTH_BYPASS instead of overwriting it", () => {
+  const suiteEnv = authMailEnvFromStatus(STATUS, { linkIssuers: true });
+
+  const env = authMailRunEnv(suiteEnv, {
+    CMS_LOCAL_STRICT: "1",
+    E2E_AUTH_BYPASS: "true",
+    DEMO_ADMIN_EMAIL: "demo-owner@givehope.test",
+    DEMO_PASSWORD: "demo-password",
+  });
+
+  expect(env.E2E_AUTH_BYPASS).toBe("true");
+  expect(() => requireStrictSettings(env)).toThrow("E2E_AUTH_BYPASS");
 });
