@@ -559,12 +559,14 @@ export function describeRights(
           expect(before.confirm).toBe(
             mixed ? "Add 1 person and update 1" : "Update 1 person",
           );
+          const anyText: unknown = expect.any(String);
+          const anyList: unknown = expect.any(Array);
           await expect(rowsIn(id, group)).resolves.toMatchObject([
             {
               row: 2,
               decision: { choice: "use_match" },
-              fits: expect.any(String),
-              changes: expect.any(Array),
+              fits: anyText,
+              changes: anyList,
             },
           ]);
 
@@ -1435,11 +1437,14 @@ export function describeRights(
         const first = await confirm(id, ["employer"]);
         s.answers.mayEdit = locking("employer", "tag");
         await runConfirmed(first);
+
+        const bothRights: unknown = expect.arrayContaining([
+          expect.objectContaining({ field: "employer" }),
+          expect.objectContaining({ field: "tag" }),
+        ]);
+
         await expect(view(id)).resolves.toMatchObject({
-          notWritten: expect.arrayContaining([
-            expect.objectContaining({ field: "employer" }),
-            expect.objectContaining({ field: "tag" }),
-          ]),
+          notWritten: bothRights,
         });
 
         await expect(

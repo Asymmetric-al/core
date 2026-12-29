@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   fixtureJob,
@@ -46,9 +47,8 @@ describe("#2571 the requests that a job sends when it ends", () => {
     expect(early?.id).toBe(`workflows/chunk.requested:${id}`);
     await deliver(world, job, box, end);
     await deliver(world, job, box, end);
-    expect(box.events).toEqual([
-      { ...early, id: `${early?.id}:${end.data.dispatchRequestId}` },
-    ]);
+    const finished = z.string().parse(end.data.dispatchRequestId);
+    expect(box.events).toEqual([{ ...early, id: `${early?.id}:${finished}` }]);
   });
 
   it("are the open ones of the same kind of work in the same ministry", async () => {

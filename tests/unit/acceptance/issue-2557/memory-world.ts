@@ -991,7 +991,7 @@ export function memoryWorld(
         import: { ...stored.row },
         decided,
         changed: decided,
-        ...(operationRevision && { operationRevision }),
+        ...(operationRevision !== undefined && { operationRevision }),
       },
     });
 

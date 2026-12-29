@@ -1896,9 +1896,8 @@ export function describeFileStep(
             throw new Error("No recovery event");
           }
 
-          expect(event.data.context).toMatchObject({
-            fence: expect.any(Number),
-          });
+          const anyFence: unknown = expect.any(Number);
+          expect(event.data.context).toMatchObject({ fence: anyFence });
 
           if (lease === "expired") {
             await world.work.expireLeases();

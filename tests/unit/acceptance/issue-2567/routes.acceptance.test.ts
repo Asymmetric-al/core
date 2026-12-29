@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { expect, test } from "vitest";
+import { z } from "zod";
 
 import { POST as download } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
 import { POST as edit } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
@@ -57,34 +58,41 @@ test("#2567 the route counts before replacing, conceals values, returns a collea
       async () => await route(request),
     );
 
+  const json = z.record(z.string(), z.unknown());
+
   const rows = async (group: string) =>
-    await (
-      await ask(
-        read,
-        new NextRequest(`${base}/rows?group=${group}&planRevision=1`, {
-          headers: callerHeaders(),
-        }),
-      )
-    ).json();
+    json.parse(
+      await (
+        await ask(
+          read,
+          new NextRequest(`${base}/rows?group=${group}&planRevision=1`, {
+            headers: callerHeaders(),
+          }),
+        )
+      ).json(),
+    );
 
   const send = async (body: JsonObject, expectedRevision = revision) =>
-    await (
-      await ask(
-        edit,
-        new NextRequest(`${base}/edits`, {
-          method: "POST",
-          headers: { ...callerHeaders(), "content-type": "application/json" },
-          body: JSON.stringify({
-            operationId: randomUUID(),
-            planRevision: 1,
-            expectedRevision,
-            ...body,
+    json.parse(
+      await (
+        await ask(
+          edit,
+          new NextRequest(`${base}/edits`, {
+            method: "POST",
+            headers: { ...callerHeaders(), "content-type": "application/json" },
+            body: JSON.stringify({
+              operationId: randomUUID(),
+              planRevision: 1,
+              expectedRevision,
+              ...body,
+            }),
           }),
-        }),
-      )
-    ).json();
+        )
+      ).json(),
+    );
 
   const operationId = randomUUID();
+  const anyText: unknown = expect.any(String);
 
   const replace = {
     operationId,
@@ -138,7 +146,7 @@ test("#2567 the route counts before replacing, conceals values, returns a collea
   ).resolves.toMatchObject({ code: "changed_elsewhere" });
   await expect(send({ action: "exclude", row: 2 })).resolves.toMatchObject({
     code: "changed_elsewhere",
-    present: { changedAt: expect.any(String) },
+    present: { changedAt: anyText },
   });
   await expect(
     send({ action: "undo", undoOperationId: operationId }, revision + 1),
