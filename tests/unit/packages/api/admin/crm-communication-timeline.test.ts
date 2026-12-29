@@ -112,7 +112,7 @@ function open({
         ]);
       }
 
-      case "donor_merge_candidates": {
+      case "rpc/crm_duplicate_pairs": {
         return Response.json([]);
       }
 

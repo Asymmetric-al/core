@@ -954,10 +954,15 @@ function DetailDrawerActivityTab({
             <ul className="flex flex-col gap-1">
               {duplicateWarnings.map((warning) => (
                 <li key={warning.id}>
-                  {warning.reason}
-                  {warning.score === null || warning.score === undefined
-                    ? ""
-                    : ` (${warning.score})`}
+                  <Link
+                    href={`/crm/duplicates/${warning.id}`}
+                    className="inline-block min-h-6 underline underline-offset-4"
+                  >
+                    {warning.reason}
+                    {warning.score === null || warning.score === undefined
+                      ? ""
+                      : ` (${warning.score})`}
+                  </Link>
                 </li>
               ))}
             </ul>

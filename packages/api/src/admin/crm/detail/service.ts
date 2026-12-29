@@ -31,6 +31,8 @@ import {
   postedLineBasedDonationIds,
 } from "../../contribution-shared/row-inputs";
 
+import { listDuplicatePairs } from "../duplicates/service";
+
 import type { PortalAssignment } from "../../../projection/portal";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
@@ -74,32 +76,6 @@ function readTimelineNote(row: {
     throw new ApiHttpError(500, "Failed to read CRM note.");
   }
 }
-
-const duplicateDonorRefSchema = z
-  .object({
-    id: z.string(),
-    name: z
-      .string()
-      .nullable()
-      .optional()
-      .transform((value) => value ?? null),
-    organization: z
-      .string()
-      .nullable()
-      .optional()
-      .transform((value) => value ?? null),
-  })
-  .nullable()
-  .optional()
-  .transform((value) => value ?? null);
-
-const duplicateCandidateRowSchema = z.object({
-  id: z.string(),
-  existing: duplicateDonorRefSchema,
-  incoming: duplicateDonorRefSchema,
-});
-
-const duplicateCandidateRowsSchema = z.array(duplicateCandidateRowSchema);
 
 function assertNoError(
   error: { message?: string } | null,
@@ -326,19 +302,13 @@ export async function getAdminCrmDonorDetail(input: {
         .order("id", { ascending: true })
         .order("title", { ascending: true, nullsFirst: true })
         .setHeader("x-asym-crm-notes", "1"),
-      input.sessionClient
-        .from("donor_merge_candidates")
-        .select(
-          "id, existing:donors!donor_merge_candidates_existing_donor_same_tenant_fk(id,name,organization), incoming:donors!donor_merge_candidates_incoming_donor_same_tenant_fk(id,name,organization)",
-        )
-        .eq("tenant_id", input.tenantId)
-        .eq("status", "open")
-        .not("incoming_donor_id", "is", null)
-        .or(
-          `existing_donor_id.eq.${input.donorId},incoming_donor_id.eq.${input.donorId}`,
-        )
-        .order("id")
-        .limit(DUPLICATE_WARNING_LIMIT + 1),
+      listDuplicatePairs(input.sessionClient, input.tenantId, {
+        donorId: input.donorId,
+        confidence: null,
+        kinds: null,
+        cursor: null,
+        limit: DUPLICATE_WARNING_LIMIT,
+      }),
       loadCrmCommunications(input),
       input.sessionClient
         .from("donors")
@@ -353,7 +323,6 @@ export async function getAdminCrmDonorDetail(input: {
   }
 
   assertNoError(activityResult.error, "Failed to load donor activities.");
-  assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
   assertNoError(link.error, "Failed to load the CRM party.");
 
   if (!link.data || record.donor.id !== input.donorId.toLowerCase()) {
@@ -385,11 +354,6 @@ export async function getAdminCrmDonorDetail(input: {
 
   const timelineActivityTruncated =
     activityRows.length > TIMELINE_ACTIVITY_LIMIT;
-
-  const duplicateRows = duplicateResult.data ?? [];
-
-  const duplicateWarningsTruncated =
-    duplicateRows.length > DUPLICATE_WARNING_LIMIT;
 
   const sharedInputs = giftRowInputs(record);
 
@@ -594,36 +558,25 @@ export async function getAdminCrmDonorDetail(input: {
       new Date(left.occurredAt || 0).getTime(),
   );
 
-  const parsedDuplicates =
-    duplicateCandidateRowsSchema.safeParse(duplicateRows);
+  const duplicateWarnings = duplicateResult.rows.map(
+    ({ pairId, left, right }) => {
+      const other = left.donorId === donor.id ? right : left;
 
-  if (!parsedDuplicates.success) {
-    throw new ApiHttpError(500, "Failed to load duplicate warnings.");
-  }
+      const redirected =
+        left.donorId !== donor.id && right.donorId !== donor.id;
 
-  const duplicateWarnings = parsedDuplicates.data.flatMap((candidate) => {
-    const other =
-      candidate.existing?.id === donor.id
-        ? candidate.incoming
-        : candidate.existing;
-
-    if (!other) {
-      return [];
-    }
-
-    const label = other.name || other.organization || "Unnamed donor";
-
-    return [
-      {
-        id: candidate.id,
-        candidateId: other.id,
-        candidateLabel: label,
+      return {
+        id: pairId,
+        candidateId: redirected ? null : other.donorId,
+        candidateLabel: redirected ? null : other.displayName,
         confidence: null,
         score: null,
-        reason: `Possible duplicate of ${label}`,
-      },
-    ];
-  });
+        reason: redirected
+          ? `Possible duplicate: ${left.displayName} and ${right.displayName}`
+          : `Possible duplicate of ${other.displayName}`,
+      };
+    },
+  );
 
   return {
     donor: {
@@ -651,8 +604,8 @@ export async function getAdminCrmDonorDetail(input: {
       title: named ? donor.title : null,
       updatedAt: donor.updated_at,
     },
-    duplicateWarnings: duplicateWarnings.slice(0, DUPLICATE_WARNING_LIMIT),
-    duplicateWarningsTruncated,
+    duplicateWarnings,
+    duplicateWarningsTruncated: duplicateResult.hasMore,
     giftHistory,
     giftHistoryTruncated: record.gifts_truncated,
     privacy: {

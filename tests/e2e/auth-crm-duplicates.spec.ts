@@ -697,9 +697,10 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
           );
           await db.query(
             `insert into public.donor_merge_candidates
-               (id, tenant_id, existing_donor_id, incoming_donor_id, confidence, status, signals)
-             values ($1, $2, $3, $4, 'possible', 'open', '["same_phone"]'::jsonb)`,
-            [candidateIds[slot], DEMO, anchorDonorId, dId],
+               (id, tenant_id, existing_donor_id, incoming_donor_id, confidence, status, signals, created_at)
+             values ($1, $2, $3, $4, 'possible', 'open', '["same_phone"]'::jsonb,
+               '2030-01-01'::timestamptz - $5::integer * interval '1 second')`,
+            [candidateIds[slot], DEMO, anchorDonorId, dId, slot],
           );
         }
 
@@ -720,8 +721,9 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
         );
         await db.query(
           `insert into public.donor_merge_candidates
-             (id, tenant_id, existing_donor_id, incoming_donor_id, confidence, status, signals)
-           values ($1, $2, $3, $4, 'high', 'open', '["same_mailbox"]'::jsonb)`,
+             (id, tenant_id, existing_donor_id, incoming_donor_id, confidence, status, signals, created_at)
+           values ($1, $2, $3, $4, 'possible', 'open', '["same_mailbox"]'::jsonb,
+             '2030-01-01'::timestamptz - interval '9 seconds')`,
           [hiddenCandidateId, DEMO, anchorDonorId, hiddenDonorId],
         );
       });
@@ -742,9 +744,9 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
       const moreWithHidden = await readDetailWarnings();
       expect(moreWithHidden.duplicateWarnings).toHaveLength(10);
       expect(moreWithHidden.duplicateWarningsTruncated).toBe(true);
-      expect(
-        moreWithHidden.duplicateWarnings.map((entry) => entry.id),
-      ).not.toContain(hiddenCandidateId);
+      expect(moreWithHidden.duplicateWarnings.map((entry) => entry.id)).toEqual(
+        candidateIds.filter((id) => id !== hiddenCandidateId).slice(0, 10),
+      );
 
       await withOwner(env, (db) =>
         db.query("delete from public.donor_merge_candidates where id = $1", [
@@ -764,8 +766,9 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
         const hiddenDonorId = donorIds.at(-1);
         await db.query(
           `insert into public.donor_merge_candidates
-             (id, tenant_id, existing_donor_id, incoming_donor_id, confidence, status, signals)
-           values ($1, $2, $3, $4, 'high', 'open', '["same_mailbox"]'::jsonb)`,
+             (id, tenant_id, existing_donor_id, incoming_donor_id, confidence, status, signals, created_at)
+           values ($1, $2, $3, $4, 'possible', 'open', '["same_mailbox"]'::jsonb,
+             '2030-01-01'::timestamptz - interval '9 seconds')`,
           [hiddenCandidateId, DEMO, anchorDonorId, hiddenDonorId],
         );
       });

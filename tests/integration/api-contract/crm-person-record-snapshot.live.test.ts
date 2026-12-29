@@ -61,9 +61,9 @@ const routes = (calls: Call[], step: number) =>
   calls.flatMap((call) => (call.step === step ? [call.route] : [])).toSorted();
 
 const FIRST_STEP = [
-  "donor_merge_candidates",
   "donors",
   "field_policies",
+  "rpc/crm_duplicate_pairs",
   "rpc/staff_crm_person_record",
   "rpc/staff_donor_activities",
   "rpc/staff_person_communications",

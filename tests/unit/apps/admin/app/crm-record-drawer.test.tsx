@@ -1617,6 +1617,11 @@ describe("CRM record drawer", () => {
 
       expect(within(alert).getByText("Possible duplicate record")).toBeTruthy();
       expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+      expect(
+        within(list).getByRole("link", {
+          name: "Possible duplicate of Pat Partner",
+        }),
+      ).toHaveProperty("pathname", "/crm/duplicates/candidate-1");
       expect(list.contains(notice)).toBe(false);
       expect(
         list.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,

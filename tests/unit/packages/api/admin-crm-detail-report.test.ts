@@ -250,6 +250,31 @@ function createSupabaseFixture(
         : Response.json(personRecord(args));
     }
 
+    if (route === "rpc/crm_duplicate_pairs") {
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.object({
+          p_tenant_id: z.string(),
+          p_donor_id: z.string(),
+          p_limit: z.number(),
+        }),
+      );
+
+      candidateQuery(args);
+
+      const rows = (tables.crm_duplicate_pairs ?? []).filter(
+        (row) =>
+          row.tenant_id === args.p_tenant_id &&
+          row.status === "open" &&
+          row.right_donor_id !== null &&
+          (row.left_donor_id === args.p_donor_id ||
+            row.right_donor_id === args.p_donor_id ||
+            row.original_id === args.p_donor_id),
+      );
+
+      return Response.json(rows.slice(0, args.p_limit + 1));
+    }
+
     if (route === "rpc/crm_party_rows") {
       const rows =
         own.crm_party_rows ??
@@ -296,17 +321,9 @@ function createSupabaseFixture(
       );
     }
 
-    if (route !== "donor_merge_candidates") {
-      return Response.json(
-        { code: "42501", message: "permission denied" },
-        { status: 403 },
-      );
-    }
-
-    candidateQuery(Object.fromEntries(searchParams));
-
     return Response.json(
-      readRows(new QueryBuilder(tables[route] ?? []), searchParams),
+      { code: "42501", message: "permission denied" },
+      { status: 403 },
     );
   });
 
@@ -321,15 +338,25 @@ function createSupabaseFixture(
 }
 
 const baseTables = {
-  donor_merge_candidates: [
+  crm_duplicate_pairs: [
     {
-      id: "candidate-1",
+      pair_id: "candidate-1",
       tenant_id: "tenant-1",
       status: "open",
-      existing_donor_id: "donor-1",
-      incoming_donor_id: "donor-2",
-      existing: { id: "donor-1", name: "Ada Donor" },
-      incoming: { id: "donor-2", name: "Pat Partner" },
+      confidence: "possible",
+      confidence_rank: 2,
+      signals: ["same_phone"],
+      found_at: "2026-01-05T00:00:00Z",
+      left_donor_id: "donor-1",
+      left_party_id: "party-1",
+      left_display_name: "Ada Donor",
+      left_party_kind: "person",
+      left_org_type: null,
+      right_donor_id: "donor-2",
+      right_party_id: "party-2",
+      right_display_name: "Pat Partner",
+      right_party_kind: "person",
+      right_org_type: null,
     },
   ],
   donations: [
@@ -594,11 +621,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       status: 404,
       message: "CRM donor record not found.",
     });
-    expect(client.from.mock.calls).toEqual([
-      ["field_policies"],
-      ["donor_merge_candidates"],
-      ["donors"],
-    ]);
+    expect(client.from.mock.calls).toEqual([["field_policies"], ["donors"]]);
     expect(client.rpc.mock.calls.map(([name]) => name).toSorted()).toEqual([
       "staff_donor_activities",
       "staff_person_communications",
@@ -1236,11 +1259,8 @@ describe("Phase 5 CRM donor detail and reports", () => {
         tenantId: "tenant-1",
       });
 
-      expect(client.from.mock.calls).toEqual([
-        ["field_policies"],
-        ["donor_merge_candidates"],
-        ["donors"],
-      ]);
+      expect(client.from.mock.calls).toEqual([["field_policies"], ["donors"]]);
+      expect(client.candidateQuery).toHaveBeenCalledOnce();
       expect(client.personRecord.mock.calls).toEqual([
         [{ p_donor_id: "donor-1", p_limit: 100 }],
       ]);
@@ -1897,10 +1917,10 @@ describe("Phase 5 CRM donor detail and reports", () => {
       const suffix = String(index).padStart(2, "0");
 
       return {
-        ...baseTables.donor_merge_candidates[0],
-        id: `candidate-${suffix}`,
-        incoming_donor_id: `other-${suffix}`,
-        incoming: { id: `other-${suffix}`, name: `Other ${suffix}` },
+        ...baseTables.crm_duplicate_pairs[0],
+        pair_id: `candidate-${suffix}`,
+        right_donor_id: `other-${suffix}`,
+        right_display_name: `Other ${suffix}`,
         ...overrides,
       };
     };
@@ -1909,14 +1929,14 @@ describe("Phase 5 CRM donor detail and reports", () => {
       Array.from({ length: count }, (_, index) => candidate(index + 1));
 
     const otherTenantAndClosed = [
-      candidate(0, { id: "candidate-00-theirs", tenant_id: "tenant-2" }),
-      candidate(0, { id: "candidate-00-closed", status: "dismissed" }),
+      candidate(0, { pair_id: "candidate-00-theirs", tenant_id: "tenant-2" }),
+      candidate(0, { pair_id: "candidate-00-closed", status: "dismissed" }),
     ];
 
     const read = async (rows: Row[]) => {
       const client = createSupabaseFixture({
         ...baseTables,
-        donor_merge_candidates: [...otherTenantAndClosed, ...rows],
+        crm_duplicate_pairs: [...otherTenantAndClosed, ...rows],
       });
 
       const detail = await getAdminCrmDonorDetail({
@@ -1930,7 +1950,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       return { client, detail };
     };
 
-    const ids = (rows: Row[]) => rows.map((row) => row.id);
+    const ids = (rows: Row[]) => rows.map((row) => row.pair_id);
 
     it("lists the first ten and says the list is cut when there are eleven", async () => {
       const { client, detail } = await read(candidates(11));
@@ -1942,12 +1962,9 @@ describe("Phase 5 CRM donor detail and reports", () => {
       expect(client.candidateQuery.mock.calls).toEqual([
         [
           expect.objectContaining({
-            incoming_donor_id: "not.is.null",
-            limit: "11",
-            or: "(existing_donor_id.eq.donor-1,incoming_donor_id.eq.donor-1)",
-            order: "id.asc",
-            status: "eq.open",
-            tenant_id: "eq.tenant-1",
+            p_donor_id: "donor-1",
+            p_tenant_id: "tenant-1",
+            p_limit: 10,
           }),
         ],
       ]);
@@ -1962,14 +1979,47 @@ describe("Phase 5 CRM donor detail and reports", () => {
       expect(detail.duplicateWarningsTruncated).toBe(false);
     });
 
-    it("fills the ten from the row past the cap when one names no readable donor", async () => {
-      const rows = candidates(11).with(0, candidate(1, { incoming: null }));
-      const { detail } = await read(rows);
+    it.each([10, 11])(
+      "counts only the %i visible pairs when the tenth is omitted",
+      async (count) => {
+        const visible = candidates(count);
 
-      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
-        ids(rows.slice(1)),
-      );
-      expect(detail.duplicateWarningsTruncated).toBe(true);
+        const rows = visible.toSpliced(
+          9,
+          0,
+          candidate(12, { right_donor_id: null }),
+        );
+
+        const { detail } = await read(rows);
+
+        expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+          ids(visible.slice(0, 10)),
+        );
+        expect(detail.duplicateWarningsTruncated).toBe(count > 10);
+      },
+    );
+
+    it("uses the surviving names on either side of a comparison", async () => {
+      const { detail } = await read([
+        candidate(1, {
+          left_donor_id: "survivor",
+          left_display_name: "Pat Rivers",
+          right_donor_id: "donor-1",
+        }),
+        candidate(2, {
+          original_id: "donor-1",
+          left_donor_id: "survivor",
+          left_display_name: "Pat Rivers",
+        }),
+      ]);
+
+      expect(detail.duplicateWarnings).toMatchObject([
+        { candidateId: "survivor", candidateLabel: "Pat Rivers" },
+        {
+          candidateId: null,
+          reason: "Possible duplicate: Pat Rivers and Other 02",
+        },
+      ]);
     });
   });
 
