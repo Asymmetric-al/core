@@ -1698,6 +1698,57 @@ async function clickEarlier() {
   fireEvent.click(button);
 }
 
+test.each(["a deleted link", "an unusable default"])(
+  "opens the next window behind %s",
+  async (reason) => {
+    const pages = fullWindowPages(0);
+    getQueryClient().setQueryData(
+      ["admin", "crm", "records", "listing", activePartyQuery],
+      {
+        pages,
+        pageParams: pages.map((_, i) => ({
+          after: i === 0 ? null : cursor(i),
+          earlier: [],
+        })),
+      },
+    );
+
+    const unavailable = {
+      ...privateView,
+      definition: null,
+      code: "view_unusable",
+      error: "This view can't be used any more",
+    };
+
+    show(
+      [],
+      reason === "a deleted link"
+        ? "?view=11111111-2222-4333-8444-555555555555&columns=-email"
+        : "",
+      "all",
+      async (params) => pageByCursor(params, 20),
+      undefined,
+      async () =>
+        Response.json({
+          ...choices,
+          tableId: "crm.records",
+          views: [builtIn, unavailable],
+        }),
+    );
+    await screen.findByText(
+      reason === "a deleted link" ? /deleted/i : /can't be used/i,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show the next records" }),
+    );
+    await screen.findByRole("button", { name: "Row 20" });
+    const address = changed.mock.lastCall?.[0].searchParams;
+    expect(address?.get("view")).toBe(builtIn.id);
+    expect(address?.get("after")).toBe(cursor(20));
+    expect(address?.has("columns")).toBe(false);
+  },
+);
+
 test("returns to the preceding page after Back and Forward, and empties known starts on filter change", async () => {
   const pages = fullWindowPages(0);
 

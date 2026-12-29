@@ -296,7 +296,12 @@ export function usePartyList(scope: PartyScope) {
     }
 
     setPosition({ address: cursor, start: cursor, known, basis });
-    runDetached(write({ after: cursor }, { history: "push" }));
+
+    const address = views.fallback
+      ? { ...views.delta({ ...state, after: cursor }), columns: null }
+      : { after: cursor };
+
+    runDetached(write(address, { history: "push" }));
   }
 
   return { state, grid, facets, change, scroll, start, moveWindow, views };
