@@ -457,8 +457,15 @@ describe("FR-143: sections and rows changed while a save was on its way", () => 
     expect(status.textContent).toBe("");
     changeRows((form) => form.removeFieldRow({ path: "layout", rowIndex: 1 }));
     expect(status.textContent).toBe("Section removed.");
+
+    const undo = screen.getByRole("button", {
+      name: "Undo removal",
+      description: "Section removed.",
+    });
+
+    expect(document.activeElement).toBe(undo);
     edit("layout.0.headline", "A new headline");
-    fireEvent.click(screen.getByRole("button", { name: "Undo removal" }));
+    fireEvent.click(undo);
     expect(rowsOf("layout")).toEqual(["hero", "faq", "body"]);
     expect(status.textContent).toBe("");
     expect(status.isConnected).toBe(true);

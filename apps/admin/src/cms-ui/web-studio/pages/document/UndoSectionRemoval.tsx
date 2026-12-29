@@ -2,7 +2,7 @@
 
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useAllFormFields, useDocumentInfo, useForm } from "@payloadcms/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { FormState } from "payload";
 
@@ -45,6 +45,7 @@ export function UndoSectionRemoval() {
   const { id } = useDocumentInfo();
   const { addFieldRow, disabled } = useForm();
   const button = useRef<HTMLButtonElement>(null);
+  const statusId = useId();
   const [previous, setPrevious] = useState({ fields, id });
 
   const [removed, setRemoved] =
@@ -94,12 +95,18 @@ export function UndoSectionRemoval() {
 
   return (
     <div className={offered ? "flex items-center gap-2 py-2" : undefined}>
-      <span role="status" aria-label="Section changes" className="text-sm">
+      <span
+        id={statusId}
+        role="status"
+        aria-label="Section changes"
+        className="text-sm"
+      >
         {offered ? "Section removed." : ""}
       </span>
       {offered && (
         <Button
           ref={button}
+          aria-describedby={statusId}
           type="button"
           variant="outline"
           size="sm"
