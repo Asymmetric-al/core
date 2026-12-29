@@ -21,6 +21,7 @@ import {
   target,
   toColumns,
   turnOn,
+  pressConfirm,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
@@ -146,11 +147,7 @@ export function describeAddOnly(
     };
 
     const confirm = async (importId: string, planRevision = 1) =>
-      await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId,
-        planRevision,
-      });
+      await pressConfirm(s, importId, { planRevision });
 
     const jobOf = (owners = s.owners) =>
       createPeopleImportJob({

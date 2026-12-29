@@ -9,6 +9,7 @@ import {
   createChunkContinuation,
   createDispatchRecoveryScan,
 } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
+import type { requestWaitingImports } from "../../../../../packages/api/src/workflows/waiting-imports";
 import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 vi.hoisted(() => {
@@ -51,6 +52,8 @@ const client = createFakeSupabaseClient(trim);
 const requireClient = vi.fn(() => client);
 const recoverChunks = vi.fn<typeof recoverStaleChunks>();
 const sweep = vi.fn(async () => refunds);
+const requestWaiting = vi.fn<typeof requestWaitingImports>();
+const reportWaitingFailure = vi.fn<() => void>();
 const run = vi.fn<typeof runChunkEvent<string>>();
 
 const scanFunction = createDispatchRecoveryScan({
@@ -59,6 +62,8 @@ const scanFunction = createDispatchRecoveryScan({
   scan: async () => ledger,
   sweep,
   recoverChunks,
+  requestWaiting,
+  reportWaitingFailure,
 });
 
 async function execute(
@@ -70,6 +75,7 @@ async function execute(
 beforeEach(() => {
   vi.stubGlobal("fetch", trim);
   recoverChunks.mockReset().mockResolvedValue(chunks);
+  requestWaiting.mockReset().mockResolvedValue({ requested: 1, failed: 0 });
   run.mockReset().mockResolvedValue({ outcome: "not_acquired" });
 });
 
@@ -88,7 +94,32 @@ describe("chunk recovery inside the dispatch recovery scan (AL-2547)", () => {
     expect(result).toEqual({ ...ledger, chunks, refunds });
     expect(requireClient).toHaveBeenCalledExactlyOnceWith("workflow_recovery");
     expect(recoverChunks).toHaveBeenCalledExactlyOnceWith({ client });
+    expect(requestWaiting).toHaveBeenCalledExactlyOnceWith({ client });
+    expect(reportWaitingFailure).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["can't be asked for", new Error("database unavailable")],
+    ["can't be sent", { requested: 0, failed: 1 }],
+  ])(
+    "reports waiting imports that %s, and does the other work (AL-2571)",
+    async (_problem, answer) => {
+      requestWaiting.mockImplementation(async () => {
+        if (answer instanceof Error) {
+          throw answer;
+        }
+
+        return await Promise.resolve(answer);
+      });
+
+      const { result } = await execute(
+        new InngestTestEngine({ function: scanFunction }),
+      );
+
+      expect(result).toEqual({ ...ledger, chunks, refunds });
+      expect(reportWaitingFailure).toHaveBeenCalledOnce();
+    },
+  );
 
   it("fails the tick when the chunk recovery fails, after the other work", async () => {
     recoverChunks.mockRejectedValue(new Error("lease read failed"));
