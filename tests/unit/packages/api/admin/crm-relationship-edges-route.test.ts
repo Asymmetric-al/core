@@ -398,9 +398,12 @@ describe("GET /api/admin/crm/relationship-edges", () => {
 
     const rpc = vi
       .fn<Parameters<typeof stubCommands>[2]>()
-      .mockResolvedValue({ data: [], error: null });
+      .mockImplementation(async (name) => ({
+        data: name === "crm_party_rows" ? [record] : [],
+        error: null,
+      }));
 
-    stubCommands(care, ["crm_relationship_list"], rpc);
+    stubCommands(care, commands, rpc);
 
     const response = await requestFor(care, `party=${party}`);
     expect(response.status).toBe(200);

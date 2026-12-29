@@ -372,7 +372,7 @@ test.each([
     const explanation = await screen.findByRole("dialog");
     expect(explanation.textContent).toContain(expectedText);
     expect(explanation.textContent).not.toMatch(/pledge/iu);
-    expect(explanation.textContent?.match(/Policy \S+/u)?.[0] ?? null).toBe(
+    expect(/Policy \S+/u.exec(explanation.textContent ?? "")?.[0] ?? null).toBe(
       policyLine,
     );
   },
@@ -509,7 +509,7 @@ test("shows all five empty states accurately and Clear filters clears search and
 test("uses one status region across loading, counts, paging and choosing a record, and moves focus without losing it to body", async () => {
   const firstGate = Promise.withResolvers<undefined>();
   const secondGate = Promise.withResolvers<undefined>();
-  const scrollIntoView = vi.fn();
+  const scrollIntoView = vi.fn<() => void>();
   HTMLElement.prototype.scrollIntoView = scrollIntoView;
 
   vi.stubGlobal(
