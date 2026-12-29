@@ -33,6 +33,7 @@ import {
 import { openAs } from "./helpers/data-tools";
 import { checkPartCors } from "./helpers/import-part-cors";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
+import { waitForMotionToEnd } from "./helpers/overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
 import type { ServedImports } from "./helpers/people-import";
 import { TENANTS, tenantPath } from "./helpers/tenant-address";
@@ -168,6 +169,8 @@ async function check(page: Page) {
         document.documentElement.clientWidth,
     ),
   ).toBeLessThanOrEqual(0);
+
+  await waitForMotionToEnd(page.locator("main"));
 
   const { violations } = await new AxeBuilder({ page })
     .include("main")
