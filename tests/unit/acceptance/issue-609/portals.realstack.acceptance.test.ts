@@ -15,6 +15,23 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const { db, setup, read } = graph();
 
+    const readableColumns = async (table: string) => {
+      const { rows } = await db.query<{ name: string }>(
+        `select quote_ident(a.attname) as name
+           from pg_attribute a
+          where a.attrelid = $1::regclass
+            and a.attnum > 0
+            and not a.attisdropped
+            and has_column_privilege('authenticated', a.attrelid, a.attnum, 'select')
+          order by a.attnum`,
+        [`public.${table}`],
+      );
+
+      expect(rows.length, table).toBeGreaterThan(0);
+
+      return rows.map((row) => row.name).join(", ");
+    };
+
     async function portal(
       who: "donor" | "worker" | "otherDonor",
       orgDonor: string,
@@ -63,8 +80,12 @@ describe.skipIf(!ADMIN_URL)(
         "household_members",
         "org_contacts",
       ]) {
+        const relation = source.includes("(")
+          ? `public.${source}`
+          : `(select ${await readableColumns(source)} from public.${source})`;
+
         const rows = await read(
-          `select to_jsonb(r) answer from public.${source} r order by 1`,
+          `select to_jsonb(r) answer from ${relation} r order by 1`,
           who,
         );
 
