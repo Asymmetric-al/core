@@ -5027,25 +5027,7 @@
   {
     "file": "tests/e2e/admin-people-import.spec.ts",
     "scope": "test",
-    "line": 1173,
-    "column": 41,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/e2e/admin-people-import.spec.ts",
-    "scope": "test",
-    "line": 1179,
-    "column": 29,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/e2e/admin-people-import.spec.ts",
-    "scope": "test",
-    "line": 1692,
+    "line": 1705,
     "column": 17,
     "kind": "call",
     "name": "caller",
@@ -5054,7 +5036,7 @@
   {
     "file": "tests/e2e/admin-people-import.spec.ts",
     "scope": "test",
-    "line": 1694,
+    "line": 1707,
     "column": 10,
     "kind": "call",
     "name": "caller",

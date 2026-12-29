@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
@@ -1167,24 +1166,14 @@ for (const width of [1280, 320]) {
   });
 }
 
-async function ignoreAsColleague(page: Page, position: number) {
-  const importId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
-  const { commands, caller, queries } = imports();
-  const seen = await queries.readImport(caller(), importId);
+const FIRST_PERSON = "Grace Field";
 
-  if (seen.outcome === "refused" || seen.plan === undefined) {
-    throw new Error("The import has no checked rows.");
-  }
+const changedByMaria = (page: Page) =>
+  page.getByText(
+    /^Maria Lopez changed this (?:at 16:00|on 1 May 2027, 16:00 Indochina Time)\.$/,
+  );
 
-  await commands.chooseMode(caller(), {
-    operationId: randomUUID(),
-    importId,
-    expectedRevision: seen.revision,
-    planRevision: seen.plan.revision,
-    column: position,
-    mode: "ignore",
-  });
-}
+const SECOND_PERSON = "Maria Lopez";
 
 for (const width of [1280, 390]) {
   test(`#2575 fills in only what is empty, or ignores a column, with the keyboard at ${width} px`, async ({
@@ -1280,10 +1269,13 @@ for (const width of [1280, 390]) {
 }
 
 test("#2575 refuses a choice on an old page, keeps the colleague's choice and never offers one for a restriction", async ({
+  browser,
   page,
 }) => {
   test.setTimeout(240_000);
-  const people = peopleInAsym(imports());
+  const own = imports();
+  await own.seatAt(page, FIRST_PERSON);
+  const people = peopleInAsym(own);
   people.know("Ana");
 
   await startImport(page);
@@ -1308,12 +1300,33 @@ test("#2575 refuses a choice on an old page, keeps the colleague's choice and ne
   const tag = group("Tag Use as Tag");
   await expect(tag).toBeVisible();
 
-  await ignoreAsColleague(page, 2);
+  const context = await browser.newContext();
+
+  try {
+    await hideNextDevOverlay(context);
+    const second = await context.newPage();
+    await openAs(second, baseURL(), "manage", {
+      startedImport: own.startedImport(),
+    });
+    await own.seatAt(second, SECOND_PERSON);
+    await second.goto(page.url());
+
+    const ignore = second
+      .getByRole("radiogroup", {
+        name: "Employer Use as Employer",
+        exact: true,
+      })
+      .getByRole("radio", { name: "Ignore" });
+
+    await ignore.click();
+    await expect(ignore).toBeChecked();
+    await expect(button(second, "Check the rows again")).toBeVisible();
+  } finally {
+    await context.close();
+  }
 
   await tag.getByRole("radio", { name: "Ignore" }).click();
-  await expect(
-    page.getByText("Something here changed after you opened this page."),
-  ).toBeVisible();
+  await expect(changedByMaria(page)).toBeVisible();
   await expect(employer.getByRole("radio", { name: "Ignore" })).toBeChecked();
   await expect(
     tag.getByRole("radio", { name: "Fill empty only" }),
@@ -2890,15 +2903,6 @@ test("follows an import after a change of access and expands a long file name", 
   await expect(button(page, "Add 3 people")).toBeVisible();
   await expect(page.getByText("Your request was sent.")).toHaveCount(0);
 });
-
-const FIRST_PERSON = "Grace Field";
-
-const changedByMaria = (page: Page) =>
-  page.getByText(
-    /^Maria Lopez changed this (?:at 16:00|on 1 May 2027, 16:00 Indochina Time)\.$/,
-  );
-
-const SECOND_PERSON = "Maria Lopez";
 
 const useAs = (page: Page, field: string) =>
   page.getByRole("radio", { name: `Use as ${field}`, exact: true });
