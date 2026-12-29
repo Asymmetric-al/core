@@ -13,6 +13,8 @@ export type LockedColumnRead = {
   file: string;
   line: number;
   column: string;
+  functionName: string | null;
+  receiver: string;
   client: string | null;
 };
 
@@ -39,9 +41,10 @@ const COLUMN_METHODS = new Set([
   "textSearch",
 ]);
 
+const GUARDED_COLUMNS = [...LOCKED_READ_COLUMNS, "audit_logs.details"];
 const LOCKED = new Map<string, string[]>();
 
-for (const name of LOCKED_READ_COLUMNS) {
+for (const name of GUARDED_COLUMNS) {
   const [table = "", column = ""] = name.split(".");
   LOCKED.set(table, [...(LOCKED.get(table) ?? []), column]);
 }
@@ -90,15 +93,41 @@ function enclosingFunction(node: ts.Node): ts.Node {
   return current;
 }
 
-function callsOnVariable(end: ts.Node): Call[] {
-  if (
-    !ts.isVariableDeclaration(end.parent) ||
-    !ts.isIdentifier(end.parent.name)
+function variableHolding({ parent }: ts.Node): string | null {
+  if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
+    return parent.name.text;
+  }
+
+  return ts.isBinaryExpression(parent) &&
+    parent.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isIdentifier(parent.left)
+    ? parent.left.text
+    : null;
+}
+
+function readerName(call: ts.CallExpression): string | null {
+  const names: string[] = [];
+
+  for (
+    let scope = enclosingFunction(call);
+    ts.isFunctionLike(scope);
+    scope = enclosingFunction(scope)
   ) {
+    names.unshift(
+      scope.name?.getText() ?? variableHolding(scope) ?? "<anonymous>",
+    );
+  }
+
+  return names.length > 0 ? names.join(".") : null;
+}
+
+function callsOnVariable(end: ts.Node): Call[] {
+  const name = variableHolding(end);
+
+  if (name === null) {
     return [];
   }
 
-  const name = end.parent.name.text;
   const calls: Call[] = [];
 
   const visit = (node: ts.Node): void => {
@@ -218,7 +247,7 @@ function lockedInSelect(table: string, select: string): string[] {
 }
 
 function lockedInFilter(table: string | null, text: string): string[] {
-  return LOCKED_READ_COLUMNS.filter((name) => {
+  return GUARDED_COLUMNS.filter((name) => {
     const [lockedTable, column] = name.split(".");
 
     return (
@@ -248,7 +277,8 @@ export function lockedReadsOfModule(
     }
 
     const table = resolveString(node.arguments[0], module, load);
-    const client = clientType(node.expression.expression);
+    const receiver = node.expression.expression;
+    const client = clientType(receiver);
     const { calls, end } = callsAfter(node);
 
     for (const { method, call } of [...calls, ...callsOnVariable(end)]) {
@@ -260,7 +290,7 @@ export function lockedReadsOfModule(
 
         columns =
           select === null && LOCKED.has(table)
-            ? [`${table}.*`]
+            ? [`${table}.?`]
             : lockedInSelect(table, select ?? "");
       } else if (COLUMN_METHODS.has(method) && argument) {
         columns = lockedInFilter(
@@ -274,7 +304,14 @@ export function lockedReadsOfModule(
           .line + 1;
 
       for (const column of new Set(columns)) {
-        reads.push({ file: module.file, line, column, client });
+        reads.push({
+          file: module.file,
+          line,
+          column,
+          functionName: readerName(call),
+          receiver: receiver.getText().replaceAll(/\s+/g, ""),
+          client,
+        });
       }
     }
   };

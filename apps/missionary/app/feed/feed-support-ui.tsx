@@ -133,7 +133,7 @@ export function PublishedFeedPane({
 
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
-    error: hasPosts || isLoading ? null : feedError,
+    error: isLoading ? null : feedError,
     loading: isLoading,
     onRetry,
     landing: (from) =>
@@ -142,10 +142,6 @@ export function PublishedFeedPane({
 
   if (isLoading && !loadRetry.retrying) {
     return <UpdatesLoadingState />;
-  }
-
-  if (hasPosts) {
-    return children;
   }
 
   if (loadRetry.error) {
@@ -158,6 +154,10 @@ export function PublishedFeedPane({
         retryRef={loadRetryButton}
       />
     );
+  }
+
+  if (hasPosts) {
+    return children;
   }
 
   return (

@@ -265,6 +265,22 @@ export const refuseLiveWrite: DocumentRule = ({ operation, req }) =>
       ]
     : [];
 
+export const pageKeepsFamilyRule: DocumentRule = ({
+  data,
+  operation,
+  originalDoc,
+}) =>
+  operation === "update" &&
+  data.family !== undefined &&
+  data.family !== originalDoc?.family
+    ? [
+        {
+          path: "family",
+          message: "A page keeps the kind it was created with.",
+        },
+      ]
+    : [];
+
 export const pageKeepsSiteRule: DocumentRule = ({
   data,
   operation,

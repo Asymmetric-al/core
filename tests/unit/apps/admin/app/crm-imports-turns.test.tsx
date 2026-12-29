@@ -35,6 +35,7 @@ function status(state: ImportBatchState): Status {
     created_at: "2026-12-22T15:00:00Z",
     legal_entities: {},
     reversal: null,
+    addresses: null,
   };
 }
 

@@ -55,7 +55,16 @@ const fileRef = (p: string): [string, number] | null => {
   return [file, Number(line)];
 };
 
-const DEFINER = /^(\w+)\.(\w+) \(SECURITY DEFINER, owner postgres\)$/;
+const ROUTINE = /^(\w+)\.(\w+) \(SECURITY (DEFINER|INVOKER), owner postgres\)$/;
+
+const BACKFILL_CALLS = new Map([
+  ["private.crm_donor_giving", "private.record_crm_donor_giving("],
+  ["private.crm_donor_giving_pending", "private.record_crm_donor_giving("],
+  ["private.donor_giving", "private.rebuild_donor_giving("],
+  ["private.giving_month", "private.rebuild_giving_month("],
+  ["private.giving_month_coverage", "private.record_giving_month_coverage("],
+]);
+
 const WP3A_ENTITY_TABLES = new Set(["giving_target_entity_locks"]);
 const WP7_4B_TABLES = new Set(["locations"]);
 const WP8B_3_P3B_2_TABLES = new Set(["email_events", "email_suppressions"]);
@@ -71,7 +80,38 @@ const LEGACY_CORRECTION_NOTIFICATION_TABLES = new Set([
   "contribution_notification_settings",
 ]);
 
+const AL_2266_TABLES = new Set([
+  "platform.tenant_provisioning",
+  "private.crm_donor_giving",
+  "private.crm_donor_giving_pending",
+  "private.crm_duplicate_filings",
+  "private.domain_onboarding_enabled_tenants",
+  "private.donor_email_provenance",
+  "private.donor_giving",
+  "private.eve_launch_runtime_attestations",
+  "private.giving_month",
+  "private.giving_month_coverage",
+  "private.intake_rate_attempts",
+  "private.login_address_changes",
+  "private.receipt_reissues",
+  "private.receipt_resend_authorizations",
+  "private.site_release_withdrawals",
+  "private.staff_session_proofs",
+  "private.staged_gift_auto_post_failures",
+  "private.workflow_mail_outcomes",
+]);
+
+const AL_570_TABLES = new Set(["private.party_kind_donor_exclusions"]);
+
 function reviewer(table: string) {
+  if (AL_570_TABLES.has(table)) {
+    return /^AL-570 party-kind fill review, 2026-12-29$/;
+  }
+
+  if (AL_2266_TABLES.has(table)) {
+    return /^AL-2266 database security review, 2026-12-28$/;
+  }
+
   if (WP3A_ENTITY_TABLES.has(table)) {
     return /^Coordinator's WP3a-1 council, 2026-11-21$/;
   }
@@ -131,7 +171,9 @@ describe(LIST, () => {
         "code_paths",
         "reviewed_by",
       ]);
-      expect(e.table, e.table).toMatch(/^[a-z][a-z0-9_]*$/);
+      expect(e.table, e.table).toMatch(
+        /^(?:(?:authz|private|platform)\.)?[a-z][a-z0-9_]*$/,
+      );
       expect(["service_role_needed", "deny_by_default"], e.table).toContain(
         e.outcome,
       );
@@ -148,7 +190,7 @@ describe(LIST, () => {
       .filter(
         (t) =>
           !new RegExp(
-            `CREATE TABLE (IF NOT EXISTS )?(public\\.)?"?${t}"?[\\s(]`,
+            `CREATE TABLE (IF NOT EXISTS )?(public\\.)?"?${t.replace(".", "\\.")}"?[\\s(]`,
             "i",
           ).test(migrationSql),
       );
@@ -183,7 +225,7 @@ describe(LIST, () => {
     expect(bad).toEqual([]);
   });
 
-  it('names a deny_by_default reach as "none", an existing script line, or a migration-defined DEFINER function', () => {
+  it('names each deny_by_default path as "none", a script line, a function or a view', () => {
     const bad: string[] = [];
 
     for (const e of doc.entries.filter(
@@ -191,19 +233,35 @@ describe(LIST, () => {
     )) {
       for (const p of e.code_paths) {
         const ref = fileRef(p);
-        const definer = DEFINER.exec(p);
+        const routine = ROUTINE.exec(p);
 
         let ok = false;
 
         if (p === "none") {
           ok = e.code_paths.length === 1;
+        } else if (ref?.[0] === "scripts/db/backfill-donor-giving.mjs") {
+          const call = BACKFILL_CALLS.get(e.table);
+          ok =
+            !!call &&
+            read(ref[0]).split("\n")[ref[1] - 1]?.includes(call) === true;
         } else if (ref) {
           ok =
             existsSync(path.join(root, ref[0])) &&
             read(ref[0]).includes(e.table);
-        } else if (definer) {
+        } else if (
+          p === "tenant_guard.mail_gateway_anchors (view, owner postgres)"
+        ) {
+          ok =
+            e.table === "private.login_address_changes" &&
+            /VIEW\s+tenant_guard\.mail_gateway_anchors\b/i.test(migrationSql);
+        } else if (
+          routine &&
+          (routine[3] === "DEFINER" ||
+            AL_2266_TABLES.has(e.table) ||
+            AL_570_TABLES.has(e.table))
+        ) {
           ok = new RegExp(
-            `FUNCTION\\s+${definer[1]}\\.${definer[2]}\\s*\\(`,
+            `FUNCTION\\s+${routine[1]}\\.${routine[2]}\\s*\\(`,
             "i",
           ).test(migrationSql);
         }

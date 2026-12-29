@@ -1,6 +1,18 @@
 {
-  "description": "Signed-in policies in public that carry no request-tenant condition, or that reach their tenant through a parent row, each reviewed, pinned to its deparsed text, its command, its sorted roles and whether it is permissive, and named with the package that ends it. The catalog gate (scripts/verify/tenant-rls-catalog.mjs) fails any other signed-in policy of a tenant table without the condition, any signed-in policy that is not listed here on a table that reaches its tenant through a parent (PARENT_SCOPED_POLICY_NOT_PINNED), a listed policy whose text, command, roles or kind changes (POLICY_EXCEPTION_CHANGED) and a listed policy that is gone (POLICY_EXCEPTION_STALE). See docs/security/tenant-policy-activation-review.md, section 3, the coordinator's rulings of 19 November 2026 on its questions 3 and 4, and the council's R3.",
+  "description": "Signed-in policies in the covered schemas that carry no request-tenant condition, or that reach their tenant through a parent row, each reviewed, pinned to its deparsed text, its command, its sorted roles and whether it is permissive, and named with the package that ends it. The catalog gate (scripts/verify/tenant-rls-catalog.mjs) fails any other signed-in policy of a tenant table without the condition, any signed-in policy that is not listed here on a table that reaches its tenant through a parent (PARENT_SCOPED_POLICY_NOT_PINNED), a listed policy whose text, command, roles or kind changes (POLICY_EXCEPTION_CHANGED) and a listed policy that is gone (POLICY_EXCEPTION_STALE). See docs/security/tenant-policy-activation-review.md, section 3, the coordinator's rulings of 19 November 2026 on its questions 3 and 4, and the council's R3.",
   "entries": [
+    {
+      "table": "authz.memberships",
+      "policy": "authz memberships select own",
+      "cmd": "SELECT",
+      "roles": ["authenticated"],
+      "permissive": true,
+      "using": "(user_id = auth.uid())",
+      "check": null,
+      "reason": "A person must see their own memberships across organizations to choose one. The user ID check excludes everyone else's memberships.",
+      "ends": "Permanent while organization selection requires the caller's memberships",
+      "ruling": "AL-2266 own-membership read"
+    },
     {
       "table": "field_policies",
       "policy": "field_policies_read",

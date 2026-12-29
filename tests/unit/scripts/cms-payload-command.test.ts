@@ -13,6 +13,8 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { CMS_CATALOG_SQL } from "../../../scripts/lib/catalog-cms.mjs";
+
 const temporaryRoots: string[] = [];
 
 afterEach(() => {
@@ -66,7 +68,8 @@ import {appendFileSync} from 'node:fs';
 const realSpawnSync=childProcess.spawnSync;
 childProcess.spawnSync=(command,args=[],options={})=>{
   // A test's fake psql runs for real, so the marker it reports is read.
-  if(process.env.PSQL_BIN&&command===process.env.PSQL_BIN)return realSpawnSync(command,args,options);
+  const catalog = args.includes(${JSON.stringify(CMS_CATALOG_SQL)});
+  if(process.env.PSQL_BIN&&command===process.env.PSQL_BIN&&!catalog)return realSpawnSync(command,args,options);
   // Review N6: a hosted address makes the CMS builder ask psql's version first.
   if(args[0]==='--version')return {status:0,stdout:'psql (PostgreSQL) 17.11\\n',stderr:''};
   const env=options.env??{};
@@ -76,6 +79,21 @@ childProcess.spawnSync=(command,args=[],options={})=>{
     payloadDatabaseUri:env.PAYLOAD_DATABASE_URI??null,
     hasMigrationUri:'PAYLOAD_MIGRATION_DATABASE_URI' in env,
   })+String.fromCharCode(10));
+  if (catalog) {
+    if (process.env.NO_CMS_ANSWER) return {status:0,stdout:"",stderr:""};
+    const owner = "cms_owner";
+    const rows = [
+      {kind:"role",name:owner,bypass:false},
+      {kind:"role",name:"cms_runtime",bypass:false},
+      {kind:"schema",name:"cms",owner}
+    ];
+    if (!process.env.EMPTY_CMS) rows.push({kind:"table",name:"cms.payload_migrations",owner,scoped:false});
+    if (process.env.EXTRA_CMS) rows.push({kind:"table",name:"cms.extra",owner,scoped:false});
+    return {status:0,stdout:JSON.stringify(rows),stderr:""};
+  }
+  if (args.includes("--json") && options.stdio === "inherit") {
+    process.stdout.write('{"ok":true}\\n');
+  }
   return {status:0,stdout:'{}',stderr:''};
 };
 syncBuiltinESMExports();
@@ -338,6 +356,69 @@ describe("Payload CLI migration preflight", () => {
     },
   );
 
+  it.each([
+    [
+      "EMPTY_CMS",
+      "CMS_NOT_INSTALLED cms.payload_migrations",
+      /Payload did not create its ledger/,
+    ],
+    [
+      "EXTRA_CMS",
+      "CMS_TENANT_MISSING cms.extra",
+      /version_tenant.*scripts\/lib\/catalog-cms\.mjs/,
+    ],
+    [
+      "NO_CMS_ANSWER",
+      "The CMS catalog query returned no answer",
+      /^The CMS catalog query returned no answer$/m,
+    ],
+  ] as const)(
+    "checks the resulting schema after Payload succeeds with %s",
+    (mode, failure, reason) => {
+      const result = runCommand(["migrate"], {
+        ...CA_ENV,
+        CMS_HOSTED_MIGRATION_REF: "fixture",
+        [mode]: "1",
+      });
+
+      expect(result.childSpawned).toBe(true);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(failure);
+      expect(result.stderr).toContain("Payload has already saved its changes");
+
+      expect(result.stderr).toMatch(reason);
+    },
+  );
+
+  it.each(["--help", "-h"])(
+    "skips the catalog when migrate prints %s",
+    (flag) => {
+      const result = runCommand(["migrate", flag], {
+        ...CA_ENV,
+        CMS_HOSTED_MIGRATION_REF: "fixture",
+        EXTRA_CMS: "1",
+      });
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.childSpawned).toBe(true);
+      expect(result.stdout).not.toContain("CMS catalog gate");
+      expect(result.stderr).not.toContain("CMS catalog gate");
+    },
+  );
+
+  it("keeps stdout valid JSON and writes catalog gate status to stderr for --json migrate", () => {
+    const result = runCommand(["--json", "migrate"], {
+      ...CA_ENV,
+      CMS_HOSTED_MIGRATION_REF: "fixture",
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.childSpawned).toBe(true);
+    expect(result.stdout).not.toContain("CMS catalog gate");
+    expect(JSON.parse(result.stdout)).toEqual({ ok: true });
+    expect(result.stderr).toContain("PASS: CMS catalog gate checked 1 tables.");
+  });
+
   it("migrates a loopback database as cms_owner without a password", () => {
     const result = runCommand(["migrate"], {
       PAYLOAD_DATABASE_URI:
@@ -399,6 +480,29 @@ process.stdout.write(sql.includes("to_regprocedure") ? "t\\n" : ${JSON.stringify
           expect(result.payloadSpawn?.args).toContain(command);
           expect(result.payloadSpawn?.payloadDatabaseUri).toContain(
             "options=-c%20role%3Dcms_owner",
+          );
+        },
+      );
+
+      it.each([
+        ["migrate:down", 0],
+        ["migrate:reset", 0],
+        ["migrate:fresh", 1],
+        ["migrate:refresh", 1],
+      ] as const)(
+        "runs the catalog only after commands that rebuild Payload, %s",
+        (command, status) => {
+          const result = runCommand([command], {
+            PAYLOAD_DATABASE_URI: LOOPBACK,
+            PAYLOAD_MIGRATION_DATABASE_URI: "",
+            PSQL_BIN: fakePsql("disposable"),
+            EXTRA_CMS: "1",
+          });
+
+          expect(result.childSpawned).toBe(true);
+          expect(result.status, result.stderr).toBe(status);
+          expect(result.stderr.includes("CMS_TENANT_MISSING cms.extra")).toBe(
+            status === 1,
           );
         },
       );
