@@ -987,6 +987,9 @@ export async function routeReadyInboundEmail(
           inboundEmailRowId: row.id,
           dispatchRequestId: input.dispatchRequestId,
           inboxId: decision.inboxId,
+          checkSavedRoute:
+            decision.source === "saved_route" ||
+            decision.source === "domain_default",
           fromAddress: row.from_email,
           fromName: null,
           toAddresses: row.to_recipients,

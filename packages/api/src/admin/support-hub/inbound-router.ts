@@ -64,6 +64,7 @@ export const inboundEmailEnvelopeSchema = z.object({
   resendEmailId: z.string().min(1),
   inboundEmailRowId: z.string().min(1).nullable().optional(),
   dispatchRequestId: z.string().min(1).optional(),
+  checkSavedRoute: z.boolean().optional(),
   inboxId: z.string().min(1).nullable(),
   fromAddress: z.string().min(1),
   fromName: z.string().min(1).nullable().optional(),
@@ -239,6 +240,7 @@ export async function routeInboundToSupportHub(
     ? await client.rpc("inbound_email_route_dispatch", {
         ...args,
         p_dispatch_request_id: parsed.data.dispatchRequestId,
+        p_check_saved_route: parsed.data.checkSavedRoute ?? false,
       })
     : await client.rpc("inbound_email_route_to_support_hub", args);
 

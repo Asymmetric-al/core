@@ -3382,15 +3382,21 @@ describe.skipIf(!ADMIN_URL)(
         [active, second, `second@${active}.example`, `other@${active}.example`],
       );
 
-      const save = async (inbox: string, messageId = mail.id) => {
+      const save = async (
+        inbox: string,
+        messageId = mail.id,
+        scope: "recipient" | "domain_default" = "recipient",
+      ) => {
         const saved = await session.rpc(
           "support_save_inbound_route_and_resume",
           {
             p_tenant_id: active,
             p_inbound_email_id: messageId,
             p_inbox_id: inbox,
-            p_scope: "recipient",
-            p_match_value: mail.recipient,
+            p_scope: scope,
+            p_match_value:
+              scope === "recipient" ? mail.recipient : `${active}.example`,
+            p_domain_default_confirmed: scope === "domain_default",
           },
         );
 
@@ -3544,6 +3550,95 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
             [active],
+          );
+        }
+      }),
+    );
+
+    it.each([
+      ["recipient", "recipient"],
+      ["domain_default", "recipient"],
+      ["domain_default", "domain_default"],
+    ] as const)(
+      "rechecks a shared %s redirected by a %s save on another email and ignores an invalid CC",
+      tracked(async (scope, redirect) => {
+        const { mail, router, first, second, save } = await sharedRoute();
+
+        try {
+          await db.query(
+            "UPDATE public.support_inboxes SET inbound_address = $3 WHERE tenant_id = $1 AND id = $2",
+            [active, first, `direct@${active}.example`],
+          );
+          await webhook(mail);
+          await pendingReviewFor(requiredFixture(sent()[0]));
+          const ignored = `ｘ@${active}.example`;
+
+          await db.query(
+            "UPDATE public.email_inbound_messages SET cc_recipients = ARRAY[$2]::text[] WHERE id = $1",
+            [mail.id, ignored],
+          );
+          await db.query(
+            "INSERT INTO public.support_inbound_routes(tenant_id, scope, match_value, inbox_id, is_active) VALUES ($1, 'recipient', $2, $3, true)",
+            [active, ignored, first],
+          );
+
+          const original = await save(first, mail.id, scope);
+          await scan();
+
+          const delivery = requiredFixture(
+            sent().find(
+              (event) =>
+                event.dispatchRequestId === readRowId(original.primary_request),
+            ),
+          );
+
+          const other = await store(active);
+
+          wire.decide.mockImplementationOnce(async () => {
+            await save(second, other.id, redirect);
+
+            return {
+              kind: "inbox",
+              inboxId: first,
+              source: scope === "recipient" ? "saved_route" : "domain_default",
+            };
+          });
+          wire.route.mockImplementation(router.routeInboundToSupportHub);
+          expect((await work(delivery)).error).toMatchObject({
+            message: "inbound_routing_failed",
+          });
+          expect(transportFailures.splice(0)).toMatchObject([
+            { code: "40001", message: "inbound_saved_route_changed" },
+          ]);
+          await expect(supportRows(active)).resolves.toEqual({
+            messages: 0,
+            conversations: 0,
+          });
+
+          wire.decide.mockResolvedValueOnce({
+            kind: "inbox",
+            inboxId: second,
+            source: redirect === "recipient" ? "saved_route" : "domain_default",
+          });
+          expect((await work(delivery)).result).toMatchObject({
+            routing: { status: "routed" },
+          });
+
+          const delivered = await db.query(
+            "SELECT inbox_id FROM public.support_conversations WHERE tenant_id = $1",
+            [active],
+          );
+
+          expect(delivered.rows).toEqual([{ inbox_id: second }]);
+        } finally {
+          await clearSupport(active);
+          await db.query(
+            "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
+            [active],
+          );
+          await db.query(
+            "UPDATE public.support_inboxes SET inbound_address = $3 WHERE tenant_id = $1 AND id = $2",
+            [active, first, mail.recipient],
           );
         }
       }),
