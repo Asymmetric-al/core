@@ -67,8 +67,10 @@ export function serveTaskApi(tasks: readonly Task[] = []) {
     writes: new Array<Write>(),
     keys: new Array<string | null>(),
     heldReads: new Array<Held>(),
+    heldCounts: new Array<Held>(),
     heldWrites: new Array<Held>(),
     holdReads: false,
+    holdCounts: false,
     holdWrites: false,
     read: undefined as ((path: string) => Response) | undefined,
     write: (_write: Write): Response => Response.json({ ok: true }),
@@ -97,7 +99,12 @@ export function serveTaskApi(tasks: readonly Task[] = []) {
     if (isTaskCountsRead(path, method)) {
       server.counts.push(path);
 
-      return server.read?.(path) ?? taskCountsAnswer(path, server.tasks);
+      const usual = () =>
+        server.read?.(path) ?? taskCountsAnswer(path, server.tasks);
+
+      return server.holdCounts
+        ? await held(path, init, usual, server.heldCounts)
+        : usual();
     }
 
     if (isTaskViewRead(path, method)) {
