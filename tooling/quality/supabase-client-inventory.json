@@ -290,6 +290,15 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/src/admin/imports-migration/signed-in-import-status.ts",
+    "scope": "production",
+    "line": 38,
+    "column": 23,
+    "kind": "call",
+    "name": "createClient",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/src/admin/imports-migration/signed-in-switches.ts",
     "scope": "production",
     "line": 12,
@@ -13391,6 +13400,16 @@
     "kind": "call",
     "name": "caller",
     "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2580/status.acceptance.test.ts",
+    "scope": "test",
+    "line": 127,
+    "column": 9,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/eve-run-ids.realstack.acceptance.test.ts",
