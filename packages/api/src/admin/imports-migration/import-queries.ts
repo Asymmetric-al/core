@@ -342,6 +342,7 @@ function endedNotice(
 
 const unnamed = (found: FoundImport): FoundImport => ({
   ...found,
+  started_by_name: null,
   stopped_for: null,
   waits_for: found.waits_for && { ...found.waits_for, started_by: null },
 });
@@ -2001,11 +2002,13 @@ export function createImportQueries({
       return undefined;
     }
 
+    const named = hidden ? unnamed(found) : found;
+
     return {
       outcome: "found",
       id: record.id,
       name: record.name,
-      startedBy: found.started_by_name ?? LIST_WORDS.noStarterName,
+      startedBy: named.started_by_name ?? LIST_WORDS.noStarterName,
       followOnly: !prepares && !run.allowed && run.reason === "not_held",
       kind: { kind, label: KIND_WORDS[kind] },
       status: { code: status, label: STATUS_WORDS[status] },
@@ -2045,7 +2048,7 @@ export function createImportQueries({
           : undefined,
       confirmUnchecked:
         mayRun?.allowed === false && mayRun.reason !== "not_held",
-      notice: await noticeFor(caller, hidden ? unnamed(found) : found, {
+      notice: await noticeFor(caller, named, {
         filing,
         mayPrepare: prepares,
       }),
