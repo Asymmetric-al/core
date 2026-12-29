@@ -774,7 +774,11 @@ describe.skipIf(!READY)(
       expect((await elsewhere.auth.getUser()).error).toBeNull();
 
       const chosen = phrase();
-      expect((await land(owner, link, chosen)).status).toBe(409);
+      const held = await land(owner, link, chosen);
+      expect(held.status).toBe(409);
+      await expect(held.text()).resolves.toContain(
+        "We’re still finishing your account. Try again in a moment.",
+      );
       expect(authCookies(owner)).toEqual([]);
       await expect(signsIn(email, chosen)).resolves.toBe(false);
       await reservationRunsOut(email);
