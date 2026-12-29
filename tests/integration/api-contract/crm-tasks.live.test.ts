@@ -182,7 +182,7 @@ describeLive("AL-612 CRM tasks route through PostgREST", (stack) => {
       await seedRow({
         tenantId: tenant.tenantId,
         summary: literalSummary,
-        issueType: "payment_dispute",
+        issueType: "receipt_failed",
         urgency: "high",
         status: "open",
         assigneeProfileId: ownerProfileId,
@@ -191,6 +191,18 @@ describeLive("AL-612 CRM tasks route through PostgREST", (stack) => {
         lastSeenAt: "2026-12-25T10:00:00Z",
       }),
     ];
+
+    await seedRow({
+      tenantId: tenant.tenantId,
+      summary: "Finance-gated dispute hidden from general staff",
+      issueType: "payment_dispute",
+      urgency: "critical",
+      status: "open",
+      assigneeProfileId: ownerProfileId,
+      dueAt: "2026-12-29T11:00:00Z",
+      firstSeenAt: "2026-12-24T10:00:00Z",
+      lastSeenAt: "2026-12-29T11:00:00Z",
+    });
 
     const [aId, bId, thaiId, , literalId] = rows;
     assert.isDefined(aId);

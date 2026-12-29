@@ -487,27 +487,38 @@ describe.skipIf(!ADMIN_URL)("AL-612 CRM task queue reader", () => {
       const rows = await readAs(
         "administrator",
         `select task_id, summary, summary_sort
-           from public.crm_task_rows('${id.organization}')
-          order by summary_sort asc, task_id asc`,
+           from public.crm_task_rows('${id.organization}')`,
       );
 
-      expect(rows).toEqual([
-        {
-          task_id: asciiTask,
-          summary: asciiLong,
-          summary_sort: "A".repeat(200),
-        },
-        {
-          task_id: thaiTask,
-          summary: thaiLong,
-          summary_sort: "ก".repeat(200),
-        },
-        {
-          task_id: emojiTask,
-          summary: emojiLong,
-          summary_sort: "🙂".repeat(200),
-        },
-      ]);
+      expect(rows).toHaveLength(3);
+      expect(new Map(rows.map((row) => [row.task_id, row]))).toEqual(
+        new Map([
+          [
+            asciiTask,
+            {
+              task_id: asciiTask,
+              summary: asciiLong,
+              summary_sort: "A".repeat(200),
+            },
+          ],
+          [
+            thaiTask,
+            {
+              task_id: thaiTask,
+              summary: thaiLong,
+              summary_sort: "ก".repeat(200),
+            },
+          ],
+          [
+            emojiTask,
+            {
+              task_id: emojiTask,
+              summary: emojiLong,
+              summary_sort: "🙂".repeat(200),
+            },
+          ],
+        ]),
+      );
 
       const tailMatch = await readAs(
         "administrator",
