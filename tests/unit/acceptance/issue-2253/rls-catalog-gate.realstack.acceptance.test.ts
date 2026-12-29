@@ -645,6 +645,42 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("AL-2266 admits the installed, owner-only receipt cleanup trigger", async () => {
+      await expect(cmsFacts()).resolves.toEqual([]);
+    });
+
+    it.each([
+      "alter function cms.prune_save_receipts() owner to postgres",
+      "alter function cms.prune_save_receipts() reset search_path",
+      "alter function cms.prune_save_receipts() security invoker",
+      "alter function cms.prune_save_receipts() stable",
+      "grant execute on function cms.prune_save_receipts() to cms_runtime",
+      "grant execute on function cms.prune_save_receipts() to public",
+      "grant update on cms.save_receipts to cms_runtime",
+      "grant update (saved_at) on cms.save_receipts to cms_runtime",
+      "revoke delete on cms.save_receipts from cms_runtime",
+      "alter table cms.save_receipts disable trigger prune_save_receipts",
+      "drop trigger prune_save_receipts on cms.save_receipts",
+      "create trigger second_use after insert on cms.gate_collection for each row execute function cms.prune_save_receipts()",
+      "create or replace trigger prune_save_receipts before insert on cms.save_receipts for each row execute function cms.prune_save_receipts()",
+      `create or replace function cms.prune_save_receipts() returns trigger
+       language plpgsql security definer set search_path = ''
+       as 'begin return null; end;'`,
+    ])(
+      "AL-2266 refuses drift in the receipt cleanup trigger (%s)",
+      async (sql) => {
+        await tx(db, async () => {
+          await db.query(collection + sql);
+          await expect(cmsFacts()).resolves.toContainEqual(
+            expect.objectContaining({
+              code: "CMS_DEFINER",
+              table: "cms.prune_save_receipts()",
+            }),
+          );
+        });
+      },
+    );
+
     it("AL-2266 rejects CMS security definers", async () => {
       await tx(db, async () => {
         await db.query(

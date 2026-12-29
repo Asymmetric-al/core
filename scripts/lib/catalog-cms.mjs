@@ -20,6 +20,47 @@ export const CMS_CATALOG_SQL = `with recursive
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'cms' and c.relkind in ('r','p','f','v','m','S')
   ),
+  -- AL-1347 needs FOR UPDATE SKIP LOCKED without granting UPDATE to cms_runtime.
+  -- Pin the trigger from 20261228_151623_save_receipts, including its only use.
+  receipt_pruner as (
+    select p.oid
+    from pg_proc p
+    join pg_language l on l.oid = p.prolang
+    join pg_trigger t on t.tgfoid = p.oid
+    join relations c on c.oid = t.tgrelid
+    where p.pronamespace = to_regnamespace('cms') and p.proname = 'prune_save_receipts'
+      and p.prokind = 'f' and p.pronargs = 0 and p.prorettype = 'trigger'::regtype
+      and p.provolatile = 'v' and p.proparallel = 'u' and not p.proleakproof
+      and p.prosecdef and p.proowner = c.relowner and pg_get_userbyid(p.proowner) = 'cms_owner'
+      and l.lanname = 'plpgsql' and p.proconfig = array['search_path=""']
+      and encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') =
+          '03d9a6995686a0a6c7c4eac80c36e6c7ec1d25a2f3187c340471121439849c9e'
+      and not exists (
+        select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+        where a.grantee <> p.proowner
+      )
+      and c.relname = 'save_receipts' and c.relkind = 'r'
+      and t.tgname = 'prune_save_receipts' and t.tgtype = 5 -- AFTER INSERT FOR EACH ROW
+      and t.tgenabled = 'O' and not t.tgisinternal and t.tgconstraint = 0
+      and t.tgnargs = 0 and t.tgqual is null
+      and not exists (select from pg_trigger other where other.tgfoid = p.oid and other.oid <> t.oid)
+      and array(
+        select a.privilege_type from aclexplode(c.relacl) a
+        where pg_get_userbyid(a.grantee) = 'cms_runtime' order by 1
+      ) = array['DELETE','INSERT','SELECT']
+      and not exists (select from aclexplode(c.relacl) a where a.grantee <> c.relowner and a.is_grantable)
+      and not exists (
+        select from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attacl is not null
+      )
+  ),
+  rejected_definers(name) as (
+    select format('cms.%I(%s)', p.proname, pg_get_function_identity_arguments(p.oid))
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'cms' and p.prosecdef and not exists (select from receipt_pruner r where r.oid = p.oid)
+    union
+    select 'cms.prune_save_receipts()'
+    where to_regclass('cms.save_receipts') is not null and not exists (select from receipt_pruner)
+  ),
   scoped(oid) as (
     select c.oid from relations c join pg_attribute a on a.attrelid = c.oid
     where c.relkind in ('r','p','f') and not a.attisdropped and a.attnum > 0
@@ -59,9 +100,7 @@ export const CMS_CATALOG_SQL = `with recursive
     where (r.rolname in ('cms_owner','cms_runtime') and member.rolname <> 'postgres')
        or member.rolname in ('cms_owner','cms_runtime')
     union all
-    select jsonb_build_object('kind','definer','name',format('cms.%I(%s)',p.proname,pg_get_function_identity_arguments(p.oid)))
-    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'cms' and p.prosecdef
+    select jsonb_build_object('kind','definer','name',name) from rejected_definers
     union all
     select jsonb_build_object('kind','grant','name',r.rolname,'grantee',member.rolname,'privilege','MEMBER')
     from pg_roles member cross join pg_roles r
@@ -108,7 +147,13 @@ export function evaluateCmsCatalog(rows, requirePayload = false) {
     }
 
     if (row.kind === "definer") {
-      fail("CMS_DEFINER", row.name, "CMS functions must run as the caller");
+      fail(
+        "CMS_DEFINER",
+        row.name,
+        row.name === "cms.prune_save_receipts()"
+          ? "expected the reviewed save receipt trigger, owner, body and grants"
+          : "CMS functions must run as the caller",
+      );
       continue;
     }
 
