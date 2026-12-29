@@ -26,7 +26,7 @@ import {
   WRITE_VISIBLE_TEXT,
 } from "./tenancy/navigation-rules";
 import { pageProseRefusals } from "./page-prose";
-import { projectCards, repeaterProblem } from "./page-repeaters";
+import { projectCards, repeaterPublishProblem } from "./page-repeaters";
 import { sectionProblem, unsupportedSection } from "./section-rules";
 import { navigationLinkLabel } from "./tenancy/refusal";
 
@@ -511,17 +511,13 @@ function serializeBlock(
   block: JsonBodyValue,
   ctx: SerializeContext,
   index: number,
-): JsonBodyObject | null {
+): JsonBodyObject {
   if (!isJsonBodyRecord(block)) {
     throw new Error(unsupportedSection(""));
   }
 
   const problem =
-    sectionProblem(block, index) ??
-    repeaterProblem(
-      block,
-      block.schemaVersion === undefined ? block : undefined,
-    )?.message;
+    sectionProblem(block, index) ?? repeaterPublishProblem(block, index);
 
   if (problem) {
     throw new Error(problem);
@@ -529,13 +525,17 @@ function serializeBlock(
 
   const blockType = isString(block.blockType) ? block.blockType : "";
 
+  function missing(field: string, repair: string): never {
+    throw new Error(
+      `Section ${index + 1} > ${field} — ${repair} or remove this section.`,
+    );
+  }
+
   switch (blockType) {
     case "hero": {
-      const headline = optionalText(block.headline);
-
-      if (!headline) {
-        return null;
-      }
+      const headline =
+        optionalText(block.headline) ??
+        missing("Hero > Headline", "Write a headline");
 
       const bgId = normalizeUuid(block.backgroundImage);
 
@@ -591,11 +591,9 @@ function serializeBlock(
         ? `Rich-text block "${heading}"`
         : "Rich-text block";
 
-      const body = sanitizeRichText(block.body, ctx, label);
-
-      if (!body) {
-        return null;
-      }
+      const body =
+        sanitizeRichText(block.body, ctx, label) ??
+        missing("Rich Text > Body", "Add content");
 
       return {
         blockType: "rich-text",
@@ -605,11 +603,9 @@ function serializeBlock(
     }
 
     case "media-feature": {
-      const mediaId = normalizeUuid(block.media);
-
-      if (!mediaId) {
-        return null;
-      }
+      const mediaId =
+        normalizeUuid(block.media) ??
+        missing("Media Feature > Media", "Choose an image");
 
       ctx.mediaIds.add(mediaId);
 
@@ -624,13 +620,17 @@ function serializeBlock(
     }
 
     case "call-to-action": {
-      const headline = optionalText(block.headline);
-      const buttonLabel = optionalText(block.buttonLabel);
-      const typedHref = optionalText(block.buttonHref);
+      const headline =
+        optionalText(block.headline) ??
+        missing("Call To Action > Headline", "Write a headline");
 
-      if (!headline || !buttonLabel || !typedHref) {
-        return null;
-      }
+      const buttonLabel =
+        optionalText(block.buttonLabel) ??
+        missing("Call To Action > Button text", "Add button text");
+
+      const typedHref =
+        optionalText(block.buttonHref) ??
+        missing("Call To Action > Button link", "Add a button link");
 
       const shownName = buttonLabel.trim() || headline.trim();
 
@@ -753,12 +753,13 @@ function serializeBlock(
     }
 
     case "testimonial": {
-      const quote = optionalText(block.quote);
-      const attribution = optionalText(block.attribution);
+      const quote =
+        optionalText(block.quote) ??
+        missing("Testimonial > Quote", "Write a quote");
 
-      if (!quote || !attribution) {
-        return null;
-      }
+      const attribution =
+        optionalText(block.attribution) ??
+        missing("Testimonial > Attribution", "Name the person quoted");
 
       return {
         blockType: "testimonial",
@@ -831,7 +832,12 @@ export function serializePageForPublish(
   const [problem] = pageProseRefusals(doc);
 
   if (problem) {
-    throw new Error(problem.message);
+    const location =
+      problem.path === "content"
+        ? "Body text"
+        : `Section ${Number(problem.path.split(".")[1]) + 1} > Rich Text > Body`;
+
+    throw new Error(`${location} — ${problem.message}`);
   }
 
   const path = normalizeSitePagePath(doc.slug);
@@ -894,11 +900,9 @@ export function serializePageForPublish(
 
   const rawLayout = isJsonBodyArray(doc.layout) ? doc.layout : [];
 
-  const blocks = rawLayout.flatMap((block, index) => {
-    const serialized = serializeBlock(block, ctx, index);
-
-    return serialized ? [serialized] : [];
-  });
+  const blocks = rawLayout.map((block, index) =>
+    serializeBlock(block, ctx, index),
+  );
 
   const legacyContentFallback = doc.legacyContentFallback === true;
 

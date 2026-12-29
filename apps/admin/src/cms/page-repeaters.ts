@@ -138,7 +138,11 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
   const { name, rows, fields } = limits[type];
 
   if (!isJsonBodyArray(block.items) || block.items.length === 0) {
-    return { field: "items", message: `${name} needs at least one item.` };
+    return {
+      field: "items",
+      message: `${name} needs at least one item.`,
+      repair: "Add at least one item.",
+    };
   }
 
   const parsed = repeaters.safeParse(block);
@@ -159,6 +163,7 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
     return {
       field: issue?.path.join(".") ?? "",
       message: `${name} — ${message}`,
+      repair: issue?.message === blank ? blank : reason,
     };
   }
 
@@ -168,7 +173,11 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
   const count = isJsonBodyArray(previous?.items) ? previous.items.length : 0;
 
   if (block.items.length > Math.max(rows, count)) {
-    return { field: "items", message: `Use up to ${rows} items in ${name}.` };
+    return {
+      field: "items",
+      message: `Use up to ${rows} items in ${name}.`,
+      repair: `Use up to ${rows} items.`,
+    };
   }
 
   for (const [field, max] of [
@@ -179,6 +188,7 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
       return {
         field,
         message: `Keep the ${name} ${field} to ${max} characters or fewer.`,
+        repair: `Use ${max} characters or fewer.`,
       };
     }
   }
@@ -207,12 +217,62 @@ export function repeaterProblem(block: JsonBodyObject, saved?: JsonBodyObject) {
         return {
           field: `items.${index}.${field}`,
           message: `Keep the ${fieldName(field)} in ${name} item ${index + 1} to ${max} characters or fewer.`,
+          repair: `Use ${max} characters or fewer.`,
         };
       }
     }
   }
 
   return null;
+}
+
+const fieldLabels = new Map([
+  ["items", "Items"],
+  ["heading", "Heading"],
+  ["introduction", "Introduction"],
+  ["title", "Title"],
+  ["text", "Text"],
+  ["buttonHref", "Link address"],
+  ["buttonLabel", "Link label"],
+  ["openInNewTab", "Open in a new tab"],
+  ["question", "Question"],
+  ["answer", "Answer"],
+  ["label", "Label"],
+  ["value", "Value"],
+  ["description", "Description"],
+]);
+
+export function repeaterPublishProblem(block: JsonBodyObject, index: number) {
+  const problem = repeaterProblem(
+    block,
+    block.schemaVersion === undefined ? block : undefined,
+  );
+
+  if (!problem) {
+    return null;
+  }
+
+  const [field, row, itemField] = problem.field.split(".");
+  const item = field === "items" && row !== undefined ? Number(row) + 1 : null;
+  const location = [`Section ${index + 1}`];
+
+  if (block.blockType === "cards") {
+    location.push(item === null ? "Cards" : `Card ${item}`);
+  } else {
+    location.push(block.blockType === "faq" ? "FAQ" : "Impact Stats");
+
+    if (item !== null) {
+      location.push(`Item ${item}`);
+    }
+  }
+
+  const label = fieldLabels.get((item === null ? field : itemField) ?? "");
+
+  if (label) {
+    location.push(label);
+  }
+
+  return `${location.join(" > ")} — ${problem.repair ?? problem.message}`;
 }
 
 export function projectCards(

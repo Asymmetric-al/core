@@ -49,6 +49,7 @@ import { HOSTED_LIKE_CREATE_DATABASE } from "../lib/database-locale.mjs";
 import { isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 import { adminAppDir, cmsScriptsDir, repoRoot } from "./lib/paths.mjs";
 import {
+  cmsNameCollisions,
   judgeLedgerKey,
   judgePoolingProbe,
   judgeSuppliedMediaIds,
@@ -56,6 +57,7 @@ import {
   summarizeQualification,
 } from "./lib/qualify-checks.mjs";
 import { startTransactionPooler } from "./lib/transaction-pooler.mjs";
+import { payloadReviewMessage } from "./payload-cohort.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const RESULT_PREFIX = "PAYLOAD_QUALIFICATION_RESULT ";
@@ -941,6 +943,25 @@ async function runChecks(options) {
       },
     );
 
+    const catalog = await admin.query(`
+      SELECT n.nspname AS schema, c.relname AS name, 'table' AS kind
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relkind IN ('r', 'p', 'f')
+      UNION ALL
+      SELECT n.nspname, t.typname, 'enum'
+        FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE t.typtype = 'e'
+    `);
+
+    const collisions = cmsNameCollisions(catalog.rows);
+
+    record(
+      "No CMS table or enum shares a name with a table or enum in another schema",
+      collisions.length === 0 &&
+        catalog.rows.some(({ schema }) => schema === "cms"),
+      { collisions },
+    );
+
     const status = runSync(
       "status",
       process.execPath,
@@ -1364,6 +1385,7 @@ export async function main(argv = process.argv.slice(2)) {
     allowSkips: !options.transactionPooler,
   });
 
+  process.stdout.write(`${payloadReviewMessage()}\n`);
   process.stdout.write(
     `\n${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} skipped\n`,
   );

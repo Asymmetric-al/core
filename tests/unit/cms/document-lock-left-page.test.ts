@@ -250,7 +250,12 @@ const request = async (who: string, headers: Record<string, string>) =>
     user: person(who),
   });
 
-const leave = async (who: string, pageId: string, nth: number) => {
+const leave = async (
+  who: string,
+  pageId: string,
+  nth: number,
+  held?: Where,
+) => {
   await payload.delete({
     collection: LOCKED_DOCUMENTS_SLUG,
     overrideAccess: false,
@@ -260,7 +265,7 @@ const leave = async (who: string, pageId: string, nth: number) => {
     where: {
       "document.relationTo": { equals: "navigation" },
       "document.value": { equals: DOCUMENT },
-      "user.value": { equals: who },
+      ...(held ?? { "user.value": { equals: who } }),
     },
   });
 };
@@ -330,6 +335,22 @@ describe("a check still under way when its page is left (AL-2671 FR-183)", () =>
     await leave("first", PAGE_ONE, 2);
     await check("first", PAGE_ONE, 1);
     expect(created).toEqual([]);
+    expect(holders()).toEqual([]);
+  });
+
+  it.each([
+    ["and", { and: [{ "user.value": { equals: "first" } }] }],
+    ["or", { or: [{ "user.value": { equals: "first" } }] }],
+  ])("notes a release that also has an %s group", async (_group, held) => {
+    await check("first", PAGE_ONE, 3);
+    await leave("first", PAGE_ONE, 2, held);
+    expect(holders()).toEqual(["first"]);
+
+    await leave("first", PAGE_ONE, 4, held);
+    expect(holders()).toEqual([]);
+
+    await check("first", PAGE_ONE, 3);
+    expect(created).toEqual([LOCKED_DOCUMENTS_SLUG]);
     expect(holders()).toEqual([]);
   });
 

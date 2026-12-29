@@ -666,7 +666,10 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await expect(
         layout.getByRole("textbox", { name: /^Link address/ }),
       ).toHaveCount(0);
-      await page.getByRole("button", { name: "Undo removal" }).press("Enter");
+      const undo = page.getByRole("button", { name: "Undo removal" });
+      await expect(undo).toBeFocused();
+      await expect(undo).toHaveAccessibleDescription("Section removed.");
+      await undo.press("Enter");
       const address = layout.getByRole("textbox", { name: /^Link address/ });
       await expect(address).toHaveValue("/about");
       await savedLayout([savedCards, savedQuestions]);

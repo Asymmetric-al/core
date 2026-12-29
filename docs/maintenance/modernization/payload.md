@@ -1,5 +1,47 @@
 # Public Payload v4 checkpoint
 
+The [implementation-start record](../../cms/payload-cohort-qualification.json)
+identifies the current Web Studio pin and its checks, while the AL-1965
+checkpoint below preserves the earlier migration history.
+
+## Changing the pin
+
+Allow **40 to 64 engineering hours** for the move from beta.9 to beta.15
+with a coordinated cutover. The greatest uncertainty is a late save response
+replacing a newer title when the editor returns to a page.
+
+1. Repeat npm and GitHub discovery at release freeze (#1362). Prefer supported
+   stable v4. Check the versioned guide, runtime, peers and provenance, pin
+   every Payload dependency together in admin and refresh the lockfile.
+   Retarget the Drizzle patch unless the unpatched UUID cases and
+   `cms:qualify` pass. Retire `tenancy/filter-groups.ts` only after the
+   unmodified provider respects every group in either order and a late tab
+   close leaves a reopened document locked.
+2. Run `bun install --frozen-lockfile`, `bun run cms:importmap` and
+   `node scripts/cms/run-payload-command.mjs generate:types` twice. Compare
+   outputs, update typed fixtures and check admin types, preferences, theme
+   and REST routes.
+3. Hold an autosave response, type again, leave, return and reload. Verify
+   the visible title, stored title and next save together. Exercise retries,
+   conflicts, unsaved text and two editors.
+4. Rehearse the [row ID migration](https://github.com/payloadcms/payload/blob/v4.0.0-beta.15/docs/migration-guide/v4.mdx)
+   on empty and populated databases. Preserve `cms.navigation_items` item
+   identities, order, links and grants, and compare page and version JSON.
+   Prove backup and restore. Keep the running app compatible with the new
+   schema or arrange an approved pause before converting menu rows.
+5. Run `bun run cms:qualify -- --database=payload_qualification --transaction-pooler`
+   on a fresh local database, then check concurrent saves and browser journeys
+   through publication. Update the reviewed source and run evidence by hand.
+   Run `node scripts/cms/payload-cohort.mjs --write` to refresh local inputs
+   and omit `--write` to verify them. Production admission remains a separate
+   [ADR-0178](../../adr/0178-payload-v4-major-line-commitment-and-release-bound-production-admission.md)
+   decision.
+
+At the release freeze (#1362), run `node scripts/cms/payload-cohort.mjs --release`
+to require a qualification matching the current import map, CMS migrations and runtime.
+
+## AL-1965 checkpoint
+
 Tracking: [AL-1965](https://github.com/Asymmetric-al/core/issues/1965).
 Status: local migration, restore, authenticated browser and clean-install checks
 pass. Full repository and deployed release qualification remain open. Production

@@ -3,11 +3,11 @@
   "reviewedAt": "2026-12-01",
   "baselineCommit": "c4d36cb029121641b8882237632d0d6da434049e",
   "counts": {
-    "canonical": 204,
-    "runtimePerClient": 283,
+    "canonical": 207,
+    "runtimePerClient": 286,
     "lockEntries": 232,
     "outcomes": {
-      "current": 74,
+      "current": 77,
       "excluded": 1,
       "retained-snapshot": 5,
       "unresolved": 7,
@@ -13160,6 +13160,114 @@
           "upstreamPath": "LICENSE",
           "target": ".agents/skills/writing-shape/references/UPSTREAM-LICENSE",
           "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+        }
+      ]
+    },
+    {
+      "name": "design-principles",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored decision skill",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/design-principles/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "d3f16f6ab17fc79a56791ffa0054ca5bf03ea98e9d18c5a7bd960f648772eaaf",
+      "treeHash": "48260a8304219e88d527b6ea17fdb7013ae369e80ab126cf4d25fee42bcc4eb1",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Original Core instructions inspired by Lauren Tan. No vendored payload."
+      ],
+      "evidence": "docs/ai/decision-skill-trials.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/design-principles/SKILL.md",
+          "entrypointSha256": "d3f16f6ab17fc79a56791ffa0054ca5bf03ea98e9d18c5a7bd960f648772eaaf",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/document-authority.md",
+            "docs/ai/rules/agent-skill-routing.md"
+          ],
+          "claim": "Core authorship and routing reviewed 2026-12-29. No upstream freshness claim."
+        }
+      ]
+    },
+    {
+      "name": "project-goals",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored decision skill",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/project-goals/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "b9edc0b97ad1649b92ed3a0c52ffaa0c1f0d5260f26c012513a0d4660b35b251",
+      "treeHash": "919036b4fbae30dc4b69b34861aec398a32a818ae61737fc25e2bc7982133eb2",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Original Core instructions inspired by Lauren Tan. No vendored payload."
+      ],
+      "evidence": "docs/ai/decision-skill-trials.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/project-goals/SKILL.md",
+          "entrypointSha256": "b9edc0b97ad1649b92ed3a0c52ffaa0c1f0d5260f26c012513a0d4660b35b251",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/document-authority.md",
+            "docs/ai/rules/agent-skill-routing.md"
+          ],
+          "claim": "Core authorship and routing reviewed 2026-12-29. No upstream freshness claim."
+        }
+      ]
+    },
+    {
+      "name": "empirical-research",
+      "status": "current",
+      "ownership": "canonical",
+      "authorship": "Core-authored decision skill",
+      "source": "Asymmetric-al/core",
+      "importedRef": null,
+      "examinedRef": null,
+      "sourcePath": "docs/ai/skills/empirical-research/SKILL.md",
+      "rawSkillHash": null,
+      "lockHash": null,
+      "entrypointHash": "f7e01fff5453ab3e35a0d3e2d631ea9f0785dba878851cf99ecb48b175435210",
+      "treeHash": "9385e0b4a6d40b7ae2e23a4fbc4901fa947c6440d452be0e1a282fe3607f2be9",
+      "license": {
+        "identifier": null,
+        "status": "not-established-in-this-review",
+        "noticeFiles": []
+      },
+      "adaptations": [
+        "Original Core instructions inspired by Lauren Tan. No vendored payload."
+      ],
+      "evidence": "docs/ai/decision-skill-trials.md",
+      "reviewEvidence": [
+        {
+          "kind": "Core-source-owned-contract",
+          "path": "docs/ai/skills/empirical-research/SKILL.md",
+          "entrypointSha256": "f7e01fff5453ab3e35a0d3e2d631ea9f0785dba878851cf99ecb48b175435210",
+          "authority": [
+            "AGENTS.md",
+            "docs/ai/document-authority.md",
+            "docs/ai/rules/agent-skill-routing.md"
+          ],
+          "claim": "Core authorship and routing reviewed 2026-12-29. No upstream freshness claim."
         }
       ]
     }

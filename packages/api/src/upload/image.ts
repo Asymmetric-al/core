@@ -17,6 +17,7 @@ import {
   readForm,
 } from "./image-format";
 import type { ProfileImageType } from "./image-format";
+import { logStagingFailure, rejectedUpload } from "./staging-failure-log";
 import { commandClient } from "../posts/command-client";
 import {
   ApiHttpError,
@@ -201,13 +202,15 @@ export async function uploadImage(
 
     const signed = await dependencies.issue(ctx, { assetId });
 
-    const { error: stageError } = await client.storage
+    const staged = await client.storage
       .from(MEDIA_BUCKET)
       .uploadToSignedUrl(signed.stagingPath, signed.token, file, {
         contentType: file.type,
-      });
+      })
+      .catch(rejectedUpload);
 
-    if (stageError) {
+    if (staged.error) {
+      logStagingFailure("donor_avatar", staged.error);
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
 

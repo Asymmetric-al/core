@@ -14,13 +14,11 @@ interface ImportPageProps {
 export const generateMetadata = async () =>
   await dataToolsTitle(DATA_TOOLS_WORDS.imports);
 
-export default async function Page({ params }: ImportPageProps) {
-  const { importId } = await params;
-
+export default function Page({ params }: ImportPageProps) {
   return (
     <DataToolsPage>
       {async ({ binding, subject }) => {
-        const found = await readFoundImport(importId);
+        const found = await readFoundImport((await params).importId);
 
         if (found === undefined) {
           notFound();

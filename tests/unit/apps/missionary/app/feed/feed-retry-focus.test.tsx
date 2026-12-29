@@ -137,4 +137,18 @@ describe("published feed Try again", () => {
     expect(button.getAttribute("aria-disabled")).not.toBe("true");
     expect(screen.getByRole("alert").textContent).toContain("Still failing");
   });
+
+  it("hides previously loaded updates when a refresh fails instead of falling back to stale content (REQ28-Q08)", () => {
+    const view = render(pane({ loading: false, error: null, posts: true }));
+    expect(screen.getByText("A published update")).toBeTruthy();
+
+    view.rerender(
+      pane({ loading: false, error: "Could not refresh updates", posts: true }),
+    );
+    expect(screen.queryByText("A published update")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Could not refresh updates",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
 });

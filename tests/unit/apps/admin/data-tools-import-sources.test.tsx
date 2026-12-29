@@ -21,6 +21,7 @@ import type {
   OutcomesAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -57,7 +58,7 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
   confirm: null,
   notice: null,
   prepared: {
-    file: { name: "People.csv" },
+    file: readFile({ name: "People.csv" }),
     fields: FIELDS,
     sources,
     mapping: {
