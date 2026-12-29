@@ -1241,10 +1241,10 @@ describe.skipIf(!ADMIN_URL)(
         const giftRows = await asCaller(
           db,
           owner,
-          "SELECT id, donor_id FROM public.donations",
+          "SELECT id FROM public.donations",
         );
 
-        expect(giftRows.ok ? giftRows.rows : []).toEqual([]);
+        expect(giftRows).toMatchObject({ ok: true, rows: [] });
 
         const donor = await person(db, A, { link: true, donor: true });
         await role(db, null);

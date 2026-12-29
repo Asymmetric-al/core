@@ -130,11 +130,7 @@ describe.skipIf(!ADMIN_URL)(
               [donors],
             ],
             [
-              "SELECT public.staff_giving_report('missionaries', NULL, NULL) AS answer",
-              [],
-            ],
-            [
-              "SELECT public.staff_giving_report('donors', NULL, NULL) AS answer",
+              "SELECT public.staff_giving_report_snapshot('missionaries') AS answer",
               [],
             ],
             [
@@ -164,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(withReaders[1]?.map(({ ok }) => ok)).toEqual(
-          Array.from({ length: 7 }, () => true),
+          Array.from({ length: 6 }, () => true),
         );
         expect(JSON.stringify(withReaders)).toContain(donors[0]);
       }));
