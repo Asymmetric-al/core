@@ -35,11 +35,13 @@ import {
   createImported,
   handOut,
   IMPORTS,
+  OUTCOMES,
   peopleCount,
   personOf,
   RECEIPTS,
   refused,
   removePeople,
+  REQUESTS,
   runningImport,
   STAGED,
   takeCrmManage,
@@ -379,6 +381,65 @@ describe.skipIf(!ADMIN_URL)(
       await expect(createImported(db, running)).resolves.toEqual(LOST);
       await expect(people(running)).resolves.toBe(1);
     });
+
+    it.each([
+      [
+        "the import names somebody else",
+        `update ${IMPORTS} set acting_profile_id = $2::uuid where id = $1`,
+        ({ world, id }: Running) => ({
+          values: [id, world.personOf(world.B)],
+          profile: world.personOf(world.B),
+        }),
+      ],
+      [
+        "the request names somebody else",
+        `update ${REQUESTS} set context = jsonb_set(context, '{actorId}', to_jsonb($2::text)) where id = $1`,
+        ({ world, request }: Running) => ({
+          values: [request, world.personOf(world.B)],
+          profile: world.personOf(world.A),
+        }),
+      ],
+      [
+        "the request names nobody",
+        `update ${REQUESTS} set context = context - 'actorId' where id = $1`,
+        ({ world, request }: Running) => ({
+          values: [request],
+          profile: world.personOf(world.A),
+        }),
+      ],
+    ])(
+      "names nobody of an ended import when %s, and does again once they agree",
+      async (_, change, disagreeing) => {
+        const { running, replayed } = await closed();
+        const { world, id } = running;
+        const { values, profile } = disagreeing(running);
+
+        const stored = async () =>
+          await valueOf(
+            db,
+            `select jsonb_build_array(
+               (select jsonb_agg(to_jsonb(r) order by r.identity) from ${RECEIPTS} r where r.tenant_id = $1),
+               (select jsonb_agg(to_jsonb(o) order by o.row_number) from ${OUTCOMES} o where o.import_id = $2),
+               (select to_jsonb(i) - 'acting_profile_id' from ${IMPORTS} i where i.id = $2)) as value`,
+            [world.A, id],
+          );
+
+        const [before, counts] = [await stored(), await countsOf(db, world.A)];
+        await db.query("savepoint disagreeing");
+        await changeStored(db, change, values);
+
+        await expect(createImported(db, running, { profile })).resolves.toEqual(
+          UNKNOWN,
+        );
+        await expect(stored()).resolves.toEqual(before);
+        await expect(countsOf(db, world.A)).resolves.toEqual(counts);
+
+        await db.query("rollback to savepoint disagreeing");
+        await expect(createImported(db, running)).resolves.toEqual(replayed);
+        await expect(stored()).resolves.toEqual(before);
+        await expect(countsOf(db, world.A)).resolves.toEqual(counts);
+      },
+    );
 
     it("names nobody who was erased since", async () => {
       const { running } = await closed();

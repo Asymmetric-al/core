@@ -202,7 +202,8 @@ BEGIN
      AND r.id = p_dispatch_request_id
      AND r.workflow_name = 'workflows/chunk.requested'
      AND r.subject_type = 'import'
-     AND r.context ->> 'planRevision' = p_plan_revision::text;
+     AND r.context ->> 'planRevision' = p_plan_revision::text
+     AND r.context ->> 'actorId' = i.acting_profile_id::text;
 
   IF NOT FOUND THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
