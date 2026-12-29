@@ -1618,15 +1618,11 @@ export function createImportQueries({
     { subject, client }: ImportCaller,
     { sourceNamespaceId }: ImportRecord,
   ): Promise<SourcesView | Refused | undefined> => {
-    const fields =
-      owners === undefined
-        ? []
-        : sourceFields(await owners.peopleFields(subject));
-
-    if (fields.length === 0) {
+    if (owners === undefined) {
       return undefined;
     }
 
+    const fields = sourceFields(await owners.peopleFields(subject));
     const listed = await listSourceNamespaces(client, subject.tenantId);
 
     return listed.outcome === "refused"
@@ -1860,12 +1856,13 @@ export function createImportQueries({
 
   const preparedFor = async (
     subject: AccessSubject,
-    { file, confirmed }: ImportRecord,
+    record: ImportRecord,
     mapping: ImportMapping | null,
     showFileName: boolean,
   ): Promise<
     Omit<NonNullable<ImportView["prepared"]>, "file" | "picked" | "sources">
   > => {
+    const { file, confirmed } = record;
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
 
@@ -1883,7 +1880,7 @@ export function createImportQueries({
       mapping:
         mapping === null
           ? undefined
-          : mappingView(mapping, file?.id, fields, subject.personId, locked),
+          : mappingView(mapping, record, fields, subject.personId, locked),
       fields: fields.flatMap((field) =>
         locked.includes(field)
           ? []

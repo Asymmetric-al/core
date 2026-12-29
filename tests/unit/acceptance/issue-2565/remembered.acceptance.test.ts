@@ -4,6 +4,14 @@ import { matchHeaders } from "../../../../packages/api/src/admin/imports-migrati
 import { COMMON_HEADERS } from "../../../../packages/api/src/admin/imports-migration/common-headers";
 import { LABEL_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 
+import { saved, target } from "../issue-2557/harness";
+import {
+  columnsOf,
+  matchedWith,
+  shownImport,
+  stagedImport,
+} from "../issue-2559/harness";
+
 const FIELDS = [
   { key: "first_name", label: "First name", kind: "text" },
   { key: "last_name", label: "Last name", kind: "text" },
@@ -102,6 +110,72 @@ describe("#2565 a remembered mapping", () => {
         saved: { ...SAVED, fields: [null, "retired", "last_name"] },
       }),
     ).toEqual([undefined, undefined, remembered("last_name")]);
+  });
+
+  it("confirms remembered matches alongside a column left out by hand", async () => {
+    const s = await stagedImport();
+    const file = "Name,Phone\nAna,Other";
+    const source = { name: "South list" };
+    const columns = matchedWith({}, ["name", null]);
+    const confirm = { columns, source, rememberSource: true };
+    saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(await columnsOf(s, file)),
+        ...confirm,
+      }),
+    );
+
+    const draft = saved(
+      await s.commands.saveColumns(s.caller(), {
+        ...target(await columnsOf(s, file)),
+        columns: [],
+        source,
+      }),
+    );
+
+    const { mapping } = await shownImport(s, draft.id);
+    expect(mapping.offer).toBeDefined();
+    expect(mapping.columns[1]?.proposed).toBeNull();
+
+    const recorded = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(draft),
+        ...confirm,
+        remembered: mapping.offer,
+      }),
+    );
+
+    const after = await shownImport(s, recorded.id);
+    expect(after.mapping.columns).toMatchObject([
+      { field: "name", proposedAs: "remembered" },
+      { field: null, reason: "not_needed" },
+    ]);
+    expect(after.mapping.columns[1]?.proposedAs).toBeUndefined();
+  });
+
+  it("keeps saved positions and omissions when a template key is repeated", () => {
+    const headers = ["first_name", "last_name", "last_name"];
+
+    const offer = (third: string | null) =>
+      matchHeaders(headers, FIELDS, {
+        current: CURRENT,
+        saved: {
+          ...SAVED,
+          headers,
+          fields: ["first_name", "last_name", third],
+        },
+      });
+
+    expect(offer("other")).toEqual([
+      remembered("first_name"),
+      remembered("last_name"),
+      remembered("other"),
+    ]);
+    expect(offer(null)).toEqual([
+      remembered("first_name"),
+      remembered("last_name"),
+      undefined,
+    ]);
   });
 
   it("keeps an unedited template on its exact keys", () => {

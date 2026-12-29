@@ -664,6 +664,11 @@ export async function realWorld(
 const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
 const WORKFLOWS = [TABLE, LEDGER, "public.workflow_work_claims"];
 
+const REMEMBERED = [
+  "public.imports_migration_remembered_versions",
+  "public.imports_migration_remembered_mappings",
+];
+
 const NAMESPACES = "public.imports_migration_source_namespaces";
 
 const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";
@@ -678,6 +683,7 @@ export async function committedRows(db: Client) {
     ...SWEEP_RECORDS,
     ...FIRST_IMPORTER,
     ...WORKFLOWS,
+    ...REMEMBERED,
     NAMESPACES,
     "public.imports_migration_switch_changes",
     "public.imports_migration_gate_evidence",
@@ -702,6 +708,7 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
     ...REVIEW_RECORDS,
     ...SWEEP_RECORDS,
+    ...REMEMBERED,
     ...RECORDS.toReversed(),
     NAMESPACES,
     ...FIRST_IMPORTER,

@@ -374,7 +374,55 @@ const unfiledOf = ({ row, plans, outcomes, duplicates }: Stored) =>
     },
   );
 
+const memoryColumns = z.array(
+  z.object({
+    header: z.string(),
+    field: z.string().nullable(),
+    refused: z.unknown().optional(),
+  }),
+);
+
+function savedHeaders(
+  row: Row,
+  sourceId: string | null,
+  columns: Json | undefined,
+) {
+  if (sourceId === null) {
+    return null;
+  }
+
+  const parsed = memoryColumns.safeParse(columns).data;
+
+  if (
+    !parsed ||
+    parsed.some(
+      ({ header, refused }) =>
+        refused !== undefined || /^Column [0-9,]+$/u.test(header),
+    )
+  ) {
+    return null;
+  }
+
+  const headers = parsed.map(({ header }) => header);
+  const fields = parsed.map(({ field }) => field);
+  const { tenant_id: tenantId, kind } = row;
+
+  return {
+    key: JSON.stringify([tenantId, kind, sourceId, headers]),
+    saved: {
+      tenantId,
+      kind,
+      sourceId,
+      headers,
+      fields,
+      environment: "preview",
+    },
+  };
+}
+
 const sentChoices = z.object({
+  mappingOnly: z.literal(true).optional(),
+  remembered: z.object({ id: z.guid(), version: whole }).optional(),
   choices: z.literal(true).optional(),
   fileChoice: z.literal(true).optional(),
   resetEdits: z.literal(true).optional(),
@@ -447,6 +495,28 @@ export function memoryWorld(
   const files = memoryFiles(workflows);
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
+
+  const remembered = new Map<
+    string,
+    { id: string; version: number; fields: (string | null)[]; choices: Json }
+  >();
+
+  function offered(row: Row, mapping: JsonObject) {
+    const saved = savedHeaders(row, row.source_namespace_id, mapping.columns);
+    const known = saved ? remembered.get(saved.key) : undefined;
+
+    if (mapping.confirmed === true || saved === null || known === undefined) {
+      return null;
+    }
+
+    return {
+      ...saved.saved,
+      id: known.id,
+      version: known.version,
+      fields: known.fields,
+    };
+  }
+
   const namespaces = new Map<string, Arguments & { readonly id: string }>();
   const resumptions = new Map<string, { actorId: string; revision: number }>();
   const confirmations = new Set<string>();
@@ -2590,6 +2660,22 @@ export function memoryWorld(
         return answer("existing", stored);
       }
 
+      const saved = savedHeaders(
+        row,
+        text.nullable().parse(next.rememberedSource ?? row.source_namespace_id),
+        next.columns,
+      );
+
+      const prior = saved && remembered.get(saved.key);
+
+      if (saved && prior) {
+        remembered.set(saved.key, {
+          ...prior,
+          version: prior.version + 1,
+          choices: next.choices ?? [],
+        });
+      }
+
       mappings.push(next);
 
       return change(stored, operation, "value_saved", {
@@ -2672,6 +2758,35 @@ export function memoryWorld(
       return undefined;
     }
 
+    const saved = isConfirmed
+      ? savedHeaders(row, namespaceId, columns)
+      : undefined;
+
+    const chosen = sent?.remembered;
+    const prior = saved ? remembered.get(saved.key) : undefined;
+
+    if (
+      chosen &&
+      (!prior ||
+        !saved ||
+        chosen.id !== prior.id ||
+        chosen.version !== prior.version ||
+        !isDeepStrictEqual(prior.fields, saved.saved.fields))
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    const choices = chosen && prior ? prior.choices : [];
+
+    if (saved) {
+      remembered.set(saved.key, {
+        id: prior?.id ?? randomUUID(),
+        version: (prior?.version ?? 0) + 1,
+        fields: saved.saved.fields,
+        choices,
+      });
+    }
+
     stored.edits = [];
     stored.lastEdit = [];
     stored.excluded.clear();
@@ -2685,6 +2800,8 @@ export function memoryWorld(
       sheet_name: sheet?.name ?? null,
       columns,
       confirmed: isConfirmed,
+      ...(chosen && { choices }),
+      ...(sent?.mappingOnly && { rememberedSource: namespaceId }),
     });
 
     const reviewedSheetName = (record: Stored): string | null => {
@@ -2724,7 +2841,7 @@ export function memoryWorld(
         ...NO_CHECK,
         ...(!isChoice && { file_choice: null }),
         mapping_version: mappings.length,
-        source_namespace_id: namespaceId,
+        source_namespace_id: sent?.mappingOnly ? null : namespaceId,
         reviewed_plan_revision: nextReviewed,
         ...(sent?.resetEdits && {
           edits_set_aside_revision: row.reviewed_plan_revision,
@@ -2842,6 +2959,8 @@ export function memoryWorld(
         mapping: mapping
           ? {
               ...mapping,
+              environment: "preview",
+              remembered: offered(row, mapping) ?? null,
               has_edits:
                 stored.edits.length > 0 ||
                 stored.excluded.size > 0 ||

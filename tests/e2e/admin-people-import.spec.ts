@@ -315,7 +315,47 @@ async function confirmEach(page: Page, row = "Row 1") {
   await expect(heading(page, "Review and import")).toBeFocused();
 }
 
-async function chooseFrequency(page: Page) {
+for (const width of [1280, 390]) {
+  test(`offers only this source's remembered columns for keyboard confirmation at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width, height: 820 });
+    imports().offer(FIELDS);
+    const csvFile = "Name,Contact ID\nAna,one";
+    await startImport(page);
+    await giveFile(page, "members.csv", csvFile);
+    await chooseColumns(page);
+    await page
+      .getByRole("textbox", { name: "Name of the system" })
+      .fill("North list");
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await startImport(page);
+    await giveFile(page, "more.csv", csvFile.replace("one", "two"));
+    await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+    await button(page, "Use this row").click();
+    await expect(heading(page, "Confirm your columns")).toBeFocused();
+    const labels = page.getByText("Remembered", { exact: true });
+    await expect(labels).toHaveCount(0);
+    await press(
+      page,
+      page.getByText("Remember matches by source", { exact: true }),
+    );
+    await press(page, page.getByRole("radio", { name: "North list" }), "Space");
+    await expect(labels).toHaveCount(2);
+    await expect(
+      page.getByRole("radio", { name: /^Use as/, checked: true }),
+    ).toHaveCount(0);
+    await page.reload();
+    await expect(labels).toHaveCount(2);
+    await check(page);
+    await press(page, button(page, "Confirm remembered matches"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+  });
+}
+
+function offerFrequency(label = "Monthly") {
   imports().offer([
     ...FIELDS,
     {
@@ -327,13 +367,16 @@ async function chooseFrequency(page: Page) {
       options: {
         allowsOpenValues: true,
         choices: [
-          { id: "freq_m", label: "Monthly" },
+          { id: "freq_m", label },
           { id: "freq_q", label: "Quarterly" },
         ],
       },
     },
   ]);
+}
 
+async function chooseFrequency(page: Page) {
+  offerFrequency();
   await startImport(page);
   await giveFile(
     page,
@@ -344,6 +387,63 @@ async function chooseFrequency(page: Page) {
   await button(page, "Check the rows").click();
   await expect(heading(page, "Match your values")).toBeFocused();
 }
+
+test("reuses a renamed option by ID and still asks about an unmatched column", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  offerFrequency();
+  const file = "Name,Frequency,Other notes\nAna,Every month,One\nBen,Other,Two";
+
+  const openSource = async () =>
+    await press(
+      page,
+      page.getByText("Remember matches by source", { exact: true }),
+    );
+
+  await startImport(page);
+  await giveFile(page, "first.csv", file);
+  await chooseColumns(page);
+  await openSource();
+  await page
+    .getByRole("textbox", { name: "Name of the system" })
+    .fill("South list");
+  await press(page, button(page, "Check the rows"));
+  await expect(heading(page, "Match your values")).toBeFocused();
+
+  const choice = page.getByRole("combobox", {
+    name: "Match Every month in Frequency",
+  });
+
+  await press(page, choice);
+  await page.keyboard.press("m");
+  await page.keyboard.press("Enter");
+  await expect(choice).toContainText("Monthly");
+  await expect(choice).toBeFocused();
+  offerFrequency("Each month");
+  await startImport(page);
+  await giveFile(
+    page,
+    "second.csv",
+    file.replace("Every month", "EVERY-MONTH"),
+  );
+  await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+  await button(page, "Use this row").click();
+  await expect(heading(page, "Confirm your columns")).toBeFocused();
+  await openSource();
+  await press(page, page.getByRole("radio", { name: "South list" }), "Space");
+  await expect(page.getByText("Remembered", { exact: true })).toHaveCount(2);
+  await press(page, button(page, "Confirm remembered matches"));
+  await expect(beforeNext(page)).toBeVisible();
+  await leaveOutWithKeyboard(page, "Other notes");
+  await press(page, button(page, "Check the rows"));
+  await expect(heading(page, "Match your values")).toBeFocused();
+  await expect(
+    page.getByRole("combobox", { name: "Match EVERY-MONTH in Frequency" }),
+  ).toContainText("Each month");
+  expect(askedFor("PATCH values")).toBe(1);
+  expect(imports().failures).toEqual([]);
+});
 
 test("retries Values without changing the draft after a read fails", async ({
   page,

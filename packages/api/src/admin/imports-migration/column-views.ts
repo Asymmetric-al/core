@@ -11,6 +11,7 @@ import type {
   DateFormat,
 } from "@asym/lib/import/cells";
 
+import { rememberedColumns } from "./remembered-columns";
 import { findingsOf } from "./column-rules";
 import {
   hiddenColumns,
@@ -23,6 +24,8 @@ import type {
   FoundImport,
   ImportColumn,
   ImportMapping,
+  ImportRecord,
+  RememberedVersion,
 } from "./import-records";
 import {
   columnName,
@@ -80,7 +83,11 @@ export interface ColumnView extends Omit<
   readonly rules?: RulesView | undefined;
 }
 
-export interface MappingView extends Omit<ImportMapping, "columns"> {
+export interface MappingView extends Omit<
+  ImportMapping,
+  "columns" | "remembered"
+> {
+  readonly offer?: RememberedVersion | undefined;
   readonly fileId: string | undefined;
   readonly columns: readonly ColumnView[];
 }
@@ -214,12 +221,20 @@ function rulesView(
 }
 
 export function mappingView(
-  { columns, ...mapping }: ImportMapping,
-  fileId: string | undefined,
-  fields: readonly Pick<PeopleField, "key" | "kind">[],
+  source: ImportMapping,
+  record: ImportRecord,
+  fields: readonly PeopleField[],
   viewer: string,
   locked: readonly Pick<PeopleField, "key">[],
 ): MappingView {
+  const {
+    columns: storedColumns,
+    remembered: _remembered,
+    ...mapping
+  } = source;
+
+  const remembered = rememberedColumns(record, source, fields);
+  const columns = remembered?.columns ?? storedColumns;
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
   const restrictions = restrictionKeys(fields);
   const unavailable = new Set(locked.map(({ key }) => key));
@@ -227,7 +242,8 @@ export function mappingView(
 
   return {
     ...mapping,
-    fileId,
+    fileId: record.file?.id,
+    ...(remembered && { offer: remembered.offer }),
     columns: columns.map((stored) => {
       const restriction = restrictionFor(stored, restrictions);
 

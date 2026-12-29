@@ -9298,6 +9298,146 @@ export type Database = {
           },
         ];
       };
+      imports_migration_remembered_mappings: {
+        Row: {
+          deleted_at: string | null;
+          environment: string;
+          header_digest: string;
+          headers: NonNullable<Json>;
+          id: string;
+          kind: string;
+          mapping_name: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_namespace_id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          deleted_at?: string | null;
+          environment: string;
+          header_digest: string;
+          headers: NonNullable<Json>;
+          id?: string;
+          kind: string;
+          mapping_name: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_namespace_id: string;
+          tenant_id: string;
+        };
+        Update: {
+          deleted_at?: string | null;
+          environment?: string;
+          header_digest?: string;
+          headers?: NonNullable<Json>;
+          id?: string;
+          kind?: string;
+          mapping_name?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          source_namespace_id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_remembered__tenant_id_environment_source_fkey";
+            columns: ["tenant_id", "environment", "source_namespace_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_source_namespaces";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_remembered_mappings_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      imports_migration_remembered_versions: {
+        Row: {
+          actor_id: string;
+          environment: string;
+          fields: NonNullable<Json>;
+          import_id: string;
+          mapping_id: string;
+          mapping_version: number;
+          parent_version: number | null;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+          value_choice: Json | null;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_id: string;
+          environment: string;
+          fields: NonNullable<Json>;
+          import_id: string;
+          mapping_id: string;
+          mapping_version: number;
+          parent_version?: number | null;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+          value_choice?: Json | null;
+          version: number;
+        };
+        Update: {
+          actor_id?: string;
+          environment?: string;
+          fields?: NonNullable<Json>;
+          import_id?: string;
+          mapping_id?: string;
+          mapping_version?: number;
+          parent_version?: number | null;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id?: string;
+          value_choice?: Json | null;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_remembered__tenant_id_environment_import_fkey";
+            columns: ["tenant_id", "environment", "import_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_imports";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_remembered__tenant_id_environment_mappin_fkey";
+            columns: ["tenant_id", "environment", "mapping_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_remembered_mappings";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_remembered_tenant_id_environment_mappin_fkey1";
+            columns: [
+              "tenant_id",
+              "environment",
+              "mapping_id",
+              "parent_version",
+            ];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_remembered_versions";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "mapping_id",
+              "version",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_remembered_versions_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_review_counts: {
         Row: {
           environment: string;

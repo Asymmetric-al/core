@@ -401,10 +401,13 @@ export const confirmColumns = async (
   source: ImportSource | undefined,
   addressService: boolean | undefined,
   resetEdits = false,
+  remembered?: { readonly id: string; readonly version: number },
 ) =>
   await post(`${importRoute(importId)}/columns`, {
     ...edit,
     columns,
+    ...(source && { rememberSource: true }),
+    ...(remembered && { remembered }),
     ...(resetEdits && { resetEdits }),
     addressService,
     ...(source !== undefined && { source }),

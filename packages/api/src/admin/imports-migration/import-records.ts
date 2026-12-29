@@ -202,9 +202,26 @@ const columnSchema = z.object({
 
 export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
 
+const rememberedSchema = z.object({
+  id: z.guid(),
+  version: z.int().positive(),
+  tenantId: z.guid(),
+  environment: z.enum(["production", "preview"]),
+  sourceId: z.guid(),
+  kind: z.enum(IMPORT_KINDS),
+  headers: z.array(z.string()),
+  fields: z.array(z.string().nullable()),
+});
+
+export type RememberedVersion = Readonly<
+  Pick<z.output<typeof rememberedSchema>, "id" | "version">
+>;
+
 export const mappingSchema = z
   .object({
     version: z.int().positive(),
+    environment: z.enum(["production", "preview"]).optional(),
+    remembered: rememberedSchema.nullish(),
     header_row: z.int().positive(),
     has_edits: z.boolean().optional(),
     separator: z.enum(SEPARATORS).nullable(),
@@ -222,6 +239,10 @@ export const mappingSchema = z
       headerRow,
       columns,
       confirmed,
+      ...(row.remembered &&
+        row.environment && {
+          remembered: { saved: row.remembered, environment: row.environment },
+        }),
       ...(row.has_edits && { hasEdits: true }),
     };
 
@@ -531,11 +552,15 @@ const sentColumns = (
   given: readonly GivenColumn[],
   areChoices: boolean,
   resetEdits: boolean,
+  remembered?: RememberedVersion,
+  mappingOnly = false,
 ) => {
   const columns = z.json().parse(given);
 
-  return areChoices || resetEdits
+  return areChoices || resetEdits || mappingOnly || remembered !== undefined
     ? {
+        ...(mappingOnly && { mappingOnly }),
+        ...(remembered && { remembered }),
         ...(areChoices && { choices: true }),
         ...(resetEdits && { resetEdits }),
         columns,
@@ -588,6 +613,8 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         readonly areChoices?: boolean;
       },
       sourceNamespaceId?: string,
+      remembered?: RememberedVersion,
+      mappingOnly = false,
     ) =>
       own(
         answered<Saved>(
@@ -603,6 +630,8 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
                 columns,
                 areChoices,
                 target.resetEdits === true,
+                remembered,
+                mappingOnly,
               ),
               p_confirmed: mapping.confirmed,
               p_source_namespace_id: sourceNamespaceId ?? null,

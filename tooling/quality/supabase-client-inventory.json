@@ -5027,7 +5027,7 @@
   {
     "file": "tests/e2e/admin-people-import.spec.ts",
     "scope": "test",
-    "line": 1325,
+    "line": 1530,
     "column": 17,
     "kind": "call",
     "name": "caller",
@@ -5036,7 +5036,7 @@
   {
     "file": "tests/e2e/admin-people-import.spec.ts",
     "scope": "test",
-    "line": 1327,
+    "line": 1532,
     "column": 10,
     "kind": "call",
     "name": "caller",
@@ -8148,7 +8148,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/memory-world.ts",
     "scope": "test",
-    "line": 444,
+    "line": 494,
     "column": 21,
     "kind": "call",
     "name": "memoryWorld",
@@ -10742,6 +10742,141 @@
     "scope": "test",
     "line": 304,
     "column": 36,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/option-choices.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 371,
+    "column": 41,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/option-choices.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 377,
+    "column": 39,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.acceptance.test.ts",
+    "scope": "test",
+    "line": 122,
+    "column": 39,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.acceptance.test.ts",
+    "scope": "test",
+    "line": 128,
+    "column": 36,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.acceptance.test.ts",
+    "scope": "test",
+    "line": 138,
+    "column": 39,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 104,
+    "column": 39,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 115,
+    "column": 38,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 244,
+    "column": 60,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 245,
+    "column": 60,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 279,
+    "column": 39,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 288,
+    "column": 33,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 308,
+    "column": 40,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 341,
+    "column": 39,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 367,
+    "column": 36,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2565/remembered.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 378,
+    "column": 39,
     "kind": "call",
     "name": "caller",
     "database": "structural"

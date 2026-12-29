@@ -149,7 +149,11 @@ export function matchHeaders(
   if (remembered !== undefined && appliesTo(headers, remembered)) {
     const known = new Set(fields.map(({ key }) => key));
 
-    if (!headers.every((header) => known.has(header))) {
+    const uneditedTemplate =
+      new Set(headers).size === headers.length &&
+      headers.every((header) => known.has(header));
+
+    if (!uneditedTemplate) {
       return remembered.saved.fields.map((field) =>
         field !== null && known.has(field)
           ? { field, as: "remembered" }

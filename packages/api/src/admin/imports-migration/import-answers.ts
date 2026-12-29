@@ -112,6 +112,7 @@ const columnRulesSchema = z.object({
 });
 
 const mappingSchema = z.object({
+  offer: z.object({ id: z.guid(), version: row }).optional(),
   version: row.optional(),
   hasEdits: z.boolean().optional(),
   headerRow: row,

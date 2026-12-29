@@ -690,6 +690,13 @@ export const COLUMN_WORDS = {
   notStarted:
     "This check hasn't started yet. You can leave this page, or ask for the check again.",
   finished: "Your rows are checked.",
+  bySource: "Remember matches by source",
+  fileSource: "Where did this file come from?",
+  fileSourceNote:
+    "Choose a system to see its saved matches or name a new one. You can skip this for a one-time file.",
+  rememberedConfirm: "Confirm remembered matches",
+  rememberedNote:
+    "Use these matches and the saved value choices for this source. Check any remaining questions before continuing.",
   whichSource: "Which system do these IDs come from?",
   whichSourceNote:
     "The same ID can belong to different people in different systems.",

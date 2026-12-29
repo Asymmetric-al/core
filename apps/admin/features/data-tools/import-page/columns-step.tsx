@@ -6,6 +6,7 @@ import {
   LEFT_OUT_WORDS,
   savedChoiceIs,
 } from "@asym/api/admin/imports-migration/import-words";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   FieldDescription,
@@ -21,6 +22,7 @@ import { flushSync } from "react-dom";
 import { ColumnCard } from "./column-card";
 import {
   canLeaveOut,
+  decideColumn,
   choiceFor,
   hasSavedChoices,
   nameOf,
@@ -307,7 +309,13 @@ export function ColumnsStep({
       ? { sources, answer }
       : undefined;
 
-  const source = question && sourceOf(question.answer);
+  const source = answer && sourceOf(answer);
+
+  const stableSource =
+    source !== undefined && "id" in source && source.id === sources?.chosen;
+
+  const offer = !view.hidden && stableSource ? mapping.offer : undefined;
+  const [accepted, setAccepted] = useState<typeof offer>();
 
   const points = openPoints(decided, prepared, {
     address: asksAddress && fromService === undefined,
@@ -371,13 +379,17 @@ export function ColumnsStep({
     )?.focus();
   };
 
-  const send = () => {
-    const addressService = asksAddress ? fromService : undefined;
+  const send = (
+    answers: readonly DecidedColumn[],
+    remembered?: typeof offer,
+  ) => {
+    const addressService = answers.some(({ field }) => field?.address)
+      ? fromService
+      : undefined;
 
-    const originalSource =
-      question && sourceOf(sourceBeforeSave ?? question.answer);
+    const originalSource = answer && sourceOf(sourceBeforeSave ?? answer);
 
-    const byColumn = new Map(decided.map((each) => [each.column.column, each]));
+    const byColumn = new Map(answers.map((each) => [each.column.column, each]));
 
     const columns = mapping.columns.flatMap((each): readonly ColumnChoice[] => {
       if (each.refused !== undefined) {
@@ -409,7 +421,7 @@ export function ColumnsStep({
     let recorded: Awaited<ReturnType<typeof confirmColumns>> | undefined;
 
     change({
-      same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, originalSource, addressService])}`,
+      same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, originalSource, addressService, remembered])}`,
       resume: true,
       carryOut: async (operationId) => {
         const importId = view.id;
@@ -431,6 +443,7 @@ export function ColumnsStep({
             source,
             addressService,
             resetEdits,
+            remembered,
           );
           const savedIn = Math.min(recorded.revision, revision);
           partSaved(savedIn);
@@ -501,6 +514,83 @@ export function ColumnsStep({
     });
   };
 
+  const sourceControl = sources && answer && (
+    <SourceQuestion
+      sources={sources}
+      answer={answer}
+      optional={question === undefined}
+      missing={
+        asked.some((point) => point.about === "source") && source === undefined
+      }
+      onAnswer={(next) => {
+        answerSource(next);
+        setAsked(asked.filter(({ about }) => about !== "source"));
+        setAccepted(undefined);
+      }}
+      onWritten={() => finishWriting("source")}
+    />
+  );
+
+  const hasOnlyRemembered =
+    decided.some(({ column }) => column.proposedAs === "remembered") &&
+    decided.every(({ decision, column, proposed }) =>
+      proposed === undefined
+        ? decision === undefined || decision.way === "leave"
+        : (decision === undefined || decision.way === "proposed") &&
+          column.proposedAs === "remembered" &&
+          column.proposed === proposed.key,
+    );
+
+  const accept = () => {
+    if (!offer) {
+      return;
+    }
+
+    const decisions = new Map(draft.decisions);
+
+    for (const { column, proposed } of decided) {
+      if (proposed) {
+        decisions.set(column.column, { way: "proposed", field: proposed.key });
+      }
+    }
+
+    const matches = decided.map(({ column }) =>
+      decideColumn(
+        column,
+        { ...draft, decisions },
+        fieldsByKey,
+        prepared.country,
+        view.hidden,
+      ),
+    );
+
+    const remaining = openPoints(matches, prepared, {
+      address:
+        matches.some(({ field }) => field?.address) &&
+        fromService === undefined,
+      source: false,
+    });
+
+    if (remaining.length === 0) {
+      send(matches, offer);
+
+      return;
+    }
+
+    flushSync(() => {
+      for (const [column, decision] of decisions) {
+        if (decision.way === "proposed") {
+          decide([column], decision);
+        }
+      }
+
+      setAccepted(offer);
+      setAsked(remaining);
+    });
+
+    goTo(remaining[0]);
+  };
+
   return (
     <form
       ref={form}
@@ -513,7 +603,7 @@ export function ColumnsStep({
         }
 
         if (points.length === 0) {
-          send();
+          send(decided, hasOnlyRemembered ? accepted : undefined);
 
           return;
         }
@@ -539,6 +629,31 @@ export function ColumnsStep({
           ? COLUMN_WORDS.noFields
           : COLUMN_WORDS.confirmNote}
       </p>
+      {question === undefined && sourceControl && !view.hidden ? (
+        <details className="flex flex-col gap-3">
+          <summary className="cursor-pointer text-sm font-medium">
+            {COLUMN_WORDS.bySource}
+          </summary>
+          {sourceControl}
+        </details>
+      ) : null}
+      {offer && hasOnlyRemembered ? (
+        <div className="flex flex-col items-start gap-2">
+          <p id={`${id}-remembered`} className="text-sm text-muted-foreground">
+            {COLUMN_WORDS.rememberedNote}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            disabled={busy || needsReview}
+            aria-describedby={`${id}-remembered`}
+            onClick={accept}
+          >
+            {COLUMN_WORDS.rememberedConfirm}
+          </Button>
+        </div>
+      ) : null}
       {undecided.length < 2 ? null : (
         <LeaveOutSeveral
           undecided={undecided}
@@ -587,22 +702,7 @@ export function ColumnsStep({
           onAnswer={answerAddress}
         />
       ) : null}
-      {question === undefined ? null : (
-        <SourceQuestion
-          {...question}
-          missing={
-            asked.some((point) => point.about === "source") &&
-            source === undefined
-          }
-          onAnswer={(next) => {
-            answerSource(next);
-            setAsked(asked.filter(({ about }) => about !== "source"));
-          }}
-          onWritten={() => {
-            finishWriting("source");
-          }}
-        />
-      )}
+      {question ? sourceControl : null}
       {unsaved.source?.refused === undefined ? null : (
         <NotSaved id={`${id}-source`} refused={unsaved.source.refused} />
       )}

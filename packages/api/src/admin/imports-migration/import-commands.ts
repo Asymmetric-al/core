@@ -14,6 +14,7 @@ import {
   restrictionKeys,
 } from "./column-use";
 import { LEFT_OUT_REASONS } from "./column-labels";
+import { rememberedColumns } from "./remembered-columns";
 import { matchHeaders, templateKey } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
 import type { ColumnsNamed, ColumnsRefused } from "./column-rules";
@@ -213,6 +214,10 @@ const fileChoiceSchema = z
 
 const columnsSchema = z.strictObject({
   ...remap,
+  rememberSource: z.literal(true).optional(),
+  remembered: z
+    .strictObject({ id: z.guid(), version: z.int32().positive() })
+    .optional(),
   columns: columnChoicesSchema,
   addressService: z.boolean().optional(),
   source: z
@@ -223,9 +228,9 @@ const columnsSchema = z.strictObject({
     .optional(),
 });
 
-const savedColumnsSchema = columnsSchema.extend({
-  columns: columnChoicesSchema.min(1),
-});
+const savedColumnsSchema = columnsSchema
+  .omit({ remembered: true, rememberSource: true })
+  .refine(({ columns, source }) => columns.length > 0 || source !== undefined);
 
 const planSchema = z.strictObject(edit);
 
@@ -951,6 +956,8 @@ export function createImportCommands({
 
       const {
         columns: decisions,
+        remembered,
+        rememberSource,
         source,
         addressService,
         ...target
@@ -983,8 +990,23 @@ export function createImportCommands({
         });
       }
 
+      const record = opened.found.import;
+
+      const suggested =
+        remembered && rememberedColumns(record, mapping, catalog.fields);
+
+      if (
+        remembered &&
+        target.expectedRevision === record.revision &&
+        (hidden ||
+          remembered.id !== suggested?.offer.id ||
+          remembered.version !== suggested.offer.version)
+      ) {
+        return refuse("changed_elsewhere");
+      }
+
       const decided = decidedColumns(
-        mapping.columns,
+        suggested?.columns ?? mapping.columns,
         decisions,
         catalog.fields,
         editable,
@@ -1018,7 +1040,11 @@ export function createImportCommands({
       }
 
       const namesSource = sourceFields(catalog).some((key) => matched.has(key));
-      const named = namesSource ? await nameSource(caller, source) : undefined;
+
+      const named =
+        namesSource || rememberSource
+          ? await nameSource(caller, source)
+          : undefined;
 
       if (named?.outcome === "refused") {
         return named;
@@ -1032,6 +1058,8 @@ export function createImportCommands({
           confirmed: true,
         },
         named?.id,
+        remembered,
+        !namesSource && rememberSource === true,
       );
     },
 

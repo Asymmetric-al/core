@@ -862,6 +862,27 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       column_number: 1,
       edit_kind: "fix",
     }),
+    "public.imports_migration_remembered_mappings": ({ rows, marker }) => ({
+      ...runEvidence,
+      kind: "people_import",
+      headers: '["Name"]',
+      header_digest: createHash("sha256").update('["Name"]').digest(),
+      source_namespace_id: rows.get(
+        "public.imports_migration_source_namespaces",
+      )?.id,
+      mapping_name: marker,
+      deleted_at: null,
+    }),
+    "public.imports_migration_remembered_versions": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      mapping_id: rows.get("public.imports_migration_remembered_mappings")?.id,
+      version: 1,
+      mapping_version: 1,
+      parent_version: null,
+      fields: '["name"]',
+      value_choice: null,
+    }),
     "public.imports_migration_review_counts": ({ rows }) => ({
       ...importStaging(rows),
       plan_revision: 1,
