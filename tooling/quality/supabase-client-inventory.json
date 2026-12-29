@@ -8589,7 +8589,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2059,
+    "line": 2058,
     "column": 38,
     "kind": "call",
     "name": "caller",
@@ -8598,7 +8598,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2064,
+    "line": 2063,
     "column": 43,
     "kind": "call",
     "name": "caller",
@@ -8607,7 +8607,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2065,
+    "line": 2064,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -8769,7 +8769,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/upload-retention.ts",
     "scope": "test",
-    "line": 281,
+    "line": 282,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -10668,7 +10668,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/sends-waiting.acceptance.test.ts",
     "scope": "test",
-    "line": 34,
+    "line": 35,
     "column": 19,
     "kind": "call",
     "name": "memoryWorld",
