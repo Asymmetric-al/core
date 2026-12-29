@@ -75,15 +75,20 @@ export async function relationshipPage(
 
   const rows = (await Promise.all(projections)).flat();
   const donorLinks: Record<string, string> = {};
+  const workerLinks: Record<string, string> = {};
 
   for (const row of rows) {
     if (row.donor_id && row.tags !== null) {
       donorLinks[row.party_id] = row.donor_id;
     }
+
+    if (row.worker_id) {
+      workerLinks[row.party_id] = row.worker_id;
+    }
   }
 
   if (!partyId) {
-    return { ...page, donorLinks, party: null };
+    return { ...page, donorLinks, workerLinks, party: null };
   }
 
   const record = rows.find((row) => row.party_id === partyId);
@@ -97,6 +102,7 @@ export async function relationshipPage(
   return {
     ...page,
     donorLinks,
+    workerLinks,
     party: {
       id: partyId,
       displayName: record.display_name,

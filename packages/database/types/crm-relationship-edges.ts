@@ -125,6 +125,7 @@ export const relationshipPageSchema = z.object({
     })
     .nullable(),
   donorLinks: z.record(z.guid(), z.guid()),
+  workerLinks: z.record(z.guid(), z.guid()).optional(),
   rows: z.array(relationshipEdgeSchema),
   supportsIncluded: z.boolean(),
   nextCursor: z.string().nullable(),

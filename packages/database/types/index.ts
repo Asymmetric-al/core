@@ -362,6 +362,7 @@ export {
   RELATIONSHIP_PROVENANCE,
   relationshipEdgeSchema,
   relationshipFilterLabels,
+  relationshipPageSchema,
   partyRoleSchema,
 } from "./crm-relationship-edges";
 

@@ -146,6 +146,7 @@ describe("GET /api/admin/crm/relationship-edges", () => {
       },
       rows: [],
       donorLinks: {},
+      workerLinks: { [party]: administrator.userId },
     });
     expect(lookups[0]?.get("party_id")).toBe(`in.(${party})`);
     expect(lookups[0]?.get("select")).not.toMatch(/email|phone|member_count/u);
@@ -210,7 +211,120 @@ describe("GET /api/admin/crm/relationship-edges", () => {
       party: null,
       rows: [line],
       donorLinks: { [second]: administrator.profileId },
+      workerLinks: {
+        [party]: administrator.userId,
+        [second]: administrator.userId,
+      },
     });
+  });
+
+  it("projects workerLinks for worker-only, worker-with-donor, and protected workers while omitting null or unreadable workers without extra queries", async () => {
+    const workerOnly = "a0000000-0000-4000-8000-000000000011";
+    const workerWithDonor = "a0000000-0000-4000-8000-000000000012";
+    const noWorker = "a0000000-0000-4000-8000-000000000013";
+    const unreadable = "a0000000-0000-4000-8000-000000000014";
+    const workerOnlyAssignment = "b0000000-0000-4000-8000-000000000011";
+    const workerWithDonorAssignment = "b0000000-0000-4000-8000-000000000012";
+    const donorRecordId = "c0000000-0000-4000-8000-000000000012";
+
+    const lines = [
+      {
+        tenant_id: administrator.tenantId,
+        edge_key: "stored:worker-only",
+        from_party_id: workerOnly,
+        to_party_id: workerWithDonor,
+        type_key: "reports_to",
+        type_label: "Reports to",
+        inverse_label: "Leads",
+        relationship_role: null,
+        started_at: null,
+        ended_at: null,
+        provenance: "stored",
+        policy_id: null,
+        is_primary: false,
+        from_name: "Cara Worker",
+        from_kind: "person",
+        from_org_type: null,
+        to_name: "Ben Both",
+        to_kind: "person",
+        to_org_type: null,
+      },
+      {
+        tenant_id: administrator.tenantId,
+        edge_key: "stored:no-worker",
+        from_party_id: noWorker,
+        to_party_id: unreadable,
+        type_key: "family",
+        type_label: "Family of",
+        inverse_label: "Family of",
+        relationship_role: null,
+        started_at: null,
+        ended_at: null,
+        provenance: "stored",
+        policy_id: null,
+        is_primary: false,
+        from_name: "Oak Household",
+        from_kind: "household",
+        from_org_type: null,
+        to_name: "Name withheld",
+        to_kind: "person",
+        to_org_type: null,
+      },
+    ];
+
+    const rpc = vi
+      .fn<Parameters<typeof stubCommands>[2]>()
+      .mockImplementation(async (name) => ({
+        data:
+          name === "crm_relationship_list"
+            ? lines
+            : [
+                {
+                  ...record,
+                  party_id: workerOnly,
+                  display_name: "Cara Worker",
+                  tags: [],
+                  donor_id: null,
+                  worker_id: workerOnlyAssignment,
+                },
+                {
+                  ...record,
+                  party_id: workerWithDonor,
+                  display_name: "Ben Both",
+                  tags: [],
+                  donor_id: donorRecordId,
+                  worker_id: workerWithDonorAssignment,
+                },
+                {
+                  ...record,
+                  party_id: noWorker,
+                  display_name: "Oak Household",
+                  party_kind: "household",
+                  tags: [],
+                  donor_id: null,
+                  worker_id: null,
+                },
+              ],
+        error: null,
+      }));
+
+    stubCommands(administrator, commands, rpc);
+
+    const response = await requestFor(administrator, "");
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      party: null,
+      donorLinks: {
+        [workerWithDonor]: donorRecordId,
+      },
+      workerLinks: {
+        [workerOnly]: workerOnlyAssignment,
+        [workerWithDonor]: workerWithDonorAssignment,
+      },
+    });
+    expect(
+      rpc.mock.calls.filter(([name]) => name === "crm_party_rows"),
+    ).toHaveLength(1);
   });
 
   it("rejects a broken projection that returns a record from another tenant", async () => {
