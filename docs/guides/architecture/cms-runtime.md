@@ -2,7 +2,7 @@
 
 See the [Web Studio prototype inventory](../../audits/web-studio-prototype-leftovers.md) for the cleanup decisions.
 
-**Canonical Web Studio narrative (phases 1–3+, diagrams, stack map):** [`web-studio-living-spec.md`](./web-studio-living-spec.md)
+**Historical notes on Web Studio (phases 1–3+, diagrams, stack map):** [`web-studio-living-spec.md`](./web-studio-living-spec.md)
 
 The early-phase diagrams and examples describe the prototype. This guide tracks the current implementation as of 28 December 2026.
 
@@ -150,10 +150,9 @@ Payload runtime access stays in `apps/admin`. Neither donor nor shared packages 
 
 Payload's REST routes answer under `/web-studio/api` (`routes.api`; plan 5.2, AL-2675 WP2b), inside Web Studio's path. The organization Web Studio works in travels in a signed, HttpOnly cookie scoped to `/web-studio` (`asym_web_studio_tenant`, keyed from `PAYLOAD_SECRET`), which reaches these routes and never Mission Control's `/api`. It only narrows: Payload's strategy proposes its tenant and membership row to the principal resolver, which checks them against the caller's live staff rows on every request. On these routes the admin proxy only refreshes the session; an ended session gets a JSON 401, a call from a page opened for another organization a JSON 409, and a cross-origin write a JSON 403. Nothing of Payload's answers under `/api`.
 
-**The release that moves these routes.** The release job promotes admin, then donor, then missionary, one after another (`scripts/release/vercel-release.mjs`). Two things follow:
+**The release that moves these routes.** The release job promotes admin, then donor, then missionary, one after another (`scripts/release/vercel-release.mjs`). So a Web Studio tab left open across the deploy still calls `/api/...`; those calls get 404 until the tab is reloaded, and nothing is saved meanwhile.
 
-- A Web Studio tab left open across the deploy still calls `/api/...`; those calls get 404 until the tab is reloaded, and nothing is saved meanwhile.
-- Staff edit media metadata in Web Studio. Core checks custody and release use when serving a published image.
+Staff edit media metadata in Web Studio. Core checks custody and release use when serving a published image.
 
 | Method                              | Endpoint                                    | Auth        | Source file                                                  | Notes                                                                                                                                                                                                                                                                                                          |
 | ----------------------------------- | ------------------------------------------- | ----------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

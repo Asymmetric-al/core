@@ -63,9 +63,10 @@ ADRs 0026–0030):
   generation; **cache-key isolation comes from these arguments** (tags are
   invalidation-only). Every request passes the address check before it, so
   nothing has to expire on publish or withdrawal, and the planned cross-app
-  publish signal was not built (amendment to ADR-0030). Request-specific
-  values (host, headers, draft state) are read outside `use cache` and passed
-  as arguments.
+  publish signal was not built (amendment to ADR-0030). A page that links to a
+  fund is the exception: it is read again on every request, because its buttons
+  follow the fund. Request-specific values (host, headers, draft state) are
+  read outside `use cache` and passed as arguments.
 - **No route-segment cache config.** The segment-config rule above is a hard
   contract for the public app: no `revalidate`/`dynamic`/etc. anywhere in
   public routes — a structural CI assertion enforces it. Draft Mode is a

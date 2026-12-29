@@ -291,7 +291,7 @@ state.
 
 - **Docker is required** for `supabase start` locally (`npx supabase start` talks to Docker). Sandboxes without Docker cannot bring up `127.0.0.1:54322` automatically.
 - **IPv4-only runners** often cannot open Supabase **direct** DB URLs (`db.<ref>.supabase.co` resolves to **IPv6**). Use a **Supavisor session pooler** connection string in `PAYLOAD_DATABASE_URI` (see root `.env.example` notes).
-- **`test:e2e:smoke:cms` / `test:e2e:cms`:** Web Studio specs skip when Payload cannot reach Postgres (see `tests/e2e/cms-skip-if-no-payload.ts`). With a working `PAYLOAD_DATABASE_URI` they sign in a fixture staff person (`signInAs` in `tests/e2e/helpers/tenant-address.ts`) and go through Payload access control like any other login. The Mission Control sign-in in place of the shell fails the test; it is never missing setup.
+- **`test:e2e:smoke:cms` / `test:e2e:cms`:** Web Studio specs skip when Payload cannot reach Postgres (see `tests/e2e/cms-skip-if-no-payload.ts`). With a working `PAYLOAD_DATABASE_URI` they sign in a fixture staff person (`signInAs` in `tests/e2e/helpers/tenant-address.ts`) and go through Payload access control like any other login. If the Mission Control sign-in answers in place of the shell, the test fails: either access is broken, or the server runs with `E2E_AUTH_BYPASS=false`.
 
 ### Production Web Studio load failure
 
