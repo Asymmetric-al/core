@@ -8,6 +8,7 @@ import {
   uuidKey,
 } from "../../../apps/admin/src/cms/site-presentation-step.ts";
 import {
+  CMS_SCOPE,
   createLexicalRichText,
   createLocalPageLayout,
   FIXTURE_MEDIA_ALT,
@@ -151,4 +152,48 @@ export async function seedCmsFixtures(
   summary["seeded Sites with pages"] = String(defaults.length);
 
   return summary;
+}
+
+export async function seedScopeDocuments(payload) {
+  for (const site of Object.values(CMS_SCOPE.sites)) {
+    const { tenantId, marker, mediaId, siteId } = site;
+    await registerMediaRecord(payload, { id: mediaId, tenantId, alt: marker });
+
+    const page = await ensurePage(payload, {
+      site: siteId,
+      tenantId,
+      slug: CMS_SCOPE.slug,
+      publish: false,
+      data: {
+        title: marker,
+        summary: marker,
+        layout: [
+          { blockType: "hero", headline: marker, backgroundImage: mediaId },
+        ],
+        content: createLexicalRichText(marker),
+      },
+    });
+
+    if (page.doc.summary !== marker || page.doc.tenant !== tenantId) {
+      throw new Error(
+        `The ${marker} address is already in use by another page.`,
+      );
+    }
+
+    const menu = await findOne(payload, "navigation", {
+      and: [{ site: { equals: siteId } }, { label: { equals: marker } }],
+    });
+
+    if (!menu) {
+      await serviceCreate(payload, {
+        collection: "navigation",
+        data: {
+          tenant: tenantId,
+          site: siteId,
+          label: marker,
+          items: [{ label: marker, page: page.doc.id }],
+        },
+      });
+    }
+  }
 }
