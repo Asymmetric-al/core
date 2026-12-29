@@ -169,6 +169,7 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
 
     const onlyDiff = page.getByRole("switch", { name: "Only differences" });
     await expect(onlyDiff).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByRole("grid")).toHaveCount(1);
     await expect(page.getByText("Differs").first()).toBeVisible();
     await expect(
       page.getByText("Same name and phone").filter({ visible: true }),
@@ -177,17 +178,28 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
       page.getByText("Other reason").filter({ visible: true }),
     ).toHaveCount(0);
 
-    const matchingToggle = page.getByRole("button", {
-      name: /Show \d+ matching fields?/,
-    });
-
-    await expect(matchingToggle).toBeVisible();
-    await matchingToggle.click();
     await expect(
-      page.getByRole("grid", { name: "Matching fields" }),
+      page.getByText(/\d+ fields? (?:is|are) the same or not filled in\./),
+    ).toBeVisible();
+
+    const showAllBtn = page.getByRole("button", { name: "Show all fields" });
+    await expect(showAllBtn).toBeVisible();
+    await showAllBtn.click();
+    await expect(onlyDiff).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByRole("grid")).toHaveCount(1);
+
+    await expect(
+      page.getByRole("rowheader", { name: /Number of gifts/i }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("rowheader", { name: /First gift/i }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText("The date of the first gift isn't shown yet."),
     ).toBeVisible();
 
     const compareHtml = await page.locator("main").innerHTML();
+    expect(compareHtml).not.toMatch(/giving readers|current reader/i);
 
     for (const rawKey of RAW_SIGNAL_KEYS) {
       expect(compareHtml).not.toContain(rawKey);
@@ -243,7 +255,7 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
 
       const { violations } = await new AxeBuilder({ page })
         .include("main")
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();
 
       expect(
@@ -260,12 +272,10 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
       page.getByRole("grid", { name: "Possible duplicate comparison" }),
     ).toBeVisible();
 
-    await page
-      .getByRole("button", { name: /Show \d+ matching fields?/ })
-      .click();
+    await page.getByRole("button", { name: "Show all fields" }).click();
     await expect(
-      page.getByRole("grid", { name: "Matching fields" }),
-    ).toBeVisible();
+      page.getByRole("switch", { name: "Only differences" }),
+    ).toHaveAttribute("aria-checked", "false");
 
     for (const width of [390, 820, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -311,7 +321,7 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
 
       const { violations } = await new AxeBuilder({ page })
         .include("main")
-        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();
 
       expect(
@@ -382,6 +392,9 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
     await page.keyboard.press("Home");
     await checkNotObscured("Home back to top");
 
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(firstCell).toBeFocused();
+
     const relCell = page
       .locator("[data-compare-cell]")
       .filter({ has: page.getByRole("link", { name: /View relationships/i }) })
@@ -392,6 +405,237 @@ test.describe("CRM duplicate comparison on the caller’s session", () => {
     await expect(page).toHaveURL(
       new RegExp(`/${DEMO}/crm/relationships\\?party=`),
     );
+  });
+
+  test("handles case-folded names, Mobile-vs-Work shared phones, filtered empty state, Back history, and long/RTL wrapping with axe target-size", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const env = localStack();
+
+    const casePairId = randomUUID();
+    const longRtlPairId = randomUUID();
+    const partyIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const donorIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+
+    const longName =
+      "Alexandria-Bartholomew-Christopher-Montgomery-Wellington-Fitzgerald-Kensington-Longname";
+
+    const rtlName =
+      "عبدالرحمن بن محمد العبدالله الهاشمي القحطاني التميمي الشريف";
+
+    try {
+      await withOwner(env, async (db) => {
+        await db.query(
+          `insert into public.parties (id, tenant_id, display_name, party_kind, party_kind_source, lifecycle_status)
+           values
+             ($1, $5, 'Maria Lopez', 'person', 'staff', 'active'),
+             ($2, $5, 'MARIA   LOPEZ', 'person', 'staff', 'active'),
+             ($3, $5, $6, 'person', 'staff', 'active'),
+             ($4, $5, $7, 'person', 'staff', 'active')`,
+          [
+            partyIds[0],
+            partyIds[1],
+            partyIds[2],
+            partyIds[3],
+            DEMO,
+            longName,
+            rtlName,
+          ],
+        );
+
+        await db.query(
+          `insert into public.donors (id, tenant_id, party_id, name, type, status, email, phone, mobile, work_phone, website)
+           values
+             ($1, $5, $6, 'Maria Lopez', 'individual', 'active', 'maria-a@example.test', '555-900-1111', '(555) 234-5678', null, 'https://www.maria.example.org/'),
+             ($2, $5, $7, 'MARIA   LOPEZ', 'individual', 'active', 'maria-b@example.test', null, null, '+1 555-234-5678', 'http://maria.example.org'),
+             ($3, $5, $8, $10, 'individual', 'active', 'long@example.test', '+1-555-234-9000', null, null, null),
+             ($4, $5, $9, $11, 'individual', 'active', 'rtl@example.test', '+1-555-234-9000', null, null, null)`,
+          [
+            donorIds[0],
+            donorIds[1],
+            donorIds[2],
+            donorIds[3],
+            DEMO,
+            partyIds[0],
+            partyIds[1],
+            partyIds[2],
+            partyIds[3],
+            longName,
+            rtlName,
+          ],
+        );
+
+        await db.query(
+          `insert into public.donor_merge_candidates
+             (id, tenant_id, existing_donor_id, incoming_donor_id, confidence, status, signals)
+           values
+             ($1, $3, $4, $5, 'possible', 'open', '["people_search","same_name","same_phone"]'::jsonb),
+             ($2, $3, $6, $7, 'possible', 'open', '["people_search","same_phone"]'::jsonb)`,
+          [
+            casePairId,
+            longRtlPairId,
+            DEMO,
+            donorIds[0],
+            donorIds[1],
+            donorIds[2],
+            donorIds[3],
+          ],
+        );
+      });
+
+      await owner(page);
+      await page.setViewportSize({ width: 390, height: 900 });
+      await page.goto(`/${DEMO}/crm/duplicates`);
+      await expect(
+        page.getByRole("region", { name: "Possible duplicate pairs" }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Low", exact: true }).click();
+      await expect(
+        page.getByText("No pairs match these filters."),
+      ).toBeVisible();
+      await expect(page.getByText("No possible duplicates.")).toHaveCount(0);
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await expect(
+        page.getByRole("region", { name: "Possible duplicate pairs" }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Possible", exact: true }).click();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("confidence") === "possible",
+      );
+
+      await page.getByRole("button", { name: "People", exact: true }).click();
+      await expect(page).toHaveURL(
+        (url) =>
+          url.searchParams.get("confidence") === "possible" &&
+          url.searchParams.get("kind") === "person",
+      );
+
+      await page.goBack();
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === `/${DEMO}/crm/duplicates` &&
+          url.searchParams.get("confidence") === "possible" &&
+          url.searchParams.get("kind") === null,
+      );
+
+      await page.getByRole("button", { name: "People", exact: true }).click();
+      await expect(page).toHaveURL(
+        (url) =>
+          url.searchParams.get("confidence") === "possible" &&
+          url.searchParams.get("kind") === "person",
+      );
+
+      const mariaLink = page.getByRole("link", {
+        name: /Compare Maria Lopez and MARIA\s+LOPEZ/,
+      });
+
+      await expect(mariaLink).toHaveAttribute(
+        "href",
+        `/${DEMO}/crm/duplicates/${casePairId}?confidence=possible&kind=person`,
+      );
+      await mariaLink.click();
+
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === `/${DEMO}/crm/duplicates/${casePairId}` &&
+          url.searchParams.get("confidence") === "possible" &&
+          url.searchParams.get("kind") === "person",
+      );
+
+      const phoneRow = page
+        .getByRole("rowheader", { name: /Phone numbers/i })
+        .locator("xpath=..");
+
+      await expect(phoneRow.getByText("One number in common")).toBeVisible();
+      await expect(phoneRow.getByText("Mobile")).toBeVisible();
+      await expect(phoneRow.getByText("Work")).toBeVisible();
+      await expect(phoneRow.getByText("also in the other record")).toHaveCount(
+        2,
+      );
+
+      await page.getByRole("button", { name: "Show all fields" }).click();
+
+      const nameRow = page
+        .getByRole("rowheader", { name: /^Name/i })
+        .locator("xpath=..");
+
+      await expect(
+        nameRow.getByText("Same, written differently"),
+      ).toBeVisible();
+
+      const websiteRow = page
+        .getByRole("rowheader", { name: /^Website/i })
+        .locator("xpath=..");
+
+      await expect(
+        websiteRow.getByText("Same, written differently"),
+      ).toBeVisible();
+
+      await page
+        .getByRole("link", { name: /Back to possible duplicates/i })
+        .click();
+
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === `/${DEMO}/crm/duplicates` &&
+          url.searchParams.get("confidence") === "possible" &&
+          url.searchParams.get("kind") === "person",
+      );
+
+      await page.goto(`/${DEMO}/crm/duplicates/${longRtlPairId}`);
+      await expect(
+        page.getByRole("grid", { name: "Possible duplicate comparison" }),
+      ).toBeVisible();
+
+      for (const width of [390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth),
+          `long/RTL horizontal overflow ${width}px`,
+        ).toBeLessThanOrEqual(width);
+
+        const headerClipped = await page.evaluate(() => {
+          const spans = document.querySelectorAll<HTMLElement>(
+            '[role="columnheader"] a span',
+          );
+
+          return [...spans].some((el) => el.scrollWidth > el.clientWidth + 1);
+        });
+
+        expect(headerClipped, `header wrap ${width}px`).toBe(false);
+
+        const { violations } = await new AxeBuilder({ page })
+          .include("main")
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+          .analyze();
+
+        expect(
+          violations.map((v) => ({
+            id: v.id,
+            targets: v.nodes.map((n) => n.target),
+          })),
+          `long/RTL axe ${width}px`,
+        ).toEqual([]);
+      }
+    } finally {
+      await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.donor_merge_candidates where id = any($1::uuid[])",
+          [[casePairId, longRtlPairId]],
+        );
+        await db.query(
+          "delete from public.donors where tenant_id = $1 and id = any($2::uuid[])",
+          [DEMO, donorIds],
+        );
+        await db.query(
+          "delete from public.parties where tenant_id = $1 and id = any($2::uuid[])",
+          [DEMO, partyIds],
+        );
+      });
+    }
   });
 
   test("keeps the donor detail route duplicate warning cut unchanged by a hidden pair and refuses non-staff", async ({

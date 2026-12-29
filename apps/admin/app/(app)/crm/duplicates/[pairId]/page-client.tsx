@@ -20,7 +20,7 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import { AlertCircle, ArrowLeft, Users } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useQueryStates } from "nuqs";
+import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import type { ReactNode } from "react";
 import { CRM_DUPLICATES_PAGE_META } from "@/components/table-page-meta";
 import { runDetached } from "../../../_lib/route-guards";
@@ -28,9 +28,15 @@ import { crmPanelError } from "../../crm-display";
 import { DuplicatePairComparison } from "../duplicate-pair-comparison";
 import {
   buildDuplicatesListHref,
+  CONFIDENCE_PARAM_VALUES,
   DuplicateComparisonSkeleton,
-  duplicateFilterParsers,
+  KIND_PARAM_VALUES,
 } from "../duplicates-shared";
+
+const duplicateFilterParsers = {
+  confidence: parseAsStringLiteral(CONFIDENCE_PARAM_VALUES),
+  kind: parseAsStringLiteral(KIND_PARAM_VALUES),
+};
 
 export default function CrmDuplicatePairPageClient() {
   const params = useParams<{ pairId?: string }>();

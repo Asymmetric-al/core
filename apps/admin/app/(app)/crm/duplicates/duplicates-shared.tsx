@@ -5,7 +5,6 @@ import type {
 } from "@asym/database/types";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { parseAsStringLiteral } from "nuqs";
 import type { ComponentProps } from "react";
 
 export const CONFIDENCE_PARAM_VALUES = [
@@ -20,11 +19,6 @@ export const KIND_PARAM_VALUES = ["all", "person", "org", "unknown"] as const;
 export type ConfidenceOption = (typeof CONFIDENCE_PARAM_VALUES)[number];
 
 export type KindOption = (typeof KIND_PARAM_VALUES)[number];
-
-export const duplicateFilterParsers = {
-  confidence: parseAsStringLiteral(CONFIDENCE_PARAM_VALUES),
-  kind: parseAsStringLiteral(KIND_PARAM_VALUES),
-};
 
 export interface DuplicateListFilters {
   confidence?: ConfidenceOption | null;

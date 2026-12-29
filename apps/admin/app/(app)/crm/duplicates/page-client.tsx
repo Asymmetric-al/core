@@ -35,7 +35,7 @@ import {
 } from "@asym/ui/components/shadcn/toggle-group";
 import { cn } from "@asym/ui/lib/utils";
 import { AlertCircle, ArrowRight, Search, Users } from "lucide-react";
-import { useQueryStates } from "nuqs";
+import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { CRM_DUPLICATES_PAGE_META } from "@/components/table-page-meta";
@@ -50,15 +50,21 @@ import {
 } from "../crm-display";
 import {
   buildDuplicatePairHref,
+  CONFIDENCE_PARAM_VALUES,
   DuplicateConfidenceBadge,
-  duplicateFilterParsers,
   DuplicatesListSkeleton,
+  KIND_PARAM_VALUES,
 } from "./duplicates-shared";
 import type {
   ConfidenceOption,
   DuplicateListFilters,
   KindOption,
 } from "./duplicates-shared";
+
+const duplicateFilterParsers = {
+  confidence: parseAsStringLiteral(CONFIDENCE_PARAM_VALUES),
+  kind: parseAsStringLiteral(KIND_PARAM_VALUES),
+};
 
 const CONFIDENCE_OPTIONS: readonly {
   value: ConfidenceOption;

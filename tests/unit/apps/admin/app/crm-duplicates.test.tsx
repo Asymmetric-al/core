@@ -448,7 +448,7 @@ describe("DuplicatePairComparison shared component", () => {
         kind: "person",
         kindUnknown: false,
         orgType: null,
-        lifecycleStatus: "lapsed",
+        lifecycleStatus: "inactive",
         email: "right-only@example.test",
         phone: "+1-555-019-2001",
         mobile: "+1-555-019-2002",
@@ -538,7 +538,7 @@ describe("DuplicatePairComparison shared component", () => {
       {
         label: /^Lifecycle/i,
         leftIncludes: ["Active"],
-        rightIncludes: ["Lapsed"],
+        rightIncludes: ["Inactive"],
         badge: "Differs",
       },
       {
