@@ -377,16 +377,6 @@ export async function liveSessionCookies(page: Page): Promise<string[]> {
   );
 }
 
-/**
- * Waits until the dev server has stopped sending the page's code, so the form
- * is hydrated. Text typed into a server-rendered field before hydration is
- * dropped when React takes the field over, which on a slow first compile sent
- * a form with an empty field.
- */
-export async function waitForHydratedForm(page: Page) {
-  await page.waitForLoadState("networkidle");
-}
-
 export async function waitForHydratedControl(control: Locator) {
   await expect(control).toBeVisible();
   await expect
@@ -396,6 +386,22 @@ export async function waitForHydratedControl(control: Locator) {
       ),
     )
     .toBe(true);
+}
+
+/**
+ * Waits until the dev server has stopped sending the page's code, so the form
+ * is hydrated. Text typed into a server-rendered field before hydration is
+ * dropped when React takes the field over, which on a slow first compile sent
+ * a form with an empty field.
+ */
+export async function waitForHydratedForm(page: Page) {
+  await page.waitForLoadState("networkidle");
+
+  const [field] = await page.locator("form input:visible").all();
+
+  if (field) {
+    await waitForHydratedControl(field);
+  }
 }
 
 export async function waitForEditableField(field: Locator) {

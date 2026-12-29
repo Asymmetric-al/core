@@ -39,6 +39,9 @@ export const FIELDS: readonly PeopleField[] = PERSON_FIELDS.map(
 export const CARD = "4111 1111 1111 1111";
 export const STAMPED = "2027-05-01T09:00:00.000Z";
 
+export const withoutIds = (text: string) =>
+  text.replaceAll(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gu, "");
+
 export const FILE = [
   "Contact ID,Name,Birthday,Phone,ZIP,Gets mail,Reference",
   "00123,Ana Reyes,25/12/1999,555 010 0199,02134-1000,Yes,A-1",

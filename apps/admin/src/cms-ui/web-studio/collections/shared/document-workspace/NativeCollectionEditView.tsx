@@ -68,7 +68,6 @@ import { NativeDocumentSubtitle } from "./document-subtitle";
 import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
-  describeUnpublishedVersions,
   isLockedByAnotherEditor,
   documentHeading,
   glanceNativeDocumentStateItems,
@@ -168,13 +167,11 @@ function buildNativeInspectorItems({
   data,
   studioCollection,
   studioConfig,
-  unpublishedVersionCount,
   versionCount,
 }: {
   data: JsonBodyObject | null | undefined;
   studioCollection: WebStudioCollectionSlug;
   studioConfig: WebStudioCollectionConfig;
-  unpublishedVersionCount: number | undefined;
   versionCount: number | undefined;
 }): InspectorItem[] {
   const inspectorItems: InspectorItem[] = [
@@ -205,16 +202,10 @@ function buildNativeInspectorItems({
   }
 
   if (studioConfig.hasVersions) {
-    inspectorItems.push(
-      {
-        label: "Versions",
-        value: String(versionCount ?? 0),
-      },
-      {
-        label: "Unpublished changes",
-        value: describeUnpublishedVersions(unpublishedVersionCount),
-      },
-    );
+    inspectorItems.push({
+      label: "Versions",
+      value: String(versionCount ?? 0),
+    });
   }
 
   return inspectorItems;
@@ -231,7 +222,6 @@ function resolveNativeCollectionEditModel({
   studioCollection,
   studioConfig,
   title,
-  unpublishedVersionCount,
   versionCount,
 }: {
   collectionSlug: string | undefined;
@@ -244,7 +234,6 @@ function resolveNativeCollectionEditModel({
   studioCollection: WebStudioCollectionSlug;
   studioConfig: WebStudioCollectionConfig;
   title: string | undefined;
-  unpublishedVersionCount: number | undefined;
   versionCount: number | undefined;
 }) {
   const authenticatedPreviewURL =
@@ -290,7 +279,6 @@ function resolveNativeCollectionEditModel({
     data,
     studioCollection,
     studioConfig,
-    unpublishedVersionCount,
     versionCount,
   });
 
@@ -1187,7 +1175,6 @@ export function NativeCollectionEditView({
     data,
     docPermissions,
     hasSavePermission,
-    unpublishedVersionCount,
     versionCount,
   } = useDocumentInfo();
 
@@ -1253,7 +1240,6 @@ export function NativeCollectionEditView({
     studioCollection,
     studioConfig,
     title,
-    unpublishedVersionCount,
     versionCount,
   });
 

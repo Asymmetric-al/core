@@ -187,23 +187,148 @@ test("anchors signed-in intake and throttling to the same worker and verified se
   ]);
 });
 
+const NO_DONOR_ACCOUNT = {
+  data: null,
+  error: { code: "42501", message: "donor_assignment_required" },
+};
+
+const WEBSITE = "give.example.org";
+
+const SITE = randomUUID();
+
 test.each(["fund", "worker"])(
-  "refuses a signed-in monthly %s gift without a linked account before payment",
+  "refuses a signed-in monthly %s gift without a linked account before payment and names the website for a guest gift",
   async (destination) => {
     const t = testCheckout();
     t.rpc
       .mockReset()
       .mockResolvedValueOnce({ data: { admitted: true }, error: null })
-      .mockResolvedValueOnce({
-        data: null,
-        error: { code: "42501", message: "donor_assignment_required" },
-      });
+      .mockResolvedValueOnce(NO_DONOR_ACCOUNT)
+      .mockResolvedValueOnce({ data: { way_back_host: WEBSITE }, error: null });
+
+    const lines = [entryAt(t.body.lines, destination === "fund" ? 0 : 1)];
 
     const response = await t.submit(
       {
         mode: "signed_in",
         surface: "donor_account",
-        lines: [entryAt(t.body.lines, destination === "fund" ? 0 : 1)],
+        lines,
+        sourceSiteId: SITE,
+      },
+      "give.asymmetric.al",
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({
+      error: "monthly_account_required",
+      guestGivingHost: WEBSITE,
+    });
+    expect(t.rpc.mock.calls.map(([name]) => name)).toEqual([
+      `signed_in_gift_for_${destination}`,
+      `signed_in_recurring_gift_for_${destination}`,
+      `signed_in_gift_for_${destination}`,
+    ]);
+    expect(t.rpc.mock.calls[2]?.[1]).toMatchObject({
+      ...(destination === "fund"
+        ? { p_fund_id: entryAt(lines, 0).fundId }
+        : { p_missionary_id: entryAt(lines, 0).missionaryId }),
+      p_step: "guest_way",
+      p_request: { source_site: SITE },
+    });
+    expect(t.sendOperation).not.toHaveBeenCalled();
+    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+  },
+);
+
+test("answers a monthly gift whose donor account has ended as the one-time gift does, with the website for a guest gift", async () => {
+  const t = testCheckout();
+  t.rpc
+    .mockReset()
+    .mockResolvedValueOnce(NO_DONOR_ACCOUNT)
+    .mockResolvedValueOnce({ data: { way_back_host: WEBSITE }, error: null });
+
+  const response = await t.submit(
+    { mode: "signed_in", surface: "donor_account" },
+    "give.asymmetric.al",
+  );
+
+  expect(response.status).toBe(403);
+  await expect(response.json()).resolves.toEqual({
+    error: "no_donor_account",
+    guestGivingHost: WEBSITE,
+  });
+  expect(t.rpc.mock.calls.map(([, args]) => args.p_step)).toEqual([
+    "limit",
+    "guest_way",
+  ]);
+  expect(t.sendOperation).not.toHaveBeenCalled();
+  expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
+});
+
+test.each([
+  [
+    "has no website",
+    async () => ({ data: { way_back_host: null }, error: null }),
+  ],
+  [
+    "refuses the question",
+    async () => ({
+      data: null,
+      error: { code: "55000", message: "organization_inactive" },
+    }),
+  ],
+  [
+    "does not answer",
+    async () => {
+      throw new Error("connection lost");
+    },
+  ],
+])(
+  "keeps the refusal of an ended donor account when the organization %s",
+  async (_case, guestWay: RecurringRpc) => {
+    for (const before of [[], [{ data: { admitted: true }, error: null }]]) {
+      const t = testCheckout();
+      t.rpc.mockReset();
+
+      for (const answer of [...before, NO_DONOR_ACCOUNT]) {
+        t.rpc.mockResolvedValueOnce(answer);
+      }
+
+      t.rpc.mockImplementationOnce(guestWay);
+
+      const response = await t.submit(
+        { mode: "signed_in", surface: "donor_account" },
+        "give.asymmetric.al",
+      );
+
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toEqual({
+        error:
+          before.length === 0 ? "no_donor_account" : "monthly_account_required",
+        guestGivingHost: null,
+      });
+      expect(t.sendOperation).not.toHaveBeenCalled();
+    }
+  },
+);
+
+test.each(["limit", "begin"])(
+  "offers no guest gift for a restart refused at the %s step",
+  async (at) => {
+    const t = testCheckout();
+    t.rpc.mockReset();
+
+    if (at === "begin") {
+      t.rpc.mockResolvedValueOnce({ data: { admitted: true }, error: null });
+    }
+
+    t.rpc.mockResolvedValueOnce(NO_DONOR_ACCOUNT);
+
+    const response = await t.submit(
+      {
+        mode: "signed_in",
+        surface: "donor_account",
+        restart: { groupId: randomUUID(), known: [] },
       },
       "give.asymmetric.al",
     );
@@ -212,12 +337,8 @@ test.each(["fund", "worker"])(
     await expect(response.json()).resolves.toEqual({
       error: "monthly_account_required",
     });
-    expect(t.rpc.mock.calls.map(([name]) => name)).toEqual([
-      `signed_in_gift_for_${destination}`,
-      `signed_in_recurring_gift_for_${destination}`,
-    ]);
+    expect(t.rpc).toHaveBeenCalledTimes(at === "begin" ? 2 : 1);
     expect(t.sendOperation).not.toHaveBeenCalled();
-    expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
   },
 );
 
