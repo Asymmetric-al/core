@@ -2625,11 +2625,14 @@ _Avoid_: unstated support thresholds, staff-entered supports edges
 
 **Saved view / List (segment)**:
 A saved view is a live, named lens over a record kind (filters + sort +
-columns; always a live query, never stored membership). It is private to its
-owner at launch; what people share is the filtered URL. A list or
-segment — a curated membership container — is a distinct, reserved future
-concept. Phase 27's appeal working list records appeal-specific planning intent;
-it is not that general-purpose List/segment capability or a stored saved view.
+columns; always a live query, never stored membership). A CRM saved view is
+private to its owner at launch; what people share is the filtered URL. The
+Content Library's Saved Library Views, which a Site can share, are separate
+([ADR-0164](docs/adr/0164-bounded-personal-and-site-shared-saved-library-views.md)).
+A list or segment — a curated membership container — is a distinct, reserved
+future concept. Phase 27's appeal working list records appeal-specific planning
+intent; it is not that general-purpose List/segment capability or a stored saved
+view.
 _Avoid_: static list copies, views that store record membership
 
 **Staff-assignment edge**:
