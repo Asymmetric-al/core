@@ -10531,7 +10531,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 2437,
+    "line": 2478,
     "column": 27,
     "kind": "factory",
     "name": "createClient",
@@ -10541,7 +10541,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 3107,
+    "line": 3147,
     "column": 27,
     "kind": "factory",
     "name": "createClient",
@@ -10551,7 +10551,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 3469,
+    "line": 3509,
     "column": 34,
     "kind": "factory",
     "name": "createClient",
@@ -10561,7 +10561,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 3477,
+    "line": 3517,
     "column": 34,
     "kind": "factory",
     "name": "createClient",
@@ -10571,7 +10571,7 @@
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 3485,
+    "line": 3525,
     "column": 27,
     "kind": "factory",
     "name": "createClient",
