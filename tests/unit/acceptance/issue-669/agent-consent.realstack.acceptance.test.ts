@@ -1078,6 +1078,50 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
       return readRows(connections);
     };
 
+    type Ends = { silent: number; stopped?: number; over: number };
+
+    const onDay = async (
+      w: Asking,
+      connection: string,
+      today: number,
+      { silent, stopped, over }: Ends,
+    ) => {
+      const ago = (day: number) => (today - day) * 24;
+      await change(
+        db,
+        `UPDATE authz.agent_connections
+            SET created_at = now() - make_interval(hours => $2), expires_at = now() - make_interval(hours => $3)
+          WHERE id = $1`,
+        [connection, ago(0), ago(over)],
+      );
+      await db.query(
+        "UPDATE authz.agent_tokens SET refresh_expires_at = now() - make_interval(hours => $2) WHERE connection_id = $1",
+        [connection, ago(silent)],
+      );
+
+      if (stopped !== undefined) {
+        await db.query(
+          "UPDATE authz.service_accounts SET stopped_at = now() - make_interval(hours => $2) WHERE id = $1",
+          [w.agent.id, ago(stopped)],
+        );
+      }
+    };
+
+    const daysBetween = (from: unknown, to: unknown) =>
+      (Date.parse(readText(to)) - Date.parse(readText(from))) / 86_400_000;
+
+    const stored = async (connection: string) => {
+      await role(db, null);
+
+      return await one(
+        db,
+        `SELECT connection.ctid::text AS version, to_jsonb(connection) AS connection,
+                (SELECT count(*)::int FROM public.audit_logs AS log WHERE log.tenant_id = connection.tenant_id) AS audits
+           FROM authz.agent_connections AS connection WHERE connection.id = $1`,
+        [connection],
+      );
+    };
+
     it("shows live connections first and says what each may do", () =>
       inTx(db, async () => {
         const w = await asking(db);
@@ -1228,6 +1272,82 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
           { end_cause: "idle", ended_at: readRow(silent).ended_at },
         ]);
       }));
+
+    it.each<[string, Ends, string, number, number[]]>([
+      ["a silence", { silent: 35, over: 90 }, "idle", 35, [41, 91]],
+      [
+        "a silence before the stop of the agent",
+        { silent: 35, stopped: 40, over: 90 },
+        "idle",
+        35,
+        [41, 91],
+      ],
+      [
+        "a stop of the agent before the silence",
+        { silent: 40, stopped: 35, over: 90 },
+        "agent_person",
+        35,
+        [41, 91],
+      ],
+      [
+        "a stop of the agent at the instant of the silence",
+        { silent: 35, stopped: 35, over: 90 },
+        "agent_person",
+        35,
+        [41, 91],
+      ],
+      [
+        "the 90 days before a stop of the agent",
+        { silent: 90, stopped: 95, over: 90 },
+        "expired",
+        90,
+        [96],
+      ],
+      [
+        "the 90 days at the instant of a stop and a silence",
+        { silent: 90, stopped: 90, over: 90 },
+        "expired",
+        90,
+        [91],
+      ],
+    ])(
+      "names %s in the list and when somebody disconnects, and writes nothing",
+      (_first, ends, cause, day, today) =>
+        inTx(db, async () => {
+          const w = await asking(db);
+          const { request } = await connected(db, w);
+
+          if (ends.stopped !== undefined) {
+            answerOf(await stopAgent(db, w.ben, w.agent.id));
+          }
+
+          for (const now of today) {
+            await onDay(w, request, now, ends);
+            const before = await stored(request);
+            const list = await shown(w);
+            expect(list).toMatchObject([{ connection_id: request }]);
+            const row = readRow(list[0]);
+            expect(daysBetween(row.connected_at, row.ended_at)).toBe(day);
+            expect(row.end_cause).toBe(cause);
+
+            const said = {
+              changed: false,
+              connection_id: request,
+              ended_at: row.ended_at,
+              end_cause: cause,
+            };
+
+            for (const who of [w.ben, w.anna]) {
+              expect(answerOf(await disconnect(db, who, request))).toEqual(
+                said,
+              );
+            }
+
+            await expect(shown(w)).resolves.toEqual(list);
+            await expect(stored(request)).resolves.toEqual(before);
+          }
+        }),
+    );
 
     it("says that 90 days are over when the program's silence ends at the same instant", () =>
       inTx(db, async () => {

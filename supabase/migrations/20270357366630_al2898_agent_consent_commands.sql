@@ -120,10 +120,53 @@ $$;
 COMMENT ON FUNCTION private.usable_agent_rights(UUID, UUID, UUID, TEXT[]) IS
   'The rights a program may get as an agent: asked for (NULL asks for all), given to the agent, held by its owner and on authz.agent_capabilities(), all at this moment (AL-2898). EXECUTE for tenant_guard only.';
 
+-- The proof stops at the first end it finds, which is enough to refuse. A person reads which one
+-- came first. Ends at the same instant go in the order of the proof.
+CREATE FUNCTION private.first_agent_connection_end(
+  p_connection authz.agent_connections,
+  OUT ended_at TIMESTAMPTZ,
+  OUT cause TEXT
+)
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT COALESCE(earliest.ended_at, state.ended_at), COALESCE(earliest.cause, state.cause)
+    FROM private.agent_connection_state(p_connection) AS state
+    LEFT JOIN LATERAL (
+      SELECT possible.ended_at, possible.cause
+        FROM (
+          SELECT p_connection.expires_at AS ended_at, 'expired' AS cause, 1 AS place
+          UNION ALL
+          SELECT agent.stopped_at, 'agent_' || agent.stop_cause, 2
+            FROM authz.service_accounts AS agent
+           WHERE agent.tenant_id = p_connection.tenant_id
+             AND agent.id = p_connection.service_account_id
+             AND agent.credential_epoch <> p_connection.credential_epoch
+          UNION ALL
+          SELECT token.refresh_expires_at, 'idle', 3
+            FROM authz.agent_tokens AS token
+           WHERE token.tenant_id = p_connection.tenant_id
+             AND token.connection_id = p_connection.id
+             AND token.refresh_used_at IS NULL
+        ) AS possible
+       WHERE p_connection.end_cause IS NULL
+         AND state.cause IS NOT NULL
+         AND possible.ended_at <= pg_catalog.clock_timestamp()
+       ORDER BY possible.ended_at, possible.place
+       LIMIT 1
+    ) AS earliest ON TRUE;
+$$;
+
+COMMENT ON FUNCTION private.first_agent_connection_end(authz.agent_connections) IS
+  'For a person: when a connection first ended and why, or NULL while private.agent_connection_state says it lives (AL-2898). Never for a proof. EXECUTE for tenant_guard only.';
+
 ALTER FUNCTION private.lock_own_agent_request(tenant_guard.command_context, UUID) OWNER TO postgres;
 ALTER FUNCTION private.agent_request_is_open(authz.agent_authorization_requests) OWNER TO postgres;
 ALTER FUNCTION private.agent_code_is_open(authz.agent_authorization_requests) OWNER TO postgres;
 ALTER FUNCTION private.usable_agent_rights(UUID, UUID, UUID, TEXT[]) OWNER TO postgres;
+ALTER FUNCTION private.first_agent_connection_end(authz.agent_connections) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.lock_own_agent_request(tenant_guard.command_context, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.agent_request_is_open(authz.agent_authorization_requests)
@@ -132,10 +175,13 @@ REVOKE ALL ON FUNCTION private.agent_code_is_open(authz.agent_authorization_requ
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION private.usable_agent_rights(UUID, UUID, UUID, TEXT[])
   FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.first_agent_connection_end(authz.agent_connections)
+  FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.lock_own_agent_request(tenant_guard.command_context, UUID) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.agent_request_is_open(authz.agent_authorization_requests) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.agent_code_is_open(authz.agent_authorization_requests) TO tenant_guard;
 GRANT EXECUTE ON FUNCTION private.usable_agent_rights(UUID, UUID, UUID, TEXT[]) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION private.first_agent_connection_end(authz.agent_connections) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -581,7 +627,7 @@ AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_connection authz.agent_connections;
-  v_state RECORD;
+  v_over RECORD;
   v_changed BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
@@ -611,21 +657,21 @@ BEGIN
        AND connection.id = p_connection_id;
   END IF;
 
-  SELECT state.ended_at, state.cause
-    INTO v_state
-    FROM private.agent_connection_state(v_connection) AS state;
+  SELECT over.ended_at, over.cause
+    INTO v_over
+    FROM private.first_agent_connection_end(v_connection) AS over;
 
   RETURN pg_catalog.jsonb_build_object(
     'changed', v_changed,
     'connection_id', p_connection_id,
-    'ended_at', v_state.ended_at,
-    'end_cause', v_state.cause
+    'ended_at', v_over.ended_at,
+    'end_cause', v_over.cause
   );
 END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.end_agent_connection(UUID, UUID) IS
-  'Human command (ADR-0240, AL-2898): ends one connection of a program for good, by any administrator of the organization. Needs people.manage_members and no fresh proof, because ending must be quick. One that is over answers changed: false and waits for nobody.';
+  'Human command (ADR-0240, AL-2898): ends one connection of a program for good, by any administrator of the organization. Needs people.manage_members and no fresh proof, because ending must be quick. One that is over answers changed: false with the end that list_agent_connections shows, and waits for nobody.';
 
 CREATE FUNCTION tenant_guard.end_program_connections(p_tenant_id UUID, p_client_id TEXT)
 RETURNS JSONB
@@ -772,17 +818,15 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
-  v_agent RECORD;
   v_connections JSONB;
   v_has_more BOOLEAN;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
 
-  SELECT agent.stopped_at, agent.stop_cause, agent.credential_epoch
-    INTO v_agent
-    FROM authz.service_accounts AS agent
-   WHERE agent.tenant_id = v_ctx.tenant_id
-     AND agent.id = p_agent_id;
+  PERFORM 1
+     FROM authz.service_accounts AS agent
+    WHERE agent.tenant_id = v_ctx.tenant_id
+      AND agent.id = p_agent_id;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'No agent with that id in this organization' USING ERRCODE = 'P0002';
@@ -821,32 +865,7 @@ BEGIN
         JOIN authz.memberships AS person
           ON person.tenant_id = connection.tenant_id
          AND person.id = connection.allowed_by_assignment_id
-       CROSS JOIN LATERAL private.agent_connection_state(connection) AS state
-        LEFT JOIN LATERAL (
-         -- The proof stops at the first end it finds. A person reads which one came first.
-         SELECT possible.ended_at, possible.cause
-           FROM (
-             SELECT connection.expires_at AS ended_at, 'expired' AS cause
-             UNION ALL
-             SELECT v_agent.stopped_at, 'agent_' || v_agent.stop_cause
-              WHERE connection.credential_epoch <> v_agent.credential_epoch
-             UNION ALL
-             SELECT token.refresh_expires_at, 'idle'
-               FROM authz.agent_tokens AS token
-              WHERE token.tenant_id = connection.tenant_id
-                AND token.connection_id = connection.id
-                AND token.refresh_used_at IS NULL
-           ) AS possible
-          WHERE connection.end_cause IS NULL
-            AND state.cause IS NOT NULL
-            AND possible.ended_at <= pg_catalog.clock_timestamp()
-          ORDER BY possible.ended_at, possible.cause = 'idle'
-          LIMIT 1
-       ) AS earliest ON TRUE
-       CROSS JOIN LATERAL (
-         SELECT COALESCE(earliest.ended_at, state.ended_at) AS ended_at,
-                COALESCE(earliest.cause, state.cause) AS cause
-       ) AS over
+       CROSS JOIN LATERAL private.first_agent_connection_end(connection) AS over
        CROSS JOIN LATERAL (
          SELECT pg_catalog.max(token.created_at) AS refreshed_at
            FROM authz.agent_tokens AS token

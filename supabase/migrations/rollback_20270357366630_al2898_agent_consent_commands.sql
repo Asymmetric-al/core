@@ -34,6 +34,7 @@ DROP FUNCTION private.lock_own_agent_request(tenant_guard.command_context, UUID)
 DROP FUNCTION private.agent_request_is_open(authz.agent_authorization_requests);
 DROP FUNCTION private.agent_code_is_open(authz.agent_authorization_requests);
 DROP FUNCTION private.usable_agent_rights(UUID, UUID, UUID, TEXT[]);
+DROP FUNCTION private.first_agent_connection_end(authz.agent_connections);
 
 SELECT pg_notify('pgrst', 'reload schema');
 

@@ -6,6 +6,7 @@
 | `private.agent_request_is_open(authz.agent_authorization_requests)`                     | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.agent_code_is_open(authz.agent_authorization_requests)`                        | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.usable_agent_rights(uuid, uuid, uuid, text[])`                                 | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.first_agent_connection_end(authz.agent_connections)`                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.end_connections_of_lost_address()` (trigger)                                   | DEFINER  | `postgres` (owner)                      |
 | `tenant_guard.start_agent_connection(uuid, uuid, text, text, text, text, text[], text)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.check_agent_client(uuid, uuid, text)`                                     | DEFINER  | `tenant_guard` (owner), `authenticated` |
@@ -24,4 +25,4 @@
 | `public.stop_all_agents(uuid, text)`                                                    | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.list_agent_connections(uuid, uuid)`                                             | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357366630_al2898_agent_consent_commands.sql` adds the eight commands with which an administrator allows, refuses and ends a program, the four helpers they share, and the function of the three triggers that end an organization's connections when its web address for agents is lost. Each command opens with `tenant_guard.begin_human_command` under `people.manage_members`. The migration changes no function that exists and gives no role a privilege on a table. A trigger needs no EXECUTE to fire, so nobody but its owner has it on the trigger function. The rollback removes all of it and keeps every row.
+Migration `20270357366630_al2898_agent_consent_commands.sql` adds the eight commands with which an administrator allows, refuses and ends a program, the five helpers they share, and the function of the three triggers that end an organization's connections when its web address for agents is lost. Each command opens with `tenant_guard.begin_human_command` under `people.manage_members`. The migration changes no function that exists and gives no role a privilege on a table. A trigger needs no EXECUTE to fire, so nobody but its owner has it on the trigger function. The rollback removes all of it and keeps every row.
