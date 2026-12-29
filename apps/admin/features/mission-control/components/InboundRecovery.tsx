@@ -53,6 +53,7 @@ const stopped = z.object({ status: z.literal("dead_letter") });
 interface RecoveryRead {
   answer: WorkflowSummariesAnswer | null;
   isCurrent: () => boolean;
+  accept: () => boolean;
 }
 
 type Receipt =
@@ -197,9 +198,10 @@ export function InboundRecovery({
   const visible = useRef(false);
   const result = useRef<HTMLParagraphElement>(null);
   const announce = useStatusAnnouncer();
+  const available = recovery !== undefined;
 
   useLayoutEffect(() => {
-    visible.current = true;
+    visible.current = available;
 
     return () => {
       visible.current = false;
@@ -209,7 +211,7 @@ export function InboundRecovery({
         setFeedback({ busy: false, message: "" });
       }
     };
-  }, []);
+  }, [available]);
 
   useLayoutEffect(() => {
     if (!feedback.busy && pending.current) {
@@ -226,14 +228,14 @@ export function InboundRecovery({
     }
   }, [announce, feedback]);
 
-  function currentTenantRead({ answer, isCurrent }: RecoveryRead) {
+  function currentTenantRead({ answer, accept }: RecoveryRead) {
     const current = answer?.inboundRecovery;
 
     if (
-      !isCurrent() ||
       !answer ||
       !current ||
-      current.tenantId !== recovery?.tenantId
+      current.tenantId !== recovery?.tenantId ||
+      !accept()
     ) {
       return null;
     }
@@ -323,7 +325,7 @@ export function InboundRecovery({
 
   const issues = recovery?.issues ?? [];
 
-  if (issues.length === 0 && !feedback.message) {
+  if (!available || (issues.length === 0 && !feedback.message)) {
     return null;
   }
 

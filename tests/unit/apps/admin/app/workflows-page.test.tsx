@@ -271,6 +271,66 @@ describe("Inbound recovery from Workflow runs", () => {
     },
   );
 
+  it.each(["tenant-1", "tenant-2"])(
+    "keeps a pending retry scoped to its tenant when recovery returns for %s after an unavailable restore",
+    async (tenantId) => {
+      const email = failedEmail("body");
+      const pending = Promise.withResolvers<Response>();
+
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(workflowAnswer(email))
+        .mockResolvedValueOnce(workflowAnswer(email))
+        .mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(
+          Response.json({
+            recoveryUnavailable: true,
+            summaries: [],
+            counts: { urgent: 0, visible: 0 },
+          }),
+        )
+        .mockImplementation(async () => workflowAnswer(email, tenantId));
+
+      vi.stubGlobal("fetch", transport);
+      const route = renderWorkflowActivity();
+      const retry = { name: "Retry body retrieval" };
+      const check = { name: "Check retry status" };
+      fireEvent.click(await screen.findByRole("button", retry));
+      await waitFor(() => expect(transport).toHaveBeenCalledTimes(3));
+      route.hide();
+      route.restore();
+      await screen.findByText(/email recovery actions are unavailable/i);
+      expect(screen.queryByText(email.subjectId)).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: "Inbound email recovery" }),
+      ).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await screen.findByRole("region", { name: "Inbound email recovery" });
+
+      if (tenantId === "tenant-1") {
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+        });
+      }
+
+      await act(async () => {
+        pending.resolve(
+          Response.json({ status: "retry_dispatched", dispatch: "dispatched" }),
+        );
+      });
+      expect(
+        transport.mock.calls.filter(([, init]) => init?.method === "POST"),
+      ).toHaveLength(1);
+      expect(
+        screen.getByRole("button", tenantId === "tenant-1" ? check : retry),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", tenantId === "tenant-1" ? retry : check),
+      ).toBeNull();
+    },
+  );
+
   it("offers current recovery outside the 50 runs without changing their totals or filters", async () => {
     const recent = Array.from({ length: 50 }, (_, n) =>
       run(String(n), "completed", "visible"),
@@ -1458,8 +1518,140 @@ describe("Workflow runs when inbound routing is unavailable", () => {
       ).not.toBe("true"),
     );
     expect(
-      screen.getByText("The selection changed. No retry was sent."),
+      screen.getByText("The selection changed. No retry was sent.", {
+        selector: "p",
+      }),
     ).toBeTruthy();
+  });
+
+  it.each(["failed", "unavailable", "other tenant", "verified"] as const)(
+    "honors a page refusal unless a newer recovery read verified access (%s)",
+    async (outcome) => {
+      const email = failedEmail("body");
+      const page = Promise.withResolvers<Response>();
+
+      const answers = {
+        failed: new Response(null, { status: 503 }),
+        unavailable: Response.json({ ...partial, recoveryUnavailable: true }),
+        "other tenant": workflowAnswer(email, "tenant-2"),
+        verified: workflowAnswer(
+          { ...email, inboundRetry: undefined },
+          "tenant-1",
+          [run("fresh", "completed", "visible", "Fresh run")],
+        ),
+      };
+
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          workflowAnswer(email, "tenant-1", partial.summaries, true),
+        )
+        .mockReturnValueOnce(page.promise)
+        .mockResolvedValueOnce(answers[outcome]);
+
+      vi.stubGlobal("fetch", transport);
+      render(<WorkflowsRoute />);
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry body retrieval" }),
+      );
+      await screen.findByText(/No retry was sent/, { selector: "p" });
+
+      await act(async () => {
+        page.resolve(new Response(null, { status: 403 }));
+      });
+      expect(screen.queryByText("Donation receipt")).toBeNull();
+      expect(transport).toHaveBeenCalledTimes(3);
+
+      const verified = outcome === "verified";
+      expect(screen.queryByText("Fresh run") !== null).toBe(verified);
+      expect(screen.queryByText("Couldn't load workflow runs") === null).toBe(
+        verified,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Retry body retrieval" }),
+      ).toBeNull();
+    },
+  );
+
+  it.each(["page", "recovery"])(
+    "ignores a pending eligibility answer after a page refusal when %s started first",
+    async (first) => {
+      const email = failedEmail("routing");
+      const page = Promise.withResolvers<Response>();
+      const eligibility = Promise.withResolvers<Response>();
+
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          workflowAnswer(email, "tenant-1", partial.summaries, true),
+        )
+        .mockReturnValueOnce(
+          first === "page" ? page.promise : eligibility.promise,
+        )
+        .mockReturnValueOnce(
+          first === "page" ? eligibility.promise : page.promise,
+        );
+
+      vi.stubGlobal("fetch", transport);
+      render(<WorkflowsRoute />);
+      const retry = await screen.findByRole("button", { name: "Retry" });
+      const recover = screen.getByRole("button", { name: "Retry routing" });
+      fireEvent.click(first === "page" ? retry : recover);
+      fireEvent.click(first === "page" ? recover : retry);
+
+      await act(async () => {
+        page.resolve(new Response(null, { status: 403 }));
+      });
+      expect(screen.queryByText("Donation receipt")).toBeNull();
+      expect(screen.getByText("Couldn't load workflow runs")).toBeTruthy();
+
+      await act(async () => {
+        eligibility.resolve(workflowAnswer(email));
+      });
+      expect(transport).toHaveBeenCalledTimes(3);
+      expect(
+        transport.mock.calls.some(([, init]) => init?.method === "POST"),
+      ).toBe(false);
+      expect(
+        screen.queryByRole("region", { name: "Inbound email recovery" }),
+      ).toBeNull();
+      expect(screen.queryByText(email.subjectId)).toBeNull();
+    },
+  );
+
+  it("accepts a newer page result after an earlier recovery refusal", async () => {
+    const page = Promise.withResolvers<Response>();
+
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        workflowAnswer(
+          failedEmail("body"),
+          "tenant-1",
+          partial.summaries,
+          true,
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockReturnValueOnce(page.promise);
+
+    vi.stubGlobal("fetch", transport);
+    render(<WorkflowsRoute />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry body retrieval" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("Couldn't load workflow runs");
+    expect(screen.queryByText("Donation receipt")).toBeNull();
+
+    await act(async () => {
+      page.resolve(
+        Response.json({ summaries: partial.summaries, counts: partial.counts }),
+      );
+    });
+    expect(screen.getByText("Donation receipt")).toBeTruthy();
+    expect(screen.queryByText("Couldn't load workflow runs")).toBeNull();
   });
 
   it("withdraws runs on a newer page refusal even if Check retry status finishes first", async () => {

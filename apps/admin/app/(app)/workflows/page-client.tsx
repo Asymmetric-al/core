@@ -66,10 +66,12 @@ function readWorkflowRuns() {
 
 export default function WorkflowsPageClient() {
   const [data, setData] = useState<WorkflowSummariesAnswer | null>(null);
+  const [recoveryTenant, setRecoveryTenant] = useState<string>();
   const [error, setError] = useState<string | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [focusAfterRefusal, setFocusAfterRefusal] = useState(0);
   const requestIdRef = useRef(0);
+  const lastDecisionRef = useRef(0);
   const retryingRef = useRef(false);
   const handledRefusalRef = useRef(0);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -93,38 +95,73 @@ export default function WorkflowsPageClient() {
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
 
-    return () => requestIdRef.current === requestId;
+    const isCurrent = () => requestIdRef.current === requestId;
+
+    function accept() {
+      if (!isCurrent()) {
+        return false;
+      }
+
+      lastDecisionRef.current = requestId;
+
+      return true;
+    }
+
+    function refuse(cause: Error | null) {
+      if (requestId <= lastDecisionRef.current || !readRefusalKind(cause)) {
+        return false;
+      }
+
+      lastDecisionRef.current = requestId;
+      const newerPageRetry = retryingRef.current && !isCurrent();
+
+      if (!newerPageRetry) {
+        requestIdRef.current += 1;
+        retryingRef.current = false;
+        setRetrying(false);
+      }
+
+      setData(null);
+      setError(WORKFLOW_RUNS_UNAVAILABLE);
+      setFocusAfterRefusal((count) => count + 1);
+
+      return true;
+    }
+
+    return { accept, isCurrent, refuse };
   }, []);
 
   const loadSummaries = useCallback(() => {
-    const isCurrent = beginRequest();
+    const { accept, isCurrent, refuse } = beginRequest();
 
     runDetached(
       (async () => {
         try {
           const payload = await readWorkflowRuns();
 
-          if (isCurrent()) {
+          if (accept()) {
             retryingRef.current = false;
+
+            if (payload.inboundRecovery) {
+              setRecoveryTenant(payload.inboundRecovery.tenantId);
+            }
+
             setData(payload);
             setError(null);
             setRetrying(false);
           }
         } catch (error_) {
-          if (isCurrent()) {
-            const transient =
-              error_ instanceof Error && isTransientLoadFailure(error_);
+          const cause = error_ instanceof Error ? error_ : null;
+
+          if (!refuse(cause) && isCurrent()) {
+            const transient = cause && isTransientLoadFailure(cause);
 
             retryingRef.current = false;
             setData((previous) =>
               hasIncompleteResults(previous) && transient ? previous : null,
             );
             setRetrying(false);
-            setError(
-              error_ instanceof Error
-                ? error_.message
-                : WORKFLOW_RUNS_UNAVAILABLE,
-            );
+            setError(cause?.message ?? WORKFLOW_RUNS_UNAVAILABLE);
           }
         }
       })(),
@@ -136,6 +173,7 @@ export default function WorkflowsPageClient() {
 
     return () => {
       requestIdRef.current += 1;
+      lastDecisionRef.current = requestIdRef.current;
       retryingRef.current = false;
     };
   }, [loadSummaries]);
@@ -215,7 +253,7 @@ export default function WorkflowsPageClient() {
   }
 
   async function readForRecovery() {
-    const isCurrent = beginRequest();
+    const { accept, isCurrent, refuse } = beginRequest();
     retryingRef.current = false;
     focusAfterRetry.current = false;
     setRetrying(false);
@@ -223,15 +261,11 @@ export default function WorkflowsPageClient() {
     try {
       const answer = await readWorkflowRuns();
 
-      return { answer, isCurrent };
+      return { answer, isCurrent, accept };
     } catch (error_) {
-      if (isCurrent() && error_ instanceof Error && readRefusalKind(error_)) {
-        setData(null);
-        setError(WORKFLOW_RUNS_UNAVAILABLE);
-        setFocusAfterRefusal((count) => count + 1);
-      }
+      refuse(error_ instanceof Error ? error_ : null);
 
-      return { answer: null, isCurrent };
+      return { answer: null, isCurrent, accept };
     }
   }
 
@@ -282,14 +316,15 @@ export default function WorkflowsPageClient() {
     );
   }
 
-  const recovery = data?.inboundRecovery ? (
-    <InboundRecovery
-      key={data.inboundRecovery.tenantId}
-      recovery={data.inboundRecovery}
-      readRuns={readForRecovery}
-      onRead={applyRecoveryRead}
-    />
-  ) : null;
+  const recovery =
+    data && recoveryTenant ? (
+      <InboundRecovery
+        key={recoveryTenant}
+        recovery={data.inboundRecovery}
+        readRuns={readForRecovery}
+        onRead={applyRecoveryRead}
+      />
+    ) : null;
 
   let body: ReactNode;
 
