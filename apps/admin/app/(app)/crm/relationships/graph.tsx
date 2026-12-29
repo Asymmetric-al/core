@@ -520,7 +520,7 @@ export default function Graph() {
         aria-label={regionLabel}
         aria-busy={loading || undefined}
         tabIndex={-1}
-        className="flex min-w-0 flex-col gap-4 outline-none"
+        className="flex min-w-0 scroll-mt-12 flex-col gap-4 outline-none"
       >
         {error ? (
           <GraphError

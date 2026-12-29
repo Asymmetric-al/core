@@ -557,6 +557,7 @@ test("uses one status region across loading, counts, paging and choosing a recor
 
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   expect(document.activeElement).toBe(region);
+  expect(region.classList).toContain("scroll-mt-12");
   expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
   await expect(
     screen.findByRole("button", { name: "First page" }),
