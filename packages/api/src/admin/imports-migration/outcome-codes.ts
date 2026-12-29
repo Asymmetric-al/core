@@ -238,7 +238,7 @@ export const OUTCOMES = {
     status: 422,
     reason: "This file has too many rows.",
     nextStep:
-      "Split the list into smaller files. Keep everyone in one household in the same file.",
+      "Split the list into smaller files without splitting up households.",
   },
   file_over_limits: {
     status: 422,

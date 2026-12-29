@@ -1323,7 +1323,7 @@ test("explains how to split a file with too many rows", async ({ page }) => {
   ).toBeVisible();
   await expect(
     page.getByText(
-      "Split the list into smaller files. Keep everyone in one household in the same file.",
+      "Split the list into smaller files without splitting up households.",
     ),
   ).toBeVisible();
   await expect(step(page, "Columns")).toContainText("Not yet");

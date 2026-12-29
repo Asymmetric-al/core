@@ -18,8 +18,6 @@ import { createFileRecords } from "../../../../packages/api/src/admin/imports-mi
 import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { FileView } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { workbook } from "../issue-2087/harness";
-import { NAMES as sheetNames, people, rowsOf } from "../issue-2564/harness";
 import { recordedTelemetry } from "../issue-2545/harness";
 import { deliver, outbox } from "../issue-2547/harness";
 import { change, clientOf, REGISTRY } from "../issue-2552/harness";
@@ -110,6 +108,7 @@ function smallFileStage(world: World) {
 export function describeFileStep(
   title: string,
   makeWorld: () => Promise<World> | World,
+  longWorkbook?: Uint8Array,
 ) {
   describe(title, () => {
     let world: World;
@@ -711,19 +710,15 @@ export function describeFileStep(
         });
       });
 
-      it.each(["csv", "tsv", "txt", "xlsx"])(
+      it.each([
+        ["csv", "Ana,Reyes\n".repeat(16)],
+        ["tsv", "Ana\tReyes\n".repeat(16)],
+        ["txt", "Ana,Reyes\n".repeat(16)],
+        ...(longWorkbook ? [["xlsx", longWorkbook] as const] : []),
+      ] as const)(
         "refuses too many rows in %s under the saved limit without keeping a partial read",
-        async (fileType) => {
+        async (fileType, content) => {
           const { s, publish } = smallFileStage(world);
-
-          const lines = [sheetNames, ...people(15)];
-
-          const content =
-            fileType === "xlsx"
-              ? workbook({ sheets: [{ name: "People", rows: rowsOf(lines) }] })
-              : lines
-                  .map((line) => line.join(fileType === "tsv" ? "\t" : ","))
-                  .join("\n");
 
           const sent = accepted(
             await sendFile(
@@ -756,7 +751,7 @@ export function describeFileStep(
             advice: {
               happened: "This file has more than 4 rows below the header row.",
               nextStep:
-                "Split the list into smaller files. Keep everyone in one household in the same file.",
+                "Split the list into smaller files without splitting up households.",
             },
           });
           await expect(
