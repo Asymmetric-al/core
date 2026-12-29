@@ -393,8 +393,10 @@ outright. Ten moving parts:
   views, **never persisted**, merged with stored edges in ONE UNION ALL
   surface with provenance labels and keyset pagination. Giving-derived edges
   inherit **FINANCE visibility**; anonymity is respected; both are negative-
-  tested. The supports policy reads **settled, adjustment-folded facts only**
-  and is provider-isolated (Phase 13/14 re-model gift facts behind it); the
+  tested. Where the supports policy counts a gift, it reads **settled,
+  adjustment-folded facts only**; B3 names its two other paths, eligible
+  recurring intent and a qualifying fixed-total pledge. The policy
+  is provider-isolated (Phase 13/14 re-model gift facts behind it); the
   shipped `buildSupportSummary` defects (100-gift truncation, raw
   `missionary_id` grouping) are not carried. (D2.)
 
@@ -1058,10 +1060,18 @@ true post-ADR-0001.)
 **party**, **party_kind**, **shared-PK subtype**, **stored vs derived edge**,
 **provenance**, **relationship_role**, **supports policy**, **saved view vs
 list/segment**, **staff-assignment edge**, **lifecycle status vs cultivation
-stage** — plus the keep/redefine/drop mapping of all ~45 launch terms
-("CRM record"→party; "record type"→party_kind + derived role; "CRM
+stage** — plus the keep/redefine/drop mapping of the launch terms named by this
+PRD ("CRM record"→party; "record type"→party_kind + derived role; "CRM
 group"→org/household kinds + reserved `'group'`; "provider record" /
 "source-truth link" redefined post-ADR-0001 for imports/external IDs).
+
+**Amendment (2026-12-28, [AL-605](https://github.com/Asymmetric-al/core/issues/605)):**
+The earlier wording asked for a mapping of about 45 launch terms, but that list
+was not kept in the repository and will not be rebuilt from memory. The mapping
+covers every launch term this PRD names: the four named mappings live in
+`CONTEXT.md` (under **Party** and **Provider link (record link)**), and the 24
+launch relationship types live in the relationship-type dispositions table in
+section D above. Any other launch term that turns up later is mapped then.
 
 ### Best-practice grounding (verified this grill)
 
