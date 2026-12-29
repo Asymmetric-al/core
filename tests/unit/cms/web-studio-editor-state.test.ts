@@ -2,7 +2,6 @@ import { assert, describe, expect, it } from "vitest";
 
 import {
   buildNativeDocumentStateItems,
-  describeUnpublishedVersions,
   documentHeading,
   glanceNativeDocumentStateItems,
   resolveNativeDocumentPrimaryState,
@@ -767,14 +766,7 @@ describe("Web Studio editor state adapter", () => {
   });
 });
 
-describe("describeUnpublishedVersions", () => {
-  it("says None rather than a bare 0, and counts saved versions in words", () => {
-    expect(describeUnpublishedVersions(undefined)).toBe("None");
-    expect(describeUnpublishedVersions(0)).toBe("None");
-    expect(describeUnpublishedVersions(1)).toBe("1 saved version");
-    expect(describeUnpublishedVersions(3)).toBe("3 saved versions");
-  });
-
+describe("an unread publication state", () => {
   it("B6: failed or loading publication read claims neither live nor unpublished while preserving autosave editing state", () => {
     const unavailable = buildNativeDocumentStateItems({
       ...baseInput,

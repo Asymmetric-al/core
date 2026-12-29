@@ -164,7 +164,7 @@ describe("#2560 migration and CI", () => {
     ["confirm_data_import", HEAVY_JOB],
     ["count_import_people", CONFIRM],
     ["read_data_import", HEAVY_JOB],
-    ["read_data_import_header", "20270357460000_al2558_import_files.sql"],
+    ["read_data_import_header", "20270357366599_al2558_import_files.sql"],
     ["read_import_chunk", ADD_ONLY],
     ["read_import_chunk_sources", ADD_ONLY],
   ])("restores %s of %s", (name, origin) => {
