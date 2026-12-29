@@ -866,9 +866,7 @@ test.each([
       scope === "all" || scope === "people",
     );
     expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
-      scope === "households"
-        ? "Search households by name."
-        : "Name, email or phone",
+      scope === "households" ? "Household name" : "Name, email or phone",
     );
   },
 );

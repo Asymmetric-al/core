@@ -50,7 +50,7 @@ import {
 import { getCrmVirtualHeight, useCrmVirtualAllowance } from "./crm-virtual";
 import { listState, listDelta, listParsers, limitSearch } from "./list-address";
 import type { PartyListState } from "./list-address";
-import { CRM_LISTS, HOUSEHOLD_SEARCH } from "./list-routes";
+import { CRM_LISTS } from "./list-routes";
 import { PartyFiltersBar } from "./party-filters";
 import { useCrmGridLayout } from "./use-crm-grid-layout";
 import { runDetached } from "../_lib/route-guards";
@@ -652,7 +652,7 @@ export function PartyGrid({
           <>
             <DataGridSearch
               label="Search CRM records"
-              placeholder={scope === "households" ? HOUSEHOLD_SEARCH : prompt}
+              placeholder={scope === "households" ? "Household name" : prompt}
               value={search}
               normalizeInput={limitSearch}
               debounceMs={250}

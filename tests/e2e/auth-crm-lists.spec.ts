@@ -130,10 +130,7 @@ test.describe("CRM lists on the caller’s session", () => {
     await expect(
       page.getByText("Search households by name.", { exact: true }),
     ).toBeVisible();
-    await expect(search(page)).toHaveAttribute(
-      "placeholder",
-      "Search households by name.",
-    );
+    await expect(search(page)).toHaveAttribute("placeholder", "Household name");
     expect(await sameNavigation()).toBe(true);
     await expect(
       list(page)
