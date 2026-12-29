@@ -14,7 +14,7 @@ import {
 } from "../shared/phase-30-sources";
 import { expectRealstackStep } from "../shared/realstack-step";
 
-const NAME = "20270357460000_al2558_import_files.sql";
+const NAME = "20270357366599_al2558_import_files.sql";
 const sources = repositorySources();
 const modules = [...phase30Files(sources).modules];
 
@@ -100,8 +100,8 @@ describe("#2558 migration and CI", () => {
 
     const replacements = (source: string) =>
       [...source.matchAll(/CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gu)]
-        .map((match) => match[1])
-        .toSorted();
+        .flatMap(([, name]) => (name === undefined ? [] : [name]))
+        .toSorted((one, other) => one.localeCompare(other));
 
     const restored = readFileSync(
       `supabase/migrations/rollback_${NAME}`,

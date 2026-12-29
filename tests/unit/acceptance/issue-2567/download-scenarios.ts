@@ -178,6 +178,11 @@ export function downloadScenarios(open: () => Promise<World>) {
     expect(again.plan?.groups).toMatchObject(counts);
     const twice = await checkRows(s, target(again));
     expect(twice.plan?.groups).toMatchObject(counts);
+
+    const chensCell: unknown = expect.arrayContaining([
+      expect.objectContaining({ value: "Chen" }),
+    ]);
+
     await expect(
       s.queries.readRows(s.caller(), {
         importId: first.id,
@@ -189,9 +194,7 @@ export function downloadScenarios(open: () => Promise<World>) {
       rows: [
         {
           row: 3,
-          cells: expect.arrayContaining([
-            expect.objectContaining({ value: "Chen" }),
-          ]),
+          cells: chensCell,
         },
       ],
     });
@@ -255,6 +258,11 @@ export function downloadScenarios(open: () => Promise<World>) {
     expect(again.plan).toMatchObject({ needsFixing: 0, new: 2 });
     const second = await review(2);
     expect(second.plan).toMatchObject({ needsFixing: 1, new: 1 });
+
+    const beasCell: unknown = expect.arrayContaining([
+      expect.objectContaining({ value: "Bea" }),
+    ]);
+
     await expect(
       s.queries.readRows(s.caller(), {
         importId: file.id,
@@ -266,9 +274,7 @@ export function downloadScenarios(open: () => Promise<World>) {
       rows: [
         {
           row: 4,
-          cells: expect.arrayContaining([
-            expect.objectContaining({ value: "Bea" }),
-          ]),
+          cells: beasCell,
           repairs: [{ value: "" }],
         },
       ],

@@ -1307,7 +1307,7 @@ describe.skipIf(!ADMIN_URL)(
           await rowsOf(
             db,
             `UPDATE public.recurring_provider_ops
-              SET req_params=jsonb_set(req_params,'{change,date}',to_jsonb((current_date-$2::integer)::text))
+              SET req_params=jsonb_set(req_params,'{change,date}',to_jsonb(((now() at time zone 'UTC')::date-$2::integer)::text))
             WHERE id=$1`,
             [op, daysAgo],
           );

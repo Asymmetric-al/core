@@ -31,12 +31,10 @@ import type { StepProps } from "./step-props";
 const typeOf = (fileName: string) =>
   fileName.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
 
+const profile = importProfiles.current("staff-import");
+
 const checkSize = (type: "csv" | "xlsx", sizeBytes: number) =>
-  checkImportFile(
-    importProfiles.current("staff-import"),
-    { type, sizeBytes },
-    [],
-  );
+  checkImportFile(profile, { type, sizeBytes }, []);
 
 const { limitBytes } = checkSize("csv", 0);
 
@@ -76,7 +74,11 @@ function refusedText(
 
 const WORDS: FileDropZoneWords = {
   accepted: FILE_WORDS.accepted,
-  limits: sizeLimits(limitBytes, checkSize("xlsx", 0).limitBytes),
+  limits: sizeLimits(
+    limitBytes,
+    checkSize("xlsx", 0).limitBytes,
+    profile.bounds.maxRows,
+  ),
   drop: FILE_WORDS.drop,
   choose: FILE_WORDS.chooseFile,
   replace: FILE_WORDS.replace,

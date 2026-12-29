@@ -1309,6 +1309,34 @@ test("waits for the File safety check, and asks about the letters before the col
   expect(imports().failures).toEqual([]);
 });
 
+test("explains how to split a file with too many rows", async ({ page }) => {
+  test.setTimeout(900_000);
+  await startImport(page);
+  await expect(
+    page.getByText(/Up to 100,000 rows below the header row/),
+  ).toBeVisible();
+  const content = `First name,Last name\n${"Ana,Reyes\n".repeat(100_010)}`;
+  await input(page).setInputFiles(csv("people.csv", content));
+  await expect(
+    page.getByText(
+      "This file has more than 100,000 rows below the header row.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Split the list into smaller files without splitting up households.",
+    ),
+  ).toBeVisible();
+  await expect(step(page, "Columns")).toContainText("Not yet");
+  await expect(button(page, "Choose another file")).toBeVisible();
+  await page.addStyleTag({
+    content:
+      '.tsqd-parent-container, [aria-label^="Open TanStack Devtools"] { display: none !important; }',
+  });
+  await picture(page, "too-many-rows");
+  expect(imports().failures).toEqual([]);
+});
+
 test("keeps a harmful file on the page with one next step, and takes another one", async ({
   page,
 }) => {

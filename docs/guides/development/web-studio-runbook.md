@@ -315,7 +315,9 @@ contain `getFromImportMap: PayloadComponent not found`, the generated Payload
 import map is stale for the current `payload.config.ts` or plugin set. Run
 `bun run cms:importmap`, commit
 `apps/admin/app/(payload)/web-studio/importMap.js`, and run
-`bun run test:unit:cms` before redeploying.
+`bun run test:unit:cms` before redeploying. Since AL-1343
+`tests/unit/cms/payload-generated-files.test.ts` fails on a stale map before a
+change can merge.
 
 **Cause:** Payload initializes before Web Studio renders. In protected Vercel deployments, Payload must not use Supabase's direct `db.<ref>.supabase.co` database host because that host is often IPv6-only and Vercel functions cannot reliably resolve or reach it. Hosted Payload also needs a bounded Postgres pool because the default node-postgres pool can open up to 10 clients per Vercel worker while the Supavisor session pool is finite.
 

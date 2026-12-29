@@ -15121,20 +15121,61 @@
         "public": "---",
         "export": "---"
       },
-      "reason": {
+      "changed_fields": {
+        "type": "text[]",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "left_out": {
+        "type": "text[]",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "created_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
+    },
+    "crm_shared_mailboxes": {
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "party_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "email_normalized": {
         "type": "text",
-        "nullable": true,
-        "category": "care",
-        "semantic_category": "internal",
-        "mission_control": "---",
-        "donor": "---",
-        "missionary": "---",
-        "public": "---",
-        "export": "---"
-      },
-      "before_snapshot": {
-        "type": "jsonb",
-        "nullable": true,
+        "nullable": false,
         "category": "contact",
         "mission_control": "---",
         "donor": "---",
@@ -15142,10 +15183,10 @@
         "public": "---",
         "export": "---"
       },
-      "after_snapshot": {
-        "type": "jsonb",
-        "nullable": true,
-        "category": "contact",
+      "identity": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",
@@ -15216,6 +15257,16 @@
       },
       "erased_at": {
         "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "separation_digest": {
+        "type": "bytea",
         "nullable": true,
         "category": "internal",
         "mission_control": "---",
@@ -15401,6 +15452,88 @@
       },
       "recorded_at": {
         "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "retention_class": {
+        "type": "imports_migration_retention_class",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
+    },
+    "imports_migration_review_counts": {
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "environment": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "import_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "plan_revision": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "revision": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "people": {
+        "type": "jsonb",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "groups": {
+        "type": "jsonb",
         "nullable": false,
         "category": "internal",
         "mission_control": "---",

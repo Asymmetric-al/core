@@ -434,7 +434,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         );
 
         const grantee = human ? "authenticated" : "service_role";
-        const pending = human && pendingDataToolsWrappers.has(fn.f);
+        const pending = pendingDataToolsWrappers.has(fn.f);
         expected = [
           `postgres invoker sp=true acl=true ${pending ? "-" : grantee}`,
         ];

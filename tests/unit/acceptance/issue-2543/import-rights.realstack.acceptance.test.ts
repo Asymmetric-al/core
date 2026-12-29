@@ -41,6 +41,7 @@ import {
 import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { migrationBody } from "../issue-2674/harness";
+import { pendingDataToolsWrappers } from "../shared/data-tools-commands";
 import { giveImportRights } from "./import-rights";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -67,9 +68,9 @@ const commands = {
   finish_data_import_plan: prepare,
   register_imports_source_namespace: prepare,
   decide_import_review_rows: prepare,
-  read_import_review_rows: prepare,
-  read_import_review_records: prepare,
-  read_import_duplicates: prepare,
+  read_import_review_rows: read,
+  read_import_review_records: read,
+  read_import_duplicates: read,
   edit_import_problem_rows: prepare,
   confirm_data_import: run,
   end_data_import: run,
@@ -172,7 +173,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
     for (const { name, args, ...grants } of installed) {
       const delegated = args.includes("p_membership_id");
       expect(grants, name).toEqual({
-        member: !delegated && name !== "list_import_legal_holds",
+        member: !delegated && !pendingDataToolsWrappers.has(`public.${name}`),
         anon: false,
         worker: delegated,
       });
@@ -356,6 +357,76 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
       }
     },
   );
+
+  it("records a row download only for a person with Prepare", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id } = await confirmedImport(world);
+    const member = world.staffOf(world.A);
+
+    for (const { name: label, rights } of holders) {
+      await db.query("savepoint attempt");
+      await db.query(
+        "update authz.memberships set is_tenant_admin = $2 where id = $1",
+        [member.assignment, rights.length === 0],
+      );
+      await giveImportRights(db, member.user, world.A, rights);
+
+      const answer = await world.work.rpc("record_export_audit", {
+        p_membership_id: member.assignment ?? null,
+        p_actor_user_id: member.user,
+        p_action: "import_rows_downloaded",
+        p_resource_type: "import",
+        p_resource_id: id,
+        p_details: { planRevision: 1, rowCount: 2, heldCount: 0 },
+        p_ip_address: null,
+        p_user_agent: null,
+      });
+
+      expect
+        .soft("code" in answer ? answer.code : "recorded", label)
+        .toBe(rights.includes("imports.prepare") ? "recorded" : "42501");
+      await db.query("rollback to savepoint attempt");
+    }
+  });
+
+  it("opens a finished import, its rows and its results for a person with View only", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = await confirmedImport(world);
+    await s.start();
+    await s.drain();
+
+    s.take("imports.prepare");
+    s.take("imports.run");
+    await giveImportRights(db, world.staffOf(world.A).user, world.A, [
+      "imports.view",
+    ]);
+
+    const rows = { importId: s.id, planRevision: 1, group: "new" };
+    const results = { importId: s.id, outcome: "added" };
+
+    const answers = [
+      await s.view(),
+      await s.queries.readRows(s.caller(), rows),
+      await s.queries.readOutcomes(s.caller(), results),
+    ];
+
+    for (const answer of answers) {
+      expect.soft(answer).not.toMatchObject({ outcome: "refused" });
+    }
+
+    await giveImportRights(db, world.staffOf(world.A).user, world.A, []);
+
+    for (const refused of [
+      await s.queries.readRows(s.caller(), rows),
+      await s.queries.readOutcomes(s.caller(), results),
+    ]) {
+      expect
+        .soft(refused)
+        .toMatchObject({ outcome: "refused", code: "access_refused" });
+    }
+  });
 
   it("stops between chunks when only the database loses Run", async () => {
     const world = await realWorld(db);

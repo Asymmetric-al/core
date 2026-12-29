@@ -142,7 +142,9 @@ describe("DataGrid commit and focus", () => {
           virtualization: { enabled: false },
         }}
         callbacks={{
-          onCellChange: (_index, _column, value) => changes.push(value),
+          onCellChange: (_index, _column, value) => {
+            changes.push(value);
+          },
         }}
       />,
     );

@@ -490,7 +490,7 @@ export function createHeaderReads(
           return {
             header,
             place,
-            read: { row, code: "file_over_limits" },
+            read: { row, code: "rows_exceeded" },
           };
         }
 
@@ -538,22 +538,19 @@ export function createHeaderReads(
       for (const candidate of [...candidates].reverse()) {
         const { header, place } = candidate;
 
-        const read: HeaderRead =
-          candidate.read === undefined
-            ? {
-                row: header.ordinal,
-                rowCount: rowCount - place - 1,
-                columns: columnsBelow(
-                  header.cells,
-                  candidate.active,
-                  candidate.activeNames,
-                  projectedOffered.slice(0, place),
-                  activeIndices,
-                  place,
-                  (column) => (columnEnds[column - 1] ?? 0) > header.ordinal,
-                ),
-              }
-            : candidate.read;
+        const read: HeaderRead = candidate.read ?? {
+          row: header.ordinal,
+          rowCount: rowCount - place - 1,
+          columns: columnsBelow(
+            header.cells,
+            candidate.active,
+            candidate.activeNames,
+            projectedOffered.slice(0, place),
+            activeIndices,
+            place,
+            (column) => (columnEnds[column - 1] ?? 0) > header.ordinal,
+          ),
+        };
 
         storedBytes += Buffer.byteLength(JSON.stringify(read)) + 1;
 

@@ -1,18 +1,19 @@
 import { randomUUID } from "node:crypto";
 
 import type { Json } from "@asym/database/types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
 import {
   createCrmPerson,
   createImportedPerson,
-  PERSON_FIELDS,
 } from "../../../../../../packages/api/src/admin/crm/commands/create-person";
 import type {
   ImportedPersonValue,
   NewPerson,
 } from "../../../../../../packages/api/src/admin/crm/commands/create-person";
+import { createCrmPeopleOwner } from "../../../../../../packages/api/src/admin/crm/import-people";
+import { identifier } from "../../../../../../packages/api/src/admin/imports-migration/telemetry";
 import type { ActorContext } from "../../../../../../packages/api/src/crm/types";
 import {
   createFakeSupabaseClient,
@@ -97,10 +98,18 @@ describe("createCrmPerson", () => {
         args: {
           p_tenant_id: tenantId,
           p_operation_id: operationId,
-          p_values: PERSON_FIELDS.map((field, index) => ({
-            field,
-            value: String(index + 1),
-          })),
+          p_values: [
+            { field: "first_name", value: "1" },
+            { field: "last_name", value: "2" },
+            { field: "email", value: "3" },
+            { field: "phone", value: "4" },
+            { field: "address_street", value: "5" },
+            { field: "address_street2", value: "6" },
+            { field: "address_city", value: "7" },
+            { field: "address_state", value: "8" },
+            { field: "address_zip", value: "9" },
+            { field: "address_country", value: "10" },
+          ],
         },
       },
     ]);
@@ -225,6 +234,17 @@ describe("createCrmPerson", () => {
       }),
     ).rejects.toThrow(z.ZodError);
   });
+
+  it("never learns from an answer that somebody else has the address", async () => {
+    await expect(
+      createCrmPerson({
+        actor,
+        client: answering({ ...ADDED, leftOut: ["email"] }).client,
+        operationId,
+        person: { firstName: "Ana" },
+      }),
+    ).rejects.toThrow(z.ZodError);
+  });
 });
 
 describe("createImportedPerson", () => {
@@ -285,11 +305,24 @@ describe("createImportedPerson", () => {
     { outcome: "row_not_open" },
     { outcome: "unknown_anchor" },
     { outcome: "refused", code: "changed_since_check" },
+    { ...ADDED, leftOut: ["email"] },
   ])("gives the answer $outcome $code back", async (answer) => {
     await expect(
       createImportedPerson({ ...imported, client: answering(answer).client }),
     ).resolves.toEqual(answer);
   });
+
+  it.each([[[]], [["phone"]], [["email", "email"]]])(
+    "trusts no answer that leaves out %j",
+    async (leftOut) => {
+      await expect(
+        createImportedPerson({
+          ...imported,
+          client: answering({ ...ADDED, leftOut }).client,
+        }),
+      ).rejects.toThrow(z.ZodError);
+    },
+  );
 
   it("fails when the database fails", async () => {
     const { client } = answering({ code: "57014", message: "canceled" }, 500);
@@ -298,4 +331,48 @@ describe("createImportedPerson", () => {
       createImportedPerson({ ...imported, client }),
     ).rejects.toMatchObject({ code: "57014" });
   });
+});
+
+test("sends the mailbox evidence only for rows that supply it", async () => {
+  const { client, sent } = answering({
+    outcome: "answered",
+    tenant_id: tenantId,
+    people: [0, 1, 2].map((index) => ({
+      row_number: index,
+      refused: [],
+      changes: [],
+    })),
+  });
+
+  const record = { id: personId, revision: "latest" };
+
+  await createCrmPeopleOwner(client).validate({
+    actingPerson: {
+      tenantId: identifier(tenantId),
+      personId: identifier(imported.actingProfileId),
+    },
+    importId: imported.importId,
+    people: [
+      { row: 2, values: [], record },
+      { row: 3, values: [], separateFrom: [] },
+      {
+        row: 4,
+        values: [],
+        record,
+        emailMatch: { ids: [personId], marked: false },
+      },
+    ],
+  });
+  expect(sent[0]?.args.p_rows).toEqual([
+    { row_number: 0, record_id: personId, given: [] },
+    { row_number: 1, record_id: null, given: [], separate_from: [] },
+    {
+      row_number: 2,
+      record_id: personId,
+      given: [],
+      email_candidates: [personId],
+      marked: false,
+      record_revision: "latest",
+    },
+  ]);
 });

@@ -505,7 +505,7 @@ describe("#2564 a plan of a workbook", () => {
 });
 
 describe("#2564 the limits for Excel files", () => {
-  const staff = importProfiles.current("staff-import");
+  const staff = importProfiles.exact("staff-import", "3");
 
   it("are part of version 3 of staff-import, with a reason for each", () => {
     expect(staff.version).toBe("3");

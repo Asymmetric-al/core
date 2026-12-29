@@ -337,7 +337,9 @@ describe("#2558 before a file is chosen", () => {
       screen.getByText("CSV, TSV, text or Excel (.xlsx) files"),
     ).toBeDefined();
     expect(
-      screen.getByText("Up to 2 GB. Excel files up to 50 MB."),
+      screen.getByText(
+        "Up to 2 GB. Excel files up to 50 MB. Up to 100,000 rows below the header row.",
+      ),
     ).toBeDefined();
   });
 

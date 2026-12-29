@@ -546,6 +546,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       artifact: Awaited<ReturnType<typeof fullUpload>> | undefined,
       before: Awaited<ReturnType<typeof deletions>>,
     ) => {
+      const namesCustody: unknown = expect.stringContaining("custody");
       await db.query("savepoint custody");
       await expect(
         db.query("select tenant_guard.delete_sweep_piece($1,$2,$3,1000)", [
@@ -555,7 +556,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
         ]),
       ).rejects.toMatchObject({
         code: "55000",
-        message: expect.stringContaining("custody"),
+        message: namesCustody,
       });
       await db.query("rollback to savepoint custody");
       await expect(deletions()).resolves.toEqual(before);

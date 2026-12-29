@@ -415,19 +415,18 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
       error: () => {},
     });
 
-    expect(
-      result.violations.map(({ file, kind, fn }) => [file, kind, fn]),
-    ).toEqual([
-      [
-        "rollback_20270401010000_helper.sql",
-        "DROP FUNCTION",
-        "tenant_guard.cmd(uuid)",
-      ],
-      [
-        "rollback_20270402010000_without_helper.sql",
-        "REVOKE ON FUNCTION",
-        "tenant_guard.cmd(uuid)",
-      ],
+    expect(result.violations).toHaveLength(2);
+    expect(result.violations).toMatchObject([
+      {
+        file: "rollback_20270401010000_helper.sql",
+        kind: "DROP FUNCTION",
+        fn: "tenant_guard.cmd(uuid)",
+      },
+      {
+        file: "rollback_20270402010000_without_helper.sql",
+        kind: "REVOKE ON FUNCTION",
+        fn: "tenant_guard.cmd(uuid)",
+      },
     ]);
   });
 

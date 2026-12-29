@@ -29,6 +29,7 @@ import {
   BROWSER_SPEC_GUARDS,
   REPOSITORY_GUARDS,
   SOURCE_GUARDS,
+  WEB_STUDIO_GUARDS,
   vitestCommand,
 } from "../../../scripts/verify/tests-naming-changes.mjs";
 
@@ -310,6 +311,61 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     }
   });
 
+  it("adds the check of Payload's generated files when a file they are made from changes, and only then (AL-1343)", () => {
+    const search = (changed: string[]) =>
+      z
+        .array(z.string())
+        .parse(
+          findTests({
+            changed,
+            tracked: TRACKED,
+            testFiles: [...WEB_STUDIO_GUARDS, ...SOURCE_GUARDS],
+            read: () => "generate();",
+          }).files,
+        )
+        .filter((file) => WEB_STUDIO_GUARDS.includes(file));
+
+    for (const file of [
+      "apps/admin/payload.config.ts",
+      "apps/admin/package.json",
+      "apps/admin/tsconfig.json",
+      "bun.lock",
+      "packages/lib/cms/public-menu.ts",
+      "scripts/cms/generate-importmap.mjs",
+      "scripts/cms/lib/paths.mjs",
+      "scripts/cms/lib/payload-runtime.mjs",
+      "scripts/lib/format-source.mts",
+      "scripts/lib/format-options.mts",
+      "tooling/typescript-config/base.json",
+      "tooling/typescript-config/nextjs.json",
+      "apps/admin/app/(payload)/web-studio/importMap.js",
+      "apps/admin/src/cms/collections/a-new-collection.ts",
+      "apps/admin/src/cms-ui/web-studio/a-new-view.tsx",
+      "apps/admin/src/migrations/20270101_000000_a_new_table.ts",
+      "apps/admin/src/migrations/20270101_000000_a_new_table.json",
+    ]) {
+      expect(search([file]), file).toEqual(WEB_STUDIO_GUARDS);
+    }
+
+    for (const file of [
+      "apps/admin/app/(mission-control)/a-new-screen.tsx",
+      "apps/admin/src/cms-notes.md",
+      "apps/admin/src/cms-ui/web-studio/README.md",
+      "apps/admin/src/cms-ui/web-studio/shell/studio-stock-views.css",
+      "apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-bulk-actions.module.css",
+      "apps/admin/src/cms/README.md",
+      "apps/admin/src/migrations/README.md",
+      "apps/admin/src/cms/collections/a-new-collection.test.ts",
+      "apps/donor/package.json",
+      "apps/donor/tsconfig.json",
+      "packages/api/src/cms/public/a-new-reader.ts",
+      "scripts/cms/README.md",
+      "scripts/dev/a-new-script.mjs",
+    ]) {
+      expect(search([file]), file).toEqual([]);
+    }
+  });
+
   it("lists the tests that failed in the merge queue on 24 and 25 December 2026 for a change they do not name (AL-3450)", () => {
     expect(SOURCE_GUARDS).toEqual(
       expect.arrayContaining([
@@ -342,6 +398,7 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
       ...SOURCE_GUARDS,
       ...BROWSER_SPEC_GUARDS,
       ...REPOSITORY_GUARDS,
+      ...WEB_STUDIO_GUARDS,
     ]) {
       expect(existsSync(guard), guard).toBe(true);
       expect(inRootVitest(guard), guard).toBe(true);
