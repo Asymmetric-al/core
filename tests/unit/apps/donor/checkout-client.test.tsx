@@ -3368,6 +3368,48 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
     await screen.findByText(CHECKOUT_WORDS.received);
   });
 
+  it("keeps an older anonymous checkout read-only when the provider cannot answer a plain reload", async () => {
+    stripe.outcomes = ["lost"];
+    const first = render(<CheckoutPageClient {...props()} />);
+
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /Give anonymously/ }),
+    );
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.lostConnection);
+    expect(donates()[0]?.body.isAnonymous).toBe(true);
+    first.unmount();
+
+    const stored = heldPayment();
+    window.sessionStorage.setItem(
+      GIFT_PAYMENT_STORAGE,
+      JSON.stringify({ ...stored, intakeId: undefined }),
+    );
+    newPage();
+    window.history.replaceState({}, "", `/checkout?fund_id=${FUND}`);
+    stripe.retrieveGate = Promise.reject(new Error("unavailable"));
+    stripe.retrieveGate.catch(() => undefined);
+    render(<CheckoutPageClient {...props()} />);
+
+    const again = await screen.findByRole("button", { name: "Check again" });
+
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(screen.queryByTestId("payment-element")).toBeNull();
+    expect(paymentReads).toEqual([]);
+    stripe.retrieveGate = null;
+    stripe.intents.set(SECRET, { status: "succeeded", id: "pi_1" });
+    fireEvent.click(again);
+    await expect(firstPaymentRead()).resolves.toEqual({
+      key: stored.key,
+      paymentIntentId: "pi_1",
+      target: { kind: "fund", id: FUND },
+      monthly: false,
+    });
+    await screen.findByText(CHECKOUT_WORDS.received);
+    expect(donates()).toHaveLength(1);
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
   it("allows Check again for a bank return saved before intake IDs when the first provider read fails", async () => {
     held({ intakeId: undefined });
     stripe.retrieveGate = Promise.reject(new Error("unavailable"));
@@ -3488,10 +3530,15 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
   it("Stripe.js failing to load while a payment is held says the connection was lost", async () => {
     held({ account: "acct_1", publishableKey: "pk_test_1" });
     stripe.failLoad = true;
+    paymentAnswers = ["pending"];
     render(<CheckoutPageClient {...props()} />);
     await expect(
       screen.findAllByText(/We lost the connection/),
     ).resolves.not.toEqual([]);
+    await expect(firstPaymentRead()).resolves.toMatchObject({
+      intakeId: "i-1",
+    });
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
   });
 
   it("a key this browser was handed a payment for, with no payment in this tab, turns the unavailable sentence into the one that says we could not confirm", async () => {

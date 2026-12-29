@@ -2867,50 +2867,51 @@ function CheckoutGift(
 
     let active = true;
 
-    const readHeldPayment = async () => {
-      try {
-        if (verifiedKey === stored.key && scope) {
-          await pageGifts.verifyOwner(
-            safeStorage("local"),
-            stored.key,
-            scope,
-            oldScope,
-            sessionOwner,
-            retired,
-            stored.digest,
-          );
-        }
-
-        const payment =
-          active && !retired()
-            ? await checkHeldPayment(
-                stored,
-                owner ?? "",
-                () => !active || retired(),
-              )
-            : null;
-
-        if (!active || retired()) {
-          return;
-        }
-
-        setHeldRead(true);
-
-        if (payment) {
-          setHeld(restoredOutcome(payment, stored));
-        } else if (stored.checking || bankReturn.current === stored.key) {
-          setHeld(outcomeOf({ status: "processing" }, stored));
-        } else {
-          setHeld({ ...LOST, key: stored.key });
-        }
-      } catch {
-        if (!active || retired()) {
-          return;
-        }
-
-        setHeldRead(true);
-        setHeld({ ...LOST, key: stored.key });
+    const retrieveHeld = async () => {
+      if (verifiedKey === stored.key && scope) {
+        await pageGifts.verifyOwner(
+          safeStorage("local"),
+          stored.key,
+          scope,
+          oldScope,
+          sessionOwner,
+          retired,
+          stored.digest,
+        );
       }
+
+      if (!active || retired()) {
+        return null;
+      }
+
+      return await checkHeldPayment(
+        stored,
+        owner ?? "",
+        () => !active || retired(),
+      );
+    };
+
+    const readHeldPayment = async () => {
+      const payment = await retrieveHeld().catch(() => null);
+
+      if (!active || retired()) {
+        return;
+      }
+
+      setHeldRead(true);
+
+      if (payment) {
+        setHeld(restoredOutcome(payment, stored));
+
+        return;
+      }
+
+      const pending = outcomeOf({ status: "processing" }, stored);
+      setHeld(
+        stored.checking || bankReturn.current === stored.key
+          ? pending
+          : { ...pending, notice: LOST.notice },
+      );
     };
 
     readHeldPayment().catch(() => undefined);
