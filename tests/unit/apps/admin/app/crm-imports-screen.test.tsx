@@ -1475,6 +1475,9 @@ describe("AL-2671 confirming where an import's addresses came from", () => {
     );
     const tick = await screen.findByRole("checkbox", { name: STATEMENT });
     expect(tick.getAttribute("aria-checked")).toBe("false");
+    expect(
+      screen.getByLabelText("How do you know?").getAttribute("aria-required"),
+    ).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: CONFIRM_BUTTON }));
     expect(

@@ -106,6 +106,7 @@ function ConfirmAddresses({
           id={`${id}-reason`}
           value={reason}
           maxLength={500}
+          aria-required="true"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-reason-error` : `${id}-reason-help`}
           onChange={(event) => setReason(event.target.value)}
@@ -122,7 +123,12 @@ function ConfirmAddresses({
         A donor must still open a one-time link sent to their address. Core
         doesn&apos;t email anyone now. {LEFT_OUT}
       </p>
-      <Button type="submit" className="self-start" disabled={busy}>
+      <Button
+        type="submit"
+        size="multiline"
+        className="self-start"
+        disabled={busy}
+      >
         Let these donors claim their records
       </Button>
     </form>
