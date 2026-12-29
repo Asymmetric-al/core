@@ -61,8 +61,7 @@ import {
   shownDigests,
 } from "./checkout-fund-terms";
 import type { FundTerms } from "./checkout-fund-terms";
-import { watchPayment } from "./checkout-payment";
-import type { PaymentCheck } from "./checkout-payment";
+import { paymentCheck, watchPayment } from "./checkout-payment";
 import { CheckoutFrame } from "./checkout-frame";
 import { CheckoutRepeatPrompt } from "./checkout-repeat-prompt";
 import {
@@ -170,7 +169,11 @@ type Outcome = {
   notice: CheckoutNotice;
   final: boolean;
   known?: boolean;
-  check?: { request: PaymentCheck; stored: StoredPayment };
+  check?: {
+    stored: StoredPayment;
+    target: CheckoutTarget;
+    paymentIntentId?: string;
+  };
   unmatchedReturn?: boolean;
   focusNotice?: boolean;
   replayed?: boolean;
@@ -287,14 +290,14 @@ function outcomeOf(
   stored: StoredPayment,
   replayed = false,
 ): Outcome {
-  const { key, intakeId, target, anchorDate } = stored;
+  const { key, target } = stored;
   const notice = paymentStateNotice(payment);
 
   if (!FINAL_STATES.has(payment.status)) {
     return { notice, final: false, key };
   }
 
-  if (!intakeId || !target) {
+  if (!target) {
     return { ...say(CHECKOUT_WORDS.stillConfirming, true), key };
   }
 
@@ -307,10 +310,7 @@ function outcomeOf(
     final: true,
     key,
     replayed,
-    check: {
-      request: { key, intakeId, target, monthly: Boolean(anchorDate) },
-      stored,
-    },
+    check: { stored, target, paymentIntentId: payment.id },
   };
 }
 
@@ -373,14 +373,7 @@ function bringToReader(node: HTMLElement) {
   }
 }
 
-function heldOf(
-  intent:
-    | {
-        status: string;
-        last_payment_error?: { code?: string; type?: string } | null;
-      }
-    | undefined,
-): HeldPayment | null {
+function heldOf(intent: HeldPayment | undefined): HeldPayment | null {
   if (!intent?.status) {
     return null;
   }
@@ -388,6 +381,7 @@ function heldOf(
   const failed = intent.last_payment_error;
 
   return {
+    id: intent.id,
     status: intent.status,
     last_payment_error: failed
       ? { code: failed.code, type: failed.type }
@@ -868,7 +862,8 @@ function FinalView(props: {
       return () => undefined;
     }
 
-    const { request, stored } = check;
+    const { stored, target } = check;
+    let paymentIntentId = check.paymentIntentId;
     const session = liveCheckoutOwner();
     let active = true;
     let stop: (() => void) | undefined;
@@ -897,6 +892,10 @@ function FinalView(props: {
         return true;
       }
 
+      if (payment && FINAL_STATES.has(payment.status)) {
+        paymentIntentId = payment.id ?? paymentIntentId;
+      }
+
       return false;
     };
 
@@ -907,7 +906,7 @@ function FinalView(props: {
 
       if (state === "paid" || state === "canceled") {
         pageGifts
-          .markKnown(safeStorage("local"), request.key)
+          .markKnown(safeStorage("local"), stored.key)
           .catch(() => undefined);
       }
 
@@ -916,6 +915,14 @@ function FinalView(props: {
 
     const start = async () => {
       if (phase === "retry" && (await reopen())) {
+        return;
+      }
+
+      const request = paymentCheck(stored, target, paymentIntentId);
+
+      if (!request) {
+        setPhase("waiting");
+
         return;
       }
 

@@ -126,7 +126,8 @@ describe("checkout payment read", () => {
     name: string,
     payload: {
       key: string;
-      intakeId: string;
+      intakeId?: string;
+      paymentIntentId?: string;
       monthly: boolean;
       target: { kind: string; id: string };
       actor?: typeof actor;
@@ -180,6 +181,7 @@ describe("checkout payment read", () => {
                   p_host: host,
                   p_key: key,
                   p_intake_id: intakeId,
+                  p_payment_intent: null,
                   p_account_organization: null,
                   p_monthly: true,
                   p_user_id: actor.user_id,
@@ -198,6 +200,39 @@ describe("checkout payment read", () => {
   );
 
   it.each([
+    ["both references", { intakeId, paymentIntentId: "pi_1" }],
+    ["missing reference", {}],
+    ["client secret", { paymentIntentId: "pi_1_secret_test" }],
+  ] as const)(
+    "refuses an ambiguous or invalid payment read (%s)",
+    async (_, reference) => {
+      const { createPaymentStateHandler } =
+        await import("../../../../../packages/api/src/donate/guest/payment-handler");
+
+      const rpc = vi.fn(() => null);
+
+      const read = createPaymentStateHandler({
+        enabled: () => true,
+        resolveActor: async () => actor,
+        rpc,
+      });
+
+      const response = await read(
+        request(host, {
+          key,
+          ...reference,
+          monthly: true,
+          target: { kind: "missionary", id: worker },
+        }),
+      );
+
+      await expect(response.json()).resolves.toEqual({ state: "pending" });
+      expect(rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    "saved before intake IDs",
     "paid",
     "canceled",
     "pending",
@@ -215,6 +250,8 @@ describe("checkout payment read", () => {
         vi.stubEnv("GUEST_GIVING_ENABLED", "");
       }
 
+      const legacy = answer === "saved before intake IDs";
+      const recorded = legacy ? "paid" : answer;
       const requests: unknown[] = [];
       vi.stubGlobal(
         "fetch",
@@ -222,7 +259,7 @@ describe("checkout payment read", () => {
           const sent = new Request(input, init);
           requests.push([new URL(sent.url).pathname, await sent.json()]);
 
-          return Response.json(answer);
+          return Response.json(recorded);
         },
       );
 
@@ -233,7 +270,7 @@ describe("checkout payment read", () => {
 
       const body = {
         key,
-        intakeId,
+        ...(legacy ? { paymentIntentId: "pi_1" } : { intakeId }),
         monthly: false,
         target: { kind: "fund", id: FUND },
       };
@@ -265,7 +302,8 @@ describe("checkout payment read", () => {
                 {
                   p_host: site,
                   p_key: key,
-                  p_intake_id: intakeId,
+                  p_intake_id: legacy ? null : intakeId,
+                  p_payment_intent: legacy ? "pi_1" : null,
                   p_account_organization: null,
                   p_monthly: false,
                   p_user_id: null,
@@ -281,7 +319,9 @@ describe("checkout payment read", () => {
           ? { error: "giving_unavailable" }
           : {
               state:
-                answer === "paid" || answer === "canceled" ? answer : "pending",
+                recorded === "paid" || recorded === "canceled"
+                  ? recorded
+                  : "pending",
             },
       );
       expect(response.headers.get("cache-control")).toContain("no-store");

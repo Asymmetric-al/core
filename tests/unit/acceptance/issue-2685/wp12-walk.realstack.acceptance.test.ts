@@ -289,19 +289,29 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         site = host,
         checkoutKey = key,
         id = group,
+        intent = null,
         designation = worker,
         accountOrganization = null,
       }: {
         actor?: string | null;
         site?: string;
         checkoutKey?: string;
-        id?: string;
+        id?: string | null;
+        intent?: string | null;
         designation?: string;
         accountOrganization?: string | null;
       } = {}) => {
         const reading = await tryService(
-          "SELECT public.checkout_payment_state($1,$2,$3,$4,true,NULL,$5,$6) AS state",
-          [site, checkoutKey, id, actor, designation, accountOrganization],
+          "SELECT public.checkout_payment_state($1,$2,$3,$4,true,NULL,$5,$6,$7) AS state",
+          [
+            site,
+            checkoutKey,
+            id,
+            actor,
+            designation,
+            accountOrganization,
+            intent,
+          ],
         );
 
         expect(reading.ok, reading.message).toBe(true);
@@ -872,9 +882,27 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
           guest ? siteA.host : CORE_DONOR_NAME,
         );
 
+        const legacy = { id: null, intent: gift.firstIntent };
         await expect(paymentState()).resolves.toBe("pending");
+        await expect(paymentState(legacy)).resolves.toBe("pending");
         await invoicePaid(A, gift, 0, 2500);
         await expect(paymentState()).resolves.toBe("paid");
+        await expect(paymentState(legacy)).resolves.toBe("paid");
+        await expect(
+          paymentState({ ...legacy, intent: sid("pi") }),
+        ).resolves.toBe("pending");
+        await expect(
+          paymentState({ ...legacy, checkoutKey: randomUUID() }),
+        ).resolves.toBe("pending");
+        await expect(
+          paymentState({ ...legacy, actor: other.user }),
+        ).resolves.toBe("pending");
+        await expect(
+          paymentState({ ...legacy, site: otherSite.host }),
+        ).resolves.toBe(guest ? "pending" : "paid");
+        await expect(
+          paymentState({ ...legacy, accountOrganization: B.tenant }),
+        ).resolves.toBe(guest ? "paid" : "pending");
         await expect(
           paymentState({ accountOrganization: A.tenant }),
         ).resolves.toBe("paid");
@@ -904,6 +932,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         await role(db, null);
         await revoke(db, assignment);
         await expect(paymentState()).resolves.toBe(guest ? "paid" : "pending");
+        await expect(paymentState(legacy)).resolves.toBe(
+          guest ? "paid" : "pending",
+        );
       }),
   );
 
@@ -998,6 +1029,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         outcome: "applied",
       });
       await expect(paymentState()).resolves.toBe("pending");
+      await expect(
+        paymentState({ id: null, intent: other.firstIntent }),
+      ).resolves.toBe("pending");
       await expect(replay()).resolves.toMatchObject({
         latest_invoice_id: gift.firstInvoice,
         first_invoice_paid: false,

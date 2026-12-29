@@ -1,14 +1,31 @@
 import { ownApiFetch } from "@asym/database/own-api";
+import type { StoredPayment } from "./checkout-gift-key";
 import type { CheckoutTarget } from "./checkout-targets";
 import { isCheckoutJsonRecord } from "./checkout-words";
 import type { PaymentResult } from "./checkout-words";
 
 export type PaymentCheck = {
   key: string;
-  intakeId: string;
   target: CheckoutTarget;
   monthly: boolean;
-};
+} & ({ intakeId: string } | { paymentIntentId: string });
+
+export function paymentCheck(
+  stored: StoredPayment,
+  target: CheckoutTarget,
+  paymentIntentId?: string,
+): PaymentCheck | null {
+  const { key, intakeId, anchorDate } = stored;
+  const attempt = { key, target, monthly: Boolean(anchorDate) };
+
+  if (intakeId) {
+    return { ...attempt, intakeId };
+  }
+
+  return paymentIntentId && /^pi_[A-Za-z0-9]+$/.test(paymentIntentId)
+    ? { ...attempt, paymentIntentId }
+    : null;
+}
 
 async function readPayment(check: PaymentCheck, signal: AbortSignal) {
   const response = await ownApiFetch("/api/checkout/config?read=payment", {
@@ -17,7 +34,9 @@ async function readPayment(check: PaymentCheck, signal: AbortSignal) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       key: check.key,
-      intakeId: check.intakeId,
+      ...("intakeId" in check
+        ? { intakeId: check.intakeId }
+        : { paymentIntentId: check.paymentIntentId }),
       monthly: check.monthly,
       target: check.target,
     }),

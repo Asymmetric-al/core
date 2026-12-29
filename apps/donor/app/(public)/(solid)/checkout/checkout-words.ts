@@ -603,6 +603,7 @@ export function intakeRefusalWords(
 }
 
 export type HeldPayment = {
+  id?: string;
   status: string;
   last_payment_error?: { code?: string; type?: string } | null;
 };

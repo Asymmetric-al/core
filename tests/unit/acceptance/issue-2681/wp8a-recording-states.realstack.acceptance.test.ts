@@ -122,15 +122,16 @@ describe.skipIf(!ADMIN_URL)(
 
           const read = async (
             attempt: string,
-            id = first.donation_id,
+            id: string | null = first.donation_id,
             host = w.hostsA.site,
             fund = w.A.fund,
+            intent: string | null = null,
           ) => {
             await role(db, "service_role");
 
             const result = await db.query(
-              "SELECT public.checkout_payment_state($1,$2,$3,NULL,false,$4,NULL,NULL) AS state",
-              [host, attempt, id, fund],
+              "SELECT public.checkout_payment_state($1,$2,$3,NULL,false,$4,NULL,NULL,$5) AS state",
+              [host, attempt, id, fund, intent],
             );
 
             await role(db, null);
@@ -138,8 +139,16 @@ describe.skipIf(!ADMIN_URL)(
             return readText(readRow(result.rows[0]).state);
           };
 
+          const legacy = (
+            intent = pi,
+            attempt = key,
+            host = w.hostsA.site,
+            fund = w.A.fund,
+          ) => read(attempt, null, host, fund, intent);
+
           const event = await storeEvent(db, w.A, { pi, amount: AMOUNT, type });
           await expect(read(key)).resolves.toBe("pending");
+          await expect(legacy()).resolves.toBe("pending");
           await expect(work(db, event.id)).resolves.toMatchObject({
             outcome: "applied",
           });
@@ -156,6 +165,19 @@ describe.skipIf(!ADMIN_URL)(
             read(key, first.donation_id, w.hostsA.site, w.feeA),
           ).resolves.toBe("pending");
           await expect(read(key)).resolves.toBe(state);
+          await expect(legacy()).resolves.toBe(state);
+          await expect(legacy(paymentIntent())).resolves.toBe("pending");
+          await expect(legacy(pi, randomUUID())).resolves.toBe("pending");
+          await expect(legacy(pi, key, otherSite.host)).resolves.toBe(
+            "pending",
+          );
+          await expect(legacy(pi, key, w.hostsA.site, w.feeA)).resolves.toBe(
+            "pending",
+          );
+          await expect(read(key, null)).resolves.toBe("pending");
+          await expect(
+            read(key, first.donation_id, w.hostsA.site, w.A.fund, pi),
+          ).resolves.toBe("pending");
           await suspend(db, w.A.tenant);
           await expect(read(key)).resolves.toBe(state);
         }),
@@ -257,14 +279,15 @@ describe.skipIf(!ADMIN_URL)(
           attempt = key,
           actor = login.user,
           fund = w.A.fund,
-          id = g.donation_id,
+          id: string | null = g.donation_id,
           accountOrganization: string | null = null,
+          intent: string | null = null,
         ) => {
           await role(db, "service_role");
 
           const state = await db.query(
-            "SELECT public.checkout_payment_state($1,$2,$3,$4,false,$5,NULL,$6) AS state",
-            [r.host, attempt, id, actor, fund, accountOrganization],
+            "SELECT public.checkout_payment_state($1,$2,$3,$4,false,$5,NULL,$6,$7) AS state",
+            [r.host, attempt, id, actor, fund, accountOrganization, intent],
           );
 
           await role(db, null);
@@ -286,6 +309,13 @@ describe.skipIf(!ADMIN_URL)(
           read(key, login.user, w.A.fund, g.donation_id, w.B.tenant),
         ).resolves.toBe("pending");
 
+        const legacy = (user = login.user, tenant = w.A.tenant) =>
+          read(key, user, w.A.fund, null, tenant, pi);
+
+        await expect(legacy()).resolves.toBe("paid");
+        await expect(legacy(other.user)).resolves.toBe("pending");
+        await expect(legacy(login.user, w.B.tenant)).resolves.toBe("pending");
+
         const after = await identityRows(db, w.A.tenant);
         expect(after.links).toEqual(before.links);
         expect(
@@ -300,6 +330,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(read()).resolves.toBe("paid");
         await revoke(db, assignment);
         await expect(read()).resolves.toBe("pending");
+        await expect(legacy()).resolves.toBe("pending");
       }));
 
     it("a payment event whose last claim's lease ran out is dead-lettered on the next claim and raises one high-urgency task linked to the event (plan:1156)", () =>

@@ -20198,6 +20198,7 @@ export type Database = {
           p_key: string | null;
           p_missionary_id: string | null;
           p_monthly: boolean | null;
+          p_payment_intent: string | null;
           p_user_id: string | null;
         };
         Returns: string;

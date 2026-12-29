@@ -5,15 +5,19 @@ import { normalizeRequestHost } from "./challenge";
 import type { GuestActor } from "./intake-handler";
 import type { RecurringRpc } from "./recurring-intake-handler";
 
-const question = z.strictObject({
+const attempt = z.strictObject({
   key: z.guid(),
-  intakeId: z.guid(),
   monthly: z.boolean(),
   target: z.strictObject({
     kind: z.enum(["fund", "missionary"]),
     id: z.guid(),
   }),
 });
+
+const question = z.union([
+  attempt.extend({ intakeId: z.guid() }),
+  attempt.extend({ paymentIntentId: z.string().regex(/^pi_[A-Za-z0-9]+$/) }),
+]);
 
 const maxQuestionBytes = 1024;
 
@@ -84,14 +88,16 @@ export function createPaymentStateHandler(deps: {
         return answer();
       }
 
-      const { key, intakeId, monthly, target } = parsed;
+      const { key, monthly, target } = parsed;
       const fund = target.kind === "fund";
 
       const result = await rpc("checkout_payment_state", {
         p_account_organization: null,
         p_host: host,
         p_key: key,
-        p_intake_id: intakeId,
+        p_intake_id: "intakeId" in parsed ? parsed.intakeId : null,
+        p_payment_intent:
+          "paymentIntentId" in parsed ? parsed.paymentIntentId : null,
         p_user_id: actor?.user_id ?? null,
         p_monthly: monthly,
         p_fund_id: fund ? target.id : null,

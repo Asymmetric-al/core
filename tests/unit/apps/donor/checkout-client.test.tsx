@@ -61,6 +61,7 @@ async function isolatedCheckout() {
 }
 
 type Intent = {
+  id?: string;
   status: string;
   last_payment_error?: { code: string; type: string } | null;
 };
@@ -3282,7 +3283,14 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
 });
 
 describe("AL-2681 B fix round X7: the page says what happened to the payment, and goes on saying it", () => {
-  const held = (over: { account?: string; publishableKey?: string } = {}) =>
+  const held = (
+    over: {
+      account?: string;
+      publishableKey?: string;
+      intakeId?: string;
+      anchorDate?: string;
+    } = {},
+  ) =>
     window.sessionStorage.setItem(
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
@@ -3295,6 +3303,97 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
         ...over,
       }),
     );
+
+  it.each([
+    ["reload", "succeeded"],
+    ["bank return", "processing"],
+  ])(
+    "checks a payment saved before intake IDs on %s (%s)",
+    async (arrival, status) => {
+      const monthly = arrival === "bank return";
+      held({
+        intakeId: undefined,
+        anchorDate: monthly ? "2026-12-27" : undefined,
+      });
+      stripe.intents.set(SECRET, { status, id: "pi_1" });
+      paymentAnswers = ["pending", "paid"];
+
+      if (monthly) {
+        window.history.replaceState(
+          {},
+          "",
+          `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}`,
+        );
+      }
+
+      render(<CheckoutPageClient {...props()} />);
+      await screen.findByText(CHECKOUT_WORDS.pending);
+      expect(screen.queryByText(CHECKOUT_WORDS.received)).toBeNull();
+
+      const request = {
+        key: "k-held",
+        paymentIntentId: "pi_1",
+        monthly,
+        target: { kind: "fund", id: FUND },
+      };
+
+      await expect(firstPaymentRead()).resolves.toEqual(request);
+      await screen.findByText(CHECKOUT_WORDS.received, {}, { timeout: 3000 });
+      expect(paymentReads.map((read) => read.body)).toEqual([request, request]);
+      expect(donates()).toEqual([]);
+      expect(stripe.confirms).toEqual([]);
+    },
+  );
+
+  it("never uses a client secret as the payment ID for an older checkout", async () => {
+    held({ intakeId: undefined });
+    stripe.intents.set(SECRET, { status: "succeeded", id: SECRET });
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByRole("button", { name: "Check again" });
+    expect(paymentReads).toEqual([]);
+    expect(donates()).toEqual([]);
+    expect(stripe.confirms).toEqual([]);
+  });
+
+  it("uses the saved intake ID when the provider also returns a payment ID", async () => {
+    held();
+    stripe.intents.set(SECRET, { status: "succeeded", id: "pi_1" });
+    render(<CheckoutPageClient {...props()} />);
+    await expect(firstPaymentRead()).resolves.toEqual({
+      key: "k-held",
+      intakeId: "i-1",
+      monthly: false,
+      target: { kind: "fund", id: FUND },
+    });
+    await screen.findByText(CHECKOUT_WORDS.received);
+  });
+
+  it("allows Check again for a bank return saved before intake IDs when the first provider read fails", async () => {
+    held({ intakeId: undefined });
+    stripe.retrieveGate = Promise.reject(new Error("unavailable"));
+    stripe.retrieveGate.catch(() => undefined);
+    window.history.replaceState(
+      {},
+      "",
+      `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}`,
+    );
+    render(<CheckoutPageClient {...props()} />);
+    const again = await screen.findByRole("button", { name: "Check again" });
+    expect(paymentReads).toEqual([]);
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    stripe.retrieveGate = null;
+    stripe.intents.set(SECRET, { status: "succeeded", id: "pi_1" });
+    fireEvent.click(again);
+    await expect(firstPaymentRead()).resolves.toEqual({
+      key: "k-held",
+      paymentIntentId: "pi_1",
+      monthly: false,
+      target: { kind: "fund", id: FUND },
+    });
+    await screen.findByText(CHECKOUT_WORDS.received);
+    expect(donates()).toEqual([]);
+    expect(stripe.confirms).toEqual([]);
+  });
 
   it("a payment this tab holds is read with its own key and account although the config read now fails, and its state is what the page says", async () => {
     held();
