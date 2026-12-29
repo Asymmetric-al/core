@@ -624,7 +624,7 @@ export function describeConfirm(
       });
     });
 
-    describe("a header confirmed again after a refused Confirm", () => {
+    describe("another header row confirmed after a refused Confirm", () => {
       it("needs its own columns and check, and only that plan starts", async () => {
         const { s, id, record } = await reviewed(["Fresh", "Fresh"]);
 
@@ -640,7 +640,8 @@ export function describeConfirm(
         );
         s.say("clean");
 
-        const named = saved(await confirmHeader(s, record, 1));
+        const other = saved(await confirmHeader(s, record, 2));
+        const named = saved(await confirmHeader(s, other, 1));
 
         expect(named.plan).toBeUndefined();
         await expect(pressConfirm(s, id, press)).resolves.toEqual(CHANGED);
