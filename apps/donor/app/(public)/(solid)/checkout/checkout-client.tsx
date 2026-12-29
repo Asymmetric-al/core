@@ -2847,12 +2847,13 @@ function CheckoutGift(
         return () => undefined;
       }
 
-      rememberPayment(
-        tab,
-        stored.mode === "signed_in"
-          ? { ...stored, checkoutOwner: owner }
-          : { ...stored, owner },
-      );
+      if (stored.mode === "signed_in") {
+        stored.checkoutOwner = owner;
+      } else {
+        stored.owner = owner;
+      }
+
+      rememberPayment(tab, stored);
     }
 
     if (heldGate === "refused") {

@@ -225,13 +225,18 @@ function instance(key: string, options: { stripeAccount?: string }) {
         return { paymentIntent: { status: "processing" } };
       }
 
-      stripe.intents.set(secret, { status: "succeeded" });
+      const paymentIntent = {
+        id: stripe.intents.get(secret)?.id,
+        status: "succeeded",
+      };
+
+      stripe.intents.set(secret, paymentIntent);
 
       if (outcome === "lost_after_success") {
         return { error: { type: "api_connection_error" } };
       }
 
-      return { paymentIntent: { status: "succeeded" } };
+      return { paymentIntent };
     },
     async retrievePaymentIntent(secret: string) {
       if (stripe.retrieveGate) {
@@ -7788,6 +7793,16 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     expect(donates()).toHaveLength(1);
   });
 
+  it("keeps a changed anonymity choice from opening a second signed-in gift", async () => {
+    await lostOnCore();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Give anonymously/ }));
+    await waitForEnabledGive();
+    fireEvent.click(giveButton());
+    await screen.findByText(CHECKOUT_WORDS.earlierUnconfirmed);
+    expect(donates()).toHaveLength(1);
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
   async function pressAgainstAnotherTab() {
     fireEvent.click(giveButton());
     expect(giveButton().getAttribute("aria-busy")).toBe("true");
@@ -8353,6 +8368,62 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     await waitFor(() => expect(stripe.retrieved).toHaveLength(1));
     expect(heldOwner()).toBe(`user:${userIdOf(DANA)}`);
   });
+
+  it.each(["owner", "checkoutOwner"] as const)(
+    "retains the verified %s while retrying an older signed-in payment after a failed reload",
+    async (field) => {
+      const first = await lostOnCore();
+      first.unmount();
+
+      const stored = heldPayment();
+      const address = `login:${DANA}`;
+
+      window.sessionStorage.setItem(
+        GIFT_PAYMENT_STORAGE,
+        JSON.stringify({
+          ...stored,
+          intakeId: undefined,
+          ...(field === "owner"
+            ? { owner: address, mode: undefined, checkoutOwner: undefined }
+            : { checkoutOwner: address }),
+        }),
+      );
+      newPage();
+      configAnswer = {
+        status: 200,
+        body: {
+          ...READY.body,
+          nameStart: "show",
+          verifiedHeldKey: stored.key,
+          actorUserId: userIdOf(DANA),
+        },
+      };
+      stripe.retrieveGate = Promise.reject(new Error("unavailable"));
+      stripe.retrieveGate.catch(() => undefined);
+      render(<CheckoutPageClient {...core()} />);
+
+      const again = await screen.findByRole("button", { name: "Check again" });
+
+      expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+      stripe.retrieveGate = null;
+      stripe.intents.set(SECRET, { status: "requires_action", id: "pi_1" });
+      fireEvent.click(again);
+      await screen.findByText(CHECKOUT_WORDS.cardCheckUnfinished);
+      expect(heldPayment()[field]).toBe(`user:${userIdOf(DANA)}`);
+      expect(heldPayment().key).toBe(stored.key);
+      await waitForEnabledGive();
+      fireEvent.click(giveButton());
+      await screen.findByText(CHECKOUT_WORDS.received);
+      expect(paymentReads.map((read) => read.body)).toEqual([
+        expect.objectContaining({ key: stored.key, paymentIntentId: "pi_1" }),
+      ]);
+      expect(donates()).toHaveLength(1);
+      expect(stripe.confirms.map((call) => call.clientSecret)).toEqual([
+        SECRET,
+        SECRET,
+      ]);
+    },
+  );
 
   it("keeps a legacy payment unread for a new account with the same email", async () => {
     plantHeld(`login:${DANA}`);
