@@ -290,6 +290,31 @@ const newMember = () => ({
   userId: randomUUID(),
 });
 
+const acceptedColumn = z.looseObject({
+  rules: z.looseObject({ override: z.looseObject({ reason: z.string() }) }),
+});
+
+const withAuthor = (columns: Json, by: string): Json =>
+  Array.isArray(columns)
+    ? columns.map((column) => {
+        const { data } = acceptedColumn.safeParse(column);
+
+        return data === undefined
+          ? column
+          : z.json().parse({
+              ...data,
+              rules: {
+                ...data.rules,
+                override: {
+                  by,
+                  at: "2027-05-01T09:00:00.000Z",
+                  ...data.rules.override,
+                },
+              },
+            });
+      })
+    : columns;
+
 export function memoryWorld(
   A?: string,
   person = randomUUID(),
@@ -2115,7 +2140,10 @@ export function memoryWorld(
       text_encoding: args.p_text_encoding ?? null,
       sheet: sheet?.ordinal ?? null,
       sheet_name: sheet?.name ?? null,
-      columns: reset.success ? reset.data.columns : (args.p_columns ?? null),
+      columns: withAuthor(
+        reset.success ? reset.data.columns : (args.p_columns ?? null),
+        row.id,
+      ),
       confirmed: args.p_confirmed ?? null,
     });
 
@@ -2151,6 +2179,9 @@ export function memoryWorld(
       mapping_version: mappings.length,
       source_namespace_id: namespaceId,
       reviewed_plan_revision: nextReviewed,
+      ...(reset.success && {
+        edits_set_aside_revision: row.reviewed_plan_revision,
+      }),
       ...(nextReviewed === null && { replaced_counts: null }),
     });
   };

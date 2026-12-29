@@ -1,4 +1,9 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import {
+  CORRECTION_WORDS,
+  REVIEW_WORDS,
+  unsavedEdit,
+} from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useState } from "react";
 
@@ -11,6 +16,28 @@ interface Draft extends Pick<Fix, "row" | "column" | "value"> {
   mappingVersion: number;
   revision: number;
   planRevision: number;
+}
+
+export function correctableColumns({
+  prepared,
+}: ImportAnswer): ReadonlyMap<number, string> {
+  const labels = new Map(
+    prepared?.fields.map(({ key, label }) => [key, label]),
+  );
+
+  return new Map(
+    prepared?.mapping?.columns.flatMap(
+      ({ column, field, refused, doubt, rules }) => {
+        const label = field === null ? undefined : labels.get(field);
+
+        return label === undefined ||
+          refused ||
+          (doubt && rules?.override === undefined)
+          ? []
+          : [[column, label] as const];
+      },
+    ),
+  );
 }
 
 export function useCorrectionDraft(
@@ -28,13 +55,7 @@ export function useCorrectionDraft(
     !view.confirmed &&
     view.prepared?.file &&
     mapping?.confirmed &&
-    mapping.columns.some(
-      (item) =>
-        item.column === column &&
-        item.field !== null &&
-        !item.refused &&
-        !item.doubt,
-    );
+    correctableColumns(view).has(column);
 
   const fits =
     draft &&
@@ -87,35 +108,32 @@ export function UnsavedCorrection({
 }) {
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <p className="font-medium">
-        Your unsaved edit for row {draft.row}, column {draft.column}
-      </p>
+      <p className="font-medium">{unsavedEdit(draft.row, draft.column)}</p>
       <dl className="grid gap-2 wrap-anywhere">
         <div>
-          <dt>Your value</dt>
-          <dd className="whitespace-pre-wrap">{draft.value || "Empty"}</dd>
+          <dt>{CORRECTION_WORDS.yourValue}</dt>
+          <dd className="whitespace-pre-wrap">
+            {draft.value || REVIEW_WORDS.empty}
+          </dd>
         </div>
         {latest === undefined ? null : (
           <div>
-            <dt>Saved value</dt>
-            <dd className="whitespace-pre-wrap">{latest || "Empty"}</dd>
+            <dt>{CORRECTION_WORDS.savedValue}</dt>
+            <dd className="whitespace-pre-wrap">
+              {latest || REVIEW_WORDS.empty}
+            </dd>
           </div>
         )}
       </dl>
-      {retry === undefined ? (
-        <p>
-          A colleague changed this import. You can copy your value and review
-          the checked rows.
-        </p>
-      ) : null}
+      {retry === undefined ? <p>{CORRECTION_WORDS.copyYourValue}</p> : null}
       <div className="flex flex-wrap gap-2">
         {retry && latest !== draft.value ? (
           <Button type="button" disabled={busy} onClick={retry}>
-            Save my value
+            {CORRECTION_WORDS.saveYours}
           </Button>
         ) : null}
         <Button type="button" variant="outline" onClick={dismiss}>
-          Dismiss my edit
+          {CORRECTION_WORDS.dismissYours}
         </Button>
       </div>
     </div>

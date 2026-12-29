@@ -688,6 +688,55 @@ export const REVIEW_WORDS = {
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
+export const leftOutOfDownload = (heading: string) =>
+  `${heading}: This value doesn't fit in a spreadsheet cell, so it isn't in this file. You can see it in Review.`;
+
+export const CORRECTION_WORDS = {
+  yourValue: "Your value",
+  savedValue: "Saved value",
+  copyYourValue:
+    "A colleague changed this import. You can copy your value and review the checked rows.",
+  saveYours: "Save my value",
+  dismissYours: "Dismiss my edit",
+  onlyThisGroup: "Only rows in this group.",
+  everyDownloadGroup:
+    "Includes rows that need fixing, were left out or are held for review.",
+  downloadHolds:
+    "The spreadsheet contains only file values and a reason for each row.",
+  preparingDownload: "Preparing download…",
+  notDownloaded: "The rows couldn't be downloaded.",
+  downloadAgain: "Try the download again.",
+  previousRows: "Previous rows",
+  nextRows: "Next rows",
+  accessChanged: "Your access to these rows changed.",
+  checkAccess: "Refresh to check your access.",
+  startFromFile:
+    "Start again from the original file. I understand that saving these settings will set aside all saved fixes and put excluded rows back for review.",
+  fixSaved: "Fix saved. Check the rows again when you finish.",
+  fixUndone: "Last fix taken back.",
+  putBack: "Row put back.",
+  changeSaved: "Your change was saved.",
+  seeLatest: "Refresh to see the latest rows.",
+  checkLatest: "Check the latest rows before trying again.",
+  undoLast: "Take back the last fix",
+  findAndReplace: "Find and replace",
+  findWhere: "Search all problem cells in one column, including other pages.",
+  row: "Row",
+  column: "Column",
+  valueInFile: "Value in your file",
+  leaveOut: "Leave out",
+  find: "Find",
+  replaceWith: "Replace with",
+  wholeCell: "Whole cell",
+  matchCase: "Match case",
+  countChanges: "Count changes",
+  noChanges: "No cells would change.",
+  allLikeThis: "All like this",
+  gridHelp:
+    "Press Enter on a value to edit it. Press Enter to save or Escape to cancel. “All like this” leaves out every row with that problem in the same column. Open a row's details below the grid to check the other values and see how to fix it.",
+  problemCells: "Problem cells",
+} as const;
+
 export const DUPLICATE_WORDS: Readonly<
   Record<
     DuplicateKind,
@@ -1004,6 +1053,46 @@ export const notOpenRows = (group: ReviewGroup, count: number): string => {
 
 const rowsIn = (count: number): string =>
   `${whole(count)} ${count === 1 ? "row" : "rows"}`;
+
+const cellsCounted = (count: number): string =>
+  `${whole(count)} ${count === 1 ? "cell" : "cells"}`;
+
+export const rowsDownload = (count: number): string =>
+  `Download ${rowsIn(count)}`;
+
+export const unsavedEdit = (row: number, column: number): string =>
+  `Your unsaved edit for row ${whole(row)}, column ${whole(column)}`;
+
+export const putRowBack = (row: number): string => `Put row ${whole(row)} back`;
+
+export const leaveOutRow = (row: number): string =>
+  `Leave out row ${whole(row)}`;
+
+export const leaveOutAlike = (label: string, column: number): string =>
+  `All like this. Leave out all rows with this problem in ${label}, column ${whole(column)}`;
+
+export const rowsNowLeftOut = (count: number): string =>
+  count === 1 ? "One row left out." : `${rowsIn(count)} left out.`;
+
+export const rowDetails = (row: number): string => `${rowName(row)} details`;
+
+export const cellName = (label: string, row: number): string =>
+  `${label}, row ${whole(row)}`;
+
+export const columnChoice = (label: string, column: number): string =>
+  `${label} (column ${whole(column)})`;
+
+export const changedByColleague = (time: string): string =>
+  `A colleague changed this import at ${time}.`;
+
+export const replaceIn = (count: number): string =>
+  `Replace in ${cellsCounted(count)}`;
+
+export const cellsWillChange = (count: number): string =>
+  `${cellsCounted(count)} will change.`;
+
+export const tooManyToReplace = (count: number): string =>
+  `${cellsCounted(count)} ${count === 1 ? "matches" : "match"}. This change is too large to save at once. Narrow the search or split the file.`;
 
 export const rowsToAdd = (count: number): string =>
   `${rowsIn(count)} to add below this row.`;

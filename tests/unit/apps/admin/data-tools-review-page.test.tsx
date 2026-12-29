@@ -1127,7 +1127,7 @@ describe("#2567 corrections in Review", () => {
     );
     expect(server.askedFor("POST plan")).toHaveLength(0);
     expect(button("Check the rows again")).toBeDefined();
-    await press(button("Undo last fix"));
+    await press(button("Take back the last fix"));
     expect(server.askedFor("POST edits").at(-1)?.sent).toMatchObject({
       action: "undo",
       undoOperationId: server.askedFor("POST edits")[0]?.sent.operationId,
@@ -1160,8 +1160,18 @@ describe("#2567 correction recovery", () => {
     fireEvent.keyDown(edit, { key: "Enter" });
   };
 
+  const field = (key: string, label: string) => ({
+    key,
+    label,
+    required: false,
+    address: false,
+    kind: "text" as const,
+    blankTokens: [],
+  });
+
   const prepared = {
     ...PREPARED,
+    fields: [field("last_name", "Last name")],
     mapping: {
       sheet: null,
       fileId: "source-one",
@@ -1326,7 +1336,7 @@ describe("#2567 correction recovery", () => {
         expectCleared(/Amara|row4@example\.org|Reyes|Chen/u);
         expect(
           screen.queryByRole("button", {
-            name: /Save my value|Leave out row 4|Dismiss my edit|Undo last fix/,
+            name: /Save my value|Leave out row 4|Dismiss my edit|Take back the last fix/,
           }),
         ).toBeNull();
         expect(screen.queryByRole("textbox", { name: SEARCH })).toBeNull();
@@ -2006,6 +2016,57 @@ describe("#2567 correction recovery", () => {
     });
   });
 
+  it("offers every matched column in Find and replace, also one with no problem on this page", async () => {
+    const [surnameColumn] = prepared.mapping.columns;
+
+    const column = (number: number, key: string, more = {}) => ({
+      ...surnameColumn,
+      column: number,
+      header: key,
+      proposed: key,
+      field: key,
+      ...more,
+    });
+
+    server.shows({
+      ...importWith({ needs_fixing: 2 }),
+      prepared: {
+        ...prepared,
+        fields: [
+          field("last_name", "Last name"),
+          field("email", "Email"),
+          field("note", "Note"),
+        ],
+        mapping: {
+          ...prepared.mapping,
+          columns: [
+            column(2, "last_name"),
+            column(3, "email"),
+            column(4, "note", {
+              doubt: {
+                happened: "This looks like a card.",
+                nextStep: "Check it.",
+              },
+            }),
+            column(5, "employer"),
+          ],
+        },
+      },
+    });
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    await openReview(server, "?group=needs_fixing");
+
+    const picker = screen.getByRole("combobox", { name: "Column" });
+    expect(picker.textContent).toContain("Last name");
+    await press(picker);
+    expect(
+      screen.getAllByRole("option").map(({ textContent }) => textContent),
+    ).toEqual([
+      expect.stringContaining("Last name"),
+      expect.stringContaining("Email"),
+    ]);
+  });
+
   it("offers no Undo for a replay that another save has superseded", async () => {
     const view = importWith({ needs_fixing: 1, new: 2 });
     server.shows(view);
@@ -2023,7 +2084,9 @@ describe("#2567 correction recovery", () => {
     await openReview(server, "?group=needs_fixing");
     enter();
     await pass();
-    expect(screen.queryByRole("button", { name: "Undo last fix" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Take back the last fix" }),
+    ).toBeNull();
   });
 
   it("keeps next steps and safe file context for each row, with no editor for shifted cells", async () => {

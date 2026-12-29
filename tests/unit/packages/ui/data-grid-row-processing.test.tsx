@@ -54,6 +54,23 @@ describe("DataGrid row processing", () => {
     expect(changes).toEqual(["first", "second"]);
   });
 
+  it("lets a row grow with its text when rows are not virtualized", () => {
+    render(
+      <DataGrid
+        data={rows.slice(0, 1)}
+        columns={columns}
+        config={{
+          enableSelection: false,
+          virtualization: { enabled: false, estimateSize: 76 },
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("gridcell", { name: "Donor 0" }).parentElement?.style,
+    ).toMatchObject({ height: "", minHeight: "76px" });
+  });
+
   it("keeps every supplied row visible without pagination and searches when filters are disabled", () => {
     render(
       <DataGrid

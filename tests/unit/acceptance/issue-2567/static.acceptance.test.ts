@@ -21,7 +21,7 @@ test("#2567 uses the clean-file reader and existing review pages as the only cel
     migration.indexOf("CREATE FUNCTION tenant_guard.read_import_cell_edits"),
   );
 
-  expect(command).toContain("JOIN private.import_review_source");
+  expect(command).toContain("FROM private.import_review_source");
   expect(command).not.toMatch(
     /(?:FROM|JOIN) public\.imports_migration_staged_rows/u,
   );

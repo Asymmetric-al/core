@@ -12,7 +12,12 @@ import type {
 } from "@asym/lib/import/cells";
 
 import { findingsOf } from "./column-rules";
-import { readAs, restrictionFor, restrictionKeys } from "./column-use";
+import {
+  hiddenColumns,
+  readAs,
+  restrictionFor,
+  restrictionKeys,
+} from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type { ImportColumn, ImportMapping } from "./import-records";
 import {
@@ -201,6 +206,7 @@ export function mappingView(
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
   const restrictions = restrictionKeys(fields);
   const unavailable = new Set(locked.map(({ key }) => key));
+  const hidden = hiddenColumns(columns, fields, unavailable);
 
   return {
     ...mapping,
@@ -208,10 +214,7 @@ export function mappingView(
     columns: columns.map((stored) => {
       const restriction = restrictionFor(stored, restrictions);
 
-      if (
-        restriction !== undefined &&
-        (!restrictions.has(restriction) || unavailable.has(restriction))
-      ) {
+      if (hidden.has(stored.column)) {
         return {
           column: stored.column,
           header: columnName(stored.column),

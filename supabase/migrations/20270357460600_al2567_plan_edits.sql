@@ -16,9 +16,12 @@ SET LOCAL search_path = '';
 
 ALTER TABLE public.imports_migration_imports
   ADD COLUMN edited_plan_revision integer,
+  ADD COLUMN edits_set_aside_revision integer,
   ADD CONSTRAINT imports_migration_check_edits
     CHECK (confirmed_at IS NULL OR edited_plan_revision IS DISTINCT FROM plan_revision) NOT VALID;
 
+-- Both keys put the row and column before the revision: Review asks for the
+-- latest edit of one cell, thousands of times in one read.
 CREATE TABLE public.imports_migration_plan_edits (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   environment text NOT NULL CHECK (environment IN ('production', 'preview')),
@@ -34,14 +37,11 @@ CREATE TABLE public.imports_migration_plan_edits (
   recorded_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   row_choice_digest text CHECK ((column_number = 0) = (row_choice_digest IS NOT NULL)),
   retention_class public.imports_migration_retention_class NOT NULL CHECK (retention_class = 'run_evidence'),
-  PRIMARY KEY (tenant_id, environment, import_id, revision, row_number, column_number),
+  PRIMARY KEY (tenant_id, environment, import_id, row_number, column_number, revision),
   FOREIGN KEY (tenant_id, environment, import_id)
     REFERENCES public.imports_migration_imports (tenant_id, environment, id) ON DELETE RESTRICT,
   CHECK ((column_number = 0) = (edit_kind IN ('exclude', 'restore')))
 );
-
-CREATE INDEX imports_migration_latest_edit
-  ON public.imports_migration_plan_edits (tenant_id, environment, import_id, file_id, row_number, column_number, revision DESC);
 
 CREATE TABLE public.imports_migration_plan_edit_values (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -54,7 +54,7 @@ CREATE TABLE public.imports_migration_plan_edit_values (
   new_value text NOT NULL CHECK (old_value <> new_value AND pg_catalog.octet_length(new_value) <= 98301),
   cell_change_digest text NOT NULL,
   retention_class public.imports_migration_retention_class NOT NULL CHECK (retention_class = 'plan_edit_cell_values'),
-  PRIMARY KEY (tenant_id, environment, import_id, revision, row_number, column_number),
+  PRIMARY KEY (tenant_id, environment, import_id, row_number, column_number, revision),
   FOREIGN KEY (tenant_id, environment, import_id, revision, row_number, column_number)
     REFERENCES public.imports_migration_plan_edits (tenant_id, environment, import_id, revision, row_number, column_number)
     ON DELETE RESTRICT
@@ -130,7 +130,7 @@ INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
 SELECT f.name, k.field_key, s.surface, false, false, false, f.category::public.field_sensitivity_category
   FROM (VALUES
-    ('imports_migration_imports', 'internal', ARRAY['edited_plan_revision']),
+    ('imports_migration_imports', 'internal', ARRAY['edited_plan_revision', 'edits_set_aside_revision']),
     ('imports_migration_plan_edits', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'revision', 'row_number', 'column_number', 'file_id', 'plan_revision', 'edit_kind', 'actor_id', 'operation_id', 'recorded_at', 'row_choice_digest', 'retention_class']),
     ('imports_migration_plan_edit_values', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'revision', 'row_number', 'column_number', 'retention_class']),
     ('imports_migration_plan_edit_values', 'care', ARRAY['old_value', 'new_value', 'cell_change_digest'])
@@ -260,7 +260,7 @@ SELECT s.*,
            AND NOT EXISTS (SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'cells') AS f(cell)
                             WHERE f.cell ->> 'column' = b.item ->> 'column')
       ) AS x
-      JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS mapped(item)
+      LEFT JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS mapped(item)
         ON mapped.item ->> 'column' = x.col::text
       LEFT JOIN LATERAL (
         SELECT e.revision
@@ -275,7 +275,7 @@ SELECT s.*,
        AND v.revision = recent.revision AND v.row_number = s.row_number AND v.column_number = x.col
      WHERE (recent.revision IS NULL OR v.revision IS NOT NULL)
        AND mapped.item ->> 'refused' IS NULL
-       AND mapped.item #>> '{found,doubt}' IS NULL
+       AND (mapped.item #>> '{found,doubt}' IS NULL OR mapped.item #> '{rules,override}' IS NOT NULL)
   ) AS c ON true;
 
 REVOKE ALL ON TABLE private.import_review_source FROM PUBLIC, anon, authenticated, service_role;
@@ -804,6 +804,7 @@ DECLARE
   v_sheet integer;
   v_sheet_name text;
   v_reviewed_sheet_name text;
+  v_sets_aside boolean;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -867,6 +868,7 @@ BEGIN
      AND pg_catalog.jsonb_typeof(p_columns -> 'columns') = 'array' THEN
     p_columns := p_columns -> 'columns';
     v_columns := p_columns;
+    v_sets_aside := true;
   ELSIF EXISTS (
       SELECT FROM private.import_mapped_edits AS e
        WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
@@ -1002,6 +1004,9 @@ BEGIN
                      OR v_sheet_name = v_reviewed_sheet_name)
            THEN i.reviewed_plan_revision
          END,
+         -- Decisions still carry from this plan. Its corrections never do again.
+         edits_set_aside_revision = CASE WHEN v_sets_aside THEN i.reviewed_plan_revision
+                                         ELSE i.edits_set_aside_revision END,
          plan_revision = NULL,
          row_count = NULL,
          new_count = NULL,
@@ -1085,8 +1090,13 @@ BEGIN
              IS NOT DISTINCT FROM v_digest)
       INTO v_changed, v_matches
       FROM public.imports_migration_plan_edits AS e
-      LEFT JOIN public.imports_migration_plan_edit_values AS v
-        USING (tenant_id, environment, import_id, revision, row_number, column_number)
+      LEFT JOIN LATERAL (
+        SELECT c.old_value, c.new_value, c.cell_change_digest
+          FROM public.imports_migration_plan_edit_values AS c
+         WHERE c.tenant_id = e.tenant_id AND c.environment = e.environment AND c.import_id = e.import_id
+           AND c.revision = e.revision AND c.row_number = e.row_number AND c.column_number = e.column_number
+        OFFSET 0
+      ) AS v ON true
      WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
        AND e.import_id = v_import.id AND e.operation_id = p_operation_id AND e.actor_id = v_ctx.actor_id
        AND e.revision = p_expected_revision + 1 AND e.plan_revision = p_plan_revision;
@@ -1108,8 +1118,13 @@ BEGIN
              'row', e.row_number, 'column', e.column_number, 'seen', v.new_value, 'value', v.old_value))
       INTO v_cells
       FROM public.imports_migration_plan_edits AS e
-      LEFT JOIN public.imports_migration_plan_edit_values AS v
-        USING (tenant_id, environment, import_id, revision, row_number, column_number)
+      LEFT JOIN LATERAL (
+        SELECT c.old_value, c.new_value, c.cell_change_digest
+          FROM public.imports_migration_plan_edit_values AS c
+         WHERE c.tenant_id = e.tenant_id AND c.environment = e.environment AND c.import_id = e.import_id
+           AND c.revision = e.revision AND c.row_number = e.row_number AND c.column_number = e.column_number
+        OFFSET 0
+      ) AS v ON true
      WHERE e.tenant_id = v_import.tenant_id AND e.environment = v_import.environment
        AND e.import_id = v_import.id AND e.plan_revision = p_plan_revision
        AND e.revision = v_import.revision AND e.actor_id = v_ctx.actor_id AND e.column_number > 0
@@ -1120,16 +1135,29 @@ BEGIN
     IF pg_catalog.jsonb_typeof(v_cells) IS DISTINCT FROM 'array' OR pg_catalog.jsonb_array_length(v_cells) = 0 THEN
       RETURN v_stale;
     END IF;
+    -- The view is read once for each given row (OFFSET 0 keeps it that way),
+    -- and nothing joins the given cells to each other: a file of thousands of
+    -- problem rows stays proportional to its rows.
     WITH accepted AS MATERIALIZED (
-      SELECT s.row_number, g."column" AS col, c.cell ->> 'value' AS old_value, g.value AS new_value
+      SELECT g."row" AS row_number, g."column" AS col, g.seen AS old_value, g.value AS new_value
         FROM pg_catalog.jsonb_to_recordset(v_cells) AS g("row" integer, "column" integer, seen text, value text)
-        JOIN private.import_review_source AS s
-          ON s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
-         AND s.import_id = v_import.id AND s.plan_revision = p_plan_revision AND s.row_number = g."row"
-       CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(s.fixable_cells) AS c(cell)
-       WHERE s.planned = 'needs_fixing' AND c.cell ->> 'column' = g."column"::text
-         AND c.cell ->> 'value' = g.seen AND g.seen <> g.value
-         AND (v_action = 'undo' OR pg_catalog.length(g.value) <= 32767)
+       CROSS JOIN LATERAL (
+         SELECT r.fixable_cells
+           FROM private.import_review_source AS r
+          WHERE r.tenant_id = v_import.tenant_id AND r.environment = v_import.environment
+            AND r.import_id = v_import.id AND r.plan_revision = p_plan_revision AND r.row_number = g."row"
+            AND r.planned = 'needs_fixing'
+         OFFSET 0
+       ) AS s
+       WHERE g.seen <> g.value
+         AND EXISTS (SELECT FROM pg_catalog.jsonb_array_elements(s.fixable_cells) AS c(cell)
+                      WHERE c.cell ->> 'column' = g."column"::text AND c.cell ->> 'value' = g.seen)
+         AND (v_action = 'undo'
+              OR (pg_catalog.length(g.value) <= 32767 AND pg_catalog.octet_length(g.value) <= 98301))
+    ), whole AS MATERIALIZED (
+      SELECT pg_catalog.count(*) = pg_catalog.jsonb_array_length(v_cells)
+             AND pg_catalog.count(DISTINCT (a.row_number, a.col)) = pg_catalog.jsonb_array_length(v_cells) AS is_whole
+        FROM accepted AS a
     ), edits AS (
       INSERT INTO public.imports_migration_plan_edits (
         tenant_id, environment, import_id, revision, row_number, column_number, file_id, plan_revision,
@@ -1137,19 +1165,22 @@ BEGIN
       SELECT v_import.tenant_id, v_import.environment, v_import.id, v_revision, a.row_number, a.col,
              v_import.file_id, p_plan_revision, v_action, v_ctx.actor_id, p_operation_id, 'run_evidence'
         FROM accepted AS a
-       WHERE (SELECT pg_catalog.count(*) FROM accepted) = pg_catalog.jsonb_array_length(v_cells)
-      RETURNING *
+       WHERE (SELECT w.is_whole FROM whole AS w)
     )
     INSERT INTO public.imports_migration_plan_edit_values (
       tenant_id, environment, import_id, revision, row_number, column_number, old_value, new_value, cell_change_digest, retention_class)
-    SELECT e.tenant_id, e.environment, e.import_id, e.revision, e.row_number, e.column_number,
+    SELECT v_import.tenant_id, v_import.environment, v_import.id, v_revision, a.row_number, a.col,
            a.old_value, a.new_value, v_digest, 'plan_edit_cell_values'
-      FROM edits AS e JOIN accepted AS a ON e.row_number = a.row_number AND e.column_number = a.col;
+      FROM accepted AS a
+     WHERE (SELECT w.is_whole FROM whole AS w);
     GET DIAGNOSTICS v_changed = ROW_COUNT;
   ELSIF v_action IN ('exclude', 'excludeGroup', 'restore') THEN
-    WITH chosen AS (
-      SELECT s.row_number
-        FROM private.import_review_source AS s
+    WITH changed AS (
+      UPDATE public.imports_migration_staged_rows AS s
+         SET planned = CASE WHEN v_action = 'restore' THEN 'needs_fixing' ELSE 'left_out' END,
+             content = CASE WHEN v_action = 'restore'
+                            THEN (s.content - 'excluded') || '{"disposition":"needs_correction"}'::jsonb
+                            ELSE s.content || '{"disposition":"proposed","excluded":true}'::jsonb END
        WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
          AND s.import_id = v_import.id AND s.plan_revision = p_plan_revision
          AND CASE v_action
@@ -1158,15 +1189,6 @@ BEGIN
            ELSE s.planned = 'needs_fixing' AND s.content -> 'problems' @> pg_catalog.jsonb_build_array(
              pg_catalog.jsonb_build_object('code', p_changes ->> 'problem', 'column', (p_changes ->> 'column')::integer))
          END
-    ), changed AS (
-      UPDATE public.imports_migration_staged_rows AS s
-         SET planned = CASE WHEN v_action = 'restore' THEN 'needs_fixing' ELSE 'left_out' END,
-             content = CASE WHEN v_action = 'restore'
-                            THEN (s.content - 'excluded') || '{"disposition":"needs_correction"}'::jsonb
-                            ELSE s.content || '{"disposition":"proposed","excluded":true}'::jsonb END
-        FROM chosen AS c
-       WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
-         AND s.import_id = v_import.id AND s.plan_revision = p_plan_revision AND s.row_number = c.row_number
       RETURNING s.row_number
     )
     INSERT INTO public.imports_migration_plan_edits (
@@ -1489,6 +1511,7 @@ BEGIN
         SELECT p.content FROM public.imports_migration_plan_revisions AS p
          WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
            AND p.import_id = v_import.id AND p.revision = v_import.reviewed_plan_revision
+           AND p.revision IS DISTINCT FROM v_import.edits_set_aside_revision
            AND (p.mapping_version = v_import.mapping_version OR p.content::jsonb ->> 'sourceRef' <> v_import.file_id::text)
            AND (EXISTS (
              SELECT FROM public.imports_migration_plan_edits AS e

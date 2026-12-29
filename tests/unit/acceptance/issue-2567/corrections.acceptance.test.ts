@@ -16,6 +16,7 @@ import {
 import { memoryWorld } from "../issue-2557/memory-world";
 import { HEADER } from "../issue-2561/people";
 import { identifyingCells } from "./identifying-cells";
+import { problemRowScenarios } from "./problem-row-scenarios";
 import { remappingScenarios } from "./remapping-scenarios";
 
 const setup = async () => {
@@ -53,6 +54,7 @@ const setup = async () => {
 
 describe("#2567 corrections", () => {
   downloadScenarios(async () => await Promise.resolve(memoryWorld()));
+  problemRowScenarios(async () => await Promise.resolve(memoryWorld()));
 
   it("counts changed problem cells in a single column, with literal, whole-cell and case options", async () => {
     const { s, request } = await setup();

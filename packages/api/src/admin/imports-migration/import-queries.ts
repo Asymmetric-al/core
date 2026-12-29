@@ -3,7 +3,13 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
-import { detailOf, isAddressKind, isYes, readAs } from "./column-use";
+import {
+  detailOf,
+  hiddenColumns,
+  isAddressKind,
+  isYes,
+  readAs,
+} from "./column-use";
 import {
   idReport,
   leftOutView,
@@ -81,7 +87,6 @@ import {
   GROUP_WORDS,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
-  isMovedRow,
   KEPT_WORDS,
   KIND_WORDS,
   lockedColumnLabel,
@@ -1028,6 +1033,28 @@ function reasonsOf(
   });
 }
 
+const folded = (value: string) =>
+  value
+    .normalize("NFKD")
+    .replaceAll(/\p{Mark}/gu, "")
+    .toLowerCase();
+
+function isFoundByHidden(
+  { cells }: ReviewRow,
+  search: string | undefined,
+  hidden: ReadonlySet<number>,
+) {
+  if (search === undefined || hidden.size === 0) {
+    return false;
+  }
+
+  const wanted = folded(search.trim());
+
+  const found = cells.filter(({ value }) => folded(value).includes(wanted));
+
+  return found.length > 0 && found.every(({ column }) => hidden.has(column));
+}
+
 function rowView(
   row: ReviewRow,
   sights: Sights,
@@ -1036,6 +1063,7 @@ function rowView(
   protectedColumns: readonly ProtectedColumn[],
   fitting: ReadonlyMap<number, number>,
   locked: ReadonlySet<string>,
+  hidden: ReadonlySet<number>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
   const withheld = isWriteWithheld(row, fitting);
@@ -1045,8 +1073,9 @@ function rowView(
   const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
 
   const labelOf = (field: string | null, column: number) =>
-    (field === null ? undefined : fields.get(field)?.label) ??
-    columnName(column);
+    (field === null || hidden.has(column)
+      ? undefined
+      : fields.get(field)?.label) ?? columnName(column);
 
   const blocked = seesCells
     ? blockingFields(row, [...fields.values()], locked)
@@ -1085,15 +1114,20 @@ function rowView(
           column,
           label: labelOf(field, column),
           value:
-            row.fixable?.find((cell) => cell.column === column)?.value ?? null,
+            hidden.has(column) || (field !== null && locked.has(field))
+              ? null
+              : (row.fixable?.find((cell) => cell.column === column)?.value ??
+                null),
         })),
       }),
     cells: seesCells
-      ? row.cells.map(({ field, column, value }) => ({
-          column,
-          label: labelOf(field, column),
-          value,
-        }))
+      ? row.cells
+          .filter(({ column }) => !hidden.has(column))
+          .map(({ field, column, value }) => ({
+            column,
+            label: labelOf(field, column),
+            value,
+          }))
       : undefined,
     problems: seesCells
       ? row.problems.map((problem) => {
@@ -1651,6 +1685,7 @@ export function createImportQueries({
   const readListed = async (
     { subject, assignment }: ReviewCaller,
     wanted: Omit<RowsWanted, "limit">,
+    hidden: ReadonlySet<number> = new Set(),
   ) => {
     const review = createReviewRecords(
       openReview(assignment),
@@ -1693,7 +1728,10 @@ export function createImportQueries({
 
       listed.push(
         ...rows
-          .filter((row) => isListed(row, sights))
+          .filter(
+            (row) =>
+              isListed(row, sights) && !isFoundByHidden(row, search, hidden),
+          )
           .slice(0, PAGE_ROWS - listed.length)
           .map((row) => ({ row, sights })),
       );
@@ -2085,17 +2123,7 @@ export function createImportQueries({
         return refuse("access_refused");
       }
 
-      const found = await readListed(caller, request.data);
-
-      if (found.outcome === "refused") {
-        return found;
-      }
-
-      const holdsMovedRows =
-        seesCells &&
-        found.listed.some(({ row }) => row.problems.some(isMovedRow));
-
-      const read = holdsMovedRows
+      const read = seesCells
         ? await createImportRecords(client, subject.tenantId).read(
             request.data.importId,
           )
@@ -2106,6 +2134,20 @@ export function createImportQueries({
       }
 
       const mapping = read?.mapping ?? null;
+      const fields = seesCells ? await fieldsFor(subject) : [];
+
+      const locked = new Set(
+        owners === undefined
+          ? []
+          : (await lockedAmong(owners, subject, fields)).map(({ key }) => key),
+      );
+
+      const hiddenOnes = hiddenColumns(mapping?.columns ?? [], fields, locked);
+      const found = await readListed(caller, request.data, hiddenOnes);
+
+      if (found.outcome === "refused") {
+        return found;
+      }
 
       const protectedColumns =
         mapping === null ? [] : protectedIn(mapping, hidden);
@@ -2124,14 +2166,8 @@ export function createImportQueries({
         return fitting;
       }
 
-      const fields = seesCells ? await fieldsFor(subject) : [];
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
-
-      const locked =
-        owners === undefined || !mayDecide
-          ? []
-          : await lockedAmong(owners, subject, fields);
 
       return {
         outcome: "found",
@@ -2144,7 +2180,8 @@ export function createImportQueries({
             known,
             protectedColumns,
             fitting,
-            new Set(locked.map(({ key }) => key)),
+            mayDecide ? locked : new Set(),
+            hiddenOnes,
           ),
         ),
         nextAfterRow: found.nextAfterRow,

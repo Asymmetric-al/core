@@ -3,7 +3,9 @@ import type {
   RowsAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  CORRECTION_WORDS,
   PROBLEM_WORDS,
+  putRowBack,
   REASON_WORDS,
   REVIEW_WORDS,
   rowsShown,
@@ -25,13 +27,14 @@ import type { RefObject } from "react";
 import { readRows, rowsKey, importKey, refusalOf } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
 import { latestShown, Problem } from "./parts";
-import { ProblemGrid, useRowEdits } from "./problem-grid";
+import { ProblemGrid, useRowEdits } from "./problem-cells";
 
 import { askAgain, isWithdrawn } from "./polling";
 import { ReasonActions } from "./reason-actions";
 import type { ReviewAddress } from "./review-address";
 import { ReviewRowDetail } from "./review-row";
 import { RowList, useRowPages } from "./row-list";
+import { correctableColumns } from "./correction-draft";
 import type { CorrectionDraft } from "./correction-draft";
 import type { Decisions } from "./use-decisions";
 import { changeProblem } from "./use-import-change";
@@ -510,6 +513,7 @@ export function GroupRows({
       {grid ? (
         <>
           <ProblemGrid
+            names={correctableColumns(view)}
             edits={edits}
             rows={pages.data?.pages[index]?.rows ?? []}
           />
@@ -521,7 +525,7 @@ export function GroupRows({
                 variant="outline"
                 onClick={() => setPage(index - 1)}
               >
-                Previous rows
+                {CORRECTION_WORDS.previousRows}
               </Button>
             ) : null}
             {pages.hasNextPage ||
@@ -538,7 +542,7 @@ export function GroupRows({
                   setPage(index + 1);
                 }}
               >
-                Next rows
+                {CORRECTION_WORDS.nextRows}
               </Button>
             ) : null}
           </div>
@@ -557,7 +561,7 @@ export function GroupRows({
                     edits.send({ action: "restore", row: row.row })
                   }
                 >
-                  Put row {row.row} back
+                  {putRowBack(row.row)}
                 </Button>
               ) : null}
               <ReviewRowDetail

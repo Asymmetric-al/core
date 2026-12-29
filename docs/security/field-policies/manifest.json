@@ -13140,6 +13140,16 @@
         "public": "---",
         "export": "---"
       },
+      "edits_set_aside_revision": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "tenant_id": {
         "type": "uuid",
         "nullable": false,
