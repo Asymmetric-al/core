@@ -26,7 +26,7 @@ import {
   WRITE_VISIBLE_TEXT,
 } from "./tenancy/navigation-rules";
 import { pageProseRefusals } from "./page-prose";
-import { projectCards, repeaterProblem } from "./page-repeaters";
+import { projectCards, repeaterPublishProblem } from "./page-repeaters";
 import { sectionProblem, unsupportedSection } from "./section-rules";
 import { navigationLinkLabel } from "./tenancy/refusal";
 
@@ -517,11 +517,7 @@ function serializeBlock(
   }
 
   const problem =
-    sectionProblem(block, index) ??
-    repeaterProblem(
-      block,
-      block.schemaVersion === undefined ? block : undefined,
-    )?.message;
+    sectionProblem(block, index) ?? repeaterPublishProblem(block, index);
 
   if (problem) {
     throw new Error(problem);
@@ -831,7 +827,12 @@ export function serializePageForPublish(
   const [problem] = pageProseRefusals(doc);
 
   if (problem) {
-    throw new Error(problem.message);
+    const location =
+      problem.path === "content"
+        ? "Body text"
+        : `Section ${Number(problem.path.split(".")[1]) + 1} > Rich Text > Body`;
+
+    throw new Error(`${location} — ${problem.message}`);
   }
 
   const path = normalizeSitePagePath(doc.slug);

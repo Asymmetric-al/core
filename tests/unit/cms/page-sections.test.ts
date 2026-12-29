@@ -25,6 +25,31 @@ function publish(block: JsonBodyObject) {
 }
 
 describe("Page sections", () => {
+  it.each([
+    [
+      { blockType: "faq", items: [faq, { ...faq, answer: " " }] },
+      "FAQ > Item 2 > Answer — Write some visible text.",
+    ],
+    [
+      { blockType: "impact-stats", items: [number, { ...number, value: "" }] },
+      "Impact Stats > Item 2 > Value — Write some visible text.",
+    ],
+    [
+      { blockType: "cards", items: [{ ...card, buttonHref: "/about" }] },
+      "Card 1 > Link label — Write some visible text.",
+    ],
+    [
+      { blockType: "cards", items: [card], heading: "x".repeat(121) },
+      "Cards > Heading — Use 120 characters or fewer.",
+    ],
+    [
+      { blockType: "cards", items: [] },
+      "Cards > Items — Add at least one item.",
+    ],
+  ])("names the visible section and field for %j", (section, reason) => {
+    expect(() => publish(section)).toThrow(`Section 1 > ${reason}`);
+  });
+
   it("uses the same card links in draft checks, preview and the screened release without private identities", () => {
     const section = {
       blockType: "cards",

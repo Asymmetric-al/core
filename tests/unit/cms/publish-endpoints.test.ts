@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import type { JsonBodyObject } from "../../../apps/admin/lib/value-guards";
+import { pageVideo, prose } from "../../fixtures/existing-page-text";
 import {
   BasePayload,
   createPayloadRequest,
@@ -1097,7 +1099,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
 describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the reason", () => {
   async function publish(
-    page: { layout: Record<string, string>[] } | null,
+    page: JsonBodyObject | null,
     navigation: { items: { label: string; href: string }[] } | null,
   ): Promise<Response> {
     mocks.readPublishDocuments.mockResolvedValue({
@@ -1145,7 +1147,57 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
     );
   }
 
+  const brokenVideo = prose(pageVideo("Introduction", "vimeo", -1));
+
+  const repairVideo =
+    "Add the video again with a YouTube or Vimeo link, a title and a choice about captions.";
+
   it.each([
+    [
+      "an invalid link on the sixth card",
+      {
+        layout: [
+          { blockType: "hero", headline: "Our work" },
+          {
+            blockType: "cards",
+            items: [
+              ...Array.from({ length: 5 }, () => ({
+                title: "Team",
+                text: "News",
+              })),
+              {
+                title: "School",
+                text: "Read about the school",
+                buttonLabel: "Read",
+                buttonHref: "//example.org",
+              },
+            ],
+          },
+        ],
+      },
+      null,
+      "Section 2 > Card 6 > Link address — Write a link visitors can open, such as /about or https://example.org.",
+    ],
+    [
+      "a video in the second Rich Text section",
+      {
+        layout: [
+          { blockType: "rich-text", body: prose(pageVideo("Welcome")) },
+          { blockType: "rich-text", body: brokenVideo },
+        ],
+      },
+      null,
+      `Section 2 > Rich Text > Body — ${repairVideo}`,
+    ],
+    [
+      "a video in the page body even while sections are active",
+      {
+        layout: [{ blockType: "hero", headline: "Our work" }],
+        content: brokenVideo,
+      },
+      null,
+      `Body text — ${repairVideo}`,
+    ],
     [
       "an unknown section before requesting a release",
       { layout: [{ blockType: "carousel" }] },
