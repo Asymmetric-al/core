@@ -56,6 +56,7 @@ export const LIST_WORDS = {
   deadlineNotSet: "Not set yet",
   noDeadline: "Does not apply",
   noStarterName: "Name not available",
+  renamedBy: "Renamed by",
   statusNotKnown: "Status not known",
   loading: "Loading your imports…",
   notLoaded: "We couldn't load your imports.",
@@ -73,6 +74,25 @@ export const LIST_WORDS = {
 } as const;
 
 const inEnglish = (count: number) => count.toLocaleString("en-US");
+
+export interface Renamed {
+  readonly by: string;
+  readonly when: string;
+}
+
+export const renamedOf = (
+  change:
+    | { readonly renamed_at: string; readonly renamed_by_name: string | null }
+    | null
+    | undefined,
+  timeZone: string,
+): Renamed | null =>
+  change
+    ? {
+        by: change.renamed_by_name ?? LIST_WORDS.noStarterName,
+        when: momentIn(change.renamed_at, timeZone),
+      }
+    : null;
 
 export const importsFound = (total: number): string =>
   total === 1 ? "1 import" : `${inEnglish(total)} imports`;
