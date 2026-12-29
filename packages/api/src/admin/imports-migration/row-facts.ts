@@ -62,7 +62,7 @@ export async function readRowFacts<
 
       if (
         headerReads.some(
-          (header) => "code" in header && header.code === "file_over_limits",
+          (header) => "code" in header && header.code === "rows_exceeded",
         ) &&
         !headerReads.some(
           (header) => "rowCount" in header && header.rowCount > 0,

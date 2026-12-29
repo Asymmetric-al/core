@@ -58,6 +58,7 @@ import {
   ENDED_WORDS,
   permissionLost,
   ENCODING_WORDS,
+  sizeLimits,
   FILE_STATE_WORDS,
   FILE_STOPPED_WORDS,
   FILE_WORDS,
@@ -105,7 +106,10 @@ import {
   updatePeople,
   valuesIn,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
-import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import {
+  OUTCOMES,
+  rowLimitReason,
+} from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
 import type { DataToolsString } from "./copy-rules";
 
@@ -127,6 +131,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     { text: nextStep },
   ]),
   { text: fileTooLarge },
+  { text: rowLimitReason(4) },
+  { text: sizeLimits(2_000_000_000, 50_000_000, 4) },
   ...Object.values(DATA_TOOLS_LEVELS).map(({ description }) => ({
     text: description,
   })),

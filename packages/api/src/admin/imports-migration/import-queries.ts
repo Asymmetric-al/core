@@ -1,3 +1,5 @@
+import { importProfiles } from "@asym/lib/import/profiles";
+import type { ImportProfiles } from "@asym/lib/import/profiles";
 import { isCountry, offeredBlankTokens } from "@asym/lib/import/cells";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
@@ -34,7 +36,12 @@ import type {
 } from "./import-commands";
 import { createFileRecords } from "./import-file-records";
 import type { FileSheet, StoredFile } from "./import-file-records";
-import { holdsSheets, openCleanFile, readFileStart } from "./import-files";
+import {
+  holdsSheets,
+  openCleanFile,
+  readFileStart,
+  tooManyRows,
+} from "./import-files";
 import type { FileStart } from "./import-files";
 import {
   blockingFields,
@@ -117,7 +124,7 @@ import {
   WITHHELD_ROW_WORDS,
 } from "./import-words";
 import type { ProtectedColumn } from "./import-words";
-import { OUTCOMES } from "./outcome-codes";
+import { OUTCOMES, rowLimitReason } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
@@ -642,8 +649,9 @@ const outcomeAdvice = (code: OutcomeCode): Advice => ({
 });
 
 function stateOf(
-  { state, type, sheets, stopped, rowCount }: StoredFile,
+  { state, type, sheets, stopped, rowCount, profile }: StoredFile,
   isReading: boolean,
+  profiles: ImportProfiles,
 ): Pick<FileView, "state" | "advice" | "readAgain" | "otherSeparator"> {
   const nothing = { readAgain: false, otherSeparator: false };
 
@@ -682,6 +690,19 @@ function stateOf(
       ...nothing,
       state: "stopped",
       advice: FILE_STATE_WORDS.emptySheet,
+    };
+  }
+
+  if (stopped === "rows_exceeded") {
+    const { bounds } = profiles.exact(profile.id, profile.version);
+
+    return {
+      ...nothing,
+      state: "stopped",
+      advice: {
+        happened: rowLimitReason(bounds.maxRows),
+        nextStep: OUTCOMES.rows_exceeded.nextStep,
+      },
     };
   }
 
@@ -768,13 +789,14 @@ function fileView(
   isReading: boolean,
   mapping: ImportMapping | null,
   dataRows: number | undefined,
+  profiles: ImportProfiles,
 ): FileView {
   const { id, separator, sheets, sheet, rowCount } = file;
 
   return {
     id,
     readRevision: z.int().positive().parse(file.readRevision),
-    ...stateOf(file, isReading),
+    ...stateOf(file, isReading, profiles),
     separator,
     sheets: sheets ?? [],
     sheet,
@@ -1312,6 +1334,7 @@ const confirmWords = (people: NonNullable<FoundImport["people"]>) =>
 
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
+  profiles = importProfiles,
   access,
   registry,
   openReview = openImportReview,
@@ -1950,6 +1973,7 @@ export function createImportQueries({
                 (mapping === null
                   ? undefined
                   : file.headerCounts[mapping.headerRow]),
+              profiles,
             ),
           sources,
         }
@@ -2095,10 +2119,20 @@ export function createImportQueries({
         return refuse("changed_elsewhere");
       }
 
-      const file = await openCleanFile(owners, found.file, []);
+      const file = await openCleanFile(
+        owners,
+        found.file,
+        [],
+        undefined,
+        profiles,
+      );
 
       if ("outcome" in file) {
         return file;
+      }
+
+      if (file.stored.stopped === "rows_exceeded") {
+        return tooManyRows(file);
       }
 
       if (!holdsSheets(file)) {

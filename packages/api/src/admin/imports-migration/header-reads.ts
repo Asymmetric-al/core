@@ -490,7 +490,7 @@ export function createHeaderReads(
           return {
             header,
             place,
-            read: { row, code: "file_over_limits" },
+            read: { row, code: "rows_exceeded" },
           };
         }
 

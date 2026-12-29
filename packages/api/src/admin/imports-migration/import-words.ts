@@ -1031,8 +1031,12 @@ const fileSize = (bytes: number): string => {
 
 export const sizeLimit = (bytes: number): string => `Up to ${fileSize(bytes)}`;
 
-export const sizeLimits = (bytes: number, excelBytes: number): string =>
-  `${sizeLimit(bytes)}. Excel files up to ${fileSize(excelBytes)}.`;
+export const sizeLimits = (
+  bytes: number,
+  excelBytes: number,
+  rows: number,
+): string =>
+  `${sizeLimit(bytes)}. Excel files up to ${fileSize(excelBytes)}. Up to ${whole(rows)} rows below the header row.`;
 
 export const formulasFound = (count: number): string =>
   `${count === 1 ? "1 cell holds" : `${whole(count)} cells hold`} a formula. We import the formula, not its result.`;
