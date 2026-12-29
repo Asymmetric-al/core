@@ -32,12 +32,11 @@ import {
   NO_ACCESS,
   associationsOf,
 } from "./support-person-words";
+import type { ObservedPerson } from "./support-person-words";
 
 import type { SupportPerson } from "@asym/api/field-accounts/answer";
 
 const FIRST_PAGE: string | null = null;
-
-type ObservedPerson = SupportPerson & { observedAt: string };
 
 type OpenForm = (event: MouseEvent, form: PersonForm) => void;
 

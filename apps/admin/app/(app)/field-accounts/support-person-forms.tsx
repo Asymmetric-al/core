@@ -42,9 +42,14 @@ import {
   MAY_USE,
   NO_ACCESS,
   NO_SIGN_IN,
+  endTime,
   savedWords,
 } from "./support-person-words";
-import type { Association, SavedTime } from "./support-person-words";
+import type {
+  Association,
+  ObservedPerson,
+  SavedTime,
+} from "./support-person-words";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import { useWorkers } from "@/features/mission-control/workers/workers-api";
@@ -69,7 +74,7 @@ export type PersonForm =
   | { kind: "add" }
   | { kind: "associate"; person: KnownWorker }
   | { kind: "give"; person: KnownWorker }
-  | { kind: "end"; person: SupportPerson; association: Association }
+  | { kind: "end"; person: ObservedPerson; association: Association }
   | WithdrawForm;
 
 interface FormProps {
@@ -123,6 +128,8 @@ function listedName({ displayName, publicAlias, securityLevel }: Worker) {
     : publicAlias?.trim() || "Name withheld";
 }
 
+type Attempt = { content: string; commandId: string; sentAt: number };
+
 type Saving = {
   change: SupportPersonChange;
   name: string;
@@ -138,13 +145,8 @@ function useSave(
 ) {
   const queryClient = useQueryClient();
   const flight = useSingleFlight();
-  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
-
-  const unanswered = useRef<{
-    content: string;
-    commandId: string;
-    sentAt: number;
-  } | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<Attempt | null>(null);
+  const unanswered = useRef<Attempt | null>(null);
 
   const readAgain = () =>
     readOwnListAgain(queryClient, supportPeopleQueryKey(supportAssignmentId));
@@ -169,9 +171,9 @@ function useSave(
       await readAgain();
       onSaved(savedWords(savedName, saved, time));
     },
-    onError: async (failure, { change }) => {
+    onError: async (failure) => {
       if (isUnknownOutcome(failure)) {
-        setUnconfirmed(JSON.stringify(change));
+        setUnconfirmed(unanswered.current);
       } else if (!asksForIdentity(failure)) {
         setUnconfirmed(null);
         unanswered.current = null;
@@ -204,7 +206,7 @@ function FormShell<Name extends string>({
   readFailed,
   submitText,
   change,
-  timeAt,
+  time,
   timeField,
   onChoose,
   onCancel,
@@ -216,7 +218,7 @@ function FormShell<Name extends string>({
   readFailed: boolean;
   submitText: string;
   change: SupportPersonChange | null;
-  timeAt?: (now: number) => SavedTime;
+  time?: SavedTime;
   timeField?: { field: Name; ref: RefObject<HTMLInputElement | null> };
   onChoose: (field: Name) => void;
   onCancel: () => void;
@@ -228,7 +230,8 @@ function FormShell<Name extends string>({
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [timeError, setTimeError] = useState<string | null>(null);
   const draft = JSON.stringify(change);
-  const retry = save.unconfirmed === draft;
+  const { unconfirmed } = save;
+  const retry = unconfirmed?.content === draft;
   const disabled = save.isPending || (readFailed && !retry);
 
   useEffect(() => {
@@ -251,7 +254,10 @@ function FormShell<Name extends string>({
     ];
   };
 
-  const problems = checkedAt === null ? [] : validate(checkedAt, timeError);
+  const problems =
+    checkedAt === null
+      ? []
+      : validate(retry ? unconfirmed.sentAt : checkedAt, timeError);
 
   const clearTimeError = () => {
     if (timeError) {
@@ -281,7 +287,7 @@ function FormShell<Name extends string>({
     }
 
     if (change) {
-      save.send(change, timeAt?.(Date.now()));
+      save.send(change, time);
     }
   };
 
@@ -312,7 +318,7 @@ function FormShell<Name extends string>({
         }}
         onChoose={onChoose}
       />
-      {save.unconfirmed && !retry && !save.isPending ? (
+      {unconfirmed && !retry && !save.isPending ? (
         <p role="status">
           Your earlier request may have been saved. Check the list before
           sending a different request.
@@ -578,7 +584,7 @@ function AddForm({
           startsAt: startsAt?.toISOString(),
         }
       }
-      timeAt={() => (startsAt ? "chosen" : "now")}
+      time={startsAt ? "chosen" : "now"}
     >
       {(problemOf) => (
         <>
@@ -655,7 +661,7 @@ function AssociateForm({
         giveAccess: false,
         startsAt: startsAt?.toISOString(),
       }}
-      timeAt={() => (startsAt ? "chosen" : "now")}
+      time={startsAt ? "chosen" : "now"}
     >
       {(problemOf) => (
         <>
@@ -719,7 +725,7 @@ function EndForm({
   onCancel,
   onWithdraw,
 }: FormProps & {
-  person: SupportPerson;
+  person: ObservedPerson;
   listed: readonly SupportPerson[];
   association: Association;
   onWithdraw: (form: WithdrawForm) => void;
@@ -789,14 +795,6 @@ function EndForm({
     return problems;
   };
 
-  const timeAt = (now: number): SavedTime => {
-    if (start > now && (endsAt?.getTime() ?? start) === start) {
-      return "never";
-    }
-
-    return endsAt ? "chosen" : "now";
-  };
-
   return (
     <FormShell
       title={`${action} of ${person.name}`}
@@ -824,7 +822,7 @@ function EndForm({
           endsAt: endsAt?.toISOString(),
         }
       }
-      timeAt={timeAt}
+      time={endTime(start, person.observedAt, endsAt)}
     >
       {(problemOf) => (
         <>

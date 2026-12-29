@@ -27,6 +27,8 @@ const BLOCKED: Record<SupportAccessBlock, string> = {
   own_access: "You can’t give yourself access. Ask another finance user.",
 };
 
+export type ObservedPerson = SupportPerson & { observedAt: string };
+
 export type Association = SupportPerson["associations"][number];
 
 export function associationsOf(person: SupportPerson, observedAt: string) {
@@ -46,9 +48,22 @@ export function associationsOf(person: SupportPerson, observedAt: string) {
   };
 }
 
-export type SavedTime = "now" | "chosen" | "never";
+export type SavedTime = "now" | "chosen" | "never" | "recorded";
+
+export function endTime(
+  start: number,
+  observedAt: string,
+  endsAt?: Date,
+): SavedTime {
+  if (endsAt) {
+    return endsAt.getTime() === start ? "never" : "chosen";
+  }
+
+  return start < Date.parse(observedAt) ? "now" : "recorded";
+}
 
 const ENDED: Record<SavedTime, (name: string) => string> = {
+  recorded: (name) => `The end of ${name}’s association was recorded.`,
   now: (name) => `The association of ${name} has ended.`,
   chosen: (name) => `The association of ${name} ends at the time you chose.`,
   never: (name) => `The planned association of ${name} won’t start.`,

@@ -599,7 +599,7 @@ describe("AL-1137: who takes part and who may look", () => {
     });
   });
 
-  it("says that a planned association won’t start, and never that it has ended", async () => {
+  it("records an empty end with an unconfirmed start without claiming that the association ran", async () => {
     const form = await openEnd(
       { startsAt: "2099-01-01T09:00:00Z" },
       "End association",
@@ -629,10 +629,11 @@ describe("AL-1137: who takes part and who may look", () => {
     fireEvent.click(form.getByRole("button", { name: "End association" }));
     await waitFor(() =>
       expect(document.body.textContent).toContain(
-        "The planned association of Avery Stone won’t start.",
+        "The end of Avery Stone’s association was recorded.",
       ),
     );
     expect(document.body.textContent).not.toContain("has ended");
+    expect(document.body.textContent).not.toContain("won’t start");
   });
 
   it("explains both empty end outcomes when the start passes with the form open", async () => {
@@ -654,10 +655,96 @@ describe("AL-1137: who takes part and who may look", () => {
     press(form, "End association");
     await waitFor(() =>
       expect(document.body.textContent).toContain(
-        "The association of Avery Stone has ended.",
+        "The end of Avery Stone’s association was recorded.",
       ),
     );
     expect(sent[0]).not.toHaveProperty("endsAt");
+  });
+
+  it("records the end without guessing when a retry waits offline through activation", async () => {
+    const now = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.parse("2099-01-01T10:00Z"));
+
+    const form = await openEnd(
+      { startsAt: "2099-01-01T10:05:00Z" },
+      "End association",
+    );
+
+    fireEvent.click(form.getByRole("radio", { name: "Recorded in error" }));
+    save = () => Promise.reject(new TypeError("offline"));
+    press(form, "End association");
+    await form.findByText("It may have been saved");
+    save = () => says(saved({ association: "ended" }));
+    window.dispatchEvent(new Event("offline"));
+
+    try {
+      press(form, "End association");
+      await form.findByText("Saving…");
+      expect(sent).toHaveLength(1);
+      now.mockReturnValue(Date.parse("2099-01-01T10:10Z"));
+    } finally {
+      window.dispatchEvent(new Event("online"));
+    }
+
+    await waitFor(() =>
+      expect(
+        within(document.body).queryByRole("form", {
+          name: "End association of Avery Stone",
+        }),
+      ).toBeNull(),
+    );
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[1]).not.toHaveProperty("endsAt");
+    expect(document.body.textContent).toContain(
+      "The end of Avery Stone’s association was recorded.",
+    );
+  });
+
+  it("restores the uncertainty and time of a lost command after an invalid edit", async () => {
+    const now = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(new Date(2099, 0, 1, 8, 59).getTime());
+
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    const starts = panel.getByLabelText("Starts");
+    fireEvent.change(starts, { target: { value: "2099-01-01T09:00" } });
+    save = () => Promise.reject(new TypeError("offline"));
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+    save = askForIdentity;
+    press(panel, "Save");
+    fireEvent.change(await view.findByLabelText("Current password"), {
+      target: { value: "a phrase" },
+    });
+    await panel.findByText("Confirm your identity to continue.");
+    fireEvent.click(view.getByRole("button", { name: "Confirm identity" }));
+    fireEvent.click(await view.findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    now.mockReturnValue(new Date(2099, 0, 1, 9, 20).getTime());
+    fireEvent.change(starts, { target: { value: "2099-01-01T09:15" } });
+    press(panel, "Save");
+    await panel.findByRole("link", {
+      name: "Choose a time that hasn’t passed.",
+    });
+    expect(sent).toHaveLength(2);
+    fireEvent.change(starts, { target: { value: "2099-01-01T09:00" } });
+    expect(panel.queryByText("It wasn’t saved")).toBeNull();
+    expect(problemOf(starts)).toBeNull();
+    expect(panel.getByText("It may have been saved")).toBeTruthy();
+    save = () =>
+      says(saved({ outcome: "exact_replay", association: "started" }));
+    press(panel, "Save");
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[1]).toEqual(sent[0]);
+    expect(sent[2]).toEqual(sent[0]);
+    await panel.findByText(
+      "Your earlier request for Avery Stone was recorded. Check the latest People & access list for current details.",
+    );
   });
 
   it.each(["applied", "exact_replay"] as const)(
@@ -691,12 +778,26 @@ describe("AL-1137: who takes part and who may look", () => {
       expect(sent[1]).not.toHaveProperty("endsAt");
       expect(document.body.textContent).toContain(
         outcome === "applied"
-          ? "The association of Avery Stone has ended."
+          ? "The end of Avery Stone’s association was recorded."
           : "Your earlier request for Avery Stone was recorded. Check the latest People & access list for current details.",
       );
       expect(document.body.textContent).not.toContain("won’t start");
     },
   );
+
+  it("confirms an end after a confirmed start even when the device clock is slow", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-20T10:00Z"));
+    const form = await openEnd({}, "End association");
+    fireEvent.click(form.getByRole("radio", { name: "No longer takes part" }));
+    save = () => says(saved({ association: "ended" }));
+    press(form, "End association");
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "The association of Avery Stone has ended.",
+      ),
+    );
+    expect(sent[0]).not.toHaveProperty("endsAt");
+  });
 
   it("says that it won’t start when the end typed is the planned start itself", async () => {
     const start = new Date(2099, 0, 1, 9).toISOString();
