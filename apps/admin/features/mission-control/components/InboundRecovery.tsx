@@ -8,7 +8,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 
 import type {
@@ -50,8 +50,13 @@ const bodyAnswer = z.union([
 
 const stopped = z.object({ status: z.literal("dead_letter") });
 
+interface RecoveryRead {
+  answer: WorkflowSummariesAnswer | null;
+  isCurrent: () => boolean;
+}
+
 type Receipt =
-  | { kind: "refused" | "answered" }
+  | { kind: "sending" | "refused" | "answered" }
   | { kind: "unknown"; checked: boolean }
   | { kind: "active"; retryAfter: number };
 
@@ -66,6 +71,25 @@ function canRequestAgain(receipt: Receipt, checkedAt: number) {
 
 function retryKey(issue: InboundProcessingIssue) {
   return `${issue.inboundEmailRowId}/${issue.failedDispatchRequestId}/${issue.kind}`;
+}
+
+function reconcileReceipts(
+  receipts: Map<string, Receipt>,
+  keys: Set<string>,
+  checkedAt: number,
+) {
+  const next = new Map(receipts);
+
+  for (const [key, receipt] of next) {
+    if (
+      receipt.kind !== "sending" &&
+      (!keys.has(key) || canRequestAgain(receipt, checkedAt))
+    ) {
+      next.delete(key);
+    }
+  }
+
+  return next;
 }
 
 async function requestRetry(
@@ -164,28 +188,33 @@ export function InboundRecovery({
   onRead,
 }: {
   recovery: WorkflowSummariesAnswer["inboundRecovery"];
-  readRuns: () => Promise<WorkflowSummariesAnswer>;
+  readRuns: () => Promise<RecoveryRead>;
   onRead: (answer: WorkflowSummariesAnswer) => void;
 }) {
   const [feedback, setFeedback] = useState({ busy: false, message: "" });
   const [receipts, setReceipts] = useState(() => new Map<string, Receipt>());
-  const pending = useRef<HTMLButtonElement | null>(null);
-  const mounted = useRef(true);
+  const pending = useRef<{ button: HTMLButtonElement } | null>(null);
+  const visible = useRef(false);
   const result = useRef<HTMLParagraphElement>(null);
   const announce = useStatusAnnouncer();
 
-  useEffect(() => {
-    mounted.current = true;
+  useLayoutEffect(() => {
+    visible.current = true;
 
     return () => {
-      mounted.current = false;
+      visible.current = false;
+
+      if (pending.current) {
+        pending.current = null;
+        setFeedback({ busy: false, message: "" });
+      }
     };
   }, []);
 
   useLayoutEffect(() => {
     if (!feedback.busy && pending.current) {
       if (
-        document.activeElement === pending.current ||
+        document.activeElement === pending.current.button ||
         document.activeElement === document.body
       ) {
         result.current?.focus();
@@ -197,11 +226,15 @@ export function InboundRecovery({
     }
   }, [announce, feedback]);
 
-  async function readCurrentTenant() {
-    const answer = await readRuns().catch(() => null);
+  function currentTenantRead({ answer, isCurrent }: RecoveryRead) {
     const current = answer?.inboundRecovery;
 
-    if (!answer || !current || current.tenantId !== recovery?.tenantId) {
+    if (
+      !isCurrent() ||
+      !answer ||
+      !current ||
+      current.tenantId !== recovery?.tenantId
+    ) {
       return null;
     }
 
@@ -213,27 +246,33 @@ export function InboundRecovery({
     button: HTMLButtonElement,
     action: "request" | { check: Receipt },
   ) {
-    if (pending.current) {
+    if (!visible.current || pending.current) {
       return;
     }
 
-    pending.current = button;
+    const operation = { button };
+    pending.current = operation;
     setFeedback({ busy: true, message: "Checking the latest workflow runs…" });
     const key = retryKey(issue);
-    const next = new Map(receipts);
     const checkedAt = Date.now();
-    let latest = await readCurrentTenant();
-    let message: string;
+    const check = await readRuns();
 
-    if (!mounted.current) {
+    if (pending.current !== operation) {
       return;
     }
+
+    function record(receipt: Receipt) {
+      setReceipts((current) => new Map(current).set(key, receipt));
+    }
+
+    let latest = currentTenantRead(check);
+    let message: string;
 
     if (action !== "request") {
       const previous = action.check;
 
-      if (previous.kind === "unknown") {
-        next.set(key, {
+      if (previous.kind === "unknown" && check.isCurrent()) {
+        record({
           kind: "unknown",
           checked: latest?.keys.has(key) ?? false,
         });
@@ -244,11 +283,17 @@ export function InboundRecovery({
         : "Couldn’t refresh the workflow runs.";
     } else if (latest?.keys.has(key)) {
       setFeedback({ busy: true, message: "Requesting a retry…" });
+      record({ kind: "sending" });
       const outcome = await requestRetry(issue);
-      next.set(key, outcome.receipt);
-      latest = await readCurrentTenant();
+      record(outcome.receipt);
 
-      if (!mounted.current) {
+      if (pending.current !== operation) {
+        return;
+      }
+
+      latest = check.isCurrent() ? currentTenantRead(await readRuns()) : null;
+
+      if (pending.current !== operation) {
         return;
       }
 
@@ -261,22 +306,18 @@ export function InboundRecovery({
         message = outcome.message;
       }
     } else {
-      message = latest
-        ? "The selection changed. No retry was sent."
-        : "Couldn’t check the latest runs. No retry was sent.";
+      message =
+        latest || !check.isCurrent()
+          ? "The selection changed. No retry was sent."
+          : "Couldn’t check the latest runs. No retry was sent.";
     }
 
     if (latest) {
-      for (const [id, receipt] of next) {
-        if (!latest.keys.has(id) || canRequestAgain(receipt, checkedAt)) {
-          next.delete(id);
-        }
-      }
-
+      const { keys } = latest;
+      setReceipts((current) => reconcileReceipts(current, keys, checkedAt));
       onRead(latest.answer);
     }
 
-    setReceipts(next);
     setFeedback({ busy: false, message });
   }
 
@@ -337,8 +378,8 @@ export function InboundRecovery({
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions className="flex-wrap">
-                  {receipt ? actionButton({ check: receipt }) : null}
-                  {!receipt || (receipt.kind === "unknown" && receipt.checked)
+                  {actionButton(receipt ? { check: receipt } : "request")}
+                  {receipt?.kind === "unknown" && receipt.checked
                     ? actionButton("request")
                     : null}
                 </ItemActions>

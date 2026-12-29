@@ -89,23 +89,29 @@ export default function WorkflowsPageClient() {
     });
   };
 
-  const loadSummaries = useCallback(() => {
+  const beginRequest = useCallback(() => {
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
+
+    return () => requestIdRef.current === requestId;
+  }, []);
+
+  const loadSummaries = useCallback(() => {
+    const isCurrent = beginRequest();
 
     runDetached(
       (async () => {
         try {
           const payload = await readWorkflowRuns();
 
-          if (requestIdRef.current === requestId) {
+          if (isCurrent()) {
             retryingRef.current = false;
             setData(payload);
             setError(null);
             setRetrying(false);
           }
         } catch (error_) {
-          if (requestIdRef.current === requestId) {
+          if (isCurrent()) {
             const transient =
               error_ instanceof Error && isTransientLoadFailure(error_);
 
@@ -123,7 +129,7 @@ export default function WorkflowsPageClient() {
         }
       })(),
     );
-  }, []);
+  }, [beginRequest]);
 
   useEffect(() => {
     loadSummaries();
@@ -204,28 +210,28 @@ export default function WorkflowsPageClient() {
   }
 
   function applyRecoveryRead(answer: WorkflowSummariesAnswer) {
-    requestIdRef.current += 1;
-    retryingRef.current = false;
-    focusAfterRetry.current = false;
-    setRetrying(false);
     setError(null);
     setData(answer);
   }
 
   async function readForRecovery() {
+    const isCurrent = beginRequest();
+    retryingRef.current = false;
+    focusAfterRetry.current = false;
+    setRetrying(false);
+
     try {
-      return await readWorkflowRuns();
+      const answer = await readWorkflowRuns();
+
+      return { answer, isCurrent };
     } catch (error_) {
-      if (error_ instanceof Error && readRefusalKind(error_)) {
-        requestIdRef.current += 1;
-        retryingRef.current = false;
-        setRetrying(false);
+      if (isCurrent() && error_ instanceof Error && readRefusalKind(error_)) {
         setData(null);
         setError(WORKFLOW_RUNS_UNAVAILABLE);
         setFocusAfterRefusal((count) => count + 1);
       }
 
-      throw error_;
+      return { answer: null, isCurrent };
     }
   }
 
