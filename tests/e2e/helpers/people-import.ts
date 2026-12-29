@@ -52,6 +52,7 @@ import {
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
+import type { Scenario } from "../fixtures/data-tools-scenario";
 import { PERSONAS, setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import { serveExcelReader } from "./excel-reader";
@@ -469,6 +470,12 @@ export async function serveImports(
       role?.revoke();
       s.permissions.grantLevel(PROFILE, "view", terms);
       await setScenario(page, baseURL, "view", { startedImport });
+    },
+    streamStatus: async (streamedStatus: Scenario["streamedStatus"]) => {
+      await setScenario(page, baseURL, persona, {
+        startedImport,
+        streamedStatus,
+      });
     },
     asked,
     parts,

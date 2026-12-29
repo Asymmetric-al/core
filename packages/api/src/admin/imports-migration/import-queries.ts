@@ -35,6 +35,7 @@ import type {
   ReviewCaller,
 } from "./import-commands";
 import { LIST_WORDS, resultOf } from "./import-list-words";
+import { progressOf } from "./import-progress";
 import { createFileRecords } from "./import-file-records";
 import type { FileSheet, StoredFile } from "./import-file-records";
 import {
@@ -1329,6 +1330,25 @@ function outcomeRow(
   };
 }
 
+const outcomesOf = ({ import: record, outcomes }: FoundImport) => ({
+  written: outcomes?.added ?? 0,
+  notWritten: outcomes?.not_added ?? 0,
+  filledIn: outcomes?.filled_in ?? 0,
+  notFilledIn: outcomes?.not_filled_in ?? 0,
+  kept: record.keptOutcomes,
+});
+
+const statusOf = (record: ImportRecord) => {
+  const code = shownStatus(record);
+
+  return { code, label: STATUS_WORDS[code] };
+};
+
+export interface ImportStatusView {
+  readonly status: ReturnType<typeof statusOf>;
+  readonly progress: string | undefined;
+}
+
 const confirmWords = (people: NonNullable<FoundImport["people"]>) =>
   people.uncertain
     ? IMPORT_WORDS.writeAccessible
@@ -1367,6 +1387,21 @@ export function createImportQueries({
     return denied?.code === "access_refused"
       ? await refusedFor(subject, "imports.view")
       : denied;
+  };
+
+  const openImport = async (
+    { subject, client }: ImportCaller,
+    importId: string,
+  ): Promise<FoundImport | Refused> => {
+    const refused = await refusedOneImport(subject);
+
+    if (refused !== undefined) {
+      return refused;
+    }
+
+    return z.guid().safeParse(importId).success
+      ? await createImportRecords(client, subject.tenantId).read(importId)
+      : refuse("import_not_found");
   };
 
   const readRight = async (
@@ -1867,19 +1902,7 @@ export function createImportQueries({
     importId: string,
   ): Promise<ImportView | Refused | undefined> => {
     const { subject, client } = caller;
-    const refused = await refusedOneImport(subject);
-
-    if (refused !== undefined) {
-      return refused;
-    }
-
-    if (!z.guid().safeParse(importId).success) {
-      return refuse("import_not_found");
-    }
-
-    const found = await createImportRecords(client, subject.tenantId).read(
-      importId,
-    );
+    const found = await openImport(caller, importId);
 
     if (found.outcome === "refused") {
       return found;
@@ -1888,7 +1911,6 @@ export function createImportQueries({
     const { import: record, mapping } = found;
     const { plan, kind, confirmed } = record;
 
-    const status = shownStatus(record);
     const prepare = await readRight(subject, "imports.prepare");
 
     if (prepare.outcome === "refused") {
@@ -1996,7 +2018,7 @@ export function createImportQueries({
       startedBy: found.started_by_name ?? LIST_WORDS.noStarterName,
       followOnly: !prepares && !run.allowed && run.reason === "not_held",
       kind: { kind, label: KIND_WORDS[kind] },
-      status: { code: status, label: STATUS_WORDS[status] },
+      status: statusOf(record),
       revision: record.revision,
       confirmed,
       check: checkOf(record, found.check_opened),
@@ -2013,11 +2035,7 @@ export function createImportQueries({
       finishedAt: results.finishedAt,
       reversalDeadline: results.reversalDeadline,
       outcomes: {
-        written: found.outcomes?.added ?? 0,
-        notWritten: found.outcomes?.not_added ?? 0,
-        filledIn: found.outcomes?.filled_in ?? 0,
-        notFilledIn: found.outcomes?.not_filled_in ?? 0,
-        kept: record.keptOutcomes,
+        ...outcomesOf(found),
         allKept:
           found.outcomes?.kept ??
           (plan === undefined
@@ -2054,6 +2072,29 @@ export function createImportQueries({
   };
 
   return {
+    async readStatus(
+      caller: ImportCaller,
+      importId: string,
+    ): Promise<ImportStatusView | Refused> {
+      const found = await openImport(caller, importId);
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      const { plan, confirmed } = found.import;
+      const status = statusOf(found.import);
+
+      const { words } = progressOf({
+        status,
+        confirmed,
+        plan: plan ?? null,
+        outcomes: outcomesOf(found),
+      });
+
+      return { status, progress: words };
+    },
+
     async offeredKinds({
       subject,
       client,

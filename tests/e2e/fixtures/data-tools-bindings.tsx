@@ -79,6 +79,7 @@ function binding(scenario: Scenario): DataToolsBinding {
         await Promise.resolve(requestsOf(scenario.id).push(request));
       },
     },
+    readStatus: async () => await Promise.resolve(scenario.streamedStatus),
     beforeImportRead: async () => {
       await (scenario.failImportRead
         ? Promise.reject(new Error("Forced by the e2e fault hook."))
