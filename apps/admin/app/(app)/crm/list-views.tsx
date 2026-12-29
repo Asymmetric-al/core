@@ -181,6 +181,18 @@ export function ListViews({ model }: { model: ListViewsState }) {
   const busy = mutation.isPending;
   const canEditOwn = Boolean(chosen && !chosen.isSystem && chosen.definition);
   const showSave = changed && canEditOwn;
+  const failedAt = useRef<string | null>(null);
+  const { isError, reset } = mutation;
+
+  useEffect(() => {
+    if (!isError) {
+      failedAt.current = null;
+    } else if (failedAt.current === null) {
+      failedAt.current = stateKey;
+    } else if (failedAt.current !== stateKey) {
+      reset();
+    }
+  }, [isError, reset, stateKey]);
 
   useEffect(() => {
     if (!showSave && saveFocused.current) {

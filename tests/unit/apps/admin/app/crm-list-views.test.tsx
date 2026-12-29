@@ -239,6 +239,44 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it("clears a failed Save on the next edit or Back and keeps a pending save locked", async () => {
+    const pending = Promise.withResolvers<Response>();
+
+    const { travel } = mountList({
+      preferences: async (_path, init) =>
+        init?.method === "PUT"
+          ? (await pending.promise).clone()
+          : Response.json(baseChoices),
+    });
+
+    await screen.findByRole("button", { name: /List views/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    const save = await screen.findByRole("button", { name: "Save" });
+    fireEvent.click(save);
+
+    const sort = () =>
+      fireEvent.click(
+        within(screen.getByRole("columnheader", { name: /Updated/ })).getByRole(
+          "button",
+        ),
+      );
+
+    sort();
+    await waitFor(() =>
+      expect(save.getAttribute("aria-disabled")).toBe("true"),
+    );
+    pending.resolve(Response.json({}, { status: 500 }));
+    await screen.findByRole("alert");
+    sort();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    fireEvent.click(save);
+    await screen.findByRole("alert");
+    await travel("back");
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
   it("closes Rename when Back changes the selected view", async () => {
     const second = {
       ...ownChurches,
