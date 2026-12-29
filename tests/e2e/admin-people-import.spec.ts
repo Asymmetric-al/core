@@ -1925,7 +1925,7 @@ test("downloads only the file's left-out and held rows from Results", async ({
 
   await expect(others.getByRole("listitem")).toHaveText([
     "Left out1",
-    "Held for review1",
+    /^Held for review1These rows can be reviewed until \d{1,2} \w{3} \d{4}, \d{2}:\d{2} [A-Z][A-Za-z ]+\. Rows that are still held then are left out\.$/,
   ]);
 
   const download = button(page, "Download 2 rows");
