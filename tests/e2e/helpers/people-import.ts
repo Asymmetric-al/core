@@ -32,6 +32,7 @@ import {
 import { GET as readKinds } from "../../../apps/admin/app/api/admin/data-tools/import-kinds/route";
 import { runDetached } from "../../../apps/admin/lib/detached";
 import { keysOfLevel } from "../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import type { DataToolsKey } from "../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { HIDE_VALUES_COOKIE } from "../../../packages/api/src/admin/imports-migration/hide-values";
 import {
   importAnswer,
@@ -253,15 +254,29 @@ export async function serveImports(
 
   const terms = { tenantId: TENANTS.demo };
 
-  const grantsOf = (persona: Persona) => {
+  const grantsOf = (
+    persona: Persona,
+    expiry?: { key: DataToolsKey; endsAt: Date },
+  ) => {
     const { level, permissions } = PERSONAS[persona];
+
+    const keys = [
+      ...permissions,
+      ...(level && expiry ? keysOfLevel(level) : []),
+    ];
 
     return {
       persona,
-      level,
-      role: level && s.permissions.grantLevel(PROFILE, level, terms),
-      others: permissions.map((permission) =>
-        s.permissions.grant(PROFILE, permission, terms),
+      role:
+        level && !expiry
+          ? s.permissions.grantLevel(PROFILE, level, terms)
+          : null,
+      others: keys.map((key) =>
+        s.permissions.grant(
+          PROFILE,
+          key,
+          expiry?.key === key ? { ...terms, endsAt: expiry.endsAt } : terms,
+        ),
       ),
     };
   };
@@ -277,20 +292,17 @@ export async function serveImports(
     });
   };
 
-  const limit: typeof s.limit = (key, endsAt) => {
-    const { level, role } = holder;
+  const revoke = () => {
+    holder.role?.revoke();
 
-    if (level && role) {
-      role.revoke();
-
-      for (const other of keysOfLevel(level)) {
-        if (other !== key) {
-          s.permissions.grant(PROFILE, other, terms);
-        }
-      }
+    for (const other of holder.others) {
+      other.revoke();
     }
+  };
 
-    s.limit(key, endsAt);
+  const limit: typeof s.limit = (key, endsAt) => {
+    revoke();
+    holder = grantsOf(holder.persona, { key, endsAt });
   };
 
   const box = s.planBox;
@@ -533,12 +545,7 @@ export async function serveImports(
       return started;
     },
     become: async (persona: Persona) => {
-      holder.role?.revoke();
-
-      for (const other of holder.others) {
-        other.revoke();
-      }
-
+      revoke();
       holder = grantsOf(persona);
       await showAs();
     },

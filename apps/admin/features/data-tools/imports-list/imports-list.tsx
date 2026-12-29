@@ -44,7 +44,8 @@ export function ImportsList({ hidden }: { hidden: boolean }) {
   const list = useQuery({
     queryKey: listKey(address.query, hidden),
     queryFn: async ({ signal }) => await readImports(address.query, signal),
-    placeholderData: (previous) => (wasRefused ? undefined : previous),
+    placeholderData: (previous, query) =>
+      wasRefused || query?.queryKey[2] !== hidden ? undefined : previous,
     refetchOnWindowFocus: true,
     staleTime: 0,
     gcTime: 0,

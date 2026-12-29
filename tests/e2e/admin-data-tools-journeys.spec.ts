@@ -283,10 +283,12 @@ test("lets a View holder follow an import and request access without opening row
         "You can follow this import. Preparing and confirming need Data Tools Manage access.",
       ),
     ).toBeVisible();
+    await expect(steps(page)).toHaveCount(0);
     expect(await controls(page)).toEqual([...AROUND_IT, "Request access"]);
     expect(await valuesOn(page, file)).toEqual([]);
   };
 
+  own.limit("imports.run", new Date("2027-06-30T10:00:00.000Z"));
   await own.become("view");
   await page.goto(address);
   await expect(
@@ -421,6 +423,9 @@ test("keeps values hidden on the Import page and on the list until the person sh
       .getByRole("cell", { name: "Name not available", exact: true }),
   ).toBeVisible();
   await expectHidden();
+  await main(page).getByRole("combobox", { name: "Started by" }).click();
+  await expect(page.getByRole("option")).toHaveText(["Everyone"]);
+  await page.keyboard.press("Escape");
   await page.reload();
   await expect(hiddenLink).toBeVisible();
   await expectHidden();

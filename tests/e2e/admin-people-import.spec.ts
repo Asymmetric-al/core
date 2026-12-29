@@ -1154,9 +1154,12 @@ test("downloads only the file's left-out and held rows from Results", async ({
 
   expect(file.suggestedFilename()).toBe("import-rows.xlsx");
 
-  const rows = await rowsOf(await readFile(await file.path()));
+  const rows = await rowsOf(await readFile(await file.path()), undefined, {
+    headerRow: 0,
+  });
 
   expect(rows.map((row) => row.cells)).toEqual([
+    ["First name", "Last Name", "Email", "Shoe size", "Reason"],
     ["Gone3x", "Reyes", "gone3x@file.example.org", "38", "Left out"],
     ["Held4x", "Reyes", "held4x@file.example.org", "38", "Held for review"],
   ]);

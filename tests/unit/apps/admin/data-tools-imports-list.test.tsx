@@ -93,7 +93,7 @@ const open = async (
   address = "",
   page: ReactNode = <ImportsList hidden={false} />,
 ) => {
-  render(
+  const contents = (child: ReactNode) => (
     <NuqsTestingAdapter
       searchParams={address}
       hasMemory
@@ -102,11 +102,15 @@ const open = async (
       }}
     >
       <QueryClientProvider client={getQueryClient()}>
-        <AppRouterContext value={ROUTER}>{page}</AppRouterContext>
+        <AppRouterContext value={ROUTER}>{child}</AppRouterContext>
       </QueryClientProvider>
-    </NuqsTestingAdapter>,
+    </NuqsTestingAdapter>
   );
+
+  const { rerender } = render(contents(page));
   await pass();
+
+  return (next: ReactNode) => rerender(contents(next));
 };
 
 const narrow = (yes: boolean) => {
@@ -423,6 +427,35 @@ describe("the Imports list page", () => {
     finish(Response.json(LIST));
     await pass();
     expect(screen.getByText(NAME)).toBeTruthy();
+  });
+
+  it("hides the selected starter immediately while the hidden list loads", async () => {
+    const change = await open(`?person=${PERSON}`);
+    const starter = () => screen.getByRole("combobox", { name: "Started by" });
+    expect(starter().textContent).toContain("Ana Reyes");
+
+    const { promise, resolve: finish } = Promise.withResolvers<Response>();
+    reply = async () => await promise;
+    change(<ImportsList hidden />);
+    await pass();
+
+    expect(screen.getByText("Loading your imports…")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("Ana Reyes");
+    expect(document.body.textContent).not.toContain(NAME);
+
+    finish(
+      Response.json({
+        ...LIST,
+        imports: [{ ...ROW, name: null, startedBy: "Name not available" }],
+        filters: {
+          ...LIST.filters,
+          people: [{ value: PERSON, label: "Name not available" }],
+        },
+      }),
+    );
+    await pass();
+    expect(starter().textContent).toContain("Name not available");
+    expect(document.body.textContent).not.toContain("Ana Reyes");
   });
 
   it("keeps nothing on screen once access has ended", async () => {
