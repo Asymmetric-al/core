@@ -33,6 +33,12 @@ import {
 } from "@asym/database/sealed-care";
 
 import { runDetached } from "../detached";
+import {
+  getDocumentScope,
+  isDocumentScopeFixed,
+  scopeRetirementSignal,
+} from "../document-scope";
+import type { DocumentScope } from "../document-scope";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { readErrorStatus, useListLoadOptions } from "../load-failure";
 import {
@@ -93,11 +99,13 @@ async function write<T>(
   return await parseJsonResponse(response, schema);
 }
 
+const ACCESS_REFUSALS = new Set([401, 403, 404]);
+
 export function isSealedCareRefused(error: Error | null): boolean {
   return (
     error !== null &&
     "status" in error &&
-    [401, 403, 404].includes(Number(error.status))
+    ACCESS_REFUSALS.has(Number(error.status))
   );
 }
 
@@ -498,7 +506,9 @@ export function useSealedCareCaseIntakes(caseId: string) {
 }
 
 export function useSealedCareCaseFiles(caseId: string) {
-  return useInfiniteQuery({
+  const queryClient = useQueryClient();
+
+  const query = useInfiniteQuery({
     ...useSealedCasePartRead(caseId),
     queryKey: sealedKey("case-files", caseId),
     initialPageParam: "",
@@ -518,6 +528,22 @@ export function useSealedCareCaseFiles(caseId: string) {
         : null;
     },
   });
+
+  return {
+    query,
+    downloadOptions: {
+      onSuccess() {
+        runDetached(
+          queryClient.invalidateQueries({ queryKey: sealedKey("log", caseId) }),
+        );
+      },
+      onRefusal(status: number) {
+        if (ACCESS_REFUSALS.has(status)) {
+          runDetached(queryClient.resetQueries({ queryKey: caseKey(caseId) }));
+        }
+      },
+    },
+  };
 }
 
 export const sealedCareFileAddress = (fileId: string) =>
@@ -661,6 +687,34 @@ const FILE_NOT_SENT =
 
 const UPLOAD_IS_OVER = new Set([404, 409, 422]);
 
+const unansweredByDocument = new WeakMap<DocumentScope, Map<string, string>>();
+
+function currentFileScope() {
+  const scope = getDocumentScope();
+
+  if (!scope && isDocumentScopeFixed()) {
+    throw Object.assign(
+      new Error("You left this organization, so nothing was added here."),
+      { status: 409 },
+    );
+  }
+
+  return scope;
+}
+
+function unansweredUploads(local: Map<string, string>) {
+  const scope = currentFileScope();
+
+  if (!scope) {
+    return local;
+  }
+
+  const uploads = unansweredByDocument.get(scope) ?? new Map<string, string>();
+  unansweredByDocument.set(scope, uploads);
+
+  return uploads;
+}
+
 const fileNotSent = () =>
   Object.assign(new Error(FILE_NOT_SENT), { status: 409 });
 
@@ -668,10 +722,32 @@ async function prepareSealedCareFile(caseId: string, file: File) {
   try {
     const bytes = await file.arrayBuffer();
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    const key = JSON.stringify([caseId, file.name, file.type, ...digest]);
 
-    return { bytes, key };
+    const identity = new TextEncoder().encode(
+      JSON.stringify([caseId, file.name, file.type, ...digest]),
+    );
+
+    const key = new Uint8Array(await crypto.subtle.digest("SHA-256", identity));
+
+    return { bytes, key: key.join(",") };
   } catch {
+    throw fileNotSent();
+  }
+}
+
+async function startSealedCareFile(contentType: string, byteSize: number) {
+  try {
+    return await write("POST", "case-files", startedSealedCareFileSchema, {
+      contentType,
+      byteSize,
+    });
+  } catch (error) {
+    const status = readErrorStatus(error);
+
+    if (status !== undefined && status < 500) {
+      throw error;
+    }
+
     throw fileNotSent();
   }
 }
@@ -680,17 +756,18 @@ async function uploadSealedCareFile(
   contentType: string,
   bytes: ArrayBuffer,
 ): Promise<string> {
-  const { fileId, uploadUrl } = await write(
-    "POST",
-    "case-files",
-    startedSealedCareFileSchema,
-    { contentType, byteSize: bytes.byteLength },
+  const { fileId, uploadUrl } = await startSealedCareFile(
+    contentType,
+    bytes.byteLength,
   );
+
+  currentFileScope();
 
   const stored = await fetch(uploadUrl, {
     method: "PUT",
     headers: { "Content-Type": contentType },
     body: bytes,
+    signal: scopeRetirementSignal,
   }).catch(() => null);
 
   if (!stored?.ok) {
@@ -701,17 +778,17 @@ async function uploadSealedCareFile(
 }
 
 export function useAddSealedCareFile(caseId: string) {
-  const uploaded = useRef<{ key: string; fileId: string } | null>(null);
+  const local = useRef(new Map<string, string>());
 
-  return useSealedCareWrite(async (file: File) => {
+  const add = useSealedCareWrite(async (file: File) => {
     const { bytes, key } = await prepareSealedCareFile(caseId, file);
+    const unanswered = unansweredUploads(local.current);
 
     const fileId =
-      uploaded.current?.key === key
-        ? uploaded.current.fileId
-        : await uploadSealedCareFile(file.type, bytes);
+      unanswered.get(key) ?? (await uploadSealedCareFile(file.type, bytes));
 
-    uploaded.current = { key, fileId };
+    currentFileScope();
+    unanswered.set(key, fileId);
 
     try {
       const added = await write(
@@ -721,21 +798,36 @@ export function useAddSealedCareFile(caseId: string) {
         { fileId, fileName: file.name },
       );
 
-      uploaded.current = null;
+      unanswered.delete(key);
 
       return added;
     } catch (error) {
       if (
         error instanceof Error &&
         "status" in error &&
+        !("code" in error && error.code === "file_uploads_closed") &&
         UPLOAD_IS_OVER.has(Number(error.status))
       ) {
-        uploaded.current = null;
+        unanswered.delete(key);
       }
 
       throw error;
     }
   });
+
+  return {
+    isPending: add.isPending,
+    async mutateAsync(file: File) {
+      if (!onlineManager.isOnline()) {
+        throw Object.assign(
+          new Error("Check your connection and try again with the same file."),
+          { status: 409 },
+        );
+      }
+
+      return await add.mutateAsync(file);
+    },
+  };
 }
 
 export function sealedCareFileProblem(file: File): string | null {
