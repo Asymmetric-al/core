@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  focusManager,
+  onlineManager,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
@@ -33,7 +35,11 @@ import {
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { readErrorStatus, useListLoadOptions } from "../load-failure";
-import { getAdminSurfaceQueryKey } from "../query-keys";
+import {
+  getAdminSurfaceQueryKey,
+  invalidateAdminSurfaceQuery,
+  subscribeToAdminInvalidations,
+} from "../query-keys";
 
 import type {
   SealedCareIntakes,
@@ -243,13 +249,153 @@ async function readReviews(signal: AbortSignal) {
   }
 }
 
+const ACTIVE_REVIEWS = {
+  queryKey: REVIEWS_KEY,
+  exact: true,
+  type: "active",
+} as const;
+
+const reviewReturns = new WeakMap<QueryClient, Set<() => void>>();
+
+function beginReturnRead(queryClient: QueryClient) {
+  for (const begin of reviewReturns.get(queryClient) ?? []) {
+    begin();
+  }
+}
+
+function resumeReviewRead(queryClient: QueryClient) {
+  runDetached(
+    queryClient.cancelQueries({ ...ACTIVE_REVIEWS, fetchStatus: "paused" }),
+  );
+  beginReturnRead(queryClient);
+  runDetached(
+    queryClient.refetchQueries(ACTIVE_REVIEWS, { cancelRefetch: false }),
+  );
+}
+
 export function useEmergencyReviews({ polled }: { polled: boolean }) {
-  return useQuery({
+  const queryClient = useQueryClient();
+
+  const [checking, setChecking] = useState(true);
+  const [waitingForReturn, setWaitingForReturn] = useState(false);
+
+  const query = useQuery({
     ...useSealedCareRead(REVIEWS_KEY),
     queryKey: REVIEWS_KEY,
+    refetchOnReconnect: () => {
+      beginReturnRead(queryClient);
+
+      return true;
+    },
+    refetchOnWindowFocus: () => {
+      beginReturnRead(queryClient);
+
+      return "always";
+    },
     refetchInterval: polled && REVIEWS_INTERVAL_MS,
     queryFn: ({ signal }) => readReviews(signal),
   });
+
+  const isFetching = query.fetchStatus !== "idle";
+
+  useEffect(() => {
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+
+    const checkOnReturn = (active: boolean) => {
+      if (!active) {
+        return;
+      }
+
+      setWaitingForReturn(true);
+      runDetached(queryClient.cancelQueries(ACTIVE_REVIEWS));
+
+      if (deadline !== undefined) {
+        return;
+      }
+
+      deadline = setTimeout(() => {
+        deadline = undefined;
+
+        if (onlineManager.isOnline()) {
+          resumeReviewRead(queryClient);
+        }
+      }, REVIEWS_TIMEOUT_MS);
+    };
+
+    const begin = () => {
+      clearTimeout(deadline);
+      deadline = undefined;
+      setWaitingForReturn(false);
+      setChecking(true);
+    };
+
+    const listeners = reviewReturns.get(queryClient) ?? new Set<() => void>();
+    listeners.add(begin);
+    reviewReturns.set(queryClient, listeners);
+
+    const stops = [
+      focusManager.subscribe(checkOnReturn),
+      onlineManager.subscribe(checkOnReturn),
+      subscribeToAdminInvalidations(queryClient, (surface) => {
+        if (surface !== "sealedCare") {
+          return;
+        }
+
+        const reviews = queryClient.getQueryState(REVIEWS_KEY);
+
+        if (reviews && reviews.fetchStatus !== "idle") {
+          setChecking(true);
+        }
+      }),
+      queryClient.getQueryCache().subscribe((event) => {
+        if (
+          event.type !== "updated" ||
+          event.query.queryHash !==
+            queryClient.defaultQueryOptions({ queryKey: REVIEWS_KEY }).queryHash
+        ) {
+          return;
+        }
+
+        if (event.action.type === "invalidate") {
+          setChecking(true);
+        } else if (event.query.state.fetchStatus === "idle") {
+          setChecking(false);
+        }
+      }),
+    ];
+
+    return () => {
+      clearTimeout(deadline);
+      listeners.delete(begin);
+
+      for (const stop of stops) {
+        stop();
+      }
+
+      setWaitingForReturn(false);
+      setChecking(true);
+    };
+  }, [queryClient]);
+
+  const { refetch: refetchQuery } = query;
+
+  const refetch: typeof query.refetch = useCallback(
+    (options) => {
+      setChecking(true);
+
+      return refetchQuery(options);
+    },
+    [refetchQuery],
+  );
+
+  return {
+    data: query.data,
+    error: query.error,
+    isFetching: query.isFetching,
+    isPending: query.isPending,
+    refetch,
+    isChecking: waitingForReturn || (isFetching && (!polled || checking)),
+  };
 }
 
 export function useHasEmergencyReviews() {
@@ -390,7 +536,7 @@ function useSealedCareWrite<Input, Answer>(
   const { isPending, mutateAsync, reset } = useMutation({
     mutationFn,
     gcTime: 0,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: sealedKey() }),
+    onSettled: () => invalidateAdminSurfaceQuery(queryClient, "sealedCare"),
   });
 
   return {
@@ -644,6 +790,6 @@ export function useSealedCareAccessOver(caseId?: string) {
       await queryClient.resetQueries({ queryKey: caseKey(caseId) });
     }
 
-    await queryClient.invalidateQueries({ queryKey: sealedKey() });
+    await invalidateAdminSurfaceQuery(queryClient, "sealedCare");
   }, [caseId, queryClient]);
 }

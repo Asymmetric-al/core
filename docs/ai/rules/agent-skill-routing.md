@@ -45,7 +45,7 @@ Load the skill(s) below when the trigger matches. Canonical skill source is `doc
 
 - **Instruction-system maintenance (AGENTS.md architecture, canonical skill ownership, `skills:sync`, `skills:verify`; not for ordinary application work):** `docs/ai/skills/repo-entry/SKILL.md`
 
-**Core decisions.** Load only the unresolved part. Carry a cited constraint, outcome or disputed claim forward when another question remains. Skip all three for routine work. These are ordinary discoverable skills, independent of p3 mode. Use `/name` in Claude Code, `$name` in Codex or name the skill in a request. If listings are capped, open the named source.
+**Core decisions.** Use the [OpenSpec decision guide](../../../openspec/project.md#decision-guide) for the relevant owner. Load only the unresolved part. Carry a cited constraint, outcome or disputed claim forward when another question remains. Skip all three for routine work. These are ordinary discoverable skills, independent of p3 mode. Use `/name` in Claude Code, `$name` in Codex or name the skill in a request. If listings are capped, open the named source.
 
 - `docs/ai/skills/design-principles/SKILL.md` resolves competing priorities or proposes a durable rule. Try “Should we trade reconciliation for a faster launch?”
 - `docs/ai/skills/project-goals/SKILL.md` defines or evaluates outcomes. Try “How would we know a ministry migrated successfully?”

@@ -13174,8 +13174,8 @@
       "sourcePath": "docs/ai/skills/design-principles/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "d3f16f6ab17fc79a56791ffa0054ca5bf03ea98e9d18c5a7bd960f648772eaaf",
-      "treeHash": "48260a8304219e88d527b6ea17fdb7013ae369e80ab126cf4d25fee42bcc4eb1",
+      "entrypointHash": "81398fa97c6eafff8f7de4bb58398f11b1a67296da5f15d285c207da07e368be",
+      "treeHash": "40a844c62f7b92b4dcdd0527bc0720302fe48805f47fad476af6adfd97c26e5b",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -13210,8 +13210,8 @@
       "sourcePath": "docs/ai/skills/project-goals/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "b9edc0b97ad1649b92ed3a0c52ffaa0c1f0d5260f26c012513a0d4660b35b251",
-      "treeHash": "919036b4fbae30dc4b69b34861aec398a32a818ae61737fc25e2bc7982133eb2",
+      "entrypointHash": "cbb283cb76f8244b3fb4c144cb10c100335647be55bdc3127d67d62b8b5d5c72",
+      "treeHash": "20db3ac87330079913b57adef3b8410cbe4bb9852d5da6a3a9cb2aa500378eb8",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
@@ -13246,8 +13246,8 @@
       "sourcePath": "docs/ai/skills/empirical-research/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "f7e01fff5453ab3e35a0d3e2d631ea9f0785dba878851cf99ecb48b175435210",
-      "treeHash": "9385e0b4a6d40b7ae2e23a4fbc4901fa947c6440d452be0e1a282fe3607f2be9",
+      "entrypointHash": "14a6747f05ed8eb510330d66806859f6401d2358320952a6e5c26aec9b710e6d",
+      "treeHash": "a9e8833ea554add94dcdaebb81cc7702dc49cef8156caa4c47bfca1cf1280385",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",
