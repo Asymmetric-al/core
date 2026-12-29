@@ -113,7 +113,11 @@ const log = {
 
 const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
 
-const answers = new Map<string, () => Response | Promise<Response>>();
+const answers = new Map<
+  string,
+  (request: Request) => Response | Promise<Response>
+>();
+
 const sent = vi.fn<(call: string, body: unknown) => void>();
 const push = vi.fn<(href: string) => void>();
 
@@ -223,7 +227,7 @@ beforeEach(() => {
       sent(call, text === "" ? null : JSON.parse(text));
     }
 
-    return await found();
+    return await found(request);
   });
 });
 
@@ -1570,86 +1574,122 @@ describe("emergency access to review (AL-2899)", () => {
     );
   }
 
-  it("withholds the review and blocks submission on Back from a case until access is confirmed", async () => {
-    vi.useFakeTimers();
-    answer(read, { reviews: [takenOver] });
-    const { rerender } = render(reviewRoute("overview"));
-    await advanceClock(0);
-    press("Review access by Ode Outsider");
-    write("What did you find or do?", "I spoke with Ode.");
-    rerender(reviewRoute("case"));
-    await advanceClock(0);
-    expect(screen.getByRole("link", { name: "Loss" })).toBeTruthy();
+  const departures = [
+    { departure: "while idle", reactStrictMode: false },
+    { departure: "during a poll", reactStrictMode: false },
+    { departure: "while idle", reactStrictMode: true },
+    { departure: "during a poll", reactStrictMode: true },
+  ] as const;
 
-    const reread = Promise.withResolvers<Response>();
-    const request = vi.fn(() => reread.promise);
-    answers.set(read, request);
-    rerender(reviewRoute("overview"));
-    await advanceClock(0);
-
-    expect(request).toHaveBeenCalledOnce();
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.textContent).not.toContain("Ode Outsider");
-    expect(screen.queryByText(REASON)).toBeNull();
-    expect(
-      within(dialog).getByText("Checking for updated reviews…"),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByRole<HTMLButtonElement>("button", {
-        name: "Mark as reviewed",
-      }).disabled,
-    ).toBe(true);
-    expect(sent).not.toHaveBeenCalled();
-
-    reread.resolve(Response.json({ error: "x" }, { status: 403 }));
-    await advanceClock(0);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Couldn’t load the reviews")).toBeTruthy();
-    expect(kept()).not.toContain(REASON);
-  });
-
-  it("blocks Retry on Back from a case after the case refresh failed, then keeps the next poll quiet", async () => {
-    vi.useFakeTimers();
-    answer(read, { reviews: [takenOver] });
-    const { rerender } = render(reviewRoute("overview"));
-    await advanceClock(0);
-    expect(screen.getByText(REASON)).toBeTruthy();
-    answer(read, { error: "x" }, 500);
-    rerender(reviewRoute("case"));
-    await advanceClock(10_000);
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
-
-    const reread = Promise.withResolvers<Response>();
-    answers.set(read, async () => (await reread.promise).clone());
-    let refresh = Promise.resolve();
-    act(() => {
-      refresh = invalidateAdminSurfaceQuery(getQueryClient(), "sealedCare");
-    });
-    rerender(reviewRoute("overview"));
-    await advanceClock(0);
-    expect(
-      screen
-        .getByRole("button", { name: "Retry" })
-        .getAttribute("aria-disabled"),
-    ).toBe("true");
-
-    await act(async () => {
-      reread.resolve(Response.json({ reviews: [takenOver] }));
-      await refresh;
-    });
-    await advanceClock(1);
-    const link = screen.getByRole("link", { name: "Loss" });
-    link.focus();
+  async function openReviewCase(
+    rerender: ReturnType<typeof render>["rerender"],
+    departure: (typeof departures)[number]["departure"],
+    status: 200 | 500,
+  ) {
     const poll = Promise.withResolvers<Response>();
     const request = vi.fn(() => poll.promise);
+    const polling = departure === "during a poll";
     answers.set(read, request);
-    await advanceClock(60_001);
-    expect(request).toHaveBeenCalledOnce();
-    expect(screen.getByText(REASON)).toBeTruthy();
-    expect(document.activeElement).toBe(link);
+    await advanceClock(polling ? 60_001 : 0);
+    expect(request).toHaveBeenCalledTimes(polling ? 1 : 0);
+
+    answer(
+      read,
+      status === 200 ? { reviews: [takenOver] } : { error: "x" },
+      status,
+    );
+    rerender(reviewRoute("case"));
     poll.resolve(Response.json({ reviews: [takenOver] }));
-    await advanceClock(0);
-  });
+    await advanceClock(status === 200 ? 0 : 10_000);
+  }
+
+  it.each(departures)(
+    "withholds the review and blocks submission on Back from a case opened $departure until access is confirmed (Strict Mode $reactStrictMode)",
+    async ({ departure, reactStrictMode }) => {
+      vi.useFakeTimers();
+      answer(read, { reviews: [takenOver] });
+      const { rerender } = render(reviewRoute("overview"), { reactStrictMode });
+      await advanceClock(0);
+      press("Review access by Ode Outsider");
+      write("What did you find or do?", "I spoke with Ode.");
+      await openReviewCase(rerender, departure, 200);
+      expect(screen.getByRole("link", { name: "Loss" })).toBeTruthy();
+
+      const reread = Promise.withResolvers<Response>();
+      const reads: AbortSignal[] = [];
+      answers.set(read, async ({ signal }) => {
+        reads.push(signal);
+
+        return (await reread.promise).clone();
+      });
+      rerender(reviewRoute("overview"));
+      await advanceClock(0);
+
+      expect(reads.filter((signal) => !signal.aborted)).toHaveLength(1);
+      const dialog = screen.getByRole("dialog");
+      expect(dialog.textContent).not.toContain("Ode Outsider");
+      expect(screen.queryByText(REASON)).toBeNull();
+      expect(
+        within(dialog).getByText("Checking for updated reviews…"),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole<HTMLButtonElement>("button", {
+          name: "Mark as reviewed",
+        }).disabled,
+      ).toBe(true);
+      expect(sent).not.toHaveBeenCalled();
+
+      reread.resolve(Response.json({ error: "x" }, { status: 403 }));
+      await advanceClock(0);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByText("Couldn’t load the reviews")).toBeTruthy();
+      expect(kept()).not.toContain(REASON);
+    },
+  );
+
+  it.each(departures)(
+    "blocks Retry on Back from a case opened $departure after its refresh failed, then keeps the next poll quiet (Strict Mode $reactStrictMode)",
+    async ({ departure, reactStrictMode }) => {
+      vi.useFakeTimers();
+      answer(read, { reviews: [takenOver] });
+      const { rerender } = render(reviewRoute("overview"), { reactStrictMode });
+      await advanceClock(0);
+      expect(screen.getByText(REASON)).toBeTruthy();
+      await openReviewCase(rerender, departure, 500);
+      expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+
+      const reread = Promise.withResolvers<Response>();
+      answers.set(read, async () => (await reread.promise).clone());
+      let refresh = Promise.resolve();
+      act(() => {
+        refresh = invalidateAdminSurfaceQuery(getQueryClient(), "sealedCare");
+      });
+      rerender(reviewRoute("overview"));
+      await advanceClock(0);
+      expect(
+        screen
+          .getByRole("button", { name: "Retry" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+
+      await act(async () => {
+        reread.resolve(Response.json({ reviews: [takenOver] }));
+        await refresh;
+      });
+      await advanceClock(1);
+      const link = screen.getByRole("link", { name: "Loss" });
+      link.focus();
+      const poll = Promise.withResolvers<Response>();
+      const request = vi.fn(() => poll.promise);
+      answers.set(read, request);
+      await advanceClock(60_001);
+      expect(request).toHaveBeenCalledOnce();
+      expect(screen.getByText(REASON)).toBeTruthy();
+      expect(document.activeElement).toBe(link);
+      poll.resolve(Response.json({ reviews: [takenOver] }));
+      await advanceClock(0);
+    },
+  );
 
   async function showReviewsWithAccess(expiresIn: number) {
     vi.useFakeTimers();
