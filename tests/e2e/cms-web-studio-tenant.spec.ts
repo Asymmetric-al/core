@@ -3467,7 +3467,9 @@ test("@cms the upload dialog fits a short viewport and 200% zoom: each field and
       dialog.getByRole("button", { name: "Cancel" }),
       dialog.getByRole("button", { name: "Upload", exact: true }),
     ]) {
-      await control.scrollIntoViewIfNeeded();
+      await control.evaluate((element) =>
+        element.scrollIntoView({ block: "center" }),
+      );
       await expect(control).toBeInViewport({ ratio: 1 });
     }
   }
