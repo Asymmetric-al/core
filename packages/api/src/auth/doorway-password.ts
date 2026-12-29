@@ -77,6 +77,7 @@ export interface PasswordLanding {
   message: (context: DoorwayContext) => string | Promise<string | null>;
   button: string;
   passwordLabel?: string;
+  missingPassword?: string;
   wrongPassword?: string;
   checkHeldRecovery?: boolean;
   replaceEarlierPassword?: boolean;
@@ -944,7 +945,11 @@ export function passwordLandingProducer(
     const password = readPassword(form.get("password"));
 
     if (!password) {
-      return await again(context, "Enter a new password.", 400);
+      return await again(
+        context,
+        spec.missingPassword ?? "Enter a new password.",
+        400,
+      );
     }
 
     if (password.length < PASSWORD_MIN_LENGTH) {

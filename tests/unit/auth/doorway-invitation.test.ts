@@ -533,6 +533,19 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     });
   });
 
+  it("asks a new person who sends no password to enter a new one", async () => {
+    h.open.mockResolvedValue(opening(true));
+
+    const response = await producer().act(
+      context(),
+      form({ step: "password", password: "" }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.text()).resolves.toContain("Enter a new password.");
+    expect(h.take).not.toHaveBeenCalled();
+  });
+
   it("asks an existing login signed in in this browser only to accept, a signed-out browser to sign in with it first, and anyone else to sign out and continue, never for a password", async () => {
     h.open.mockResolvedValue(opening(false));
     sessionUser = USER;
@@ -981,14 +994,19 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     });
 
     it("says that the invitation is already accepted, also beside a password that is missing, too short or wrong", async () => {
-      for (const [password, status] of [
-        ["", 400],
-        ["short", 400],
-        ["another long phrase", 422],
+      for (const [password, status, error] of [
+        ["", 400, "Enter the password you chose for this account."],
+        ["short", 400, "Use at least 8 characters."],
+        [
+          "another long phrase",
+          422,
+          "That password didn’t work. Enter the one you chose for this account.",
+        ],
       ] as const) {
         const response = await again({ step: "password", password });
         expect(response.status).toBe(status);
         const page = await response.text();
+        expect(page).toContain(error);
         expect(page).toContain(
           "You’ve already accepted this invitation. Enter your password to continue.",
         );

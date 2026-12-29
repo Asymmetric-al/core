@@ -139,6 +139,7 @@ const joinedPerson = passwordLandingProducer({
   title: JOINED_TITLE,
   message: () => `${JOINED_MESSAGE} Enter your password to continue.`,
   button: "Continue",
+  missingPassword: "Enter the password you chose for this account.",
   wrongPassword:
     "That password didn’t work. Enter the one you chose for this account.",
 });
