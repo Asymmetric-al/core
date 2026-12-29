@@ -317,6 +317,73 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({
           status: "sealed",
         });
+        await confirm(ownLink, theirs, CORE, ["invitation", other.user]);
+        await expect(
+          open(ownLink, theirs, CORE, ["invitation"]),
+        ).resolves.toEqual({
+          status: "open",
+          recipient_user_id: other.user,
+        });
+        await admin.query(
+          "update public.membership_invitations set status = 'revoked', accepted_at = null, revoked_at = now() where selector = $1",
+          [own],
+        );
+        await expect(
+          open(ownLink, theirs, CORE, ["invitation"]),
+        ).resolves.toEqual(refused);
+      });
+
+      it("refuses a second use and a second look at a used landing, and a link issued in between still opens", async () => {
+        const who = await login({ confirmed: false });
+        const first = await f.invitation(who.email, "staff");
+        const link = await f.issueInvitation(who, first);
+        const mine = await pressed(link);
+        const recipient: [string, string] = ["invitation", who.user];
+        await admin.query(
+          "update public.membership_invitations set status = 'accepted', accepted_at = now(), accepted_by = $2 where selector = $1",
+          [first, who.user],
+        );
+        await confirm(link, mine, CORE, recipient);
+        const firstBrowser = await session();
+        const secondBrowser = await session();
+        const holder = await pidOf(firstBrowser);
+        const waiter = await pidOf(secondBrowser);
+
+        const finish = (client: Client) =>
+          settled(
+            client.query(
+              "select public.consume_protected_landing($1, $2, $3, $4, $5, $6) as r",
+              [link.selector, link.surface, mine, CORE, ...recipient],
+            ),
+          );
+
+        await firstBrowser.query("begin");
+
+        try {
+          await expect(finish(firstBrowser)).resolves.toEqual({
+            answer: { status: "landed" },
+          });
+          const overlapping = finish(secondBrowser);
+
+          await expect(waitsFor(waiter, holder)).resolves.toBe(true);
+          await firstBrowser.query("commit");
+          await expect(overlapping).resolves.toEqual({ answer: refused });
+        } catch (error) {
+          await firstBrowser.query("rollback");
+          throw error;
+        }
+
+        const next = await f.invitation(who.email, "staff");
+        const later = await f.issueInvitation(who, next);
+        await expect(consume(link, mine, CORE, recipient)).resolves.toEqual(
+          refused,
+        );
+        await expect(open(link, mine, CORE, ["invitation"])).resolves.toEqual(
+          refused,
+        );
+        await expect(
+          open(later, await pressed(later), CORE, ["invitation"]),
+        ).resolves.toMatchObject({ status: "sealed" });
       });
 
       it("caps an invitation link's expiry by its own invitation and issues only for that organization's invitation of that address and role (item 42)", async () => {

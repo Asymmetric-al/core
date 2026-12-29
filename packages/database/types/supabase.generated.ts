@@ -14186,6 +14186,7 @@ export type Database = {
           landing_digest: string | null;
           landing_expires_at: string | null;
           name_generation: number;
+          names_giving_history: boolean;
           opened_at: string | null;
           recipient_email_normalized: string;
           recipient_epoch: number;
@@ -14213,6 +14214,7 @@ export type Database = {
           landing_digest?: string | null;
           landing_expires_at?: string | null;
           name_generation: number;
+          names_giving_history?: boolean;
           opened_at?: string | null;
           recipient_email_normalized: string;
           recipient_epoch: number;
@@ -14239,6 +14241,7 @@ export type Database = {
           landing_digest?: string | null;
           landing_expires_at?: string | null;
           name_generation?: number;
+          names_giving_history?: boolean;
           opened_at?: string | null;
           recipient_email_normalized?: string;
           recipient_epoch?: number;
@@ -19990,6 +19993,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      begin_login_confirmation: {
+        Args: {
+          p_landing_digest: string | null;
+          p_lease_token: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
+        };
+        Returns: boolean;
+      };
       begin_payment_account_onboarding: {
         Args: {
           p_legal_entity_id: string | null;
@@ -20543,6 +20557,14 @@ export type Database = {
           p_import_id: string | null;
           p_tenant_id: string;
           p_upload_id: string | null;
+        };
+        Returns: Json;
+      };
+      confirm_import_addresses: {
+        Args: {
+          p_action: string | null;
+          p_batch_id: string | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
@@ -22266,6 +22288,16 @@ export type Database = {
         Args: { p_value: string | null };
         Returns: boolean;
       };
+      issue_account_claim_after_link: {
+        Args: {
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_selector: string | null;
+          p_token_sha256: string | null;
+        };
+        Returns: Json;
+      };
       issue_account_claim_link: {
         Args: {
           p_sealed_credential: string | null;
@@ -22370,6 +22402,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      issue_registration_link: {
+        Args: {
+          p_lifetime_seconds: number | null;
+          p_recipient_email: string | null;
+          p_recipient_user_id: string | null;
+          p_sealed_credential: string | null;
+          p_selector: string | null;
+          p_site_id: string | null;
+          p_verifier_digest: string | null;
+        };
+        Returns: Json;
+      };
       issue_site_protected_link: {
         Args: {
           p_kind: string | null;
@@ -22417,6 +22461,10 @@ export type Database = {
           missionary_id: string;
           worker_public_name: string;
         }[];
+      };
+      link_names_giving_history: {
+        Args: { p_selector: string | null };
+        Returns: boolean;
       };
       list_agent_connections: {
         Args: { p_agent_id: string | null; p_tenant_id: string };
@@ -23638,6 +23686,15 @@ export type Database = {
           p_content: string | null;
           p_dispatch_request_id: string | null;
           p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
+      open_login_confirmation: {
+        Args: {
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
@@ -25433,9 +25490,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      reserve_login_finish: {
+        Args: { p_user_id: string | null };
+        Returns: Json;
+      };
       reserve_sign_in_attempt: {
         Args: { p_account: string | null; p_address: string | null };
         Returns: string;
+      };
+      reset_unconfirmed_login: {
+        Args: { p_user_id: string | null };
+        Returns: Json;
       };
       resolve_command_assignment: {
         Args: { p_tenant_id: string };

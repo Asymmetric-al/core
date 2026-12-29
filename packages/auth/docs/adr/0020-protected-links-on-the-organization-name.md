@@ -77,9 +77,10 @@ person meets changes: the provider's mail, the browser's sign-up,
    landing issued before it; a save whose advance fails twice reads as
    unconfirmed, never as done. A registration link ends once its login is
    confirmed by any route, at the press, the seal, and the read and opening of
-   a landing that does not yet hold the verified session; a landing that holds
-   it can still be tried again, because the provider confirmed the login when
-   that landing redeemed its token. A confirmation needs a sealed landing. The
+   a landing that does not yet hold the verified session. The one exception
+   is the reserved signup attempt described below. It applies only to the
+   same live landing while the login has no password. A landing holding a
+   verified session can still be tried again. A confirmation needs a sealed landing. The
    issuance lease is extended only after its row is locked, by the clock read
    then. Every refusal reads the same page. Every call
    reads the clock after it holds the link's row, compares verifier digests in
@@ -160,14 +161,37 @@ person meets changes: the provider's mail, the browser's sign-up,
    asked and again when the link is stored; the provider's sign-up token is
    made with a random password no one keeps, and a confirmed address gets no
    token and no mail. Pressing the link proves the mailbox; the landing step
-   asks for the password, redeems the token, first replaces whatever password
-   the login held with one no one keeps, then saves the password typed there and
-   signs the person in. So a squatter's earlier password is gone even when the
-   typed one is refused, and a landing left unfinished before the token is
-   redeemed confirms nothing and sets nothing.
+   asks for the password. It clears the unconfirmed login’s earlier password,
+   makes a fresh sign-up token and redeems it to confirm the address.
+   It saves the password typed there, ends
+   every other session of the login, uses the landing and signs the person in.
+   So a squatter's earlier password never works on a confirmed address, also
+   when the step stops halfway or the typed password is refused, and a landing
+   left unfinished before that confirms nothing.
    The register screen asks for the address alone with the switch on. It asks
    no names: a name typed before the press would be applied to the login, and
    the person's session cannot write the profile.
+   Since AL-2671 FR-114 (28 December 2026) that one link also adds the giving
+   history. The mail and the page name the organization and both purposes, and
+   say neither that a record exists nor that none does. The name is the
+   sender's, or else the organization's own; while neither can be read no mail
+   goes out and the page offers to try again. The link records that its mail
+   named both purposes. A link without that record finishes the account alone,
+   and its page says only that. The server must accept the request to end
+   other sessions before the landing proceeds. A refusal leaves the link
+   available for another try and gives the browser no session. The page
+   offers the password form again, including for a new invitee.
+   After saving the password and ending those sessions, the step opens a
+   claim as the new login, gets its token
+   against the still open landing (`public.issue_account_claim_after_link`) and
+   redeems it, so no second mail goes out. A record that can't be claimed
+   changes nothing in the answer: the account is finished and the claim page
+   takes over. A donor who came from a gift returns to it, with or without a
+   record. If a writer holds a matching record and it still qualifies, the
+   server keeps the link open and offers the password form again. It does the
+   same when the claim service and landing confirmation are both unavailable.
+   A retry requires the password chosen earlier and checks eligibility again.
+   Withdrawing confirmation before the retry prevents the claim.
 
 9. **Invitations.** With the switch on, inviting a member or a worker first
    needs the organization's ready sender and a home name ready for the invited
@@ -189,12 +213,19 @@ person meets changes: the provider's mail, the browser's sign-up,
    an unconfirmed login whose token is dropped. The link seals the invitation's
    own selector and verifier, and lives up to seven days, ending with its
    invitation. At the landing step a login still awaiting confirmation types a
-   password: a fresh sign-up token is redeemed there, the earlier password is
-   replaced with one no one keeps, the typed one is saved, and only then is the
+   password: the earlier password is replaced with one no one keeps, a fresh
+   sign-up token is redeemed, the typed password is saved, the login's other
+   sessions end, and only then is the
    invitation accepted as that login with the organization named
    (`accept_membership_invitation`, the accept route's own call) and the landing
    confirmed and used. A refused password or invitation grants nothing and
-   leaves no session in the browser. For an existing login, Continue binds the
+   leaves no session in the browser. When the step stops between confirming and
+   using the landing, the same form can be sent again: a new person signs in
+   with the password they chose, any other password is asked for again, and an
+   existing login signed in there goes on to its home. Nothing is saved or
+   accepted a second time, so a membership ended since stays ended. An opened
+   landing is proof enough, because an invitation's landing is confirmed only
+   after its acceptance. For an existing login, Continue binds the
    link only when that login is signed in, and the landing step then only asks
    it to accept; its password is never touched. A membership the login already
    holds is refused, not taken as an acceptance.
@@ -444,14 +475,72 @@ claim link after a gift.
 The provider's own mail for public sign-up and recovery stays on until the
 owner turns it off at switch-on. The hosted halves (each token kind, the
 forwarded-address setting, the doorway's headers through the platform) are on
-the coordinator's list. Between the provider confirming the address at the
-landing step and the earlier password being replaced, an unconfirmed login's
-earlier password signs in. That holds for a registration and for a new
-person's invitation alike, and it stays so when the step stops there: a
-provider failure before the replacement, or the records refusing to keep the
-verified session straight after the provider's confirmation, leaves it until
-the step is tried again or the link ends. Only a password write before the
-token is redeemed would close it, and ruling D2 names no such call.
+the coordinator's list.
+
+Until 28 December 2026 an unconfirmed login's earlier password signed in
+between the provider confirming the address at the landing step and the
+password being replaced, and stayed when the step stopped there. The password
+is now taken away before the address is confirmed, for a registration and for a
+new person's invitation alike (AL-2671 FR-114). While that fails, or the
+provider cannot make a new token or end the login's other sessions after the save, the step
+answers `503`, keeps the landing and uses nothing. The names and the picture an
+earlier unfinished sign-up entered go with its password, from the login's own
+data and from its profile. `public.reset_unconfirmed_login` does it in one
+transaction, under the lock of the login's row in `auth.users`, and changes
+nothing once the address is confirmed, however late the call arrives. The
+provider's API can't make a change depend on that, so this one function writes
+`auth.users`; the password becomes the empty string the provider itself stores
+for a login made without one. From before that call until the chosen password is
+saved, the step holds the login (`public.reserve_login_finish`), for thirty
+seconds at a time from the first moment. Another
+submission for that login, from the registration or from an invitation, gets
+the page again with "We’re still finishing your account. Try again in a
+moment." and uses nothing.
+
+Before Auth confirms the address, Core records which landing holds the
+reservation. It can do this only for an unconfirmed login with no password.
+If recording fails, the provider token stays unused. Only the latest attempt
+for that login counts, even across organizations.
+
+The server keeps the verified session on the landing before it saves a
+password. If the database reply is lost, it can recognize its own write
+by reading the same sealed session for the same person on that landing.
+If no write succeeded, the person can still submit the original form, even
+if the error page never arrived. Core sends no additional cookie, secret
+or email. The only browser identifier remains the original random landing ID,
+with the same host, path, expiry and terminal clearing rules (ADR-0025).
+
+On that retry Core checks the original issuance, surface, organization,
+host, epoch, address, expiry and any invitation again. Auth must have
+confirmed that login during the recorded reservation and recorded a sign-in
+since the attempt began. The login must still have no password. Under a
+fresh reservation the server checks the same conditions again. It uses
+Auth’s recovery token exchange internally for that existing login, checking
+the recipient before and after verification. No recovery link is issued to
+the browser or mailbox. The ordinary recovery route still requires active
+membership. A different registration, an existing confirmed account and
+an invitation for an existing login cannot use this path.
+
+Once a session is stored, the attempt can no longer be used. The ordinary
+password, sign-out, claim and invitation checks still run. The claim uses
+the same one-time link and only while its landing is open (ADR-0215).
+
+If Auth refuses a password, the person can choose another. If its answer
+is lost, the reservation lasts until it expires. On the next attempt the
+database waits for any earlier write on the login and tells the server
+whether the confirmed login has a password. The server receives no password
+or hash from the database. Changes to the login’s name or update time have
+no bearing on that answer.
+
+If no password was saved, the person can still choose one. Otherwise the
+form verifies the chosen password with Auth, whether the landing still
+holds the session or was already confirmed. A different password changes
+nothing and the person can try the form again. The same rule applies to
+a new invitee.
+
+Adding a giving history from a claim link ends the login's other sessions
+first, in the same way. An access token already handed out stays readable
+by the Data API until it expires, at most an hour.
 
 Asking to change the sign-in e-mail ends the login's other pending links too,
 since it advances the epoch. While one member's request to a new address
@@ -463,4 +552,4 @@ and only one login can take the address: the other request declines. An
 abandoned request stops holding its address once it expires or its epoch ends.
 The provider must keep its own e-mail-change, changed-address and "Password
 changed" notices off, so the person meets only the organization's mail:
-registration and invitation write the password twice.
+registration and invitation save a password.
