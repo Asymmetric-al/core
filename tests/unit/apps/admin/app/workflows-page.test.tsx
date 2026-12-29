@@ -380,9 +380,13 @@ describe("Inbound recovery from Workflow runs", () => {
     expect(document.body.textContent).not.toContain("other tenant");
   });
 
-  it.each([true, false])(
-    "allows another intentional request only after reconciling a refusal (first refresh succeeds: %s)",
-    async (refreshes) => {
+  it.each([
+    [403, true],
+    [404, true],
+    [404, false],
+  ])(
+    "allows another intentional request only after reconciling a %i refusal (first refresh succeeds: %s)",
+    async (status, refreshes) => {
       const email = failedEmail("body");
 
       const transport = vi
@@ -391,7 +395,7 @@ describe("Inbound recovery from Workflow runs", () => {
         .mockResolvedValueOnce(workflowAnswer(email))
         .mockResolvedValueOnce(
           markRouteRefusal(
-            Response.json({ error: "private refusal" }, { status: 403 }),
+            Response.json({ error: "private refusal" }, { status }),
           ),
         );
 
@@ -443,6 +447,196 @@ describe("Inbound recovery from Workflow runs", () => {
       expect(writes()).toHaveLength(2);
     },
   );
+
+  it.each([401, 403])(
+    "withdraws the runs when a retry is refused with %i and the next read fails",
+    async (status) => {
+      const email = failedEmail("body");
+
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(workflowAnswer(email))
+        .mockResolvedValueOnce(workflowAnswer(email))
+        .mockResolvedValueOnce(
+          markRouteRefusal(
+            Response.json({ error: "private refusal" }, { status }),
+          ),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(workflowAnswer(email))
+        .mockResolvedValueOnce(workflowAnswer(email))
+        .mockResolvedValueOnce(workflowAnswer(email))
+        .mockResolvedValueOnce(
+          Response.json({ status: "retry_dispatched", dispatch: "dispatched" }),
+        )
+        .mockResolvedValueOnce(
+          workflowAnswer({ ...email, inboundRetry: undefined }),
+        );
+
+      const writes = () =>
+        transport.mock.calls.filter(([, init]) => init?.method === "POST");
+
+      vi.stubGlobal("fetch", transport);
+      render(<WorkflowsRoute />);
+
+      const request = await screen.findByRole("button", {
+        name: "Retry body retrieval",
+      });
+
+      request.focus();
+      fireEvent.click(request);
+      await screen.findByText("Couldn't load workflow runs");
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Retry" }),
+      );
+      expect(screen.queryByText(email.subjectId)).toBeNull();
+      expect(
+        screen.queryByRole("region", { name: "Workflow summary" }),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain("private refusal");
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Check retry status" }),
+      );
+
+      const again = await screen.findByRole("button", {
+        name: "Retry body retrieval",
+      });
+
+      expect(writes()).toHaveLength(1);
+      fireEvent.click(again);
+      await screen.findByText("Body retrieval retry requested.");
+      expect(writes()).toHaveLength(2);
+    },
+  );
+
+  it.each(["hidden", "reloading", "reloaded", "shown again"] as const)(
+    "applies a refused retry that is answered after leaving (%s)",
+    async (when) => {
+      const email = failedEmail("body");
+      const write = Promise.withResolvers<Response>();
+      const reload = Promise.withResolvers<Response>();
+
+      const partialAnswer = (name: string) =>
+        workflowAnswer(
+          email,
+          "tenant-1",
+          [run(name, "completed", "visible", name)],
+          true,
+        );
+
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(partialAnswer("Earlier run"))
+        .mockResolvedValueOnce(partialAnswer("Earlier run"))
+        .mockReturnValueOnce(write.promise)
+        .mockReturnValueOnce(reload.promise);
+
+      vi.stubGlobal("fetch", transport);
+      const route = renderWorkflowActivity();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Retry body retrieval" }),
+      );
+      await waitFor(() => expect(transport).toHaveBeenCalledTimes(3));
+      route.hide();
+
+      const refuse = async () => {
+        await act(async () => {
+          write.resolve(
+            markRouteRefusal(
+              Response.json({ error: "Forbidden" }, { status: 403 }),
+            ),
+          );
+        });
+        expect(screen.queryByText("Earlier run")).toBeNull();
+      };
+
+      if (when === "hidden") {
+        await refuse();
+      }
+
+      route.restore();
+
+      if (when === "reloading") {
+        await refuse();
+      }
+
+      await act(async () => {
+        reload.resolve(
+          when === "shown again"
+            ? partialAnswer("Fresh run")
+            : new Response(null, { status: 503 }),
+        );
+      });
+
+      if (when === "reloaded" || when === "shown again") {
+        await refuse();
+      }
+
+      expect(screen.queryByText("Earlier run")).toBeNull();
+      expect(screen.queryByText("Fresh run") !== null).toBe(
+        when === "shown again",
+      );
+      expect(transport).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it.each([
+    ["a pending", "a failed reload on return"],
+    ["a pending", "a refused page Retry"],
+    ["an unconfirmed", "a failed reload on return"],
+    ["an unconfirmed", "a refused page Retry"],
+  ])("still only checks %s retry after %s", async (outcome, interruption) => {
+    const email = failedEmail("body");
+    const write = Promise.withResolvers<Response>();
+    const reload = Promise.withResolvers<Response>();
+    const leaves = interruption === "a failed reload on return";
+    const answer = () => workflowAnswer(email, "tenant-1", undefined, true);
+
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(leaves ? workflowAnswer(email) : answer())
+      .mockResolvedValueOnce(leaves ? workflowAnswer(email) : answer())
+      .mockReturnValueOnce(write.promise)
+      .mockResolvedValueOnce(new Response(null, { status: leaves ? 503 : 403 }))
+      .mockReturnValueOnce(reload.promise);
+
+    vi.stubGlobal("fetch", transport);
+    const route = renderWorkflowActivity();
+    const retry = { name: "Retry body retrieval" };
+    const pageRetry = { name: "Retry" };
+    fireEvent.click(await screen.findByRole("button", retry));
+    await waitFor(() => expect(transport).toHaveBeenCalledTimes(3));
+
+    if (leaves) {
+      route.hide();
+      route.restore();
+    } else {
+      fireEvent.click(screen.getByRole("button", pageRetry));
+    }
+
+    await screen.findByText("Couldn't load workflow runs");
+
+    if (outcome === "an unconfirmed") {
+      await act(async () => {
+        write.reject(new Error("lost response"));
+      });
+    }
+
+    fireEvent.click(screen.getByRole("button", pageRetry));
+    screen.getByRole("status", { name: "Loading workflow summaries" });
+    await act(async () => {
+      reload.resolve(workflowAnswer(email));
+    });
+    expect(
+      screen.getByRole("button", { name: "Check retry status" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", retry)).toBeNull();
+    expect(
+      transport.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
+  });
 
   it("allows another deliberate request after the body retry claim expires and the same failure is confirmed", async () => {
     const email = failedEmail("body");
@@ -1523,6 +1717,113 @@ describe("Workflow runs when inbound routing is unavailable", () => {
       }),
     ).toBeTruthy();
   });
+
+  it.each([
+    ["Retry", "hidden"],
+    ["Retry", "reloading"],
+    ["Retry", "reloaded"],
+    ["Retry body retrieval", "hidden"],
+    ["Retry body retrieval", "reloading"],
+    ["Retry body retrieval", "reloaded"],
+  ])(
+    "withdraws the previous runs when the read %s started is refused after leaving (%s)",
+    async (name, when) => {
+      const left = Promise.withResolvers<Response>();
+      const reload = Promise.withResolvers<Response>();
+
+      const transport = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          workflowAnswer(
+            failedEmail("body"),
+            "tenant-1",
+            partial.summaries,
+            true,
+          ),
+        )
+        .mockReturnValueOnce(left.promise)
+        .mockReturnValueOnce(reload.promise);
+
+      vi.stubGlobal("fetch", transport);
+      const route = renderWorkflowActivity();
+      fireEvent.click(await screen.findByRole("button", { name }));
+      route.hide();
+
+      const refuse = async () => {
+        await act(async () => {
+          left.resolve(new Response(null, { status: 403 }));
+        });
+        expect(screen.queryByText("Donation receipt")).toBeNull();
+      };
+
+      if (when === "hidden") {
+        await refuse();
+      }
+
+      route.restore();
+
+      if (when === "reloading") {
+        await refuse();
+      }
+
+      await act(async () => {
+        reload.resolve(new Response(null, { status: 503 }));
+      });
+
+      if (when === "reloaded") {
+        await refuse();
+      }
+
+      expect(screen.queryByText("Donation receipt")).toBeNull();
+      expect(screen.getByText("Couldn't load workflow runs")).toBeTruthy();
+      expect(
+        screen
+          .getByRole("button", { name: "Retry" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true");
+      expect(transport).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it.each(["before", "after"] as const)(
+    "shows the reload's runs when an older refusal arrives %s them",
+    async (order) => {
+      const page = Promise.withResolvers<Response>();
+      const reload = Promise.withResolvers<Response>();
+
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValueOnce(Response.json(partial))
+          .mockReturnValueOnce(page.promise)
+          .mockReturnValueOnce(reload.promise),
+      );
+      const route = renderWorkflowActivity();
+      fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+      route.hide();
+      route.restore();
+
+      const answers = [
+        () => page.resolve(new Response(null, { status: 403 })),
+        () =>
+          reload.resolve(
+            Response.json({
+              summaries: [run("fresh", "completed", "visible", "Fresh run")],
+              counts: { urgent: 0, visible: 1 },
+            }),
+          ),
+      ];
+
+      for (const answer of order === "before" ? answers : answers.reverse()) {
+        await act(async () => answer());
+        expect(screen.queryByText("Donation receipt")).toBeNull();
+      }
+
+      expect(screen.getByText("Fresh run")).toBeTruthy();
+      expect(screen.queryByText("Couldn't load workflow runs")).toBeNull();
+    },
+  );
 
   it.each(["failed", "unavailable", "other tenant", "verified"] as const)(
     "honors a page refusal unless a newer recovery read verified access (%s)",

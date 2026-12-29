@@ -72,6 +72,7 @@ export default function WorkflowsPageClient() {
   const [focusAfterRefusal, setFocusAfterRefusal] = useState(0);
   const requestIdRef = useRef(0);
   const lastDecisionRef = useRef(0);
+  const pageLoadRef = useRef(0);
   const retryingRef = useRef(false);
   const handledRefusalRef = useRef(0);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -113,9 +114,11 @@ export default function WorkflowsPageClient() {
       }
 
       lastDecisionRef.current = requestId;
-      const newerPageRetry = retryingRef.current && !isCurrent();
 
-      if (!newerPageRetry) {
+      const newerPageLoad =
+        !isCurrent() && pageLoadRef.current === requestIdRef.current;
+
+      if (!newerPageLoad) {
         requestIdRef.current += 1;
         retryingRef.current = false;
         setRetrying(false);
@@ -133,6 +136,7 @@ export default function WorkflowsPageClient() {
 
   const loadSummaries = useCallback(() => {
     const { accept, isCurrent, refuse } = beginRequest();
+    pageLoadRef.current = requestIdRef.current;
 
     runDetached(
       (async () => {
@@ -173,7 +177,6 @@ export default function WorkflowsPageClient() {
 
     return () => {
       requestIdRef.current += 1;
-      lastDecisionRef.current = requestIdRef.current;
       retryingRef.current = false;
     };
   }, [loadSummaries]);
@@ -316,15 +319,15 @@ export default function WorkflowsPageClient() {
     );
   }
 
-  const recovery =
-    data && recoveryTenant ? (
-      <InboundRecovery
-        key={recoveryTenant}
-        recovery={data.inboundRecovery}
-        readRuns={readForRecovery}
-        onRead={applyRecoveryRead}
-      />
-    ) : null;
+  const recovery = recoveryTenant ? (
+    <InboundRecovery
+      key={recoveryTenant}
+      recovery={data?.inboundRecovery}
+      beginWrite={beginRequest}
+      readRuns={readForRecovery}
+      onRead={applyRecoveryRead}
+    />
+  ) : null;
 
   let body: ReactNode;
 
@@ -432,18 +435,21 @@ export default function WorkflowsPageClient() {
     );
   } else {
     body = (
-      <div
-        ref={loadingRef}
-        role="status"
-        aria-label="Loading workflow summaries"
-        tabIndex={-1}
-        className="flex flex-col gap-3 outline-none"
-      >
-        <span className="sr-only">Loading workflow summaries…</span>
-        {Array.from({ length: 4 }, (_, index) => (
-          <Skeleton key={index} className="h-14 w-full rounded-xl" />
-        ))}
-      </div>
+      <>
+        <div
+          ref={loadingRef}
+          role="status"
+          aria-label="Loading workflow summaries"
+          tabIndex={-1}
+          className="flex flex-col gap-3 outline-none"
+        >
+          <span className="sr-only">Loading workflow summaries…</span>
+          {Array.from({ length: 4 }, (_, index) => (
+            <Skeleton key={index} className="h-14 w-full rounded-xl" />
+          ))}
+        </div>
+        {recovery}
+      </>
     );
   }
 

@@ -1,3 +1,4 @@
+import { readRefusalKind } from "@asym/database/load-failure";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -56,6 +57,11 @@ interface RecoveryRead {
   accept: () => boolean;
 }
 
+interface RecoveryWrite {
+  isCurrent: () => boolean;
+  refuse: (cause: Error | null) => boolean;
+}
+
 type Receipt =
   | { kind: "sending" | "refused" | "answered" }
   | { kind: "unknown"; checked: boolean }
@@ -95,7 +101,7 @@ function reconcileReceipts(
 
 async function requestRetry(
   issue: InboundProcessingIssue,
-): Promise<{ receipt: Receipt; message: string }> {
+): Promise<{ receipt: Receipt; message: string; accessRefusal?: Error }> {
   const { kind } = issue;
 
   try {
@@ -161,6 +167,8 @@ async function requestRetry(
       : {
           receipt: { kind: "refused" },
           message: "The retry request was refused.",
+          accessRefusal:
+            readRefusalKind(error) === "forbidden" ? error : undefined,
         };
   }
 }
@@ -185,10 +193,12 @@ function checkMessage(
 
 export function InboundRecovery({
   recovery,
+  beginWrite,
   readRuns,
   onRead,
 }: {
   recovery: WorkflowSummariesAnswer["inboundRecovery"];
+  beginWrite: () => RecoveryWrite;
   readRuns: () => Promise<RecoveryRead>;
   onRead: (answer: WorkflowSummariesAnswer) => void;
 }) {
@@ -286,14 +296,18 @@ export function InboundRecovery({
     } else if (latest?.keys.has(key)) {
       setFeedback({ busy: true, message: "Requesting a retry…" });
       record({ kind: "sending" });
+      const write = beginWrite();
       const outcome = await requestRetry(issue);
       record(outcome.receipt);
 
-      if (pending.current !== operation) {
-        return;
-      }
+      latest =
+        pending.current === operation && write.isCurrent()
+          ? currentTenantRead(await readRuns())
+          : null;
 
-      latest = check.isCurrent() ? currentTenantRead(await readRuns()) : null;
+      if (!latest) {
+        write.refuse(outcome.accessRefusal ?? null);
+      }
 
       if (pending.current !== operation) {
         return;
