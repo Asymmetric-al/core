@@ -509,8 +509,7 @@ test("shows all five empty states accurately and Clear filters clears search and
 test("uses one status region across loading, counts, paging and choosing a record, and moves focus without losing it to body", async () => {
   const firstGate = Promise.withResolvers<undefined>();
   const secondGate = Promise.withResolvers<undefined>();
-  const scrollIntoView = vi.fn<() => void>();
-  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  const scrollIntoView = vi.fn();
 
   vi.stubGlobal(
     "fetch",
@@ -540,6 +539,7 @@ test("uses one status region across loading, counts, paging and choosing a recor
   const view = render(workspace(""));
 
   const region = screen.getByRole("region", { name: "Relationships" });
+  region.scrollIntoView = scrollIntoView;
   expect(region.getAttribute("aria-busy")).toBe("true");
   expect(screen.getAllByRole("status")).toHaveLength(1);
   const status = screen.getByRole("status");
@@ -555,23 +555,27 @@ test("uses one status region across loading, counts, paging and choosing a recor
   expect(region.contains(status)).toBe(false);
   expect(status.textContent).toBe("2 relationships on this page");
 
-  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  const nextPage = screen.getByRole("button", { name: "Next page" });
+  nextPage.focus();
+  fireEvent.click(nextPage);
   expect(document.activeElement).toBe(region);
   expect(region.classList).toContain("scroll-mt-12");
   expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
-  await expect(
-    screen.findByRole("button", { name: "First page" }),
-  ).resolves.toBeTruthy();
+  const firstPage = await screen.findByRole("button", { name: "First page" });
   expect(screen.getByRole("status").textContent).toBe(
     "2 relationships on this page",
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "First page" }));
+  firstPage.focus();
+  expect(document.activeElement).toBe(firstPage);
+  fireEvent.click(firstPage);
   expect(document.activeElement).toBe(region);
-  await expect(
-    screen.findByRole("button", { name: "Next page" }),
-  ).resolves.toBeTruthy();
+  expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  await screen.findByRole("button", { name: "Next page" });
 
+  const search = screen.getByRole("searchbox");
+  search.focus();
+  expect(document.activeElement).toBe(search);
   view.rerender(workspace(`party=${first}`));
   await waitFor(() => expect(document.activeElement).toBe(region));
   expect(screen.getByRole("status").textContent).toBe("Loading relationships…");
