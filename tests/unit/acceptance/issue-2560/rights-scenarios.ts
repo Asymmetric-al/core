@@ -765,7 +765,9 @@ export function describeRights(
           expect.soft(reviewed).toMatchObject({
             plan: { rows: 2, new: 2 },
             groups,
-            confirm: locked ? "Add 1 person" : "Add 2 people",
+            confirm: locked
+              ? "Add 1 person"
+              : "Add or update people you can access",
           });
           await importPeople(id, omitted);
           expect(new Set(s.people.values()).size).toBe(locked ? 1 : 2);
@@ -1077,13 +1079,13 @@ export function describeRights(
 
       it.each([
         ["", "\u00A0JOHN\t,Brown,OFFICE@example.org,", true, CHANGED_SINCE],
-        ["", "Jane,Brown,office@example.org,", false, "email_taken"],
+        ["", "Jane,Brown,office@example.org,", true, "email_taken"],
         ["", "John,Brown,other@example.org,", false, null],
         ["", "John,Brown,,", false, null],
         ["", "John,Brown,office@example.org,1002", true, CHANGED_SINCE],
         ["1001", "John,Brown,office@example.org,", true, CHANGED_SINCE],
       ] as const)(
-        "counts additions by first name and email without two IDs (%s, %s)",
+        "counts one new person for each address without two IDs (%s, %s)",
         async (firstId, second, same, why) => {
           const { bindings, review, importPeople } = withDirectory();
 
@@ -1100,13 +1102,13 @@ export function describeRights(
             confirm: same ? "Add 1 person" : "Add 2 people",
           });
           await importPeople(id);
-          expect(new Set(s.people.values()).size).toBe(why === null ? 2 : 1);
+          expect(new Set(s.people.values()).size).toBe(same ? 1 : 2);
           expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual(
             firstId ? [firstId] : [],
           );
           await expect(stored(id)).resolves.toEqual([
             [2, "added", null],
-            why === null ? [3, "added", null] : [3, "not_added", why],
+            same ? [3, "not_added", why] : [3, "added", null],
           ]);
         },
       );

@@ -24,6 +24,9 @@
 --    proven it stops (55000) and gives none.
 -- 7. A row whose person was added but whose answer got lost is stored as added, never as not added. The
 --    receipt of the person decides.
+-- 8. count_writable_import_people counts one new person for each address and each source ID of the file,
+--    because one person holds an address. When the order of the rows is not enough to tell, it says so
+--    and the page gives no number.
 --
 -- Lock order, as in hold_import: the dispatch request, its lease, the organization, the assignment,
 -- the import, the receipt, the address. The new columns have no default, so ALTER TABLE reads no row.
@@ -455,6 +458,144 @@ CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
  SET search_path TO ''
 AS $function$
   SELECT 8;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import public.imports_migration_imports, p_left_out_fields text[])
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+ SET jit TO 'off'
+AS $function$
+  WITH plan AS MATERIALIZED (
+    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_id']) AS households,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_person']) AS seconds,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['source_id']) ?| p_left_out_fields AS lacks_source,
+           tenant_guard.import_fields_of_kinds(
+             p.content::jsonb, ARRAY['makes_current', 'makes_primary', 'restriction', 'source_id']) AS not_alone,
+           p.content::jsonb -> 'requiredFields' AS required
+      FROM public.imports_migration_plan_revisions AS p
+     WHERE p.tenant_id = p_import.tenant_id
+       AND p.environment = p_import.environment
+       AND p.import_id = p_import.id
+       AND p.revision = p_import.plan_revision
+  ), every_row AS MATERIALIZED (
+    SELECT r.row_number, r.planned, r.record_id,
+           CASE WHEN plan.emails <> '[]'::jsonb THEN (
+             -- Printable non-space ASCII survives both normalizations unchanged.
+             SELECT CASE WHEN m.raw_email COLLATE "C" ~ '^[!-~]+$' THEN pg_catalog.lower(m.raw_email)
+                         ELSE public.normalize_email(private.normalize_safety_text(m.raw_email)) END
+               FROM (
+                 SELECT CASE WHEN r.planned = 'new' THEN (
+                          SELECT e.item ->> 'value'
+                            FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
+                           WHERE plan.emails ? (e.item ->> 'field')
+                             AND NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+                           ORDER BY e.place
+                           LIMIT 1)
+                        ELSE (
+                          SELECT c.item ->> 'result'
+                            FROM pg_catalog.jsonb_array_elements(r.changes) AS c (item)
+                           WHERE c.item -> 'kept' = 'false'::jsonb
+                             AND plan.emails ? (c.item ->> 'field')
+                             AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))
+                           LIMIT 1) END AS raw_email
+                 OFFSET 0) AS m)
+           END AS email,
+           CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
+           (pg_catalog.cardinality(p_left_out_fields) = 0
+            OR NOT EXISTS (
+              SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+               WHERE e.item ->> 'field' = ANY (p_left_out_fields))
+            OR (NOT coalesce(r.content -> 'restrictions',
+                             tenant_guard.import_row_restrictions(r.content, plan.restrictions)) ?| p_left_out_fields
+                AND CASE WHEN r.planned = 'new' THEN
+                      NOT EXISTS (
+                        SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                         WHERE e.item ->> 'field' = ANY (p_left_out_fields)
+                           AND plan.required ? (e.item ->> 'field'))
+                      AND (pg_catalog.jsonb_array_length(coalesce(r.content -> 'restrictions',
+                             tenant_guard.import_row_restrictions(r.content, plan.restrictions))) > 0
+                           OR EXISTS (
+                             SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                              WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+                                AND NOT plan.not_alone ? (e.item ->> 'field')
+                                AND NOT (family.alone AND plan.households ? (e.item ->> 'field'))))
+                    ELSE EXISTS (
+                      SELECT FROM pg_catalog.jsonb_array_elements(r.changes) AS c (item)
+                       WHERE c.item -> 'kept' = 'false'::jsonb
+                         AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))
+                         AND NOT (family.alone AND plan.households ? (c.item ->> 'field'))) END)) AS is_writable
+      FROM public.imports_migration_staged_rows AS r
+     CROSS JOIN plan
+     CROSS JOIN LATERAL (
+       SELECT r.household_key IS NOT NULL
+          AND pg_catalog.cardinality(p_left_out_fields) > 0
+          AND NOT EXISTS (
+            SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+             WHERE plan.seconds ? (e.item ->> 'field')
+               AND NOT (e.item ->> 'field' = ANY (p_left_out_fields)))
+          AND NOT EXISTS (
+            SELECT FROM public.imports_migration_staged_rows AS h
+             WHERE h.tenant_id = r.tenant_id
+               AND h.environment = r.environment
+               AND h.import_id = r.import_id
+               AND h.plan_revision = r.plan_revision
+               AND h.household_key = r.household_key
+               AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')
+               AND h.row_number <> r.row_number
+               AND (h.planned = 'new' OR r.planned = 'new' OR h.record_id IS DISTINCT FROM r.record_id))
+     ) AS family (alone)
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+       AND r.plan_revision = p_import.plan_revision
+       AND (r.planned IN ('new', 'fill_in')
+            OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb))
+  ), planned AS MATERIALIZED (
+    SELECT e.* FROM every_row AS e WHERE e.is_writable
+  ), additions AS (
+    -- One person holds an address, and one person is bound to a source ID. So a row adds nobody when an
+    -- earlier row added somebody with its address or its ID. With two IDs at one address nobody can tell:
+    -- the rules let two people of one file come in, and the address has one holder.
+    SELECT f.is_first,
+           (f.email IS NOT NULL AND pg_catalog.bool_or(f.is_first) OVER (PARTITION BY f.email)
+            AND (f.file_source_id IS NULL OR f.id_of_first IS NULL OR f.file_source_id = f.id_of_first))
+           OR (f.file_source_id IS NOT NULL AND pg_catalog.bool_or(f.is_first) OVER (PARTITION BY f.file_source_id)) AS is_known
+      FROM (
+        SELECT p.email, p.file_source_id,
+               pg_catalog.first_value(p.file_source_id) OVER (PARTITION BY p.email ORDER BY p.row_number) AS id_of_first,
+               (p.email IS NULL
+                OR pg_catalog.row_number() OVER (PARTITION BY p.email ORDER BY p.row_number) = 1)
+               AND (p.file_source_id IS NULL
+                    OR pg_catalog.row_number() OVER (PARTITION BY p.file_source_id ORDER BY p.row_number) = 1) AS is_first
+          FROM planned AS p
+         WHERE p.planned = 'new') AS f
+  )
+  SELECT pg_catalog.jsonb_build_object(
+    'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable))
+    || CASE WHEN EXISTS (
+         SELECT FROM planned AS d
+          WHERE d.file_source_id IS NOT NULL
+          GROUP BY d.file_source_id
+         HAVING pg_catalog.count(DISTINCT CASE WHEN d.planned = 'new' THEN 'new' ELSE d.record_id::text END) > 1)
+       THEN '{"source_conflict":true,"new":0,"updates":0}'::jsonb
+       ELSE pg_catalog.jsonb_build_object(
+         'new', (SELECT pg_catalog.count(*) FROM additions AS a WHERE a.is_first),
+         'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'))
+         -- No number when it depends on more than the order of the rows: an address that a known person
+         -- gets as well, or a row that repeats one which may not come in itself.
+         || CASE WHEN EXISTS (SELECT FROM additions AS a WHERE NOT a.is_first AND NOT a.is_known)
+              OR EXISTS (
+                SELECT FROM planned AS d
+                 WHERE d.email IS NOT NULL
+                 GROUP BY d.email
+                HAVING pg_catalog.bool_or(d.planned <> 'new')
+                   AND pg_catalog.count(DISTINCT CASE WHEN d.planned = 'new' THEN 'new' ELSE d.record_id::text END) > 1)
+            THEN '{"uncertain":true}'::jsonb ELSE '{}'::jsonb END
+       END;
 $function$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;

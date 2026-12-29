@@ -147,7 +147,8 @@ of them fails, neither stays. Its other rules:
   Results names it.
 - **An email that somebody else has.** Nobody is added and the answer is `email_taken`.
   This also holds between two rows of one file, so a second person with the same email
-  does not come in.
+  does not come in. Where the order of the rows can't tell who comes in, the button of
+  Review gives no number.
 - **Two people of one file.** Only the owner knows at that moment that such a pair exists,
   so filing it as a possible duplicate is the owner's work. Core files only rows that
   needed a decision.

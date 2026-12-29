@@ -250,7 +250,11 @@ const NO_MATCH: Match = {
   left_out_fields: null,
 };
 
-const changeSchema = z.looseObject({ kept: z.boolean() });
+const changeSchema = z.looseObject({
+  kept: z.boolean(),
+  field: text,
+  result: text.optional(),
+});
 
 export const writesToMatch = ({ planned, changes }: StagedRow) =>
   planned === "fill_in" ||
@@ -317,6 +321,24 @@ const emailFieldsSchema = z.object({
   fields: z.array(z.looseObject({ key: text, kind: text })),
 });
 
+const addressIn = (
+  { planned, content: { effects }, changes }: StagedRow,
+  emails: ReadonlySet<string>,
+) => {
+  const email =
+    planned === "new"
+      ? effects.find(({ field }) => emails.has(text.parse(field)))?.value
+      : (changes ?? []).flatMap((given) => {
+          const change = changeSchema.parse(given);
+
+          return !change.kept && emails.has(change.field)
+            ? [change.result]
+            : [];
+        })[0];
+
+  return email?.normalize("NFKC").trim().toLowerCase();
+};
+
 export function peopleIn(
   plan: Plan,
   isWritable: (staged: StagedRow) => boolean = () => true,
@@ -324,8 +346,6 @@ export function peopleIn(
   bindsSource = true,
 ) {
   const rows = [...plan.rows.values()].filter(isWritable);
-  const added = rows.filter(({ planned }) => planned === "new");
-
   const { fields } = emailFieldsSchema.parse(columnUse(plan));
 
   const emails = new Set(
@@ -334,74 +354,79 @@ export function peopleIn(
     ),
   );
 
-  const keysBySource = new Map<string, Set<string>>();
-  const withoutSource = new Set<string>();
-  const firstByKey = new Map<string, string | null>();
-
-  for (const {
-    content: { effects, ordinal },
-    source_id: id,
-  } of added) {
-    const first = effects.find(
-      ({ field }) => field === "first_name" && !isLeftOut(field),
-    );
-
-    const email = effects.find(({ field }) => emails.has(text.parse(field)));
-
-    const key =
-      first === undefined || email === undefined
-        ? String(ordinal)
-        : JSON.stringify([
-            first.value.trim().toLowerCase(),
-            email.value.trim().toLowerCase(),
-          ]);
-
-    const source = bindsSource ? id : null;
-
-    if (!firstByKey.has(key)) {
-      firstByKey.set(key, source);
-    }
-
-    if (source === null) {
-      withoutSource.add(key);
-    } else {
-      const keys = keysBySource.get(source) ?? new Set<string>();
-      keys.add(key);
-      keysBySource.set(source, keys);
-    }
-  }
-
-  const updates = rows.filter(writesToMatch);
-  const targets = new Map<string, string | null>();
-
-  for (const { source_id: source, record_id: target } of updates) {
-    if (!bindsSource || source === null) {
-      continue;
-    }
-
-    if (
-      keysBySource.has(source) ||
-      (targets.has(source) && targets.get(source) !== target)
-    ) {
-      return { new: 0, updates: 0, source_conflict: true };
-    }
-
-    targets.set(source, target);
-  }
-
-  const sources = [...keysBySource.values()];
-
-  const uncertain = sources.some(
-    (keys) => keys.size > 1 && [...keys].some((key) => withoutSource.has(key)),
+  const written = rows.filter(
+    (staged) => staged.planned === "new" || writesToMatch(staged),
   );
 
+  const people = written
+    .toSorted((one, other) => one.content.ordinal - other.content.ordinal)
+    .map((staged) => ({
+      person: staged.planned === "new" ? undefined : staged.record_id,
+      email: addressIn(staged, emails),
+      source: bindsSource ? (staged.source_id ?? undefined) : undefined,
+    }));
+
+  const sharedBy = (key: "email" | "source") => {
+    const found = new Map<string, Set<string | null | undefined>>();
+
+    for (const { person, [key]: value } of people) {
+      if (value !== undefined) {
+        found.set(value, (found.get(value) ?? new Set()).add(person));
+      }
+    }
+
+    return [...found.values()].filter((persons) => persons.size > 1);
+  };
+
+  if (sharedBy("source").length > 0) {
+    return { new: 0, updates: 0, source_conflict: true };
+  }
+
+  const additions = people.filter(({ person }) => person === undefined);
+  const byEmail = new Map<string, (typeof additions)[number]>();
+  const bySource = new Map<string, (typeof additions)[number]>();
+
+  for (const row of additions) {
+    if (row.email !== undefined && !byEmail.has(row.email)) {
+      byEmail.set(row.email, row);
+    }
+
+    if (row.source !== undefined && !bySource.has(row.source)) {
+      bySource.set(row.source, row);
+    }
+  }
+
+  const holderOf = ({ email }: (typeof additions)[number]) =>
+    email === undefined ? undefined : byEmail.get(email);
+
+  const boundOf = ({ source }: (typeof additions)[number]) =>
+    source === undefined ? undefined : bySource.get(source);
+
+  const isFirst = (row: (typeof additions)[number]) =>
+    (holderOf(row) ?? row) === row && (boundOf(row) ?? row) === row;
+
+  const addsNobody = (row: (typeof additions)[number]) => {
+    const holder = holderOf(row);
+    const other = boundOf(row);
+
+    return (
+      (other !== undefined && isFirst(other)) ||
+      (holder !== undefined &&
+        isFirst(holder) &&
+        (row.source === undefined || holder.source === undefined))
+    );
+  };
+
+  const isUncertain =
+    sharedBy("email").length > 0 ||
+    additions.some((row) => !isFirst(row) && !addsNobody(row));
+
   return {
-    new:
-      sources.filter((keys) =>
-        [...keys].some((key) => firstByKey.get(key) !== null),
-      ).length + [...firstByKey.values()].filter((id) => id === null).length,
-    ...(uncertain && { uncertain: true }),
-    updates: new Set(updates.map(({ record_id: id }) => id)).size,
+    new: additions.filter(isFirst).length,
+    ...(isUncertain && { uncertain: true }),
+    updates: new Set(
+      people.flatMap(({ person }) => (person === undefined ? [] : [person])),
+    ).size,
   };
 }
 
