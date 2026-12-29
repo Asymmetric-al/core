@@ -24,7 +24,7 @@ import { parseAsStringLiteral, useQueryStates } from "nuqs";
 import type { ReactNode } from "react";
 import { CRM_DUPLICATES_PAGE_META } from "@/components/table-page-meta";
 import { runDetached } from "../../../_lib/route-guards";
-import { crmPanelError } from "../../crm-display";
+import { crmPanelError, crmRefreshNotice } from "../../crm-display";
 import { DuplicatePairComparison } from "../duplicate-pair-comparison";
 import {
   buildDuplicatesListHref,
@@ -51,13 +51,15 @@ export default function CrmDuplicatePairPageClient() {
       readErrorStatus(query.error) === 404 ||
       readErrorStatus(query.error) === 400);
 
-  const panelError = isUnavailable
-    ? null
+  const onRetry = () => {
+    runDetached(query.refetch());
+  };
+
+  const notice = query.data
+    ? crmRefreshNotice(query.error, { resource: "comparison", onRetry })
     : crmPanelError(query.error, {
         resource: "this duplicate comparison",
-        onRetry: () => {
-          runDetached(query.refetch());
-        },
+        onRetry,
       });
 
   const title = query.data
@@ -68,22 +70,7 @@ export default function CrmDuplicatePairPageClient() {
 
   if (query.isPending) {
     bodyContent = <DuplicateComparisonSkeleton />;
-  } else if (panelError) {
-    bodyContent = (
-      <Alert variant="destructive">
-        <AlertCircle aria-hidden="true" />
-        <AlertTitle>{panelError.title}</AlertTitle>
-        <AlertDescription>
-          <p>{panelError.message}</p>
-          {panelError.onRetry ? (
-            <Button size="sm" variant="outline" onClick={panelError.onRetry}>
-              Retry
-            </Button>
-          ) : null}
-        </AlertDescription>
-      </Alert>
-    );
-  } else if (isUnavailable || !query.data) {
+  } else if (isUnavailable || (!query.data && !notice)) {
     bodyContent = (
       <div className="rounded-lg border bg-card">
         <Empty>
@@ -102,7 +89,25 @@ export default function CrmDuplicatePairPageClient() {
       </div>
     );
   } else {
-    bodyContent = <DuplicatePairComparison pair={query.data} />;
+    bodyContent = (
+      <div className="flex flex-col gap-4">
+        {notice ? (
+          <Alert variant={query.data ? "warning" : "destructive"}>
+            <AlertCircle aria-hidden="true" />
+            <AlertTitle>{notice.title}</AlertTitle>
+            <AlertDescription>
+              <p>{notice.message}</p>
+              {notice.onRetry ? (
+                <Button size="sm" variant="outline" onClick={notice.onRetry}>
+                  Retry
+                </Button>
+              ) : null}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {query.data ? <DuplicatePairComparison pair={query.data} /> : null}
+      </div>
+    );
   }
 
   return (

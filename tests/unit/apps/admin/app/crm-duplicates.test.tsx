@@ -1316,6 +1316,60 @@ describe("CrmDuplicatesPageClient list page", () => {
 });
 
 describe("CrmDuplicatePairPageClient detail page and CRM navigation", () => {
+  it("keeps the comparison and its field selection when a focus refresh fails, then retries", async () => {
+    getQueryClient().setDefaultOptions({ queries: { retryDelay: 0 } });
+    let fail = false;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        fail
+          ? Response.json({ error: "Server error" }, { status: 500 })
+          : Response.json(makePairDetail()),
+      ),
+    );
+
+    wrap(<CrmDuplicatePairPageClient />);
+    const grid = await screen.findByRole("grid");
+    fireEvent.click(screen.getByRole("button", { name: "Show all fields" }));
+
+    fail = true;
+    window.dispatchEvent(new Event("focus"));
+
+    await screen.findByText("Couldn't refresh comparison");
+    expect(screen.getByRole("grid")).toBe(grid);
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Couldn't refresh comparison")).toBeNull(),
+    );
+    expect(screen.getByRole("grid")).toBe(grid);
+  });
+
+  it.each([403, 404])(
+    "withdraws the comparison when a focus refresh returns %i",
+    async (status) => {
+      const fetchPair = vi.fn(async () =>
+        Response.json({ error: "Unavailable" }, { status }),
+      );
+
+      fetchPair.mockResolvedValueOnce(Response.json(makePairDetail()));
+      vi.stubGlobal("fetch", fetchPair);
+
+      wrap(<CrmDuplicatePairPageClient />);
+      await screen.findByRole("grid");
+      window.dispatchEvent(new Event("focus"));
+
+      await waitFor(() => expect(screen.queryByRole("grid")).toBeNull());
+      expect(fetchPair).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(/Jordan Hale/)).toBeNull();
+    },
+  );
+
   it("withdraws cached pair data when the duplicates list receives a 403 refusal", async () => {
     vi.stubGlobal(
       "fetch",
