@@ -633,6 +633,26 @@ const STRIPE_STUB = `window.Stripe = () => {
 };
 window.Stripe.version = "fixture";`;
 
+async function finishConfirmation(
+  page: Page,
+  pendingReads: number,
+  checkLayout: (step: string) => Promise<void>,
+) {
+  if (pendingReads === 5) {
+    const check = page.getByRole("button", { name: "Check again" });
+    await check.waitFor({ state: "visible", timeout: 35_000 });
+    await checkLayout("waiting");
+    await check.focus();
+    await page.keyboard.press("Enter");
+  }
+
+  const received = page.getByText("Your gift was received.");
+  await expect(received).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ has: received }),
+  ).toBeFocused();
+}
+
 for (const { width, theme, text } of [
   { width: 320, theme: "light", text: 100 },
   { width: 390, theme: "dark", text: 100 },
@@ -640,12 +660,15 @@ for (const { width, theme, text } of [
   { width: 1280, theme: "dark", text: 100 },
   { width: 390, theme: "light", text: 200 },
 ]) {
+  const pendingReads = width === 320 ? 5 : 1;
+
   test(`a donor starts a stopped monthly gift again by keyboard at ${width}px, ${theme}, with ${text}% text`, async ({
     page,
   }, testInfo) => {
     const errors: string[] = [];
     const asked: unknown[] = [];
     let notKnownYet = false;
+    const checks: unknown[] = [];
     const sent: unknown[] = [];
 
     page.on("pageerror", (error) => errors.push(error.message));
@@ -731,6 +754,16 @@ for (const { width, theme, text } of [
         }
 
         case "/api/checkout/config": {
+          if (new URL(request.url()).searchParams.get("read") === "payment") {
+            checks.push(request.postDataJSON());
+
+            return route.fulfill({
+              json: {
+                state: checks.length <= pendingReads ? "pending" : "paid",
+              },
+            });
+          }
+
           return route.fulfill({
             headers: { "X-Asym-Monthly-Start": "2027-01-20" },
             json: {
@@ -851,7 +884,16 @@ for (const { width, theme, text } of [
     await give.focus();
     await page.keyboard.press("Enter");
 
-    await expect(page.getByText("Your gift was received.")).toBeVisible();
+    await expect(
+      page.getByText(
+        "We're confirming your payment. You don't need to pay again.",
+      ),
+    ).toBeVisible();
+    await finishConfirmation(page, pendingReads, checkLayout);
+    expect(checks[0]).toMatchObject({ intakeId: NEXT_ID, monthly: true });
+    expect(checks).toEqual(
+      Array.from({ length: pendingReads + 1 }, () => checks[0]),
+    );
     expect(sent).toEqual([
       expect.objectContaining({
         lines: [{ fundId: FUND_ID, amountCents: 4000 }],

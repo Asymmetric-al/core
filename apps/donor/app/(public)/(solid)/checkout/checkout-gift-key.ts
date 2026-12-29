@@ -80,6 +80,8 @@ export type GiftClaim =
   | { state: "unstorable"; mayHavePayment: boolean };
 
 export type StoredPayment = {
+  intakeId?: string;
+  checking?: boolean;
   key: string;
   anchorDate?: string;
   fundTerms?: FundTerms[];
@@ -106,7 +108,11 @@ type StoredKeptKey = {
   owner?: string;
 };
 
-type StoredRecordPayload = StoredKey | StoredKeptKey | StoredPayment;
+type StoredRecordPayload =
+  | StoredKey
+  | StoredKeptKey
+  | StoredPayment
+  | { unmatched: true };
 
 type StoredJsonValue =
   | string
@@ -228,6 +234,21 @@ function removeStorageItem(storage: StorageLike | null, key: string): boolean {
   }
 }
 
+const returnMarker = (scope: string) =>
+  `asym.checkout.unmatched-return.${scope}`;
+
+export function hasUnmatchedReturn(tab: StorageLike | null, scope: string) {
+  return readJsonRecord(tab, returnMarker(scope))?.unmatched === true;
+}
+
+export function markUnmatchedReturn(tab: StorageLike | null, scope: string) {
+  write(tab, returnMarker(scope), { unmatched: true });
+}
+
+export function clearUnmatchedReturn(tab: StorageLike | null, scope: string) {
+  removeStorageItem(tab, returnMarker(scope));
+}
+
 export function forgetPayment(tab: StorageLike | null) {
   removeStorageItem(tab, GIFT_PAYMENT_STORAGE);
 }
@@ -276,6 +297,14 @@ export function rememberedPayment(
     publishableKey: held.publishableKey,
     target: isStoredTarget(held.target) ? held.target : null,
   };
+
+  if (isStoredString(held.intakeId)) {
+    payment.intakeId = held.intakeId;
+  }
+
+  if (held.checking === true) {
+    payment.checking = true;
+  }
 
   if (isStoredString(held.digest)) {
     payment.digest = held.digest;

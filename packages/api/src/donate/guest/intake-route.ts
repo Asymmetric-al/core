@@ -91,6 +91,17 @@ const restartTermsArgsSchema = z.object({
   p_group: z.string(),
 });
 
+const checkoutPaymentArgsSchema = z.object({
+  p_account_organization: z.string().nullable(),
+  p_fund_id: z.string().nullable(),
+  p_host: z.string(),
+  p_intake_id: z.string(),
+  p_key: z.string(),
+  p_missionary_id: z.string().nullable(),
+  p_monthly: z.boolean(),
+  p_user_id: z.string().nullable(),
+});
+
 const checkoutShownTermsArgsSchema = z.object({
   p_host: z.string(),
   p_source_site: z.string().nullable(),
@@ -143,6 +154,16 @@ async function runGuestIntakeRpc(
         rpcArgs(
           "begin_recurring_gift",
           beginRecurringGiftArgsSchema.parse(args),
+        ),
+      );
+    }
+
+    case "checkout_payment_state": {
+      return await client.rpc(
+        "checkout_payment_state",
+        rpcArgs(
+          "checkout_payment_state",
+          checkoutPaymentArgsSchema.parse(args),
         ),
       );
     }

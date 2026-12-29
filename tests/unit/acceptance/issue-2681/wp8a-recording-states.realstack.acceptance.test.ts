@@ -12,6 +12,12 @@ import {
   test,
 } from "vitest";
 
+import {
+  donorAssignment,
+  revoke,
+  suspend,
+  website,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
@@ -96,6 +102,65 @@ describe.skipIf(!ADMIN_URL)(
       return await work(db, event.id);
     }
 
+    it.each([
+      ["payment_intent.succeeded", "paid"],
+      ["payment_intent.canceled", "canceled"],
+      ["payment_intent.payment_failed", "pending"],
+    ] as const)(
+      "shows %s only on the matching checkout on its own site",
+      (type, state) =>
+        inTx(db, async () => {
+          const w = await rest2aWorld(db);
+          const key = randomUUID();
+
+          const first = begun(
+            await begin(db, { ...guest(w.hostsA.site, w.A), key }),
+          );
+
+          const pi = paymentIntent();
+          await recordReference(db, first.donation_id, pi);
+
+          const read = async (
+            attempt: string,
+            id = first.donation_id,
+            host = w.hostsA.site,
+            fund = w.A.fund,
+          ) => {
+            await role(db, "service_role");
+
+            const result = await db.query(
+              "SELECT public.checkout_payment_state($1,$2,$3,NULL,false,$4,NULL,NULL) AS state",
+              [host, attempt, id, fund],
+            );
+
+            await role(db, null);
+
+            return readText(readRow(result.rows[0]).state);
+          };
+
+          const event = await storeEvent(db, w.A, { pi, amount: AMOUNT, type });
+          await expect(read(key)).resolves.toBe("pending");
+          await expect(work(db, event.id)).resolves.toMatchObject({
+            outcome: "applied",
+          });
+          await expect(read(randomUUID())).resolves.toBe("pending");
+          await expect(read(key, randomUUID())).resolves.toBe("pending");
+          await expect(
+            read(key, first.donation_id, w.hostsB.site),
+          ).resolves.toBe("pending");
+          const otherSite = await website(db, w.A, false);
+          await expect(
+            read(key, first.donation_id, otherSite.host),
+          ).resolves.toBe("pending");
+          await expect(
+            read(key, first.donation_id, w.hostsA.site, w.feeA),
+          ).resolves.toBe("pending");
+          await expect(read(key)).resolves.toBe(state);
+          await suspend(db, w.A.tenant);
+          await expect(read(key)).resolves.toBe(state);
+        }),
+    );
+
     it.each(["suspended organization", "restricted account"])(
       "%s: the payment of an intake begun while it was active is applied, with one observation and one staged gift waiting for staff review, while a new intake is refused and writes nothing",
       (state) =>
@@ -159,7 +224,15 @@ describe.skipIf(!ADMIN_URL)(
           email: login.email,
         });
 
+        const assignment = await donorAssignment(db, w.A.tenant, login.user);
+        await donorAssignment(db, w.B.tenant, login.user);
+        const other = await person(db, w.A);
+        await donorAssignment(db, w.A.tenant, other.user);
+
+        const key = randomUUID();
+
         const r: GiftRequest = {
+          key,
           host: w.hostsA.home,
           surface: "donor_account",
           lines: [{ fund: w.A.fund, amount: AMOUNT }],
@@ -179,6 +252,40 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "applied",
           donor_id: donorId,
         });
+
+        const read = async (
+          attempt = key,
+          actor = login.user,
+          fund = w.A.fund,
+          id = g.donation_id,
+          accountOrganization: string | null = null,
+        ) => {
+          await role(db, "service_role");
+
+          const state = await db.query(
+            "SELECT public.checkout_payment_state($1,$2,$3,$4,false,$5,NULL,$6) AS state",
+            [r.host, attempt, id, actor, fund, accountOrganization],
+          );
+
+          await role(db, null);
+
+          return readText(readRow(state.rows[0]).state);
+        };
+
+        await expect(read(randomUUID())).resolves.toBe("pending");
+        await expect(read(key, other.user)).resolves.toBe("pending");
+        await expect(read(key, login.user, w.feeA)).resolves.toBe("pending");
+        await expect(
+          read(key, login.user, w.A.fund, randomUUID()),
+        ).resolves.toBe("pending");
+        await expect(read()).resolves.toBe("paid");
+        await expect(
+          read(key, login.user, w.A.fund, g.donation_id, w.A.tenant),
+        ).resolves.toBe("paid");
+        await expect(
+          read(key, login.user, w.A.fund, g.donation_id, w.B.tenant),
+        ).resolves.toBe("pending");
+
         const after = await identityRows(db, w.A.tenant);
         expect(after.links).toEqual(before.links);
         expect(
@@ -188,6 +295,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(after.donors.find((d) => d.id === donorId)).toMatchObject({
           profile_id: null,
         });
+        await role(db, null);
+        await suspend(db, w.A.tenant);
+        await expect(read()).resolves.toBe("paid");
+        await revoke(db, assignment);
+        await expect(read()).resolves.toBe("pending");
       }));
 
     it("a payment event whose last claim's lease ran out is dead-lettered on the next claim and raises one high-urgency task linked to the event (plan:1156)", () =>

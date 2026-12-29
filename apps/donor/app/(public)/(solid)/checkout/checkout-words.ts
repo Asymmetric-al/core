@@ -84,13 +84,15 @@ export const CHECKOUT_WORDS = {
     "Your bank's card check wasn't finished, so your card wasn't charged. Giving here is unavailable right now.",
   accountChanged:
     "This ministry's payment details changed while you were giving. Nothing was charged. Reload this page to give.",
-  pending: "Your payment is processing. You don't need to keep this page open.",
+  pending: "We're confirming your payment. You don't need to pay again.",
   cancelled:
     "The card check was cancelled, so your card wasn't charged. You can try again.",
   cancelledUnavailable:
     "The card check was cancelled, so your card wasn't charged. Giving here is unavailable right now.",
   lostConnection:
     "We lost the connection before we could confirm your payment. Reload this page to see whether your gift went through before you try again.",
+  stillConfirming:
+    "We're still confirming your payment. Please don't pay again. Check again in a few minutes, or check your card or bank statement.",
   monthly: "Give monthly",
   scheduleChanged:
     "The start date has changed. Review the new monthly gift dates, then choose Give to continue.",
@@ -250,7 +252,7 @@ export function repeatPromptWords(
 
   const said =
     prompt.state === "paid"
-      ? `We received a ${earlier} gift to ${recipient} ${when}.`
+      ? `You started a ${earlier} gift to ${recipient} ${when}.`
       : `A ${earlier} gift to ${recipient} from ${when} is still processing.`;
 
   return {
@@ -622,14 +624,22 @@ export function unpaidAndUnavailable(notice: CheckoutNotice): string | null {
   return UNPAID_AND_UNAVAILABLE.get(notice.text) ?? null;
 }
 
+export type PaymentResult = "paid" | "canceled" | "waiting";
+
+export function confirmationWords(result: PaymentResult, replayed = false) {
+  if (result === "paid") {
+    return replayed ? CHECKOUT_WORDS.alreadyReceived : CHECKOUT_WORDS.received;
+  }
+
+  return result === "canceled"
+    ? CHECKOUT_WORDS.paymentCancelled
+    : CHECKOUT_WORDS.stillConfirming;
+}
+
 export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
   const { status } = payment;
 
-  if (status === "succeeded") {
-    return { tone: "success", text: CHECKOUT_WORDS.received };
-  }
-
-  if (status === "processing") {
+  if (FINAL_STATES.has(status)) {
     return { tone: "info", text: CHECKOUT_WORDS.pending };
   }
 

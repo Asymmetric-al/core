@@ -193,11 +193,13 @@ export function SealedIntakeView({ intakeId }: { intakeId: string }) {
   const pages = query.data?.pages ?? [];
   const intake = pages.at(-1);
 
-  const clock = useEmergencyClock(
-    intake?.standing === "emergency"
-      ? (intake.people.find((person) => person.is_you)?.until ?? null)
-      : null,
-  );
+  const emergency = intake?.standing === "emergency";
+
+  const until = emergency
+    ? (intake.people.find((person) => person.is_you)?.until ?? null)
+    : null;
+
+  const clock = useEmergencyClock(until);
 
   if (query.isPending) {
     return (
@@ -212,7 +214,11 @@ export function SealedIntakeView({ intakeId }: { intakeId: string }) {
     return <CareNoAccessState title={TITLE} />;
   }
 
-  if (isSealedCareRefused(query.error) || clock.over) {
+  if (
+    isSealedCareRefused(query.error) ||
+    clock.over ||
+    (emergency && until === null)
+  ) {
     return <IntakeUnavailable />;
   }
 
@@ -245,7 +251,7 @@ export function SealedIntakeView({ intakeId }: { intakeId: string }) {
       actions={<IntakeActions intake={intake} />}
     >
       <div className="flex flex-col gap-6">
-        {intake.standing === "emergency" ? (
+        {emergency ? (
           <Alert variant="warning" role="note">
             <ShieldAlert aria-hidden="true" />
             <AlertTitle>Emergency access is on</AlertTitle>

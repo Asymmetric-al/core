@@ -606,6 +606,8 @@ function checkoutResponse({ status, body }: Answer, extra?: HeadersInit) {
 }
 
 let calls: Call[] = [];
+let paymentReads: Call[] = [];
+let paymentAnswers: string[] = [];
 let donateAnswers: Answer[] = [];
 let restartAnswers: Answer[] = [];
 let configAnswer: Answer & { headers?: HeadersInit };
@@ -767,6 +769,8 @@ const unexpected: string[] = [];
 
 beforeEach(() => {
   calls = [];
+  paymentReads = [];
+  paymentAnswers = ["paid"];
   verified = new Set();
   completedKeys = new Set();
   completeNextKey = false;
@@ -819,6 +823,7 @@ beforeEach(() => {
         ![
           "GET /api/auth/session",
           "POST /api/checkout/config",
+          "POST /api/checkout/config?read=payment",
           "POST /api/checkout/restart",
           "POST /api/donate",
           "POST /api/donate/recurring",
@@ -832,6 +837,17 @@ beforeEach(() => {
       const body = requestBody.parse(
         JSON.parse(z.string().parse(init?.body ?? "{}")),
       );
+
+      if (url === "/api/checkout/config?read=payment") {
+        paymentReads.push({ url, body });
+
+        const state =
+          paymentAnswers.length > 1
+            ? paymentAnswers.shift()
+            : paymentAnswers[0];
+
+        return Response.json({ state });
+      }
 
       calls.push({ url, body });
 
@@ -1126,6 +1142,259 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       currency: "usd",
       allowedPaymentMethodTypes: ["card"],
     });
+  });
+
+  it("waits for Core after browser success and checks the same gift on reload", async () => {
+    paymentAnswers = ["pending", "paid"];
+    const first = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(
+      "We're confirming your payment. You don't need to pay again.",
+    );
+    await waitFor(() => expect(paymentReads).toHaveLength(1));
+    expect(screen.queryByText(CHECKOUT_WORDS.received)).toBeNull();
+    expect(screen.queryByText("Give again")).toBeNull();
+    expect(paymentReads[0]?.body).toEqual({
+      key: donates()[0]?.body.key,
+      intakeId: "i-1",
+      monthly: false,
+      target: { kind: "fund", id: FUND },
+    });
+    await screen.findByText(CHECKOUT_WORDS.received, {}, { timeout: 3000 });
+    expect(paymentReads).toHaveLength(2);
+    first.unmount();
+    paymentAnswers = ["pending", "paid"];
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(CHECKOUT_WORDS.pending);
+    await screen.findByText(CHECKOUT_WORDS.received, {}, { timeout: 3000 });
+    expect(paymentReads).toHaveLength(4);
+    expect(
+      paymentReads.every(({ body }) => body.key === donates()[0]?.body.key),
+    ).toBe(true);
+    expect(stripe.confirms).toHaveLength(1);
+    expect(donates()).toHaveLength(1);
+  });
+
+  it("when the wait ends, Check again asks about the same payment without a second charge", async () => {
+    let release!: () => void;
+    stripe.confirmGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    paymentAnswers = ["pending"];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await waitFor(() => expect(stripe.confirms).toHaveLength(1));
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await act(async () => {
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(screen.getByText(CHECKOUT_WORDS.stillConfirming)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(paymentReads).toHaveLength(5);
+    paymentAnswers = ["paid"];
+    await act(async () => {
+      const check = screen.getByRole("button", { name: "Check again" });
+      check.focus();
+      fireEvent.click(check);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText(CHECKOUT_WORDS.received)).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByText(CHECKOUT_WORDS.received).closest('[role="status"]'),
+    );
+    expect(paymentReads).toHaveLength(6);
+    expect(paymentReads.at(-1)).toEqual(paymentReads[0]);
+    expect(donates()).toHaveLength(1);
+    expect(stripe.confirms).toHaveLength(1);
+  });
+
+  it.each(["deadline", "Check again"])(
+    "restores a failed processing payment at %s with the same key",
+    async (when) => {
+      let release!: () => void;
+      stripe.confirmGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      stripe.outcomes = ["processing"];
+      paymentAnswers = ["pending"];
+      render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await waitFor(() => expect(stripe.confirms).toHaveLength(1));
+
+      const key = donates()[0]?.body.key;
+
+      const decline = () =>
+        stripe.intents.set(SECRET, {
+          status: "requires_payment_method",
+          last_payment_error: { type: "card_error", code: "card_declined" },
+        });
+
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      await act(async () => {
+        release();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText(CHECKOUT_WORDS.pending)).toBeTruthy();
+
+      if (when === "deadline") {
+        decline();
+      }
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(25_000);
+      });
+
+      if (when === "Check again") {
+        decline();
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+          await vi.advanceTimersByTimeAsync(0);
+        });
+      }
+
+      vi.useRealTimers();
+      const reason = await screen.findByText(CHECKOUT_WORDS.declined);
+
+      expect(document.activeElement === reason.closest('[role="alert"]')).toBe(
+        when === "Check again",
+      );
+      expect(stripe.confirms).toHaveLength(1);
+      paymentAnswers = ["paid"];
+      await waitFor(() =>
+        expect(giveButton()).not.toHaveProperty("disabled", true),
+      );
+      fireEvent.click(giveButton());
+      await screen.findByText(CHECKOUT_WORDS.received);
+      expect(
+        stripe.confirms.map((confirmation) => confirmation.clientSecret),
+      ).toEqual([SECRET, SECRET]);
+      expect(donates()).toHaveLength(1);
+      expect(paymentReads.at(-1)?.body.key).toBe(key);
+    },
+  );
+
+  it.each([
+    [
+      "requires_payment_method",
+      "payment_intent_authentication_failure",
+      CHECKOUT_WORDS.cancelled,
+    ],
+    ["requires_payment_method", "card_declined", CHECKOUT_WORDS.declined],
+    ["requires_action", "", CHECKOUT_WORDS.cardCheckUnfinished],
+    ["canceled", "", CHECKOUT_WORDS.paymentCancelled],
+  ])(
+    "reads a bank return with memory on %s %s",
+    async (status, code, words) => {
+      stripe.outcomes = ["lost"];
+      const view = render(<CheckoutPageClient {...props()} />);
+      await fillAndGive();
+      await screen.findByText(CHECKOUT_WORDS.lostConnection);
+      view.unmount();
+      newPage();
+      stripe.intents.set(SECRET, {
+        status,
+        last_payment_error: code ? { type: "card_error", code } : null,
+      });
+      paymentAnswers = ["pending"];
+      window.history.replaceState(
+        {},
+        "",
+        `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}&redirect_status=failed`,
+      );
+      render(<CheckoutPageClient {...props()} />);
+      await screen.findByText(words);
+      expect(paymentReads).toEqual([]);
+      expect(giveButton()).toBeTruthy();
+      expect(donates()).toHaveLength(1);
+    },
+  );
+
+  it("on reload reads a processing payment again and lets the donor correct a failed card check", async () => {
+    stripe.outcomes = ["processing"];
+    paymentAnswers = ["pending"];
+    const view = render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.pending);
+    view.unmount();
+    newPage();
+    stripe.intents.set(SECRET, { status: "requires_action" });
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(CHECKOUT_WORDS.cardCheckUnfinished);
+    expect(giveButton()).toBeTruthy();
+    expect(stripe.retrieved).toHaveLength(1);
+    expect(paymentReads).toHaveLength(1);
+    expect(donates()).toHaveLength(1);
+  });
+
+  it("asks Core after a bank return even when the held payment cannot be read", async () => {
+    const view = render(<CheckoutPageClient {...props()} />);
+    stripe.outcomes = ["lost"];
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.lostConnection);
+    view.unmount();
+    newPage();
+    stripe.retrieveGate = Promise.reject(new Error("unavailable"));
+    stripe.retrieveGate.catch(() => undefined);
+    window.history.replaceState(
+      {},
+      "",
+      `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}`,
+    );
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(CHECKOUT_WORDS.received);
+    expect(paymentReads).toHaveLength(1);
+    expect(donates()).toHaveLength(1);
+  });
+
+  it("after processing, only Core can confirm cancellation and allow a fresh start", async () => {
+    stripe.outcomes = ["processing"];
+    paymentAnswers = ["pending", "canceled"];
+    render(<CheckoutPageClient {...props()} />);
+    await fillAndGive();
+    await screen.findByText(CHECKOUT_WORDS.pending);
+    expect(screen.queryByRole("button", { name: /again/i })).toBeNull();
+    await screen.findByText(
+      CHECKOUT_WORDS.paymentCancelled,
+      {},
+      { timeout: 3000 },
+    );
+    expect(screen.queryByText(CHECKOUT_WORDS.received)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+    await screen.findByLabelText("Email");
+    expect(donates()).toHaveLength(1);
+  });
+
+  it("does not take another payment on a bank return without the saved attempt", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      `/checkout?fund_id=${FUND}&payment_intent_client_secret=${SECRET}&redirect_status=succeeded`,
+    );
+    const view = render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(CHECKOUT_WORDS.stillConfirming);
+    expect(window.location.search).toBe(`?fund_id=${FUND}`);
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    expect(paymentReads).toEqual([]);
+    expect(stripe.confirms).toEqual([]);
+    expect(JSON.stringify(window.sessionStorage)).not.toContain(SECRET);
+    view.unmount();
+    newPage();
+    render(<CheckoutPageClient {...props()} />);
+    await screen.findByText(CHECKOUT_WORDS.stillConfirming);
+    expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Start a new gift" }));
+    await screen.findByLabelText("Email");
+    expect(stripe.confirms).toEqual([]);
   });
 
   it("creates the gift only on Give, with a gift key, and confirms on the same page with the e-mail and name typed", async () => {
@@ -2495,6 +2764,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         GIFT_PAYMENT_STORAGE,
         JSON.stringify({
           key: "k-held",
+          intakeId: "i-1",
           clientSecret: SECRET,
           account: "acct_1",
           publishableKey: "pk_test_1",
@@ -2734,7 +3004,7 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
     ["succeeded", "Your gift was received."],
     [
       "processing",
-      "Your payment is processing. You don't need to keep this page open.",
+      "We're confirming your payment. You don't need to pay again.",
     ],
   ])(
     "a 409 for a key whose payment this tab holds in a final state (%s) shows that state",
@@ -2754,6 +3024,7 @@ describe("AL-2681 B fix round X4: one gift, one key", () => {
       );
       await fillAndGive();
       await screen.findByText(/We lost the connection/);
+      paymentAnswers = [status === "processing" ? "pending" : "paid"];
       stripe.intents.set(SECRET, { status });
       fireEvent.click(giveButton());
       await expect(screen.findByText(sentence)).resolves.toBeTruthy();
@@ -3000,6 +3271,7 @@ describe("AL-2681 B fix round X7: the page says what happened to the payment, an
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
         key: "k-held",
+        intakeId: "i-1",
         clientSecret: SECRET,
         account: "acct_held",
         publishableKey: "pk_test_held",
@@ -3125,6 +3397,7 @@ describe("AL-2681 B fix round X8: a client secret never stays in the address", (
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
         key: "k-held",
+        intakeId: "i-1",
         clientSecret: SECRET,
         account: "acct_1",
         publishableKey: "pk_test_1",
@@ -3141,6 +3414,8 @@ describe("AL-2681 B fix round X8: a client secret never stays in the address", (
     await expect(
       screen.findByText("Your gift was received."),
     ).resolves.toBeTruthy();
+    expect(stripe.retrieved).toHaveLength(1);
+    expect(paymentReads).toHaveLength(1);
     expect(window.location.search).toBe(`?fund_id=${FUND}`);
   });
 });
@@ -3293,6 +3568,7 @@ describe("AL-2681 closing round Q5: 'unavailable' says 'nothing was charged' onl
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
         key: "k-held",
+        intakeId: "i-1",
         clientSecret: SECRET,
         account: "acct_held",
         publishableKey: "pk_test_held",
@@ -3344,6 +3620,7 @@ describe("AL-2681 closing round Q6: smaller things", () => {
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
         key: "k-held",
+        intakeId: "i-1",
         clientSecret: SECRET,
         account: "acct_1",
         publishableKey: "pk_test_1",
@@ -3541,6 +3818,7 @@ describe("AL-2681 bounded addition R2: a held payment belongs to one gift, acros
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
         key: "k-held-b",
+        intakeId: "i-1",
         clientSecret: SECRET,
         account: "acct_held",
         publishableKey: "pk_test_held",
@@ -3657,6 +3935,7 @@ describe("AL-2681 bounded addition R3: a cancelled payment is cancelled everywhe
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
         key: "k-held",
+        intakeId: "i-1",
         clientSecret: SECRET,
         account: "acct_1",
         publishableKey: "pk_test_1",
@@ -4280,11 +4559,12 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
   });
 
   it("S4: a payment left processing is not a known outcome: a later failed config read for the designation says we could not confirm", async () => {
+    paymentAnswers = ["pending"];
     stripe.outcomes = ["processing"];
     const first = render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
     await screen.findByText(
-      "Your payment is processing. You don't need to keep this page open.",
+      "We're confirming your payment. You don't need to pay again.",
     );
     first.unmount();
     window.sessionStorage.clear();
@@ -4424,8 +4704,7 @@ describe("AL-2681 part C fix round F4: no fallback to 'wasn't charged' when a pa
 });
 
 describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page", () => {
-  const PENDING =
-    "Your payment is processing. You don't need to keep this page open.";
+  const PENDING = "We're confirming your payment. You don't need to pay again.";
 
   const NOT_STARTED =
     "Your payment didn't start, and your card wasn't charged. Please try again.";
@@ -4444,6 +4723,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
         key,
+        intakeId: "i-1",
         clientSecret: secret,
         account: "acct_held",
         publishableKey: "pk_test_held",
@@ -4457,6 +4737,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
     });
 
   it("item 62: a payment left processing offers no Give again, and its key and the tab's payment stay", async () => {
+    paymentAnswers = ["pending"];
     stripe.outcomes = ["processing"];
     render(<CheckoutPageClient {...props()} />);
     await fillAndGive();
@@ -4468,6 +4749,7 @@ describe("AL-2681 part C item zero: items 57, 62 to 64 and 67 to 69 on the page"
 
   it("item 62: a restored payment that is processing offers no Give again either", async () => {
     holdPayment(SECRET);
+    paymentAnswers = ["pending"];
     stripe.intents.set(SECRET, { status: "processing" });
     render(<CheckoutPageClient {...props()} />);
     await screen.findByText(PENDING);
@@ -5078,7 +5360,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about fir
     donateAnswers = [paidPause];
     const panel = await signedInGive();
     expect(panel.textContent).toMatch(
-      /We received a \$25(\.00)? gift to this fund about 5 minutes ago\. This page hasn't taken another payment\. Would you like to give \$25(\.00)? again\?/,
+      /You started a \$25(\.00)? gift to this fund about 5 minutes ago\. This page hasn't taken another payment\. Would you like to give \$25(\.00)? again\?/,
     );
     expect(
       within(panel).getByRole("button", { name: /^Give \$25(\.00)? again$/ }),
@@ -5093,7 +5375,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about fir
       .getAllByRole("status")
       .find((el) => el.getAttribute("aria-live") === "polite");
 
-    expect(status?.textContent).toMatch(/We received a \$25/);
+    expect(status?.textContent).toMatch(/You started a \$25/);
     expect(giveButton()).toHaveProperty("disabled", true);
     expect(stripe.confirms).toEqual([]);
     expect(donates()).toHaveLength(1);
@@ -5505,7 +5787,7 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
     donateAnswers = [paidPause];
     const withheld = await signedInGive({ link: workerLink });
     expect(withheld.textContent).toMatch(
-      /We received a \$25(\.00)? gift to this missionary about 5 minutes ago\./,
+      /You started a \$25(\.00)? gift to this missionary about 5 minutes ago\./,
     );
     freshPage();
     configWith({ recipientName: "Field\u0007 Team\u009B North" });
@@ -7431,6 +7713,7 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
       GIFT_PAYMENT_STORAGE,
       JSON.stringify({
         key: "earlier-key",
+        intakeId: "i-1",
         clientSecret: SECRET,
         account: "acct_1",
         publishableKey: "pk_test_1",
@@ -8534,6 +8817,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
   it("stays with a payment that may still be open after the browser's Back", async () => {
     onTestFinished(await setupCheckoutSessionSignal());
     answers(terms, { ...terms, restartedAs: [begun] });
+    paymentAnswers = ["pending"];
     stripe.outcomes = ["processing"];
     open();
     await give();
@@ -8550,6 +8834,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
   it("keeps the way to a payment that may still be open, whatever the donor chooses after the browser's Back", async () => {
     onTestFinished(await setupCheckoutSessionSignal());
     answers(terms, { ...terms, restartedAs: [running] });
+    paymentAnswers = ["pending"];
     stripe.outcomes = ["processing"];
     open();
     await give();

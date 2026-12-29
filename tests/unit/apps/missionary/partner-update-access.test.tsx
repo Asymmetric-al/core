@@ -1062,7 +1062,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       await act(async () =>
         refresh.resolve(new Response(null, { status: 500 })),
       );
-      await screen.findByRole("button", { name: "Try again" });
+      await screen.findByRole("button", { name: "Retry" });
       const { menu } = await openMenu();
       expect(
         within(menu).getByRole("menuitem", { name: action }),

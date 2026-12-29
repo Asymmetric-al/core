@@ -38,7 +38,7 @@ import { getActivityUnavailableReason } from "./donors-page-model";
 import { fadeInUp, smoothTransition } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
-import type { Activity } from "./donor-types";
+import type { Activity, Donor } from "./donor-types";
 
 function activityDay({ type, date }: Activity) {
   const day =
@@ -49,9 +49,9 @@ function activityDay({ type, date }: Activity) {
   return day || "Date unavailable";
 }
 
-export function DonorsPageDetailOverview() {
+export function DonorsPageDetailOverview({ donor }: { donor?: Donor }) {
   const view = useDonorsPageViewFields();
-  const { selected: selectedDonor } = view.donors;
+  const selectedDonor = donor ?? view.donors.selected;
   const { noteComposer } = view;
   const noteRef = React.useRef<HTMLTextAreaElement>(null);
   const postRef = React.useRef<HTMLButtonElement>(null);

@@ -53,6 +53,8 @@ type Page = {
   listMark?: string | null;
 };
 
+type Answer = Page | Response;
+
 const giver = createPartner("giver", "Grace Giver", {
   own_partner: false,
   can_edit: false,
@@ -104,7 +106,7 @@ function listed() {
 }
 
 async function openPartners(
-  answer: (offset: number) => Page | Promise<Page>,
+  answer: (offset: number) => Answer | Promise<Answer>,
   {
     search = "",
     saveNote,
@@ -128,7 +130,7 @@ async function openPartners(
     return offset === undefined
       ? undefined
       : Promise.resolve(read(Number(offset))).then((page) =>
-          Response.json(page),
+          page instanceof Response ? page : Response.json(page),
         );
   });
 
@@ -278,6 +280,99 @@ describe("Partners reads its list again", () => {
     await screen.findByText("Asked not to be contacted");
     expect(read).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
+  });
+});
+
+describe("Partners when reading its list again fails", () => {
+  const OUTDATED = "Couldn’t refresh your partners";
+
+  const refused = (status: number) =>
+    Response.json({ error: "Unavailable" }, { status });
+
+  beforeEach(() => {
+    const list = ["donors", "missionary", "missionary-1", "redacted"];
+    getQueryClient().setQueryDefaults(list, { retry: false });
+    onTestFinished(() =>
+      getQueryClient().setQueryDefaults(list, { retry: undefined }),
+    );
+  });
+
+  it.each([
+    ["is refused with 401", () => refused(401)],
+    ["is refused with 403", () => refused(403)],
+    [
+      "comes without the name",
+      () => onePage([createPartner("other", "Olive Other", {})]),
+    ],
+  ])(
+    "keeps a name after a 503, and takes it away, also from the open partner, once an answer %s",
+    async (_what, last) => {
+      const other = createPartner("other", "Olive Other", {});
+      let answer = (): Answer => onePage([giver, other]);
+      await openPartners(() => answer());
+      press("Open giver");
+      await screen.findByRole("link", { name: "Email" });
+
+      answer = () => refused(503);
+      later(STALE_AFTER);
+      await comeBack();
+      await screen.findByText(OUTDATED);
+      expect(listed()).toBe("giver other");
+      expect(
+        screen.getByRole("link", { name: "Email" }).getAttribute("href"),
+      ).toBe("mailto:giver@example.test");
+      expect(document.body.textContent).toContain("Grace Giver");
+
+      answer = last;
+      press("Retry");
+      await waitFor(() => expect(listed()?.split(" ")).not.toContain("giver"));
+      await waitFor(() =>
+        expect(document.body.textContent).not.toContain("Grace Giver"),
+      );
+      expect(document.body.innerHTML).not.toContain("giver@example.test");
+      expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
+      expect(screen.queryByText(OUTDATED)).toBeNull();
+    },
+  );
+
+  it("keeps an open partner whom a changing list missed after a 503, and takes them away after a 403", async () => {
+    let step: "calm" | "missed" | "unavailable" | "refused" = "calm";
+
+    await openPartners(
+      (offset) => {
+        if (step === "missed" && offset === 50) {
+          step = "unavailable";
+
+          return pageOf(people.slice(1), "two", offset);
+        }
+
+        if (step === "unavailable") {
+          return refused(503);
+        }
+
+        return step === "refused"
+          ? refused(403)
+          : pageOf(people, "one", offset);
+      },
+      { search: "partner=p50" },
+    );
+
+    await screen.findByLabelText("Activity note");
+
+    step = "missed";
+    later(STALE_AFTER);
+    await comeBack();
+    await screen.findByText(OUTDATED);
+    expect(listed()?.split(" ")).not.toContain("p50");
+    expect(document.body.textContent).toContain("Partner 50");
+
+    step = "refused";
+    press("Retry");
+    await waitFor(() => expect(listed()).toBe(""));
+    await waitFor(() =>
+      expect(document.body.textContent).not.toContain("Partner 50"),
+    );
+    expect(document.body.innerHTML).not.toContain("p50@example.test");
   });
 });
 

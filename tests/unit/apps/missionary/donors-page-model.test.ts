@@ -273,7 +273,7 @@ describe("donors page model helpers", () => {
 });
 
 describe("nextPartnerLinkStep", () => {
-  const loaded = { isLoading: false, hasError: false, isLoadingMore: false };
+  const loaded = { isLoading: false, hasError: false, isFetching: false };
 
   it("waits while the list is still loading or has failed", () => {
     expect(
@@ -290,11 +290,25 @@ describe("nextPartnerLinkStep", () => {
         hasMore: true,
       }),
     ).toBe("wait");
+    expect(
+      nextPartnerLinkStep("p-9", ["p-1"], {
+        ...loaded,
+        hasError: true,
+        hasMore: true,
+      }),
+    ).toBe("wait");
   });
 
   it("opens a partner who is already loaded", () => {
     expect(
       nextPartnerLinkStep("p-2", ["p-1", "p-2"], { ...loaded, hasMore: true }),
+    ).toBe("open");
+    expect(
+      nextPartnerLinkStep("p-2", ["p-1", "p-2"], {
+        ...loaded,
+        hasError: true,
+        hasMore: true,
+      }),
     ).toBe("open");
   });
 
@@ -306,7 +320,7 @@ describe("nextPartnerLinkStep", () => {
       nextPartnerLinkStep("p-99", ["p-1"], {
         ...loaded,
         hasMore: true,
-        isLoadingMore: true,
+        isFetching: true,
       }),
     ).toBe("wait");
   });

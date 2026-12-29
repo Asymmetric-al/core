@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cookieBound = vi.hoisted(() =>
@@ -107,4 +108,184 @@ describe("AL-2681 part 2a fix round F4: the config read is anonymous", () => {
 
     expect(calls).toEqual([expected, expected]);
   });
+});
+
+describe("checkout payment read", () => {
+  const actor = {
+    user_id: randomUUID(),
+    email: null,
+    email_confirmed: false,
+  };
+
+  const key = randomUUID();
+  const intakeId = randomUUID();
+  const host = "give.asymmetric.al";
+  const worker = randomUUID();
+
+  function request(
+    name: string,
+    payload: {
+      key: string;
+      intakeId: string;
+      monthly: boolean;
+      target: { kind: string; id: string };
+      actor?: typeof actor;
+    },
+  ) {
+    return new Request(`https://${name}/api/checkout/config?read=payment`, {
+      method: "POST",
+      headers: {
+        host: name,
+        "content-type": "application/json",
+        "x-forwarded-for": "198.51.100.4",
+      },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  it.each(["signed in", "signed out"])(
+    "reads only this monthly payment without spending an intake attempt (%s)",
+    async (session) => {
+      const { createPaymentStateHandler } =
+        await import("../../../../../packages/api/src/donate/guest/payment-handler");
+
+      const signed = session === "signed in";
+      const commands: unknown[] = [];
+
+      const read = createPaymentStateHandler({
+        enabled: () => true,
+        resolveActor: async () => (signed ? actor : null),
+        rpc: () => async (name, args) => {
+          commands.push([name, args]);
+
+          return { data: "paid", error: null };
+        },
+      });
+
+      const response = await read(
+        request(host, {
+          key,
+          intakeId,
+          monthly: true,
+          target: { kind: "missionary", id: worker },
+        }),
+      );
+
+      expect(commands).toEqual(
+        signed
+          ? [
+              [
+                "checkout_payment_state",
+                {
+                  p_host: host,
+                  p_key: key,
+                  p_intake_id: intakeId,
+                  p_account_organization: null,
+                  p_monthly: true,
+                  p_user_id: actor.user_id,
+                  p_fund_id: null,
+                  p_missionary_id: worker,
+                },
+              ],
+            ]
+          : [],
+      );
+      await expect(response.json()).resolves.toEqual({
+        state: signed ? "paid" : "pending",
+      });
+      expect(response.headers.get("cache-control")).toContain("no-store");
+    },
+  );
+
+  it.each([
+    "paid",
+    "canceled",
+    "pending",
+    "unexpected",
+    "closed",
+    "invalid",
+    "oversize",
+    "undeclared",
+  ])(
+    "passes the complete guest attempt and returns only its recorded state (%s)",
+    async (answer) => {
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-checkout");
+
+      if (answer === "closed") {
+        vi.stubEnv("GUEST_GIVING_ENABLED", "");
+      }
+
+      const requests: unknown[] = [];
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const sent = new Request(input, init);
+          requests.push([new URL(sent.url).pathname, await sent.json()]);
+
+          return Response.json(answer);
+        },
+      );
+
+      const { POST } =
+        await import("../../../../../packages/api/src/donate/guest/config-route");
+
+      const site = `give-${randomUUID()}.example.test`;
+
+      const body = {
+        key,
+        intakeId,
+        monthly: false,
+        target: { kind: "fund", id: FUND },
+      };
+
+      const incoming = request(
+        site,
+        answer === "invalid" ? { ...body, actor } : body,
+      );
+
+      if (answer === "oversize") {
+        incoming.headers.set("content-length", "1000000");
+      }
+
+      const response = await POST(
+        answer === "undeclared"
+          ? new Request(incoming, {
+              method: "POST",
+              body: " ".repeat(1024) + JSON.stringify(body),
+            })
+          : incoming,
+      );
+
+      expect(requests).toEqual(
+        ["invalid", "closed", "oversize", "undeclared"].includes(answer)
+          ? []
+          : [
+              [
+                "/rest/v1/rpc/checkout_payment_state",
+                {
+                  p_host: site,
+                  p_key: key,
+                  p_intake_id: intakeId,
+                  p_account_organization: null,
+                  p_monthly: false,
+                  p_user_id: null,
+                  p_fund_id: FUND,
+                  p_missionary_id: null,
+                },
+              ],
+            ],
+      );
+      expect(response.status).toBe(answer === "closed" ? 503 : 200);
+      await expect(response.json()).resolves.toEqual(
+        answer === "closed"
+          ? { error: "giving_unavailable" }
+          : {
+              state:
+                answer === "paid" || answer === "canceled" ? answer : "pending",
+            },
+      );
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(cookieBound).not.toHaveBeenCalled();
+    },
+  );
 });

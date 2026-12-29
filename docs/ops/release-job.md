@@ -2039,30 +2039,40 @@ before the migration with the first release's apps.
 Roll back search without accents (`20270357366401`) last. Before it, roll back
 each of these that is in effect, in this order:
 
-1. the support source search (`20270357366585`);
-2. the note author on a person's record (`20270357366584`);
-3. person-record notes (`20270357366546`);
-4. search page limits (`20270357366544`);
-5. the Imports list outcomes (`20270357366526`), only if add-only imports is to
+1. names keep their joiners (`20270357366597`);
+2. the support source search (`20270357366585`);
+3. the note author on a person's record (`20270357366584`);
+4. givers read partner updates (`20270357366576`);
+5. person-record notes (`20270357366546`);
+6. search page limits (`20270357366544`);
+7. the Imports list outcomes (`20270357366526`), only if add-only imports is to
    be rolled back too;
-6. add-only imports (`20270357366525`), only if it is to be rolled back too;
-7. task search without accents (`20270357366405`).
+8. add-only imports (`20270357366525`), only if it is to be rolled back too;
+9. task search without accents (`20270357366405`).
 
 The rollback of `20270357366546` stops with `Unexpected definition of
-public.staff_donor_activities` while step 2 is left out.
+public.staff_donor_activities` while step 3 is left out.
 
-No rollback stops if step 5 is left out, but the Imports list
+No rollback stops if step 7 is left out, but the Imports list
 (`public.read_data_imports`) then fails on every call, because it reads columns
 that no longer exist.
 
 The rollback of `20270357366401` stops with `Roll back the task search first`
 while the task search is in effect, and with `Unexpected definition of
 crm_notes_page` while the notes version is in effect. Keep both checks in
-place. It does not check for the support source search, search page limits or
-add-only imports. If it runs before them:
+place. It does not check for name joiners, the support source search, partner
+update readers, search page limits, or add-only imports. If it runs before them:
 
+- the rollback of `20270357366597` fails (`function authz.search_term(text)
+  does not exist`), leaving the six name writers still patched while
+  `authz.search_term` is gone. Applying `20270357366401` again on its own then
+  puts back `authz.search_term` without the joiner rule;
 - the list of support sources (`public.read_field_support_sources`) fails on
   every call, because it calls the missing functions;
+- `20270357366576` leaves `private.staff_update_readers` (used by
+  `public.staff_update_readers` and `public.staff_set_update_reader`) calling
+  the missing `authz.search_term`, so every call fails with `function
+  authz.search_term(text) does not exist`;
 - the rollback of `20270357366544` fails, because `authz.search_term` no longer
   exists. Applying `20270357366401` again on its own then brings two searches
   back without their page limits;
@@ -2070,10 +2080,10 @@ add-only imports. If it runs before them:
   reader (`tenant_guard.read_import_review_rows`) that calls the missing
   function.
 
-These results come from local runs (PostgreSQL 17, all 660 migrations, at most
-one test organization). The eight migrations rolled back in the order above without
-an error. Applied again in the opposite order, they left the same schema and grants
-as before.
+These results come from local runs (PostgreSQL 17, all migrations through
+`20270357366597`, at most two test organizations). The ten migrations rolled
+back in the order above without an error. Applied again in the opposite order,
+they left the same schema and grants as before.
 
 ### Applying a migration again after a rollback
 

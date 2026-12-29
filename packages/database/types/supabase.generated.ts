@@ -2049,12 +2049,11 @@ export type Database = {
         Row: {
           actor_kind: string;
           actor_profile_id: string | null;
-          after_snapshot: Json | null;
-          before_snapshot: Json | null;
+          changed_fields: string[];
           created_at: string;
           id: string;
+          left_out: string[];
           operation: string;
-          reason: string | null;
           resource_id: string;
           resource_type: string;
           source_surface: string;
@@ -2064,12 +2063,11 @@ export type Database = {
         Insert: {
           actor_kind: string;
           actor_profile_id?: string | null;
-          after_snapshot?: Json | null;
-          before_snapshot?: Json | null;
+          changed_fields: string[];
           created_at?: string;
           id?: string;
+          left_out?: string[];
           operation: string;
-          reason?: string | null;
           resource_id: string;
           resource_type: string;
           source_surface: string;
@@ -2078,12 +2076,11 @@ export type Database = {
         Update: {
           actor_kind?: string;
           actor_profile_id?: string | null;
-          after_snapshot?: Json | null;
-          before_snapshot?: Json | null;
+          changed_fields?: string[];
           created_at?: string;
           id?: string;
+          left_out?: string[];
           operation?: string;
-          reason?: string | null;
           resource_id?: string;
           resource_type?: string;
           source_surface?: string;
@@ -2229,6 +2226,7 @@ export type Database = {
           erased_at: string | null;
           identity: string;
           party_id: string | null;
+          separation_digest: string | null;
           tenant_id: string;
           values_digest: string | null;
         };
@@ -2238,6 +2236,7 @@ export type Database = {
           erased_at?: string | null;
           identity: string;
           party_id?: string | null;
+          separation_digest?: string | null;
           tenant_id: string;
           values_digest?: string | null;
         };
@@ -2246,6 +2245,7 @@ export type Database = {
           erased_at?: string | null;
           identity?: string;
           party_id?: string | null;
+          separation_digest?: string | null;
           tenant_id?: string;
           values_digest?: string | null;
         };
@@ -2335,6 +2335,46 @@ export type Database = {
             columns: ["verified_by_profile_id"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      crm_shared_mailboxes: {
+        Row: {
+          created_at: string;
+          email_normalized: string;
+          identity: string;
+          party_id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          email_normalized: string;
+          identity: string;
+          party_id: string;
+          tenant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          email_normalized?: string;
+          identity?: string;
+          party_id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "crm_shared_mailboxes_party_fkey";
+            columns: ["tenant_id", "party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "crm_shared_mailboxes_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
             referencedColumns: ["id"];
           },
         ];
@@ -19756,6 +19796,19 @@ export type Database = {
           way_back_host: string;
         }[];
       };
+      checkout_payment_state: {
+        Args: {
+          p_account_organization: string | null;
+          p_fund_id: string | null;
+          p_host: string | null;
+          p_intake_id: string | null;
+          p_key: string | null;
+          p_missionary_id: string | null;
+          p_monthly: boolean | null;
+          p_user_id: string | null;
+        };
+        Returns: string;
+      };
       checkout_shown_terms: {
         Args: {
           p_host: string | null;
@@ -20707,16 +20760,6 @@ export type Database = {
           total_given: number;
           type: string;
           updated_at: string;
-        }[];
-      };
-      crm_missionary_labels: {
-        Args: { p_ids: string[] | null; p_tenant_id: string };
-        Returns: {
-          display_name: string;
-          email: string;
-          id: string;
-          member_profile_id: string;
-          profile_id: string;
         }[];
       };
       crm_notes_page: {
@@ -22510,7 +22553,6 @@ export type Database = {
           is_current_commitment: boolean;
           missionary_id: string;
           next_payment_date: string;
-          payment_method: string;
           payments_completed: number;
           payments_remaining: number;
           start_date: string;
@@ -26222,38 +26264,6 @@ export type Database = {
           fee_cover_cents: number;
           month_start: string;
           ready: boolean;
-        }[];
-      };
-      staff_giving_report: {
-        Args: {
-          p_after_key?: string | null;
-          p_filters?: Json | null;
-          p_from: string | null;
-          p_slice: string | null;
-          p_take?: number | null;
-          p_to_exclusive: string | null;
-        };
-        Returns: Json;
-      };
-      staff_giving_report_members: {
-        Args: {
-          p_after_gift_id?: string | null;
-          p_after_source?: string | null;
-          p_currency: string | null;
-          p_filters?: Json | null;
-          p_from: string | null;
-          p_group_id: string | null;
-          p_slice: string | null;
-          p_take?: number | null;
-          p_to_exclusive: string | null;
-        };
-        Returns: {
-          amount_cents: number;
-          canonical_date: string;
-          currency: string;
-          donation_id: string;
-          gift_id: string;
-          source: string;
         }[];
       };
       staff_giving_report_snapshot: {

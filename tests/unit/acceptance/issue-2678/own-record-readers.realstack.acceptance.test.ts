@@ -12,6 +12,7 @@ import {
   fixtureIds,
   fixtureSql,
 } from "./harness";
+import { CLOSE_DIRECT_READS, REOPEN_DIRECT_READS } from "./close-direct-reads";
 import { migrationBody } from "../issue-2674/harness";
 import {
   readBoolean,
@@ -32,6 +33,9 @@ const UP =
 const DOWN =
   "supabase/migrations/rollback_20270324010000_al2671_donor_and_missionary_gated_readers.sql";
 
+const LATER_UP =
+  "supabase/migrations/20270357366576_al3534_givers_read_partner_updates.sql";
+
 const LATER_DOWN =
   "supabase/migrations/rollback_20270357366576_al3534_givers_read_partner_updates.sql";
 
@@ -46,7 +50,6 @@ const PLEDGE_COLUMNS = [
   "is_current_commitment",
   "missionary_id",
   "next_payment_date",
-  "payment_method",
   "payments_completed",
   "payments_remaining",
   "start_date",
@@ -383,15 +386,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(rows)).not.toMatch(/sub_|pm_|cus_/);
       });
 
-      it("answers no payment method to the worker, for a named giver or any other, while staff and the donor still read it", async () => {
+      it("answers no payment method to the worker, for a named giver or any other, while the donor still reads it, and nobody selects it from the table", async () => {
         await inSavepoint(async () => {
           await db.query(
             "update public.donor_pledges set payment_method = 'Visa ending in 4242' where tenant_id = $1",
             [id.TA],
           );
-
-          const methods = (rows: unknown[]) =>
-            new Set(rows.map((row) => readColumn(row, "payment_method")));
 
           for (const args of [
             undefined,
@@ -401,26 +401,29 @@ describe.skipIf(!ADMIN_URL)(
             const rows = await pledgeRows(who.worker, args);
 
             expect(rows).not.toEqual([]);
-            expect(methods(rows)).toEqual(new Set([null]));
+            expect(
+              rows.filter((row) => Object.hasOwn(row, "payment_method")),
+            ).toEqual([]);
             expect(JSON.stringify(rows)).not.toMatch(/visa|ending in/i);
           }
 
-          for (const [person, source] of [
-            [
-              who.staff,
-              "select jsonb_build_object('id', id, 'payment_method', payment_method) from public.donor_pledges",
-            ],
-            [
+          await expect(
+            read(
               who.donorA,
-              "select jsonb_array_elements(public.donor_own_pledges(100))",
-            ],
-          ] as const) {
+              `select row ->> 'payment_method' as payment_method
+                 from jsonb_array_elements(public.donor_own_pledges(100)) as row
+                where row ->> 'id' = '${pledge.namedNew}'`,
+            ),
+          ).resolves.toEqual([{ payment_method: "Visa ending in 4242" }]);
+
+          for (const person of [who.staff, who.worker, who.donorA]) {
             await expect(
-              read(
+              queryAs(
+                "authenticated",
                 person,
-                `select row ->> 'payment_method' as payment_method from (${source}) as x(row) where row ->> 'id' = '${pledge.namedNew}'`,
+                "select payment_method from public.donor_pledges",
               ),
-            ).resolves.toEqual([{ payment_method: "Visa ending in 4242" }]);
+            ).resolves.toMatchObject({ rows: [], code: "42501" });
           }
         });
       });
@@ -850,10 +853,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the catalog", () => {
+      const PLEDGE_READER =
+        "public.missionary_own_pledge_rows(uuid[],boolean,uuid,integer)";
+
       const FUNCTIONS = [
         "authz.caller_donor_ids()",
         "public.donor_own_record()",
-        "public.missionary_own_pledge_rows(uuid[],boolean,uuid,integer)",
+        PLEDGE_READER,
       ];
 
       const POLICIES = `select tablename, policyname, roles::text, cmd, permissive, qual, with_check
@@ -893,8 +899,15 @@ describe.skipIf(!ADMIN_URL)(
 
       it("a second run changes nothing, the rollback removes only this change, and the recovery check follows each step", async () => {
         await inSavepoint(async () => {
+          const current = readRows((await db.query(POLICIES)).rows);
+          await db.query(migrationBody(REOPEN_DIRECT_READS));
           await db.query(migrationBody(LATER_DOWN));
           const before = readRows((await db.query(POLICIES)).rows);
+
+          const partnerPanel = await db.query(
+            "select pg_get_functiondef($1::regprocedure) as definition",
+            [PLEDGE_READER],
+          );
 
           await expect(committed()).resolves.toBe(true);
           await db.query(migrationBody(UP));
@@ -947,6 +960,13 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migrationBody(UP));
           await expect(committed()).resolves.toBe(true);
           expect((await db.query(POLICIES)).rows).toEqual(before);
+
+          await db.query(
+            readText(readColumn(partnerPanel.rows[0], "definition")),
+          );
+          await db.query(migrationBody(LATER_UP));
+          await db.query(migrationBody(CLOSE_DIRECT_READS));
+          expect((await db.query(POLICIES)).rows).toEqual(current);
         });
       });
     });
