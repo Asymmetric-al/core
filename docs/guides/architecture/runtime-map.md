@@ -225,6 +225,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/crm/tags`                                          | Node.js (no `runtime` segment export) | Staff-only tenant CRM tag options                                           |
 | admin      | `/api/admin/data-tools/import-kinds`                           | Node.js (no `runtime` segment export) | Caller-session offered import kinds (`withImportsOperation`)                |
 | admin      | `/api/admin/data-tools/imports`                                | Node.js (no `runtime` segment export) | Caller-session list and start of imports (`withImportsOperation`)           |
+| admin      | `/api/admin/data-tools/remembered-mappings`                    | Node.js (no `runtime` segment export) | List, rename and retire remembered mappings (`withImportsOperation`)        |
 | admin      | `/api/admin/data-tools/imports/[importId]`                     | Node.js (no `runtime` segment export) | Caller-session view of one import (`withImportsOperation`)                  |
 | admin      | `/api/admin/data-tools/imports/[importId]/name`                | Node.js (no `runtime` segment export) | Caller-session new name of an import (`withImportsOperation`)               |
 | admin      | `/api/admin/data-tools/imports/[importId]/file`                | Node.js (no `runtime` segment export) | Caller-session file of an import, in parts (`withImportsOperation`)         |
@@ -232,6 +233,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/imports/[importId]/file/read`           | Node.js (no `runtime` segment export) | Caller-session new read of a file (`withImportsOperation`)                  |
 | admin      | `/api/admin/data-tools/imports/[importId]/header-row`          | Node.js (no `runtime` segment export) | Caller-session header row, saved and confirmed (`withImportsOperation`)     |
 | admin      | `/api/admin/data-tools/imports/[importId]/columns`             | Node.js (no `runtime` segment export) | Caller-session column choices, saved and confirmed (`withImportsOperation`) |
+| admin      | `/api/admin/data-tools/imports/[importId]/values`              | Node.js (no `runtime` segment export) | Save an option choice for a column (`withImportsOperation`)                 |
 | admin      | `/api/admin/data-tools/imports/[importId]/plan`                | Node.js (no `runtime` segment export) | Caller-session check of the rows (`withImportsOperation`)                   |
 | admin      | `/api/admin/data-tools/imports/[importId]/problems`            | Node.js (no `runtime` segment export) | Caller-session rows that need fixing (`withImportsOperation`)               |
 | admin      | `/api/admin/data-tools/imports/[importId]/rows`                | Node.js (no `runtime` segment export) | Caller-session rows of one review group (`withImportsOperation`)            |
