@@ -1470,6 +1470,8 @@ CREATE OR REPLACE TRIGGER imports_migration_imports_forget_file_content
   WHEN (NEW.file_id IS DISTINCT FROM OLD.file_id
         OR (OLD.confirmed_at IS NULL AND NEW.confirmed_at IS NOT NULL))
   EXECUTE FUNCTION private.forget_imports_migration_file_content();
+ALTER TABLE public.imports_migration_imports
+  ENABLE ALWAYS TRIGGER imports_migration_imports_forget_file_content;
 
 DROP FUNCTION public.discard_data_import(uuid, uuid, uuid, integer);
 SET LOCAL ROLE tenant_guard;

@@ -107,6 +107,8 @@ CREATE OR REPLACE TRIGGER imports_migration_imports_forget_file_content
         OR (OLD.discarded_at IS NULL AND NEW.discarded_at IS NOT NULL)
         OR (OLD.confirmed_at IS NULL AND NEW.confirmed_at IS NOT NULL))
   EXECUTE FUNCTION private.forget_imports_migration_file_content();
+ALTER TABLE public.imports_migration_imports
+  ENABLE ALWAYS TRIGGER imports_migration_imports_forget_file_content;
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
  RETURNS trigger
