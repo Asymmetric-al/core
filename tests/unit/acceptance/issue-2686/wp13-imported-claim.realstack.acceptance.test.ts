@@ -160,10 +160,7 @@ describe.skipIf(!ADMIN_URL)(
       lines: [{ kind: "fund", target_ref: "ext:f-1", amount: "2500" }],
     });
 
-    async function startImport(
-      side: ImportTenantFixture,
-      rows: FileRow[],
-    ): Promise<string> {
+    async function dryRun(side: ImportTenantFixture, rows: FileRow[]) {
       const { batch_id } = ok(
         await issueImportUploadRpc(db, side.admin, {
           p_source: SOURCE,
@@ -193,13 +190,20 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
 
-      const status = ok(
+      return ok(
         await readImportBatchRpc(db, side.admin, {
           p_batch_id: batch_id,
           p_after: 0,
         }),
       );
+    }
 
+    async function startImport(
+      side: ImportTenantFixture,
+      rows: FileRow[],
+    ): Promise<string> {
+      const status = await dryRun(side, rows);
+      const { batch_id } = status;
       expect(status).toMatchObject({ state: "ready", rejected: 0 });
       ok(
         await commitImportRpc(db, side.admin, {
@@ -687,6 +691,83 @@ describe.skipIf(!ADMIN_URL)(
         placeholder: "email_unproven",
         restricted: "email_unproven",
       });
+    });
+
+    it("takes no file in which two donors have the same address", async () => {
+      const { A } = await world();
+      const email = newEmail("pair");
+
+      const status = await dryRun(A, [
+        donor("ann", email),
+        donor("ben", ` ${email.toUpperCase()} `),
+      ]);
+
+      expect(status).toMatchObject({ rejected: 1 });
+      expect(status.state).not.toBe("ready");
+    });
+
+    it("leaves out an address that another person of the organization shares, whoever holds it, also when that is learned after the link was sent", async () => {
+      const { A, B } = await world();
+      const shared = newEmail("shared");
+      const late = newEmail("late");
+      const hidden = newEmail("hidden");
+      const alone = newEmail("alone");
+
+      const batch = await importFile(A, [
+        donor("shared", shared),
+        donor("late", late),
+        donor("hidden", hidden),
+        donor("hidden-too", hidden.replace("@", "\u200B@")),
+        donor("alone", alone),
+        donor("housemate", null),
+      ]);
+
+      const elsewhere = await importFile(B, [donor("neighbour", null)]);
+      await confirm(A, batch);
+
+      const without = async (side: ImportTenantFixture, batchId: string) =>
+        readRequiredRow(
+          (
+            await db.query<{ id: string; party_id: string }>(
+              "SELECT id, party_id FROM public.donors WHERE tenant_id = $1 AND import_batch_id = $2 AND email IS NULL",
+              [side.tenant, batchId],
+            )
+          ).rows[0],
+        );
+
+      const share = async (
+        side: ImportTenantFixture,
+        partyId: string,
+        email: string,
+      ) => {
+        await resetRole(db);
+        await db.query(
+          "INSERT INTO public.crm_shared_mailboxes (tenant_id, party_id, email_normalized, identity) VALUES ($1, $2, $3, $4)",
+          [side.tenant, partyId, email, randomUUID()],
+        );
+      };
+
+      const housemate = await without(A, batch);
+      await share(A, housemate.party_id, shared);
+      await share(B, (await without(B, elsewhere)).party_id, alone);
+
+      await expect(ask(await login(shared), A)).resolves.toBe("email_unproven");
+      await expect(ask(await login(hidden), A)).resolves.toBe("email_unproven");
+      await expect(ask(await login(alone), A)).resolves.toBe("claim_opened");
+
+      const lateLogin = await login(late);
+      await expect(ask(lateLogin, A)).resolves.toBe("claim_opened");
+      const token = await mailToken(lateLogin);
+      await share(A, housemate.party_id, late);
+      await expect(press(lateLogin, A, token)).resolves.toBe("refused");
+      await expect(linkedOrganizations(lateLogin)).resolves.toEqual([]);
+
+      const { id } = await donorOf(A, late);
+      await db.query(
+        "INSERT INTO public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id) VALUES ($1, $2, $3)",
+        [A.tenant, housemate.id, id],
+      );
+      await expect(ask(lateLogin, A)).resolves.toBe("claim_opened");
     });
 
     it("stops unused links when it is withdrawn, keeps the links already made, and can be confirmed again", async () => {

@@ -141,7 +141,7 @@ A tenant administrator who holds the import capability MUST confirm the addresse
 #### Scenario: The address is not one person's
 
 - **GIVEN** the addresses of an import are confirmed
-- **WHEN** a request names a shared mailbox such as an office address, an organization's record, an archived person, or an address that changed after the import
+- **WHEN** a request names a shared mailbox such as an office address, an address that another person of the organization also uses, an organization's record, an archived person, or an address that changed after the import
 - **THEN** no link is made
 
 ### Requirement: An Open Page Ends With The Assignment It Was Rendered For

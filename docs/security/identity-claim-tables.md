@@ -239,6 +239,11 @@ for a whole import, that its addresses came from the donors.
   address is still the one the import wrote (revision 1) and is not a shared
   mailbox name (`private.is_shared_mailbox_name`: `office`, `info`, `giving` and
   the like, and reserved example domains).
+- It is false for an address that another person of the organization also uses:
+  somebody recorded in `public.crm_shared_mailboxes`, or a second donor whose
+  address differs only by a hidden character. A merged record counts for its
+  survivor. Because every step reads it, a link that is already sent stops
+  working as soon as such a person is recorded.
 - A confirmation links nobody and sends nothing. A claim that finished stays
   after a withdrawal.
 - A withdrawal also closes the pending claims of donors who came from that

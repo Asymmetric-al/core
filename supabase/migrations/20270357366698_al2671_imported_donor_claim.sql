@@ -15,7 +15,10 @@
 -- from this import that it leaves without a proven address, so a later statement
 -- does not revive a link that was sent before it. Claims of people from another
 -- import stay as they are. The statement counts only for a person whose
--- address has not changed since the import.
+-- address has not changed since the import, and never for an address that another
+-- person of the organization also uses: somebody recorded in
+-- public.crm_shared_mailboxes, or a second donor whose address differs only by a
+-- hidden character. A merged record counts for its survivor.
 --
 -- private.account_claim_donor and private.account_claim_donor_by_id report such an
 -- address as 'staff', which the three claim commands already accept; those
@@ -146,6 +149,20 @@ AS $$
        AND COALESCE(d.type, 'individual') = 'individual'
        AND private.is_shared_mailbox_name(d.email_normalized) IS FALSE
        AND public.donor_is_restricted_party(d) IS FALSE
+       AND NOT EXISTS (
+         SELECT 1
+           FROM private.crm_people_at_email(d.tenant_id, d.email_normalized) AS known
+          WHERE (known.person).id <> d.id
+       )
+       AND NOT EXISTS (
+         SELECT 1
+           FROM public.donors AS other
+          WHERE other.tenant_id = d.tenant_id
+            AND other.id <> d.id
+            AND other.email_normalized ~ '[^\u0020-\u007E]'
+            AND private.crm_email_key(other.email_normalized) = private.crm_email_key(d.email_normalized)
+            AND private.crm_surviving_donor(d.tenant_id, other.id) <> d.id
+       )
   );
 $$;
 
