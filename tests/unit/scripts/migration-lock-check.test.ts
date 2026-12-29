@@ -179,6 +179,8 @@ describe("the large-table list", () => {
       "the invitations sent once to legacy donors, single use",
     "public.media_uses":
       "one row per image an approved update uses; the donor key is an avatar's owner",
+    "private.party_kind_donor_exclusions":
+      "at most one row per donor whose type or party changed after creation; never written on ordinary donor inserts",
     "private.posted_item_commands":
       "one row per staff command on a posted gift",
     "private.posted_refund_reservations":

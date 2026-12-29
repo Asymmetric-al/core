@@ -104,15 +104,14 @@ moves a seam, keeping every assertion at least as strong.
    - `tooling/eslint-config/comment-baseline.json` is lowered via
      `bun run verify:comments -- --write` after deleting the two stale comments
      in `tenant-policy-migration.realstack.acceptance.test.ts`.
-2. **Enforcement is proved across all nine `public` entry points, the helper
+2. **Enforcement is proved across all eight `public` entry points, the helper
    itself, whitespace boundaries, and PostgREST:**
    - `tests/unit/acceptance/issue-2676/caller-assignment-request-organization.realstack.acceptance.test.ts`
      (registered in `REAL_DATABASE_FILES` in
      `tests/unit/acceptance/shared/realstack-step.test.ts`) exercises a
      dual-organization administrator across `tenant_member_directory(uuid)`,
      `tenant_member_directory(uuid, uuid[])`,
-     `tenant_membership_invitations(uuid)`, `crm_missionary_labels(uuid, uuid[])`,
-     and the five CRM table-preference writers for wrong tenant, missing
+     `tenant_membership_invitations(uuid)`, and the five CRM table-preference writers for wrong tenant, missing
      header, blank `""`, ASCII-spaces-only `"   "`, malformed `"not-a-uuid"`,
      and matching tenant (with and without `x-asym-assignment`), asserting
      exact codes/messages and zero writes or view mutations on every refusal.

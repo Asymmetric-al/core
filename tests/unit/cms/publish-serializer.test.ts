@@ -129,7 +129,28 @@ describe("AL-2680 publish serializer", () => {
     ]);
   });
 
-  it("serializes all 7 frozen blocks, drops unknown blocks, extracts media and worker/fund refs, and sanitizes links", () => {
+  it.each([
+    { blockType: "carousel", secret: "private" },
+    { blockType: "faq", schemaVersion: 99 },
+    { blockType: "hero", children: [] },
+  ])(
+    "refuses $blockType with a repair before falling back to other text",
+    (block) => {
+      expect(() =>
+        serializePageForPublish(
+          {
+            title: "News",
+            slug: "news",
+            legacyContentFallback: true,
+            layout: [block],
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        ),
+      ).toThrow(new RegExp(`${block.blockType}.*replace`, "i"));
+    },
+  );
+
+  it("serializes the original seven sections, extracts media and worker/fund refs, and sanitizes links", () => {
     const mediaAltById = new Map<string, string>([
       [MEDIA_HERO, "Sunrise over hills"],
       [MEDIA_FEATURE, "Community well"],
@@ -257,10 +278,6 @@ describe("AL-2680 publish serializer", () => {
             quote: "Grateful for the partnership.",
             attribution: "J. Doe",
             role: "Partner",
-          },
-          {
-            blockType: "unknown-future-block",
-            secret: "must-be-dropped",
           },
         ],
       },

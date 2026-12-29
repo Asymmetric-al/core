@@ -83,6 +83,7 @@ function status(overrides: Partial<Status> = {}): Status {
     created_at: "2026-12-22T15:00:00Z",
     legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
     reversal: null,
+    addresses: null,
     ...overrides,
   };
 }
@@ -760,7 +761,7 @@ test("The keyboard alone archives an import's people, after a dialog that change
   ]);
 });
 
-test("Rejected rows, the reversal and its dialog fit a 320 pixel screen", async ({
+test("Rejected rows, account claims and the reversal dialog fit a 320 pixel screen", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -814,6 +815,21 @@ test("Rejected rows, the reversal and its dialog fit a 320 pixel screen", async 
     }),
   ]);
   await Promise.all([firstImportRead(page, batchPage), page.reload()]);
+
+  const accounts = page.getByRole("region", {
+    name: "Online accounts for these donors",
+  });
+
+  await expect(
+    accounts.getByRole("button", {
+      name: "Let these donors claim their records",
+    }),
+  ).toBeVisible();
+  expect(
+    await accounts.evaluate(
+      (region) => region.scrollWidth - region.clientWidth,
+    ),
+  ).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Prepare reversal" }).click();
 
   const dialog = page.getByRole("alertdialog");
