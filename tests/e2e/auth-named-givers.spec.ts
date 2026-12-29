@@ -260,6 +260,17 @@ test.describe("a missionary sees who gave to them by name (AL-2671)", () => {
   });
 });
 
+async function openEmailChoices(page: Page) {
+  const tab = page.getByRole("tab", { name: /Email/ });
+
+  await expect(async () => {
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true", {
+      timeout: 2000,
+    });
+  }).toPass({ timeout: 30_000 });
+}
+
 test.describe("a donor's own name setting (AL-2671)", () => {
   test.beforeAll(async () => {
     const { project } = test.info();
@@ -294,7 +305,7 @@ test.describe("a donor's own name setting (AL-2671)", () => {
     const person = requirePerson(donor);
     await signIn(page, person.email, person.password);
     await page.goto("/donor-dashboard/settings");
-    await page.getByRole("tab", { name: /Email/ }).click();
+    await openEmailChoices(page);
 
     const showName = page.getByRole("switch", {
       name: "Show my name on new gifts",
@@ -308,7 +319,7 @@ test.describe("a donor's own name setting (AL-2671)", () => {
     expect(await storedPreference(person)).toBe("true");
 
     await page.reload();
-    await page.getByRole("tab", { name: /Email/ }).click();
+    await openEmailChoices(page);
     await expect(showName).not.toBeChecked();
   });
 });
