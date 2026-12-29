@@ -266,6 +266,49 @@ test.describe("CRM lists on the caller’s session", () => {
     ).toBeVisible();
   });
 
+  test("shows the list kind on the record and opens the matching comparison", async ({
+    page,
+  }) => {
+    await owner(page);
+
+    for (const [suffix, name, label] of [
+      ["005", "Reese Carter", "Church"],
+      ["007", "Quinn Kim", "Person"],
+      ["013", "Cameron Price", "Kind not known"],
+      ["004", "Casey Brooks", "Person"],
+    ] as const) {
+      await page.goto(
+        `/${DEMO}/crm?donor=30000000-0000-0000-0000-000000000${suffix}`,
+      );
+      const dialog = page.getByRole("dialog", { name });
+
+      for (const width of [390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(dialog.getByText(label, { exact: true })).toBeVisible();
+        await expect(
+          dialog.getByText("Individual", { exact: true }),
+        ).toHaveCount(0);
+        await page.screenshot({
+          path: test.info().outputPath(`record-${suffix}-${width}.png`),
+          animations: "disabled",
+        });
+      }
+    }
+
+    const warning = page.getByRole("link", {
+      name: "Possible duplicate of Casey J. Brooks",
+    });
+
+    await warning.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      `/${DEMO}/crm/duplicates/a6060000-0000-0000-0000-0000000000c1`,
+    );
+    await expect(
+      page.getByRole("switch", { name: "Only differences" }),
+    ).toBeVisible();
+  });
+
   test("shares a filtered, sorted page with another staff member, goes back and switches organization", async ({
     page,
     browser,
