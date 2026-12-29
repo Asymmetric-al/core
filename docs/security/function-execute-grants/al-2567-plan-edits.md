@@ -1,4 +1,4 @@
-## AL-2567 People import corrections
+## AL-2567 plan edits: corrections of an import
 
 | Function                                                                                                                | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
