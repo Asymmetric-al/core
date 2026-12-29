@@ -9672,7 +9672,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 743,
+    "line": 753,
     "column": 23,
     "kind": "factory",
     "name": "createClient",
@@ -9682,7 +9682,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 754,
+    "line": 764,
     "column": 25,
     "kind": "factory",
     "name": "createClient",

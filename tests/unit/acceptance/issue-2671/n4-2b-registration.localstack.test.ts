@@ -708,6 +708,16 @@ describe.skipIf(!READY)(
       expect(readRow(rows[0]).r).toBe(true);
     });
 
+    async function reservationRunsOut(email: string) {
+      const { rowCount } = await f.admin.query(
+        `update private.link_issuance_leases set expires_at = now() - interval '1 second'
+          where account_digest = encode(sha256(convert_to('login-password:' || (select id from auth.users where email = $1), 'UTF8')), 'hex')`,
+        [email],
+      );
+
+      assert.equal(rowCount, 1);
+    }
+
     it("(g) an unfinished earlier sign-up leaves nothing behind, also when the landing stops halfway: its password never works on the confirmed address, and a session from before the new password ends", async () => {
       const email = `d4-g-${randomUUID()}@example.test`;
       const earlier = phrase();
@@ -764,6 +774,10 @@ describe.skipIf(!READY)(
       expect((await elsewhere.auth.getUser()).error).toBeNull();
 
       const chosen = phrase();
+      expect((await land(owner, link, chosen)).status).toBe(409);
+      expect(authCookies(owner)).toEqual([]);
+      await expect(signsIn(email, chosen)).resolves.toBe(false);
+      await reservationRunsOut(email);
       expect((await land(owner, link, chosen)).status).toBe(303);
       expect(authCookies(owner)).not.toEqual([]);
       expect((await elsewhere.auth.getUser()).error).not.toBeNull();
@@ -987,11 +1001,7 @@ describe.skipIf(!READY)(
       const late = await whileResetWaits(
         () => land(owner, link, typedTooLate),
         async () => {
-          await f.admin.query(
-            `update private.link_issuance_leases set expires_at = now() - interval '1 second'
-              where account_digest = encode(sha256(convert_to('login-password:' || (select id from auth.users where email = $1), 'UTF8')), 'hex')`,
-            [email],
-          );
+          await reservationRunsOut(email);
           expect((await land(other, link, chosen)).status).toBe(303);
           await f.admin.query(
             "update public.profiles set full_name = 'Ada' where user_id = (select id from auth.users where email = $1)",
