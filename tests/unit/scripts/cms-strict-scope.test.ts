@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { CMS_SCOPE } from "../../../scripts/cms/lib/local-data.mjs";
 import {
@@ -24,6 +24,7 @@ import StrictCmsReporter, {
 } from "../../../scripts/cms/lib/strict-reporter.mjs";
 import {
   checkCaseResults,
+  classifyEditorStall,
   requiredCases,
   runStrictCases,
 } from "../../../scripts/cms/lib/strict-cases.mjs";
@@ -185,11 +186,23 @@ test("two sites in one organization and one in another cannot trade documents or
   expect(B1.tenantId).not.toBe(A1.tenantId);
   expect(new Set([A1.siteId, A2.siteId, B1.siteId]).size).toBe(3);
 
-  const [rowA1, rowA2, rowB1] = Object.values(CMS_SCOPE.sites).map((site) => ({
-    ...site,
+  const rowA1 = {
+    ...A1,
     pageId: crypto.randomUUID(),
     menuId: crypto.randomUUID(),
-  }));
+  };
+
+  const rowA2 = {
+    ...A2,
+    pageId: crypto.randomUUID(),
+    menuId: crypto.randomUUID(),
+  };
+
+  const rowB1 = {
+    ...B1,
+    pageId: crypto.randomUUID(),
+    menuId: crypto.randomUUID(),
+  };
 
   const rows = [rowA1, rowA2, rowB1];
 
@@ -459,12 +472,14 @@ function recordWithReporter(
 test("StrictCmsReporter writes only strict CMS specs, counts reloads and fails closed when output is unwritable", () => {
   const folder = makeTempDir();
   const outputFile = path.join(folder, "cases.json");
+  const firstCase = requiredCases[0];
+  assert.isDefined(firstCase);
 
   recordWithReporter(
     [
       {
         file: scopeFile,
-        title: requiredCases[0].name,
+        title: firstCase.name,
         project: "auth-mail-admin",
         status: "passed",
         reloads: 1,
@@ -485,7 +500,7 @@ test("StrictCmsReporter writes only strict CMS specs, counts reloads and fails c
     cases: [
       {
         file: scopeFile,
-        title: requiredCases[0].name,
+        title: firstCase.name,
         project: "auth-mail-admin",
         status: "passed",
         reloads: 1,
@@ -517,16 +532,24 @@ test("runStrictCases prints second loads on success and fails closed on missing,
     reloads: 0,
   }));
 
+  const [firstPassed] = allPassed;
+  assert.isDefined(firstPassed);
+
   const logSpy = vi.spyOn(console, "log").mockReturnValue(undefined);
 
+  type StrictRunEnv = {
+    CMS_LOCAL_RESULTS: string;
+    CMS_LOCAL_RUN_ID: string;
+  };
+
   const ok = runStrictCases(settings, [`tests/e2e/${scopeFile}`], {
-    run: (_label, _cmd, _args, options) => {
+    run: (_args: string[], childEnv: StrictRunEnv) => {
       recordWithReporter(
         allPassed.map((row, index) => ({
           ...row,
           reloads: index === 0 ? 1 : 0,
         })),
-        options.env,
+        childEnv,
       );
     },
   });
@@ -552,8 +575,8 @@ test("runStrictCases prints second loads on success and fails closed on missing,
     expect(
       () =>
         runStrictCases(settings, [], {
-          run: (_label, _cmd, _args, options) => {
-            writeFileSync(options.env.CMS_LOCAL_RESULTS, content);
+          run: (_args: string[], childEnv: StrictRunEnv) => {
+            writeFileSync(childEnv.CMS_LOCAL_RESULTS, content);
           },
         }),
       `content=${content}`,
@@ -576,9 +599,9 @@ test("runStrictCases prints second loads on success and fails closed on missing,
 
   expect(() =>
     runStrictCases(settings, [], {
-      run: (_label, _cmd, _args, options) => {
+      run: (_args: string[], childEnv: StrictRunEnv) => {
         writeFileSync(
-          options.env.CMS_LOCAL_RESULTS,
+          childEnv.CMS_LOCAL_RESULTS,
           readFileSync(staleFile, "utf-8"),
         );
       },
@@ -615,7 +638,7 @@ test("runStrictCases prints second loads on success and fails closed on missing,
           index === 0 ? { ...row, title: "renamed strict case" } : row,
         ),
     ],
-    ["repeated", "Found 2", (rows: typeof allPassed) => [...rows, rows[0]]],
+    ["repeated", "Found 2", (rows: typeof allPassed) => [...rows, firstPassed]],
     [
       "over-reloaded",
       "second loads",
@@ -629,8 +652,8 @@ test("runStrictCases prints second loads on success and fails closed on missing,
     expect(
       () =>
         runStrictCases(settings, [], {
-          run: (_label, _cmd, _args, options) => {
-            recordWithReporter(mutate(allPassed), options.env);
+          run: (_args: string[], childEnv: StrictRunEnv) => {
+            recordWithReporter(mutate(allPassed), childEnv);
           },
         }),
       label,
@@ -690,4 +713,42 @@ test("auth-mail Playwright config leaves browser channel unset", async () => {
     await import("../../../playwright.auth-mail.config");
 
   expect(config.use?.channel).toBeUndefined();
+});
+
+test("classifyEditorStall reloads once only when unhydrated and fails at once with diagnostics when hydrated", () => {
+  const unhydrated = classifyEditorStall({
+    url: "http://localhost:21065/web-studio/collections/pages/1",
+    marker: "HarborJuniper",
+    hydrated: false,
+    disabled: true,
+    loadingVisible: true,
+    lockDialogVisible: false,
+    failedRequests: [],
+    consoleErrors: [],
+    networkLog: ["GET /web-studio/collections/pages/1 -> 200"],
+    consoleLog: [],
+  });
+
+  expect(unhydrated.action).toBe("reload");
+  expect(unhydrated.diagnostic).toContain("Unhydrated HarborJuniper editor");
+  expect(unhydrated.diagnostic).toContain(
+    "GET /web-studio/collections/pages/1 -> 200",
+  );
+
+  expect(() =>
+    classifyEditorStall({
+      url: "http://localhost:21065/web-studio/collections/pages/2",
+      marker: "HopeCypress",
+      hydrated: true,
+      disabled: true,
+      loadingVisible: true,
+      lockDialogVisible: true,
+      failedRequests: ["POST /web-studio/api/pages/2 -> 500"],
+      consoleErrors: ["hydration error"],
+      networkLog: [],
+      consoleLog: [],
+    }),
+  ).toThrow(
+    /pages\/2.*hydrated=true.*disabled=true.*loading=true.*lockDialog=true.*500.*hydration error/,
+  );
 });

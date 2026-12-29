@@ -15,6 +15,38 @@ export { happyFile, scopeFile } from "./strict-reporter.mjs";
 
 export const MAX_SECOND_LOADS = 2;
 
+export function classifyEditorStall({
+  url,
+  marker,
+  hydrated,
+  disabled,
+  loadingVisible,
+  lockDialogVisible,
+  failedRequests,
+  consoleErrors,
+  networkLog,
+  consoleLog,
+}) {
+  if (!hydrated && disabled) {
+    return {
+      action: "reload",
+      diagnostic: [
+        `Unhydrated ${marker} editor at ${url}`,
+        `loading=${loadingVisible}`,
+        `lockDialog=${lockDialogVisible}`,
+        `failedRequests=${JSON.stringify(failedRequests)}`,
+        `consoleErrors=${JSON.stringify(consoleErrors)}`,
+        `network=${JSON.stringify(networkLog ?? [])}`,
+        `console=${JSON.stringify(consoleLog ?? [])}`,
+      ].join(" | "),
+    };
+  }
+
+  throw new Error(
+    `Editor stayed unusable at ${url} (hydrated=${hydrated}, disabled=${disabled}, loading=${loadingVisible}, lockDialog=${lockDialogVisible}, failedRequests=${JSON.stringify(failedRequests)}, consoleErrors=${JSON.stringify(consoleErrors)})`,
+  );
+}
+
 export const requiredCases = [
   {
     file: scopeFile,
@@ -141,7 +173,14 @@ export function readCaseResultsFile(file, expectedRunId) {
   return checkCaseResults(report.cases);
 }
 
-export function runStrictCases(env, args, { run = runCommand } = {}) {
+function runPlaywrightCommand(playArgs, playEnv) {
+  runCommand("run strict CMS cases", process.execPath, playArgs, {
+    cwd: repoRoot,
+    env: playEnv,
+  });
+}
+
+export function runStrictCases(env, args, { run = runPlaywrightCommand } = {}) {
   requireStrictSettings(env);
   const folder = mkdtempSync(path.join(tmpdir(), "cms-results-"));
   const file = path.join(folder, "cases.json");
@@ -149,8 +188,6 @@ export function runStrictCases(env, args, { run = runCommand } = {}) {
 
   try {
     run(
-      "run strict CMS cases",
-      process.execPath,
       [
         "node_modules/@playwright/test/cli.js",
         "test",
@@ -159,12 +196,9 @@ export function runStrictCases(env, args, { run = runCommand } = {}) {
         ...args,
       ],
       {
-        cwd: repoRoot,
-        env: {
-          ...env,
-          CMS_LOCAL_RESULTS: file,
-          CMS_LOCAL_RUN_ID: runId,
-        },
+        ...env,
+        CMS_LOCAL_RESULTS: file,
+        CMS_LOCAL_RUN_ID: runId,
       },
     );
 
