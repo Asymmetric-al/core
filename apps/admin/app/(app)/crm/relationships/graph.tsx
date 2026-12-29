@@ -31,7 +31,6 @@ import { ArrowLeft, ArrowRight, Network } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { workersHref } from "@/features/mission-control/workers/worker-view";
 import { runDetached } from "../../_lib/route-guards";
 import { organizationType, partyKind } from "../columns";
 import {
@@ -41,6 +40,7 @@ import {
   toCrmLabel,
 } from "../crm-display";
 import { limitSearch } from "../list-address";
+import { crmRecordHref, rememberRecordLinkProps } from "../record-destination";
 import { RelationshipsSkeleton } from "./relationship-loading";
 import { RelationshipTable } from "./relationship-table";
 
@@ -218,7 +218,8 @@ function RecordHeader({
         {party.donorId ? (
           <TenantLink
             className={buttonVariants({ size: "sm", variant: "outline" })}
-            href={`/crm?donor=${party.donorId}`}
+            href={crmRecordHref({ id: party.id, donorId: party.donorId })}
+            {...rememberRecordLinkProps(party.id)}
           >
             Donor record
           </TenantLink>
@@ -226,7 +227,8 @@ function RecordHeader({
         {party.workerId ? (
           <TenantLink
             className={buttonVariants({ size: "sm", variant: "outline" })}
-            href={workersHref("all", party.workerId)}
+            href={crmRecordHref({ id: party.id, workerId: party.workerId })}
+            {...rememberRecordLinkProps(party.id)}
           >
             Worker page
           </TenantLink>

@@ -8,7 +8,6 @@ import {
   rememberCrmRecord,
   useOrganizationFundsSummary,
 } from "@asym/database/hooks";
-import { crmSearchPrefix } from "@asym/database/types";
 import { foldForSearch } from "@asym/lib/search-text";
 import {
   useShortcut,
@@ -41,7 +40,7 @@ import {
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { workersHref } from "../workers/worker-view";
+import { crmRecordHref } from "@/app/(app)/crm/record-destination";
 import {
   ALL_TIME_PERIOD,
   RESTRICTION_CLASS_LABELS,
@@ -237,27 +236,11 @@ const recordKinds = {
   unknown: { heading: "Kind not known", icon: UsersRound },
 };
 
-function recordHref(record: CrmSearchRecord) {
-  if (record.donorId) {
-    return `/crm?${new URLSearchParams({ donor: record.donorId })}`;
-  }
-
-  if (record.workerId) {
-    return workersHref("all", record.workerId);
-  }
-
-  if (!record.canOpenList) {
-    return "";
-  }
-
-  return `/crm?${new URLSearchParams({ q: crmSearchPrefix(record.displayName.trim()) })}`;
-}
-
 function recordCommand(record: CrmSearchRecord, kind: CrmSearchGroup["kind"]) {
   return {
     record,
     title: record.displayName,
-    href: recordHref(record),
+    href: crmRecordHref(record),
     icon: record.matchedBy === "recent" ? History : recordKinds[kind].icon,
   };
 }

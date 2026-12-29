@@ -1,7 +1,11 @@
 "use client";
 
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
-import { useCrmParties, useCrmPartyFacets } from "@asym/database/hooks";
+import {
+  rememberCrmRecord,
+  useCrmParties,
+  useCrmPartyFacets,
+} from "@asym/database/hooks";
 import { partySortSchema } from "@asym/database/types";
 import type { PartyScope, PartyListRow } from "@asym/database/types";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
@@ -28,13 +32,13 @@ import { useListViews } from "./use-list-views";
 import {
   getCrmColumns,
   organizationType,
-  partyHref,
   partyKind,
   PartyIdentity,
   sortColumn,
   sortField,
   PartyActions,
 } from "./columns";
+import { crmRecordDestination } from "./record-destination";
 import {
   CrmRefreshButton,
   CrmStatusBadge,
@@ -392,10 +396,13 @@ export function PartyGrid({
   const sorting = [{ id: sortedColumn, desc: sort.dir === "desc" }];
 
   const onViewRecord = useLatestCallback((row: PartyListRow) => {
-    if (row.donorId) {
-      onOpen(row.donorId);
+    const destination = crmRecordDestination(row);
+    rememberCrmRecord(row.id);
+
+    if (destination.kind === "donor") {
+      onOpen(destination.donorId);
     } else {
-      router.push(partyHref(row));
+      router.push(destination.href);
     }
   });
 

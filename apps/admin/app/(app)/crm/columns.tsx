@@ -24,7 +24,10 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { KindRowActions } from "./kind-selection";
-import { workersHref } from "@/features/mission-control/workers/worker-view";
+import {
+  crmRecordDestination,
+  rememberRecordLinkProps,
+} from "./record-destination";
 import {
   crmInitials,
   CrmStatusBadge,
@@ -146,12 +149,6 @@ export function sortColumn(field: string) {
   return fields.find((column) => sortField(column) === field) ?? field;
 }
 
-export function partyHref(row: PartyListRow) {
-  return row.workerId
-    ? workersHref("all", row.workerId)
-    : `/crm/relationships?party=${encodeURIComponent(row.id)}`;
-}
-
 type OpenParty = (row: PartyListRow) => void;
 
 export function PartyIdentity({
@@ -164,16 +161,23 @@ export function PartyIdentity({
   secondary?: string | null;
 }) {
   const name = row.displayName;
-  const action = row.workerId ? "Open worker" : "Show relationships";
+  const destination = crmRecordDestination(row);
+  const isDonor = destination.kind === "donor";
+
+  const action =
+    destination.kind === "worker" ? "Open worker" : "Show relationships";
+
+  const remember = rememberRecordLinkProps(row.id);
 
   return (
     <DataGridRowPrimary
-      render={row.donorId ? undefined : <TenantLink href={partyHref(row)} />}
-      onClick={row.donorId ? () => onOpen(row) : undefined}
+      render={isDonor ? undefined : <TenantLink href={destination.href} />}
+      onClick={isDonor ? () => onOpen(row) : remember.onClick}
+      onAuxClick={isDonor ? undefined : remember.onAuxClick}
       className="min-h-11 w-full"
       title={name}
     >
-      {row.donorId ? null : <span className="sr-only">{action} for </span>}
+      {isDonor ? null : <span className="sr-only">{action} for </span>}
       <Avatar aria-hidden="true" size="sm">
         <AvatarFallback>{crmInitials(name)}</AvatarFallback>
       </Avatar>
@@ -196,6 +200,9 @@ export function PartyActions({
   row: PartyListRow;
   onOpen: OpenParty;
 }) {
+  const destination = crmRecordDestination(row);
+  const remember = rememberRecordLinkProps(row.id);
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -213,13 +220,19 @@ export function PartyActions({
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Actions</DropdownMenuLabel>
-          {row.donorId ? (
+          {destination.kind === "donor" ? (
             <DropdownMenuItem onClick={() => onOpen(row)}>
               Open details
             </DropdownMenuItem>
           ) : (
-            <DropdownMenuItem render={<TenantLink href={partyHref(row)} />}>
-              {row.workerId ? "Open worker" : "Show relationships"}
+            <DropdownMenuItem
+              render={<TenantLink href={destination.href} />}
+              onClick={remember.onClick}
+              onAuxClick={remember.onAuxClick}
+            >
+              {destination.kind === "worker"
+                ? "Open worker"
+                : "Show relationships"}
             </DropdownMenuItem>
           )}
           {row.email ? (

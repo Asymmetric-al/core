@@ -1,3 +1,5 @@
+"use client";
+
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import type { RelationshipEdge, RelationshipPage } from "@asym/database/types";
 import { Badge } from "@asym/ui/components/shadcn/badge";
@@ -19,6 +21,11 @@ import {
 import { CircleHelp, Network } from "lucide-react";
 import { organizationType, partyKind } from "../columns";
 import { CrmEmptyValue, formatCrmDate, toCrmLabel } from "../crm-display";
+import {
+  crmRecordDestination,
+  crmRecordHref,
+  rememberRecordLinkProps,
+} from "../record-destination";
 
 const sources = {
   derived_household: [
@@ -87,15 +94,17 @@ function RecordName({
   links: RelationshipPage["donorLinks"];
 }) {
   const { name, id, kind, orgType } = record;
-  const donorId = links[id];
-  const focus = `/crm/relationships?party=${id}`;
+  const destination = crmRecordDestination({ id, donorId: links[id] ?? null });
+  const focus = crmRecordHref({ id });
+  const remember = rememberRecordLinkProps(id);
 
   return (
     <div className="flex min-w-0 items-center gap-2">
       <div className="min-w-0">
         <TenantLink
           className="font-medium wrap-anywhere whitespace-normal underline-offset-4 hover:underline"
-          href={donorId ? `/crm?donor=${donorId}` : focus}
+          href={destination.href}
+          {...remember}
         >
           {name}
         </TenantLink>
@@ -103,12 +112,13 @@ function RecordName({
           {orgType ? organizationType(orgType) : partyKind(kind)}
         </p>
       </div>
-      {donorId ? (
+      {destination.kind === "donor" ? (
         <TenantLink
           className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           href={focus}
           aria-label={`Show relationships for ${name}`}
           title={`Show relationships for ${name}`}
+          {...remember}
         >
           <Network className="size-4" aria-hidden="true" />
         </TenantLink>

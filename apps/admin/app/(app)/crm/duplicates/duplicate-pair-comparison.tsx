@@ -19,6 +19,7 @@ import {
   formatCrmDate,
   formatCrmMoneyCents,
 } from "../crm-display";
+import { crmRecordHref, rememberRecordLinkProps } from "../record-destination";
 import {
   compareAddresses,
   compareEmails,
@@ -59,9 +60,10 @@ function renderRelationshipsCell(side: DuplicatePairSideDetail): ReactNode {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="font-medium tabular-nums">{countLabel}</span>
       <TenantLink
-        href={`/crm/relationships?party=${encodeURIComponent(side.partyId)}`}
+        href={crmRecordHref({ id: side.partyId })}
         tabIndex={-1}
         className="inline-flex min-h-7 items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        {...rememberRecordLinkProps(side.partyId)}
       >
         View relationships
         <span className="sr-only"> for {side.displayName}</span>
@@ -175,9 +177,10 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
       status: compareNames(left.displayName, right.displayName),
       left: (
         <TenantLink
-          href={`/crm?donor=${encodeURIComponent(left.donorId)}`}
+          href={crmRecordHref({ id: left.partyId, donorId: left.donorId })}
           tabIndex={-1}
           className="inline-flex min-h-7 max-w-full items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          {...rememberRecordLinkProps(left.partyId)}
         >
           <span className="wrap-anywhere">{left.displayName}</span>
           <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
@@ -185,9 +188,10 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
       ),
       right: (
         <TenantLink
-          href={`/crm?donor=${encodeURIComponent(right.donorId)}`}
+          href={crmRecordHref({ id: right.partyId, donorId: right.donorId })}
           tabIndex={-1}
           className="inline-flex min-h-7 max-w-full items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          {...rememberRecordLinkProps(right.partyId)}
         >
           <span className="wrap-anywhere">{right.displayName}</span>
           <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
@@ -722,8 +726,12 @@ export function DuplicatePairComparison({
               className="min-w-0 border-r px-3 py-2.5 md:col-span-4 md:px-4 md:py-3 lg:col-span-2"
             >
               <TenantLink
-                href={`/crm?donor=${encodeURIComponent(pair.left.donorId)}`}
+                href={crmRecordHref({
+                  id: pair.left.partyId,
+                  donorId: pair.left.donorId,
+                })}
                 className="inline-flex min-h-8 max-w-full items-center gap-1 text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                {...rememberRecordLinkProps(pair.left.partyId)}
               >
                 <span className="wrap-anywhere">{pair.left.displayName}</span>
                 <ArrowUpRight
@@ -740,8 +748,12 @@ export function DuplicatePairComparison({
               className="min-w-0 px-3 py-2.5 md:col-span-4 md:px-4 md:py-3 lg:col-span-2"
             >
               <TenantLink
-                href={`/crm?donor=${encodeURIComponent(pair.right.donorId)}`}
+                href={crmRecordHref({
+                  id: pair.right.partyId,
+                  donorId: pair.right.donorId,
+                })}
                 className="inline-flex min-h-8 max-w-full items-center gap-1 text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                {...rememberRecordLinkProps(pair.right.partyId)}
               >
                 <span className="wrap-anywhere">{pair.right.displayName}</span>
                 <ArrowUpRight
