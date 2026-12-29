@@ -53,7 +53,7 @@ import { checkTarget, jobSwitchReader, NO_SWITCH_PAUSE } from "./switch-state";
 import type { SwitchPause } from "./switch-state";
 import { createTelemetry, identifier, signalImportFailure } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
-import { createWriteGate, writtenAmong } from "./write-gate";
+import { createWriteGate, leftOutOnAdd, writtenAmong } from "./write-gate";
 import type { GateOwners, KnownWrites } from "./write-gate";
 
 export interface PeopleImportJobPorts {
@@ -122,7 +122,7 @@ const personAnswer = z.discriminatedUnion("outcome", [
   z.object({
     outcome: z.literal("added"),
     personId: z.guid(),
-    leftOut: z.tuple([z.literal("email")]).optional(),
+    leftOut: leftOutOnAdd,
   }),
   z.object({
     outcome: z.literal("refused"),

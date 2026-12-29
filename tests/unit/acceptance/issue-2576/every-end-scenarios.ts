@@ -32,6 +32,13 @@ import {
 import type { World } from "../issue-2557/harness";
 import { scan } from "../issue-2557/job-scenarios";
 import { csv, knownPeople } from "../issue-2568/known-people";
+import {
+  boundSources,
+  COLUMNS,
+  directory,
+  FIELDS,
+  fileOf,
+} from "../issue-2569/people";
 import { PAPER, PAPER_CASES } from "./paper";
 import type { PaperCase } from "./paper";
 
@@ -56,8 +63,7 @@ export function describeEveryEnd(
       await turnOn(world);
     });
 
-    const setting = () => {
-      const s = stage(world);
+    const setting = (s = stage(world)) => {
       const people = knownPeople(s);
 
       const telemetry = {
@@ -311,6 +317,99 @@ export function describeEveryEnd(
           written: 102,
         });
       });
+
+      it.each([
+        ["staff resume", true],
+        ["worker retry after field loss", true],
+        ["staff resume", false],
+      ] as const)(
+        "keeps only the owner's email omission after an unanswered batch (%s, still held: %s)",
+        async (how, held) => {
+          const all = setting(stage(world, undefined, boundSources()));
+          const { s } = all;
+          s.offer(FIELDS);
+          const known = directory(s);
+          known.add("Mary", "home@example.org");
+
+          const { id } = await toReview(
+            s,
+            fileOf("John,Reyes,home@example.org,", "Cy,Lind,cy@example.org,"),
+            1,
+            COLUMNS,
+            { name: "SiteStacker" },
+          );
+
+          await expect(
+            s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row: 2,
+              seenDecision: null,
+              choice: "add_as_new",
+            }),
+          ).resolves.not.toMatchObject({ outcome: "refused" });
+          await confirmReview(all, id);
+
+          if (!held) {
+            s.answers.holdersNow = () => [];
+          }
+
+          await expect(
+            run(all, firstEvent(all), failingAt("record_import_outcomes")),
+          ).rejects.toThrow();
+          expect(s.asked).toHaveLength(2);
+          expect(s.addedWithout.size).toBe(held ? 1 : 0);
+
+          if (how === "staff resume") {
+            s.answers.wrote = () => ({ outcome: "unknown" });
+            s.take("imports.run");
+            await takeUpAgain(all);
+            await drainAll(all);
+            await expect(endOf(all, id)).resolves.toMatchObject({
+              status: "needs_attention",
+              reason: "write_not_confirmed",
+              recorded: 0,
+            });
+            await s.handToColleague();
+            s.answers.wrote = undefined;
+            await goOn(all, target(await readImport(s, id)));
+          } else {
+            s.answers.mayEdit = (key) => key !== "last_name";
+            await takeUpAgain(all);
+          }
+
+          await drainAll(all);
+          expect(s.asked).toHaveLength(2);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            {
+              row_number: 2,
+              outcome: "added",
+              left_out_fields: held ? ["email"] : null,
+            },
+            { row_number: 3, outcome: "added", left_out_fields: null },
+          ]);
+          await expect(
+            s.queries.readOutcomes(s.caller(), {
+              importId: id,
+              outcome: "added",
+            }),
+          ).resolves.toMatchObject({
+            rows: [
+              {
+                row: 2,
+                happened: "Added",
+                notes: held
+                  ? [
+                      "Added without the email address, which belongs to somebody already in Asym.",
+                    ]
+                  : [],
+              },
+              { row: 3, happened: "Added", notes: [] },
+            ],
+          });
+        },
+      );
 
       it("checks lost receipts before retrying a resumed batch, including a matched person", async () => {
         const all = setting();

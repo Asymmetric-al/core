@@ -449,6 +449,7 @@ export function ownerDoubles(
             : {
                 outcome: "written",
                 personId: added,
+                leftOut: addedWithout.get(added),
                 requested: 1,
                 did: ["added"],
               })

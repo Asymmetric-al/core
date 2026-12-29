@@ -204,6 +204,7 @@ function foundOutcome(
       ? {
           row: ordinal,
           addedRecordId: person.personId,
+          leftOut: person.leftOut,
           reasonCode: known.every(isWhole)
             ? reasonOf(progress)
             : "row_unfinished",
