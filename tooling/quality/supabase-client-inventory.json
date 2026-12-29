@@ -8913,8 +8913,35 @@
   {
     "file": "tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 140,
+    "line": 141,
     "column": 22,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 207,
+    "column": 28,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 248,
+    "column": 34,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 265,
+    "column": 28,
     "kind": "call",
     "name": "caller",
     "database": "structural"

@@ -511,7 +511,15 @@ BEGIN
              ELSE pg_catalog.jsonb_build_object(
                'confirmed', m.confirmed,
                'columns', (SELECT coalesce(pg_catalog.jsonb_agg(
-                 pg_catalog.jsonb_build_object('field', c.value -> 'field') ORDER BY c.ordinality), '[]'::jsonb)
+                 pg_catalog.jsonb_build_object('field', c.value -> 'field')
+                 || CASE WHEN m.confirmed AND c.value ->> 'field' IS NOT NULL
+                              AND c.value #>> '{rules,override,at}' IS NOT NULL
+                      THEN pg_catalog.jsonb_build_object('override', pg_catalog.jsonb_build_object(
+                        'column', c.value -> 'column',
+                        'at', c.value #> '{rules,override,at}',
+                        'yours', (c.value #>> '{rules,override,by}') IS NOT DISTINCT FROM private.caller_profile_id()::text))
+                      ELSE '{}'::jsonb END
+                 ORDER BY c.ordinality), '[]'::jsonb)
                  FROM pg_catalog.jsonb_array_elements(m.columns) WITH ORDINALITY AS c)) END
         FROM public.imports_migration_mapping_versions AS m
        WHERE v_rights && ARRAY['imports.prepare', 'imports.run']

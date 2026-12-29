@@ -19,7 +19,11 @@ import {
   restrictionKeys,
 } from "./column-use";
 import type { PeopleField } from "./import-owners";
-import type { ImportColumn, ImportMapping } from "./import-records";
+import type {
+  FoundImport,
+  ImportColumn,
+  ImportMapping,
+} from "./import-records";
 import {
   columnName,
   DATE_FORMAT_WORDS,
@@ -150,12 +154,24 @@ export const leftOutView = (
   });
 
 export const overridesView = (
-  { columns, confirmed }: ImportMapping,
+  mapping: FoundImport["confirmationMapping"],
   viewer: string,
   visible: MappingView | undefined,
-): readonly OverrideView[] =>
-  columns.flatMap(({ column, field, rules }, index) => {
-    if (!confirmed || field === null || rules?.override === undefined) {
+): readonly OverrideView[] => {
+  if (!mapping?.confirmed) {
+    return [];
+  }
+
+  if (!("version" in mapping)) {
+    return mapping.columns.flatMap(({ field, override }) =>
+      field === null || override === undefined
+        ? []
+        : [{ ...override, header: null, reason: null }],
+    );
+  }
+
+  return mapping.columns.flatMap(({ column, field, rules }, index) => {
+    if (field === null || rules?.override === undefined) {
       return [];
     }
 
@@ -176,6 +192,7 @@ export const overridesView = (
       },
     ];
   });
+};
 
 function rulesView(
   { rules }: ImportColumn,
