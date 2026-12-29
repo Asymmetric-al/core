@@ -223,10 +223,9 @@ Unauthenticated visit to `/web-studio` should redirect to login.
 
 ## 7. Preview / live preview gotchas
 
-- **Interim draft preview URL** for page-like collections and ministry updates
-  is built in
+- **Interim draft preview URL** for pages is built in
   `apps/admin/src/cms-ui/web-studio/adapters/preview-url.ts` and opens
-  `/web-studio/preview/:collection/:id`.
+  `/web-studio/preview/pages/:id`.
 - The interim route reads mutable drafts with Payload Local API,
   `overrideAccess: false`, and the current Web Studio user. Do not convert it
   to a public route or expose/share its URL as a review capability. Successful
@@ -292,7 +291,7 @@ state.
 
 - **Docker is required** for `supabase start` locally (`npx supabase start` talks to Docker). Sandboxes without Docker cannot bring up `127.0.0.1:54322` automatically.
 - **IPv4-only runners** often cannot open Supabase **direct** DB URLs (`db.<ref>.supabase.co` resolves to **IPv6**). Use a **Supavisor session pooler** connection string in `PAYLOAD_DATABASE_URI` (see root `.env.example` notes).
-- **`test:e2e:smoke:cms` / `test:e2e:cms`:** Web Studio specs skip when Payload cannot reach Postgres (see `tests/e2e/cms-skip-if-no-payload.ts`). With a working `PAYLOAD_DATABASE_URI`, the admin `E2E_AUTH_BYPASS` cookie is mirrored into a normal Payload CMS user/tenant in the local CMS database, so shell tests should **run** and still go through Payload access control.
+- **`test:e2e:smoke:cms` / `test:e2e:cms`:** Web Studio specs skip when Payload cannot reach Postgres (see `tests/e2e/cms-skip-if-no-payload.ts`). With a working `PAYLOAD_DATABASE_URI` they sign in a fixture staff person (`signInAs` in `tests/e2e/helpers/tenant-address.ts`) and go through Payload access control like any other login. The Mission Control sign-in in place of the shell fails the test; it is never missing setup.
 
 ### Production Web Studio load failure
 
@@ -318,7 +317,7 @@ change can merge.
 5. Keep `RESEND_API_KEY` configured in production. Payload auth email uses Payload's official Resend adapter and defaults to `Mission Control <noreply@asymmetric.al>` unless `PAYLOAD_EMAIL_FROM_ADDRESS` / `PAYLOAD_EMAIL_FROM_NAME` override it.
 6. Redeploy the admin app from the current production branch/commit.
 7. Verify `https://admin.asymmetric.al/web-studio` while signed in, then run `vercel logs --environment production --since 30m --query web-studio --level fatal` and confirm no new Web Studio fatal entries appear.
-8. Run `vercel logs --environment production --since 30m --query "No email adapter" --limit 20`; it should return no new Payload startup warnings. Since WP6 part 2b Payload has no storage adapter: media records hold no file until part 2c.
+8. Run `vercel logs --environment production --since 30m --query "No email adapter" --limit 20`; it should return no new Payload startup warnings. Payload has no storage adapter: Web Studio uploads pictures straight to the Supabase Storage bucket `cms-media`.
 
 ### Admin dev: Contributions live query + stderr noise
 

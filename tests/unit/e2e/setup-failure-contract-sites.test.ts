@@ -50,7 +50,6 @@ vi.mock("@playwright/test", () => ({ test: pw.test, expect: pw.expect }));
 const CMS_FLAG = "ASYM_E2E_REQUIRE_CMS_FIXTURES";
 const REQUIRED = /^Required E2E setup unavailable: /;
 const PAYLOAD_DOWN_REASON = /^Payload cannot reach Postgres\./;
-const PROOF_USER_REASON = /^Payload CMS proof user is not available/;
 
 function skippedSetup(reason: RegExp) {
   return z.strictObject({
@@ -140,15 +139,11 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
       body: "Error: cannot connect to Postgres",
     });
 
-  const loginScreen = () =>
-    webStudioPage({ shell: false, login: true, body: "Sign in" });
-
   it.each([
     [
       "a rendered database failure",
       (helpers: typeof CmsHelpers) =>
         helpers.skipIfPayloadDatabaseUnreachable(unreachable()),
-      PAYLOAD_DOWN_REASON,
     ],
     [
       "a database failure seen on the console",
@@ -157,21 +152,14 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
           webStudioPage({ shell: false, login: false, body: "" }),
           () => true,
         ),
-      PAYLOAD_DOWN_REASON,
     ],
-    [
-      "the Mission Control login screen in place of the Web Studio shell",
-      (helpers: typeof CmsHelpers) =>
-        helpers.waitForWebStudioShellOrSkip(loginScreen(), () => false),
-      PROOF_USER_REASON,
-    ],
-  ])("%s", async (_label, run, reason) => {
+  ])("%s", async (_label, run) => {
     const helpers = await import("../../e2e/cms-skip-if-no-payload");
 
     vi.stubEnv("CI", "1");
     const optional = await outcome(() => run(helpers));
     expect(optional, "CI without the CMS flag").toEqual(
-      expect.schemaMatching(skippedSetup(reason)),
+      expect.schemaMatching(skippedSetup(PAYLOAD_DOWN_REASON)),
     );
 
     pw.skip.mockClear();
@@ -180,7 +168,9 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
     expect(promised.kind, promised.message).toBe("failed");
     expect(promised.message).toMatch(REQUIRED);
     expect(promised.message).toMatch(
-      new RegExp(`^Required E2E setup unavailable: ${reason.source.slice(1)}`),
+      new RegExp(
+        `^Required E2E setup unavailable: ${PAYLOAD_DOWN_REASON.source.slice(1)}`,
+      ),
     );
     expect(promised.message).toContain(CMS_FLAG);
     expect(pw.skip).not.toHaveBeenCalled();
@@ -204,6 +194,30 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
     expect(missing.message).toMatch(/Web Studio native shell did not render/);
     expect(pw.skip).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["without the fixture flag", ""],
+    ["under the fixture flag", "1"],
+  ])(
+    "the Mission Control sign-in in place of the shell fails as a regression, %s",
+    async (_label, flag) => {
+      const helpers = await import("../../e2e/cms-skip-if-no-payload");
+      vi.stubEnv(CMS_FLAG, flag);
+
+      const signedOut = await outcome(() =>
+        helpers.waitForWebStudioShellOrSkip(
+          webStudioPage({ shell: false, login: true, body: "Sign in" }),
+          () => false,
+        ),
+      );
+
+      expect(signedOut.kind).toBe("failed");
+      expect(signedOut.message).toMatch(
+        /^Web Studio native shell did not render/,
+      );
+      expect(pw.skip).not.toHaveBeenCalled();
+    },
+  );
 
   it("a healthy Web Studio shell neither skips nor fails under the flag", async () => {
     const helpers = await import("../../e2e/cms-skip-if-no-payload");

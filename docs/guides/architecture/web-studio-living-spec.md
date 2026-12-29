@@ -1185,13 +1185,13 @@ Handled inside Payload’s default edit view and field components. **Risk:** rep
 
 ## 16. Supabase and database integration
 
-| Topic          | Detail                                                                                                                                                         |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Env**        | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `PAYLOAD_SECRET`, `PAYLOAD_DATABASE_URI` (or `SUPABASE_DB_URL`), optional `NEXT_PUBLIC_DONOR_URL` |
-| **Schemas**    | `public.*` = platform data; `cms.*` = Payload tables                                                                                                           |
-| **Migrations** | SQL via `supabase/migrations/*`; Payload schema via `bun run cms:migrate`                                                                                      |
-| **Pooling**    | Use Supabase pooler guidance for serverless; local dev often direct `127.0.0.1:54322`                                                                          |
-| **Staff APIs** | `withOperation` in `@asym/api` — service role admin client; **never** bypass `apps/*/app/api` data-boundary (thin re-exports only)                             |
+| Topic          | Detail                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Env**        | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `PAYLOAD_SECRET`, `PAYLOAD_DATABASE_URI`, optional `NEXT_PUBLIC_DONOR_URL` |
+| **Schemas**    | `public.*` = platform data; `cms.*` = Payload tables                                                                                    |
+| **Migrations** | SQL via `supabase/migrations/*`; Payload schema via `bun run cms:migrate`                                                               |
+| **Pooling**    | Use Supabase pooler guidance for serverless; local dev often direct `127.0.0.1:54322`                                                   |
+| **Staff APIs** | `withOperation` in `@asym/api` — service role admin client; **never** bypass `apps/*/app/api` data-boundary (thin re-exports only)      |
 
 ---
 

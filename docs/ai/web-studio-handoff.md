@@ -6,7 +6,7 @@ Use the [document-authority guide](document-authority.md), [Phase 23 owner contr
 
 ## Invariants (do not break)
 
-1. **Public serving:** use the sole `PublishedContentReader` and its independent public-read policy. Re-prove the exact trusted Tenant, Site, locale, generation and current safety dimensions required by the affected owner. A Tenant resolver or Payload `published` filter alone does not satisfy the adopted Phase 22/23/24 release and serving contract.
+1. **Public serving:** read published pages and menus only through `packages/api/src/cms/public`, which asks the address check first. Re-prove the exact trusted Tenant, Site, locale, generation and current safety dimensions required by the affected owner. A Tenant resolver or Payload `published` filter alone does not satisfy the adopted Phase 22/23/24 release and serving contract.
 2. **Data boundary:** `apps/*/app/api/**/*.ts` — no direct `@asym/database/supabase/*` imports; delegate to `packages/api`.
 3. **One editorial state owner:** current Payload-controlled document forms must not be wrapped in a competing TanStack Form session. Phase 42 permits Asym-owned inspectors with one authoritative form session and a qualified canonical/Puck adapter; saves, leases, history and recovery still use Phase 23 D12. Replace a resource writer only after the required parity and isolation evidence passes.
 4. **One private Payload runtime** in `apps/admin`; inject its adapter through provider-neutral ports. Phase 42's isolated composer receives bounded authorized data and edit intents, not CMS credentials, another content authority or public-release permission.
@@ -63,6 +63,5 @@ bun run verify:data-boundary
 ## Docs to update when you change behavior
 
 - The affected Phase 22/23/24 owner PRD, ADR and OpenSpec; Phase 42 canonical contract/projections when its successor scope changes
-- `docs/guides/architecture/cms-runtime.md` (current runtime)
-- `docs/guides/architecture/cms-runtime.md` (API tables)
-- `docs/guides/development/site-studio-payload.md` (dev workflow)
+- `docs/guides/architecture/cms-runtime.md` (current runtime and API tables)
+- `docs/guides/development/site-studio-local.md` and `docs/guides/development/web-studio-runbook.md` (dev workflow)

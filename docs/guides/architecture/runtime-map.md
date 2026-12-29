@@ -50,22 +50,22 @@ website reads, caches, and previews content
 (`docs/prds/sitestacker-parity/phase-05-public-website-runtime-contract.md`;
 ADRs 0026–0030):
 
-- **One reader choke-point.** All public content reads go through the
-  published-content reader (server-only, under `packages/api`), which takes
-  the resolved tenant (and reserved site) as a required argument, always
-  applies tenant-and-published, runs Payload with `overrideAccess: false`
-  under the public-read policy, and returns empty on an unresolved tenant.
-  Raw Payload reads (`payload.find`/`findByID`) in public code paths are
-  forbidden by a hard-blocking lint; the prototype `/api/cms/public/*` routes
-  were retired in WP6 part 2a (AL-2679) and the sole-entry allowlist is empty
-  until WP7 implements `packages/api/src/cms/public`.
-- **Function-level caching only.** Published reads cache with `use cache` +
-  `cacheTag` + a bounded `cacheLife`; **cache-key isolation comes from
-  passing the tenant as a function argument** (tags are invalidation-only).
-  Publishing emits an HMAC-signed, constant-time-verified admin→public
-  signal that calls `revalidateTag(..., "max")` in the public app's route
-  handler. Request-specific values (host, headers, draft state) are read
-  outside `use cache` and passed as arguments.
+- **One reader choke-point.** The public site reads published pages, menus and
+  frames only through `packages/api/src/cms/public` (server-only).
+  `readPublicRelease` asks the address check first, then returns the live
+  release of that host and path, or nothing. It never opens Payload documents
+  or the `cms` schema: raw Payload reads (`payload.find`/`findByID`) in public
+  code paths are forbidden by a hard-blocking lint, and the sole-entry
+  allowlist is empty. The prototype `/api/cms/public/*` routes were retired in
+  WP6 part 2a (AL-2679).
+- **Function-level caching only.** A release never changes, so its body is
+  cached with `use cache` under its host, path, release ID, Site and
+  generation; **cache-key isolation comes from these arguments** (tags are
+  invalidation-only). Every request passes the address check before it, so
+  nothing has to expire on publish or withdrawal, and the planned cross-app
+  publish signal was not built (amendment to ADR-0030). Request-specific
+  values (host, headers, draft state) are read outside `use cache` and passed
+  as arguments.
 - **No route-segment cache config.** The segment-config rule above is a hard
   contract for the public app: no `revalidate`/`dynamic`/etc. anywhere in
   public routes — a structural CI assertion enforces it. Draft Mode is a

@@ -10,9 +10,6 @@ import { textMatchesPayloadDbFailure } from "./lib/payload-db-failure";
 const SKIP_REASON =
   "Payload cannot reach Postgres. Use a Supavisor session pooler URL in PAYLOAD_DATABASE_URI on IPv4-only hosts, or run `supabase start` for 127.0.0.1:54322.";
 
-const MISSING_PROOF_USER_REASON =
-  "Payload CMS proof user is not available in this environment. Provide a Supabase-backed staff/admin session to assert the authenticated native shell.";
-
 type PayloadDbGetter = () => boolean;
 
 export const requireCmsSetup = requireSetupUnder(
@@ -28,11 +25,7 @@ type PayloadDocument = Pick<Page, "content"> & {
 type ShellLocator = Pick<Locator, "waitFor" | "isVisible">;
 
 type PayloadShellPage = PayloadDocument &
-  Pick<Page, "on" | "url"> & {
-    getByRole: (
-      role: "button",
-      options: { name: string; exact: boolean },
-    ) => ShellLocator;
+  Pick<Page, "on"> & {
     getByTestId: (id: string) => ShellLocator;
     getByText: (pattern: RegExp) => ShellLocator;
   };
@@ -91,11 +84,6 @@ export async function skipIfPayloadDatabaseUnreachable(page: PayloadDocument) {
   }
 }
 
-/**
- * After landing on a Web Studio route, either the native shell appears or Postgres is down.
- * Skips the test when Payload cannot initialize or no proof user signs in (no flaky timeouts on
- * missing shell), and fails it instead where ASYM_E2E_REQUIRE_CMS_FIXTURES promises them.
- */
 export async function waitForWebStudioShellOrSkip(
   page: PayloadShellPage,
   sawFailureViaConsole?: () => boolean,
@@ -105,12 +93,10 @@ export async function waitForWebStudioShellOrSkip(
 
   const shell = page.getByTestId("web-studio-native-shell");
   const failure = page.getByText(/cannot connect to Postgres/i);
-  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
 
   await Promise.race([
     shell.waitFor({ state: "visible", timeout: 30_000 }),
     failure.waitFor({ state: "visible", timeout: 30_000 }),
-    signIn.waitFor({ state: "visible", timeout: 30_000 }),
   ]).catch(() => undefined);
 
   if (consoleGetter()) {
@@ -120,14 +106,6 @@ export async function waitForWebStudioShellOrSkip(
   await skipIfPayloadDatabaseUnreachable(page);
 
   const shellVisible = await shell.isVisible().catch(() => false);
-
-  if (
-    !shellVisible &&
-    new URL(page.url()).pathname === "/login" &&
-    (await signIn.isVisible().catch(() => false))
-  ) {
-    requireCmsSetup(MISSING_PROOF_USER_REASON);
-  }
 
   if (!shellVisible) {
     throw new Error(

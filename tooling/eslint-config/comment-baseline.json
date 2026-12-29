@@ -1046,7 +1046,7 @@
   "tests/e2e/base-urls.ts": 2,
   "tests/e2e/boneyard-smoke.spec.ts": 10,
   "tests/e2e/cms-local-happy-path.spec.ts": 8,
-  "tests/e2e/cms-skip-if-no-payload.ts": 2,
+  "tests/e2e/cms-skip-if-no-payload.ts": 1,
   "tests/e2e/cms-web-studio-native.spec.ts": 10,
   "tests/e2e/cms-web-studio-tenant.spec.ts": 128,
   "tests/e2e/data-table-accessibility.spec.ts": 2,
