@@ -18,6 +18,7 @@ import {
 import {
   coerceRestoreAsDraft,
   pageFamilyRule,
+  pageKeepsFamilyRule,
   pageKeepsSiteRule,
   recordPageWriteMode,
   refuseLiveWrite,
@@ -79,7 +80,7 @@ export const Pages: CollectionConfig = tenantScoped(
         type: "select",
         required: true,
         defaultValue: "standard",
-        admin: { isClearable: false },
+        admin: { isClearable: false, readOnly: true },
         options: [...PAGE_FAMILY_OPTIONS],
       },
       {
@@ -173,6 +174,7 @@ export const Pages: CollectionConfig = tenantScoped(
               },
             ]
           : [],
+      pageKeepsFamilyRule,
       pageKeepsSiteRule,
       pageFamilyRule,
     ],

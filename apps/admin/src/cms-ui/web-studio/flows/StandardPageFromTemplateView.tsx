@@ -1,5 +1,6 @@
 "use client";
 
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { appPathname } from "@asym/database/document-reload";
 import {
   readLoadFailure,
@@ -34,6 +35,7 @@ import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
 import { useRouter, useSearchParams } from "../routing";
+import { useCreateRetry } from "../shell/web-studio-document-create";
 import { useStudioSites } from "../sites/studio-sites";
 import { slugFromTitle } from "./slug";
 import {
@@ -263,6 +265,10 @@ const draftResponseSchema = z.object({
 
 const draftRefusalSchema = z.object({
   error: z.string().optional().catch(undefined),
+  errors: z
+    .array(z.object({ message: z.string() }))
+    .optional()
+    .catch(undefined),
   fieldErrors: z
     .object({ slug: z.array(z.string()) })
     .optional()
@@ -274,6 +280,9 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
+  const retry = Boolean(useCreateRetry());
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const submission = useRef("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
   const [chosenSite, setChosenSite] = useState("");
@@ -382,6 +391,58 @@ function StandardPageFromTemplateViewContent() {
     [routes.api],
   );
 
+  const standard = family === "standard";
+
+  const newSubmission = (value: z.input<typeof formSchema>) => {
+    const parsed = formSchema.safeParse(value);
+
+    const titleIssue = parsed.success
+      ? undefined
+      : parsed.error.issues.find((issue) => issue.path[0] === "title")?.message;
+
+    const slugIssue = parsed.success
+      ? undefined
+      : parsed.error.issues.find((issue) => issue.path[0] === "slug")?.message;
+
+    let referenceError: string | undefined;
+
+    if (!standard && !activeReference) {
+      referenceError =
+        family === "missionary" ? "Choose a missionary." : "Choose a fund.";
+    }
+
+    const valid = fieldErrors.report({
+      template: template ? undefined : "Choose a template to start from.",
+      site: siteId ? undefined : "Choose a Site for this page.",
+      reference: referenceError,
+      title: standard ? titleIssue : undefined,
+      slug: standard ? slugIssue : undefined,
+    });
+
+    if (!valid || !template || (standard && !parsed.success)) {
+      return null;
+    }
+
+    let targetPayload:
+      | { title: string; slug: string }
+      | { missionaryId: string }
+      | { fundId: string };
+
+    if (standard) {
+      targetPayload = { title: value.title, slug: value.slug };
+    } else if (family === "missionary") {
+      targetPayload = { missionaryId: activeReference };
+    } else {
+      targetPayload = { fundId: activeReference };
+    }
+
+    return JSON.stringify({
+      starterKey: template.templateKey,
+      site: siteId,
+      ...targetPayload,
+    });
+  };
+
   const form = useForm({
     defaultValues: {
       title: "",
@@ -389,60 +450,19 @@ function StandardPageFromTemplateViewContent() {
     },
     onSubmit: async ({ value }) => {
       setSubmitError(null);
-      const parsed = formSchema.safeParse(value);
-      const standard = family === "standard";
+      const sent = retry ? submission.current : newSubmission(value);
 
-      const titleIssue = parsed.success
-        ? undefined
-        : parsed.error.issues.find((issue) => issue.path[0] === "title")
-            ?.message;
-
-      const slugIssue = parsed.success
-        ? undefined
-        : parsed.error.issues.find((issue) => issue.path[0] === "slug")
-            ?.message;
-
-      let referenceError: string | undefined;
-
-      if (!standard && !activeReference) {
-        referenceError =
-          family === "missionary" ? "Choose a missionary." : "Choose a fund.";
-      }
-
-      const valid = fieldErrors.report({
-        template: template ? undefined : "Choose a template to start from.",
-        site: siteId ? undefined : "Choose a Site for this page.",
-        reference: referenceError,
-        title: standard ? titleIssue : undefined,
-        slug: standard ? slugIssue : undefined,
-      });
-
-      if (!valid || !template || (standard && !parsed.success)) {
+      if (sent === null) {
         return;
       }
 
-      let targetPayload:
-        | { title: string; slug: string }
-        | { missionaryId: string }
-        | { fundId: string };
-
-      if (standard) {
-        targetPayload = { title: value.title, slug: value.slug };
-      } else if (family === "missionary") {
-        targetPayload = { missionaryId: activeReference };
-      } else {
-        targetPayload = { fundId: activeReference };
-      }
+      submission.current = sent;
 
       const res = await fetch(createUrl, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          starterKey: template.templateKey,
-          site: siteId,
-          ...targetPayload,
-        }),
+        body: sent,
       }).catch(() => null);
 
       if (!res) {
@@ -469,7 +489,12 @@ function StandardPageFromTemplateViewContent() {
           return;
         }
 
-        setSubmitError(refusal?.error ?? slug ?? "Create failed");
+        setSubmitError(
+          refusal?.error ??
+            refusal?.errors?.[0]?.message ??
+            slug ??
+            "Create failed",
+        );
 
         return;
       }
@@ -491,6 +516,17 @@ function StandardPageFromTemplateViewContent() {
   });
 
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
+
+  useLayoutEffect(
+    () => registerUnsavedWork(() => !isCreated && (isSubmitting || retry)),
+    [isCreated, isSubmitting, retry],
+  );
+
+  useLayoutEffect(() => {
+    if (retry && !isSubmitting) {
+      submitButton.current?.focus();
+    }
+  }, [retry, isSubmitting]);
 
   const hasTypedText = useSelector(form.store, ({ values }) =>
     Boolean(values.title.trim() || values.slug.trim()),
@@ -525,18 +561,25 @@ function StandardPageFromTemplateViewContent() {
       description="Start a draft page from a template's layout."
       cancelHref="/web-studio/collections/pages"
       error={submitError}
-      isSubmitting={isSubmitting}
+      submitRef={submitButton}
+      submitLabel={retry ? "Try again" : "Create draft"}
+      isSubmitting={isSubmitting || isCreated}
       canSubmit={
-        Boolean(template) &&
-        !noSite &&
-        !sites.isPending &&
-        sitesData !== undefined &&
-        referenceReady
+        retry ||
+        (Boolean(template) &&
+          !noSite &&
+          !sites.isPending &&
+          sitesData !== undefined &&
+          referenceReady)
       }
       onSubmit={(e) => {
         e.preventDefault();
 
-        if (form.state.isSubmitting || !referenceReady) {
+        if (
+          isCreated ||
+          form.state.isSubmitting ||
+          (!retry && !referenceReady)
+        ) {
           return;
         }
 
@@ -544,10 +587,14 @@ function StandardPageFromTemplateViewContent() {
       }}
     >
       <DocumentLeaveGuard
-        isUnsaved={family === "standard" && hasTypedText && !isCreated}
+        isUnsaved={
+          !isCreated &&
+          (retry || isSubmitting || (family === "standard" && hasTypedText))
+        }
       />
       <StudioTemplateField
         id={FIELD_IDS.template}
+        disabled={retry || isSubmitting}
         preselectedTemplateId={templateParam}
         value={templateId}
         onValueChange={(id) => {
@@ -575,7 +622,7 @@ function StandardPageFromTemplateViewContent() {
           }}
           required
           error={fieldErrors.errors.site}
-          disabled={siteDisabled}
+          disabled={siteDisabled || retry || isSubmitting}
           placeholder="Choose a Site"
         >
           {siteFieldNote}
@@ -592,6 +639,8 @@ function StandardPageFromTemplateViewContent() {
                 <Input
                   id={FIELD_IDS.title}
                   required
+                  disabled={retry}
+                  readOnly={isSubmitting}
                   aria-invalid={fieldErrors.errors.title ? true : undefined}
                   aria-describedby={describedBy(
                     fieldErrors.errors.title &&
@@ -631,6 +680,8 @@ function StandardPageFromTemplateViewContent() {
                 <Input
                   id={FIELD_IDS.slug}
                   required
+                  disabled={retry}
+                  readOnly={isSubmitting}
                   aria-invalid={fieldErrors.errors.slug ? true : undefined}
                   value={field.state.value}
                   onChange={(e) => {
@@ -676,7 +727,7 @@ function StandardPageFromTemplateViewContent() {
           }}
           required
           error={fieldErrors.errors.reference}
-          disabled={referenceDisabled}
+          disabled={referenceDisabled || retry || isSubmitting}
           placeholder={
             family === "missionary" ? "Choose a missionary" : "Choose a fund"
           }
