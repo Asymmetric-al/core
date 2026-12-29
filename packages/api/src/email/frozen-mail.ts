@@ -312,10 +312,11 @@ function accessOf(sender: FrozenMailSender | null): ProviderAccess | null {
   }
 
   try {
-    return {
-      apiKey: decryptResendApiKey(refs.storedKey),
-      credentialSha256: refs.credential_sha256,
-    };
+    const apiKey = decryptResendApiKey(refs.storedKey);
+
+    return apiKey.trim()
+      ? { apiKey, credentialSha256: refs.credential_sha256 }
+      : null;
   } catch {
     return null;
   }
