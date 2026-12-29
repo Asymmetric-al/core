@@ -319,7 +319,7 @@ test("lets a View holder follow an import and request access without opening row
   await expect(words(page, "You can leave this page.")).toBeVisible();
   await own.become("view");
   await page.goto(address);
-  await expect(words(page, "0 of 150 rows finished")).toBeVisible();
+  await expect(words(page, "Saving 0 of 150 rows")).toBeVisible();
   await expectFollowOnly();
   await own.become("manage");
   await own.finish();
