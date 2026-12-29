@@ -1419,7 +1419,9 @@ describe("#2558 a file that is there", () => {
     });
     await press("Read the file again");
     expect(
-      requests("POST file/read").map(({ body }) => JSON.parse(body)),
+      requests("POST file/read").map(({ body }) =>
+        z.json().parse(JSON.parse(body)),
+      ),
     ).toMatchObject([{ readRevision: 7 }]);
     expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
     expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();

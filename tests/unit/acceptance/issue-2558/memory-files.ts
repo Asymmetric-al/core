@@ -342,7 +342,7 @@ export function memoryFiles(
           headersSchema
             .parse(file?.header_reads ?? [])
             .filter((header) => "rowCount" in header)
-            .map((header) => [String(header.row), header.rowCount]),
+            .map((header) => [whole.parse(header.row), header.rowCount]),
         ),
         file: file === undefined ? null : { ...file },
         reading: file !== undefined && (await reading(file)),
