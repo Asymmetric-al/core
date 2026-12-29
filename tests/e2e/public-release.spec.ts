@@ -1727,9 +1727,20 @@ test("a failed admission answers 503 with no-store, and the next request after i
   await breakAdmission(db);
 
   try {
-    const failed = await page.goto(at("/about-us"));
-    expect(failed?.status()).toBe(503);
-    expect(failed?.headers()["cache-control"]).toContain("no-store");
+    const failed = await page.evaluate(async () => {
+      const response = await fetch(window.location.href, {
+        headers: { Accept: "text/html" },
+        redirect: "error",
+      });
+
+      return {
+        status: response.status,
+        cacheControl: response.headers.get("cache-control"),
+      };
+    });
+
+    expect(failed.status).toBe(503);
+    expect(failed.cacheControl).toContain("no-store");
   } finally {
     await mendAdmission(db);
   }
