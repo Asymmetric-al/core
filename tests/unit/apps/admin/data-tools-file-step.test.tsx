@@ -41,6 +41,7 @@ import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-mig
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { openUploadScope, readFile } from "./file-fixture";
 import { NO_OUTCOMES, importWith, PREPARED } from "./review-page-fixture";
+import { answerSave } from "./draft-saves-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -54,6 +55,8 @@ const DRAFT: ImportAnswer = {
   id: ID,
   hidden: false,
   startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
   followOnly: false,
   name: "People import",
   kind: "People import",
@@ -74,7 +77,13 @@ const DRAFT: ImportAnswer = {
   confirmNote: null,
   confirm: null,
   notice: null,
-  prepared: { file: null, mapping: null, fields: [], lockedFields: [] },
+  prepared: {
+    file: null,
+    mapping: null,
+    picked: null,
+    fields: [],
+    lockedFields: [],
+  },
 };
 
 const withFile = (
@@ -88,6 +97,7 @@ const withFile = (
     file: readFile(changes),
     mapping: null,
     fields: [],
+    picked: null,
     lockedFields: [],
   },
   ...view,
@@ -282,6 +292,18 @@ beforeEach(async () => {
     switch (address) {
       case "GET": {
         return Response.json(view);
+      }
+
+      case "PATCH header-row": {
+        const { response, view: saved } = answerSave(
+          view,
+          place,
+          z.string().parse(init?.body),
+        );
+
+        view = saved;
+
+        return response;
       }
 
       case "POST file": {
@@ -1070,6 +1092,7 @@ describe("#2558 sending a file", () => {
             file: readFile(),
             mapping: columns,
             fields: [],
+            picked: null,
             lockedFields: [],
           },
         },
@@ -1284,7 +1307,8 @@ describe("#2558 a file that is there", () => {
       );
       await pass();
       const previews = requests("GET file").length;
-      expect(requests("GET")).toHaveLength(row ? 1 : 2);
+      const reads = requests("GET").length;
+      const revision = view.revision + 1;
       const refresh = Promise.withResolvers<Response>();
       once("GET", async () => await refresh.promise);
       once(row ? "POST header-row" : "POST file/read", () => {
@@ -1292,10 +1316,11 @@ describe("#2558 a file that is there", () => {
           ? withFile(
               {},
               {
-                revision: 5,
+                revision,
                 prepared: {
                   file: readFile(),
                   fields: [],
+                  picked: null,
                   lockedFields: [],
                   mapping: {
                     headerRow: 2,
@@ -1307,14 +1332,14 @@ describe("#2558 a file that is there", () => {
                 },
               },
             )
-          : withFile(WAITING, { revision: 5 });
+          : withFile(WAITING, { revision });
 
-        return Response.json({ importId: ID, revision: 5 });
+        return Response.json({ importId: ID, revision });
       });
 
       await press(row ? "Use this row" : "Read the file with this separator");
       expect(requests("GET file")).toHaveLength(previews);
-      expect(requests("GET")).toHaveLength(row ? 2 : 3);
+      expect(requests("GET")).toHaveLength(reads + 1);
       expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
       refresh.resolve(Response.json(view));
       await pass();
@@ -1438,6 +1463,7 @@ describe("#2558 a file that is there", () => {
           prepared: {
             file: readFile(),
             fields: [],
+            picked: null,
             lockedFields: [],
             mapping: {
               headerRow: 1,

@@ -27,6 +27,7 @@ import type {
   SavedAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { answerSave, changedBy, TOO_LATE } from "./draft-saves-fixture";
 import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -35,6 +36,9 @@ const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const REASON = "Order numbers of the bookshop";
 const CELL = "03/04/2019";
 const MEANWHILE = "Somebody changed these choices meanwhile.";
+
+const NOT_SAVED =
+  "Your choices are still here, but they aren't saved. Save them now or show the saved choices.";
 
 const DOUBT = {
   happened: "Row 3 holds a value that looks like a card number.",
@@ -91,6 +95,8 @@ const importAt = (
   id: ID,
   hidden: false,
   startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
   followOnly: false,
   name: "People import",
   kind: "People import",
@@ -138,6 +144,7 @@ const importAt = (
         blankTokens: ["N/A"],
       },
     ],
+    picked: null,
     lockedFields: [],
     mapping: {
       headerRow: 1,
@@ -168,6 +175,7 @@ const refuse = (code: keyof typeof OUTCOMES) => {
 type Reply = () => Promise<Response> | Response;
 
 let replies: Map<string, Reply>;
+let view: ImportAnswer;
 let sent: { readonly address: string; readonly body: unknown }[];
 
 const pass = async (ms = 50) => {
@@ -176,8 +184,8 @@ const pass = async (ms = 50) => {
   });
 };
 
-const shows = (view: ImportAnswer) => {
-  replies.set("GET", () => answer(view));
+const shows = (next: ImportAnswer) => {
+  view = next;
 };
 
 const client = new QueryClient();
@@ -190,10 +198,10 @@ const page = (hidden: boolean) => (
   </NuqsTestingAdapter>
 );
 
-const open = async (view: ImportAnswer) => {
-  shows(view);
+const open = async (first: ImportAnswer) => {
+  shows(first);
 
-  const { rerender } = render(page(view.hidden));
+  const { rerender } = render(page(first.hidden));
   await pass();
 
   return {
@@ -214,11 +222,15 @@ const reasonField = () =>
     name: "Why it's something else",
   });
 
-const edit = async () => {
+const write = async () => {
   await click("radio", "This is something else");
   fireEvent.change(reasonField() ?? document.body, {
     target: { value: REASON },
   });
+};
+
+const edit = async () => {
+  await write();
   await click("radio", "Use as Birthday");
   await click("radio", "Day first");
 };
@@ -254,14 +266,30 @@ beforeEach(() => {
     const step = url.pathname.split(ID).at(-1)?.slice(1) ?? "";
     const address = `${init?.method ?? "GET"} ${step}`.trim();
 
-    if (init?.method === "POST") {
+    if (init?.method === "POST" || init?.method === "PATCH") {
       const body: unknown = JSON.parse(z.string().parse(init.body));
       sent.push({ address, body });
     }
 
     const reply = replies.get(address);
 
-    return reply === undefined ? refuse("request_refused") : await reply();
+    if (reply !== undefined) {
+      return await reply();
+    }
+
+    if (init?.method === "PATCH") {
+      const { response, view: next } = answerSave(
+        view,
+        step,
+        z.string().parse(init.body),
+      );
+
+      view = next;
+
+      return response;
+    }
+
+    return address === "GET" ? answer(view) : refuse("request_refused");
   });
 });
 
@@ -321,7 +349,7 @@ describe("#2560 a lost answer while saving columns", () => {
   const begin = async () => {
     await open(importAt(3, { version: 1 }));
     await edit();
-    replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
+    replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
   };
 
   it.each([
@@ -351,7 +379,7 @@ describe("#2560 a lost answer while saving columns", () => {
     async (_, checked) => {
       await begin();
       replies.set("POST plan", () => {
-        shows(importAt(5, saved(2), checked));
+        shows(importAt(6, saved(3), checked));
 
         return lost();
       });
@@ -362,15 +390,15 @@ describe("#2560 a lost answer while saving columns", () => {
       expect(document.body.textContent).not.toContain(
         "We didn't get an answer",
       );
-      oneRequest("columns", 3);
-      oneRequest("plan", 4);
+      oneRequest("columns", 4);
+      oneRequest("plan", 5);
     },
   );
 
   it("goes straight to Review after a lost save if another tab checked these choices", async () => {
     await begin();
     replies.set("POST columns", () => {
-      shows(importAt(5, saved(2), { plan: PLAN }));
+      shows(importAt(6, saved(3), { plan: PLAN }));
 
       return lost();
     });
@@ -379,23 +407,23 @@ describe("#2560 a lost answer while saving columns", () => {
       screen.getByRole("heading", { name: "Review and import" }),
     ).toBeDefined();
     expect(document.body.textContent).not.toContain(MEANWHILE);
-    oneRequest("columns", 3);
+    oneRequest("columns", 4);
     expect(requests("plan")).toEqual([]);
   });
 
   it("recognizes a check from another tab between losing the save reply and retrying", async () => {
     await begin();
     replies.set("POST columns", () => {
-      shows(importAt(4, saved(2)));
+      shows(importAt(5, saved(3)));
 
       return lost();
     });
     await press();
     expect(document.body.textContent).not.toContain(MEANWHILE);
 
-    replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
+    replies.set("POST columns", () => answer({ importId: ID, revision: 6 }));
     replies.set("POST plan", () => {
-      shows(importAt(5, saved(2), { plan: PLAN }));
+      shows(importAt(6, saved(3), { plan: PLAN }));
 
       return refuse("changed_elsewhere");
     });
@@ -403,8 +431,8 @@ describe("#2560 a lost answer while saving columns", () => {
     expect(
       screen.getByRole("heading", { name: "Review and import" }),
     ).toBeDefined();
-    oneRequest("columns", 3);
-    oneRequest("plan", 4);
+    oneRequest("columns", 4);
+    oneRequest("plan", 5);
   });
 
   it.each(["columns", "plan"])(
@@ -412,15 +440,24 @@ describe("#2560 a lost answer while saving columns", () => {
     async (step) => {
       await begin();
       replies.set(`POST ${step}`, () => {
-        const other = saved(2);
+        const other = saved(3);
         shows(
           importAt(
-            5,
+            6,
             {
               ...other,
               columns: other.columns.map((each) =>
-                each.column === 2
-                  ? { ...each, rules: { dateFormat: "month_first" } }
+                each.column === 1
+                  ? {
+                      ...each,
+                      rules: {
+                        override: {
+                          reason: "Numbers of the library",
+                          yours: false,
+                          at: "2027-05-01T12:00:00Z",
+                        },
+                      },
+                    }
                   : each,
               ),
             },
@@ -441,7 +478,7 @@ describe("#2560 a lost answer while saving columns", () => {
     await begin();
     replies.set("POST columns", () => {
       shows(
-        importAt(8, saved(3), {
+        importAt(9, saved(4), {
           plan: PLAN,
           confirmed: true,
           status: { code: "importing", label: "Importing" },
@@ -452,7 +489,7 @@ describe("#2560 a lost answer while saving columns", () => {
     });
     await press();
     expect(document.body.textContent).toContain("We didn't get an answer");
-    oneRequest("columns", 3);
+    oneRequest("columns", 4);
   });
 
   it.each(["columns", "plan"])(
@@ -460,7 +497,7 @@ describe("#2560 a lost answer while saving columns", () => {
     async (step) => {
       await begin();
       replies.set(`POST ${step}`, () => {
-        shows(importAt(4, saved(2)));
+        shows(importAt(5, saved(3)));
 
         return lost();
       });
@@ -468,15 +505,15 @@ describe("#2560 a lost answer while saving columns", () => {
       expect(document.body.textContent).toContain("We didn't get an answer");
 
       expect(document.body.textContent).not.toContain(MEANWHILE);
-      replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
+      replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
       replies.set("POST plan", () => {
-        shows(importAt(5, saved(2), { plan: PLAN }));
+        shows(importAt(6, saved(3), { plan: PLAN }));
 
-        return answer({ importId: ID, revision: 5 });
+        return answer({ importId: ID, revision: 6 });
       });
       await press();
-      oneRequest("columns", 3);
-      oneRequest("plan", 4);
+      oneRequest("columns", 4);
+      oneRequest("plan", 5);
       expect(
         screen.queryByRole("heading", { name: "Confirm your columns" }),
       ).toBeNull();
@@ -488,7 +525,7 @@ describe("#2560 a lost answer while saving columns", () => {
     async (change) => {
       await begin();
       replies.set("POST plan", () => {
-        shows(importAt(4, saved(2)));
+        shows(importAt(5, saved(3)));
 
         return change === "a refusal" ? refuse("file_over_limits") : lost();
       });
@@ -500,7 +537,7 @@ describe("#2560 a lost answer while saving columns", () => {
         });
       }
 
-      replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
+      replies.set("POST columns", () => answer({ importId: ID, revision: 6 }));
       replies.set("POST plan", () => refuse("file_over_limits"));
       await press();
 
@@ -510,34 +547,81 @@ describe("#2560 a lost answer while saving columns", () => {
         ).toBe(2);
       }
 
-      expect(requests("columns").at(-1)?.expectedRevision).toBe(4);
-      expect(requests("plan").at(-1)?.expectedRevision).toBe(5);
+      expect(requests("columns").at(-1)?.expectedRevision).toBe(5);
+      expect(requests("plan").at(-1)?.expectedRevision).toBe(6);
     },
   );
 
   it("does not check a colleague's newer mapping on a repeat", async () => {
     await begin();
     replies.set("POST plan", () => {
-      shows(importAt(7, { confirmed: true, version: 3 }, { plan: PLAN }));
+      const theirs = saved(4);
+
+      shows(
+        importAt(
+          8,
+          {
+            ...theirs,
+            columns: theirs.columns.map((each) =>
+              each.column === 1
+                ? {
+                    ...each,
+                    field: null,
+                    reason: "not_needed",
+                    rules: undefined,
+                  }
+                : each,
+            ),
+          },
+          { plan: PLAN },
+        ),
+      );
 
       return lost();
     });
     await press();
     expectDraft();
     expect(screen.getByText(MEANWHILE)).toBeDefined();
-    replies.set("POST columns", () => answer({ importId: ID, revision: 7 }));
-    replies.set("POST plan", () => refuse("changed_elsewhere"));
+    replies.set("POST columns", () => answer({ importId: ID, revision: 8 }));
+    replies.set("POST plan", () => changedBy(TOO_LATE));
     await press();
     expectDraft();
-    oneRequest("columns", 3);
-    oneRequest("plan", 4);
-    expect(screen.getByText(MEANWHILE)).toBeDefined();
-    expect(screen.getByText("Your choices aren't saved yet.")).toBeDefined();
+    oneRequest("columns", 4);
+    oneRequest("plan", 5);
+    expect(screen.getByText(TOO_LATE)).toBeDefined();
+    expect(screen.getByText(NOT_SAVED)).toBeDefined();
     expect(document.body.textContent).not.toContain("We didn't get an answer");
   });
 });
 
 describe("#2559 unsaved choices on the Columns step", () => {
+  const laterView = (
+    columnNumber: number,
+    change: Partial<ImportColumnAnswer>,
+    more: Partial<ImportAnswer> = {},
+  ): ImportAnswer => {
+    const { prepared } = view;
+
+    if (!prepared?.mapping) {
+      throw new Error("No columns to change.");
+    }
+
+    return {
+      ...view,
+      revision: view.revision + 1,
+      ...more,
+      prepared: {
+        ...prepared,
+        mapping: {
+          ...prepared.mapping,
+          columns: prepared.mapping.columns.map((each) =>
+            each.column === columnNumber ? { ...each, ...change } : each,
+          ),
+        },
+      },
+    };
+  };
+
   it("stay, with the person, when a check ends in the background", async () => {
     await open(
       importAt(
@@ -554,28 +638,30 @@ describe("#2559 unsaved choices on the Columns step", () => {
       ),
     );
     await click("button", /^Columns/);
-    await edit();
+    await write();
     shows(importAt(6, { confirmed: true }, { plan: PLAN }));
     await pass(6000);
 
     expect(screen.getByRole("button", { name: /^Review/ })).toBeDefined();
-    expectDraft();
+    expect(reasonField()?.value).toBe(REASON);
     expect(screen.queryByText(MEANWHILE)).toBeNull();
+    expect(sentTo("PATCH columns")).toEqual([]);
+
+    fireEvent.blur(reasonField() ?? document.body);
+    await pass();
+
+    expect(sentTo("PATCH columns")).toMatchObject([
+      { expectedRevision: 6, columns: [DRAFT[0]] },
+    ]);
   });
 
   const colleagueSaves = async () => {
     await open(importAt(3));
     await edit();
     replies.set("POST columns", () => {
-      shows(
-        importAt(
-          7,
-          { confirmed: true, columns: columns(false, { notes: false }) },
-          { plan: PLAN },
-        ),
-      );
+      shows(laterView(1, { reason: "not_needed" }));
 
-      return refuse("changed_elsewhere");
+      return changedBy(TOO_LATE);
     });
     await click("button", "Check the rows");
   };
@@ -583,21 +669,38 @@ describe("#2559 unsaved choices on the Columns step", () => {
   it("stay when a colleague saved others, and go out against the new state", async () => {
     await colleagueSaves();
 
-    expect(screen.getByText(MEANWHILE)).toBeDefined();
-    expect(screen.getByText("Your choices aren't saved yet.")).toBeDefined();
+    expect(screen.getByText(TOO_LATE)).toBeDefined();
+    expect(screen.getByText(NOT_SAVED)).toBeDefined();
+    expect(
+      screen.getByText("Saved choice: Leave out, We don't need it in Asym."),
+    ).toBeDefined();
     expect(document.body.textContent).not.toContain("Refresh the page");
     expectDraft();
-    replies.set("POST columns", () => answer({ importId: ID, revision: 8 }));
-    replies.set("POST plan", () => {
-      shows(importAt(9, { confirmed: true }, { plan: PLAN }));
+    expect(sentTo("PATCH columns")).toHaveLength(1);
 
-      return answer({ importId: ID, revision: 9 });
+    await click("button", "Save my choices");
+
+    expect(screen.queryByText(TOO_LATE)).toBeNull();
+    expect(sentTo("PATCH columns").at(-1)).toMatchObject({
+      expectedRevision: 5,
+      columns: [DRAFT[0]],
+    });
+    expectDraft();
+
+    replies.set("POST columns", () => answer({ importId: ID, revision: 7 }));
+    replies.set("POST plan", () => {
+      shows(importAt(8, { confirmed: true }, { plan: PLAN }));
+
+      return answer({ importId: ID, revision: 8 });
     });
     await click("button", "Check the rows");
 
     expect(sentTo("POST columns").at(-1)).toMatchObject({
-      expectedRevision: 7,
-      columns: DRAFT,
+      expectedRevision: 6,
+      columns: [
+        { column: 1, field: "notes", rules: { override: { kept: true } } },
+        DRAFT[1],
+      ],
     });
   });
 
@@ -605,31 +708,15 @@ describe("#2559 unsaved choices on the Columns step", () => {
     await colleagueSaves();
     await click("button", "Show the saved choices");
 
-    expect(screen.queryByText(MEANWHILE)).toBeNull();
+    expect(screen.queryByText(TOO_LATE)).toBeNull();
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
     expect(
       screen
         .getAllByRole("radio", { name: "Leave out" })
         .map((radio) => radio.getAttribute("aria-checked")),
-    ).toEqual(["true", "true"]);
+    ).toEqual(["true", "false"]);
     expect(document.activeElement).not.toBe(document.body);
   });
-
-  const proposalBecomes = async (proposed: string | null) => {
-    await open(importAt(3));
-    await edit();
-    replies.set("POST columns", () => {
-      shows(
-        importAt(4, {
-          columns: columns(false).map((each) =>
-            each.column === 2 ? { ...each, proposed } : each,
-          ),
-        }),
-      );
-
-      return refuse("changed_elsewhere");
-    });
-    await click("button", "Check the rows");
-  };
 
   it.each([
     ["another field", "notes"],
@@ -637,7 +724,11 @@ describe("#2559 unsaved choices on the Columns step", () => {
   ])(
     "ask again about a column that now suggests %s, and keep the rest",
     async (_, proposed) => {
-      await proposalBecomes(proposed);
+      await open(importAt(3));
+      await write();
+      await click("radio", "Use as Birthday");
+      shows(laterView(2, { proposed }));
+      await click("radio", "Day first");
 
       const birthday = within(screen.getByRole("group", { name: "Birthday" }));
 
@@ -650,7 +741,7 @@ describe("#2559 unsaved choices on the Columns step", () => {
 
       await click("button", "Check the rows");
 
-      expect(sentTo("POST columns")).toHaveLength(1);
+      expect(sentTo("POST columns")).toEqual([]);
     },
   );
 
@@ -671,32 +762,31 @@ describe("#2559 unsaved choices on the Columns step", () => {
       await click("button", "Check the rows");
 
       expect(sentTo("POST columns")).toHaveLength(1);
-      expect(screen.queryByText(/Your choices are still here/)).toBeNull();
+      expect(
+        screen
+          .getAllByRole("alert")
+          .some(({ textContent }) => textContent.includes(NOT_SAVED)),
+      ).toBe(false);
+      expect(
+        screen.queryByRole("button", { name: "Save my choices" }),
+      ).toBeNull();
       expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
     },
   );
 
-  it("say that nothing was saved when something else changed meanwhile", async () => {
+  it("say who changed something else meanwhile, and that they are not saved", async () => {
     await open(importAt(3));
     await edit();
     replies.set("POST columns", () => {
-      shows(importAt(4));
+      shows(laterView(1, {}));
 
-      return refuse("changed_elsewhere");
+      return changedBy(TOO_LATE);
     });
     await click("button", "Check the rows");
 
     expectDraft();
-    expect(
-      screen.getByText(
-        "This import changed before we could save your choices.",
-      ),
-    ).toBeDefined();
-    expect(
-      screen.getByText(
-        "Your choices are still here. Check the rows once more.",
-      ),
-    ).toBeDefined();
+    expect(screen.getByText(TOO_LATE)).toBeDefined();
+    expect(screen.getByText(NOT_SAVED)).toBeDefined();
     expect(document.body.textContent).not.toContain("Refresh the page");
   });
 
@@ -705,22 +795,19 @@ describe("#2559 unsaved choices on the Columns step", () => {
     await edit();
     replies.set("POST columns", () => {
       shows(
-        importAt(4, {
-          confirmed: true,
-          columns: columns(false, {
-            notes: true,
-            rules: {
-              override: {
-                reason: REASON,
-                yours: true,
-                at: "2027-05-01T12:00:00Z",
-              },
+        laterView(1, {
+          field: "notes",
+          rules: {
+            override: {
+              reason: REASON,
+              yours: true,
+              at: "2027-05-01T12:00:00Z",
             },
-          }),
+          },
         }),
       );
 
-      return answer({ importId: ID, revision: 4 });
+      return answer({ importId: ID, revision: view.revision });
     });
     replies.set("POST plan", () => refuse("file_over_limits"));
     await click("button", "Check the rows");
@@ -732,11 +819,11 @@ describe("#2559 unsaved choices on the Columns step", () => {
   it("move on after the person's own save", async () => {
     await open(importAt(3));
     await edit();
-    replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
+    replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
     replies.set("POST plan", () => {
-      shows(importAt(5, { confirmed: true }, { plan: PLAN }));
+      shows(importAt(6, { confirmed: true }, { plan: PLAN }));
 
-      return answer({ importId: ID, revision: 5 });
+      return answer({ importId: ID, revision: 6 });
     });
     await click("button", "Check the rows");
 
@@ -761,9 +848,9 @@ describe("#2559 unsaved choices on the Columns step", () => {
     await open(importAt(3));
     await edit();
     replies.set("POST columns", () => {
-      shows(importAt(4, other));
+      shows(importAt(5, other));
 
-      return refuse("changed_elsewhere");
+      return changedBy(TOO_LATE);
     });
     await click("button", "Check the rows");
 
@@ -805,7 +892,7 @@ describe("#2559 Hide values while somebody chooses", () => {
 
     expect(document.body.textContent).not.toContain(CELL);
     expect(document.querySelector("textarea")).toBeNull();
-    arrive?.(answer(importAt(3, {}, { hidden: true })));
+    arrive?.(answer({ ...view, hidden: true }));
     await pass();
 
     expect(screen.getByText("Reason hidden")).toBeDefined();
@@ -816,7 +903,7 @@ describe("#2559 Hide values while somebody chooses", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
 
-    shows(importAt(3));
+    replies.delete("GET");
     await hide(false);
     expectDraft();
   });
@@ -858,7 +945,7 @@ describe("#2559 Hide values while somebody chooses", () => {
     const { hide } = await open(importAt(3));
     await click("button", /^File/);
     await click("radio", "Row 2");
-    shows(importAt(3, {}, { hidden: true }));
+    shows({ ...view, hidden: true });
     await hide(true);
 
     expect(

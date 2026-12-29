@@ -47,11 +47,13 @@ export function SourceQuestion({
   answer,
   missing,
   onAnswer,
+  onWritten,
 }: {
   sources: Sources;
   answer: SourceAnswer;
   missing: boolean;
   onAnswer: (answer: SourceAnswer) => void;
+  onWritten: () => void;
 }) {
   const id = useId();
   const { picked, name } = answer;
@@ -115,6 +117,7 @@ export function SourceQuestion({
               onChange={(event) => {
                 onAnswer({ ...answer, name: event.target.value });
               }}
+              onBlur={onWritten}
             />
             {naming ? (
               <FieldError id={`${id}-missing`}>

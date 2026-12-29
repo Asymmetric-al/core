@@ -46,7 +46,10 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onRunRefused,
 }: {
   importId?: string;
-  onSaved?: (saved: Answer) => Promise<void> | void;
+  onSaved?: (
+    saved: Answer,
+    asked: ImportChange<Answer>,
+  ) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
   onRowAccess?: (current: boolean) => void;
@@ -108,9 +111,9 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         onFailed?.();
       }
     },
-    onSuccess: async (saved) => {
+    onSuccess: async (saved, asked) => {
       known.current = null;
-      await onSaved?.(saved);
+      await onSaved?.(saved, asked);
     },
   });
 }

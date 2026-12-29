@@ -2,7 +2,6 @@ import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answ
 import {
   cellName,
   cellsWillChange,
-  changedByColleague,
   columnChoice,
   CORRECTION_WORDS,
   leaveOutAlike,
@@ -203,7 +202,7 @@ export function useRowEdits({
     );
   };
 
-  const time = changedAt(change.error);
+  const isLate = changedAt(change.error) !== undefined;
 
   const winner =
     draft && current
@@ -241,18 +240,13 @@ export function useRowEdits({
           <TryAgain query={{ refetch: refresh }} />
         </Notice>
       ) : null}
-      {time ? (
-        <Notice
-          title={changedByColleague(new Date(time).toLocaleString())}
-          nextStep={CORRECTION_WORDS.checkLatest}
-        >
-          <TryAgain query={{ refetch: refresh }} />
-        </Notice>
-      ) : (
-        <Problem error={change.error} otherwise={changeProblem(change.error)}>
-          <TryAgain query={{ refetch: refresh }} />
-        </Problem>
-      )}
+      <Problem
+        error={change.error}
+        otherwise={changeProblem(change.error)}
+        nextStep={isLate ? CORRECTION_WORDS.checkLatest : undefined}
+      >
+        <TryAgain query={{ refetch: refresh }} />
+      </Problem>
       {editable &&
       !withheld &&
       draft &&

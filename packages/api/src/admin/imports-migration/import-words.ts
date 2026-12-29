@@ -590,7 +590,7 @@ export const ONE_SHEET = "This type of file has one sheet.";
 export const COLUMN_WORDS = {
   confirm: "Confirm your columns",
   confirmNote:
-    "Confirm each match. You can leave out columns where you see that choice.",
+    "Confirm each match. You can leave out columns where you see that choice. We save each choice when you finish it.",
   confirmRestriction: "Confirm the restriction for",
   restrictionLocked: "Ask someone who can edit restrictions to confirm",
   repeatedRestriction:
@@ -636,10 +636,13 @@ export const COLUMN_WORDS = {
   chooseSource: "Choose the system these IDs come from.",
   nameSource: "Enter the name of the system.",
   changedMeanwhile: "Somebody changed these choices meanwhile.",
-  changedMeanwhileNote: "Your choices aren't saved yet.",
   showSaved: "Show the saved choices",
-  notSaved: "This import changed before we could save your choices.",
-  notSavedNextStep: "Your choices are still here. Check the rows once more.",
+  saveMine: "Save my choices",
+  notSavedNextStep:
+    "Your choices are still here, but they aren't saved. Save them now or show the saved choices.",
+  notSavedYet: "Not saved yet.",
+  saving: "Saving your choices…",
+  allSaved: "Your choices are saved.",
   startAgain: "The file or its row of names changed. Choose again.",
 } as const;
 
@@ -1004,6 +1007,9 @@ export const somebodySaid = ({
 }): string =>
   `${yours ? "You" : "A colleague"} said on ${day.format(new Date(at))} that this is something else.`;
 
+export const savedChoiceIs = (saved: readonly string[]): string =>
+  `Saved choice: ${saved.join(", ") || "none"}.`;
+
 export const datesNotRead = (unread: number, readable: number): string =>
   `Can't read ${whole(unread)} of ${whole(readable)} dates.`;
 
@@ -1098,9 +1104,6 @@ export const cellName = (label: string, row: number): string =>
 
 export const columnChoice = (label: string, column: number): string =>
   `${label} (column ${whole(column)})`;
-
-export const changedByColleague = (time: string): string =>
-  `A colleague changed this import at ${time}.`;
 
 export const replaceIn = (count: number): string =>
   `Replace in ${cellsCounted(count)}`;

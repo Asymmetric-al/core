@@ -96,6 +96,7 @@ import {
   rowsNotWritten,
   rowsFinished,
   reversalUntil,
+  savedChoiceIs,
   rowsShown,
   rowsToAdd,
   rowsToDecide,
@@ -272,6 +273,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     somebodySaid({ yours: true, at: "2027-05-01T12:00:00Z" }),
     somebodySaid({ yours: false, at: "2027-05-01T12:00:00Z" }),
     fieldUse("Email"),
+    savedChoiceIs([]),
+    savedChoiceIs(["Birthday", "Day first"]),
     ...[
       confirmFields(["Surname", "Notes"]),
       chooseFields(["Surname"]),

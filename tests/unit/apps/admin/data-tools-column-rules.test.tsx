@@ -21,6 +21,7 @@ import type {
   ImportAnswer,
   ImportColumnAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { answerSave } from "./draft-saves-fixture";
 import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -97,6 +98,8 @@ const importWith = (
   id: ID,
   hidden: false,
   startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
   followOnly: false,
   name: "People import",
   kind: "People import",
@@ -140,6 +143,7 @@ const importWith = (
             },
           ],
     ),
+    picked: null,
     lockedFields: [],
     mapping: {
       headerRow: 1,
@@ -195,6 +199,18 @@ beforeEach(() => {
       "https://core.example.test",
     );
 
+    if (init?.method === "PATCH") {
+      const { response, view: next } = answerSave(
+        view,
+        pathname,
+        z.string().parse(init.body),
+      );
+
+      view = next;
+
+      return await Promise.resolve(response);
+    }
+
     if (pathname.endsWith("/columns")) {
       const body = z.string().parse(init?.body);
       sent.push(sentBody.parse(JSON.parse(body)).columns);
@@ -202,7 +218,9 @@ beforeEach(() => {
 
     return await Promise.resolve(
       Response.json(
-        init?.method === "POST" ? { importId: ID, revision: 4 } : view,
+        init?.method === "POST"
+          ? { importId: ID, revision: view.revision + 1 }
+          : view,
       ),
     );
   });

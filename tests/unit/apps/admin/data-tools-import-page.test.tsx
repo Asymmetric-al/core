@@ -72,6 +72,8 @@ const DRAFT: ImportAnswer = {
   id: ID,
   hidden: false,
   startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
   followOnly: false,
   name: "People import",
   kind: "People import",
@@ -97,6 +99,7 @@ const DRAFT: ImportAnswer = {
     file: null,
     mapping: null,
     fields: FIELDS,
+    picked: null,
     lockedFields: [],
   },
 };
@@ -107,6 +110,7 @@ const WITH_FILE: ImportAnswer = {
     file: readFile({ name: FILE_NAME }),
     mapping: null,
     fields: FIELDS,
+    picked: null,
     lockedFields: [],
   },
 };
@@ -116,6 +120,7 @@ const WITH_COLUMNS: ImportAnswer = {
   prepared: {
     file: readFile({ name: FILE_NAME }),
     fields: FIELDS,
+    picked: null,
     lockedFields: [],
     mapping: {
       headerRow: 1,
@@ -290,7 +295,13 @@ describe("#2557 Hide values on the File step", () => {
   it("does not name the chosen file for Prepare alone", async () => {
     shows({
       ...DRAFT,
-      prepared: { file: null, mapping: null, fields: FIELDS, lockedFields: [] },
+      prepared: {
+        file: null,
+        mapping: null,
+        picked: null,
+        fields: FIELDS,
+        lockedFields: [],
+      },
     });
     await open();
     await giveFile();
@@ -492,6 +503,7 @@ describe("#2568 where the addresses of a file come from", () => {
     prepared: {
       file: readFile({ name: FILE_NAME }),
       fields: [...FIELDS.slice(0, 1), STREET],
+      picked: null,
       lockedFields: [],
       mapping: {
         headerRow: 1,
@@ -704,6 +716,7 @@ describe("#2557 the rows of the file", () => {
           file: readFile({ name: null }),
           mapping: null,
           fields: FIELDS,
+          picked: null,
           lockedFields: [],
         },
       }),
@@ -729,6 +742,7 @@ describe("#2557 the rows of the file", () => {
         }),
         mapping: null,
         fields: FIELDS,
+        picked: null,
         lockedFields: [],
       },
     });

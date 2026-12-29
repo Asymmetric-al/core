@@ -148,6 +148,16 @@ export const canLeaveOut = (decided: DecidedColumn): boolean =>
 const lacksReason = ({ decision }: DecidedColumn) =>
   decision?.way === "leave" && decision.reason === null;
 
+export const isComplete = ({
+  decision,
+  field,
+  ruled,
+  rules,
+}: DecidedColumn): boolean =>
+  field === undefined
+    ? decision?.way === "leave" && decision.reason !== null
+    : ruled !== undefined && !isMissingRule(ruled, rules);
+
 export const isRuleOpen = ({ ruled, rules, typed }: DecidedColumn): boolean =>
   ruled !== undefined && (isMissingRule(ruled, rules) || typed.trim() !== "");
 
@@ -392,6 +402,7 @@ export function hasSavedChoices(
   source: ImportSource | undefined,
   addressService: boolean | undefined,
   hidden: boolean,
+  versions = 1,
 ): boolean {
   const mapping = latest?.mapping;
 
@@ -399,7 +410,7 @@ export function hasSavedChoices(
     !mapping?.confirmed ||
     !latest ||
     previous.version === undefined ||
-    mapping.version !== previous.version + 1 ||
+    mapping.version !== previous.version + versions ||
     mapping.fileId !== previous.fileId ||
     mapping.headerRow !== previous.headerRow ||
     mapping.separator !== previous.separator ||
