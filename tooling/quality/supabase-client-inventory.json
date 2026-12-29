@@ -8589,7 +8589,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2059,
+    "line": 2058,
     "column": 38,
     "kind": "call",
     "name": "caller",
@@ -8598,7 +8598,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2064,
+    "line": 2063,
     "column": 43,
     "kind": "call",
     "name": "caller",
@@ -8607,7 +8607,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/file-scenarios.ts",
     "scope": "test",
-    "line": 2065,
+    "line": 2064,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -8769,7 +8769,7 @@
   {
     "file": "tests/unit/acceptance/issue-2558/upload-retention.ts",
     "scope": "test",
-    "line": 281,
+    "line": 282,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -8967,7 +8967,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 681,
+    "line": 683,
     "column": 29,
     "kind": "call",
     "name": "caller",
@@ -8976,7 +8976,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 891,
+    "line": 893,
     "column": 40,
     "kind": "call",
     "name": "caller",
@@ -8985,7 +8985,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 1525,
+    "line": 1530,
     "column": 25,
     "kind": "call",
     "name": "failingOnce",
@@ -8994,7 +8994,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 1634,
+    "line": 1639,
     "column": 24,
     "kind": "call",
     "name": "failingOnce",
@@ -9003,7 +9003,7 @@
   {
     "file": "tests/unit/acceptance/issue-2560/rights-scenarios.ts",
     "scope": "test",
-    "line": 2017,
+    "line": 2022,
     "column": 28,
     "kind": "call",
     "name": "caller",
@@ -10893,7 +10893,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/sends-waiting.acceptance.test.ts",
     "scope": "test",
-    "line": 34,
+    "line": 35,
     "column": 19,
     "kind": "call",
     "name": "memoryWorld",
