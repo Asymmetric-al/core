@@ -10587,7 +10587,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration-fixtures.ts",
     "scope": "test",
-    "line": 444,
+    "line": 485,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -10597,7 +10597,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration-fixtures.ts",
     "scope": "test",
-    "line": 476,
+    "line": 517,
     "column": 26,
     "kind": "factory",
     "name": "createClient",
@@ -10607,7 +10607,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 57,
+    "line": 56,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
@@ -10617,7 +10617,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 479,
+    "line": 437,
     "column": 23,
     "kind": "factory",
     "name": "createClient",
@@ -10627,7 +10627,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 490,
+    "line": 448,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
