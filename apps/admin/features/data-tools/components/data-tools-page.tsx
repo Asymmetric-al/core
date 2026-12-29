@@ -1,4 +1,3 @@
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
@@ -6,6 +5,7 @@ import type { ReactNode } from "react";
 import { isPermitted, readDataTools } from "../gate";
 import type { PermittedDataTools } from "../gate";
 import { NoAccess } from "./no-access";
+import { OpeningPage } from "./opening-page";
 
 interface DataToolsPageProps {
   children: (opened: PermittedDataTools) => Promise<ReactNode> | ReactNode;
@@ -23,7 +23,7 @@ async function OpenedDataToolsPage({ children }: DataToolsPageProps) {
 
 export function DataToolsPage({ children }: DataToolsPageProps) {
   return (
-    <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+    <Suspense fallback={<OpeningPage />}>
       <OpenedDataToolsPage>{children}</OpenedDataToolsPage>
     </Suspense>
   );

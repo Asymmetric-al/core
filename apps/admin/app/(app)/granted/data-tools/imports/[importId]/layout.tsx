@@ -1,8 +1,8 @@
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { ShownImportProvider } from "@/features/data-tools/components/import-identity";
+import { OpeningPage } from "@/features/data-tools/components/opening-page";
 import { readDataTools, readFoundImport } from "@/features/data-tools/gate";
 import { readHideValues } from "@/features/data-tools/hide-values";
 
@@ -33,7 +33,7 @@ async function NamedImport({ children, params }: ImportLayoutProps) {
 
 export default function ImportLayout(props: ImportLayoutProps) {
   return (
-    <Suspense fallback={<Skeleton className="h-40 w-full" />}>
+    <Suspense fallback={<OpeningPage />}>
       <NamedImport {...props} />
     </Suspense>
   );
