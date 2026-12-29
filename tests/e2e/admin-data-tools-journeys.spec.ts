@@ -415,7 +415,11 @@ test("keeps values hidden on the Import page and on the list until the person sh
   });
 
   await expect(hiddenLink).toBeVisible();
-  await expect(words(page, "Name not available")).toBeVisible();
+  await expect(
+    main(page)
+      .getByRole("table", { name: "Imports" })
+      .getByRole("cell", { name: "Name not available", exact: true }),
+  ).toBeVisible();
   await expectHidden();
   await page.reload();
   await expect(hiddenLink).toBeVisible();
