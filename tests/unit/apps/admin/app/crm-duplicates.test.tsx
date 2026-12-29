@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { navigation } from "@asym/config/navigation";
 import { ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import type {
@@ -1351,13 +1352,20 @@ describe("CrmDuplicatePairPageClient detail page and CRM navigation", () => {
     });
   });
 
-  it("places Duplicates next to Relationships in CrmNavigation and marks it current on both list and detail routes", () => {
+  it("lists the CRM pages in the sidebar's order, with Duplicates next to Relationships, and marks it current on both list and detail routes", () => {
     currentPathname = `/crm/duplicates/${PAIR_A}`;
     wrap(<CrmNavigation />);
 
     const nav = screen.getByRole("navigation", { name: "CRM lists" });
     const links = within(nav).getAllByRole("link");
     const titles = links.map((link) => link.textContent?.trim());
+
+    const sidebar = navigation
+      .find((item) => item.id === "crm")
+      ?.items?.filter((item) => item.href !== "/crm/imports")
+      .map((item) => item.title);
+
+    expect(titles).toStrictEqual(sidebar);
 
     const relIdx = titles.indexOf("Relationships");
     const dupIdx = titles.indexOf("Duplicates");

@@ -8,9 +8,9 @@ import { CRM_LISTS } from "./list-routes";
 const links = [
   ...Object.values(CRM_LISTS),
   { title: "Tasks", href: "/crm/tasks" },
+  { title: "Notes", href: "/crm/notes" },
   { title: "Relationships", href: "/crm/relationships" },
   { title: "Duplicates", href: "/crm/duplicates" },
-  { title: "Notes", href: "/crm/notes" },
 ];
 
 export function CrmNavigation() {
