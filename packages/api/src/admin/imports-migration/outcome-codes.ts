@@ -36,6 +36,16 @@ export const OUTCOMES = {
     reason: "We need to check that it's you.",
     nextStep: "Confirm your identity with your password.",
   },
+  mapping_not_found: {
+    status: 404,
+    reason: "We couldn't find this mapping.",
+    nextStep: "Refresh the list of remembered mappings.",
+  },
+  mapping_name_needed: {
+    status: 400,
+    reason: "Check the mapping name.",
+    nextStep: "Enter the mapping name using up to 120 characters.",
+  },
   import_not_found: {
     status: 404,
     reason: "We couldn't find this import.",

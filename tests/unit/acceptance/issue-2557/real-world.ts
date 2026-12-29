@@ -665,6 +665,7 @@ const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
 const WORKFLOWS = [TABLE, LEDGER, "public.workflow_work_claims"];
 
 const REMEMBERED = [
+  "public.imports_migration_remembered_activity",
   "public.imports_migration_remembered_versions",
   "public.imports_migration_remembered_mappings",
 ];

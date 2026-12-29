@@ -150,7 +150,7 @@ async function givenIn(request: NextRequest): Promise<JsonObject> {
   return given.data;
 }
 
-function searchIn({ headers, nextUrl }: NextRequest) {
+export function searchIn({ headers, nextUrl }: NextRequest) {
   const search = encodedSchema.nullable().safeParse(headers.get(SEARCH_HEADER));
 
   if (!search.success || nextUrl.searchParams.has("search")) {

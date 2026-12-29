@@ -917,6 +917,10 @@ const SERVES_NO_WORKER_NAME = {
     "Returns the current import summary without any name of a staff member.",
   "tenant_guard.discard_data_import(uuid,uuid,uuid,integer)":
     "Returns the discarded import summary without a staff name.",
+  "tenant_guard.change_remembered_mapping(uuid,uuid,uuid,integer,integer,text,text)":
+    "Returns only the outcome of a rename or deletion.",
+  "tenant_guard.read_remembered_mappings(uuid,integer,integer,text)":
+    "The staff member who last used the mapping is shown through tenant_guard.import_person_name, which withholds protected names.",
   "tenant_guard.rename_data_import(uuid,uuid,uuid,integer,text)":
     "the import's own record with the name it was given; it returns nobody's name",
   "public.worker_public_display_name(text,text,text)":

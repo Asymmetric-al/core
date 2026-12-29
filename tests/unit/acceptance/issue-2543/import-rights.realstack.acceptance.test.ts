@@ -78,6 +78,8 @@ const commands = {
   confirm_data_import: run,
   end_data_import: run,
   resume_data_import: run,
+  change_remembered_mapping: keysOfLevel("manage"),
+  read_remembered_mappings: ["imports.view"],
   rename_data_import: keysOfLevel("manage"),
   read_data_import: read,
   read_data_import_file: read,
@@ -98,7 +100,10 @@ const needed = new Map<string, readonly DataToolsKey[]>(
   Object.entries(commands),
 );
 
-const needsEveryRight = new Set(["rename_data_import"]);
+const needsEveryRight = new Set([
+  "rename_data_import",
+  "change_remembered_mapping",
+]);
 
 const jobs = [
   {
@@ -130,7 +135,7 @@ const catalog = async (db: Client) => {
            has_function_privilege('service_role',p.oid,'execute') as worker
       from pg_proc p join pg_proc g on g.proname = p.proname
      where p.pronamespace = 'public'::regnamespace and g.pronamespace = 'tenant_guard'::regnamespace
-       and p.proname like '%import%'
+       and (p.proname like '%import%' or p.proname like '%remembered_mapping%')
        and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
        and p.proname not in ('commit_import','issue_import_upload','read_active_import','read_import_batch',
            'resume_import','reverse_import','start_import_dry_run','create_imported_person','write_imported_person','import_bank_statement')
@@ -192,6 +197,24 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
     const member = await addMember(db, world.A, { admin: rights.length === 0 });
     await giveImportRights(db, member.user, member.tenant, rights);
 
+    await turnOn(world);
+    const prepared = stage(world);
+    saved(
+      await prepared.commands.confirmColumns(prepared.caller(), {
+        ...target(await toColumns(prepared)),
+        columns: MATCHES,
+        source: { name: "North list" },
+        rememberSource: true,
+      }),
+    );
+
+    const { rows } = await db.query(
+      "select id from public.imports_migration_remembered_mappings where tenant_id=$1",
+      [world.A],
+    );
+
+    const mapping = z.object({ id: z.guid() }).parse(rows[0]);
+
     const input = new Map(
       Object.entries({
         p_tenant_id: world.A,
@@ -213,6 +236,11 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_scope: "import",
         p_hold_id: randomUUID(),
         p_expected_revision: 1,
+        p_mapping_id: mapping.id,
+        p_expected_sequence: 0,
+        p_expected_version: 1,
+        p_activity: "renamed",
+        p_search: "",
         p_expected_name_version: 0,
         p_name: "Spring letter",
       }),

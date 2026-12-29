@@ -862,6 +862,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       column_number: 1,
       edit_kind: "fix",
     }),
+    "public.imports_migration_remembered_activity": ({ rows }) => ({
+      ...runEvidence,
+      mapping_id: rows.get("public.imports_migration_remembered_mappings")?.id,
+      sequence: 1,
+      version: 1,
+      activity: "renamed",
+    }),
     "public.imports_migration_remembered_mappings": ({ rows, marker }) => ({
       ...runEvidence,
       kind: "people_import",

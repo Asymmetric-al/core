@@ -1,7 +1,10 @@
 import { importFileTooLargeText } from "@asym/lib/import/profiles";
 
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
-import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
+import {
+  DATA_TOOLS_WORDS,
+  MAPPING_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
   DONE_WORDS,
   HISTORY_WORDS,
@@ -177,6 +180,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   ...Object.values(DATA_TOOLS_LEVELS).map(({ description }) => ({
     text: description,
   })),
+  ...Object.values(MAPPING_WORDS).map((text) => ({ text })),
   ...Object.values(DATA_TOOLS_WORDS).map((text) => ({ text })),
   ...[
     KIND_WORDS,

@@ -5,6 +5,10 @@ import type { Page, Route as PlaywrightRoute } from "@playwright/test";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
+import {
+  GET as listMappings,
+  POST as changeMapping,
+} from "../../../apps/admin/app/api/admin/data-tools/remembered-mappings/route";
 import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
 import { POST as downloadRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
 import {
@@ -59,6 +63,9 @@ import { runWithOperationResources } from "../../../packages/api/src/shared/with
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
 import {
+  MATCHES,
+  saved as savedRecord,
+  toColumns,
   checkRows as checkAgain,
   readImport as stored,
   stage,
@@ -85,6 +92,8 @@ type Route = (request: NextRequest) => Promise<Response>;
 
 const ROUTES = {
   "GET import-kinds": readKinds,
+  "GET remembered-mappings": listMappings,
+  "POST remembered-mappings": changeMapping,
   "GET imports": listImports,
   "POST imports": startImport,
   "GET import": readImport,
@@ -120,6 +129,8 @@ type Request = RouteName | "PUT part";
 
 const routeName = z.enum([
   "GET import-kinds",
+  "GET remembered-mappings",
+  "POST remembered-mappings",
   "GET imports",
   "POST imports",
   "GET import",
@@ -615,6 +626,18 @@ export async function serveImports(
       revoke();
       await s.handToColleague();
       holder = grantsOf(holder.persona);
+    },
+    seedMapping: async () => {
+      const draft = await toColumns(s);
+
+      savedRecord(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(draft),
+          columns: MATCHES,
+          rememberSource: true,
+          source: { name: "Spring file" },
+        }),
+      );
     },
     seedList: listed.seed,
     rightsUnavailable: async () => {

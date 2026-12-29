@@ -41,6 +41,7 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357469600_al2565_manage_mappings.sql",
   "20270357469500_al2565_remembered_mappings.sql",
   "20270357469400_al2565_value_choices.sql",
   "20270357469300_al2566_discard_drafts.sql",

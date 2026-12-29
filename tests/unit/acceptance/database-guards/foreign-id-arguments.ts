@@ -239,6 +239,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "read_data_import_header.import_id": "import with a read file",
     "read_data_import_header.upload_id": "read import file",
+    "change_remembered_mapping.mapping_id":
+      "public.imports_migration_remembered_mappings:id",
     "record_data_import_value.import_id": "import with a read file",
     "read_data_import_first_rows.import_id": "import with a read file",
     "read_data_import_first_rows.upload_id": "read import file",
@@ -423,6 +425,8 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "resume_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "change_remembered_mapping.operation_id":
+      "public.imports_migration_remembered_activity:operation_id",
     "rename_data_import.operation_id":
       "public.imports_migration_import_activity:operation_id",
     "place_import_legal_hold.operation_id":
@@ -727,6 +731,10 @@ const VALUES = new Map<string, Json>(
     "record_board_designation.decided_by": "The board",
     "record_board_designation.decided_on": "2026-02-15",
     "record_board_designation.name": "Building reserve",
+    "change_remembered_mapping.expected_sequence": 1,
+    "change_remembered_mapping.expected_version": 1,
+    "change_remembered_mapping.activity": "renamed",
+    "read_remembered_mappings.search": "",
     "read_data_imports.from": null,
     "read_data_imports.kind": null,
     "read_data_imports.needs_attention": false,

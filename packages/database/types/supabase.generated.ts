@@ -9298,6 +9298,66 @@ export type Database = {
           },
         ];
       };
+      imports_migration_remembered_activity: {
+        Row: {
+          activity: string;
+          actor_id: string;
+          environment: string;
+          mapping_id: string;
+          operation_id: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          sequence: number;
+          tenant_id: string;
+          version: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          activity: string;
+          actor_id: string;
+          environment: string;
+          mapping_id: string;
+          operation_id: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          sequence: number;
+          tenant_id: string;
+          version: number;
+        };
+        Update: {
+          activity?: string;
+          actor_id?: string;
+          environment?: string;
+          mapping_id?: string;
+          operation_id?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          sequence?: number;
+          tenant_id?: string;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_remembered_activity_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "imports_migration_remembered_tenant_id_environment_mappin_fkey2";
+            columns: ["tenant_id", "environment", "mapping_id", "version"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_remembered_versions";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "mapping_id",
+              "version",
+            ];
+          },
+        ];
+      };
       imports_migration_remembered_mappings: {
         Row: {
           deleted_at: string | null;
@@ -20396,6 +20456,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      change_remembered_mapping: {
+        Args: {
+          p_activity: string | null;
+          p_expected_sequence: number | null;
+          p_expected_version: number | null;
+          p_mapping_id: string | null;
+          p_name: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       check_bank_statement: {
         Args: {
           p_bank_account_id: string | null;
@@ -25006,6 +25078,15 @@ export type Database = {
           updates: Json;
           worker_id: string;
         }[];
+      };
+      read_remembered_mappings: {
+        Args: {
+          p_page: number | null;
+          p_page_size: number | null;
+          p_search: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       read_tenant_domain_onboarding: {
         Args: { p_tenant_id: string };

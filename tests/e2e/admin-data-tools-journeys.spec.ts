@@ -394,6 +394,103 @@ test("takes a person who may only prepare to Review with the keyboard, and says 
   expect(own.asked).not.toContain("POST confirm");
 });
 
+const MAPPINGS = tenantPath(TENANTS.demo, "/data-tools/remembered-mappings");
+
+test("#2565 shows the remembered source without edit actions to View", async ({
+  page,
+}) => {
+  const own = await serve(page);
+  await own.seedMapping();
+  await own.become("view");
+  await page.goto(MAPPINGS);
+  await expect(words(page, "Spring file").first()).toBeVisible();
+  await expect(
+    main(page).getByRole("button", { name: /^(?:Rename|Delete) / }),
+  ).toHaveCount(0);
+  await expect(
+    main(page).getByRole("columnheader", { name: "Actions" }),
+  ).toHaveCount(0);
+  expect(own.asked).not.toContain("POST remembered-mappings");
+});
+
+for (const width of [390, 1280]) {
+  test(`#2565 manages remembered mappings by keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 840 });
+    const own = await serve(page);
+    await own.seedMapping();
+    await page.goto(MAPPINGS);
+    await expect(words(page, "Spring file").first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(words(page, "Grace Field").first()).toBeVisible();
+
+    const name = "Spring letter";
+    await press(
+      page,
+      main(page).getByRole("button", { name: /^Rename People import/ }),
+    );
+
+    const rename = main(page).getByRole("textbox", {
+      name: "Mapping name",
+      exact: true,
+    });
+
+    await expect(rename).toBeFocused();
+    await rename.fill(name);
+    await page.keyboard.press("Enter");
+    await expect(words(page, name).first()).toBeVisible();
+    await page.reload();
+    await expect(words(page, name).first()).toBeVisible();
+    const find = main(page).getByRole("searchbox", { name: "Find a mapping" });
+    await find.fill("No such list");
+    await page.keyboard.press("Enter");
+    await expect(words(page, "No mappings match your search.")).toBeVisible();
+    expect(page.url()).toBe(new URL(MAPPINGS, baseURL()).href);
+    await press(page, button(page, "Clear search"));
+    const remove = button(page, `Delete ${name}`);
+    await expect(remove).toBeVisible();
+
+    const { violations } = await new AxeBuilder({ page })
+      .include("main")
+      .analyze();
+
+    expect(violations).toEqual([]);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+
+    await press(page, remove);
+
+    await press(page, button(page, "Cancel"));
+    await expect(remove).toBeFocused();
+    await press(page, remove);
+
+    const confirm = main(page).getByRole("textbox", {
+      name: "Enter the mapping name",
+    });
+
+    await expect(confirm).toBeFocused();
+    await confirm.fill("Other");
+    await page.keyboard.press("Enter");
+    await expectErrorOn(confirm, /^Enter the name shown above/);
+    expect(
+      own.asked.filter((key) => key === "POST remembered-mappings"),
+    ).toHaveLength(1);
+    await confirm.fill(name);
+    await press(page, button(page, "Delete mapping"));
+    await expect(words(page, "No remembered mappings yet.")).toBeVisible();
+    expect(
+      own.asked.filter((key) => key === "POST remembered-mappings"),
+    ).toHaveLength(2);
+  });
+}
+
 for (const width of [1280, 768, 390]) {
   test(`#2580 renames an import with the keyboard at ${width} px`, async ({
     page,

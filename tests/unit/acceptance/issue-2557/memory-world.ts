@@ -498,7 +498,18 @@ export function memoryWorld(
 
   const remembered = new Map<
     string,
-    { id: string; version: number; fields: (string | null)[]; choices: Json }
+    {
+      id: string;
+      version: number;
+      fields: (string | null)[];
+      choices: Json;
+      name: string;
+      sequence: number;
+      sourceId: string;
+      tenantId: string;
+      usedBy: string;
+      usedAt: string;
+    }
   >();
 
   function offered(row: Row, mapping: JsonObject) {
@@ -2672,6 +2683,8 @@ export function memoryWorld(
         remembered.set(saved.key, {
           ...prior,
           version: prior.version + 1,
+          usedBy: userOf(row.tenant_id),
+          usedAt: staffTime().toISOString(),
           choices: next.choices ?? [],
         });
       }
@@ -2779,8 +2792,15 @@ export function memoryWorld(
     const choices = chosen && prior ? prior.choices : [];
 
     if (saved) {
+      const id = prior?.id ?? randomUUID();
       remembered.set(saved.key, {
-        id: prior?.id ?? randomUUID(),
+        id,
+        name: prior?.name ?? `People import ${id.slice(0, 8)}`,
+        sequence: prior?.sequence ?? 0,
+        sourceId: saved.saved.sourceId,
+        tenantId: row.tenant_id,
+        usedBy: userOf(row.tenant_id),
+        usedAt: staffTime().toISOString(),
         version: (prior?.version ?? 0) + 1,
         fields: saved.saved.fields,
         choices,
@@ -3009,6 +3029,100 @@ export function memoryWorld(
   ): Promise<Json | undefined> => {
     const tenant = text.parse(args.p_tenant_id);
     const operation = text.safeParse(args.p_operation_id).data ?? "";
+
+    if (name === "read_remembered_mappings") {
+      const search = text.parse(args.p_search).toLowerCase();
+
+      const own = [...remembered.values()].filter(
+        (entry) => entry.tenantId === tenant,
+      );
+
+      const list = own
+        .flatMap((entry) => {
+          const source = namespaces.get(entry.sourceId);
+          const system = text.parse(source?.source_system);
+
+          if (
+            !entry.name.toLowerCase().includes(search) &&
+            !system.replaceAll("_", " ").includes(search)
+          ) {
+            return [];
+          }
+
+          return [
+            {
+              id: entry.id,
+              name: entry.name,
+              sequence: entry.sequence,
+              version: entry.version,
+              used_by: names.get(entry.usedBy) ?? null,
+              used_at: entry.usedAt,
+              source_system: system,
+              installation: source?.installation ?? "main",
+              mode: source?.mode ?? "live",
+            },
+          ];
+        })
+        .sort(
+          (left, right) =>
+            left.source_system.localeCompare(right.source_system) ||
+            left.name.localeCompare(right.name),
+        );
+
+      const size = whole.parse(args.p_page_size);
+
+      const page = Math.min(
+        whole.parse(args.p_page),
+        Math.max(1, Math.ceil(list.length / size)),
+      );
+
+      return {
+        outcome: "found",
+        tenant_id: tenant,
+        time_zone: "Asia/Bangkok",
+        can_manage: true,
+        any: own.length > 0,
+        total: list.length,
+        page,
+        mappings: list.slice((page - 1) * size, page * size),
+      };
+    }
+
+    if (name === "change_remembered_mapping") {
+      const found = [...remembered.entries()].find(
+        ([, entry]) =>
+          entry.tenantId === tenant && entry.id === args.p_mapping_id,
+      );
+
+      if (!found) {
+        return { outcome: "not_found" };
+      }
+
+      const [key, entry] = found;
+
+      if (
+        entry.version !== args.p_expected_version ||
+        entry.sequence !== args.p_expected_sequence
+      ) {
+        return { outcome: "changed_elsewhere" };
+      }
+
+      if (args.p_activity === "deleted") {
+        if (args.p_name !== entry.name) {
+          return { outcome: "name_needed" };
+        }
+
+        remembered.delete(key);
+      } else {
+        remembered.set(key, {
+          ...entry,
+          sequence: entry.sequence + 1,
+          name: text.parse(args.p_name),
+        });
+      }
+
+      return { outcome: "recorded" };
+    }
 
     if (name === "read_data_imports") {
       const listed = [...imports.values()].filter(
@@ -3471,7 +3585,10 @@ export function memoryWorld(
           : { code: "42501" };
       }
 
-      if (!name.includes("data_import")) {
+      if (
+        !name.includes("data_import") &&
+        !name.includes("remembered_mapping")
+      ) {
         return await switches.backend(caller, name, args);
       }
 
