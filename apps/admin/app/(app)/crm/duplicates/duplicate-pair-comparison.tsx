@@ -7,14 +7,9 @@ import type {
 } from "@asym/database/types";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@asym/ui/components/shadcn/collapsible";
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { cn } from "@asym/ui/lib/utils";
-import { AlertTriangle, ArrowUpRight, ChevronDown, Info } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Check, Info } from "lucide-react";
 import { useCallback, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { organizationType, partyKind } from "../columns";
@@ -24,6 +19,18 @@ import {
   formatCrmDate,
   formatCrmMoneyCents,
 } from "../crm-display";
+import {
+  compareAddresses,
+  compareEmails,
+  compareNames,
+  comparePhoneSets,
+  compareSimpleValues,
+  compareTotalsByCurrency,
+  compareWebsites,
+  comparisonStatusLabel,
+  isDifferenceStatus,
+} from "./compare-values";
+import type { FieldComparisonStatus, PhoneEntry } from "./compare-values";
 import {
   DuplicateConfidenceBadge,
   formatDuplicateAddressLines,
@@ -38,37 +45,12 @@ const STICKY_SHELL_HEADER_PX = 48;
 interface ComparisonFieldRow {
   key: string;
   label: string;
-  differs: boolean;
+  status: FieldComparisonStatus;
+  sharedPhoneCount?: number;
   alwaysShow?: boolean;
   notice?: boolean;
   left: ReactNode;
   right: ReactNode;
-}
-
-function normalizeText(
-  value: string | null | undefined,
-  caseInsensitive = false,
-): string {
-  const trimmed = (value ?? "").trim();
-
-  return caseInsensitive ? trimmed.toLowerCase() : trimmed;
-}
-
-function serializeAddress(side: DuplicatePairSideDetail): string {
-  return formatDuplicateAddressLines(side.address).join("\n").toLowerCase();
-}
-
-function serializeGivingTotals(side: DuplicatePairSideDetail): string {
-  if (!side.giving) {
-    return "";
-  }
-
-  return side.giving.totalsByCurrency
-    .map(
-      (item) =>
-        `${(item.currency ?? "USD").toUpperCase()}:${item.lifetimeCents}`,
-    )
-    .join("|");
 }
 
 function renderRelationshipsCell(side: DuplicatePairSideDetail): ReactNode {
@@ -79,6 +61,7 @@ function renderRelationshipsCell(side: DuplicatePairSideDetail): ReactNode {
       <span className="font-medium tabular-nums">{countLabel}</span>
       <TenantLink
         href={`/crm/relationships?party=${encodeURIComponent(side.partyId)}`}
+        tabIndex={-1}
         className="inline-flex min-h-7 items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         View relationships
@@ -86,6 +69,34 @@ function renderRelationshipsCell(side: DuplicatePairSideDetail): ReactNode {
         <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
       </TenantLink>
     </div>
+  );
+}
+
+function renderPhoneListCell(entries: readonly PhoneEntry[]): ReactNode {
+  if (entries.length === 0) {
+    return <CrmEmptyValue />;
+  }
+
+  return (
+    <ul className="flex flex-col gap-1">
+      {entries.map((entry) => (
+        <li
+          key={`${entry.kind}-${entry.value}`}
+          className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+        >
+          <span className="text-xs font-medium text-muted-foreground">
+            {entry.kind}
+          </span>
+          <span className="wrap-anywhere tabular-nums">{entry.value}</span>
+          {entry.shared ? (
+            <span className="inline-flex items-center text-muted-foreground">
+              <Check aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="sr-only">also in the other record</span>
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -99,7 +110,7 @@ function renderAddressCell(side: DuplicatePairSideDetail): ReactNode {
   return (
     <div className="flex flex-col gap-0.5">
       {lines.map((line) => (
-        <span key={line} className="break-words">
+        <span key={line} className="wrap-anywhere">
           {line}
         </span>
       ))}
@@ -161,7 +172,7 @@ function renderTextValue(value: string | null | undefined): ReactNode {
     return <CrmEmptyValue />;
   }
 
-  return <span className="break-words">{trimmed}</span>;
+  return <span className="wrap-anywhere">{trimmed}</span>;
 }
 
 function renderDateValue(value: string | null | undefined): ReactNode {
@@ -176,28 +187,30 @@ function renderDateValue(value: string | null | undefined): ReactNode {
 
 function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
   const { left, right } = pair;
+  const phones = comparePhoneSets(left, right);
 
   const rows: ComparisonFieldRow[] = [
     {
       key: "name",
       label: "Name",
-      differs:
-        normalizeText(left.displayName) !== normalizeText(right.displayName),
+      status: compareNames(left.displayName, right.displayName),
       left: (
         <TenantLink
           href={`/crm?donor=${encodeURIComponent(left.donorId)}`}
-          className="inline-flex min-h-7 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          tabIndex={-1}
+          className="inline-flex min-h-7 max-w-full items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="break-words">{left.displayName}</span>
+          <span className="wrap-anywhere">{left.displayName}</span>
           <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
         </TenantLink>
       ),
       right: (
         <TenantLink
           href={`/crm?donor=${encodeURIComponent(right.donorId)}`}
-          className="inline-flex min-h-7 items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          tabIndex={-1}
+          className="inline-flex min-h-7 max-w-full items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="break-words">{right.displayName}</span>
+          <span className="wrap-anywhere">{right.displayName}</span>
           <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0" />
         </TenantLink>
       ),
@@ -205,7 +218,7 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
     {
       key: "kind",
       label: "Kind",
-      differs: left.kind !== right.kind,
+      status: compareSimpleValues(left.kind, right.kind),
       left: partyKind(left.kind),
       right: partyKind(right.kind),
     },
@@ -215,7 +228,7 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
     rows.push({
       key: "kind-unknown",
       label: "Kind notice",
-      differs: left.kindUnknown !== right.kindUnknown,
+      status: left.kindUnknown === right.kindUnknown ? "matches" : "differs",
       alwaysShow: true,
       notice: true,
       left: left.kindUnknown ? (
@@ -252,7 +265,7 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
     rows.push({
       key: "org-type",
       label: "Organization type",
-      differs: left.orgType !== right.orgType,
+      status: compareSimpleValues(left.orgType, right.orgType),
       left: left.orgType ? organizationType(left.orgType) : <CrmEmptyValue />,
       right: right.orgType ? (
         organizationType(right.orgType)
@@ -266,52 +279,36 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
     {
       key: "lifecycle",
       label: "Lifecycle",
-      differs: left.lifecycleStatus !== right.lifecycleStatus,
+      status: compareSimpleValues(left.lifecycleStatus, right.lifecycleStatus),
       left: <CrmStatusBadge status={left.lifecycleStatus} />,
       right: <CrmStatusBadge status={right.lifecycleStatus} />,
     },
     {
       key: "email",
       label: "Email",
-      differs:
-        normalizeText(left.email, true) !== normalizeText(right.email, true),
+      status: compareEmails(left.email, right.email),
       left: renderTextValue(left.email),
       right: renderTextValue(right.email),
     },
     {
-      key: "phone",
-      label: "Phone",
-      differs: normalizeText(left.phone) !== normalizeText(right.phone),
-      left: renderTextValue(left.phone),
-      right: renderTextValue(right.phone),
-    },
-    {
-      key: "mobile",
-      label: "Mobile",
-      differs: normalizeText(left.mobile) !== normalizeText(right.mobile),
-      left: renderTextValue(left.mobile),
-      right: renderTextValue(right.mobile),
-    },
-    {
-      key: "work-phone",
-      label: "Work phone",
-      differs: normalizeText(left.workPhone) !== normalizeText(right.workPhone),
-      left: renderTextValue(left.workPhone),
-      right: renderTextValue(right.workPhone),
+      key: "phones",
+      label: "Phone numbers",
+      status: phones.status,
+      sharedPhoneCount: phones.sharedCount,
+      left: renderPhoneListCell(phones.left),
+      right: renderPhoneListCell(phones.right),
     },
     {
       key: "address",
       label: "Postal address",
-      differs: serializeAddress(left) !== serializeAddress(right),
+      status: compareAddresses(left.address, right.address),
       left: renderAddressCell(left),
       right: renderAddressCell(right),
     },
     {
       key: "website",
       label: "Website",
-      differs:
-        normalizeText(left.website, true) !==
-        normalizeText(right.website, true),
+      status: compareWebsites(left.website, right.website),
       left: renderTextValue(left.website),
       right: renderTextValue(right.website),
     },
@@ -321,9 +318,10 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
     rows.push({
       key: "household",
       label: "Household",
-      differs:
-        (left.household?.partyId ?? null) !==
-        (right.household?.partyId ?? null),
+      status: compareSimpleValues(
+        left.household?.partyId ?? null,
+        right.household?.partyId ?? null,
+      ),
       left: renderTextValue(left.household?.name),
       right: renderTextValue(right.household?.name),
     });
@@ -333,37 +331,47 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
     {
       key: "relationships",
       label: "Current relationships",
-      differs:
-        left.currentRelationshipsCount !== right.currentRelationshipsCount ||
-        left.currentRelationshipsMore !== right.currentRelationshipsMore,
+      status: compareSimpleValues(
+        `${left.currentRelationshipsCount}${left.currentRelationshipsMore ? "+" : ""}`,
+        `${right.currentRelationshipsCount}${right.currentRelationshipsMore ? "+" : ""}`,
+      ),
       left: renderRelationshipsCell(left),
       right: renderRelationshipsCell(right),
     },
     {
       key: "login",
       label: "Portal login",
-      differs: left.hasLogin !== right.hasLogin,
+      status: compareSimpleValues(
+        left.hasLogin ? "Yes" : "No",
+        right.hasLogin ? "Yes" : "No",
+      ),
       left: left.hasLogin ? "Yes" : "No",
       right: right.hasLogin ? "Yes" : "No",
     },
     {
       key: "origin",
       label: "Made by",
-      differs: left.origin !== right.origin,
+      status: compareSimpleValues(left.origin, right.origin),
       left: renderTextValue(formatDuplicateOrigin(left.origin)),
       right: renderTextValue(formatDuplicateOrigin(right.origin)),
     },
     {
       key: "created",
       label: "Created",
-      differs: formatCrmDate(left.createdAt) !== formatCrmDate(right.createdAt),
+      status: compareSimpleValues(
+        formatCrmDate(left.createdAt),
+        formatCrmDate(right.createdAt),
+      ),
       left: renderDateValue(left.createdAt),
       right: renderDateValue(right.createdAt),
     },
     {
       key: "updated",
       label: "Last changed",
-      differs: formatCrmDate(left.updatedAt) !== formatCrmDate(right.updatedAt),
+      status: compareSimpleValues(
+        formatCrmDate(left.updatedAt),
+        formatCrmDate(right.updatedAt),
+      ),
       left: renderDateValue(left.updatedAt),
       right: renderDateValue(right.updatedAt),
     },
@@ -377,14 +385,17 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
       {
         key: "gift-count",
         label: "Number of gifts",
-        differs: leftCount !== rightCount,
+        status: leftCount === rightCount ? "matches" : "differs",
         left: <span className="tabular-nums">{leftCount}</span>,
         right: <span className="tabular-nums">{rightCount}</span>,
       },
       {
         key: "gift-totals",
         label: "Totals by currency",
-        differs: serializeGivingTotals(left) !== serializeGivingTotals(right),
+        status: compareTotalsByCurrency(
+          left.giving?.totalsByCurrency ?? [],
+          right.giving?.totalsByCurrency ?? [],
+        ),
         left: renderGivingTotalsCell(left),
         right: renderGivingTotalsCell(right),
       },
@@ -397,11 +408,13 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
       rows.push({
         key: "first-gift",
         label: "First gift",
-        differs:
+        status:
           (left.giving?.firstGiftOn ?? null) !==
             (right.giving?.firstGiftOn ?? null) ||
           Boolean(left.giving?.giftCountMore) !==
-            Boolean(right.giving?.giftCountMore),
+            Boolean(right.giving?.giftCountMore)
+            ? "differs"
+            : "matches",
         left: renderFirstGiftCell(left),
         right: renderFirstGiftCell(right),
       });
@@ -410,9 +423,10 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
     rows.push({
       key: "last-gift",
       label: "Last gift",
-      differs:
-        (left.giving?.lastGiftOn ?? null) !==
-        (right.giving?.lastGiftOn ?? null),
+      status: compareSimpleValues(
+        formatCrmDate(left.giving?.lastGiftOn),
+        formatCrmDate(right.giving?.lastGiftOn),
+      ),
       left: renderDateValue(left.giving?.lastGiftOn),
       right: renderDateValue(right.giving?.lastGiftOn),
     });
@@ -463,7 +477,6 @@ export function DuplicatePairComparison({
   className,
 }: DuplicatePairComparisonProps) {
   const [onlyDifferences, setOnlyDifferences] = useState(true);
-  const [matchingOpen, setMatchingOpen] = useState(false);
   const [activePosition, setActivePosition] = useState({ row: 0, col: 0 });
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
@@ -471,24 +484,18 @@ export function DuplicatePairComparison({
 
   const allRows = useMemo(() => buildComparisonRows(pair), [pair]);
 
-  const primaryRows = useMemo(
+  const visibleRows = useMemo(
     () =>
       onlyDifferences
-        ? allRows.filter((row) => row.differs || row.alwaysShow)
+        ? allRows.filter(
+            (row) => row.alwaysShow || isDifferenceStatus(row.status),
+          )
         : allRows,
     [allRows, onlyDifferences],
   );
 
-  const foldedMatchingRows = useMemo(
-    () =>
-      onlyDifferences
-        ? allRows.filter((row) => !row.differs && !row.alwaysShow)
-        : [],
-    [allRows, onlyDifferences],
-  );
-
-  const visibleRowCount =
-    primaryRows.length + (matchingOpen ? foldedMatchingRows.length : 0);
+  const hiddenCount = onlyDifferences ? allRows.length - visibleRows.length : 0;
+  const visibleRowCount = visibleRows.length;
 
   const clampedRow = Math.min(
     activePosition.row,
@@ -514,6 +521,10 @@ export function DuplicatePairComparison({
       rowIndex: number,
       colIndex: number,
     ) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+
       switch (event.key) {
         case "ArrowRight": {
           event.preventDefault();
@@ -588,43 +599,48 @@ export function DuplicatePairComparison({
   );
 
   const renderRowBadge = (row: ComparisonFieldRow): ReactNode => {
-    if (row.differs) {
-      return <Badge variant="warning">Differs</Badge>;
-    }
-
     if (row.notice) {
       return <Badge variant="warning">Attention</Badge>;
     }
 
+    if (row.status === "differs") {
+      return <Badge variant="warning">Differs</Badge>;
+    }
+
+    if (row.status === "shared_phone") {
+      return (
+        <Badge variant="outline">
+          {comparisonStatusLabel(row.status, row.sharedPhoneCount)}
+        </Badge>
+      );
+    }
+
     return (
-      <span className="text-xs font-normal text-muted-foreground">Matches</span>
+      <span className="text-xs font-normal text-muted-foreground">
+        {comparisonStatusLabel(row.status)}
+      </span>
     );
   };
 
   const renderRow = (row: ComparisonFieldRow, rowIndex: number) => {
-    const highlighted = row.differs || Boolean(row.notice);
+    const highlighted = row.status === "differs" || Boolean(row.notice);
 
     const rowTone = highlighted
       ? "border-l-2 border-l-warning bg-warning/5"
       : "bg-card";
-
-    const labelBg = highlighted ? "md:bg-warning/10" : "md:bg-card";
 
     return (
       <div
         key={row.key}
         role="row"
         className={cn(
-          "grid grid-cols-1 border-b last:border-b-0 md:grid-cols-11 lg:grid-cols-5",
+          "grid grid-cols-1 border-b last:rounded-b-lg last:border-b-0 md:grid-cols-11 lg:grid-cols-5",
           rowTone,
         )}
       >
         <div
           role="rowheader"
-          className={cn(
-            "flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground md:sticky md:left-0 md:z-10 md:col-span-3 md:flex-col md:items-start md:justify-start md:border-r md:py-3 md:text-sm lg:col-span-1",
-            labelBg,
-          )}
+          className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground md:col-span-3 md:flex-col md:items-start md:justify-start md:border-r md:py-3 md:text-sm lg:col-span-1"
         >
           <span className="text-foreground">{row.label}</span>
           {renderRowBadge(row)}
@@ -647,10 +663,10 @@ export function DuplicatePairComparison({
           onKeyDown={(event) => handleCellKeyDown(event, rowIndex, 0)}
           className="min-w-0 scroll-mt-44 px-4 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:col-span-4 md:border-r md:py-3 lg:col-span-2"
         >
-          <span className="mb-0.5 block text-xs font-medium text-muted-foreground md:hidden">
+          <span className="mb-0.5 block wrap-anywhere text-xs font-medium text-muted-foreground md:hidden">
             {pair.left.displayName}
           </span>
-          <div className="min-w-0 break-words">{row.left}</div>
+          <div className="min-w-0 wrap-anywhere">{row.left}</div>
         </div>
         <div
           role="gridcell"
@@ -670,10 +686,10 @@ export function DuplicatePairComparison({
           onKeyDown={(event) => handleCellKeyDown(event, rowIndex, 1)}
           className="min-w-0 scroll-mt-44 border-t border-border/50 px-4 pt-2 pb-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:col-span-4 md:border-t-0 md:py-3 lg:col-span-2"
         >
-          <span className="mb-0.5 block text-xs font-medium text-muted-foreground md:hidden">
+          <span className="mb-0.5 block wrap-anywhere text-xs font-medium text-muted-foreground md:hidden">
             {pair.right.displayName}
           </span>
-          <div className="min-w-0 break-words">{row.right}</div>
+          <div className="min-w-0 wrap-anywhere">{row.right}</div>
         </div>
       </div>
     );
@@ -705,13 +721,7 @@ export function DuplicatePairComparison({
             <Switch
               id={onlyDiffId}
               checked={onlyDifferences}
-              onCheckedChange={(checked) => {
-                setOnlyDifferences(checked);
-
-                if (!checked) {
-                  setMatchingOpen(false);
-                }
-              }}
+              onCheckedChange={setOnlyDifferences}
             />
             <span>Only differences</span>
           </label>
@@ -725,12 +735,12 @@ export function DuplicatePairComparison({
       <div
         role="grid"
         aria-label="Possible duplicate comparison"
-        className="overflow-x-clip rounded-lg border bg-card"
+        className="overflow-clip rounded-lg border bg-card"
       >
         <div
           ref={stickyHeaderRef}
           role="rowgroup"
-          className="sticky top-12 z-20 border-b bg-card"
+          className="sticky top-12 z-20 rounded-t-lg border-b bg-card"
         >
           <div
             role="row"
@@ -738,7 +748,7 @@ export function DuplicatePairComparison({
           >
             <div
               role="columnheader"
-              className="hidden items-center border-r px-4 py-3 text-xs font-medium uppercase tracking-wide text-muted-foreground md:sticky md:left-0 md:z-10 md:col-span-3 md:flex md:bg-card lg:col-span-1"
+              className="sr-only md:not-sr-only md:col-span-3 md:flex md:items-center md:border-r md:px-4 md:py-3 md:text-xs md:font-medium md:uppercase md:tracking-wide md:text-muted-foreground lg:col-span-1"
             >
               Field
             </div>
@@ -750,13 +760,13 @@ export function DuplicatePairComparison({
                 href={`/crm?donor=${encodeURIComponent(pair.left.donorId)}`}
                 className="inline-flex min-h-8 max-w-full items-center gap-1 text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="truncate">{pair.left.displayName}</span>
+                <span className="wrap-anywhere">{pair.left.displayName}</span>
                 <ArrowUpRight
                   aria-hidden="true"
                   className="size-3.5 shrink-0 text-muted-foreground"
                 />
               </TenantLink>
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="wrap-anywhere text-xs text-muted-foreground">
                 {partyKind(pair.left.kind)}
               </p>
             </div>
@@ -768,13 +778,13 @@ export function DuplicatePairComparison({
                 href={`/crm?donor=${encodeURIComponent(pair.right.donorId)}`}
                 className="inline-flex min-h-8 max-w-full items-center gap-1 text-sm font-semibold text-foreground underline-offset-4 hover:underline focus-visible:rounded-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="truncate">{pair.right.displayName}</span>
+                <span className="wrap-anywhere">{pair.right.displayName}</span>
                 <ArrowUpRight
                   aria-hidden="true"
                   className="size-3.5 shrink-0 text-muted-foreground"
                 />
               </TenantLink>
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="wrap-anywhere text-xs text-muted-foreground">
                 {partyKind(pair.right.kind)}
               </p>
             </div>
@@ -782,52 +792,39 @@ export function DuplicatePairComparison({
         </div>
 
         <div role="rowgroup">
-          {primaryRows.length > 0 ? (
-            primaryRows.map((row, index) => renderRow(row, index))
+          {visibleRows.length > 0 ? (
+            visibleRows.map((row, index) => renderRow(row, index))
           ) : (
             <div role="row" className="px-4 py-6 text-sm text-muted-foreground">
-              <div role="gridcell">All visible fields match.</div>
+              <div role="gridcell">
+                All fields are the same or not filled in.
+              </div>
             </div>
           )}
         </div>
       </div>
 
-      {onlyDifferences && foldedMatchingRows.length > 0 ? (
-        <Collapsible open={matchingOpen} onOpenChange={setMatchingOpen}>
-          <CollapsibleTrigger render={<Button variant="outline" size="sm" />}>
-            <ChevronDown
-              aria-hidden="true"
-              className="size-4 transition-transform in-data-panel-open:rotate-180"
-            />
-            {matchingOpen
-              ? `Hide ${foldedMatchingRows.length} matching ${
-                  foldedMatchingRows.length === 1 ? "field" : "fields"
-                }`
-              : `Show ${foldedMatchingRows.length} matching ${
-                  foldedMatchingRows.length === 1 ? "field" : "fields"
-                }`}
-          </CollapsibleTrigger>
-          <CollapsibleContent className="mt-3">
-            <div
-              role="grid"
-              aria-label="Matching fields"
-              className="rounded-lg border bg-card"
-            >
-              <div role="rowgroup">
-                {foldedMatchingRows.map((row, index) =>
-                  renderRow(row, primaryRows.length + index),
-                )}
-              </div>
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
+      {onlyDifferences && hiddenCount > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <p>
+            {hiddenCount}{" "}
+            {hiddenCount === 1
+              ? "field is the same or not filled in."
+              : "fields are the same or not filled in."}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setOnlyDifferences(false)}
+          >
+            Show all fields
+          </Button>
+        </div>
       ) : null}
-      {pair.canReadGiving &&
-      (pair.left.giving?.firstGiftOn ?? null) === null &&
-      (pair.right.giving?.firstGiftOn ?? null) === null ? (
+
+      {pair.canReadGiving ? (
         <p className="text-xs text-muted-foreground">
-          First gift date isn&apos;t shown because current giving readers
-          don&apos;t provide it.
+          The date of the first gift isn&apos;t shown yet.
         </p>
       ) : null}
     </div>

@@ -212,10 +212,42 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function getComparisonRow(label: RegExp): HTMLElement {
+  const row = screen
+    .getByRole("rowheader", { name: label })
+    .closest('[role="row"]');
+
+  if (!(row instanceof HTMLElement)) {
+    throw new TypeError(`Expected row matching ${label.source}.`);
+  }
+
+  return row;
+}
+
 describe("DuplicatePairComparison shared component", () => {
-  it("shows read-only copy, defaults to differences only, marks differences in words, folds matching fields with count, and renders no merge or dismiss controls", () => {
-    const pair = makePairDetail();
-    wrap(<DuplicatePairComparison pair={pair} />);
+  it("shows read-only copy, defaults to differences only in one grid with Show all fields, shows unified phone numbers with shared mark, and renders no merge or dismiss controls", () => {
+    const pair = makePairDetail({
+      left: {
+        ...makePairDetail().left,
+        displayName: "Maria Lopez",
+        phone: "(555) 010-1234",
+        mobile: "+1-555-010-9999",
+        workPhone: null,
+        email: "Jordan@Example.Test",
+        website: null,
+      },
+      right: {
+        ...makePairDetail().right,
+        displayName: "MARIA   LOPEZ",
+        phone: null,
+        mobile: null,
+        workPhone: "+1 555-010-1234",
+        email: "jordan@example.test",
+        website: null,
+      },
+    });
+
+    const { container } = wrap(<DuplicatePairComparison pair={pair} />);
 
     expect(
       screen.getByText("This page only compares. Nothing is changed here."),
@@ -231,37 +263,69 @@ describe("DuplicatePairComparison shared component", () => {
     });
 
     expect(onlyDiffSwitch.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getAllByRole("grid")).toHaveLength(1);
 
-    expect(screen.getAllByText("Differs").length).toBeGreaterThan(0);
-
-    expect(screen.queryByText("+1-555-0101")).toBeNull();
-
-    const expandMatching = screen.getByRole("button", {
-      name: /show \d+ matching fields?/i,
-    });
-
-    fireEvent.click(expandMatching);
-
-    expect(screen.getAllByText("+1-555-0101")).toHaveLength(2);
-
-    const recordLinks = screen.getAllByRole("link", { name: /Jordan Hale/i });
+    expect(screen.queryByRole("rowheader", { name: /^Phone$/i })).toBeNull();
+    expect(screen.queryByRole("rowheader", { name: /^Mobile$/i })).toBeNull();
     expect(
-      recordLinks.some(
-        (link) => link.getAttribute("href") === `/crm?donor=${LEFT_DONOR}`,
+      screen.queryByRole("rowheader", { name: /^Work phone$/i }),
+    ).toBeNull();
+
+    const phoneRow = getComparisonRow(/Phone numbers/i);
+    expect(within(phoneRow).getByText("One number in common")).toBeTruthy();
+    expect(within(phoneRow).getByText("Phone")).toBeTruthy();
+    expect(within(phoneRow).getByText("Mobile")).toBeTruthy();
+    expect(within(phoneRow).getByText("Work")).toBeTruthy();
+    expect(
+      within(phoneRow).getAllByText("also in the other record"),
+    ).toHaveLength(2);
+
+    const addrRow = getComparisonRow(/Postal address/i);
+    expect(within(addrRow).getByText("Only one has it")).toBeTruthy();
+    expect(addrRow.className).not.toContain("bg-warning");
+
+    expect(
+      screen.getByText(/\d+ fields? (?:is|are) the same or not filled in\./),
+    ).toBeTruthy();
+
+    const showAllBtn = screen.getByRole("button", { name: "Show all fields" });
+    fireEvent.click(showAllBtn);
+
+    expect(onlyDiffSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getAllByRole("grid")).toHaveLength(1);
+
+    const nameRow = getComparisonRow(/^Name/i);
+    expect(within(nameRow).getByText("Same, written differently")).toBeTruthy();
+
+    const websiteRow = getComparisonRow(/^Website/i);
+    expect(within(websiteRow).getByText("Not filled in")).toBeTruthy();
+
+    const fieldHeader = screen.getByRole("columnheader", { name: "Field" });
+    expect(fieldHeader.className).toContain("sr-only");
+    expect(fieldHeader.className).not.toContain("hidden");
+
+    const gridLinks = [
+      ...container.querySelectorAll<HTMLAnchorElement>('[role="gridcell"] a'),
+    ];
+
+    expect(gridLinks.length).toBeGreaterThan(0);
+
+    for (const link of gridLinks) {
+      expect(link.getAttribute("tabindex")).toBe("-1");
+    }
+
+    const headLinks = [
+      ...container.querySelectorAll<HTMLAnchorElement>(
+        '[role="columnheader"] a',
       ),
-    ).toBe(true);
+    ];
 
-    const relLinks = screen.getAllByRole("link", {
-      name: /view relationships/i,
-    });
-
-    expect(relLinks.map((link) => link.getAttribute("href"))).toEqual([
-      `/crm/relationships?party=${LEFT_PARTY}`,
-      `/crm/relationships?party=${RIGHT_PARTY}`,
+    expect(headLinks.map((link) => link.getAttribute("href"))).toEqual([
+      `/crm?donor=${LEFT_DONOR}`,
+      `/crm?donor=${RIGHT_DONOR}`,
     ]);
-
-    expect(screen.getAllByText("100+")).toHaveLength(2);
-    expect(screen.getByText("3")).toBeTruthy();
+    expect(headLinks[0]?.innerHTML).toContain("wrap-anywhere");
+    expect(headLinks[0]?.innerHTML).not.toContain("truncate");
   });
 
   it("renders the unknown-kind row for left only, right only, and both sides from server kindUnknown", () => {
@@ -331,7 +395,7 @@ describe("DuplicatePairComparison shared component", () => {
     expect(fullText).not.toContain("$120.00");
   });
 
-  it("leaves out the First gift row and says why when canReadGiving is true and current readers return no first gift date", () => {
+  it("uses plain copy without workshop terms for the missing first gift date when canReadGiving is true", () => {
     const base = makePairDetail();
 
     const noFirstGift = makePairDetail({
@@ -350,13 +414,12 @@ describe("DuplicatePairComparison shared component", () => {
       },
     });
 
-    wrap(<DuplicatePairComparison pair={noFirstGift} />);
+    const { container } = wrap(<DuplicatePairComparison pair={noFirstGift} />);
     expect(screen.queryByRole("rowheader", { name: /first gift/i })).toBeNull();
     expect(
-      screen.getByText(
-        "First gift date isn't shown because current giving readers don't provide it.",
-      ),
+      screen.getByText("The date of the first gift isn't shown yet."),
     ).toBeTruthy();
+    expect(container.textContent).not.toMatch(/giving readers|current reader/i);
   });
 
   it("shows no raw signal keys anywhere in text or attributes", () => {
@@ -423,6 +486,49 @@ describe("DuplicatePairComparison shared component", () => {
     }
 
     expect(document.activeElement?.getAttribute("data-compare-row")).toBe("0");
+
+    const altEvent = new KeyboardEvent("keydown", {
+      key: "ArrowLeft",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.activeElement?.dispatchEvent(altEvent);
+    expect(altEvent.defaultPrevented).toBe(false);
+    expect(document.activeElement?.getAttribute("data-compare-col")).toBe("0");
+
+    const ctrlEvent = new KeyboardEvent("keydown", {
+      key: "Home",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.activeElement?.dispatchEvent(ctrlEvent);
+    expect(ctrlEvent.defaultPrevented).toBe(false);
+
+    const shiftEvent = new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.activeElement?.dispatchEvent(shiftEvent);
+    expect(shiftEvent.defaultPrevented).toBe(false);
+    expect(document.activeElement?.getAttribute("data-compare-row")).toBe("0");
+
+    const metaEvent = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    document.activeElement?.dispatchEvent(metaEvent);
+    expect(metaEvent.defaultPrevented).toBe(false);
+    expect(document.activeElement?.getAttribute("data-compare-col")).toBe("0");
 
     const relCell = cells.find((cell) =>
       cell.querySelector(`a[href="/crm/relationships?party=${LEFT_PARTY}"]`),
