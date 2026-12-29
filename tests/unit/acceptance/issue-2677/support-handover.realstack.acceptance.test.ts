@@ -3245,6 +3245,13 @@ describe.skipIf(!ADMIN_URL)(
     const give = (client: Client, conversation: string, who: Person) =>
       run(client, id, who, "transfer_support_conversation", [conversation]);
 
+    const finish = async (client: Client, request: Promise<Answer>) => {
+      const result = await request;
+      await client.query("commit");
+
+      return result;
+    };
+
     it("handles a concurrent handover and retry of closed work without a deadlock", async () => {
       const { tenant, conversation } = await conversationOf();
       const gate = new Client({ connectionString: ADMIN_URL });
@@ -3275,13 +3282,6 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("set local statement_timeout='45s'");
         await other.query("set local statement_timeout='45s'");
-
-        const finish = async (c: Client, request: Promise<Answer>) => {
-          const result = await request;
-          await c.query("commit");
-
-          return result;
-        };
 
         const transferPid = await backendPid(db);
         const retryPid = await backendPid(other);
@@ -3317,6 +3317,79 @@ describe.skipIf(!ADMIN_URL)(
         });
       } finally {
         await gate.query("rollback");
+        await gate.end();
+      }
+    });
+
+    it("dispatch handover: a route saved for two of its replies does not deadlock", async () => {
+      const { tenant, conversation, reply } = await conversationOf();
+      const mail = { answers: reply };
+      const replies: string[] = [];
+
+      for (const reason of ["no_route", "ambiguous"]) {
+        const inbound = await receive(db, tenant, mail);
+        const request = await startDispatch(db, tenant, inbound);
+        await db.query("begin");
+        const body = await readBody(db, tenant, inbound, mail, request);
+        expect(body.code, body.message).toBeNull();
+
+        const held = await work(db, "inbound_email_review_dispatch", [
+          tenant,
+          inbound,
+          request,
+          reason,
+          [],
+        ]);
+
+        expect(held.code, held.message).toBeNull();
+        await db.query("commit");
+        replies.push(inbound);
+      }
+
+      const gate = new Client({ connectionString: ADMIN_URL });
+      await gate.connect();
+
+      try {
+        await gate.query("begin");
+        await gate.query(
+          "lock table public.support_inbound_routes in share mode",
+        );
+        await db.query("begin");
+        await other.query("begin");
+        const savePid = await backendPid(db);
+        const handoverPid = await backendPid(other);
+
+        const saving = finish(
+          db,
+          run(db, id, "COLLEAGUE", "support_save_inbound_route_and_resume", [
+            tenant,
+            replies[1],
+            "inbox",
+            "recipient",
+            "help@org.example.test",
+          ]),
+        );
+
+        await expectWaiting(gate, savePid);
+        const handing = finish(other, give(other, conversation, "AGENT"));
+        await expectWaiting(gate, handoverPid);
+        await gate.query("commit");
+        const [saved, handed] = await Promise.all([saving, handing]);
+        expect(saved.code, saved.message).toBeNull();
+        expect(handed).toMatchObject({ code: null, r: TRANSFERRED });
+        await expect(left(conversation)).resolves.toEqual({
+          in_support: 0,
+          intakes: 1,
+          sealed: 5,
+        });
+      } finally {
+        await gate.query("rollback");
+        await db.query("rollback");
+        await other.query("rollback");
+        await gate.query(
+          "delete from public.support_inbound_routes where tenant_id = $1",
+          [tenant],
+        );
         await gate.end();
       }
     });
