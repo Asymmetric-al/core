@@ -1318,28 +1318,37 @@ test("returns to the preceding page after Back and Forward, and empties known st
 });
 
 test("keeps positions before window two across window three and slices them on Back", async () => {
-  const pages = fullWindowPages(20);
+  const pages = fullWindowPages(0);
 
   getQueryClient().setQueryData(
-    [
-      "admin",
-      "crm",
-      "records",
-      "listing",
-      { ...partyQuery, after: cursor(20) },
-    ],
+    ["admin", "crm", "records", "listing", partyQuery],
     {
       pages,
       pageParams: pages.map((_, i) => ({
-        after: cursor(20 + i),
-        earlier: i === 0 ? [null, cursor(18), cursor(19)] : [],
+        after: i === 0 ? null : cursor(i),
+        earlier: [],
       })),
     },
   );
 
-  const nav = showWithHistory(`?after=${cursor(20)}`, async (params) =>
-    pageByCursor(params, 40),
+  const nav = showWithHistory("", async (params) => pageByCursor(params, 40));
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Show the next records" }),
   );
+  await screen.findByRole("button", { name: "Row 20" });
+
+  const viewport = document.querySelector(
+    '[data-slot="data-grid-table-viewport"]',
+  );
+
+  for (let page = 21; page <= 39; page += 1) {
+    if (viewport) {
+      fireEvent.scroll(viewport, { target: { scrollTop: 0 } });
+    }
+
+    await screen.findByRole("button", { name: `Row ${page}` });
+  }
 
   fireEvent.click(
     await screen.findByRole("button", { name: "Show the next records" }),
