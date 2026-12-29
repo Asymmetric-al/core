@@ -57,11 +57,13 @@ describe.skipIf(!ADMIN_URL)(
       lastReason,
       ask,
       openClaims,
+      issueClaimToken,
       mailToken,
       press,
       linkedOrganizations,
       auditCount,
       donorOf,
+      recordOrganization,
       withDonorHost,
       registrationLink,
       busyRegistration,
@@ -447,6 +449,45 @@ describe.skipIf(!ADMIN_URL)(
         placeholder: "email_unproven",
         restricted: "email_unproven",
       });
+    });
+
+    async function confirmedUntypedDonor() {
+      const { A } = await world();
+      const email = newEmail("officeholder");
+      const batch = await importFile(A, [donor("untyped", email)]);
+      const user = await login(email);
+      await confirm(A, batch);
+
+      return { A, email, user };
+    }
+
+    it("opens no claim for a donor identified as an organization after import", async () => {
+      const { A, email, user } = await confirmedUntypedDonor();
+      await recordOrganization(A, email);
+
+      await expect(ask(user, A)).resolves.toBe("email_unproven");
+      await expect(openClaims(user)).resolves.toEqual([]);
+      await expect(linkedOrganizations(user)).resolves.toEqual([]);
+    });
+
+    it("issues no link for a donor identified as an organization after the request", async () => {
+      const { A, email, user } = await confirmedUntypedDonor();
+      await expect(ask(user, A)).resolves.toBe("claim_opened");
+      await recordOrganization(A, email);
+      const { issued } = await issueClaimToken(user);
+
+      expect(issued).toEqual({ ok: true, rows: [{ issued: false }] });
+      await expect(linkedOrganizations(user)).resolves.toEqual([]);
+    });
+
+    it("refuses a link for a donor identified as an organization after mailing", async () => {
+      const { A, email, user } = await confirmedUntypedDonor();
+      await expect(ask(user, A)).resolves.toBe("claim_opened");
+      const token = await mailToken(user);
+      await recordOrganization(A, email);
+
+      await expect(press(user, A, token)).resolves.toBe("refused");
+      await expect(linkedOrganizations(user)).resolves.toEqual([]);
     });
 
     it("takes no file in which two donors have the same address", async () => {

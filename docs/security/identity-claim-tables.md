@@ -239,6 +239,10 @@ for a whole import, that its addresses came from the donors.
   address is still the one the import wrote (revision 1) and is not a shared
   mailbox name (`private.is_shared_mailbox_name`: `office`, `info`, `giving` and
   the like, and reserved example domains).
+- An import can omit the donor type. Confirmation of an address never assigns
+  a party kind. A recorded organization or household is ineligible even when
+  the donor type defaulted to individual. Recording that fact stops a pending
+  claim at issue or redemption. It leaves completed claims alone.
 - It is false for an address that another person of the organization also uses:
   somebody recorded in `public.crm_shared_mailboxes`, or a second donor whose
   address is the same once hidden characters are removed

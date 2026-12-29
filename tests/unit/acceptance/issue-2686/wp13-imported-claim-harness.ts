@@ -285,8 +285,9 @@ export function importedClaimFixtures() {
     ).rows.map((row) => row.id);
   }
 
-  async function mailToken(user: string): Promise<string> {
+  async function issueClaimToken(user: string) {
     const [claim] = await openClaims(user);
+    expect(claim).toBeDefined();
     const token = randomBytes(32).toString("base64url");
 
     const issued = await callAsService(
@@ -295,6 +296,11 @@ export function importedClaimFixtures() {
       [claim, digest(token)],
     );
 
+    return { issued, token };
+  }
+
+  async function mailToken(user: string): Promise<string> {
+    const { issued, token } = await issueClaimToken(user);
     expect(issued).toEqual({ ok: true, rows: [{ issued: true }] });
 
     return token;
@@ -345,6 +351,36 @@ export function importedClaimFixtures() {
         )
       ).rows[0],
     );
+  }
+
+  async function recordOrganization(side: ImportTenantFixture, email: string) {
+    const { id, party_id } = await donorOf(side, email);
+
+    const columns = await db.query<{ has_kind: boolean }>(
+      `SELECT EXISTS (
+         SELECT FROM pg_catalog.pg_attribute
+          WHERE attrelid = 'public.parties'::regclass
+            AND attname = 'party_kind' AND NOT attisdropped
+       ) AS has_kind`,
+    );
+
+    if (readRequiredRow(columns.rows[0]).has_kind) {
+      const recorded = await db.query<{ kind: string }>(
+        "SELECT private.record_party_kind($1, $2, 'org', 'staff', NULL, 'Local charity') AS kind",
+        [side.tenant, party_id],
+      );
+
+      expect(recorded.rows).toEqual([{ kind: "org" }]);
+
+      return;
+    }
+
+    const updated = await db.query(
+      "UPDATE public.donors SET type = 'organization' WHERE tenant_id = $1 AND id = $2",
+      [side.tenant, id],
+    );
+
+    expect(updated.rowCount).toBe(1);
   }
 
   async function withDonorHost(run: (host: string) => Promise<void>) {
@@ -638,11 +674,13 @@ export function importedClaimFixtures() {
     lastReason,
     ask,
     openClaims,
+    issueClaimToken,
     mailToken,
     press,
     linkedOrganizations,
     auditCount,
     donorOf,
+    recordOrganization,
     withDonorHost,
     registrationLink,
     busyRegistration,

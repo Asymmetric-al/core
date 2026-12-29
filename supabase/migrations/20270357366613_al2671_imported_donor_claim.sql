@@ -153,6 +153,9 @@ AS $$
        AND y.import_archived_at IS NULL
        AND d.status IS NOT DISTINCT FROM 'active'
        AND COALESCE(d.type, 'individual') = 'individual'
+       -- AL-570 can land on either side of this migration. An untyped import
+       -- can use the confirmation, but it cannot override a recorded party kind.
+       AND COALESCE(pg_catalog.to_jsonb(y) ->> 'party_kind', 'person') = 'person'
        AND private.is_shared_mailbox_name(d.email_normalized) IS FALSE
        AND public.donor_is_restricted_party(d) IS FALSE
        AND NOT EXISTS (
