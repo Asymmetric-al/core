@@ -34,6 +34,12 @@ export const RECORDS = [
   "left_out_fields",
 ].map((name) => `public.imports_migration_${name}`);
 
+const REVIEW_RECORDS = [
+  "public.imports_migration_plan_edit_values",
+  "public.imports_migration_plan_edits",
+  "private.import_review_counts",
+];
+
 const SWEEP_RECORDS = [
   "public.imports_migration_storage_holds",
   "public.imports_migration_legal_hold_releases",
@@ -551,6 +557,7 @@ export async function committedRows(db: Client) {
 
   for (const table of [
     ...RECORDS,
+    ...REVIEW_RECORDS,
     ...SWEEP_RECORDS,
     ...FIRST_IMPORTER,
     ...WORKFLOWS,
@@ -576,6 +583,7 @@ export async function committedRows(db: Client) {
 
 export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
   const tables = [
+    ...REVIEW_RECORDS,
     ...SWEEP_RECORDS,
     ...RECORDS.toReversed(),
     NAMESPACES,

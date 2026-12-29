@@ -1,0 +1,423 @@
+-- Restore live counts before discarding the derived totals.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = '';
+CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
+  v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
+    'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count', 'kept_saved_count',
+    'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
+    'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'failed_start_token', 'filing_given_up', 'look_up_requested', 'part_saved', 'name', 'file_name'];
+  v_when_finished text[] := ARRAY['name', 'file_name', 'filing_given_up'];
+  v_new jsonb;
+  v_old jsonb;
+  v_planned integer;
+  v_planned_at timestamptz;
+  v_last integer;
+  v_checking integer;
+BEGIN
+  IF TG_OP = 'TRUNCATE' THEN
+    RAISE EXCEPTION 'imports_migration_import_is_kept' USING ERRCODE = '23514';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.confirmed_at IS NOT NULL THEN
+      RAISE EXCEPTION 'imports_migration_import_is_kept' USING ERRCODE = '23514';
+    END IF;
+
+    RETURN OLD;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'draft' OR NEW.revision <> 1 THEN
+      RAISE EXCEPTION 'imports_migration_import_starts_as_draft' USING ERRCODE = '23514';
+    END IF;
+
+    NEW.plan_started_at := NULL;
+    NEW.replaced_counts := NULL;
+
+    RETURN NEW;
+  END IF;
+
+  v_new := pg_catalog.to_jsonb(NEW);
+  v_old := pg_catalog.to_jsonb(OLD);
+
+  IF v_new = v_old THEN
+    RETURN NEW;
+  END IF;
+
+  IF (OLD.status IN ('done', 'needs_attention', 'stopped', 'failed')
+      AND v_new - v_when_finished <> v_old - v_when_finished)
+     OR NEW.revision < OLD.revision
+     OR (NEW.handed_out_to > OLD.handed_out_to AND OLD.status <> 'importing')
+     OR (NEW.handed_out_to < OLD.handed_out_to
+         AND (OLD.status = 'stopping' AND NEW.status <> 'stopping') IS NOT TRUE)
+     OR (NEW.writing_token IS NOT NULL AND NEW.writing_token IS DISTINCT FROM OLD.writing_token
+         AND (OLD.status <> 'importing' OR NEW.status <> 'importing'))
+     OR (OLD.filing_given_up AND NOT NEW.filing_given_up)
+     OR (OLD.look_up_requested AND NOT NEW.look_up_requested)
+     OR (NEW.checking_revision = OLD.checking_revision
+         AND NEW.checking_assignment_id IS DISTINCT FROM OLD.checking_assignment_id)
+     OR EXISTS (SELECT FROM pg_catalog.unnest(v_identity) AS f (field)
+                 WHERE v_new -> f.field IS DISTINCT FROM v_old -> f.field)
+     OR (OLD.confirmed_at IS NOT NULL
+         AND (v_new - v_after_confirm <> v_old - v_after_confirm
+              OR (NEW.file_name IS NOT NULL AND NEW.file_name IS DISTINCT FROM OLD.file_name)))
+  THEN
+    RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.plan_revision IS NOT NULL AND NEW.plan_revision = OLD.plan_revision
+     AND (NEW.mapping_version, NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
+          NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
+          NEW.update_count)
+         IS DISTINCT FROM
+         (OLD.mapping_version, OLD.row_count, OLD.new_count, OLD.needs_fixing_count, OLD.needs_decision_count,
+          OLD.fill_in_count, OLD.no_change_count, OLD.kept_count, OLD.left_out_count, OLD.held_count,
+          OLD.update_count)
+  THEN
+    RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  NEW.plan_started_at := CASE WHEN NEW.plan_revision = OLD.plan_revision THEN OLD.plan_started_at END;
+  NEW.replaced_counts := CASE
+    WHEN NEW.reviewed_plan_revision IS NULL THEN NULL
+    WHEN OLD.plan_revision IS NULL OR NEW.plan_revision = OLD.plan_revision THEN OLD.replaced_counts
+    ELSE pg_catalog.jsonb_build_object(
+           'needs_fixing', OLD.needs_fixing_count, 'needs_decision', coalesce(OLD.needs_decision_count, 0),
+           'new', OLD.new_count, 'fill_in', coalesce(OLD.fill_in_count, 0),
+           'no_change', coalesce(OLD.no_change_count, 0), 'kept', coalesce(OLD.kept_count, 0),
+           'left_out', coalesce(OLD.left_out_count, 0), 'held', coalesce(OLD.held_count, 0))
+  END;
+
+  IF NEW.plan_revision IS NULL THEN
+    NEW.needs_decision_count := NULL;
+    NEW.fill_in_count := NULL;
+    NEW.no_change_count := NULL;
+    NEW.kept_count := NULL;
+    NEW.left_out_count := NULL;
+    NEW.held_count := NULL;
+    NEW.update_count := NULL;
+  ELSIF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision
+     OR (OLD.confirmed_at IS NULL AND NEW.revision <> OLD.revision) THEN
+    SELECT p.row_count, p.recorded_at
+      INTO v_planned, v_planned_at
+      FROM public.imports_migration_plan_revisions AS p
+     WHERE p.tenant_id = NEW.tenant_id
+       AND p.environment = NEW.environment
+       AND p.import_id = NEW.id
+       AND p.revision = NEW.plan_revision
+       AND p.mapping_version = NEW.mapping_version;
+
+    SELECT pg_catalog.count(*),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'new'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'needs_fixing'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'needs_decision'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'fill_in'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'no_change'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'kept'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'left_out'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'held'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'fill_in'
+                                          OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb)),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'checking'),
+           coalesce(pg_catalog.max(r.position), 0)
+      INTO NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
+           NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
+           NEW.update_count, v_checking, v_last
+      FROM public.imports_migration_staged_rows AS r
+     WHERE r.tenant_id = NEW.tenant_id
+       AND r.environment = NEW.environment
+       AND r.import_id = NEW.id
+       AND r.plan_revision = NEW.plan_revision;
+
+    IF NEW.row_count IS DISTINCT FROM v_planned OR NEW.row_count <> v_last OR v_checking > 0 THEN
+      RAISE EXCEPTION 'imports_migration_plan_is_incomplete' USING ERRCODE = '23514';
+    END IF;
+
+    NEW.reviewed_plan_revision := NEW.plan_revision;
+
+    IF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision THEN
+      NEW.plan_started_at := CASE WHEN NEW.plan_revision = OLD.checking_revision THEN OLD.checking_started_at
+                                  ELSE v_planned_at END;
+    END IF;
+  END IF;
+
+  IF NEW.plan_revision IS NOT NULL
+     OR (NEW.checking_revision = OLD.checking_revision
+         AND (NEW.file_id, NEW.mapping_version) IS DISTINCT FROM (OLD.file_id, OLD.mapping_version)) THEN
+    NEW.checking_revision := NULL;
+    NEW.checking_operation_id := NULL;
+    NEW.checking_profile_id := NULL;
+    NEW.checking_actor_id := NULL;
+    NEW.checking_assignment_id := NULL;
+    NEW.checking_started_at := NULL;
+    NEW.checking_stopped := NULL;
+  END IF;
+
+  -- An early end takes the counts as they are: every outcome was counted when it was recorded.
+  IF NEW.status IN ('needs_attention', 'stopped', 'failed')
+     AND OLD.status <> NEW.status
+     AND NEW.importing_stopped IS NOT NULL
+     AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
+          NEW.kept_outcome_count, NEW.kept_saved_count, NEW.moved_to_kept_count, NEW.incomplete_count)
+         IS DISTINCT FROM
+         (OLD.written_count, OLD.not_written_count, OLD.filled_in_count, OLD.not_filled_in_count,
+          OLD.kept_outcome_count, OLD.kept_saved_count, OLD.moved_to_kept_count, OLD.incomplete_count)
+  THEN
+    RAISE EXCEPTION 'imports_migration_outcomes_are_incomplete' USING ERRCODE = '23514';
+  END IF;
+
+  IF NEW.status IN ('done', 'needs_attention')
+     AND NEW.importing_stopped IS NULL
+     AND OLD.status NOT IN ('done', 'needs_attention')
+     AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
+          NEW.kept_outcome_count, NEW.kept_saved_count, NEW.moved_to_kept_count, NEW.incomplete_count) <> (
+       SELECT pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept'),
+              pg_catalog.count(*) FILTER (WHERE o.saved_with_kept),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept' AND r.planned = 'fill_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome NOT IN ('not_added', 'not_filled_in')
+                                             AND o.reason_code IS NOT NULL)
+         FROM public.imports_migration_row_outcomes AS o
+         JOIN public.imports_migration_staged_rows AS r
+           ON r.tenant_id = o.tenant_id
+          AND r.environment = o.environment
+          AND r.import_id = o.import_id
+          AND r.plan_revision = NEW.plan_revision
+          AND r.row_number = o.row_number
+        WHERE o.tenant_id = NEW.tenant_id
+          AND o.environment = NEW.environment
+          AND o.import_id = NEW.id)
+  THEN
+    RAISE EXCEPTION 'imports_migration_outcomes_are_incomplete' USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.count_import_people(p_import public.imports_migration_imports)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  SELECT tenant_guard.count_writable_import_people(p_import, '{}'::text[]) - 'not_writable';
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_review_records(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_group text, p_outcome text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_planned text[];
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  v_ctx.actor_id := p_actor_user_id;
+  v_ctx.tenant_id := p_tenant_id;
+  v_ctx.assignment_id := p_membership_id;
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  IF v_import.plan_revision IS NULL OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
+  END IF;
+
+  v_planned := CASE WHEN p_group IN ('fill_in', 'kept') THEN ARRAY['fill_in', 'kept'] ELSE ARRAY[p_group] END;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'records', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'record_id', r.record_id,
+               'reason_code', r.reason_code,
+               'refused_choice', r.refused_choice,
+               'excluded', r.excluded,
+               'address_from_service', r.address_from_service,
+               'rows', r.found,
+               'last_row', r.last_row)), '[]'::jsonb)
+        FROM (
+          SELECT s.record_id, s.reason_code, s.refused_choice, s.content ? 'excluded' AS excluded, f.address_from_service,
+                 pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
+            FROM private.import_review_source AS s
+            LEFT JOIN public.imports_migration_row_outcomes AS o
+              ON o.tenant_id = s.tenant_id
+             AND o.environment = s.environment
+             AND o.import_id = s.import_id
+             AND o.row_number = s.row_number
+           CROSS JOIN LATERAL (
+             SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
+           ) AS f (address_from_service)
+           WHERE s.tenant_id = v_import.tenant_id
+             AND s.environment = v_import.environment
+             AND s.import_id = v_import.id
+             AND s.plan_revision = v_import.plan_revision
+             AND (p_group IS NULL
+                  OR (s.planned = ANY (v_planned)
+                      AND CASE o.outcome WHEN 'kept' THEN 'kept' ELSE s.planned END = p_group))
+             AND (p_outcome IS NULL
+                  OR o.outcome = p_outcome
+                  OR (p_outcome = 'kept'
+                      AND s.planned = 'kept'
+                      AND NOT s.changes @> '[{"kept": false}]'::jsonb))
+           GROUP BY s.record_id, s.reason_code, s.refused_choice, f.address_from_service, s.content ? 'excluded'
+        ) AS r));
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import public.imports_migration_imports, p_left_out_fields text[])
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+ SET jit TO 'off'
+AS $function$
+  WITH plan AS MATERIALIZED (
+    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_id']) AS households,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_person']) AS seconds,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['source_id']) ?| p_left_out_fields AS lacks_source,
+           tenant_guard.import_fields_of_kinds(
+             p.content::jsonb, ARRAY['makes_current', 'makes_primary', 'restriction', 'source_id']) AS not_alone,
+           p.content::jsonb -> 'requiredFields' AS required
+      FROM public.imports_migration_plan_revisions AS p
+     WHERE p.tenant_id = p_import.tenant_id
+       AND p.environment = p_import.environment
+       AND p.import_id = p_import.id
+       AND p.revision = p_import.plan_revision
+  ), every_row AS MATERIALIZED (
+    SELECT r.row_number, r.planned, r.record_id,
+           CASE WHEN r.planned = 'new' AND plan.emails <> '[]'::jsonb THEN (
+             SELECT pg_catalog.jsonb_build_array(m.first_name, m.email)
+               FROM (
+                 SELECT pg_catalog.min(e.item ->> 'value') FILTER (WHERE e.item ->> 'field' = 'first_name') AS first_name,
+                        public.normalize_email(private.normalize_safety_text(
+                          (pg_catalog.array_agg(e.item ->> 'value' ORDER BY e.place)
+                            FILTER (WHERE plan.emails ? (e.item ->> 'field')))[1])) AS email
+                   FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
+                  WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+                 OFFSET 0) AS m
+              WHERE m.first_name IS NOT NULL AND m.email IS NOT NULL)
+           END AS name_and_email,
+           CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
+           (pg_catalog.cardinality(p_left_out_fields) = 0
+            OR NOT EXISTS (
+              SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+               WHERE e.item ->> 'field' = ANY (p_left_out_fields))
+            OR (NOT coalesce(r.content -> 'restrictions',
+                             tenant_guard.import_row_restrictions(r.content, plan.restrictions)) ?| p_left_out_fields
+                AND CASE WHEN r.planned = 'new' THEN
+                      NOT EXISTS (
+                        SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                         WHERE e.item ->> 'field' = ANY (p_left_out_fields)
+                           AND plan.required ? (e.item ->> 'field'))
+                      AND (pg_catalog.jsonb_array_length(coalesce(r.content -> 'restrictions',
+                             tenant_guard.import_row_restrictions(r.content, plan.restrictions))) > 0
+                           OR EXISTS (
+                             SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                              WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+                                AND NOT plan.not_alone ? (e.item ->> 'field')
+                                AND NOT (family.alone AND plan.households ? (e.item ->> 'field'))))
+                    ELSE EXISTS (
+                      SELECT FROM pg_catalog.jsonb_array_elements(r.changes) AS c (item)
+                       WHERE c.item -> 'kept' = 'false'::jsonb
+                         AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))
+                         AND NOT (family.alone AND plan.households ? (c.item ->> 'field'))) END)) AS is_writable
+      FROM public.imports_migration_staged_rows AS r
+     CROSS JOIN plan
+     CROSS JOIN LATERAL (
+       SELECT r.household_key IS NOT NULL
+          AND pg_catalog.cardinality(p_left_out_fields) > 0
+          AND NOT EXISTS (
+            SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+             WHERE plan.seconds ? (e.item ->> 'field')
+               AND NOT (e.item ->> 'field' = ANY (p_left_out_fields)))
+          AND NOT EXISTS (
+            SELECT FROM public.imports_migration_staged_rows AS h
+             WHERE h.tenant_id = r.tenant_id
+               AND h.environment = r.environment
+               AND h.import_id = r.import_id
+               AND h.plan_revision = r.plan_revision
+               AND h.household_key = r.household_key
+               AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')
+               AND h.row_number <> r.row_number
+               AND (h.planned = 'new' OR r.planned = 'new' OR h.record_id IS DISTINCT FROM r.record_id))
+     ) AS family (alone)
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+       AND r.plan_revision = p_import.plan_revision
+       AND (r.planned IN ('new', 'fill_in')
+            OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb))
+  ), planned AS MATERIALIZED (
+    SELECT e.* FROM every_row AS e WHERE e.is_writable
+  ), additions AS (
+    SELECT d.file_source_id, d.person_key,
+           pg_catalog.first_value(d.file_source_id) OVER (pairs ORDER BY d.row_number) AS first_source_id,
+           pg_catalog.bool_or(d.file_source_id IS NULL) OVER pairs AS has_unbound
+      FROM (
+        SELECT s.row_number, s.file_source_id,
+               coalesce(CASE WHEN s.is_shared THEN (
+                          SELECT pg_catalog.jsonb_build_array(n.first_name, s.name_and_email -> 1)
+                            FROM (SELECT private.crm_folded_text(s.name_and_email ->> 0) AS first_name OFFSET 0) AS n
+                           WHERE n.first_name IS NOT NULL) END,
+                        pg_catalog.to_jsonb(s.row_number)) AS person_key
+          FROM (
+            SELECT p.row_number, p.file_source_id, p.name_and_email,
+                   p.name_and_email IS NOT NULL
+                     AND pg_catalog.count(*) OVER (PARTITION BY p.name_and_email -> 1) > 1 AS is_shared
+              FROM planned AS p
+             WHERE p.planned = 'new'
+          ) AS s
+        OFFSET 0) AS d
+    WINDOW pairs AS (PARTITION BY d.person_key)
+  )
+  SELECT pg_catalog.jsonb_build_object(
+    'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable))
+    || CASE WHEN EXISTS (
+         SELECT FROM planned AS d
+          WHERE d.file_source_id IS NOT NULL
+          GROUP BY d.file_source_id
+         HAVING pg_catalog.count(DISTINCT CASE WHEN d.planned = 'new' THEN 'new' ELSE d.record_id::text END) > 1)
+       THEN '{"source_conflict":true,"new":0,"updates":0}'::jsonb
+       ELSE pg_catalog.jsonb_build_object(
+         'new', (SELECT pg_catalog.count(DISTINCT a.file_source_id) FILTER (WHERE a.first_source_id IS NOT NULL)
+                      + pg_catalog.count(DISTINCT a.person_key) FILTER (WHERE a.first_source_id IS NULL)
+                   FROM additions AS a),
+         'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'))
+         || CASE WHEN EXISTS (
+              SELECT FROM additions AS a
+               WHERE a.file_source_id IS NOT NULL
+               GROUP BY a.file_source_id
+              HAVING pg_catalog.bool_or(a.has_unbound) AND pg_catalog.count(DISTINCT a.person_key) > 1)
+            THEN '{"uncertain":true}'::jsonb ELSE '{}'::jsonb END
+       END;
+$function$;
+
+DROP TABLE private.import_review_counts;
+COMMIT;
