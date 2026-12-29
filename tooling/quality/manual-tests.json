@@ -36,5 +36,6 @@
   "tests/fixtures/vitest-coverage/*.test.ts": "Inputs that tests/unit/vitest-coverage-provider.test.ts runs in a Vitest of its own",
   "tests/perf/local.spec.ts": "Load and query measurements against a local release build: tests/perf/playwright.config.ts",
   "tests/unit/acceptance/issue-2681/bulk-receipt-resend-timing.realstack.acceptance.test.ts": "Times one resend of 1,000 receipts and asserts no duration: set AL2681_MEASURE_BULK_RESEND=1 and TENANT_GUARD_IT_ADMIN_DATABASE_URL to a local migrated database, then run it by path",
-  "tests/unit/acceptance/issue-2681/giving-month-backfill.realstack.acceptance.test.ts @manual": "Times a backfill of 3,000 gifts and asserts no duration: set MEASURE_GIVING_MONTH_BACKFILL_TIME=1 and TENANT_GUARD_IT_ADMIN_DATABASE_URL to a local migrated database, then run it by path"
+  "tests/unit/acceptance/issue-2681/giving-month-backfill.realstack.acceptance.test.ts @manual": "Times a backfill of 3,000 gifts and asserts no duration: set MEASURE_GIVING_MONTH_BACKFILL_TIME=1 and TENANT_GUARD_IT_ADMIN_DATABASE_URL to a local migrated database, then run it by path",
+  "tests/unit/acceptance/issue-2682/busy-export-times.acceptance.test.ts": "Times our export beside a busy neighbour and sets no limit for it: set BUSY_EXPORT_TIMES to a file for the times, then run it by path on a local Supabase stack that may be thrown away, as busy-export.md beside it says"
 }
