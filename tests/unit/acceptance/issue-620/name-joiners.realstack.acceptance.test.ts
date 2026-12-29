@@ -45,7 +45,7 @@ const MIGRATION = "20270357366597_al620_name_joiners.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 
 const SEARCH_STACK = [
-  "20270357366627_al2671_missionary_named_givers.sql",
+  "20270357366628_al2671_missionary_named_givers.sql",
   MIGRATION,
   "20270357366585_al2671_support_source_search_without_accents.sql",
   "20270357366584_al2671_note_author_on_record.sql",
