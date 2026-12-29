@@ -2595,10 +2595,12 @@ test.describe("@cms-local strict local CMS happy path", () => {
         name: "Address part",
       });
 
+      const versionCount = inspector.locator(
+        'dt:text-is("Versions including autosaves") + dd',
+      );
+
       await expect(addressPart).toHaveValue(parentSlug);
-      await expect(
-        page.getByRole("link", { name: "Versions 1", exact: true }),
-      ).toBeVisible();
+      await expect(versionCount).toHaveText("1");
       await addressPart.fill(renamedSlug);
 
       const saveDraftButton = page.getByRole("button", {
@@ -2616,9 +2618,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       expect((await savedDraft).status()).toBe(200);
       await expect(page.getByText("Submitting...")).toBeHidden();
       await expect(saveDraftButton).toBeDisabled();
-      await expect(
-        page.getByRole("link", { name: "Versions 2", exact: true }),
-      ).toBeVisible();
+      await expect(versionCount).toHaveText("2");
       await expect(
         inspector.getByText("Older version public", { exact: true }),
       ).toBeVisible();

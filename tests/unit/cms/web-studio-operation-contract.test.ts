@@ -334,7 +334,14 @@ describe("Every provider operation has an explicit decision", () => {
           : [],
       );
       expect(Object.keys(routes.edit ?? {}).sort(), slug).toEqual(
-        visible ? ["api", "default", "versions"] : [],
+        visible
+          ? [
+              "api",
+              "default",
+              ...(slug === "pages" ? ["version"] : []),
+              "versions",
+            ]
+          : [],
       );
       expect(Boolean(trash || hierarchy), slug).toBe(false);
 

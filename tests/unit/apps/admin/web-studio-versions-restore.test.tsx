@@ -1,23 +1,33 @@
 // @vitest-environment jsdom
 
-import { act, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
+import { comparePages } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/page-comparison";
+import { PageHistory } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PageHistory";
+import {
+  loadedSaveKey,
+  refuseLoadedSave,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save";
 import {
   asksBeforeUnload,
   closeStudio,
   connectStudio,
   disconnected,
+  DOC,
+  failed,
   held,
   OPENED,
   openStudioEditor,
   pass,
 } from "./web-studio-payload-editor";
 
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+
 const VERSION = "77777777-7777-4777-8777-777777777777";
 const OLDER = "2026-12-01T07:00:00.000Z";
 const NEWER = "2026-12-01T09:00:00.000Z";
-const UNCONFIRMED = /choose restore as draft again/i;
+const UNCONFIRMED = /choose restore as a new draft again/i;
 
 let network: ReturnType<typeof connectStudio>;
 
@@ -130,4 +140,284 @@ describe("AL-1349: a restore without an answer, in Payload's own document provid
       expectUnconfirmed(false);
     },
   );
+});
+
+async function compare(
+  updatedAt = OPENED,
+  selected: JsonBodyObject = {},
+  current: JsonBodyObject = {},
+) {
+  network.session = (pathname) =>
+    pathname.endsWith("/page-history")
+      ? Response.json({
+          entries: [
+            {
+              id: VERSION,
+              title: "Earlier",
+              cause: "Saved",
+              by: "A Benitez",
+              savedAt: OLDER,
+              published: false,
+              live: false,
+              current: false,
+            },
+          ],
+          current: { title: "Today", updatedAt, ...current },
+          selected: { title: "Earlier", ...selected },
+          publicationKnown: true,
+        })
+      : null;
+
+  await openStudioEditor({ versionId: VERSION, versionView: <PageHistory /> });
+
+  return screen.getByRole("button", { name: "Restore as a new draft" });
+}
+
+async function confirmRestore(trigger: HTMLElement) {
+  fireEvent.click(trigger);
+  await pass(100);
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  await pass(300);
+}
+
+const stale = {
+  code: "stale_document",
+  collection: "pages",
+  loadedAt: OPENED,
+  savedAt: NEWER,
+  id: DOC,
+} as const;
+
+describe("Restore from the page comparison", () => {
+  it.each(["newer comparison", "recorded conflict"])(
+    "offers a focused way to compare again without a write after a %s",
+    async (reason) => {
+      const trigger = await compare(
+        reason === "newer comparison" ? NEWER : OPENED,
+      );
+
+      if (reason === "recorded conflict") {
+        act(() => refuseLoadedSave(loadedSaveKey("pages", DOC), stale));
+      }
+
+      await confirmRestore(trigger);
+      expect(network.saves).toHaveLength(0);
+      const dialog = within(screen.getByRole("dialog"));
+      expect(dialog.getByRole("alert").textContent).toContain(
+        "The draft has changed",
+      );
+      expect(dialog.getByRole("button", { name: "Reload and compare" })).toBe(
+        document.activeElement,
+      );
+      expect(dialog.queryByRole("button", { name: "Confirm" })).toBeNull();
+    },
+  );
+
+  it("announces a lost answer once and returns focus to the action that checks it", async () => {
+    const trigger = await compare();
+    network.answers.push(disconnected, failed(423));
+    await confirmRestore(trigger);
+    expectUnconfirmed(true);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(trigger).toBe(document.activeElement);
+    await confirmRestore(trigger);
+    expect(sent("loaded-at")).toEqual([OPENED, OPENED]);
+    expect(new Set(sent("save-key")).size).toBe(1);
+    expectUnconfirmed(false);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Someone else is editing",
+    );
+  });
+
+  it("announces the confirmed save once when another save came later", async () => {
+    const trigger = await compare();
+
+    network.answers.push(disconnected, () =>
+      Response.json(
+        { errors: [{ data: { ...stale, acknowledgedAt: OPENED } }] },
+        { status: 409 },
+      ),
+    );
+
+    await confirmRestore(trigger);
+    await confirmRestore(trigger);
+    expect(new Set(sent("save-key")).size).toBe(1);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Your last change was saved.",
+    );
+    expectUnconfirmed(false);
+  });
+
+  it("keeps a person's initial in the author line", async () => {
+    await compare();
+    expect(screen.getByText("Saved by A Benitez")).toBeTruthy();
+  });
+});
+
+test("preserves a pending confirmation through sign-in and checks it before a new write", async () => {
+  const trigger = await compare();
+  network.answers.push(disconnected, failed(401), failed(423));
+  await confirmRestore(trigger);
+  await confirmRestore(trigger);
+  expect(screen.getByRole("alert").textContent).toContain("Sign in again");
+  expect(asksBeforeUnload()).toBe(true);
+  await confirmRestore(trigger);
+  expect(sent("loaded-at")).toEqual([OPENED, OPENED, OPENED]);
+  expect(new Set(sent("save-key")).size).toBe(1);
+  expectUnconfirmed(false);
+});
+
+test("distinguishes two links for equally titled drafts saved in the same second", async () => {
+  const version = {
+    title: "Earlier",
+    cause: "Saved",
+    by: "A colleague",
+    savedAt: OLDER,
+    published: false,
+    live: false,
+    current: false,
+  };
+
+  network.session = (pathname) =>
+    pathname.endsWith("/page-history")
+      ? Response.json({
+          entries: [
+            { ...version, id: VERSION },
+            { ...version, id: DOC },
+          ],
+          current: { title: "Today", updatedAt: OPENED },
+          selected: null,
+          publicationKnown: true,
+        })
+      : null;
+
+  await openStudioEditor({ versionId: VERSION, versionView: <PageHistory /> });
+  expect(screen.getAllByText("Saved by a colleague")).toHaveLength(2);
+  const links = screen.getAllByRole("link", { name: /^Compare Earlier/ });
+  expect(links).toHaveLength(2);
+  expect(links[0]?.textContent).not.toBe(links[1]?.textContent);
+  expect(links[0]?.textContent).not.toContain(VERSION);
+  expect(links[1]?.textContent).not.toContain(DOC);
+});
+
+function columnText(name: string) {
+  return screen.getByRole("heading", { name }).closest("section")?.textContent;
+}
+
+describe("The changes a restore would make", () => {
+  it("distinguishes different forms and pictures with identical text, without revealing their IDs", async () => {
+    const version = (id: string) => ({
+      title: "Same",
+      layout: [
+        { blockType: "form", form: id },
+        {
+          blockType: "media-feature",
+          media: id,
+          mediaCaption: "Same picture caption",
+        },
+        {
+          blockType: "hero",
+          backgroundImage: { id, privateNote: "Do not show this" },
+        },
+      ],
+    });
+
+    await compare(OPENED, version(VERSION), version(DOC));
+    const earlier = columnText("Selected version");
+    const now = columnText("Current draft");
+    expect(
+      screen.getByText(/Numbers identify items only in this comparison/),
+    ).toBeTruthy();
+    expect(earlier).toContain("Form 1");
+    expect(earlier).toContain("Picture 1");
+    expect(earlier).not.toContain("Picture 2");
+    expect(now).toContain("Form 2");
+    expect(now).toContain("Picture 2");
+    expect(now).not.toContain("Picture 1");
+    expect(document.body.textContent).not.toContain(VERSION);
+    expect(document.body.textContent).not.toContain(DOC);
+    expect(document.body.textContent).not.toContain("Do not show this");
+  });
+
+  it("shows an entire removed section and the switches even when only the settings change", async () => {
+    const call = { blockType: "call-to-action", buttonLabel: "Read" };
+
+    await compare(
+      OPENED,
+      {
+        title: "Same",
+        legacyContentFallback: true,
+        layout: [
+          { ...call, openInNewTab: false },
+          { blockType: "form", form: VERSION },
+        ],
+      },
+      {
+        title: "Same",
+        legacyContentFallback: false,
+        layout: [{ ...call, openInNewTab: true }],
+      },
+    );
+
+    const earlier = columnText("Selected version");
+    const now = columnText("Current draft");
+    expect(earlier).toContain("Section 2 · Form");
+    expect(now).not.toContain("Section 2");
+    expect(earlier).toContain("Open in a new tab — No");
+    expect(now).toContain("Open in a new tab — Yes");
+    expect(earlier).toContain("Use body text when there are no sections — Yes");
+    expect(now).toContain("Use body text when there are no sections — No");
+  });
+
+  it("offers the entire comparison text for keyboard copying when clipboard access fails", async () => {
+    await compare(OPENED, { layout: [{ blockType: "form", form: VERSION }] });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy Selected version" }),
+    );
+    await pass(50);
+    const copy = screen.getByRole("textbox", { name: "Selected version" });
+
+    if (!(copy instanceof HTMLTextAreaElement)) {
+      throw new TypeError("Expected copyable text");
+    }
+
+    expect(copy.readOnly).toBe(true);
+    expect(copy).toBe(document.activeElement);
+    expect(copy.selectionStart).toBe(0);
+    expect(copy.selectionEnd).toBe(copy.value.length);
+    expect(copy.value).toContain("Form 1");
+    expect(copy.value).not.toContain(VERSION);
+  });
+});
+
+test("matches the same reference across all three drafts even while the current draft is loading", () => {
+  const page = (form: string, media: string) => ({
+    layout: [
+      { blockType: "form", form },
+      { blockType: "gallery", images: [{ media }] },
+    ],
+    content: {
+      root: {
+        type: "root",
+        children: [{ type: "upload", relationTo: "media", value: media }],
+      },
+    },
+  });
+
+  const base = page(DOC, VERSION);
+  const unsaved = page(VERSION, VERSION);
+  const pending = comparePages(base, undefined, unsaved);
+  const complete = comparePages(base, page(VERSION, DOC), unsaved);
+  expect(pending.current).toBeNull();
+  expect(complete.original).toBe(pending.original);
+  expect(complete.local).toBe(pending.local);
+  expect(complete.original).toContain("Form 1");
+  expect(complete.current).toContain("Form 2");
+  expect(complete.local).toContain("Form 2");
+  expect(complete.original?.match(/Picture 1/g)).toHaveLength(2);
+  expect(complete.local?.match(/Picture 1/g)).toHaveLength(2);
+  expect(complete.current?.match(/Picture 2/g)).toHaveLength(2);
+  expect(JSON.stringify(complete)).not.toContain(DOC);
+  expect(JSON.stringify(complete)).not.toContain(VERSION);
 });

@@ -64,7 +64,9 @@ describe("Payload PostgreSQL schema", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("includes private save receipts and folder audit in the generated schema without exposing collections", () => {
+  it("includes private save receipts, folder audit and page checkpoints in the generated schema without exposing collections", () => {
+    expect(payload.db.tables.page_checkpoints).toBeDefined();
+    expect(payload.collections).not.toHaveProperty("page_checkpoints");
     expect(payload.db.tables.save_receipts).toBeDefined();
     expect(payload.collections).not.toHaveProperty("save_receipts");
     expect(payload.db.tables.library_folder_audit).toBeDefined();

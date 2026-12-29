@@ -586,6 +586,7 @@ type EditorOptions = {
   sessionSignal?: string;
   summaryField?: ReactNode;
   versionId?: string;
+  versionView?: ReactNode;
 };
 
 const FIRST_PAGE_DATA: PageData = {};
@@ -646,6 +647,7 @@ function Editor({
   payloadOnly = false,
   summaryField,
   versionId,
+  versionView,
 }: EditorOptions) {
   const StudioEditView = EDIT_VIEWS[collection];
 
@@ -737,6 +739,7 @@ function Editor({
             {versionId ? (
               <PathnameContext.Provider value={window.location.pathname}>
                 <VersionsLoadedSave />
+                {versionView}
               </PathnameContext.Provider>
             ) : (
               editView

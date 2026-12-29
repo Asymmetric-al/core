@@ -54,7 +54,10 @@ vi.mock("@supabase/ssr", () => ({
 
       if (!spec || !ADMIN_URL) {
         return {
-          auth: { getSession: async () => ({ data: { session: null } }) },
+          auth: {
+            getUser: async () => ({ data: { user: null } }),
+            getSession: async () => ({ data: { session: null } }),
+          },
           from: () => ({
             select: () => ({
               eq: () => ({ limit: async () => ({ data: [], error: null }) }),
@@ -75,7 +78,17 @@ vi.mock("@supabase/ssr", () => ({
       const hook = token ? SESSION_HOOKS.get(token) : undefined;
 
       if (!hook) {
-        return client;
+        return {
+          ...client,
+          rpc: (name: string, params: unknown) =>
+            name === "tenant_member_directory"
+              ? client.from(name, readText(readColumn(params, "p_tenant_id")))
+              : client.rpc(name, params),
+          auth: {
+            ...client.auth,
+            getUser: async () => ({ data: { user: null } }),
+          },
+        };
       }
 
       hook.calls += 1;
@@ -202,7 +215,12 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       sessionToken: string;
       tenantId: string;
       siteId: string;
-      page?: { docId: string; versionId: string; slug: string };
+      page?: {
+        docId: string;
+        versionId: string;
+        slug: string;
+        versionUpdatedAt?: string;
+      };
       navigation?: { docId: string; updatedAt: string };
     }) => {
       const spec = readRequiredRow(SESSION_SPECS.get(opts.sessionToken));
@@ -221,6 +239,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         p_site_id: opts.siteId,
         p_page_doc_id: opts.page?.docId ?? null,
         p_page_version_id: opts.page?.versionId ?? null,
+        p_page_version_updated_at: opts.page?.versionUpdatedAt ?? null,
         p_page_slug: opts.page?.slug ?? null,
         p_subject_kind: opts.page ? "standard" : null,
         p_ministry_assignment_id: null,
@@ -242,6 +261,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         p_intent_id: intentId,
         p_page_doc_id: opts.page?.docId ?? null,
         p_page_version_id: opts.page?.versionId ?? null,
+        p_page_version_updated_at: opts.page?.versionUpdatedAt ?? null,
         p_page_slug: opts.page?.slug ?? null,
         p_page_body: opts.page ? { title: "Live", blocks: [] } : null,
         p_page_media_asset_ids: [],
@@ -262,8 +282,14 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
     beforeAll(async () => {
       s = await bootCmsStack();
-      publisherA = await s.person(A, "development");
-      editorNoPublishA = await s.person(A, "finance");
+      publisherA = {
+        ...(await s.person(A, "development")),
+        selectedWebsite: SITE_A,
+      };
+      editorNoPublishA = {
+        ...(await s.person(A, "finance")),
+        selectedWebsite: SITE_A,
+      };
       staffB = await s.person(B, "development");
 
       await s.admin.query(
@@ -342,6 +368,291 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
       await s?.cleanup();
     });
+
+    it("never labels later text as live when an older publisher left the autosave rolling", async () => {
+      const page = await s.page(A, SITE_A);
+      const cookie = { extraCookie: "sb-test-user=pub-a" };
+      const url = `/web-studio/api/pages/${page.id}?draft=true&autosave=true&depth=0`;
+
+      async function autosave(title: string, loadedAt: string) {
+        const response = await s.restAs(
+          publisherA,
+          "PATCH",
+          url,
+          { title },
+          {
+            ...cookie,
+            headers: {
+              "x-asym-web-studio-loaded-at": loadedAt,
+              "x-asym-web-studio-save-key": randomUUID(),
+            },
+          },
+        );
+
+        expect(response.status, JSON.stringify(response.json)).toBe(200);
+
+        return readText(readColumn(response.json, "doc", "updatedAt"));
+      }
+
+      async function latestId() {
+        const result = await s.admin.query(
+          "select id from cms._pages_v where parent_id=$1 and autosave and latest",
+          [page.id],
+        );
+
+        expect(result.rows).toHaveLength(1);
+
+        return readRowId(result.rows[0]);
+      }
+
+      async function history() {
+        const response = await s.restAs(
+          publisherA,
+          "GET",
+          `/web-studio/api/web-studio/page-history?page=${page.id}`,
+          undefined,
+          cookie,
+        );
+
+        expect(response.status, JSON.stringify(response.json)).toBe(200);
+        expect(readColumn(response.json, "publicationKnown")).toBe(true);
+
+        return response.json;
+      }
+
+      const versionUpdatedAt = await autosave("Live", readText(page.updatedAt));
+      const versionId = await latestId();
+
+      await publishRealHead({
+        sessionToken: "pub-a",
+        tenantId: A,
+        siteId: SITE_A,
+        page: {
+          docId: page.id,
+          slug: readText(page.slug),
+          versionId,
+          versionUpdatedAt,
+        },
+      });
+      expect(readColumn(await history(), "entries")).toContainEqual(
+        expect.objectContaining({
+          id: versionId,
+          title: "Live",
+          published: true,
+          live: true,
+        }),
+      );
+      await autosave("Only in the editor", versionUpdatedAt);
+      await expect(latestId()).resolves.toBe(versionId);
+      const changed = await history();
+
+      expect(readColumn(changed, "current", "title")).toBe(
+        "Only in the editor",
+      );
+      expect(readColumn(changed, "entries")).not.toContainEqual(
+        expect.objectContaining({ id: versionId }),
+      );
+    });
+
+    it("keeps the live source and takeover across interrupted pruning and a private restore", async () => {
+      const page = await s.page(A, SITE_A);
+      const pageId = page.id;
+      const cookie = "sb-test-user=pub-a";
+      const url = `/web-studio/api/pages/${pageId}?draft=true&depth=0`;
+      let stamp = readText(page.updatedAt);
+
+      async function save(
+        title: string,
+        autosave = false,
+        colleague = false,
+        signedIn = true,
+      ) {
+        const selected = colleague ? "sb-test-user=fin-a" : cookie;
+
+        const reply = await s.restAs(
+          colleague ? editorNoPublishA : publisherA,
+          "PATCH",
+          `${url}&autosave=${autosave}`,
+          { title },
+          {
+            extraCookie: signedIn ? selected : undefined,
+            headers: {
+              "x-asym-web-studio-loaded-at": stamp,
+              "x-asym-web-studio-save-key": randomUUID(),
+            },
+          },
+        );
+
+        expect(reply.status, JSON.stringify(reply.json)).toBe(200);
+        stamp = readText(readColumn(reply.json, "doc", "updatedAt"));
+      }
+
+      const versions = async () =>
+        (
+          await s.admin.query<{
+            id: string;
+            version_title: string;
+            autosave: boolean;
+            latest: boolean;
+          }>(
+            "select id,version_title,autosave,latest from cms._pages_v where parent_id=$1 order by updated_at desc",
+            [pageId],
+          )
+        ).rows;
+
+      await save("Live", true);
+      const versionId = readRowId((await versions())[0]);
+
+      const selection = await s.service.readPublishDocuments(s.payload, {
+        tenantId: A,
+        siteId: SITE_A,
+        page: { docId: pageId, versionId, versionUpdatedAt: stamp },
+      });
+
+      expect(selection.ok).toBe(true);
+      expect((await versions())[0]?.autosave).toBe(false);
+
+      await publishRealHead({
+        sessionToken: "pub-a",
+        tenantId: A,
+        siteId: SITE_A,
+        page: { docId: pageId, versionId, slug: readText(page.slug) },
+      });
+
+      const snapshot = async () =>
+        (
+          await s.admin.query<{
+            version: unknown;
+            release: unknown;
+            head: unknown;
+          }>(
+            `select to_jsonb(v) as version, to_jsonb(r) as release, to_jsonb(h) as head
+           from cms._pages_v v join public.site_releases r on r.doc_version_id=v.id
+           join public.site_release_heads h on h.release_id=r.id where v.id=$1`,
+            [versionId],
+          )
+        ).rows;
+
+      await save("Before the handover", true);
+      await save("After the handover", true, true);
+      const before = await snapshot();
+      expect(before).toHaveLength(1);
+
+      for (let index = 1; index <= 125; index += 1) {
+        if (index % 16 === 0) {
+          await save("Working", true);
+        }
+
+        await save(`Save ${index}`, false, false, index < 110);
+      }
+
+      const interrupted = await versions();
+      expect(
+        interrupted.filter((row) => row.version_title.startsWith("Save ")),
+      ).toHaveLength(125);
+      const hold = `cms.history_hold_${randomUUID().replaceAll("-", "")}`;
+
+      await s.admin.query(
+        `create table ${hold}(version_id uuid references cms._pages_v(id) on delete restrict)`,
+      );
+
+      try {
+        await s.admin.query(
+          `insert into ${hold} select id from cms._pages_v where parent_id=$1 and version_title='Save 1'`,
+          [pageId],
+        );
+
+        await save("Save 126");
+        const blocked = await versions();
+        expect(blocked[0]?.version_title).toBe("Save 126");
+        expect(blocked.some((row) => row.version_title === "Save 1")).toBe(
+          true,
+        );
+      } finally {
+        await s.admin.query(`drop table ${hold}`);
+      }
+
+      await save("Next");
+      const after = await versions();
+      expect(
+        after.filter((row) => row.version_title.startsWith("Save ")),
+      ).toHaveLength(100);
+      expect(
+        after.some((row) => row.version_title === "Before the handover"),
+      ).toBe(true);
+      expect(after.some((row) => row.id === versionId)).toBe(true);
+      expect(after.some((row) => row.version_title === "Save 26")).toBe(false);
+      expect(after.some((row) => row.version_title === "Save 27")).toBe(true);
+
+      const history = await s.restAs(
+        publisherA,
+        "GET",
+        `/web-studio/api/web-studio/page-history?page=${pageId}`,
+        undefined,
+        { extraCookie: cookie },
+      );
+
+      expect(history.status).toBe(200);
+      expect(readColumn(history.json, "entries")).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: versionId,
+            published: true,
+            live: true,
+          }),
+          expect.objectContaining({
+            title: "Before the handover",
+            cause: "Before Staff fin-a took over",
+          }),
+        ]),
+      );
+
+      await s.admin.query(
+        "update authz.memberships set is_active=false, revoked_at=now() where id=$1",
+        [editorNoPublishA.assignmentId],
+      );
+
+      try {
+        const former = await s.restAs(
+          publisherA,
+          "GET",
+          `/web-studio/api/web-studio/page-history?page=${pageId}`,
+          undefined,
+          { extraCookie: cookie },
+        );
+
+        expect(JSON.stringify(former.json)).toContain(
+          "Before a former colleague took over",
+        );
+        expect(JSON.stringify(former.json)).not.toContain("Staff fin-a");
+      } finally {
+        await s.admin.query(
+          "update authz.memberships set is_active=true, revoked_at=null where id=$1",
+          [editorNoPublishA.assignmentId],
+        );
+      }
+
+      const result = await s.restAs(
+        publisherA,
+        "POST",
+        `/web-studio/api/pages/versions/${versionId}?draft=true`,
+        undefined,
+        {
+          extraCookie: cookie,
+          headers: {
+            "x-asym-web-studio-loaded-at": stamp,
+            "x-asym-web-studio-save-key": randomUUID(),
+          },
+        },
+      );
+
+      expect(result.status, JSON.stringify(result.json)).toBe(200);
+      expect((await versions())[0]).toMatchObject({
+        version_title: "Live",
+        latest: true,
+      });
+      await expect(snapshot()).resolves.toEqual(before);
+    }, 180_000);
 
     it("#2839 #2: restoring a published version restores as draft while published version and Core release stay unchanged", async () => {
       const pageSlug = `restore-draft-${randomUUID().slice(0, 8)}`;

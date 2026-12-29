@@ -308,3 +308,31 @@ export async function actorDelete(
     user: req.user,
   });
 }
+
+export async function actorHistoryVersion(
+  req: PayloadRequest,
+  pageId: string,
+  siteId: string,
+  versionId: string,
+) {
+  const actor = requireEditingActor(req);
+
+  const result = await req.payload.findVersions({
+    collection: "pages",
+    req,
+    user: req.user,
+    overrideAccess: false,
+    depth: 0,
+    limit: 1,
+    where: {
+      and: [
+        { id: { equals: versionId } },
+        { parent: { equals: pageId } },
+        { "version.tenant": { equals: actor.tenantId } },
+        { "version.site": { equals: siteId } },
+      ],
+    },
+  });
+
+  return result.docs[0]?.version ?? null;
+}

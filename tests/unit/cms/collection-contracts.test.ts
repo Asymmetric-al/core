@@ -119,9 +119,9 @@ describe("CMS collection contracts", () => {
     ).toEqual([]);
   });
 
-  it("keeps versions on pages only, with drafts validated, autosave every two seconds and at most 50 versions", () => {
+  it("keeps versions on pages only, with drafts validated, autosave every two seconds and pruning by checkpoint protection", () => {
     expect(collections.pages.versions).toEqual({
-      maxPerDoc: 50,
+      maxPerDoc: 0,
       drafts: {
         autosave: { interval: 2000, showSaveDraftButton: true },
         validate: true,

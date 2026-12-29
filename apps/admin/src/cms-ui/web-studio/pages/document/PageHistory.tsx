@@ -1,0 +1,357 @@
+"use client";
+
+import { WEB_STUDIO_API_PATH, WEB_STUDIO_PATH } from "@asym/auth/web-studio";
+import { MISSING_FORM } from "@asym/lib/cms/public-form";
+import { readJsonBody } from "@asym/lib/http/fetch-result";
+import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+  DialogClose,
+} from "@asym/ui/components/shadcn/dialog";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { z } from "zod";
+
+import { runDetached } from "../../../../../lib/detached";
+import {
+  loadDocument,
+  reloadWebStudioDocument,
+} from "../../../../cms/web-studio-document-load";
+import { historyNameInSentence } from "../../../../cms/page-history-name";
+import { readSaveStatus } from "../../shell/web-studio-save-status";
+import { sameInstant } from "../../../../cms/stale-document";
+import { Link, usePathname } from "../../routing";
+import { versionsDocumentId } from "../../shell/web-studio-document-save";
+import {
+  loadedSaveKey,
+  readLoadedSave,
+} from "../../shell/web-studio-loaded-save";
+import { comparePages, PageColumn, ReferenceGuide } from "./page-comparison";
+
+const entry = z.object({
+  id: z.guid(),
+  title: z.string(),
+  cause: z.string(),
+  by: z.string().nullable(),
+  savedAt: z.iso.datetime(),
+  published: z.boolean(),
+  live: z.boolean(),
+  current: z.boolean(),
+});
+
+const historyAnswer = z.object({
+  entries: z.array(entry),
+  current: z.looseObject({ updatedAt: z.iso.datetime(), title: z.string() }),
+  selected: z.record(z.string(), z.unknown()).nullable(),
+  publicationKnown: z.boolean(),
+});
+
+const savedTime = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium",
+  timeStyle: "long",
+});
+
+const documentUrl = (id: string) =>
+  `${WEB_STUDIO_PATH}/collections/pages/${id}`;
+
+function SavedEntry({ item }: { item: z.infer<typeof entry> }) {
+  return (
+    <div className="grid min-w-0 gap-1">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        {item.cause === "Saved" && item.by ? null : (
+          <span className="font-medium">{item.cause}</span>
+        )}
+        {item.by ? (
+          <span className="text-muted-foreground">
+            Saved by {historyNameInSentence(item.by)}
+          </span>
+        ) : null}
+        {item.current ? <Badge variant="secondary">Current draft</Badge> : null}
+        {item.published ? <Badge variant="outline">Published</Badge> : null}
+        {item.live ? <Badge>Live now</Badge> : null}
+      </div>
+      <p className="wrap-anywhere">{item.title}</p>
+      <time className="text-sm text-muted-foreground" dateTime={item.savedAt}>
+        {savedTime.format(new Date(item.savedAt))}
+      </time>
+    </div>
+  );
+}
+
+const refusal = z.object({
+  errors: z.array(
+    z.object({
+      data: z
+        .object({ errors: z.array(z.object({ message: z.string() })) })
+        .nullish(),
+    }),
+  ),
+});
+
+async function restoreProblem(response: Response) {
+  if (response.status === 400) {
+    const result = refusal.safeParse((await readJsonBody(response)).body);
+    const field = result.data?.errors[0]?.data?.errors[0]?.message;
+
+    return field === MISSING_FORM
+      ? field
+      : "This version needs changes before it can be restored. Check its sections and links.";
+  }
+
+  if (response.status === 423) {
+    return "Someone else is editing this page. Wait until they finish, then try again.";
+  }
+
+  if (response.status === 409) {
+    return "The draft has changed. Reload and compare again before restoring.";
+  }
+
+  if (response.status === 403 || response.status === 404) {
+    return "This version is no longer available to you.";
+  }
+
+  if (response.status === 401) {
+    return "Sign in again to restore this version.";
+  }
+
+  return "We couldn’t confirm the restore. Choose Restore as a new draft again to check it.";
+}
+
+function focusReload(button: HTMLButtonElement | null) {
+  button?.focus();
+}
+
+function RestoreDraft({
+  id,
+  version,
+  savedAt,
+}: {
+  id: string;
+  version: string;
+  savedAt: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [changed, setChanged] = useState(false);
+  const key = loadedSaveKey("pages", id);
+
+  async function restore() {
+    const loaded = readLoadedSave(key);
+
+    if (!sameInstant(loaded?.loadedAt, savedAt) || loaded?.conflict) {
+      setChanged(true);
+
+      return;
+    }
+
+    setOpen(false);
+    setSaving(true);
+    setError("");
+
+    try {
+      const response = await fetch(
+        `${WEB_STUDIO_API_PATH}/pages/versions/${version}?draft=true`,
+        { method: "POST" },
+      );
+
+      if (!response.ok) {
+        const status = readSaveStatus(key);
+
+        if (
+          !readLoadedSave(key)?.conflict &&
+          !(status?.outcome.kind === "retrying" && status.hasUnconfirmedSave)
+        ) {
+          setError(await restoreProblem(response));
+        }
+
+        return;
+      }
+
+      loadDocument(documentUrl(id), { replace: true });
+    } catch {
+      setError(
+        "We couldn’t confirm the restore. Choose Restore as a new draft again to check it.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogTrigger
+          render={
+            <Button disabled={saving} focusableWhenDisabled>
+              {saving ? "Restoring…" : "Restore as a new draft"}
+            </Button>
+          }
+        />
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Restore as a new draft?</DialogTitle>
+            <DialogDescription>
+              The page address stays the same. Your current draft stays in
+              history. Visitors won’t see a change until you publish.
+            </DialogDescription>
+          </DialogHeader>
+          {changed ? (
+            <p role="alert" className="text-sm text-destructive">
+              The draft has changed. Reload and compare again before restoring.
+            </p>
+          ) : null}
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline">Cancel</Button>} />
+            {changed ? (
+              <Button
+                ref={focusReload}
+                onClick={() => reloadWebStudioDocument()}
+              >
+                Reload and compare
+              </Button>
+            ) : (
+              <Button onClick={() => runDetached(restore())} disabled={saving}>
+                Confirm
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function History({ id, version }: { id: string; version: string | undefined }) {
+  const query = useQuery({
+    queryKey: ["web-studio", "page-history", id, version],
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ page: id });
+
+      if (version) {
+        params.set("version", version);
+      }
+
+      const response = await fetch(
+        `${WEB_STUDIO_API_PATH}/web-studio/page-history?${params}`,
+        { signal, cache: "no-store" },
+      );
+
+      if (!response.ok) {
+        throw new Error("Page history unavailable");
+      }
+
+      return historyAnswer.parse((await readJsonBody(response)).body);
+    },
+  });
+
+  if (query.isPending) {
+    return <p role="status">Loading page history…</p>;
+  }
+
+  if (!query.data) {
+    return (
+      <div className="grid justify-items-start gap-3">
+        <p role="alert">We couldn’t open this page’s history.</p>
+        <Button variant="outline" onClick={() => runDetached(query.refetch())}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
+
+  const { current, entries, selected, publicationKnown } = query.data;
+  const chosen = entries.find((item) => item.id === version);
+  const url = `${documentUrl(id)}/versions`;
+
+  if (version && selected && chosen) {
+    const text = comparePages(selected, current);
+
+    return (
+      <>
+        <Link className="w-fit text-sm underline underline-offset-4" href={url}>
+          All versions
+        </Link>
+        <h1 className="text-2xl font-semibold">Compare versions</h1>
+        <SavedEntry item={chosen} />
+        <div className="grid min-w-0 gap-4 md:grid-cols-2">
+          {text.hasReferences ? <ReferenceGuide /> : null}
+          <PageColumn heading="Selected version" text={text.original} />
+          <PageColumn heading="Current draft" text={text.current} />
+        </div>
+        {chosen.current ? null : (
+          <RestoreDraft
+            key={version}
+            id={id}
+            version={version}
+            savedAt={current.updatedAt}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1 className="text-2xl font-semibold">Page history</h1>
+      {publicationKnown ? null : (
+        <p className="text-sm text-muted-foreground">
+          Publication details are unavailable right now.
+        </p>
+      )}
+      {entries.length === 0 ? <p>No saved versions yet.</p> : null}
+      <ol className="list-none divide-y rounded-lg border p-0">
+        {entries.map((item, index) => (
+          <li
+            key={item.id}
+            className="flex flex-wrap items-center justify-between gap-3 p-4"
+          >
+            <SavedEntry item={item} />
+            <Link
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+              href={`${url}/${item.id}`}
+            >
+              {item.current ? "View" : "Compare"}{" "}
+              <span className="sr-only">
+                {item.title}, {savedTime.format(new Date(item.savedAt))}, entry{" "}
+                {index + 1} of {entries.length}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+export function PageHistory() {
+  const path = usePathname() ?? "";
+  const id = versionsDocumentId(path, "pages");
+  const version = path.split("/versions/")[1]?.split("/")[0];
+
+  return (
+    <div className="mx-auto grid w-full max-w-5xl min-w-0 gap-5 px-4 py-6 sm:px-6">
+      {id ? (
+        <History id={id} version={version} />
+      ) : (
+        <p role="alert">This page is unavailable.</p>
+      )}
+    </div>
+  );
+}

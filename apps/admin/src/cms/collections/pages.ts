@@ -32,6 +32,7 @@ import {
   keepPageChildren,
   onePagePlacement,
 } from "../tenancy/page-tree";
+import { checkpointPage, checkpointConflict } from "../tenancy/page-history";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
 import type { CollectionConfig } from "payload";
@@ -41,6 +42,8 @@ export const Pages: CollectionConfig = tenantScoped(
     slug: "pages",
     authorship: true,
     hooks: {
+      afterChange: [checkpointPage],
+      afterError: [checkpointConflict],
       beforeOperation: [
         refuseRestoreUnderLock,
         recordPageWriteMode,
@@ -71,6 +74,7 @@ export const Pages: CollectionConfig = tenantScoped(
           },
           edit: studioDocumentEditViews(
             "/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx#PagesNativeEditView",
+            true,
           ),
           ...webStudioCreateFlowView(
             "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView",
@@ -79,7 +83,7 @@ export const Pages: CollectionConfig = tenantScoped(
       },
     },
     versions: {
-      maxPerDoc: 50,
+      maxPerDoc: 0,
       drafts: {
         autosave: {
           interval: 2000,

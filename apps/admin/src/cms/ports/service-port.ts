@@ -15,14 +15,25 @@ import { normalizeSitePagePath } from "../publish-serializer";
 import { pageVersionSave, sameInstant } from "../stale-document";
 import { idOf } from "../tenancy/reference-id";
 import {
+  markConflict,
+  needsPruning,
+  pageHistoryRows,
+  protectDraft,
+  prunePageHistory,
+  recordPageSave,
+  sealPublishSource,
+} from "./page-history-port";
+import {
   payloadDocumentSchema,
   payloadFieldValueSchema,
 } from "./payload-doc-schema";
 
 import type { JsonBodyObject } from "../../../lib/value-guards";
+import type { CmsActor } from "../access/tenant-context";
 import type { EditorCall } from "../editor-calls";
 import type { SitePageSubject } from "../publish-serializer";
 import type { SaveCheckedCollection } from "../stale-document";
+import type { PageScope } from "./page-history-port";
 import type { PayloadDocument } from "./payload-doc-schema";
 import type {
   BasePayload,
@@ -72,6 +83,7 @@ const referenceValueSchema = z.union([
 ]);
 
 const pageVersionDocSchema = z.object({
+  autosave: z.boolean().nullish(),
   id: z.union([z.string(), z.number()]).transform(String).optional(),
   parent: referenceValueSchema.nullish(),
   latest: z.boolean().optional(),
@@ -645,7 +657,7 @@ export type ReadPublishDocumentsInput = {
   verifySourceLock?: boolean;
 };
 
-type PgQueryPool = {
+export type PgQueryPool = {
   query: (
     sql: string,
     params: readonly (string | number | boolean | null)[],
@@ -704,7 +716,7 @@ export async function readStarterContracts(payload: BasePayload) {
   }
 }
 
-type WriteSession = {
+export type WriteSession = {
   db: {
     execute: (query: ReturnType<typeof sql>) => Promise<{
       rows: readonly JsonBodyObject[];
@@ -1324,6 +1336,73 @@ export async function lockNewestPageSave(
     : null;
 }
 
+export async function protectPageDraft(
+  req: PayloadRequest,
+  actor: CmsActor,
+  pageId: string,
+  restoring: boolean,
+) {
+  await protectDraft(await saveTransaction(req), actor, pageId, restoring);
+}
+
+export async function recordPageCheckpoint(
+  req: PayloadRequest,
+  actor: CmsActor,
+  pageId: string,
+  restored: boolean,
+) {
+  return await recordPageSave(
+    await saveTransaction(req),
+    actor,
+    pageId,
+    restored,
+  );
+}
+
+export async function markPageConflict(
+  payload: PublishPayloadStore,
+  actor: CmsActor,
+  pageId: string,
+  savedAt: string,
+) {
+  const pool = readPayloadPgPool(payload);
+
+  if (pool) {
+    await markConflict(pool, actor, pageId, savedAt);
+  }
+}
+
+export async function pageNeedsPruning(
+  payload: PublishPayloadStore,
+  scope: PageScope,
+  protectedVersions?: ReadonlySet<string>,
+) {
+  const pool = readPayloadPgPool(payload);
+
+  return pool ? await needsPruning(pool, scope, protectedVersions) : false;
+}
+
+export async function prunePageVersions(
+  payload: PublishPayloadStore,
+  scope: PageScope,
+  protectedVersions: ReadonlySet<string>,
+) {
+  const pool = readPayloadPgPool(payload);
+
+  if (pool) {
+    await prunePageHistory(pool, scope, protectedVersions);
+  }
+}
+
+export async function readPageHistory(
+  payload: PublishPayloadStore,
+  scope: PageScope,
+) {
+  const pool = readPayloadPgPool(payload);
+
+  return pool ? await pageHistoryRows(pool, scope) : null;
+}
+
 export type PublishPageVersion = {
   id: string;
   parent: string;
@@ -1441,6 +1520,26 @@ export async function readPublishDocuments(
 
     if (latestId !== pageVersionId || found.latest !== true || !isNamedSave) {
       return { ok: false, reason: "page_version_moved" };
+    }
+
+    if (found.autosave) {
+      const source = readPayloadPgPool(payload);
+
+      if (
+        !source ||
+        !(await sealPublishSource(
+          source,
+          {
+            tenantId: tenant,
+            siteId: site,
+            pageId: pageDocId,
+          },
+          pageVersionId,
+          savedAt,
+        ))
+      ) {
+        return { ok: false, reason: "page_version_moved" };
+      }
     }
 
     pageVersion = {

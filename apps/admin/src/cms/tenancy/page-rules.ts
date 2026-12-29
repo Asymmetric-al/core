@@ -74,7 +74,7 @@ function payloadFlagIsSet(value: boolean | string | undefined): boolean {
   return isString(value) ? value === "true" : Boolean(value);
 }
 
-function isRestoreAsDraft(req: PayloadRequest): boolean {
+export function isRestoreAsDraft(req: PayloadRequest): boolean {
   return req.context[RESTORE_AS_DRAFT_KEY] === true;
 }
 

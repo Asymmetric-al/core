@@ -1,0 +1,347 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
+import { readColumn, readText } from "../../../fixtures/pg-results";
+
+import type { CmsStack, Person } from "./cms-harness";
+
+const tenant = randomUUID();
+const site = randomUUID();
+const otherSite = randomUUID();
+const loaded = "x-asym-web-studio-loaded-at";
+const saveKey = "x-asym-web-studio-save-key";
+
+test.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
+  expect(ADMIN_URL).not.toBe("");
+});
+
+describe.skipIf(!ADMIN_URL)("Page history through Payload REST", () => {
+  let s: CmsStack;
+  let ana: Person;
+  let ben: Person;
+
+  beforeAll(async () => {
+    s = await bootCmsStack();
+    ana = { ...(await s.person(tenant)), selectedWebsite: site };
+    ben = { ...(await s.person(tenant)), selectedWebsite: site };
+    await s.site(tenant, site);
+    await s.site(tenant, otherSite);
+  }, 120_000);
+
+  afterAll(async () => {
+    await s?.admin.query("delete from cms.save_receipts where tenant=$1", [
+      tenant,
+    ]);
+    await s?.cleanup();
+  });
+
+  async function latest(page: string) {
+    const result = await s.admin.query<{
+      id: string;
+      title: string;
+      slug: string;
+      saved: Date;
+    }>(
+      "select id, version_title as title, version_slug as slug, version_updated_at as saved from cms._pages_v where parent_id=$1 and latest",
+      [page],
+    );
+
+    expect(result.rows).toHaveLength(1);
+    const [row] = result.rows;
+
+    if (!row) {
+      throw new Error("No draft");
+    }
+
+    return row;
+  }
+
+  async function save(
+    person: Person,
+    id: string,
+    title: string,
+    autosave = true,
+  ) {
+    const { saved } = await latest(id);
+
+    const reply = await s.restAs(
+      person,
+      "PATCH",
+      `/web-studio/api/pages/${id}?depth=0&draft=true&autosave=${autosave}`,
+      { title, slug: "today" },
+      { headers: { [loaded]: saved.toISOString(), [saveKey]: randomUUID() } },
+    );
+
+    expect(reply.status, JSON.stringify(reply.json)).toBe(200);
+
+    return await latest(id);
+  }
+
+  const restore = (
+    person: Person,
+    version: string,
+    saved: Date,
+    key = randomUUID(),
+  ) =>
+    s.restAs(
+      person,
+      "POST",
+      `/web-studio/api/pages/versions/${version}?draft=true`,
+      undefined,
+      {
+        headers: { [loaded]: saved.toISOString(), [saveKey]: key },
+      },
+    );
+
+  it("rolls one person's autosave and keeps their last words before another editor takes over", async () => {
+    const { id } = await s.page(tenant, site);
+    const first = await save(ana, id, "One");
+    const second = await save(ana, id, "Two");
+    expect(second.id).toBe(first.id);
+    const next = await save(ben, id, "Three");
+    expect(next.id).not.toBe(second.id);
+
+    const previous = await s.admin.query(
+      `select version_title, autosave, actor from cms._pages_v v join cms.page_checkpoints c on c.version_id=v.id
+       where v.id=$1 and c.cause='taken_over'`,
+      [second.id],
+    );
+
+    expect(previous.rows).toEqual([
+      { version_title: "Two", autosave: false, actor: ben.id },
+    ]);
+  });
+
+  it("appends the old text at today's address and preserves the rolling draft once across replay", async () => {
+    const { id } = await s.page(tenant, site, {
+      title: "Earlier",
+      slug: "then",
+    });
+
+    const original = await latest(id);
+    const now = await save(ana, id, "Today");
+    const key = randomUUID();
+    const first = await restore(ana, original.id, now.saved, key);
+    expect(first.status, JSON.stringify(first.json)).toBe(200);
+    await expect(restore(ana, original.id, now.saved, key)).resolves.toEqual(
+      first,
+    );
+    const restored = await latest(id);
+    expect(restored).toMatchObject({ title: "Earlier", slug: "today" });
+    expect(restored.id).not.toBe(original.id);
+
+    const result = await s.admin.query(
+      `select version_id, cause, actor from cms.page_checkpoints where page_id=$1 and cause <> 'autosave' order by cause`,
+      [id],
+    );
+
+    expect(result.rows).toEqual([
+      { version_id: now.id, cause: "before_restore", actor: ana.id },
+      { version_id: restored.id, cause: "restored", actor: ana.id },
+    ]);
+  });
+
+  it("admits just one restore when two people compared against the same draft", async () => {
+    const { id } = await s.page(tenant, site);
+    const first = await latest(id);
+    const second = await save(ana, id, "Second", false);
+    const current = await save(ana, id, "Last");
+
+    const replies = await Promise.all([
+      restore(ana, first.id, current.saved),
+      restore(ben, second.id, current.saved),
+    ]);
+
+    expect(
+      replies.map(({ status }) => status).toSorted((a, b) => a - b),
+    ).toEqual([200, 409]);
+
+    const events = await s.admin.query(
+      "select cause from cms.page_checkpoints where page_id=$1 and cause in ('before_restore','restored') order by cause",
+      [id],
+    );
+
+    expect(events.rows).toEqual([
+      { cause: "before_restore" },
+      { cause: "restored" },
+    ]);
+  });
+
+  it("keeps the conflicting draft even when its author continues autosaving", async () => {
+    const { id } = await s.page(tenant, site);
+    const original = await latest(id);
+    const current = await save(ana, id, "Preserve this");
+    const conflict = await restore(ben, original.id, original.saved);
+    expect(conflict.status).toBe(409);
+    const next = await save(ana, id, "Keep working");
+    expect(next.id).not.toBe(current.id);
+
+    const result = await s.admin.query(
+      "select version_title from cms._pages_v v join cms.page_checkpoints c on c.version_id=v.id where c.cause='conflict' and v.parent_id=$1",
+      [id],
+    );
+
+    expect(result.rows).toEqual([{ version_title: "Preserve this" }]);
+  });
+
+  it("does not label a late confirmation as a conflict", async () => {
+    const { id } = await s.page(tenant, site);
+    const original = await latest(id);
+    const current = await save(ana, id, "Second", false);
+    const key = randomUUID();
+    const send = () => restore(ana, original.id, current.saved, key);
+    const first = await send();
+    expect(first.status).toBe(200);
+    const restored = await latest(id);
+    await save(ben, id, "Later", false);
+    const confirmed = await send();
+    expect(confirmed.status).toBe(409);
+    expect(confirmed.json).toMatchObject({
+      errors: [
+        {
+          data: {
+            code: "stale_document",
+            acknowledgedAt: restored.saved.toISOString(),
+          },
+        },
+      ],
+    });
+
+    const result = await s.admin.query(
+      "select version_id from cms.page_checkpoints where page_id=$1 and cause='conflict'",
+      [id],
+    );
+
+    expect(result.rows).toEqual([]);
+  });
+
+  it("seals an older autosave without inventing a change of author", async () => {
+    const { id } = await s.page(tenant, site);
+    const first = await save(ana, id, "Earlier draft");
+
+    await s.admin.query(
+      "delete from cms.page_checkpoints where version_id=$1 and cause='autosave'",
+      [first.id],
+    );
+
+    const next = await save(ana, id, "Same author");
+    expect(next.id).not.toBe(first.id);
+
+    const history = await s.restAs(
+      ana,
+      "GET",
+      `/web-studio/api/web-studio/page-history?page=${id}`,
+    );
+
+    expect(history.status).toBe(200);
+    expect(readColumn(history.json, "entries")).toContainEqual(
+      expect.objectContaining({
+        id: first.id,
+        title: "Earlier draft",
+        cause: "Saved",
+        by: null,
+      }),
+    );
+  });
+
+  it("counts ordinary history separately from protected saves and recent work", async () => {
+    const { id } = await s.page(tenant, site);
+    const scope = { pageId: id, tenantId: tenant, siteId: site };
+
+    const needsPruning = async (protectedVersions?: ReadonlySet<string>) =>
+      await s.service.pageNeedsPruning(s.payload, scope, protectedVersions);
+
+    const current = await latest(id);
+
+    async function addVersions(count: number) {
+      await s.admin.query(
+        `insert into cms._pages_v (parent_id, version_tenant, version_site_id, version_title, updated_at)
+         select $1, $2, $3, 'Save ' || i, now() - i * interval '1 minute' from generate_series(1,$4::integer) i`,
+        [id, tenant, site, count],
+      );
+    }
+
+    await addVersions(145);
+
+    await s.admin.query(
+      `insert into cms.page_checkpoints (tenant, page_id, version_id, actor, cause, created_at)
+       select version_tenant, parent_id, id, $2, case when version_title='Save 145' then 'conflict' else 'taken_over' end,
+        now() - interval '29 days' from cms._pages_v
+       where parent_id=$1 and version_title in (select 'Save ' || i from generate_series(121,145) i)`,
+      [id, ben.id],
+    );
+
+    await expect(needsPruning()).resolves.toBe(false);
+    await addVersions(2);
+
+    const releases = await s.admin.query<{ id: string }>(
+      "select id from cms._pages_v where parent_id=$1 and version_title in ('Save 119', 'Save 120')",
+      [id],
+    );
+
+    const protectedIds = new Set(releases.rows.map((row) => row.id));
+    expect(protectedIds.size).toBe(2);
+    await expect(needsPruning()).resolves.toBe(true);
+    await expect(needsPruning(protectedIds)).resolves.toBe(false);
+    await addVersions(1);
+    await expect(needsPruning(protectedIds)).resolves.toBe(true);
+    await s.service.prunePageVersions(s.payload, scope, protectedIds);
+
+    const kept = await s.admin.query<{ id: string; title: string }>(
+      "select id, version_title as title from cms._pages_v where parent_id=$1",
+      [id],
+    );
+
+    expect(kept.rows).toHaveLength(100 + 25 + 2 + 1);
+    expect(kept.rows.map((row) => row.id)).toEqual(
+      expect.arrayContaining([current.id, ...protectedIds]),
+    );
+
+    expect(kept.rows.map((row) => row.title)).toEqual(
+      expect.arrayContaining(["Save 145", "Save 121"]),
+    );
+
+    await expect(needsPruning(protectedIds)).resolves.toBe(false);
+  });
+
+  it("lists saved text for staff in this organization only", async () => {
+    const { id } = await s.page(tenant, site);
+    const first = await save(ana, id, "First draft", false);
+    await save(ana, id, "Hidden");
+    const url = `/web-studio/api/web-studio/page-history?page=${id}`;
+    const outsider = await s.person(randomUUID());
+    const denied = await s.restAs(outsider, "GET", url);
+    expect(denied.status).toBe(404);
+    expect(JSON.stringify(denied.json)).not.toContain("First draft");
+
+    const elsewhere = await s.restAs(
+      { ...ana, selectedWebsite: otherSite },
+      "GET",
+      url,
+    );
+
+    expect(elsewhere.status).toBe(404);
+    expect(JSON.stringify(elsewhere.json)).not.toContain("First draft");
+    const own = await s.restAs(ana, "GET", url);
+    expect(own.status, JSON.stringify(own.json)).toBe(200);
+    const selected = await s.restAs(ana, "GET", `${url}&version=${first.id}`);
+    expect(selected.json).toMatchObject({ selected: { title: "First draft" } });
+    const other = await s.page(tenant, site);
+    const different = await latest(other.id);
+
+    const mismatch = await s.restAs(
+      ana,
+      "GET",
+      `${url}&version=${different.id}`,
+    );
+
+    expect(mismatch.status).toBe(404);
+    const entries = readColumn(own.json, "entries");
+    expect(entries).toHaveLength(2);
+    expect(readText(readColumn(own.json, "current", "title"))).toBe("Hidden");
+    expect(entries).toMatchObject([
+      { title: "First draft", cause: "Saved", by: "You" },
+      { cause: "Saved", by: null },
+    ]);
+  });
+});

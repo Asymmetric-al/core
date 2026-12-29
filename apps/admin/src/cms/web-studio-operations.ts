@@ -228,6 +228,12 @@ export const WEB_STUDIO_OPERATIONS = [
   operation("GET", "/web-studio/page-publication", "pages", "Show live status"),
   operation(
     "GET",
+    "/web-studio/page-history",
+    "pages",
+    "Show and compare saved versions",
+  ),
+  operation(
+    "GET",
     "/web-studio/menu-placements",
     "navigation",
     "Show menus that link to a page",

@@ -639,6 +639,48 @@ export const addTenantConstraints: SchemaHook = ({ schema, extendTable }) => {
     folderLocale: column(folderColumns, "locale"),
   };
 
+  const versions = schema.tables._pages_v;
+
+  if (!versions) {
+    throw new Error("cms constraint: missing table _pages_v");
+  }
+
+  const versionId = column(getTableColumns<PgTable>(versions), "id");
+
+  schema.tables.page_checkpoints = pgSchema("cms").table(
+    "page_checkpoints",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      tenant: text("tenant").notNull(),
+      locale: text("locale").notNull().default("en"),
+      pageId: uuid("page_id").notNull(),
+      versionId: uuid("version_id")
+        .notNull()
+        .references(() => versionId, { onDelete: "cascade" }),
+      actor: uuid("actor").notNull(),
+      cause: text("cause").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      unique("page_checkpoints_event_key").on(
+        table.tenant,
+        table.locale,
+        table.pageId,
+        table.versionId,
+        table.cause,
+      ),
+      index("page_checkpoints_version_idx").on(table.versionId),
+      rawCheck("page_checkpoints_tenant_check", tenantCheck("tenant")),
+      check("page_checkpoints_locale_check", sql`locale = 'en'`),
+      check(
+        "page_checkpoints_cause_check",
+        sql`cause in ('saved', 'autosave', 'taken_over', 'conflict', 'before_restore', 'restored')`,
+      ),
+    ],
+  );
+
   schema.tables.save_receipts = pgSchema("cms").table(
     "save_receipts",
     {

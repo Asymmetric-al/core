@@ -2,11 +2,14 @@ import { APIError, NotFound } from "payload";
 import { z } from "zod";
 
 import { isObjectValue } from "../../../lib/value-guards";
+import { readEditingActor } from "../access/tenant-context";
 import {
   isServicePortRequest,
   lockNewestPageSave,
   lockNewestSave,
+  protectPageDraft,
 } from "../ports/service-port";
+import { isRestoreAsDraft } from "./page-rules";
 import {
   readInstant,
   STALE_DOCUMENT_CODE,
@@ -174,6 +177,12 @@ export function refuseStaleSave(
 
       if (overwritesUnseenChange) {
         throw new APIError(STALE_DOCUMENT_MESSAGE, 409, stale);
+      }
+
+      const actor = readEditingActor(req);
+
+      if (actor) {
+        await protectPageDraft(req, actor, id, isRestoreAsDraft(req));
       }
 
       return (renamed || moved) && loaded.placement.length === 0

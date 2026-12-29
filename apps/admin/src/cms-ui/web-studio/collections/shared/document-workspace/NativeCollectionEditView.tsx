@@ -213,7 +213,7 @@ function buildNativeInspectorItems({
 
   if (studioConfig.hasVersions) {
     inspectorItems.push({
-      label: "Versions",
+      label: "Versions including autosaves",
       value: String(versionCount ?? 0),
     });
   }
@@ -997,6 +997,7 @@ function NativeDocumentFormBridge({
     saveCheckedSlug,
     documentId,
     documentUpdatedAt,
+    saveCheckedSlug === "pages" ? documentData : null,
   );
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
@@ -1359,7 +1360,9 @@ function NativeCollectionEditor({
                       publishedURL={headerPreviewLinks.publishedHref}
                     />
                   }
-                  versionCount={versionCount}
+                  versionCount={
+                    studioCollection === "pages" ? undefined : versionCount
+                  }
                   versionsHref={model.versionsHref}
                 />
               </>

@@ -5,6 +5,7 @@ import {
 } from "@asym/auth/request-headers";
 import { isServeUnderPathsEnabled } from "@asym/database/app-base-path";
 
+import { finishPageSaves } from "./after-page-save";
 import { createWebStudioCallerResolver } from "./auth/supabase-strategy";
 import type {
   WebStudioCaller,
@@ -177,7 +178,7 @@ export function sameOriginWrites<Args>(
       }
     }
 
-    return await handler(request, args);
+    return await finishPageSaves(() => handler(request, args));
   };
 }
 

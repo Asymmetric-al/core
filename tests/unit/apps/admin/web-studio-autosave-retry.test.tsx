@@ -553,6 +553,28 @@ describe("FR-88: when a retry is sent", () => {
     },
   );
 
+  it("compares the confirmed starting text, the newly read draft and newer local words without sending them", async () => {
+    await openStudioEditor();
+    await typeAndWait("Started here");
+    network.answers.push(stale());
+    await typeAndWait("Local draft");
+    type("title", "Still typing");
+
+    network.session = (path) =>
+      path.endsWith("/web-studio/page-history")
+        ? Response.json({ current: { title: "Another editor" } })
+        : null;
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare changes" }));
+    await pass(100);
+    const dialog = screen.getByRole("dialog", { name: "Compare changes" });
+    expect(dialog.textContent).toContain("Started from");
+    expect(dialog.textContent).toContain("Started here");
+    expect(dialog.textContent).toContain("Another editor");
+    expect(dialog.textContent).toContain("Still typing");
+    expect(titles()).toEqual(["Started here", "Local draft"]);
+  });
+
   it("credits a confirmed save when a later edit makes the receipt stale", async () => {
     await openStudioEditor();
     network.answers.push(
