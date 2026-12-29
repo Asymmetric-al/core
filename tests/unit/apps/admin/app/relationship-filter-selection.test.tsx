@@ -20,7 +20,7 @@ const first = "a0000000-0000-4000-8000-000000000001";
 const second = "a0000000-0000-4000-8000-000000000002";
 const third = "a0000000-0000-4000-8000-000000000004";
 const donor = "a0000000-0000-4000-8000-000000000003";
-const changed = vi.fn<() => void>();
+const changed = vi.fn<(event: { searchParams: URLSearchParams }) => void>();
 
 const row: RelationshipEdge = {
   tenant_id: tenant,
@@ -801,9 +801,7 @@ test("drops record, search, type and paging from the address when switching to C
     screen.findByRole("searchbox", { name: "Search commitments" }),
   ).resolves.toBeTruthy();
 
-  const lastUpdate = changed.mock.calls.at(-1)?.[0] as
-    | { searchParams: URLSearchParams }
-    | undefined;
+  const lastUpdate = changed.mock.calls.at(-1)?.[0];
 
   expect(lastUpdate?.searchParams.get("tab")).toBe("commitments");
 
