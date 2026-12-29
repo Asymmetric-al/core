@@ -239,6 +239,21 @@ describe("compare-values pure comparison rules", () => {
     ).toBe("differs");
   });
 
+  it("treats a total without a currency as USD", () => {
+    expect(
+      compareTotalsByCurrency(
+        [{ lifetimeCents: 1234 }],
+        [{ currency: "USD", lifetimeCents: 1234 }],
+      ),
+    ).toBe("matches");
+    expect(
+      compareTotalsByCurrency(
+        [{ currency: null, lifetimeCents: 1234 }],
+        [{ currency: "CAD", lifetimeCents: 1234 }],
+      ),
+    ).toBe("differs");
+  });
+
   it("maps statuses to exact badge labels and Only differences visibility", () => {
     expect(comparisonStatusLabel("differs")).toBe("Differs");
     expect(comparisonStatusLabel("shared_phone", 1)).toBe(

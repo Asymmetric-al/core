@@ -398,6 +398,8 @@ describe("duplicate comparison service and routes", () => {
       "Likely spouses",
     ]);
     expect(pair.canReadGiving).toBe(true);
+    expect(pair.left.origin).toBe("staff");
+    expect(pair.right.origin).toBe("import");
     expect(pair.left.kindUnknown).toBe(false);
     expect(pair.left.household).toEqual({
       partyId: HOME_PARTY,
@@ -477,6 +479,10 @@ describe("duplicate comparison service and routes", () => {
 
     expect(list.status).toBe(403);
     expect(pair.status).toBe(403);
+
+    const refusal = { error: "Forbidden: requires admin.crm.manage" };
+    await expect(list.json()).resolves.toMatchObject(refusal);
+    await expect(pair.json()).resolves.toMatchObject(refusal);
   });
 
   it.each([

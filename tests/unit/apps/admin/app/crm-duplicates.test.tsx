@@ -447,6 +447,27 @@ describe("DuplicatePairComparison shared component", () => {
     expect(row.getByRole("link", { name: "Grace Fellowship" })).toBeTruthy();
   });
 
+  it("reports two numbers in common when one record has an extra number", () => {
+    const pair = makePairDetail();
+
+    wrap(
+      <DuplicatePairComparison
+        pair={{
+          ...pair,
+          right: {
+            ...pair.right,
+            mobile: pair.left.mobile,
+            workPhone: "555-300-0040",
+          },
+        }}
+      />,
+    );
+
+    const phones = within(getComparisonRow(/^Phone numbers/));
+    expect(phones.getByText("2 numbers in common")).toBeTruthy();
+    expect(phones.getByText("555-300-0040")).toBeTruthy();
+  });
+
   it("renders the unknown-kind row for left only, right only, and both sides from server kindUnknown", () => {
     const base = makePairDetail();
 
@@ -1060,16 +1081,17 @@ describe("CrmDuplicatesPageClient list page", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /^Possible$/i }));
+
+    await waitFor(() => {
+      expect(updates.at(-1)).toEqual({
+        queryString: "?confidence=possible",
+        history: "push",
+      });
+    });
+
     fireEvent.click(screen.getByRole("button", { name: /^Organizations$/i }));
 
     await waitFor(() => {
-      expect(
-        updates.some(
-          (entry) =>
-            entry.queryString.includes("confidence=possible") &&
-            entry.history === "push",
-        ),
-      ).toBe(true);
       expect(
         updates.some(
           (entry) =>
@@ -1216,6 +1238,16 @@ describe("CrmDuplicatesPageClient list page", () => {
       ).toBeTruthy();
     });
 
+    scanResponse = Response.json({
+      filed: { high: 0, possible: 0, low: 0 },
+      more: true,
+      crowded: 0,
+    });
+    fireEvent.click(searchBtn);
+    await screen.findByText(
+      "No new possible duplicates found yet. More records are still being checked.",
+    );
+
     scanResponse = Response.json({ busy: true });
     fireEvent.click(searchBtn);
     await waitFor(() => {
@@ -1276,7 +1308,7 @@ describe("CrmDuplicatesPageClient list page", () => {
     });
     expect(screen.queryByText(/Try again/i)).toBeNull();
 
-    expect(scanMethods).toHaveLength(8);
+    expect(scanMethods).toHaveLength(9);
   });
 
   it("refetches the duplicates list after Search now files new pairs", async () => {
