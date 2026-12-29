@@ -57,6 +57,56 @@ const phrase = () => `d4 ${randomBytes(12).toString("base64url")} phrase`;
 const visitor = () => `198.19.${randomInt(0, 256)}.${randomInt(1, 255)}`;
 const browser = (): Browser => ({ cookies: new Map(), jar: new Map() });
 
+function replyPause(path: string) {
+  const reached = Promise.withResolvers<null>();
+  const resume = Promise.withResolvers<null>();
+
+  return {
+    path,
+    resume: () => resume.resolve(null),
+    async pause() {
+      reached.resolve(null);
+      await resume.promise;
+    },
+    async waitFor(request: Promise<Response>) {
+      const early = request.then(() => {
+        throw new Error(`Expected a reply from ${path} before finishing`);
+      });
+
+      await Promise.race([reached.promise, early]);
+    },
+  };
+}
+
+async function withPausedReplies<T>(
+  pauses: ReturnType<typeof replyPause>[],
+  run: () => Promise<T>,
+) {
+  const steps = [...pauses];
+  const send = globalThis.fetch;
+
+  try {
+    globalThis.fetch = async (input, init) => {
+      const path = new URL(new Request(input, init).url).pathname;
+      const answer = await send(input, init);
+
+      if (steps[0] && path.endsWith(steps[0].path)) {
+        await steps.shift()?.pause();
+      }
+
+      return answer;
+    };
+
+    return await run();
+  } finally {
+    globalThis.fetch = send;
+
+    for (const step of pauses) {
+      step.resume();
+    }
+  }
+}
+
 export function registrationStack() {
   const f = protectedLinkFixtures(
     DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
@@ -295,6 +345,46 @@ export function registrationStack() {
   const land = (who: Browser, link: Link, password: string) =>
     post(who, link, { step: "password", password });
 
+  async function submitDuringConfirmation(
+    owner: Browser,
+    link: Link,
+    password: string,
+    other: string,
+    phase: "confirmation" | "storage",
+  ) {
+    const second = { cookies: new Map(owner.cookies), jar: new Map() };
+    const confirming = phase === "confirmation";
+
+    const before = replyPause(
+      confirming ? "/rpc/begin_login_confirmation" : "/auth/v1/verify",
+    );
+
+    const read = replyPause(
+      role === "staff" && confirming
+        ? "/rpc/open_login_confirmation"
+        : "/rpc/read_protected_landing",
+    );
+
+    const after = replyPause(
+      confirming ? "/auth/v1/verify" : "/rpc/stash_protected_landing_session",
+    );
+
+    return await withPausedReplies([before, read, after], async () => {
+      const first = land(owner, link, password);
+      await before.waitFor(first);
+      const following = land(second, link, other);
+      await read.waitFor(following);
+      before.resume();
+      await after.waitFor(first);
+      read.resume();
+      const concurrent = await following;
+      const stillOpen = second.cookies.has("asym_landing");
+      after.resume();
+
+      return { finished: await first, concurrent, stillOpen, second };
+    });
+  }
+
   async function interruptSessionStorage(
     owner: Browser,
     link: Link,
@@ -473,18 +563,74 @@ export function registrationStack() {
       ).status,
     );
 
-  async function asStaff(run: () => Promise<void>) {
-    vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-    base = "/admin";
-    role = "staff";
+  async function onSurface<T>(
+    surface: "donor" | "staff",
+    run: () => Promise<T>,
+  ) {
+    const previous = { role, base };
+    role = surface;
+    base = surface === "staff" ? "/admin" : "";
+    vi.stubEnv("CORE_APP_BASE_PATH", base);
 
     try {
-      await run();
+      return await run();
     } finally {
-      base = "";
-      role = "donor";
-      vi.stubEnv("CORE_APP_BASE_PATH", "");
+      base = previous.base;
+      role = previous.role;
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
     }
+  }
+
+  const asStaff = (run: () => Promise<void>) => onSurface("staff", run);
+
+  async function submitBothForms(
+    registration: Link,
+    invitation: Link,
+    first: "registration" | "invitation",
+    password: string,
+    other: string,
+    phase: "confirmation" | "storage",
+  ) {
+    const donor = browser();
+    const staff = browser();
+    expect((await press(donor, registration)).status).toBe(200);
+
+    await asStaff(async () => {
+      expect((await press(staff, invitation)).status).toBe(200);
+    });
+
+    const finishRegistration = (value: string) =>
+      onSurface("donor", () => land(donor, registration, value));
+
+    const accept = (value: string) =>
+      onSurface("staff", () => land(staff, invitation, value));
+
+    const donorFirst = first === "registration";
+
+    const pause = replyPause(
+      phase === "confirmation"
+        ? "/auth/v1/verify"
+        : "/rpc/stash_protected_landing_session",
+    );
+
+    return await withPausedReplies([pause], async () => {
+      const starting = donorFirst
+        ? finishRegistration(password)
+        : accept(password);
+
+      await pause.waitFor(starting);
+
+      const concurrent = donorFirst
+        ? await accept(other)
+        : await finishRegistration(other);
+
+      const second = donorFirst ? staff : donor;
+      const unused = donorFirst ? invitation : registration;
+      const status = await linkStatus(unused);
+      pause.resume();
+
+      return { finished: await starting, concurrent, second, status };
+    });
   }
 
   return {
@@ -495,6 +641,8 @@ export function registrationStack() {
     press,
     land,
     submitPassword,
+    submitDuringConfirmation,
+    submitBothForms,
     interruptSessionStorage,
     signsIn,
     linkStatus,

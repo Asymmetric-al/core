@@ -145,6 +145,7 @@ const joinedPerson = passwordLandingProducer({
 });
 
 type Route =
+  | { to: "busy" }
   | { to: "refused" }
   | { to: "new" }
   | { to: "accepted"; recipientUserId: string }
@@ -153,8 +154,8 @@ type Route =
 async function routeOf(context: DoorwayContext): Promise<Route> {
   const opening = await openProtectedLanding(landingKey(context), KIND);
 
-  if (opening.status === "refused") {
-    return { to: "refused" };
+  if (opening.status === "refused" || opening.status === "busy") {
+    return { to: opening.status };
   }
 
   if (opening.status === "open") {
@@ -379,6 +380,7 @@ async function acceptExisting(
 export const invitationProducer: DoorwayProducer = {
   kind: KIND,
   admit,
+  stillFinishing: newPerson.stillFinishing,
   async landing(context, error) {
     const route = await routeOf(context);
 
@@ -386,7 +388,7 @@ export const invitationProducer: DoorwayProducer = {
       return refusedView(context.recoveryPath);
     }
 
-    if (route.to === "new") {
+    if (route.to === "new" || route.to === "busy") {
       return await newPerson.landing(context, error);
     }
 
@@ -410,6 +412,10 @@ export const invitationProducer: DoorwayProducer = {
   },
   async act(context, form) {
     const route = await routeOf(context);
+
+    if (route.to === "busy") {
+      return await newPerson.stillFinishing(context);
+    }
 
     if (route.to === "refused") {
       return doorwayRefused(context);

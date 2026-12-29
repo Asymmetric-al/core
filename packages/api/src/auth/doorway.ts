@@ -394,7 +394,7 @@ export async function postToDoorway(
       nameGeneration: name.nameGeneration,
     };
 
-    const landing = await readProtectedLanding(key);
+    let landing = await readProtectedLanding(key);
 
     if (
       (step === "password" || step === "show") &&
@@ -406,12 +406,24 @@ export async function postToDoorway(
       if (retry) {
         const resume = producerFor(retry.kind);
 
-        return resume
-          ? await resume.act(
-              { ...contextFor(kept), resumingConfirmation: true },
-              form,
-            )
-          : refused();
+        if (!resume) {
+          return refused();
+        }
+
+        if (retry.status === "busy") {
+          return resume.stillFinishing
+            ? await resume.stillFinishing(contextFor(kept))
+            : refused();
+        }
+
+        return await resume.act(
+          { ...contextFor(kept), resumingConfirmation: true },
+          form,
+        );
+      }
+
+      if (landing.status === "refused") {
+        landing = await readProtectedLanding(key);
       }
     }
 

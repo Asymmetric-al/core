@@ -36,6 +36,8 @@ describe.skipIf(!READY)(
       press,
       land,
       submitPassword,
+      submitDuringConfirmation,
+      submitBothForms,
       interruptSessionStorage,
       signsIn,
       linkStatus,
@@ -871,6 +873,106 @@ describe.skipIf(!READY)(
 
       return JSON.stringify(rows);
     }
+
+    const phases = ["confirmation", "storage"] as const;
+
+    async function overlap(
+      email: string,
+      link: Parameters<typeof press>[1],
+      phase: (typeof phases)[number],
+    ) {
+      const owner = browser();
+      expect((await press(owner, link)).status).toBe(200);
+      const chosen = phrase();
+      const other = phrase();
+
+      const { finished, concurrent, stillOpen, second } =
+        await submitDuringConfirmation(owner, link, chosen, other, phase);
+
+      expect(finished.status).toBe(303);
+      expect(concurrent.status).toBe(409);
+      expect(stillOpen).toBe(true);
+      expect(authCookies(second)).toEqual([]);
+      await expect(concurrent.text()).resolves.toContain(
+        "We’re still finishing your account. Try again in a moment.",
+      );
+      await expect(signsIn(email, chosen)).resolves.toBe(true);
+      await expect(signsIn(email, other)).resolves.toBe(false);
+    }
+
+    it.each(phases)(
+      "(j) asks a second registration to retry when its read overlaps %s",
+      async (phase) => {
+        const email = `d4-overlap-${randomUUID()}@example.test`;
+        const donor = await giverDonor(email);
+        await ask(email);
+        const [link] = links(email);
+        assert.isDefined(link);
+        await overlap(email, link, phase);
+        await expect(recordsOf(email)).resolves.toEqual([donor]);
+      },
+    );
+
+    it.each(phases)(
+      "(j) asks a second new invitation submission to retry when its read overlaps %s",
+      async (phase) => {
+        await asStaff(async () => {
+          const email = `d4-invite-overlap-${randomUUID()}@example.test`;
+          const invitation = await invited(email, { admin: true });
+          await overlap(email, invitation.link(), phase);
+          await expect(membershipOf(email)).resolves.toBe(1);
+          await expect(invitationStatus(invitation.selector)).resolves.toBe(
+            "accepted",
+          );
+        });
+      },
+    );
+
+    describe.each(["registration", "invitation"] as const)(
+      "(j) a %s and the other form for the same login",
+      (first) => {
+        it.each(phases)(
+          "keeps the other link unused and asks the person to retry during %s",
+          async (phase) => {
+            const email = `d4-both-${randomUUID()}@example.test`;
+            const donor = await giverDonor(email);
+            await ask(email);
+            const [registration] = links(email);
+            assert.isDefined(registration);
+            const invitation = await invited(email, { admin: true });
+            const chosen = phrase();
+            const other = phrase();
+
+            const { finished, concurrent, second, status } =
+              await submitBothForms(
+                registration,
+                invitation.link(),
+                first,
+                chosen,
+                other,
+                phase,
+              );
+
+            expect(finished.status).toBe(303);
+            expect(status).toBe("redeemed");
+            expect(authCookies(second)).toEqual([]);
+            await expect(signsIn(email, chosen)).resolves.toBe(true);
+            await expect(signsIn(email, other)).resolves.toBe(false);
+            await expect(recordsOf(email)).resolves.toEqual(
+              first === "registration" ? [donor] : [],
+            );
+            await expect(membershipOf(email)).resolves.toBe(
+              first === "invitation" ? 1 : 0,
+            );
+            expect(concurrent.status).toBe(409);
+            expect(second.cookies.has("asym_landing")).toBe(true);
+            await expect(concurrent.text()).resolves.toContain(
+              "We’re still finishing your account. Try again in a moment.",
+            );
+          },
+        );
+      },
+    );
 
     async function whileResetWaits(
       first: () => Promise<Response>,

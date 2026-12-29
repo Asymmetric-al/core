@@ -108,7 +108,7 @@ CREATE FUNCTION private.login_confirmation_attempt(
   p_link_id UUID,
   p_lease_token UUID
 )
-RETURNS BOOLEAN
+RETURNS TEXT
 LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
@@ -117,18 +117,27 @@ AS $$
 DECLARE
   v_expires TIMESTAMPTZ;
   v_now TIMESTAMPTZ;
+  v_status TEXT;
 BEGIN
   IF p_lease_token IS NULL THEN
-    RETURN EXISTS (
-      SELECT 1
-        FROM private.login_confirmation_attempts AS a
-        JOIN auth.users AS u ON u.id = a.user_id
-       WHERE a.user_id = p_user_id AND a.link_id = p_link_id
-         AND u.email_confirmed_at >= a.started_at
-         AND u.email_confirmed_at < a.confirm_before
-         AND u.last_sign_in_at >= a.started_at
-         AND NULLIF(u.encrypted_password, '') IS NULL
-    );
+    SELECT CASE
+             WHEN a.link_id = p_link_id AND NULLIF(u.encrypted_password, '') IS NULL THEN 'retry'
+             WHEN a.link_id <> p_link_id AND EXISTS (
+               SELECT 1 FROM private.link_issuance_leases AS l
+                WHERE l.account_digest = pg_catalog.encode(
+                        pg_catalog.sha256(pg_catalog.convert_to('login-password:' || p_user_id, 'UTF8')), 'hex')
+                  AND l.expires_at > pg_catalog.clock_timestamp()
+             ) THEN 'busy'
+             ELSE 'refused'
+           END
+      INTO v_status
+      FROM private.login_confirmation_attempts AS a
+      JOIN auth.users AS u ON u.id = a.user_id
+     WHERE a.user_id = p_user_id
+       AND u.email_confirmed_at >= a.started_at
+       AND u.email_confirmed_at < a.confirm_before
+       AND u.last_sign_in_at >= a.started_at;
+    RETURN COALESCE(v_status, 'refused');
   END IF;
   SELECT l.expires_at INTO v_expires
     FROM private.link_issuance_leases AS l
@@ -137,7 +146,7 @@ BEGIN
      AND l.token = p_lease_token
      FOR SHARE;
   IF NOT FOUND THEN
-    RETURN false;
+    RETURN 'refused';
   END IF;
   PERFORM 1 FROM auth.users AS u
    WHERE u.id = p_user_id AND u.email_confirmed_at IS NULL
@@ -145,18 +154,18 @@ BEGIN
      FOR SHARE;
   v_now := pg_catalog.clock_timestamp();
   IF NOT FOUND OR v_expires <= v_now THEN
-    RETURN false;
+    RETURN 'refused';
   END IF;
   INSERT INTO private.login_confirmation_attempts (user_id, link_id, started_at, confirm_before)
   VALUES (p_user_id, p_link_id, v_now, v_expires)
   ON CONFLICT (user_id) DO UPDATE
     SET link_id = EXCLUDED.link_id, started_at = EXCLUDED.started_at, confirm_before = EXCLUDED.confirm_before;
-  RETURN true;
+  RETURN 'prepared';
 END;
 $$;
 
 COMMENT ON FUNCTION private.login_confirmation_attempt(UUID, UUID, UUID) IS
-  'Before confirming a new login, bind the reserved attempt to one link. A retry requires a confirmation in that reservation, a provider sign-in and no password (AL-2671 FR-114).';
+  'Before confirming a new login, bind the reserved attempt to one link. A retry requires that link, confirmation in that reservation, a provider sign-in and no password. A different link can only be asked to wait (AL-2671 FR-114).';
 REVOKE ALL ON FUNCTION private.login_confirmation_attempt(UUID, UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.login_confirmation_attempt(UUID, UUID, UUID) TO tenant_guard;
@@ -310,6 +319,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_link public.protected_action_links;
+  v_attempt TEXT;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_link
@@ -333,14 +343,20 @@ BEGIN
   END IF;
   IF p_lease_token IS NOT NULL THEN
     IF v_link.recipient_user_id IS DISTINCT FROM p_recipient_user_id
-       OR NOT private.login_confirmation_attempt(v_link.recipient_user_id, v_link.id, p_lease_token) THEN
+       OR private.login_confirmation_attempt(v_link.recipient_user_id, v_link.id, p_lease_token) IS DISTINCT FROM 'prepared' THEN
       RETURN pg_catalog.jsonb_build_object('status', 'refused');
     END IF;
     RETURN pg_catalog.jsonb_build_object('status', 'prepared');
   END IF;
   IF p_recipient_user_id IS NOT NULL
-     OR private.login_confirmed_email(v_link.recipient_user_id) IS DISTINCT FROM v_link.recipient_email_normalized
-     OR NOT private.login_confirmation_attempt(v_link.recipient_user_id, v_link.id, NULL) THEN
+     OR private.login_confirmed_email(v_link.recipient_user_id) IS DISTINCT FROM v_link.recipient_email_normalized THEN
+    RETURN pg_catalog.jsonb_build_object('status', 'refused');
+  END IF;
+  v_attempt := private.login_confirmation_attempt(v_link.recipient_user_id, v_link.id, NULL);
+  IF v_attempt = 'busy' THEN
+    RETURN pg_catalog.jsonb_build_object('status', 'busy', 'kind', v_link.kind, 'surface', v_link.surface);
+  END IF;
+  IF v_attempt IS DISTINCT FROM 'retry' THEN
     RETURN pg_catalog.jsonb_build_object('status', 'refused');
   END IF;
   RETURN pg_catalog.jsonb_build_object(

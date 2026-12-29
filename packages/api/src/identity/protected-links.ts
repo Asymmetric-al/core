@@ -596,16 +596,22 @@ export async function openLoginConfirmation(key: LandingKey) {
   }
 
   const { kind, surface } = answer;
+
+  if (
+    (kind !== "registration" && kind !== "invitation") ||
+    surface !== key.surface
+  ) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  if (answer.status === "busy") {
+    return { status: "busy" as const, kind, surface };
+  }
+
   const recipientUserId = text(answer.recipient_user_id);
   const sealed = base64Bytes(answer.sealed_credential);
 
-  if (
-    answer.status !== "retry" ||
-    (kind !== "registration" && kind !== "invitation") ||
-    surface !== key.surface ||
-    !recipientUserId ||
-    !sealed
-  ) {
+  if (answer.status !== "retry" || !recipientUserId || !sealed) {
     throw new ProtectedLinksUnavailableError();
   }
 
@@ -613,6 +619,7 @@ export async function openLoginConfirmation(key: LandingKey) {
 }
 
 export type LandingOpening =
+  | { status: "busy" }
   | { status: "retry"; recipientUserId: string; sealed: Buffer }
   | {
       status: "sealed";
@@ -636,10 +643,33 @@ export async function openProtectedLanding(
     }
   }
 
-  const answer = await answerOf("open_protected_landing", {
-    ...landingArgs(key),
-    p_kind: kind,
-  });
+  const read = () =>
+    answerOf("open_protected_landing", {
+      ...landingArgs(key),
+      p_kind: kind,
+    });
+
+  let answer = await read();
+
+  const confirmationMayHaveFinished =
+    (kind === "registration" && answer.status === "refused") ||
+    (kind === "invitation" &&
+      answer.status === "sealed" &&
+      answer.awaits_confirmation === false);
+
+  if (!key.resumingConfirmation && confirmationMayHaveFinished) {
+    const retry = await openLoginConfirmation(key);
+
+    if (retry) {
+      return retry.kind === kind ? retry : { status: "refused" };
+    }
+
+    const current = await read();
+
+    if (current.status !== "sealed") {
+      answer = current;
+    }
+  }
 
   const recipientUserId = text(answer.recipient_user_id);
 

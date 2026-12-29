@@ -153,7 +153,7 @@ export function signInPath(): string {
   return `${appBasePath()}/login`;
 }
 
-type LandingOpened = Exclude<LandingOpening, { status: "refused" }>;
+type LandingOpened = Exclude<LandingOpening, { status: "refused" | "busy" }>;
 
 const awaitsConfirmation = (opening: LandingOpened) =>
   opening.status === "sealed" && opening.awaitsConfirmation;
@@ -328,7 +328,9 @@ async function heldRecoverySession(
 
 export function passwordLandingProducer(
   spec: PasswordLanding,
-): DoorwayProducer {
+): DoorwayProducer & {
+  stillFinishing: (context: DoorwayContext) => Promise<Response>;
+} {
   const home = spec.home ?? defaultHome;
 
   async function landingView(
@@ -1011,6 +1013,10 @@ export function passwordLandingProducer(
         spec.kind,
       );
 
+      if (opening.status === "busy") {
+        return await stillFinishing(context);
+      }
+
       if (opening.status === "refused") {
         return refused(context);
       }
@@ -1058,6 +1064,10 @@ export function passwordLandingProducer(
 
     const opening = await openProtectedLanding(landingKey(context), spec.kind);
 
+    if (opening.status === "busy") {
+      return await stillFinishing(context);
+    }
+
     if (opening.status === "refused") {
       return refused(context);
     }
@@ -1067,5 +1077,5 @@ export function passwordLandingProducer(
       : await save(context, password, opening, null);
   }
 
-  return { kind: spec.kind, landing: landingView, act };
+  return { kind: spec.kind, landing: landingView, stillFinishing, act };
 }

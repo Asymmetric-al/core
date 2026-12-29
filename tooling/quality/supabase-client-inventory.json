@@ -1211,7 +1211,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 233,
+    "line": 234,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1220,7 +1220,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 258,
+    "line": 259,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1229,7 +1229,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 312,
+    "line": 313,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1238,7 +1238,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 344,
+    "line": 345,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1247,7 +1247,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 393,
+    "line": 395,
     "column": 26,
     "kind": "call",
     "name": "signedInPerson",
@@ -1301,7 +1301,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 595,
+    "line": 597,
     "column": 3,
     "kind": "wrapper",
     "name": "verifyChosen",
@@ -1310,7 +1310,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 601,
+    "line": 603,
     "column": 20,
     "kind": "call",
     "name": "visitorClient",
@@ -1319,7 +1319,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 660,
+    "line": 662,
     "column": 26,
     "kind": "call",
     "name": "verifyChosen",
@@ -1328,7 +1328,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 696,
+    "line": 698,
     "column": 27,
     "kind": "call",
     "name": "createClient",
@@ -1337,7 +1337,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 893,
+    "line": 895,
     "column": 22,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1346,7 +1346,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 925,
+    "line": 927,
     "column": 28,
     "kind": "call",
     "name": "verifyChosen",
@@ -10587,7 +10587,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration-fixtures.ts",
     "scope": "test",
-    "line": 354,
+    "line": 444,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -10597,7 +10597,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration-fixtures.ts",
     "scope": "test",
-    "line": 386,
+    "line": 476,
     "column": 26,
     "kind": "factory",
     "name": "createClient",
@@ -10607,7 +10607,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 55,
+    "line": 57,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
@@ -10617,7 +10617,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 476,
+    "line": 479,
     "column": 23,
     "kind": "factory",
     "name": "createClient",
@@ -10627,7 +10627,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 487,
+    "line": 490,
     "column": 25,
     "kind": "factory",
     "name": "createClient",

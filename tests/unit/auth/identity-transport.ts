@@ -264,6 +264,10 @@ async function answer(name: string, body: unknown, db: Handlers) {
       const args = landingSchema.parse(body);
       const row = await db.openLoginConfirmation?.(landingKey(args));
 
+      if (row?.status === "busy") {
+        return row;
+      }
+
       return row
         ? {
             status: "retry",
@@ -472,6 +476,12 @@ async function answer(name: string, body: unknown, db: Handlers) {
       const args = z.strictObject(opening).parse(body);
       assert.isDefined(db.openProtectedLanding);
       const row = await db.openProtectedLanding(landingKey(args), args.p_kind);
+
+      if (row.status === "busy" || row.status === "retry") {
+        throw new Error(
+          "Only open_login_confirmation returns a signup status.",
+        );
+      }
 
       if (row.status === "refused") {
         return row;

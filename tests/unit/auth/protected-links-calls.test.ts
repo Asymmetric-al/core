@@ -132,6 +132,18 @@ beforeEach(() => {
 });
 
 describe("AL-2671 N4 2a fix round: every protected-link call names the selector and surface, and a redemption carries the browser's landing apart from the fresh one", () => {
+  it("asks another form to wait without giving it a login or a credential", async () => {
+    admin.answer = {
+      status: "busy",
+      surface: KEY.surface,
+      kind: "invitation",
+    };
+    await expect(openLoginConfirmation(KEY)).resolves.toEqual(admin.answer);
+    await expect(
+      openLoginConfirmation({ ...KEY, surface: "missionary" }),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+  });
+
   it("keeps the exact landing and live reservation on a new login retry", async () => {
     admin.answer = true;
     await expect(
