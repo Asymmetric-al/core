@@ -37,6 +37,7 @@ import {
   importArgs,
   workerImports,
 } from "../../../../../packages/api/src/admin/crm/imports/rpc";
+import { purgeImports } from "../../../../../packages/api/src/admin/crm/imports/run";
 import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
 
 const BATCH_ID = "11111111-1111-4111-8111-111111111111";
@@ -72,6 +73,7 @@ const SAMPLE_STATUS: Status = {
   created_at: "2026-12-22T10:00:00Z",
   legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
   reversal: null,
+  addresses: null,
 };
 
 const SAMPLE_UPLOAD: Upload = {
@@ -215,6 +217,18 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       p_reason: "Second admin resumes",
     });
 
+    expect(
+      importArgs.confirm_import_addresses({
+        p_batch_id: BATCH_ID,
+        p_action: "withdraw",
+        p_reason: "The list was bought",
+      }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_action: "withdraw",
+      p_reason: "The list was bought",
+    });
+
     expect(importArgs.claim_import_chunk({ p_phase: "validate" })).toEqual({
       p_phase: "validate",
     });
@@ -308,7 +322,15 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       }),
     ).resolves.toEqual(SAMPLE_STATUS);
 
-    expect(fake.rpc).toHaveBeenCalledTimes(7);
+    await expect(
+      api.confirm_import_addresses({
+        p_batch_id: BATCH_ID,
+        p_action: "confirm",
+        p_reason: "The donors gave us these",
+      }),
+    ).resolves.toEqual(SAMPLE_STATUS);
+
+    expect(fake.rpc).toHaveBeenCalledTimes(8);
   });
 
   it("keeps a row's explanation and a reversal's counts, and reads an answer from before they existed", async () => {
@@ -341,6 +363,10 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         gifts_stay: 1,
         funds_stay: 0,
       },
+      addresses: {
+        confirmed_at: "2026-12-24T10:00:00Z",
+        withdrawn_at: "2026-12-26T10:00:00Z",
+      },
     };
 
     const {
@@ -348,6 +374,7 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       created_at: _createdAt,
       legal_entities: _legalEntities,
       reversal: _reversal,
+      addresses: _addresses,
       ...earlier
     } = SAMPLE_STATUS;
 
@@ -364,6 +391,7 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       created_at: null,
       legal_entities: {},
       reversal: null,
+      addresses: null,
     });
   });
 
@@ -426,6 +454,58 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         error.hint === "retry" &&
         error.message === "Import chunk lease is stale or expired",
     );
+  });
+
+  it("purges both organizations when the first organization has an expired import", async () => {
+    const due = ["00000000-0000-0000-0000-000000000001", TENANT_ID].map(
+      (tenant_id, index) => ({
+        tenant_id,
+        batch_id: index === 0 ? BATCH_ID : REQUEST_ID,
+        state: "committed" as const,
+        purge_at: "2026-12-22T00:00:00+00:00",
+        problem: null,
+      }),
+    );
+
+    const claims: Claim[] = due.map(({ tenant_id, batch_id }) => ({
+      ...SAMPLE_CLAIM,
+      batch_id,
+      phase: "purge",
+      object_key: `${tenant_id}/${batch_id}/input.ndjson`,
+    }));
+
+    const pending = [...claims];
+
+    const fake = fakeRpcClient(async (fn) => {
+      if (fn === "report_import_purge") {
+        return { data: { deletes: true, total: 2, due }, error: null };
+      }
+
+      return fn === "claim_import_purge"
+        ? { data: pending.shift() ?? null, error: null }
+        : { data: SAMPLE_TICK, error: null };
+    });
+
+    const store: ImportStore = {
+      sign: vi.fn(),
+      read: vi.fn(),
+      remove: vi.fn(),
+    };
+
+    await expect(
+      purgeImports(workerImports(fake.client), store),
+    ).resolves.toEqual({
+      deletes: true,
+      total: 2,
+      due,
+      chunks: 2,
+      failed: 0,
+      unremoved: 0,
+    });
+
+    for (const claim of claims) {
+      expect(store.remove).toHaveBeenCalledWith(claim);
+    }
   });
 
   it("forwards the purge claim and step with the problem the worker recorded", async () => {
@@ -516,6 +596,9 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         return SAMPLE_STATUS;
       },
       async resume_import() {
+        return SAMPLE_STATUS;
+      },
+      async confirm_import_addresses() {
         return SAMPLE_STATUS;
       },
     };

@@ -706,6 +706,7 @@ const runtimeEnv: { reason: string; names: string[] }[] = [
       "SETTLEMENT_EVIDENCE_ENABLED",
       "STRIPE_*",
       "TURNSTILE_SECRET_KEY",
+      "UNSCANNED_FILE_UPLOADS_ENABLED",
       "VERCEL_AUTOMATION_BYPASS_SECRET",
       "VERCEL_DEPLOYMENT_ID",
     ],
@@ -975,6 +976,15 @@ const scoped: Reasoned[] = [
         `**/__mocks__/${source}`,
       ],
       rules: mockEvasionRules,
+    },
+  },
+  {
+    reason:
+      "AL-2671: all app and package id parsers must accept the full range of PostgreSQL UUIDs.",
+    override: {
+      files: ["apps", "packages"].map((area) => `${area}/${source}`),
+      excludeFiles: tests,
+      rules: { "core/prefer-guid": "error" },
     },
   },
   {

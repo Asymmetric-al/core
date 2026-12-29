@@ -15,7 +15,7 @@ import type {
 } from "./contract";
 import type { Json } from "@asym/database/types";
 
-const batch = { p_batch_id: z.uuid() };
+const batch = { p_batch_id: z.guid() };
 const reason = { ...batch, p_reason: z.string().trim().min(1) };
 
 const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
@@ -24,7 +24,7 @@ const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
     z.strictObject({
       method: z.literal("issue_import_upload"),
       args: z.strictObject({
-        p_request_id: z.uuid(),
+        p_request_id: z.guid(),
         p_source: z.string().regex(IMPORT_SLUG_PATTERN),
       }),
     }),
@@ -51,6 +51,13 @@ const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
       method: z.literal("resume_import"),
       args: z.strictObject({ ...reason, p_phase: importActivePhaseSchema }),
     }),
+    z.strictObject({
+      method: z.literal("confirm_import_addresses"),
+      args: z.strictObject({
+        ...reason,
+        p_action: z.enum(["confirm", "withdraw"]),
+      }),
+    }),
   ],
 );
 
@@ -61,7 +68,7 @@ export function readImport(db: HumanImports, query: URLSearchParams) {
 
   const args = z
     .strictObject({
-      batch_id: z.uuid(),
+      batch_id: z.guid(),
       after: z
         .string()
         .regex(/^\d+$/)
@@ -106,6 +113,10 @@ async function runCommand(
       return await db.resume_import(command.args);
     }
 
+    case "confirm_import_addresses": {
+      return await db.confirm_import_addresses(command.args);
+    }
+
     default: {
       throw new SyntaxError("Invalid import request.");
     }
@@ -121,7 +132,7 @@ export async function changeImport(
   const command = methodSchema.parse(input);
   const answer = await runCommand(db, sign, command);
 
-  if ("state" in answer) {
+  if ("state" in answer && command.method !== "confirm_import_addresses") {
     onStarted?.(command.method, answer);
   }
 

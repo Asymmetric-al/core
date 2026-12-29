@@ -34,7 +34,8 @@ import { ConversationComposer } from "./composer/ConversationComposer";
 import { ConversationDetailEmpty } from "./ConversationDetailEmpty";
 import { ConversationHeader } from "./ConversationHeader";
 import { ConversationTimeline } from "./ConversationTimeline";
-import { useSupportConversation } from "../../hooks/use-support-conversation";
+import { ConversationTransferred } from "./ConversationTransferred";
+import { useSelectedSupportConversation } from "../../hooks/use-support-conversation";
 import { SupportApiError } from "../../lib/api-client";
 import type { SupportReadOutcome } from "../../lib/api-client";
 import { useFocusReturn } from "../../lib/use-focus-return";
@@ -98,6 +99,7 @@ function DetailBody({
   threadRef,
   isError,
   isNotFound,
+  isTransferred,
   error,
   onRetry,
 }: DetailBodyProps) {
@@ -109,6 +111,10 @@ function DetailBody({
 
   if (isLoading && !conversation) {
     return <DetailSkeleton />;
+  }
+
+  if (!conversation && isTransferred) {
+    return <ConversationTransferred onClose={onClose} />;
   }
 
   if (!conversation && isError && !isNotFound) {
@@ -252,20 +258,23 @@ function DetailBody({
   );
 }
 
-export function ConversationDetail({
+export function ConversationDetailView({
   conversationId,
+  detail,
   onClose,
   layout,
   finalFocus,
-}: ConversationDetailProps) {
+}: ConversationDetailProps &
+  ReturnType<typeof useSelectedSupportConversation>) {
   const {
     data: conversation,
     isLoading,
     isError,
     isNotFound,
+    isTransferred,
     error,
     refetch,
-  } = useSupportConversation(conversationId, { refresh: true });
+  } = detail;
 
   // Closing returns focus to the row or card that opened the pane, or to the
   // one j/k last focused while it stayed open. The sheet uses finalFocus.
@@ -296,6 +305,7 @@ export function ConversationDetail({
             isLoading={isLoading}
             isError={isError}
             isNotFound={isNotFound}
+            isTransferred={isTransferred}
             error={error}
             onRetry={refetch}
             onClose={onClose}
@@ -336,6 +346,7 @@ export function ConversationDetail({
           isLoading={isLoading}
           isError={isError}
           isNotFound={isNotFound}
+          isTransferred={isTransferred}
           error={error}
           onRetry={refetch}
           onClose={onClose}
@@ -346,11 +357,21 @@ export function ConversationDetail({
   );
 }
 
+export function ConversationDetail({
+  conversationId,
+  ...props
+}: ConversationDetailProps) {
+  const selection = useSelectedSupportConversation(conversationId);
+
+  return <ConversationDetailView {...props} {...selection} />;
+}
+
 interface DetailBodyProps {
   conversation: SupportConversation | undefined;
   isLoading: boolean;
   isError: boolean;
   isNotFound: boolean;
+  isTransferred: boolean;
   error: unknown;
   onRetry: () => Promise<SupportReadOutcome>;
   onClose: () => void;

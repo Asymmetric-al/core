@@ -31,6 +31,11 @@ export function isRequestSessionClient(
 }
 
 const refusedRequests = new WeakSet<Request>();
+const preserveStatus = new WeakSet<Request>();
+
+export function preserveDataApiErrors(request: Request): void {
+  preserveStatus.add(request);
+}
 
 export function databaseRefused(request: Request): boolean {
   return refusedRequests.has(request);
@@ -42,6 +47,21 @@ function notingRefusals(request: Request): typeof fetch {
 
     if (answer.status === 403) {
       refusedRequests.add(request);
+    }
+
+    if (
+      preserveStatus.has(request) &&
+      [401, 403, 404].includes(answer.status) &&
+      new URL(input instanceof Request ? input.url : input).pathname.startsWith(
+        "/rest/v1/",
+      )
+    ) {
+      answer.body?.cancel().catch(() => undefined);
+
+      return Response.json(
+        { message: "Data API request failed" },
+        { status: answer.status },
+      );
     }
 
     return answer;

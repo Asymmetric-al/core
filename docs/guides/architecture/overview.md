@@ -91,11 +91,14 @@ there; the assistant's service judges those requests itself (below).
 The dormant dashboard path also looks up the stamped host through
 `public.resolve_verified_host`. The unit suites
 `supabase-strategy-generation.test.ts` and `web-studio-api-claim-gate.test.ts`
-check the generation claim and `scope_mismatch`. The older switched-build
-harness (`bun run test:e2e:n2-on`) still assumes signed-in access on
-organization names in several journeys. The [2 December amendment](../../../openspec/changes/adopt-tenant-owned-domains/proposal.md)
-removed that premise. Use the Core-origin auth-mail and Web Studio suites
-for current signed-in journeys. On Core origins, an ambiguous donor
+check the generation claim and `scope_mismatch`. The switched-build proof
+(`bun run test:e2e:n2-on`, run by hand) builds the three apps with the switch
+on. It checks that an organization's name refuses every sign-in, account and
+dashboard address while its public pages answer, that the admin and missionary
+servers refuse the same when asked directly under that name, and that staff
+can sign in on the operations address. No one signs in on an organization's
+name, by the [2 December amendment](../../../openspec/changes/adopt-tenant-owned-domains/proposal.md).
+The Core-origin auth-mail and Web Studio suites cover signed-in journeys. On Core origins, an ambiguous donor
 membership remains refused. Web Studio keeps its selected membership in its
 path-scoped cookie and checks writes against the document scope.
 
@@ -206,6 +209,12 @@ too short for the place the browser went to, so Back keeps the place a browser
 gives the reader back. A link to such a place is the browser's own
 (`TenantFragmentLink`): on
 the page that holds the place, the router changes the address and tells nobody.
+The browser also starts the next Tab from that place. So the public menu dialog
+(`packages/ui/components/public/navbar-client.tsx`) gives focus back to its
+button on every close but one: after an ordinary click or Enter on a link whose
+address the page now has and whose place the browser marked (`:target`), it
+moves no focus, and the keyboard goes on from the place as it does for the same
+link in the bar.
 The browser gives such a link a history entry without the router's state, and
 the router ignores Back and Forward to an entry like that: the address changes
 and the other page stays. So `FragmentHistory`

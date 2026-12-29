@@ -1,10 +1,13 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { configDefaults, defineConfig } from "vitest/config";
-import type { ViteUserConfig } from "vitest/config";
+import type { Plugin, ViteUserConfig } from "vitest/config";
+import type { CliOptions } from "vitest/node";
 
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { perImporterAtAlias } from "./vitest.per-importer-alias.mts";
@@ -28,6 +31,10 @@ const testConfig: NonNullable<ViteUserConfig["test"]> = {
   ],
   environment: "node",
   env: {
+    NODE_COMPILE_CACHE: path.join(
+      rootDir,
+      "node_modules/.cache/vitest-compile",
+    ),
     SKIP_ENV_VALIDATION: "1",
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
@@ -48,9 +55,28 @@ const testConfig: NonNullable<ViteUserConfig["test"]> = {
   },
 };
 
+function isLinkedWorktree(root: string): boolean {
+  const marker = path.join(root, ".git");
+
+  if (!statSync(marker, { throwIfNoEntry: false })?.isFile()) {
+    return false;
+  }
+
+  const directory = /^gitdir: (.+)$/.exec(
+    readFileSync(marker, "utf-8").trimEnd(),
+  )?.[1];
+
+  return (
+    directory !== undefined &&
+    existsSync(path.resolve(root, directory, "commondir"))
+  );
+}
+
 export function configuredMaxWorkers(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
+  root?: string,
+  parallelism = availableParallelism(),
 ): number | undefined {
   const configured = env.CORE_VITEST_MAX_WORKERS?.trim() ?? "";
 
@@ -58,10 +84,55 @@ export function configuredMaxWorkers(
     return Number(configured);
   }
 
+  if (!env.CI && root && isLinkedWorktree(root)) {
+    return Math.max(1, Math.min(2, parallelism - 1));
+  }
+
   return platform === "win32" ? 4 : undefined;
 }
 
-const maxWorkers = configuredMaxWorkers();
+const refuseWholeSuite: Plugin = {
+  name: "refuse-whole-suite",
+  async config({ root, test }) {
+    if (
+      process.env.CI ||
+      process.env.CORE_VITEST_WHOLE_SUITE ||
+      path.basename(process.argv[1] ?? "", ".mjs") !== "vitest" ||
+      !testConfig.include?.every((glob) => test?.include?.includes(glob))
+    ) {
+      return;
+    }
+
+    const { createCLI } = await import("vitest/node");
+    const cli = createCLI();
+    const parsed = cli.parse(process.argv, { run: false });
+    const options: CliOptions = parsed.options;
+    const command = cli.matchedCommandName ?? "watch";
+
+    const searched = path.resolve(test?.dir ?? test?.root ?? root ?? ".");
+
+    const loadsFewerFiles = [
+      searched !== path.resolve(rootDir),
+      options.changed,
+      options.standalone,
+      options.listTags,
+      options.clearCache,
+      options.mergeReports,
+    ].some(Boolean);
+
+    const runsWholeSuite =
+      command === "doctor" ||
+      (["run", "watch", "dev"].includes(command) && !loadsFewerFiles);
+
+    if (parsed.args.length === 0 && runsWholeSuite) {
+      throw new Error(
+        "This would run every unit test. Name the files you need: `bunx vitest run tests/unit/<file>`. A config built with `mergeConfig` adds to `include`, so it needs file names too. The merge queue runs the whole suite; `bun run test:unit` runs it here on purpose.",
+      );
+    }
+  },
+};
+
+const maxWorkers = configuredMaxWorkers(process.env, process.platform, rootDir);
 
 if (maxWorkers !== undefined) {
   testConfig.maxWorkers = maxWorkers;
@@ -74,6 +145,7 @@ export default defineConfig({
    * vitest.per-importer-alias.mts.
    */
   plugins: [
+    refuseWholeSuite,
     pinWorkspacePackages(rootDir),
     perImporterAtAlias(rootDir),
     react(),

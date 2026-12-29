@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  cmsNameCollisions,
   judgeLedgerKey,
   judgePoolingProbe,
   judgeSuppliedMediaIds,
@@ -10,6 +11,32 @@ import {
 import { startTransactionPooler } from "../../../scripts/cms/lib/transaction-pooler.mjs";
 
 const DIRECT = "postgresql://cms_runtime:pw@127.0.0.1:25760/qualify_x";
+
+describe("Payload table and enum names after migration", () => {
+  const pages = { schema: "cms", kind: "table", name: "pages" };
+  const status = { schema: "cms", kind: "enum", name: "page_status" };
+
+  it("reports every other schema sharing a name with the CMS", () => {
+    const table = { ...pages, schema: "public" };
+    const enumeration = { ...status, schema: "private" };
+
+    expect(cmsNameCollisions([table, status, pages, enumeration])).toEqual([
+      table,
+      enumeration,
+    ]);
+  });
+
+  it("allows a name shared only outside the CMS", () => {
+    expect(
+      cmsNameCollisions([
+        pages,
+        status,
+        { schema: "private", kind: "table", name: "accounts" },
+        { schema: "public", kind: "table", name: "accounts" },
+      ]),
+    ).toEqual([]);
+  });
+});
 
 describe("cms:qualify's pooling check (plan 6.7 and 9.3; WP6 rest, pull request 2)", () => {
   it("is SKIPPED, never PASS, when no pooler address is given: the run is on direct Postgres", () => {

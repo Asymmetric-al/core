@@ -30,6 +30,7 @@ import {
   storeEvent,
   work,
   worker,
+  requiredFixture as must,
 } from "./wp8a-rest1-harness";
 import type { Fixture } from "./wp8a-rest1-harness";
 import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
@@ -54,14 +55,6 @@ import {
   readStagedGift,
 } from "./postgres-result";
 import type { Database, Tables } from "@asym/database/types";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -680,7 +673,7 @@ describe.skipIf(!ready)(
       expect(status).toBe(404);
     });
 
-    it("F1: through the Data API no signed-in person reads which login made a gift or with which address: a staff member reads the row, the attributed donor and the receiving missionary read it through donor_own_donations and missionary_own_legacy_gifts and get no row from donations (AL-2671), asking for those columns is refused to each of them, and neither select=* nor either reader carries them", async () => {
+    it("F1: through the Data API no signed-in person reads which login made a gift or with which address: a staff member reads the row, the attributed donor and the receiving missionary read it through donor_own_donations and missionary_own_legacy_gifts and get no row from donations (AL-2671), asking for those columns or for select=* is refused to each of them, and neither reader carries them", async () => {
       const contactColumns = [
         "actor_user_id",
         "actor_email",
@@ -721,17 +714,11 @@ describe.skipIf(!ready)(
           .select("*")
           .eq("id", must(rowId));
 
-        expect([who, star.error, star.data?.length]).toEqual([
+        expect([who, star.data, star.error?.code]).toEqual([
           who,
           null,
-          direct.length,
+          "42501",
         ]);
-
-        for (const row of must(star.data)) {
-          for (const key of contactColumns) {
-            expect(row).not.toHaveProperty(key);
-          }
-        }
 
         const contacts = await client
           .from("donation_intake_contacts")

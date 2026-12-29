@@ -89,7 +89,8 @@ export async function* sheetXml(
   stop: AbortSignal,
 ): AsyncGenerator<string, void> {
   const names = source.columns.map((_column, index) => columnName(index));
-  let pending = `${XML_DECLARATION}<worksheet xmlns="${MAIN_NAMESPACE}"><cols>`;
+  const selected = sheet === 1 ? ' tabSelected="1"' : "";
+  let pending = `${XML_DECLARATION}<worksheet xmlns="${MAIN_NAMESPACE}"><sheetViews><sheetView${selected} workbookViewId="0"/></sheetViews><cols>`;
   let row = 0;
 
   for (const [index, column] of source.columns.entries()) {

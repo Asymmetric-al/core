@@ -2,7 +2,7 @@
 
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { Button } from "./button";
@@ -69,12 +69,23 @@ function SearchableSelect({
   renderOption,
   className,
   id,
+  disabled,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   ...props
 }: SearchableSelectProps) {
+  const actionsRef = useRef<ComboboxPrimitive.Root.Actions | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (disabled) {
+      actionsRef.current?.close();
+    }
+  }, [disabled]);
+
   const collection = useMemo(
     () =>
       createComboboxItems(items, {
@@ -87,13 +98,19 @@ function SearchableSelect({
   const controlName = isText(label) ? label : ariaLabel;
 
   return (
-    <Combobox items={collection} {...props}>
+    <Combobox
+      items={collection}
+      disabled={disabled}
+      actionsRef={actionsRef}
+      {...props}
+    >
       {isEmptyNode(label) ? null : (
         <ComboboxPrimitive.Label className={labelClassName}>
           {label}
         </ComboboxPrimitive.Label>
       )}
       <ComboboxTrigger
+        ref={triggerRef}
         id={id}
         {...(ariaLabel ? { "aria-label": ariaLabel } : {})}
         {...(ariaLabelledBy ? { "aria-labelledby": ariaLabelledBy } : {})}
@@ -115,6 +132,26 @@ function SearchableSelect({
         <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
       </ComboboxTrigger>
       <ComboboxContent
+        ref={popupRef}
+        finalFocus={() => {
+          const trigger = triggerRef.current;
+
+          if (disabled || !trigger?.isConnected || trigger.disabled) {
+            return false;
+          }
+
+          const active = trigger.ownerDocument.activeElement;
+
+          if (
+            active &&
+            active !== trigger.ownerDocument.body &&
+            !popupRef.current?.contains(active)
+          ) {
+            return false;
+          }
+
+          return true;
+        }}
         aria-label={controlName ? `${controlName} options` : "Choose an option"}
         width={contentWidth}
         className={contentClassName}

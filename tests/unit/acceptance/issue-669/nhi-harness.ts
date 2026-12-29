@@ -73,7 +73,7 @@ export const queueAuditBackward = () =>
     readFileSync(`supabase/migrations/rollback_${QUEUE_AUDIT}`, "utf-8"),
   );
 
-const CONSENT = "20270357366582_al2898_agent_consent_commands.sql";
+const CONSENT = "20270357366642_al2898_agent_consent_commands.sql";
 
 export const consentForward = () =>
   transactionBody(readFileSync(`supabase/migrations/${CONSENT}`, "utf-8"));
@@ -85,14 +85,28 @@ export const consentBackward = () =>
 
 const EXCHANGES = "20270357366450_al2898_agent_exchanges.sql";
 
+const REFUSAL_COUNT = "20270357521100_al2898_refusal_count.sql";
+
+export const refusalCountForward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/${REFUSAL_COUNT}`, "utf-8"),
+  );
+
+export const refusalCountBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${REFUSAL_COUNT}`, "utf-8"),
+  );
+
 export const exchangesForward = () =>
   [
     transactionBody(readFileSync(`supabase/migrations/${EXCHANGES}`, "utf-8")),
     consentForward(),
+    refusalCountForward(),
   ].join("\n");
 
 export const exchangesBackward = () =>
   [
+    refusalCountBackward(),
     consentBackward(),
     transactionBody(
       readFileSync(`supabase/migrations/rollback_${EXCHANGES}`, "utf-8"),

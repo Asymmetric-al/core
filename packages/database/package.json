@@ -80,6 +80,7 @@
       "types": "./app-base-path.ts",
       "default": "./app-base-path.ts"
     },
+    "./cms-video": "./cms-video.ts",
     "./media-address": {
       "types": "./media-address.ts",
       "default": "./media-address.ts"
@@ -140,6 +141,10 @@
       "types": "./own-api.ts",
       "default": "./own-api.ts"
     },
+    "./signed-upload": {
+      "types": "./signed-upload.ts",
+      "default": "./signed-upload.ts"
+    },
     "./request-scope-headers": {
       "types": "./request-scope-headers.ts",
       "default": "./request-scope-headers.ts"
@@ -147,6 +152,10 @@
     "./types": {
       "types": "./types/index.ts",
       "default": "./types/index.ts"
+    },
+    "./cms-text": {
+      "types": "./cms-text.ts",
+      "default": "./cms-text.ts"
     },
     "./sealed-care": {
       "types": "./sealed-care.ts",

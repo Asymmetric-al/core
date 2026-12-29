@@ -6,7 +6,9 @@ import type {
   Claim,
   ClaimImportChunkArgs,
   CommitImportArgs,
+  ConfirmImportAddressesArgs,
   ImportActivePhase,
+  ImportAddressConfirmation,
   ImportBatchState,
   ImportPhase,
   ImportReversal,
@@ -119,12 +121,18 @@ export const importReversalSchema: z.ZodType<ImportReversal> = z.object({
   funds_stay: z.number().int().nonnegative().nullable(),
 });
 
+export const importAddressConfirmationSchema: z.ZodType<ImportAddressConfirmation> =
+  z.object({
+    confirmed_at: z.string(),
+    withdrawn_at: z.string().nullable(),
+  });
+
 export const activeImportSchema: z.ZodType<ActiveImport> = z.object({
-  batch_id: z.uuid().nullable(),
+  batch_id: z.guid().nullable(),
 });
 
 export const importStatusSchema: z.ZodType<Status> = z.object({
-  batch_id: z.uuid(),
+  batch_id: z.guid(),
   state: importBatchStateSchema,
   phase: importPhaseSchema.nullable(),
   cursor: z.number().int().nonnegative(),
@@ -142,15 +150,16 @@ export const importStatusSchema: z.ZodType<Status> = z.object({
   created_at: z.string().nullable().default(null),
   legal_entities: z.record(z.string(), z.string()).default({}),
   reversal: importReversalSchema.nullable().default(null),
+  addresses: importAddressConfirmationSchema.nullable().default(null),
 });
 
 export const importUploadSchema: z.ZodType<Upload> = z.object({
-  batch_id: z.uuid(),
+  batch_id: z.guid(),
   object_key: z.string().min(1),
 });
 
 export const importClaimSchema: z.ZodType<Claim> = z.object({
-  batch_id: z.uuid(),
+  batch_id: z.guid(),
   phase: importPhaseSchema,
   attempt: z.number().int().positive(),
   byte_offset: z.number().int().nonnegative(),
@@ -165,8 +174,8 @@ export const importTickSchema: z.ZodType<Tick> = z.object({
 });
 
 export const importPurgeDueSchema: z.ZodType<PurgeDue> = z.object({
-  batch_id: z.uuid(),
-  tenant_id: z.uuid(),
+  batch_id: z.guid(),
+  tenant_id: z.guid(),
   state: importBatchStateSchema,
   purge_at: z.string(),
   problem: z.string().regex(IMPORT_SAFE_CODE_PATTERN).nullable(),
@@ -186,6 +195,9 @@ export interface HumanImports {
   commit_import: (args: CommitImportArgs) => Promise<Status>;
   reverse_import: (args: ReverseImportArgs) => Promise<Status>;
   resume_import: (args: ResumeImportArgs) => Promise<Status>;
+  confirm_import_addresses: (
+    args: ConfirmImportAddressesArgs,
+  ) => Promise<Status>;
 }
 
 export interface WorkerImports {
@@ -218,8 +230,10 @@ export type {
   Claim,
   ClaimImportChunkArgs,
   CommitImportArgs,
+  ConfirmImportAddressesArgs,
   FileRow,
   ImportActivePhase,
+  ImportAddressConfirmation,
   ImportBatchState,
   ImportPhase,
   ImportPostRequest,

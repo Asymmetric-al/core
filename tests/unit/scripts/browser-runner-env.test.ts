@@ -160,7 +160,7 @@ describe("FR-106: what each runner starts receives the values the runner names, 
     });
   });
 
-  it("the two-organization proof: its builds, its three servers and its specs", () => {
+  it("the proof of organization names: its builds, its three servers and its specs", () => {
     const stack = stackValuesFromStatus(STATUS);
     const ports = proofPorts({});
     const secrets = freshSecrets();
@@ -180,9 +180,9 @@ describe("FR-106: what each runner starts receives the values the runner names, 
       });
     }
 
-    const specs = startedWith(proofEnvironment(stack, ports, secrets, shell));
+    const specs = startedWith(proofEnvironment(ports, secrets, shell));
     expect(plantedNames(specs)).toEqual([]);
-    expect(specs.N2_ON_REQUIRED).toBe("1");
+    expect(specs.N2_ON_PASSWORD).toBe(secrets.password);
   });
 
   it("the opt-in Stripe test proof: the test values it was given, by name, and no other credential", () => {

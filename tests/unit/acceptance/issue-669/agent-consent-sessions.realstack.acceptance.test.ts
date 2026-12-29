@@ -624,6 +624,34 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("doesn't wait for a code of a stopped agent, even while the program tries it", async () => {
+      const code = await committed((db) => permitted(db, w));
+      answerOf(await committed((db) => stopAgent(db, w.ben, w.agent.id)));
+      await begin(left);
+      await left.query(
+        "SELECT 1 FROM authz.agent_authorization_requests WHERE id = $1 FOR UPDATE",
+        [code.request],
+      );
+      await begin(right);
+      expect(answerOf(await endProgram(right, w.ben))).toEqual({
+        connections: 0,
+        codes: 0,
+      });
+      await right.query("COMMIT");
+      await left.query("COMMIT");
+    });
+
+    it("refuses a reason that is too long before it takes a place in the queue", async () => {
+      await begin(left);
+      await holdRequests(left);
+      await begin(right);
+      await expect(
+        stopAll(right, w.ben, "x".repeat(501)),
+      ).resolves.toMatchObject({ ok: false, code: "22023" });
+      await right.query("COMMIT");
+      await left.query("COMMIT");
+    });
+
     it("stops the agent somebody is making, and lets one begin after it", async () => {
       const [made, stopped] = await inOrder(
         (db) => makeAgent(db, w.ben, { name: "Reports" }),

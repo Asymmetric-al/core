@@ -1,3 +1,4 @@
+import { statements } from "../shared/migration-sql";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -18,6 +19,7 @@ import type { Side } from "./wp8a-rest2a-harness";
 const VERSION = "20270332010000";
 const FILE = "al2671_stripe_connect_events_to_process_index";
 const INDEX = "stripe_connect_events_to_process_idx";
+const UNFINISHED_ONLY = [INDEX, "stripe_connect_events_unfinished_idx"];
 const EVENTS = "stripe_connect_events";
 
 const HANDLED_EVENTS_PER_ORGANIZATION = 14_000;
@@ -29,15 +31,6 @@ const EVERY_EVENT = 1000;
 const PAST = "2002-02-01T00:00:00Z";
 const FUTURE = "2100-01-01T00:00:00Z";
 const ACCOUNT_CHANGE = "v2.core.account[requirements].updated";
-
-const statements = (sql: string) =>
-  sql
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*--/.test(line))
-    .join("\n")
-    .split(";")
-    .map((statement) => statement.replaceAll(/\s+/g, " ").trim())
-    .filter(Boolean);
 
 const planSchema = z.object({
   "Node Type": z.string(),
@@ -426,11 +419,16 @@ describe.skipIf(!ADMIN_URL)(
 
     function expectOnlyUnfinishedEventsRead({ scan }: DueWork, bound: number) {
       const plan = described(scan);
+      const used = indexNames(scan);
 
       expect(
-        indexNames(scan),
-        `${plan}\nreads ${EVENTS} only through ${INDEX}`,
-      ).toEqual([INDEX]);
+        used.length,
+        `${plan}\nreads ${EVENTS} through an index`,
+      ).toBeGreaterThan(0);
+      expect(
+        UNFINISHED_ONLY,
+        `${plan}\nreads ${EVENTS} only through an index of unfinished events`,
+      ).toEqual(expect.arrayContaining(used));
       expect(
         examined(scan),
         `${plan}\nexamines at most the ${bound} unfinished events it may need`,

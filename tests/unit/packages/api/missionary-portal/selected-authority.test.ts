@@ -42,6 +42,7 @@ import {
   PATCH as patchDonor,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
+import { hasMethod } from "../file-route-fixture";
 
 const fake = {
   rpcReply: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
@@ -177,26 +178,6 @@ function fieldPolicyQuery(params: URLSearchParams) {
   };
 }
 
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
-}
-
 function observeSession() {
   const client = createServerClient<Database>(
     "http://127.0.0.1:54321",
@@ -271,6 +252,7 @@ const functions = new Set([
   "missionary_monthly_support",
   "missionary_tenant_directory",
   "missionary_partners_with_gifts",
+  "missionary_removed_update_readers",
   "missionary_recent_gifts",
   "decide_follower_request",
   "record_missionary_partner_activity",
@@ -664,6 +646,7 @@ beforeEach(() => {
       case "missionary_own_pledge_rows":
       case "missionary_tenant_directory":
       case "missionary_partners_with_gifts":
+      case "missionary_removed_update_readers":
       case "missionary_recent_gifts": {
         return query([]);
       }

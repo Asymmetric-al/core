@@ -196,13 +196,12 @@ repetition:
 - An agent's first refusal over its limit of requests in a minute is recorded.
   Requests with a live credential and other requests are counted apart, and each
   count records its own first refusal. Later requests of that minute leave no row.
-- Every try to exchange or end one credential counts, also one that succeeds, and
-  a refusal is recorded while the count is at most 21. A code has one count for its
-  whole life. The count of a refresh token starts again after an hour and goes on
-  with the token it is exchanged for. The row of the 21st try says that the limit is
-  reached. A later refusal leaves no row.
-- A request that is answered `busy`, or that ran out of time, leaves no row. It gave
-  nothing, and it counts as one request: the limit is on requests, not on answers.
+- The first 21 refused tries to exchange or end one credential are recorded: for a
+  code, 21 in all; for a refresh token, 21 in an hour, and the count goes on with
+  the token it is exchanged for. The 21st row says that the limit is reached.
+  Later tries leave no row.
+- A request that is answered `busy`, or that ran out of time, leaves no row. It
+  gave nothing and used nothing up.
 
 What ends a connection is always recorded, also after the limit.
 

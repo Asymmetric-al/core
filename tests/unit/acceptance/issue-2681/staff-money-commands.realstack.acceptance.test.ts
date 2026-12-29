@@ -2252,7 +2252,7 @@ describe.skipIf(!ADMIN_URL)(
         const staffLogs = await asCaller(
           db,
           financeA,
-          "SELECT id, tenant_id, status, purpose, staged_gift_id, source_kind, source_id, resend_of, error_code, requested_at, sent_at, recipient_kind, recipient_id FROM public.email_send_logs",
+          "SELECT id, tenant_id, status, purpose, staged_gift_id, source_kind, source_id, resend_of, error_code, requested_at, sent_at FROM public.email_send_logs",
         );
 
         expect(staffLogs.ok).toBe(true);
@@ -2267,6 +2267,8 @@ describe.skipIf(!ADMIN_URL)(
           "idempotency_key",
           "resend_message_id",
           "error_message",
+          "recipient_kind",
+          "recipient_id",
         ]) {
           const deniedCol = await asCaller(
             db,

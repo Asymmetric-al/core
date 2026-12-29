@@ -6,11 +6,11 @@ import {
   SITE_ID_HEADER,
 } from "@asym/auth/request-headers";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
+import { isLexicalObject } from "@asym/lib/cms/public-page-renderer";
 import {
-  isLexicalObject,
-  renderPublicCmsPageContent,
-} from "@asym/lib/cms/public-page-renderer";
-import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
+  renderPublicBlocks,
+  renderPageProse,
+} from "@asym/ui/components/public/blocks";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -25,27 +25,14 @@ import type { Metadata } from "next";
 
 import {
   publicPagePath,
+  CANONICAL_ID,
+  parsePositiveInteger,
   publicRequestHost,
 } from "@/lib/public-release-request";
 
 type PageProps = {
   params: Promise<{ cmsSlug?: string[] }>;
 };
-
-const CANONICAL_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
-
-function parsePositiveInteger(value: string | null): number | null {
-  if (value === null || !POSITIVE_INTEGER.test(value)) {
-    return null;
-  }
-
-  const parsed = Number(value);
-
-  return Number.isSafeInteger(parsed) ? parsed : null;
-}
 
 const SUPPORT_ANCHOR = "support-our-ministry";
 
@@ -215,7 +202,7 @@ export default async function PublicReleasePageView({ params }: PageProps) {
   const pageContent = page.content;
 
   const content = isLexicalObject(pageContent)
-    ? renderPublicCmsPageContent(pageContent, "release-content")
+    ? renderPageProse(pageContent, "release-content")
     : null;
 
   const frameProps = { host, path, releaseId, pageTitle: page.title };

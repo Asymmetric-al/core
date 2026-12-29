@@ -1,90 +1,43 @@
 // @vitest-environment jsdom
-import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   act,
-  cleanup,
-  configure,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { SealedCareCase } from "@asym/database/sealed-care";
-
-import {
-  EmergencyReviews,
-  WorkerEmergencyBanner,
-} from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/emergency-access";
+import { WorkerEmergencyBanner } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/emergency-access";
 import { MoreCareActions } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/more-care-actions";
 import { timeLeft } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-care-words";
 import { SealedCaseView } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-case-view";
 import { SealedCasesSection } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-cases-section";
 
-configure({ asyncUtilTimeout: 10_000 });
+import {
+  CASE,
+  WORKER,
+  OTHER,
+  USE,
+  AT,
+  NOTE,
+  REASON,
+  API,
+  sealed,
+  answers,
+  sent,
+  push,
+  answer,
+  show,
+  comeBack,
+  kept,
+  write,
+  press,
+  retryTwiceOnRefusal,
+  setupSealedCare,
+} from "./sealed-care-fixture";
 
-const CASE = "00000000-0000-4000-8000-0000000000c1";
-const WORKER = "00000000-0000-4000-8000-0000000000d1";
-const LEAD = "00000000-0000-4000-8000-0000000000e1";
-const OTHER = "00000000-0000-4000-8000-0000000000e2";
-const USE = "00000000-0000-4000-8000-0000000000f1";
-const AT = "2026-12-24T10:00:00.000Z";
-const NOTE = "Lantern-word: first conversation.";
-const REASON = "She called in tears and nobody on the team can be reached.";
-const API = "/api/admin/member-care";
-
-const sealed: SealedCareCase = {
-  id: CASE,
-  personnel_id: WORKER,
-  purpose: "Support after a loss",
-  created_at: AT,
-  closed_at: null,
-  standing: "lead",
-  can_take_over: false,
-  awaits_review: false,
-  emergency: null,
-  people: [
-    {
-      user_id: LEAD,
-      name: "Lee Lead",
-      care_role: "lead",
-      joined_at: AT,
-      has_access: true,
-      is_you: true,
-    },
-    {
-      user_id: OTHER,
-      name: "Cam Counselor",
-      care_role: "counselor",
-      joined_at: AT,
-      has_access: false,
-      is_you: false,
-    },
-  ],
-  emergency_people: [],
-  entries: [
-    {
-      id: "00000000-0000-4000-8000-0000000000a2",
-      entry_no: 2,
-      corrects_no: 1,
-      author_name: "Cam Counselor",
-      content: "It was Tuesday.",
-      created_at: AT,
-    },
-    {
-      id: "00000000-0000-4000-8000-0000000000a1",
-      entry_no: 1,
-      corrects_no: null,
-      author_name: "Lee Lead",
-      content: NOTE,
-      created_at: AT,
-    },
-  ],
-  next_before_no: null,
-};
+setupSealedCare();
 
 const log = {
   items: [
@@ -102,95 +55,26 @@ const log = {
 
 const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
 
-const answers = new Map<string, () => Response>();
-const sent = vi.fn<(call: string, body: unknown) => void>();
-const push = vi.fn<(href: string) => void>();
-
-const router = {
-  back: vi.fn<() => void>(),
-  forward: vi.fn<() => void>(),
-  refresh: vi.fn<() => void>(),
-  push,
-  replace: vi.fn<() => void>(),
-  prefetch: vi.fn<() => void>(),
-  bfcacheId: "admin",
-};
-
-function answer(call: string, body: unknown, status = 200) {
-  answers.set(call, () => Response.json(body, { status }));
-}
-
-function show(ui: React.ReactNode) {
-  render(
-    <QueryProvider>
-      <AppRouterContext.Provider value={router}>{ui}</AppRouterContext.Provider>
-    </QueryProvider>,
-  );
-}
-
-const comeBack = () =>
-  act(() => {
-    window.dispatchEvent(new Event("visibilitychange"));
-  });
-
-const kept = () =>
-  JSON.stringify([
-    getQueryClient()
-      .getQueryCache()
-      .getAll()
-      .map((query) => query.state.data ?? null),
-    getQueryClient()
-      .getMutationCache()
-      .getAll()
-      .map((mutation) => mutation.state),
-  ]);
-
-function write(label: string | RegExp, value: string) {
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
-}
-
 const requestIds = () =>
   sent.mock.calls.map(
     ([, body]) => z.object({ requestId: z.guid() }).parse(body).requestId,
   );
 
-const press = (name: string | RegExp) =>
-  fireEvent.click(screen.getByRole("button", { name }));
-
-beforeEach(() => {
-  getQueryClient().clear();
-  answers.clear();
-  sent.mockReset();
-  push.mockReset();
-  answer(`GET ${API}/sealed-cases/${CASE}`, sealed);
-  answer(`GET ${API}/sealed-cases/${CASE}/people`, {
-    people: [{ user_id: USE, name: "Sol Second" }],
-  });
-  answer(`GET ${API}/emergency-access/reviews`, { reviews: [] });
-  answer(`GET ${API}/directory/${WORKER}`, { error: "Not found" }, 404);
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    const request = new Request(new URL(url, "http://localhost"), init);
-    const call = `${request.method} ${url}`;
-    const found = answers.get(call);
-
-    if (!found) {
-      throw new Error(`Unexpected request ${call}`);
-    }
-
-    if (request.method !== "GET") {
-      const text = await request.text();
-      sent(call, text === "" ? null : JSON.parse(text));
-    }
-
-    return found();
-  });
-});
-
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
+async function selectCandidate() {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  show(<SealedCaseView caseId={CASE} />);
+  const picker = await screen.findByLabelText("Add somebody");
+  fireEvent.mouseDown(picker);
+  const option = await screen.findByRole("option", { name: "Sol Second" });
+  fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
+  fireEvent.click(option);
+  await waitFor(() => expect(picker.textContent).toContain("Sol Second"));
+}
 
 describe("a sealed case page (AL-2899)", () => {
   it("shows its people, its notes and what corrects what, and gives a lead the controls", async () => {
@@ -369,6 +253,163 @@ describe("a sealed case page (AL-2899)", () => {
         { userId: OTHER, careRole: null },
       ),
     );
+  });
+
+  it("cannot add someone who disappeared from the eligible people after a failed refresh", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    answer(`PUT ${API}/sealed-cases/${CASE}/people`, { changed: true });
+    await selectCandidate();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+
+    answer(read, { people: [{ user_id: WORKER, name: "Another carer" }] });
+    fireEvent.click(retry);
+    await waitFor(() => expect(kept()).toContain("Another carer"));
+
+    const submit = await screen.findByRole<HTMLButtonElement>("button", {
+      name: "Add to case",
+    });
+
+    assert.isNotNull(submit.form);
+    const { form } = submit;
+    await act(async () => {
+      fireEvent.submit(form);
+    });
+    expect(sent).not.toHaveBeenCalled();
+    expect(submit.disabled).toBe(true);
+    expect(
+      screen.getByRole("combobox", { name: "Add somebody" }).textContent,
+    ).toContain("Choose a person");
+  });
+
+  it("blocks adding a selected person while refocus rechecks who is eligible and keeps Add-person controls focusable", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    const reread = Promise.withResolvers<Response>();
+    answer(`PUT ${API}/sealed-cases/${CASE}/people`, { changed: true });
+    await selectCandidate();
+
+    const picker = screen.getByRole("combobox", { name: "Add somebody" });
+
+    const roleSelect = screen.getByRole("combobox", {
+      name: "Role on this case",
+    });
+
+    const submit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Add to case",
+    });
+
+    picker.focus();
+    expect(document.activeElement).toBe(picker);
+    answers.set(read, () => reread.promise);
+    comeBack();
+
+    await waitFor(() =>
+      expect(submit.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(picker.hasAttribute("disabled")).toBe(false);
+    expect(roleSelect.hasAttribute("disabled")).toBe(false);
+    expect(submit.disabled).toBe(false);
+    expect(document.activeElement).toBe(picker);
+    assert.isNotNull(submit.form);
+    fireEvent.submit(submit.form);
+    reread.resolve(Response.json({ people: [] }));
+    await screen.findByText(/There is nobody else/);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("hands focus between Add-person Retry and the recovered form while keeping Retry mounted during a reload", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    await selectCandidate();
+
+    const picker = screen.getByRole("combobox", { name: "Add somebody" });
+    picker.focus();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    await waitFor(() => expect(document.activeElement).toBe(retry));
+
+    const pending = Promise.withResolvers<Response>();
+    answers.set(read, () => pending.promise);
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(retry.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(document.activeElement).toBe(retry);
+
+    pending.resolve(
+      Response.json({ people: [{ user_id: USE, name: "Sol Second" }] }),
+    );
+
+    const recovered = await screen.findByRole("combobox", {
+      name: "Add somebody",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(recovered));
+  });
+
+  it("rechecks a selection after a 500 but forgets it on a 403 even if the same person returns", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    const eligible = { people: [{ user_id: USE, name: "Sol Second" }] };
+    await selectCandidate();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+
+    expect(document.body.textContent).not.toContain("Sol Second");
+    expect(screen.queryByRole("button", { name: "Add to case" })).toBeNull();
+    answer(read, eligible);
+    fireEvent.click(retry);
+    expect(
+      (await screen.findByLabelText("Add somebody")).textContent,
+    ).toContain("Sol Second");
+
+    answer(read, { error: "x" }, 403);
+    comeBack();
+    await screen.findByText(/Couldn’t load the people/);
+    expect(kept()).not.toContain("Sol Second");
+    answer(read, eligible);
+    press("Try again");
+    expect(
+      (await screen.findByLabelText("Add somebody")).textContent,
+    ).toContain("Choose a person");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the selected person after an unreadable 200 refresh", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    await selectCandidate();
+    answers.set(read, () => new Response("{", { status: 200 }));
+    comeBack();
+
+    const retry = await screen.findByRole("button", {
+      name: /Retry|Try again/,
+    });
+
+    expect(retry.textContent).toBe("Retry");
+    expect(document.body.textContent).not.toContain("Sol Second");
+    expect(screen.queryByRole("button", { name: "Add to case" })).toBeNull();
+    answer(read, { people: [{ user_id: USE, name: "Sol Updated" }] });
+    fireEvent.click(retry);
+    expect(
+      (await screen.findByLabelText("Add somebody")).textContent,
+    ).toContain("Sol Updated");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("withdraws eligible people on the first refusal even when Retry is pressed twice", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    await selectCandidate();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    await retryTwiceOnRefusal(read, retry);
+    expect(kept()).not.toContain("Sol Second");
+    await screen.findByText(/Couldn’t load the people/);
+    expect(sent).not.toHaveBeenCalled();
   });
 
   it("takes the text off the screen when access has ended, and says nothing about the case", async () => {
@@ -671,6 +712,9 @@ describe("the worker's page (AL-2899)", () => {
     expect(screen.getByRole("dialog").textContent).toContain(
       "Never use it for your own record.",
     );
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "Colleagues who can review this see a notice on their Mission Control pages, except in Web Studio, usually within a minute if they are using it. In Member Care they see your name, the time and your reason, and one of them has to review it. If nobody else with Member Care access can review it, nobody is told and the review waits.",
+    );
     fireEvent.change(field, { target: { value: "urgent" } });
     press("Start emergency access");
     expect(screen.getByRole("alert").textContent).toContain(
@@ -714,103 +758,6 @@ describe("the worker's page (AL-2899)", () => {
     await waitFor(() =>
       expect(screen.queryByText(/Emergency access is on/)).toBeNull(),
     );
-  });
-});
-
-describe("emergency access to review (AL-2899)", () => {
-  const review = {
-    id: USE,
-    person_name: "Ode Outsider",
-    reason: REASON,
-    started_at: AT,
-    ends_at: AT,
-    case_id: null,
-    case_purpose: null,
-    taken_over: null,
-  };
-
-  it("shows who, when and why, and goes away after a review", async () => {
-    answer(`GET ${API}/emergency-access/reviews`, { reviews: [review] });
-    answer(`POST ${API}/emergency-access/reviews/${USE}`, { changed: true });
-    show(<EmergencyReviews />);
-    await screen.findByText(REASON);
-    expect(screen.queryByRole("link")).toBeNull();
-    press("Review access by Ode Outsider");
-    await screen.findByRole("dialog");
-    write("What did you find or do?", "I spoke with Ode.");
-    answer(`GET ${API}/emergency-access/reviews`, { reviews: [] });
-    press("Mark as reviewed");
-    await waitFor(() => expect(screen.queryByText(REASON)).toBeNull());
-    expect(sent).toHaveBeenCalledWith(
-      `POST ${API}/emergency-access/reviews/${USE}`,
-      { note: "I spoke with Ode." },
-    );
-    await waitFor(() => expect(kept()).not.toContain("I spoke with Ode."));
-  });
-
-  it("keeps the note and shows the take-over when the use changed since a participant read it", async () => {
-    const mine = { ...review, case_id: CASE, case_purpose: "Loss" };
-    const send = `POST ${API}/emergency-access/reviews/${USE}`;
-    answer(`GET ${API}/emergency-access/reviews`, {
-      reviews: [{ ...mine, taken_over: false }],
-    });
-    show(<EmergencyReviews />);
-    await screen.findByText(REASON);
-    press("Review access by Ode Outsider");
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).not.toContain("took over this case");
-    write("What did you find or do?", "I spoke with Ode.");
-    answer(
-      send,
-      {
-        error: "This changed. Read it again.",
-        code: "SEALED_CARE_REVIEW_CHANGED",
-      },
-      409,
-    );
-    answer(`GET ${API}/emergency-access/reviews`, {
-      reviews: [{ ...mine, taken_over: true }],
-    });
-    press("Mark as reviewed");
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "This changed. Read it again.",
-    );
-    expect(dialog.textContent).toContain("They also took over this case");
-    expect(
-      screen.getByLabelText<HTMLTextAreaElement>("What did you find or do?")
-        .value,
-    ).toBe("I spoke with Ode.");
-    answer(send, { changed: true });
-    press("Mark as reviewed");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(sent.mock.calls.map(([, body]) => body)).toEqual([
-      { note: "I spoke with Ode.", sawTakeOver: false },
-      { note: "I spoke with Ode.", sawTakeOver: true },
-    ]);
-  });
-
-  it("shows a new use when somebody comes back, and takes the list away on a refusal", async () => {
-    show(<EmergencyReviews />);
-    await waitFor(() => expect(kept()).toContain('"reviews":[]'));
-    answer(`GET ${API}/emergency-access/reviews`, { reviews: [review] });
-    comeBack();
-    await screen.findByText(REASON);
-    answer(`GET ${API}/emergency-access/reviews`, { error: "x" }, 403);
-    comeBack();
-    await screen.findByText("Couldn’t load the reviews");
-    expect(kept()).not.toContain(REASON);
-  });
-
-  it("links a participant to the case", async () => {
-    answer(`GET ${API}/emergency-access/reviews`, {
-      reviews: [
-        { ...review, case_id: CASE, case_purpose: "Loss", taken_over: true },
-      ],
-    });
-    show(<EmergencyReviews />);
-    const link = await screen.findByRole("link", { name: "Loss" });
-    expect(link.getAttribute("href")).toBe(`/care/cases/${CASE}`);
-    expect(screen.getByText(/They also took over this case/)).toBeTruthy();
   });
 });
 

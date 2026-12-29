@@ -133,6 +133,7 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "confirm_accounting_connection",
   "confirm_accounting_policy",
   "confirm_data_import",
+  "confirm_import_addresses",
   "consume_accounting_connection",
   "correct_posted_gift",
   "create_crm_person",

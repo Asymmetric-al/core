@@ -14,12 +14,14 @@ interface UseSupportCannedResponsesReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  /** Loads the data again, e.g. after a failed load. */
   refetch: () => Promise<SupportReadOutcome>;
 }
 
-export function useSupportCannedResponses(): UseSupportCannedResponsesReturn {
+export function useSupportCannedResponses(options?: {
+  enabled: boolean;
+}): UseSupportCannedResponsesReturn {
   const query = useQuery({
+    ...options,
     queryKey: supportHubQueryKeys.cannedResponses,
     queryFn: async () =>
       (

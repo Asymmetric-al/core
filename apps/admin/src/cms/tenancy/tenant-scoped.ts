@@ -15,6 +15,13 @@ import {
   refusalsAtTextFields,
 } from "./reference-guard";
 import { refuse } from "./refusal";
+import {
+  answerSaveReceipt,
+  checkSaveReceipt,
+  finishSaveReceipt,
+  recordSaveReceipt,
+  verifySaveTransaction,
+} from "./save-receipt";
 import { recordLoadedSave, refuseStaleSave } from "./stale-save";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
@@ -355,6 +362,9 @@ export function tenantScoped(
     ? [refuseStaleSave(config.slug)]
     : [];
 
+  const receiptGuard: CollectionBeforeOperationHook = (hook) =>
+    checkSaveReceipt(hook, options.actorCreate);
+
   const liveHeadBeforeGuard = docKind ? [guardLiveSiteHeadDelete(docKind)] : [];
 
   const liveHeadAfterGuard = docKind
@@ -373,6 +383,7 @@ export function tenantScoped(
     hooks: {
       ...config.hooks,
       beforeOperation: [
+        ...(staleSaveGuard.length > 0 ? [receiptGuard] : []),
         ...(hasLiveHeadGuard ? [clearLiveHeadDeleteAbort] : []),
         ...(staleSaveGuard.length > 0 ? [recordLoadedSave] : []),
         discardSuppliedId(options.keepsServiceId),
@@ -383,19 +394,29 @@ export function tenantScoped(
         guardReferences(options.rules),
         ...staleSaveGuard,
         ...(config.hooks?.beforeChange ?? []),
+        ...(staleSaveGuard.length > 0 ? [verifySaveTransaction] : []),
       ],
       beforeDelete: [
         ...liveHeadBeforeGuard,
         ...(config.hooks?.beforeDelete ?? []),
       ],
-      afterChange: [...(config.hooks?.afterChange ?? []), logCmsChangeAudit],
+      afterChange: [
+        ...(config.hooks?.afterChange ?? []),
+        ...(staleSaveGuard.length > 0 ? [recordSaveReceipt] : []),
+        logCmsChangeAudit,
+      ],
       afterDelete: [
         ...liveHeadAfterGuard,
         ...(config.hooks?.afterDelete ?? []),
         logCmsDeleteAudit,
       ],
+      afterError: [
+        ...(config.hooks?.afterError ?? []),
+        ...(staleSaveGuard.length > 0 ? [answerSaveReceipt] : []),
+      ],
       afterOperation: [
         ...(config.hooks?.afterOperation ?? []),
+        ...(staleSaveGuard.length > 0 ? [finishSaveReceipt] : []),
         ...(hasLiveHeadGuard ? [guardLiveSiteHeadAfterDeleteOperation] : []),
       ],
     },

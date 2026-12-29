@@ -161,10 +161,6 @@ const notStarted = () =>
 const invalid = () => json(400, { error: "invalid_request" });
 const challengeFailed = () => json(400, { error: "challenge_failed" });
 
-function clientAddress(request: Request): string | null {
-  return visitorAddress(request);
-}
-
 function refusal(error: GuestRpcError): Response {
   if (error.code === "23505" && error.message === "idempotency_key_reused") {
     return json(409, { error: "idempotency_key_reused" });
@@ -236,21 +232,24 @@ async function sessionActor(
   return actor ?? json(401, { error: "sign_in_required" });
 }
 
-const isNoDonorAccount = (error: GuestRpcError | null | undefined) =>
+export const isNoDonorAccount = (error: GuestRpcError | null | undefined) =>
   error?.code === "42501" && error.message === "donor_assignment_required";
 
 const guestWaySchema = z.object({
   way_back_host: z.string().min(1).max(300).nullable(),
 });
 
-export function noDonorAccount(answer: {
-  data: unknown;
-  error: GuestRpcError | null;
-}): Response {
+export function noDonorAccount(
+  answer: {
+    data: unknown;
+    error: GuestRpcError | null;
+  },
+  reason: "no_donor_account" | "monthly_account_required" = "no_donor_account",
+): Response {
   const way = answer.error ? null : guestWaySchema.safeParse(answer.data);
 
   return json(403, {
-    error: "no_donor_account",
+    error: reason,
     guestGivingHost: way?.success ? way.data.way_back_host : null,
   });
 }
@@ -361,7 +360,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
     }
 
     const host = rawHost.trim();
-    const address = clientAddress(request);
+    const address = visitorAddress(request);
 
     if (!address) {
       return unavailable();

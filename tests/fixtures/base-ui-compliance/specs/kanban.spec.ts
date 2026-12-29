@@ -283,11 +283,13 @@ test("a declined save restores the controlled list and announces failure", async
     "Call Anna",
     "Send newsletter",
   ]);
-  await expect(
-    page
-      .getByRole("region", { name: "Notifications alt+T", exact: true })
-      .getByText("Task move failed. Please try again.", { exact: true }),
-  ).toBeVisible();
+
+  const failure = page
+    .getByRole("region", { name: "Notifications alt+T", exact: true })
+    .getByText("Task move failed. Please try again.", { exact: true });
+
+  await expect(failure).toBeVisible();
+  const firstNotice = await failure.elementHandle();
   await expect(
     page.getByLabel("Submitted task moves", { exact: true }),
   ).toHaveText('[{"taskId":"call","status":"not_started","index":1}]');
@@ -296,18 +298,15 @@ test("a declined save restores the controlled list and announces failure", async
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Space");
   await expect(
-    page
-      .getByRole("region", { name: "Notifications alt+T", exact: true })
-      .getByText("Task move failed. Please try again.", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Task move failed. Please try again.", { exact: true }),
-  ).toHaveCount(1);
-  await expect(
     page.getByLabel("Submitted task moves", { exact: true }),
   ).toHaveText(
     '[{"taskId":"call","status":"not_started","index":1},{"taskId":"call","status":"not_started","index":1}]',
   );
+  await firstNotice?.waitForElementState("hidden");
+  await expect(
+    page.getByText("Task move failed. Please try again.", { exact: true }),
+  ).toHaveCount(1);
+  await expect(failure).toBeVisible();
   await expect(handle).toBeFocused();
 });
 

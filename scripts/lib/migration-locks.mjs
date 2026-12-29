@@ -7,6 +7,7 @@ import {
 } from "./migration-lock-state.mjs";
 import {
   ALTER_TABLE_RE,
+  countNewlines,
   hasIssueAndReason,
   hasIssueKey,
   leadingCommentLines,
@@ -41,6 +42,11 @@ export const LARGE_TABLES = Object.freeze({
     "one row per balance movement of every kept payout list, kept for good",
   "public.donors":
     "one row per donor in every tenant, added by giving, imports and merges",
+  "public.households": "one per household in every organization",
+  "public.household_members": "every membership, including ended intervals",
+  "public.org_profiles": "one per organization recorded in the CRM",
+  "public.org_contacts":
+    "every contact relationship, including ended intervals",
   "public.parties":
     "one row per person or organisation any record in a tenant names",
   "public.posted_gifts":
@@ -93,6 +99,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per audited action in every tenant, kept for the audit trail",
   "public.email_events":
     "one row per delivery event the mail provider reports, several per email sent",
+  "private.mail_frozen_messages":
+    "one row per newsletter copy and Support reply the platform sends, kept after its text is cleared",
   "public.stripe_connect_events":
     "every Stripe Connect webhook event with its payload, stored before it is processed",
   "public.staged_gift_audit_events":
@@ -172,10 +180,16 @@ export const LARGE_TABLES = Object.freeze({
     "one row per decision about a file row of a checked import plan",
   "public.imports_migration_held_rows":
     "one row per file row that is held for review in a checked import plan",
+  "public.imports_migration_uploads":
+    "one row per file that somebody starts to send for an import",
   "public.crm_audit_events":
     "one row per change to a CRM record, kept as its history",
+  "private.crm_audit_values":
+    "one pair of erasable snapshots per CRM audit event",
   "public.crm_person_receipts":
     "one row per person made by a call, added for every row of an import",
+  "public.crm_shared_mailboxes":
+    "one row per person who shares an e-mail address, added by an import beside its holder",
   "public.imports_migration_row_outcomes":
     "one row per file row an import has dealt with, kept as run evidence",
   "public.imports_migration_storage_holds":
@@ -401,18 +415,6 @@ const TYPED_LITERAL_RE = new RegExp(
 
 const STABLE_DEFAULT_RE =
   /^(?:(?:pg_catalog\s*\.\s*)?(?:now|transaction_timestamp|statement_timestamp)\s*\(\s*\)|(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIMESTAMP|LOCALTIME)(?:\s*\(\s*\d+\s*\))?)$/i;
-
-function countNewlines(text, from, to) {
-  let count = 0;
-
-  for (let k = from; k < to; k += 1) {
-    if (text[k] === "\n") {
-      count += 1;
-    }
-  }
-
-  return count;
-}
 
 function lineAt(piece, offset) {
   const lead = piece.text.length - piece.text.trimStart().length;

@@ -380,6 +380,10 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Finds nothing: the seed holds no partner whom a missionary removed from partners-only updates",
+    ["public.missionary_removed_update_readers(uuid[])"],
+  ],
+  [
     "Refused after finding the caller's domain: it is already active",
     [
       "public.activate_domain(uuid, text)",
@@ -514,9 +518,11 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
   [
     "Refused after finding the caller's import: the seeded import is in another phase",
     [
+      "public.confirm_import_addresses(uuid, text, text)",
       "public.resume_import(uuid, text, text)",
       "public.reverse_import(uuid, text, text)",
       "public.start_import_dry_run(uuid)",
+      "tenant_guard.confirm_import_addresses(uuid, uuid, text, text)",
       "tenant_guard.resume_import(uuid, uuid, text, text)",
       "tenant_guard.reverse_import(uuid, uuid, text, text)",
       "tenant_guard.start_import_dry_run(uuid, uuid)",

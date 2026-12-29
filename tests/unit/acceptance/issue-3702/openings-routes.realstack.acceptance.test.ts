@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
+import { serverEnv } from "@asym/env";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import {
@@ -64,6 +65,7 @@ import { FILES, OPENING_CALLS, callOpenings } from "./openings-harness";
 
 const SERVICE_KEY = vi.hoisted(() => {
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service-key";
+  process.env.UNSCANNED_FILE_UPLOADS_ENABLED = "true";
 
   return process.env.SUPABASE_SERVICE_ROLE_KEY;
 });
@@ -342,6 +344,57 @@ describe.skipIf(!ADMIN_URL)(
       });
     };
 
+    it("starts and checks no file while files can't be added, says so in the review, and still gives out a kept one", async () => {
+      await inOrg(async (org) => {
+        await send(PREPARE, await saving([]));
+        const keptId = await upload(org);
+        await send(FILE_CHECK, { fileId: keptId });
+        const kept = await send(FILE_KEEP, keeping(org, keptId));
+        expect(kept.status).toBe(200);
+        const waitingId = await upload(org);
+
+        const filesNow = async () => {
+          await role(db, null);
+
+          const { rows } = await db.query(
+            "SELECT id::TEXT AS id, status FROM private.stored_files WHERE tenant_id = $1 ORDER BY id",
+            [org.tenant],
+          );
+
+          return readRows(rows);
+        };
+
+        const before = await filesNow();
+
+        const closed = vi
+          .spyOn(serverEnv, "UNSCANNED_FILE_UPLOADS_ENABLED", "get")
+          .mockReturnValue(false);
+
+        try {
+          for (const response of [
+            await send(FILE, {
+              byteSize: LETTER.byteLength,
+              contentType: "application/pdf",
+            }),
+            await send(FILE_CHECK, { fileId: waitingId }),
+          ]) {
+            expect(response.status).toBe(409);
+            expect(refusedSchema.parse(await response.json()).code).toBe(
+              "file_uploads_closed",
+            );
+          }
+
+          await expect(filesNow()).resolves.toEqual(before);
+          await expect(review(org, 1)).resolves.toMatchObject({
+            filesCanBeAdded: false,
+          });
+          expect((await download(keptId)).status).toBe(200);
+        } finally {
+          closed.mockRestore();
+        }
+      });
+    });
+
     it("saves, takes the evidence, completes and opens the books with one entry", async () => {
       await inOrg(async (org, fund) => {
         const first = await saving([]);
@@ -373,6 +426,7 @@ describe.skipIf(!ADMIN_URL)(
         await send(PREPARE, await saving(lines));
         const unproven = await review(org, 2);
         expect(unproven).toMatchObject({
+          filesCanBeAdded: true,
           state: "open",
           attested: false,
           outsideBooks: "none",

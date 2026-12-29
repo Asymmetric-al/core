@@ -910,21 +910,32 @@ describe("AL-2671 N4 2a: the protected-action doorway (outbound-communications c
     expect(store.open).not.toHaveBeenCalled();
   });
 
-  it("does not offer donor claim recovery for a claim step on the staff surface", async () => {
-    const { selector } = newLinkSecrets();
-    const { csrf } = await opened(selector);
+  it.each([
+    ["staff", "/admin", "claim"],
+    ["staff", "/admin", "prove"],
+    ["missionary", "/missionary", "prove"],
+    ["donor", "", "password"],
+  ] as const)(
+    "keeps password recovery on the %s surface under %j for a refused %s step",
+    async (role, base, step) => {
+      vi.stubEnv("CORE_APP_BASE_PATH", base);
+      serving.role = role;
+      serving.surface = role === "donor" ? "donor_account" : role;
+      const { selector } = newLinkSecrets();
+      const { csrf } = await opened(selector);
 
-    const response = await press(
-      selector,
-      { csrf, step: "claim" },
-      { asym_doorway_csrf: csrf },
-    );
+      const response = await press(
+        selector,
+        { csrf, step },
+        { asym_doorway_csrf: csrf },
+      );
 
-    expect(response.status).toBe(410);
-    await expect(response.text()).resolves.toContain(
-      'href="/admin/forgot-password"',
-    );
-  });
+      expect(response.status).toBe(410);
+      await expect(response.text()).resolves.toContain(
+        `href="${base}/forgot-password"`,
+      );
+    },
+  );
 
   it("refuses a producer step without a live landing session", async () => {
     const { selector } = newLinkSecrets();

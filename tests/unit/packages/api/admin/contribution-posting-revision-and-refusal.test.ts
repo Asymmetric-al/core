@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import {
@@ -32,18 +33,7 @@ import { z } from "zod";
 
 const errorAnswer = z.looseObject({ error: z.string().optional() });
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const getAdminClient = vi.fn(() => {
   throw new Error("Unexpected service-role client");
@@ -735,5 +725,71 @@ describe("AL-2671 FR-103: an approval refused because the gift is already posted
     expect(
       isStaleContributionErrorMessage(WORDS_OF_A_SERVER_NOT_YET_REPLACED),
     ).toBe(true);
+  });
+});
+
+describe("ISM-20: Link donor refuses an archived donor without calling relink_staged_gift_donor", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    const rejected = transportFailures.splice(0);
+
+    if (rejected.length > 0) {
+      throw new AggregateError(rejected, "Unexpected offline request");
+    }
+  });
+
+  function tablesForArchivedChosenDonor() {
+    const base = tableTransport({ stagedUpdatedAt: PAGE_UPDATED_AT });
+
+    return async (
+      input: Request | URL | string,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      const asRequest =
+        input instanceof Request ? input : new Request(input, init);
+
+      const url = new URL(asRequest.url);
+
+      if (
+        url.pathname === "/rest/v1/donors" &&
+        url.searchParams.get("id")?.includes(NEW_DONOR_ID)
+      ) {
+        return Response.json({
+          id: NEW_DONOR_ID,
+          status: "archived",
+          tenant_id: TENANT_ID,
+        });
+      }
+
+      return await base(input, init);
+    };
+  }
+
+  it("answers 409 with 'That donor is archived. Choose another donor.' and does not call relink_staged_gift_donor", async () => {
+    const rpc = vi.fn();
+
+    useSession(tablesForArchivedChosenDonor(), rpc);
+
+    const response = await postAction({
+      contributionId: DONATION_ID,
+      stagedGiftId: STAGED_GIFT_ID,
+      actionType: "donor_relink",
+      sourceSurface: "contribution_hub",
+      expectedStagedGiftUpdatedAt: PAGE_UPDATED_AT,
+      reason: "Guest checkout gift from Ruth Ames",
+      confirmationToken: "confirm-relink-archived",
+      payload: { donorId: NEW_DONOR_ID },
+    });
+
+    expect(response.status).toBe(409);
+    const body = errorAnswer.parse(await response.json());
+    expect(body.error).toBe("That donor is archived. Choose another donor.");
+    expect(
+      rpc.mock.calls.some((call) => call[0] === "relink_staged_gift_donor"),
+    ).toBe(false);
   });
 });

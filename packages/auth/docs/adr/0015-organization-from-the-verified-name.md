@@ -311,6 +311,10 @@ counted the person's rows in every organization they hold one in.
     default and boneyard configurations; CI runs none (ruling-n3 Q12: N8
     decides). Every SQL step goes through the shared psql runner and is
     restored, the name's row with its own generation.
+    Note, 28 December 2026: since 2 December an organization's name refuses
+    every sign-in, so the specs that signed in there are removed. The proof
+    now checks that refusal and the operations sign-in, and restores only the
+    password it sets.
 
 ### Not here
 

@@ -696,7 +696,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       `select p.proname as name,
               array(select a from unnest(p.proargnames[1:p.pronargs]) as a) as args
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        where n.nspname = 'public' and p.proname ~ 'import'
+        where n.nspname in ('public', 'tenant_guard') and p.proname ~ 'import'
           and (p.proname ~ 'data_import|import_plan|import_review' or exists (
                 select from pg_proc g join pg_namespace o on o.oid = g.pronamespace
                  where o.nspname = 'tenant_guard' and g.proname = p.proname
@@ -741,23 +741,39 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_to: null,
         p_page: 1,
         p_page_size: 100,
+        p_upload_id: randomUUID(),
+        p_read_revision: 1,
+        p_profile_id: "staff-import",
+        p_profile_version: "2",
+        p_from_byte: 0,
+        p_received_bytes: 0,
+        p_file_sha256: "0".repeat(64),
+        p_generation: "1",
       }),
     );
 
     expect(functions.map(({ name }) => name)).toEqual([
+      "cancel_data_import_upload",
       "confirm_data_import",
+      "confirm_data_import_file_encoding",
       "finish_data_import_plan",
+      "finish_data_import_upload",
       "open_data_import_plan",
       "read_data_import",
+      "read_data_import_file",
+      "read_data_import_header",
       "read_data_import_outcomes",
       "read_data_import_plan",
       "read_data_import_problems",
       "read_data_imports",
       "record_data_import_columns",
       "record_data_import_file",
+      "record_data_import_upload_part",
+      "request_data_import_file_read",
       "request_data_import_plan",
       "stage_data_import_rows",
       "start_data_import",
+      "start_data_import_upload",
     ]);
 
     for (const { name, args } of functions) {

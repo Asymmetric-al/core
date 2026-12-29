@@ -5,6 +5,7 @@ import {
   MONTHLY_SUPPORT_LIMIT,
 } from "@asym/api/donate/recurring-contract";
 import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   isWorkerRecordNotSetUpError,
@@ -18,13 +19,7 @@ import {
   moneyProgress,
   MONEY_UNAVAILABLE,
 } from "@asym/missionary/components/money-units";
-import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-  EmptyDescription,
-} from "@asym/ui/components/shadcn/empty";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -36,12 +31,13 @@ import {
 } from "@asym/ui/components/shadcn/collapsible";
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { focusOn, useFocusHandoff } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import { z } from "zod";
 import { Calendar, ChevronRight, Clock, Repeat } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { formatCurrency, getRecurringStatusBadge } from "./donors-model";
 import { parseDisplayDate } from "./donors-page-dates";
@@ -51,6 +47,8 @@ import {
   smoothTransition,
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
+
+import type { Donor } from "./donor-types";
 
 const supportAnswer = z.object({
   support: z.array(MissionarySupportLine),
@@ -89,10 +87,12 @@ async function loadMonthlySupport(donorId: string) {
     );
   }
 
-  const answer = supportAnswer.safeParse(await response.json());
+  const answer = supportAnswer.safeParse(
+    await response.json().catch(() => null),
+  );
 
   if (!answer.success) {
-    throw new Error("Could not read monthly gifts.");
+    throw new Error("Could not read monthly gifts.", { cause: answer.error });
   }
 
   return {
@@ -139,15 +139,46 @@ function skippedGifts(line: MissionarySupportRow) {
     : null;
 }
 
-function MonthlySupportLines({ donorId }: { donorId: string }) {
+const pausedMonthlyReads = new WeakSet<Promise<unknown>>();
+
+function MonthlySupportLines({
+  donorId,
+  focusTrigger,
+}: {
+  donorId: string;
+  focusTrigger: () => boolean;
+}) {
   const { refusedNotSetUp } = useDonorsPageViewFields().status;
 
+  const queryKey = ["missionary", "monthly-support", donorId];
+
   const support = useQuery({
-    queryKey: ["missionary", "monthly-support", donorId],
+    ...useListLoadOptions(queryKey),
+    queryKey,
     queryFn: () => loadMonthlySupport(donorId),
   });
 
+  const { data, loadError, refreshError } = readKeptLoad(support);
   const refused = isWorkerRecordNotSetUpError(support.error);
+  const cache = useQueryClient().getQueryCache();
+  const { isPaused, isFetching } = support;
+  const query = isPaused || isFetching ? cache.find({ queryKey }) : undefined;
+
+  useEffect(() => {
+    if (isPaused && query?.promise) {
+      pausedMonthlyReads.add(query.promise);
+    }
+  }, [isPaused, query]);
+
+  const interrupted =
+    isPaused ||
+    (query?.promise !== undefined && pausedMonthlyReads.has(query.promise));
+
+  const noticeView = useFocusHandoff(focusTrigger);
+
+  const retry = () => {
+    support.refetch({ cancelRefetch: false }).catch(() => undefined);
+  };
 
   useEffect(() => {
     if (refused) {
@@ -155,22 +186,16 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
     }
   }, [refused, refusedNotSetUp]);
 
-  if (support.isPending) {
-    return <Skeleton className="h-16 w-full" />;
-  }
-
-  if (support.isError) {
+  if (loadError) {
     return (
-      <Alert variant="destructive">
+      <Alert ref={noticeView} variant="destructive">
         <AlertDescription>
-          {support.error.message}
+          {loadError.message}
           <Button
             type="button"
             variant="outline"
             disabled={support.isFetching}
-            onClick={() => {
-              support.refetch().catch(() => undefined);
-            }}
+            onClick={retry}
           >
             Retry
           </Button>
@@ -179,19 +204,42 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
     );
   }
 
-  if (support.data.lines.length === 0) {
-    return <p className="text-sm text-muted-foreground">No monthly gifts.</p>;
+  if (!data) {
+    return <Skeleton className="h-16 w-full" />;
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {support.data.truncated ? (
+      {refreshError || interrupted ? (
+        <div ref={noticeView}>
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh monthly gifts",
+              message:
+                "These are the monthly gifts loaded last. They may be out of date.",
+              onRetry: () => {
+                if (!support.isFetching) {
+                  retry();
+                }
+              },
+              retryLabel: support.isFetching ? "Trying again…" : "Retry",
+            }}
+          />
+        </div>
+      ) : null}
+      {data.lines.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No automatic monthly gifts to show.
+        </p>
+      ) : null}
+      {data.truncated ? (
         <p className="text-sm text-muted-foreground">
           Showing the newest {MONTHLY_SUPPORT_LIMIT} monthly gifts. This partner
           has more.
         </p>
       ) : null}
-      {support.data.lines.map((line, index) => (
+      {data.lines.map((line, index) => (
         <Card key={`${line.status}-${line.amount_cents}-${index}`}>
           <CardContent className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-foreground">
@@ -234,6 +282,7 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
 
 function MonthlySupport({ donorId }: { donorId: string }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   return (
     <Collapsible
@@ -243,6 +292,7 @@ function MonthlySupport({ donorId }: { donorId: string }) {
       data-testid="monthly-support"
     >
       <CollapsibleTrigger
+        ref={trigger}
         render={
           <Button variant="outline" className="self-start">
             Monthly gifts
@@ -254,20 +304,18 @@ function MonthlySupport({ donorId }: { donorId: string }) {
         }
       />
       <CollapsibleContent>
-        {open ? <MonthlySupportLines donorId={donorId} /> : null}
+        {open ? (
+          <MonthlySupportLines
+            donorId={donorId}
+            focusTrigger={() => focusOn(trigger.current)}
+          />
+        ) : null}
       </CollapsibleContent>
     </Collapsible>
   );
 }
 
-export function DonorsPageDetailRecurring() {
-  const view = useDonorsPageViewFields();
-  const { selected: selectedDonor } = view.donors;
-
-  if (!selectedDonor) {
-    return null;
-  }
-
+export function DonorsPageDetailRecurring({ donor }: { donor: Donor }) {
   return (
     <div className="flex flex-col gap-6">
       <motion.div
@@ -287,20 +335,12 @@ export function DonorsPageDetailRecurring() {
         </div>
       </motion.div>
 
-      <MonthlySupport donorId={selectedDonor.id} />
+      <MonthlySupport donorId={donor.id} />
 
-      {selectedDonor.recurring_donations.length === 0 ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Repeat />
-            </EmptyMedia>
-            <EmptyTitle>No other recurring pledges</EmptyTitle>
-            <EmptyDescription>
-              Check Monthly gifts above for this partner’s monthly support.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+      {donor.recurring_donations.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No recurring pledges to show.
+        </p>
       ) : (
         <motion.div
           variants={staggerContainer}
@@ -308,7 +348,8 @@ export function DonorsPageDetailRecurring() {
           animate="animate"
           className="flex flex-col gap-4"
         >
-          {selectedDonor.recurring_donations.map((recurring, i) => {
+          <h4 className="text-sm font-semibold text-foreground">Pledges</h4>
+          {donor.recurring_donations.map((recurring, i) => {
             const progress = moneyProgress(
               recurring.total_paid,
               recurring.currency,

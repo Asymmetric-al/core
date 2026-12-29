@@ -288,15 +288,8 @@ export function crmRecordsCountLabel(count: number, hasMore: boolean) {
 }
 
 const CRM_DONOR_REPORT_HINT =
-  "Downloads every donor's giving as CSV. Search and filters don't apply.";
+  "The CSV shows giving by donor. Search and filters don't apply.";
 
-/**
- * The report's scope is in a tooltip (hover or focus) and its description.
- * `compact` (phones) keeps the same name on an icon button. `unavailable`
- * says why there is nothing to download (records failed to load, or there
- * are none); the control then stays focusable but disabled, with that reason
- * as its tooltip and description.
- */
 function CrmDonorReportLink({
   compact = false,
   unavailable = null,
@@ -351,7 +344,10 @@ function CrmDonorReportLink({
         />
         <TooltipContent>{hint}</TooltipContent>
       </Tooltip>
-      <span id={hintId} className="sr-only">
+      <span
+        id={hintId}
+        className="sr-only order-last basis-full text-end text-xs text-balance text-muted-foreground any-pointer-coarse:not-sr-only"
+      >
         {hint}
       </span>
     </>
@@ -388,7 +384,7 @@ export function CrmBoardActions({ state }: { state: CrmRecordsGridState }) {
   const listFailed = state.tableError !== null && state.rows.length === 0;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2 any-pointer-coarse:contents">
       {listFailed ? null : (
         <CrmRefreshButton
           compact={isMobile}
@@ -506,6 +502,9 @@ function CrmRecordMobileRow({
   );
 }
 
+export const CRM_NO_MATCH_HINT =
+  "Try a different search or change your filters.";
+
 function CrmRecordsEmpty({
   filtered,
   onReset,
@@ -528,7 +527,7 @@ function CrmRecordsEmpty({
         </EmptyTitle>
         <EmptyDescription>
           {filtered
-            ? "No donors match this search or these filters."
+            ? CRM_NO_MATCH_HINT
             : "Donors appear here after their first gift or import."}
         </EmptyDescription>
       </EmptyHeader>
@@ -743,7 +742,7 @@ export function CrmRecordsGrid({
         toolbar={
           <>
             {isMobile ? (
-              <div className="flex w-full min-w-0 items-center gap-2">
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
                 {searchBox}
                 {refreshButton}
                 <CrmDonorReportLink compact unavailable={reportUnavailable} />
@@ -788,7 +787,7 @@ export function CrmRecordsGrid({
             ) : (
               // ms-auto pushes the actions right; a grow spacer before them
               // would only add a gap and wrap a filtered row at 1440px.
-              <div className="ms-auto flex flex-wrap items-center gap-2">
+              <div className="ms-auto flex flex-wrap items-center gap-2 any-pointer-coarse:justify-end">
                 {desktopStatus}
                 {refreshButton}
                 <CrmDonorReportLink unavailable={reportUnavailable} />

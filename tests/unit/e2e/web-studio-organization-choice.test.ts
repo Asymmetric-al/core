@@ -51,11 +51,11 @@ function fakeChooserPage() {
   }
 
   let cardShown = false;
-  let showCard!: () => void;
 
-  const failureCard = new Promise<void>((resolve) => {
-    showCard = resolve;
-  });
+  const {
+    promise: failureCard,
+    resolve: showCard,
+  }: PromiseWithResolvers<void> = Promise.withResolvers();
 
   let lookHeld: Promise<void> | undefined;
   let readyStateHeld: Promise<void> | undefined;
@@ -445,11 +445,9 @@ describe("chooseOrganization", () => {
 
   it("does not return while the case's whileChoosing steps are still running", async () => {
     const chooser = fakeChooserPage();
-    let release!: () => void;
 
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const choice = track(
       chooseOrganization(chooser.page, TENANTS.second, {
@@ -472,11 +470,9 @@ describe("chooseOrganization", () => {
   it("runs the steps a case takes while the choice is on its way after the click, then waits for the reload", async () => {
     const chooser = fakeChooserPage();
     const steps: string[] = [];
-    let release!: () => void;
 
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const choice = track(
       chooseOrganization(chooser.page, TENANTS.second, {
@@ -541,7 +537,6 @@ describe("chooseOrganization", () => {
 });
 
 const CHOICE_HELPER = "tests/e2e/helpers/web-studio.ts";
-const SWITCH_ON_PROOF = /(?:^|\/)n2-on-[^/]*\.spec\.ts$/;
 
 const ORGANIZATION_OPTION =
   /`\^?Open \$\{|\/\^Open |ORGANIZATION_NAME|organizationLabel|tenantNames|"Open (?:Harbor Light Mission|GiveHope Demo Organization)/;
@@ -604,7 +599,7 @@ describe("the Web Studio chooser in browser specs", () => {
     const offenders: string[] = [];
 
     for (const file of e2eSources()) {
-      if (file === CHOICE_HELPER || SWITCH_ON_PROOF.test(file)) {
+      if (file === CHOICE_HELPER) {
         continue;
       }
 

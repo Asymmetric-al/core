@@ -1,13 +1,12 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
-
 import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { isObjectValue } from "../../../apps/admin/lib/value-guards";
+import { isObjectValue, isString } from "../../../apps/admin/lib/value-guards";
 import {
   BasePayload,
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
+
+import type { FlattenedField } from "../../../apps/admin/node_modules/payload/dist/index.js";
 
 type PayloadConfig = Awaited<
   (typeof import("../../../apps/admin/payload.config"))["default"]
@@ -92,11 +91,128 @@ describe.each(collectionContracts)(
 );
 
 describe("Core CMS feature boundary", () => {
+  it("turns off Payload telemetry", () => {
+    expect(config.telemetry).toBe(false);
+  });
+
   it("does not introduce a shared instruction-management collection", () => {
     expect(config.llmInstructions).toBe(false);
     expect(config.collections.map(({ slug }) => slug)).not.toContain(
       "payload-llm-instructions",
     );
+  });
+});
+
+describe("the provider features Web Studio is built on (AL-1346)", () => {
+  const product = () =>
+    config.collections.filter(({ slug }) => !slug.startsWith("payload-"));
+
+  it("stores no files, trash, folders or joins in the provider", () => {
+    for (const collection of config.collections) {
+      expect(Boolean(collection.upload), collection.slug).toBe(false);
+      expect(Boolean(collection.trash), collection.slug).toBe(false);
+      expect(Boolean(collection.hierarchy), collection.slug).toBe(false);
+      expect(collection.joins, collection.slug).toEqual({});
+      expect(collection.polymorphicJoins, collection.slug).toEqual([]);
+    }
+  });
+
+  it("matches every group of a filter in every collection, after its own steps", async () => {
+    const { applyEveryFilterGroup } =
+      await import("../../../apps/admin/src/cms/tenancy/filter-groups");
+
+    expect(config.collections.map(({ slug }) => slug)).toEqual(
+      expect.arrayContaining([
+        "pages",
+        "payload-locked-documents",
+        "payload-preferences",
+      ]),
+    );
+
+    for (const { hooks, slug } of config.collections) {
+      expect(hooks.beforeOperation?.at(-1), slug).toBe(applyEveryFilterGroup);
+    }
+  });
+
+  it("has no globals, no second language and no renamed cookies", () => {
+    expect(config.globals).toEqual([]);
+    expect(config.localization).toBe(false);
+    expect(config.cookiePrefix).toBe("payload");
+  });
+
+  it("links one document per relationship and hides no field from its readers by a field rule", () => {
+    const seen: string[] = [];
+    const exceptions: string[] = [];
+
+    const visit = (fields: FlattenedField[], path: string) => {
+      for (const field of fields) {
+        const name = `${path}.${field.name}`;
+        seen.push(name);
+
+        const linksMany =
+          (field.type === "relationship" || field.type === "upload") &&
+          field.hasMany;
+
+        if (linksMany || ("access" in field && field.access?.read)) {
+          exceptions.push(name);
+        }
+
+        if ("flattenedFields" in field) {
+          visit(field.flattenedFields, name);
+        }
+
+        if (field.type === "blocks") {
+          for (const block of field.blocks) {
+            if (isString(block)) {
+              throw new TypeError(`Unresolved section: ${name}.${block}`);
+            }
+
+            visit(block.flattenedFields, `${name}.${block.slug}`);
+          }
+        }
+      }
+    };
+
+    for (const collection of product()) {
+      visit(collection.flattenedFields, collection.slug);
+    }
+
+    expect(seen).toEqual(
+      expect.arrayContaining([
+        "navigation.items.page",
+        "pages.layout.hero.backgroundImage",
+      ]),
+    );
+    expect(exceptions).toEqual([]);
+  });
+
+  it("signs nobody in with a password or a key of the provider's own", () => {
+    const people = config.collections.find(
+      ({ slug }) => slug === "principal-links",
+    );
+
+    expect(people?.auth).toMatchObject({ disableLocalStrategy: true });
+    expect(people?.auth.useAPIKey).toBeFalsy();
+    expect(people?.flattenedFields.map(({ name }) => name)).not.toContain(
+      "sessions",
+    );
+  });
+
+  it("installs no import, export or nested page plugin, and no client package of the provider", async () => {
+    const { readFileSync } = await import("node:fs");
+    const manifest = readFileSync("apps/admin/package.json", "utf-8");
+
+    expect(
+      [...manifest.matchAll(/"@payloadcms\/([^"]+)"/g)]
+        .map(([, name = ""]) => name)
+        .sort(),
+    ).toEqual([
+      "db-postgres",
+      "email-resend",
+      "next",
+      "richtext-lexical",
+      "ui",
+    ]);
   });
 });
 
@@ -181,17 +297,6 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
     expect(jobs?.enabled).not.toBe(true);
     expect(jobs?.autoRun).toBeUndefined();
   });
-
-  it("keeps the retired prototype public CMS and Payload GraphQL route directories absent from apps/admin after WP6 part 2a", () => {
-    expect(existsSync(path.resolve("apps/admin/app/api/cms/public"))).toBe(
-      false,
-    );
-    expect(
-      existsSync(
-        path.resolve("apps/admin/app/(payload)/web-studio/api/graphql"),
-      ),
-    ).toBe(false);
-  });
 });
 
 describe("Payload's document locks stay inside the organization (AL-2675, council C3 and round 2 CR2)", () => {
@@ -208,7 +313,6 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
       (collection) => collection.slug === "payload-locked-documents",
     );
 
-    expect(locks).toBeDefined();
     assert.isDefined(locks);
     const { access } = locks;
     assert.isDefined(access.create);
@@ -245,11 +349,40 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     const { readFileSync } = await import("node:fs");
     const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf-8");
     expect(layout).toContain("serverFunctions: webStudioServerFunctions");
+    expect(layout).toContain("runNamedServerFunction(args, ");
+    expect(layout.match(/handleServerFunctions\(/g)).toHaveLength(1);
 
     const { webStudioServerFunctions } =
       await import("../../../apps/admin/src/cms/web-studio-server-functions");
 
     expect(Object.keys(webStudioServerFunctions)).toEqual(["form-state"]);
+  });
+
+  it("uses every server function of the provider but those for scheduling and a second language", async () => {
+    const { readFileSync } = await import("node:fs");
+
+    const { WEB_STUDIO_SERVER_FUNCTIONS } =
+      await import("../../../apps/admin/src/cms/web-studio-server-function");
+
+    const registry = readFileSync(
+      "apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js",
+      "utf-8",
+    );
+
+    const provided = [...registry.matchAll(/^ {2}'?([a-z-]+)'?: \w+,?$/gm)].map(
+      ([, name = ""]) => name,
+    );
+
+    expect(provided).toEqual(
+      expect.arrayContaining([...WEB_STUDIO_SERVER_FUNCTIONS]),
+    );
+    expect(
+      provided.filter((name) => !WEB_STUDIO_SERVER_FUNCTIONS.has(name)),
+    ).toEqual([
+      "copy-data-from-locale",
+      "get-upcoming-scheduled-publish",
+      "schedule-publish",
+    ]);
   });
 
   it("schedules no publication: the schedule-publish function queues jobs on publish permission alone", () => {

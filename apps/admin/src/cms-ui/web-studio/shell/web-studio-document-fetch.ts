@@ -36,6 +36,10 @@ import {
   EDITOR_LEFT_HEADER,
 } from "../../../cms/editor-calls";
 import {
+  isDocumentCreate,
+  sendDocumentCreate,
+} from "./web-studio-document-create";
+import {
   documentSaveOf,
   refuseDocumentSave,
   sendDocumentSave,
@@ -144,7 +148,6 @@ function savedText(init: RequestInit | undefined): string | null {
   return isString(text) ? text : null;
 }
 
-/** The method a call is made with: its init's, else its request's, else GET. */
 function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return (
     init?.method ?? (input instanceof Request ? input.method : "GET")
@@ -339,6 +342,26 @@ export function installWebStudioDocumentFetch(
             : (signal ?? init?.signal),
       });
 
+    const sendOther = () => {
+      if (
+        !isChange ||
+        !isDocumentCreate(requestMethod(input, init), pathname)
+      ) {
+        return sendWith(headers);
+      }
+
+      return sendDocumentCreate({
+        request: new Request(input instanceof Request ? input : url, {
+          ...init,
+          headers,
+        }),
+        location: target.location,
+        scope,
+        send,
+        refused,
+      });
+    };
+
     const answered = save
       ? sendDocumentSave(
           save,
@@ -347,7 +370,7 @@ export function installWebStudioDocumentFetch(
           sendWith,
           withoutMessage,
         )
-      : sendWith(headers);
+      : sendOther();
 
     const settled = answered.then((response) => {
       if (isChange && response.status === 401) {

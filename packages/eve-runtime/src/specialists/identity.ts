@@ -12,7 +12,7 @@ import type { RequestSessionClient } from "@asym/api/shared/request-session-clie
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 export function resolveEveSpecialistIdentity(
   snapshot: EveSessionAuthSnapshot | null,
