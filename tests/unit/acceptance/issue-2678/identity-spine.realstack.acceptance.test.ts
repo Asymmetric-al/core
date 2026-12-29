@@ -171,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("the donor Party contract after r5b (W5-R2, amended; D-18: r5b drops donors_fill_party_after_insert_temp and sets donors.party_id NOT NULL)", () => {
-      it("D-18 (AL-2678 r5b drops donors_fill_party_after_insert_temp and its function; AL-2678 worker-keys expand drops zz_wp5_assignment_key_{insert,update} once commands write ministry_assignment_id directly; AL-2681 donor giving zero rows adds donors_donor_giving and donors_donor_giving_delete; AL-2686 WP13 people adds import_person_touch_ministry_assignment_id and import_person_touch_self; AL-2671 CRM kept giving adds donors_crm_giving and donors_crm_giving_update): the provenance trigger zy_donor_email_provenance, an AFTER ROW definer owned by postgres that writes only private.donor_email_provenance, the two donor giving triggers, definers owned by postgres that write only private.donor_giving and name no Party, the two import touch triggers, AFTER ROW definers owned by postgres that write only private.import_bindings, and the two CRM kept giving triggers, AFTER definers owned by postgres that only refresh private.crm_donor_giving, are the only triggers on donors", async () => {
+      it("D-18 (AL-2678 r5b drops donors_fill_party_after_insert_temp and its function; AL-2678 worker-keys expand drops zz_wp5_assignment_key_{insert,update} once commands write ministry_assignment_id directly; AL-2681 donor giving zero rows adds donors_donor_giving and donors_donor_giving_delete; AL-2686 WP13 people adds import_person_touch_ministry_assignment_id and import_person_touch_self; AL-2671 CRM kept giving adds donors_crm_giving and donors_crm_giving_update; AL-570 adds donors_record_party_kind to record donor facts and refuse households): the provenance trigger zy_donor_email_provenance, an AFTER ROW definer owned by postgres that writes only private.donor_email_provenance, the two donor giving triggers, definers owned by postgres that write only private.donor_giving and name no Party, the two import touch triggers, AFTER ROW definers owned by postgres that write only private.import_bindings, and the two CRM kept giving triggers, AFTER definers owned by postgres that only refresh private.crm_donor_giving, plus the AFTER ROW party kind trigger, are the only triggers on donors", async () => {
         const r =
           await db.query(`select t.tgname, t.tgtype, p.prosecdef, pg_get_userbyid(p.proowner) owner, p.proconfig
         from pg_trigger t join pg_proc p on p.oid = t.tgfoid
@@ -202,6 +202,13 @@ describe.skipIf(!ADMIN_URL)(
           {
             tgname: "donors_donor_giving_delete",
             tgtype: 11,
+            prosecdef: true,
+            owner: "postgres",
+            proconfig: ['search_path=""'],
+          },
+          {
+            tgname: "donors_record_party_kind",
+            tgtype: 21,
             prosecdef: true,
             owner: "postgres",
             proconfig: ['search_path=""'],
