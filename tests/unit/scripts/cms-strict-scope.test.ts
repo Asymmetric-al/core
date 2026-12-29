@@ -681,3 +681,13 @@ test("strict scope fixtures and people run only when CMS_LOCAL_STRICT=1", async 
     "donor",
   ]);
 });
+
+test("auth-mail Playwright config leaves browser channel unset", async () => {
+  vi.stubEnv("PLAYWRIGHT_CHROME_CHANNEL", "chrome");
+  vi.resetModules();
+
+  const { default: config } =
+    await import("../../../playwright.auth-mail.config");
+
+  expect(config.use?.channel).toBeUndefined();
+});

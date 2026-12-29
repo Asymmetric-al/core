@@ -31,7 +31,12 @@ test(
       {
         type: "gap",
         description:
-          "#1410 — the editor selects an organization and can open either website by document ID.",
+          "#1356 — name and menu around the page are not compared for visitors yet.",
+      },
+      {
+        type: "gap",
+        description:
+          "#1410 — choosing a website in the list and in the link picker comes with #1410.",
       },
       {
         type: "gap",

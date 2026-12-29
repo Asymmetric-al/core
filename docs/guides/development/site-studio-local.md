@@ -58,6 +58,8 @@ coverage. Use the existing scope helpers in `tests/e2e/helpers/cms-scope.ts`.
 Run `CMS_LOCAL_STRICT=1 bun run cms:local:seed` (or `CMS_LOCAL_STRICT=1 bun run cms:fixtures`)
 to add the strict journey people, domain, pictures and pages manually; the strict
 runner seeds them itself.
+Visitor checks do not compare the website name and menu around the page yet (comes with #1356).
+Choosing a website in the list and in the link picker comes with #1410.
 
 `cms:local:reset` resets the local Supabase database for this checkout. It does
 not target hosted databases. Commands are noninteractive.

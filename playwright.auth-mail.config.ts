@@ -201,7 +201,6 @@ export default defineConfig({
     ...failureSummaryReporters(repositoryRoot).map((file): [string] => [file]),
   ],
   use: {
-    channel: process.env.PLAYWRIGHT_CHROME_CHANNEL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     navigationTimeout: 300_000,
