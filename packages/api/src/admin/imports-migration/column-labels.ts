@@ -1,6 +1,6 @@
 import { offeredBlankTokens } from "@asym/lib/import/cells";
 
-export const PROPOSED_AS = ["same_name", "suggested"] as const;
+export const PROPOSED_AS = ["same_name", "remembered", "suggested"] as const;
 
 export type ProposedAs = (typeof PROPOSED_AS)[number];
 

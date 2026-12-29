@@ -52,6 +52,7 @@ export const IMPORT_WORDS = {
 } as const;
 
 export const LABEL_WORDS: Readonly<Record<ColumnLabel, string>> = {
+  remembered: "Remembered",
   same_name: "Same name",
   suggested: "Suggested — review required",
   chosen: "Chosen by you",
