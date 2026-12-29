@@ -741,6 +741,84 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
       }
     }));
 
+  it("ranks reordered multiword names first ahead of more than 150 newer people with the same surname", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        `insert into parties(tenant_id,display_name,party_kind,party_kind_source,updated_at)
+         select $1,'Maria Hoffmann','person','staff',now()+interval '1 day' from generate_series(1,160)`,
+        [id.TA],
+      );
+      const target = crypto.randomUUID();
+      const hidden = crypto.randomUUID();
+      const aliased = crypto.randomUUID();
+      await db.query(
+        `insert into parties(id,tenant_id,display_name,public_alias,security_level,party_kind,party_kind_source,updated_at)
+         values ($1,$4,'John Hoffmann',null,'standard','person','staff',now()-interval '1 day'),
+                ($2,$4,'John Hoffmann','Coastal Worker','restricted','person','staff',now()+interval '2 days'),
+                ($3,$4,'Hidden Person','Clementine Hoffmann','restricted','person','staff',now()-interval '1 day')`,
+        [target, hidden, aliased, id.TA],
+      );
+
+      for (const term of ["Hoffmann, John", "Hoffmann John"]) {
+        const hits = await search(term);
+        expect(hits[0], term).toMatchObject({ party_id: target });
+        expect(hits, term).not.toContainEqual(
+          expect.objectContaining({ party_id: hidden }),
+        );
+      }
+
+      for (const term of ["Hoffmann, Clementine", "Hoffmann Clementine"]) {
+        const hits = await search(term);
+        expect(hits[0], term).toMatchObject({
+          party_id: aliased,
+          display_name: "Clementine Hoffmann",
+        });
+      }
+
+      await expect(search("Person, Hidden")).resolves.toEqual([]);
+      await expect(search("Hoffmann, Hidden")).resolves.not.toContainEqual(
+        expect.objectContaining({ party_id: aliased }),
+      );
+    }));
+
+  it("orders similar spellings by word similarity ahead of newer changes, using aliases for protected people", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        `insert into parties(tenant_id,display_name,party_kind,party_kind_source,updated_at)
+         select $1::uuid,'Maria Hoffmann','person','staff',now()+interval '1 day' from generate_series(1,160)
+         union all
+         select $1::uuid,'Gwen Hoffmann','person','staff',now()+interval '1 day' from generate_series(1,5)
+         union all
+         select $1::uuid,'Clem Hoffmann','person','staff',now()+interval '1 day' from generate_series(1,5)`,
+        [id.TA],
+      );
+      const target = crypto.randomUUID();
+      const aliased = crypto.randomUUID();
+      const hidden = crypto.randomUUID();
+      await db.query(
+        `insert into parties(id,tenant_id,display_name,public_alias,security_level,party_kind,party_kind_source,updated_at)
+         values ($1,$4,'Gwendolyn Hoffmann',null,'standard','person','staff',now()-interval '1 day'),
+                ($2,$4,'Secret Person','Clementine Hoffmann','restricted','person','staff',now()-interval '1 day'),
+                ($3,$4,'Gwendolyn Hoffmann','Gwen Hoffmann','high_risk','person','staff',now()+interval '2 days')`,
+        [target, aliased, hidden, id.TA],
+      );
+
+      const hits = await search("Gwendlyn Hoffmann");
+      expect(hits[0]).toMatchObject({ party_id: target });
+
+      const aliasHits = await search("Clemntine Hoffmann");
+      expect(aliasHits[0]).toMatchObject({
+        party_id: aliased,
+        display_name: "Clementine Hoffmann",
+      });
+
+      await db.query(
+        "update parties set display_name='Gwendlyn Hoffmann',updated_at=now()+interval '3 days' where id=$1",
+        [hidden],
+      );
+      await expect(search("Gwendlyn Hoffmann")).resolves.toEqual(hits);
+    }));
+
   it("skips longer terms without trigrams but keeps pairs and mixed terms", () =>
     seeded(async (id, search) => {
       await db.query("update parties set display_name=$1 where id=$2", [

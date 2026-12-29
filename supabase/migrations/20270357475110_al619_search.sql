@@ -90,6 +90,11 @@ BEGIN ATOMIC
            OR (fuzzy AND label OPERATOR(extensions.%>) term))
         LIMIT t.slots
       ) hit LIMIT 128)
+      || ARRAY(SELECT hit.id FROM tiers t CROSS JOIN LATERAL (
+        SELECT id FROM names WHERE archived = t.archived AND fuzzy AND term ~ '[ ,''’-]'
+          AND authz.crm_search_name_keys(label) @> pg_catalog.string_to_array('^' || pg_catalog.regexp_replace(pg_catalog.btrim(term,' ,''’-'),'[^[:alnum:]]+','|^','g'),'|')
+        LIMIT t.slots
+      ) hit LIMIT 128)
       || ARRAY(SELECT id FROM names WHERE named AND id = ANY(p_recent_ids))
     )
   ), contact_pool AS MATERIALIZED (
@@ -135,6 +140,7 @@ BEGIN ATOMIC
      WHERE pg_catalog.strpos(field.value, field.needle) > 0
   ), ranked AS (
     SELECT DISTINCT ON (m.id) m.id, m.email_id, m.phone_id, m.recent, m.archived, m.touched,
+           m.value, m.needle,
            CASE WHEN m.value = m.needle THEN 0
                 WHEN m.name_prefix AND pg_catalog.starts_with(m.value,m.needle) THEN 1
                 WHEN m.name_prefix THEN 2
@@ -144,7 +150,9 @@ BEGIN ATOMIC
      ORDER BY m.id, priority, m.email_id IS NULL AND m.phone_id IS NULL DESC, m.email_id NULLS LAST
   )
   SELECT r.id, r.email_id, r.phone_id FROM ranked r
-   ORDER BY r.recent NULLS LAST, r.archived, r.priority, r.touched DESC NULLS LAST, r.id
+   ORDER BY r.recent NULLS LAST, r.archived, r.priority,
+            CASE WHEN r.priority = 4 THEN extensions.word_similarity(r.needle, r.value) END DESC NULLS LAST,
+            r.touched DESC NULLS LAST, r.id
    LIMIT p_limit;
 END;
 
