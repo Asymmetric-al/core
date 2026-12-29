@@ -1391,6 +1391,38 @@ describe("DataGridSearch", () => {
     expect(input.getAttribute("enterkeyhint")).toBe("search");
     expect(screen.getAllByRole("button", { name: /clear/i })).toHaveLength(1);
   });
+
+  it("cancels a waiting debounced search when cleared within the delay", () => {
+    vi.useFakeTimers();
+
+    try {
+      const onValueChange = vi.fn();
+
+      render(
+        <DataGridSearch
+          label="Search people"
+          value=""
+          onValueChange={onValueChange}
+          debounceMs={250}
+        />,
+      );
+
+      const input = screen.getByRole("searchbox", { name: "Search people" });
+      fireEvent.change(input, { target: { value: "may" } });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(onValueChange).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith("");
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 test("reports the first visible card for a shareable page cursor", () => {
