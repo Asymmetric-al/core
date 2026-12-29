@@ -19738,6 +19738,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      begin_login_confirmation: {
+        Args: {
+          p_landing_digest: string | null;
+          p_lease_token: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
+        };
+        Returns: boolean;
+      };
       begin_payment_account_onboarding: {
         Args: {
           p_legal_entity_id: string | null;
@@ -23400,6 +23411,15 @@ export type Database = {
           p_content: string | null;
           p_dispatch_request_id: string | null;
           p_fencing_token: number | null;
+        };
+        Returns: Json;
+      };
+      open_login_confirmation: {
+        Args: {
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };

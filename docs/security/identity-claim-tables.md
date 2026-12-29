@@ -275,3 +275,15 @@ rules allow.
   profile, before the address is confirmed. It asks and changes under the lock
   of the login's row, so it changes nothing for a confirmed login, however late
   the call arrives.
+- `private.login_confirmation_attempts` holds one reserved signup attempt per
+  login. It stores the login ID, link ID, start and confirmation deadline.
+  It holds no credential. RLS is enabled and forced. The browser roles and
+  service role have no table privileges. Removing the login or link removes
+  the row. A newer attempt replaces it.
+- `tenant_guard.login_confirmation` requires the original live landing, including
+  the same invitation if any. The private helper verifies the login reservation
+  and an unconfirmed login with no password before recording the attempt. A
+  retry requires confirmation within that reservation, a provider sign-in and
+  no password. Storing the session changes the seal and ends this path. A
+  rollback waits for writers and refuses to remove a live attempt on the first
+  seal, even if the registration did not name giving history.

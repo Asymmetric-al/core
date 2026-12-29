@@ -640,6 +640,85 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("only the reserved, unconfirmed recipient can start a retry on the same live landing", () =>
+      inCase(async () => {
+        const held = await hold({ seal_version: "2" });
+        const user = key("U");
+
+        const reserve = await act(
+          "service_role",
+          {},
+          `select public.reserve_login_finish('${user}') as r`,
+        );
+
+        const token = readText(readRow(readColumn(reserve.rows[0], "r")).token);
+        const args = `'${held.selector}', 'donor_account', ${hex(held.landing)}, 0`;
+
+        const begin = (lease = token, role = "service_role") =>
+          act(
+            role,
+            {},
+            `select public.begin_login_confirmation(${args}, '${user}', '${lease}') as r`,
+          );
+
+        const open = (keys = args, role = "service_role") =>
+          act(
+            role,
+            {},
+            `select public.open_login_confirmation(${keys})->>'status' as r`,
+          );
+
+        for (const role of ["anon", "authenticated"]) {
+          expect((await begin(token, role)).code).toBe("42501");
+          expect((await open(args, role)).code).toBe("42501");
+        }
+
+        expect((await begin()).rows).toEqual([{ r: false }]);
+        expect((await open()).rows).toEqual([{ r: "refused" }]);
+        await db.query(
+          "update auth.users set email_confirmed_at=null where id=$1",
+          [user],
+        );
+        expect((await begin(randomUUID())).rows).toEqual([{ r: false }]);
+        expect((await begin()).rows).toEqual([{ r: true }]);
+        expect((await open()).rows).toEqual([{ r: "refused" }]);
+        await db.query(
+          "update auth.users set email_confirmed_at=clock_timestamp() where id=$1",
+          [user],
+        );
+        expect((await open()).rows).toEqual([{ r: "refused" }]);
+        await db.query(
+          "update auth.users set last_sign_in_at=clock_timestamp() where id=$1",
+          [user],
+        );
+        expect((await open()).rows).toEqual([{ r: "retry" }]);
+        expect((await begin()).rows).toEqual([{ r: false }]);
+
+        for (const wrong of [
+          args.replace("donor_account", "staff"),
+          args.replace(held.selector, secret()),
+          args.replace(hex(held.landing), hex(randomBytes(32))),
+          args.replace(/0$/, "1"),
+        ]) {
+          expect((await open(wrong)).rows).toEqual([{ r: "refused" }]);
+        }
+
+        await db.query(
+          "update auth.users set encrypted_password='already set' where id=$1",
+          [user],
+        );
+        expect((await open()).rows).toEqual([{ r: "refused" }]);
+        await db.query(
+          "update auth.users set encrypted_password='' where id=$1",
+          [user],
+        );
+        await db.query(
+          "update public.protected_action_links set seal_version=3 where selector=$1",
+          [held.selector],
+        );
+        expect((await open()).rows).toEqual([{ r: "refused" }]);
+      }));
+
     it("reserves a login for thirty seconds from the first moment, for one request at a time and for the service key alone", () =>
       inCase(async () => {
         const reserve = async (role = "service_role") => {
@@ -758,6 +837,10 @@ describe.skipIf(!ADMIN_URL)(
           [
             [
               FUNCTION,
+              "begin_login_confirmation",
+              "open_login_confirmation",
+              "login_confirmation",
+              "login_confirmation_attempt",
               "issue_registration_link",
               "link_names_giving_history",
               "reserve_login_finish",
@@ -778,6 +861,17 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows).toEqual([
           {
+            fn: "private.login_confirmation_attempt(uuid, uuid, uuid)",
+            definer: true,
+            owner: "postgres",
+            executes: ["postgres", "tenant_guard"],
+          },
+          {
+            fn: "public.begin_login_confirmation(text, text, bytea, bigint, uuid, uuid)",
+            definer: false,
+            ...ownedByPostgres,
+          },
+          {
             fn: `public.${FUNCTION}(text, bytea, bigint, uuid, bytea)`,
             definer: false,
             ...ownedByPostgres,
@@ -793,6 +887,11 @@ describe.skipIf(!ADMIN_URL)(
             ...ownedByPostgres,
           },
           {
+            fn: "public.open_login_confirmation(text, text, bytea, bigint)",
+            definer: false,
+            ...ownedByPostgres,
+          },
+          {
             fn: "public.reserve_login_finish(uuid)",
             definer: true,
             ...ownedByPostgres,
@@ -805,6 +904,11 @@ describe.skipIf(!ADMIN_URL)(
           },
           {
             fn: "tenant_guard.issue_registration_link(uuid, bigint, uuid, text, text, bytea, bytea, integer)",
+            definer: true,
+            ...ownedByGuard,
+          },
+          {
+            fn: "tenant_guard.login_confirmation(uuid, text, text, bytea, bigint, uuid, uuid)",
             definer: true,
             ...ownedByGuard,
           },

@@ -1,8 +1,10 @@
 import {
+  beginLoginConfirmation,
   extendLinkIssuanceLease,
   releaseLinkIssuanceLease,
   reserveLoginFinish,
 } from "../identity/protected-links";
+import type { LandingKey } from "../identity/protected-links";
 
 const RESERVED_SECONDS = 30;
 const ANSWER_LIMIT_MS = 10_000;
@@ -11,6 +13,7 @@ const SAVE_LIMIT_MS = 15_000;
 export interface LoginReservation {
   passwordChosen: boolean | null;
   keep: () => Promise<boolean>;
+  beginConfirmation: (key: LandingKey) => Promise<boolean>;
   saveStarted: () => void;
   saveAnswered: () => void;
   release: () => Promise<void>;
@@ -64,6 +67,12 @@ export async function reserveLogin(
 
   return {
     passwordChosen: lease.passwordChosen,
+    async beginConfirmation(key) {
+      const askedAt = performance.now();
+      const ready = await beginLoginConfirmation(key, userId, token);
+
+      return ready && performance.now() - askedAt <= ANSWER_LIMIT_MS;
+    },
     async keep() {
       const askedAt = performance.now();
 

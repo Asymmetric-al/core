@@ -345,6 +345,8 @@ beforeEach(() => {
       },
       extendLinkIssuanceLease: h.keep,
       releaseLinkIssuanceLease: h.release,
+      beginLoginConfirmation: async (key, userId, token) =>
+        key.selector === SELECTOR && userId === USER.id && token === LEASE,
       resetUnconfirmedLogin: h.reset,
     },
     async (input: RequestInfo | URL, init?: RequestInit) => {

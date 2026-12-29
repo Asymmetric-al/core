@@ -295,6 +295,47 @@ export function registrationStack() {
   const land = (who: Browser, link: Link, password: string) =>
     post(who, link, { step: "password", password });
 
+  async function interruptSessionStorage(
+    owner: Browser,
+    link: Link,
+    first: string,
+    when: "before" | "after",
+  ) {
+    const provider = globalThis.fetch;
+    let stopped: Response;
+    let attempts = 0;
+    let saves = 0;
+
+    try {
+      globalThis.fetch = async (input, init) => {
+        const request = new Request(input, init);
+        const { pathname } = new URL(request.url);
+
+        if (pathname.endsWith("/rpc/stash_protected_landing_session")) {
+          attempts += 1;
+
+          if (when === "after") {
+            await provider(input, init);
+          }
+
+          return Response.json({ message: "interrupted" }, { status: 503 });
+        }
+
+        if (request.method === "PUT" && pathname === "/auth/v1/user") {
+          saves += 1;
+        }
+
+        return await provider(input, init);
+      };
+
+      stopped = await land(owner, link, first);
+    } finally {
+      globalThis.fetch = provider;
+    }
+
+    return { stopped, attempts, saves };
+  }
+
   async function submitPassword(
     who: Browser,
     link: Link,
@@ -454,6 +495,7 @@ export function registrationStack() {
     press,
     land,
     submitPassword,
+    interruptSessionStorage,
     signsIn,
     linkStatus,
     squatted,

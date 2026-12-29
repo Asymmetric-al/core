@@ -77,9 +77,10 @@ person meets changes: the provider's mail, the browser's sign-up,
    landing issued before it; a save whose advance fails twice reads as
    unconfirmed, never as done. A registration link ends once its login is
    confirmed by any route, at the press, the seal, and the read and opening of
-   a landing that does not yet hold the verified session; a landing that holds
-   it can still be tried again, because the provider confirmed the login when
-   that landing redeemed its token. A confirmation needs a sealed landing. The
+   a landing that does not yet hold the verified session. The one exception
+   is the reserved signup attempt described below. It applies only to the
+   same live landing while the login has no password. A landing holding a
+   verified session can still be tried again. A confirmation needs a sealed landing. The
    issuance lease is extended only after its row is locked, by the clock read
    then. Every refusal reads the same page. Every call
    reads the clock after it holds the link's row, compares verifier digests in
@@ -496,9 +497,33 @@ submission for that login, from the registration or from an invitation, gets
 the page again with "We’re still finishing your account. Try again in a
 moment." and uses nothing.
 
+Before Auth confirms the address, Core records which landing holds the
+reservation. It can do this only for an unconfirmed login with no password.
+If recording fails, the provider token stays unused. Only the latest attempt
+for that login counts, even across organizations.
+
 The server keeps the verified session on the landing before it saves a
 password. If the database reply is lost, it can recognize its own write
 by reading the same sealed session for the same person on that landing.
+If no write succeeded, the person can still submit the original form, even
+if the error page never arrived. Core sends no additional cookie, secret
+or email. The only browser identifier remains the original random landing ID,
+with the same host, path, expiry and terminal clearing rules (ADR-0025).
+
+On that retry Core checks the original issuance, surface, organization,
+host, epoch, address, expiry and any invitation again. Auth must have
+confirmed that login during the recorded reservation and recorded a sign-in
+since the attempt began. The login must still have no password. Under a
+fresh reservation the server checks the same conditions again. It uses
+Auth’s recovery token exchange internally for that existing login, checking
+the recipient before and after verification. No recovery link is issued to
+the browser or mailbox. The ordinary recovery route still requires active
+membership. A different registration, an existing confirmed account and
+an invitation for an existing login cannot use this path.
+
+Once a session is stored, the attempt can no longer be used. The ordinary
+password, sign-out, claim and invitation checks still run. The claim uses
+the same one-time link and only while its landing is open (ADR-0215).
 
 If Auth refuses a password, the person can choose another. If its answer
 is lost, the reservation lasts until it expires. On the next attempt the

@@ -522,6 +522,7 @@ export interface LandingKey {
   surface: ProtectedSurface;
   landingDigest: Buffer;
   nameGeneration: number;
+  resumingConfirmation?: boolean;
 }
 
 const landingArgs = (key: LandingKey) => ({
@@ -573,7 +574,46 @@ export async function readProtectedLanding(
   return { status: "refused" };
 }
 
+export async function beginLoginConfirmation(
+  key: LandingKey,
+  recipientUserId: string,
+  leaseToken: string,
+): Promise<boolean> {
+  const prepared = await callLinks("begin_login_confirmation", {
+    ...landingArgs(key),
+    p_recipient_user_id: recipientUserId,
+    p_lease_token: leaseToken,
+  });
+
+  return z.literal(true).safeParse(prepared).success;
+}
+
+export async function openLoginConfirmation(key: LandingKey) {
+  const answer = await answerOf("open_login_confirmation", landingArgs(key));
+
+  if (answer.status === "refused") {
+    return null;
+  }
+
+  const { kind, surface } = answer;
+  const recipientUserId = text(answer.recipient_user_id);
+  const sealed = base64Bytes(answer.sealed_credential);
+
+  if (
+    answer.status !== "retry" ||
+    (kind !== "registration" && kind !== "invitation") ||
+    surface !== key.surface ||
+    !recipientUserId ||
+    !sealed
+  ) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return { status: "retry" as const, recipientUserId, sealed, kind, surface };
+}
+
 export type LandingOpening =
+  | { status: "retry"; recipientUserId: string; sealed: Buffer }
   | {
       status: "sealed";
       recipientUserId: string;
@@ -588,12 +628,24 @@ export async function openProtectedLanding(
   key: LandingKey,
   kind: string,
 ): Promise<LandingOpening> {
+  if (key.resumingConfirmation) {
+    const retry = await openLoginConfirmation(key);
+
+    if (retry) {
+      return retry.kind === kind ? retry : { status: "refused" };
+    }
+  }
+
   const answer = await answerOf("open_protected_landing", {
     ...landingArgs(key),
     p_kind: kind,
   });
 
   const recipientUserId = text(answer.recipient_user_id);
+
+  if (key.resumingConfirmation && answer.status === "sealed") {
+    return { status: "refused" };
+  }
 
   if (answer.status === "sealed" || answer.status === "session") {
     const sealed = base64Bytes(answer.sealed_credential);

@@ -137,6 +137,39 @@ describe("AL-2671: two submissions for one login", () => {
       vi.useRealTimers();
     });
 
+    it("waits for a fresh attempt if the recorded confirmation answered after the reservation", async () => {
+      provider();
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const held = paused(h.prepared);
+      const first = act(landing, OTHER);
+      await held.asked;
+      await vi.advanceTimersByTimeAsync(31_000);
+      held.resume();
+
+      expect((await first).status).toBe(409);
+      expect(h.redeem).not.toHaveBeenCalled();
+      expect(h.stash).not.toHaveBeenCalled();
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(writes()).toEqual(["reset"]);
+      expect((await act(landing, STRONG)).status).toBe(303);
+    });
+
+    it("does not confirm the address when the attempt could not be recorded", async () => {
+      provider();
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      h.down.add("prepare");
+      const stopped = await act(landing, STRONG);
+
+      expect(stopped.status).toBe(503);
+      expect(landingCleared(stopped)).toBe(false);
+      expect(h.redeem).not.toHaveBeenCalled();
+      expect(h.stash).not.toHaveBeenCalled();
+      h.down.clear();
+      expect((await act(landing, OTHER)).status).toBe(303);
+    });
+
     function reopen() {
       const sealed = h.stash.mock.calls[0]?.[3];
       assert.isDefined(sealed);

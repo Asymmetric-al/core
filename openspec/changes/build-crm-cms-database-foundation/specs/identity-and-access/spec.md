@@ -96,6 +96,15 @@ New registration messages and their pages MUST name the organization and both pu
 - **WHEN** the person who received the link finishes the account
 - **THEN** no password and no name from the earlier sign-up remains
 
+#### Scenario: Auth confirms the address before the session can be kept
+
+- **GIVEN** a donor submitted the password form on the original live landing
+- **AND** Auth confirmed the new login during its reservation but the session could not be stored
+- **WHEN** the donor sends the form again, even if the previous response never arrived
+- **THEN** the same landing can finish the still-passwordless login without a second email
+- **AND** no password is saved until the verified session is kept
+- **AND** the claim runs only for the original eligible record and cannot link it twice
+
 #### Scenario: A new donor finishes their account
 
 - **GIVEN** a donor without a login whose record can be claimed with their address and a registration message naming both purposes

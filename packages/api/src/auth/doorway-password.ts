@@ -31,7 +31,11 @@ import type {
   DoorwayProducer,
   DoorwayView,
 } from "./doorway-page";
-import { prepareSessionStash, readStash } from "./doorway-session";
+import {
+  prepareSessionStash,
+  readStash,
+  resumeConfirmation,
+} from "./doorway-session";
 import type { Tokens } from "./doorway-session";
 import { landingDigest, openWithLanding } from "./link-seal";
 import type { LinkContext } from "./link-seal";
@@ -95,12 +99,20 @@ export interface PasswordLanding {
   home?: (surface: string) => string;
 }
 
-export const landingKey = (context: DoorwayContext): LandingKey => ({
-  selector: context.selector,
-  surface: context.surface,
-  landingDigest: landingDigest(context.landingId),
-  nameGeneration: context.nameGeneration,
-});
+export function landingKey(context: DoorwayContext): LandingKey {
+  const key: LandingKey = {
+    selector: context.selector,
+    surface: context.surface,
+    landingDigest: landingDigest(context.landingId),
+    nameGeneration: context.nameGeneration,
+  };
+
+  if (context.resumingConfirmation) {
+    key.resumingConfirmation = true;
+  }
+
+  return key;
+}
 
 export const linkOf = (context: DoorwayContext, kind: string): LinkContext => ({
   tenantId: context.tenantId,
@@ -742,12 +754,8 @@ export function passwordLandingProducer(
         }
       }
 
-      let waitingAddress: string | null = null;
-
-      if (login) {
-        const reset = await resetUnconfirmedLogin(opening.recipientUserId);
-
-        if (reset.state === "unknown") {
+      if (opening.status === "retry") {
+        if (!spec.replaceEarlierPassword || login?.passwordChosen !== false) {
           return refused(context);
         }
 
@@ -755,45 +763,96 @@ export function passwordLandingProducer(
           return await stillFinishing(context);
         }
 
-        waitingAddress = reset.state === "waiting" ? reset.email : null;
+        const resumed = await resumeConfirmation(
+          opening.recipientUserId,
+          visitor,
+        );
+
+        if (resumed === "unavailable") {
+          return await retrySave(context);
+        }
+
+        if (
+          resumed === "refused" ||
+          resumed.userId !== opening.recipientUserId
+        ) {
+          return refused(context);
+        }
+
+        tokens = {
+          access_token: resumed.accessToken,
+          refresh_token: resumed.refreshToken,
+        };
+      } else {
+        let waitingAddress: string | null = null;
+
+        if (login) {
+          const reset = await resetUnconfirmedLogin(opening.recipientUserId);
+
+          if (reset.state === "unknown") {
+            return refused(context);
+          }
+
+          if (!(await login.keep())) {
+            return await stillFinishing(context);
+          }
+
+          waitingAddress = reset.state === "waiting" ? reset.email : null;
+        }
+
+        const tokenHash = await spec.tokenOf(
+          credential,
+          visitor,
+          waitingAddress,
+        );
+
+        if (tokenHash === "unavailable") {
+          return doorwayUnavailable(context.recoveryPath);
+        }
+
+        if (!tokenHash) {
+          return refused(context);
+        }
+
+        if (login && !(await login.keep())) {
+          return await stillFinishing(context);
+        }
+
+        if (login && waitingAddress) {
+          try {
+            if (!(await login.beginConfirmation(landingKey(context)))) {
+              return await stillFinishing(context);
+            }
+          } catch {
+            return await retrySave(context);
+          }
+        }
+
+        const redeemed = await redeemProviderToken(
+          spec.tokenKind,
+          tokenHash,
+          visitor,
+        );
+
+        if (redeemed === "refused") {
+          return refused(context);
+        }
+
+        if (redeemed === "unavailable") {
+          return login && waitingAddress
+            ? await retrySave(context)
+            : doorwayUnavailable(context.recoveryPath);
+        }
+
+        if (redeemed.userId !== opening.recipientUserId) {
+          return refused(context);
+        }
+
+        tokens = {
+          access_token: redeemed.accessToken,
+          refresh_token: redeemed.refreshToken,
+        };
       }
-
-      const tokenHash = await spec.tokenOf(credential, visitor, waitingAddress);
-
-      if (tokenHash === "unavailable") {
-        return doorwayUnavailable(context.recoveryPath);
-      }
-
-      if (!tokenHash) {
-        return refused(context);
-      }
-
-      if (login && !(await login.keep())) {
-        return await stillFinishing(context);
-      }
-
-      const redeemed = await redeemProviderToken(
-        spec.tokenKind,
-        tokenHash,
-        visitor,
-      );
-
-      if (redeemed === "refused") {
-        return refused(context);
-      }
-
-      if (redeemed === "unavailable") {
-        return doorwayUnavailable(context.recoveryPath);
-      }
-
-      if (redeemed.userId !== opening.recipientUserId) {
-        return refused(context);
-      }
-
-      tokens = {
-        access_token: redeemed.accessToken,
-        refresh_token: redeemed.refreshToken,
-      };
     }
 
     const stash =

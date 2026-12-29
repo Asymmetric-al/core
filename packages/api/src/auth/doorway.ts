@@ -46,6 +46,7 @@ import {
 } from "./link-seal";
 import { endBrowserSession } from "./signout";
 import {
+  openLoginConfirmation,
   pressProtectedLink,
   readProtectedLanding,
   readProtectedLinkOrigin,
@@ -386,12 +387,33 @@ export async function postToDoorway(
       return refused();
     }
 
-    const landing = await readProtectedLanding({
+    const key = {
       selector,
       surface,
       landingDigest: landingDigest(kept),
       nameGeneration: name.nameGeneration,
-    });
+    };
+
+    const landing = await readProtectedLanding(key);
+
+    if (
+      (step === "password" || step === "show") &&
+      (landing.status === "refused" ||
+        (landing.kind === "invitation" && landing.state === "redeemed"))
+    ) {
+      const retry = await openLoginConfirmation(key);
+
+      if (retry) {
+        const resume = producerFor(retry.kind);
+
+        return resume
+          ? await resume.act(
+              { ...contextFor(kept), resumingConfirmation: true },
+              form,
+            )
+          : refused();
+      }
+    }
 
     const producer =
       landing.status === "live" && landing.surface === surface

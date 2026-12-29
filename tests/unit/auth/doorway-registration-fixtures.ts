@@ -49,6 +49,7 @@ const h = vi.hoisted(() => ({
   down: new Set<string>(),
   leases: new Map<string, { token: string; until: number }>(),
   leaseCalls: new Array<string>(),
+  prepared: vi.fn<() => Promise<void>>(),
   applying: vi.fn<() => Promise<void>>(),
   extended: vi.fn<() => Promise<void>>(),
   saving: vi.fn<() => Promise<void>>(),
@@ -267,6 +268,21 @@ async function landingRpc(url: string, body: string) {
     z.strictObject({ p_selector: z.literal(SELECTOR) }).parse(args);
 
     return h.down.has("names") ? DOWN() : Response.json(h.names);
+  }
+
+  if (url.endsWith("/rpc/begin_login_confirmation")) {
+    const prepared = z
+      .strictObject({
+        ...recipientArgs,
+        p_lease_token: z.string(),
+      })
+      .omit({ p_kind: true })
+      .parse(args);
+
+    const ready = liveLease()?.token === prepared.p_lease_token;
+    await h.prepared();
+
+    return h.down.has("prepare") ? DOWN() : Response.json(ready);
   }
 
   const login = /\/rpc\/(reserve_login_finish|reset_unconfirmed_login)$/.exec(
@@ -760,6 +776,7 @@ export function registrationFixture() {
       h.sender,
       h.claim,
       h.applying,
+      h.prepared,
       h.extended,
       h.saving,
       h.refreshing,
@@ -784,6 +801,7 @@ export function registrationFixture() {
     h.names = true;
     h.down.clear();
     h.applying.mockResolvedValue(undefined);
+    h.prepared.mockResolvedValue(undefined);
     h.extended.mockResolvedValue(undefined);
     h.saving.mockResolvedValue(undefined);
     h.refreshing.mockResolvedValue(undefined);

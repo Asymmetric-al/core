@@ -36,6 +36,7 @@ describe.skipIf(!READY)(
       press,
       land,
       submitPassword,
+      interruptSessionStorage,
       signsIn,
       linkStatus,
       squatted,
@@ -327,6 +328,81 @@ describe.skipIf(!READY)(
       },
     );
 
+    it("(g) a missing reply after Auth confirmed the login keeps the original form usable", async () => {
+      const email = `d4-verify-${randomUUID()}@example.test`;
+      await ask(email);
+      const [link] = links(email);
+      assert.isDefined(link);
+      const owner = browser();
+      expect((await press(owner, link)).status).toBe(200);
+      const first = phrase();
+      const chosen = phrase();
+      const provider = globalThis.fetch;
+      let stopped: Response;
+      let verified = false;
+
+      try {
+        globalThis.fetch = async (input, init) => {
+          const url = new URL(new Request(input, init).url);
+          const reply = await provider(input, init);
+
+          if (url.pathname === "/auth/v1/verify") {
+            verified = reply.ok;
+
+            return Response.json({ message: "interrupted" }, { status: 503 });
+          }
+
+          return reply;
+        };
+
+        stopped = await land(owner, link, first);
+      } finally {
+        globalThis.fetch = provider;
+      }
+
+      expect(verified).toBe(true);
+      expect(stopped.status).toBe(503);
+      expect(authCookies(owner)).toEqual([]);
+      await expect(linkStatus(link)).resolves.toBe("redeemed");
+      const finished = await submitPassword(owner, link, stopped, chosen);
+      expect(finished.status).toBe(303);
+      await expect(signsIn(email, first)).resolves.toBe(false);
+      await expect(signsIn(email, chosen)).resolves.toBe(true);
+      await expect(linkStatus(link)).resolves.toBe("landed");
+      expect(links(email)).toHaveLength(1);
+    });
+
+    it("(g) a revoked invitation stops the retry after confirmation without storage", async () => {
+      await asStaff(async () => {
+        const email = `d4-stop-${randomUUID()}@example.test`;
+        const invitation = await invited(email, { admin: true });
+        const link = invitation.link();
+        const owner = browser();
+        expect((await press(owner, link)).status).toBe(200);
+
+        const { stopped } = await interruptSessionStorage(
+          owner,
+          link,
+          phrase(),
+          "before",
+        );
+
+        expect(stopped.status).toBe(503);
+        await f.admin.query(
+          "update public.membership_invitations set status = 'revoked', revoked_at = now() where selector = $1",
+          [invitation.selector],
+        );
+        const chosen = phrase();
+        expect(
+          (await submitPassword(owner, link, stopped, chosen)).status,
+        ).toBe(410);
+        expect(owner.cookies.has("asym_landing")).toBe(false);
+        expect(authCookies(owner)).toEqual([]);
+        await expect(membershipOf(email)).resolves.toBe(0);
+        await expect(signsIn(email, chosen)).resolves.toBe(false);
+      });
+    });
+
     it("(g) if the session was kept but the database reply was lost, the person can finish on the same page", async () => {
       const email = `d4-reply-${randomUUID()}@example.test`;
       await ask(email);
@@ -483,6 +559,126 @@ describe.skipIf(!READY)(
           )
         ).rows,
       ).map((row) => readText(row.id));
+
+    const interruptions = [
+      ["before", false],
+      ["after", false],
+      ["before", true],
+    ] as const;
+
+    async function interruptedSignup(
+      email: string,
+      link: Parameters<typeof press>[1],
+      when: "before" | "after",
+      lostPage: boolean,
+    ) {
+      const owner = browser();
+      const pressed = await press(owner, link);
+      expect(pressed.status).toBe(200);
+      const originalLanding = owner.cookies.get("asym_landing");
+      assert.isDefined(originalLanding);
+      const first = phrase();
+
+      const sending = lostPage
+        ? { cookies: new Map(owner.cookies), jar: new Map(owner.jar) }
+        : owner;
+
+      const { stopped, attempts, saves } = await interruptSessionStorage(
+        sending,
+        link,
+        first,
+        when,
+      );
+
+      expect(attempts).toBe(6);
+      expect(stopped.status).toBe(503);
+      expect(saves).toBe(0);
+      expect(authCookies(sending)).toEqual([]);
+      expect(sending.cookies.get("asym_landing")).toBe(originalLanding);
+      expect(stopped.headers.getSetCookie()).toEqual([]);
+      await expect(linkStatus(link)).resolves.toBe("redeemed");
+
+      const state = await f.admin.query(
+        "select seal_version from public.protected_action_links where selector=$1",
+        [link.selector],
+      );
+
+      expect(state.rows).toEqual([{ seal_version: when === "after" ? 3 : 2 }]);
+
+      const earlierPage = {
+        cookies: new Map(owner.cookies),
+        jar: new Map<string, string>(),
+      };
+
+      return async () => {
+        const chosen = phrase();
+
+        const finished = await submitPassword(
+          owner,
+          link,
+          lostPage ? pressed : stopped,
+          chosen,
+        );
+
+        expect(finished.status).toBe(303);
+        expect(owner.cookies.has("asym_landing")).toBe(false);
+        await expect(linkStatus(link)).resolves.toBe("landed");
+        await expect(signsIn(email, first)).resolves.toBe(false);
+        await expect(signsIn(email, chosen)).resolves.toBe(true);
+        expect(links(email)).toHaveLength(1);
+
+        return () => land(earlierPage, link, first);
+      };
+    }
+
+    it.each(interruptions)(
+      "(g) registration can finish when all replies fail %s session storage (lost page: %s)",
+      async (when, lostPage) => {
+        const email = `d4-keep-${randomUUID()}@example.test`;
+        const expected = lostPage ? [await giverDonor(email)] : [];
+        await ask(email);
+        const [link] = links(email);
+        assert.isDefined(link);
+
+        const resume = await interruptedSignup(email, link, when, lostPage);
+        await expect(recordsOf(email)).resolves.toEqual([]);
+
+        const repeat = await resume();
+        await expect(recordsOf(email)).resolves.toEqual(expected);
+        expect((await repeat()).status).toBe(410);
+        await expect(recordsOf(email)).resolves.toEqual(expected);
+      },
+    );
+
+    it.each(interruptions)(
+      "(g) an invitation can finish when all replies fail %s session storage (lost page: %s)",
+      async (when, lostPage) => {
+        await asStaff(async () => {
+          const email = `d4-invite-keep-${randomUUID()}@example.test`;
+          const invitation = await invited(email, { admin: true });
+
+          const resume = await interruptedSignup(
+            email,
+            invitation.link(),
+            when,
+            lostPage,
+          );
+
+          await expect(membershipOf(email)).resolves.toBe(0);
+          await expect(invitationStatus(invitation.selector)).resolves.toBe(
+            "issued",
+          );
+
+          const repeat = await resume();
+          await expect(membershipOf(email)).resolves.toBe(1);
+          await expect(invitationStatus(invitation.selector)).resolves.toBe(
+            "accepted",
+          );
+          expect((await repeat()).status).toBe(410);
+          await expect(membershipOf(email)).resolves.toBe(1);
+        });
+      },
+    );
 
     it("(h) AL-2671 FR-114: the one mailed link finishes the account and links the donor's record; an address without a record gets the same answer and no link", async () => {
       const email = `d4-h-${randomUUID()}@example.test`;

@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import {
+  confirmedLoginAddress,
+  generateProviderToken,
+  redeemProviderToken,
+} from "./auth-links";
 import { openWithLanding, sealWithLanding } from "./link-seal";
 import type { LinkContext } from "./link-seal";
 import {
@@ -36,6 +41,33 @@ export function readStash(
   } catch {
     return null;
   }
+}
+
+export async function resumeConfirmation(
+  userId: string,
+  visitor: string | null,
+) {
+  const address = await confirmedLoginAddress(userId);
+
+  if (address === "unavailable") {
+    return address;
+  }
+
+  if (!address.email) {
+    return "refused";
+  }
+
+  const token = await generateProviderToken("recovery", address.email, visitor);
+
+  if (token === "unavailable") {
+    return token;
+  }
+
+  if (!token || token.userId !== userId) {
+    return "refused";
+  }
+
+  return await redeemProviderToken("recovery", token.tokenHash, visitor);
 }
 
 export function prepareSessionStash(input: {

@@ -9,6 +9,8 @@ import {
 } from "vitest";
 import {
   admitLinkRecipient,
+  beginLoginConfirmation,
+  openLoginConfirmation,
   confirmProtectedLanding,
   consumeProtectedLanding,
   extendLinkIssuanceLease,
@@ -51,6 +53,8 @@ const procedures = new Set([
   "seal_protected_landing",
   "read_protected_landing",
   "open_protected_landing",
+  "begin_login_confirmation",
+  "open_login_confirmation",
   "confirm_protected_landing",
   "consume_protected_landing",
   "sole_recovery_membership",
@@ -128,6 +132,48 @@ beforeEach(() => {
 });
 
 describe("AL-2671 N4 2a fix round: every protected-link call names the selector and surface, and a redemption carries the browser's landing apart from the fresh one", () => {
+  it("keeps the exact landing and live reservation on a new login retry", async () => {
+    admin.answer = true;
+    await expect(
+      beginLoginConfirmation(KEY, "user-1", "lease-1"),
+    ).resolves.toBe(true);
+    const sealed = Buffer.from("sealed");
+    admin.answer = {
+      status: "retry",
+      surface: KEY.surface,
+      kind: "invitation",
+      recipient_user_id: "user-1",
+      sealed_credential: sealed.toString("base64"),
+    };
+    await expect(openLoginConfirmation(KEY)).resolves.toEqual({
+      status: "retry",
+      surface: KEY.surface,
+      kind: "invitation",
+      recipientUserId: "user-1",
+      sealed,
+    });
+    expect(admin.calls).toEqual([
+      [
+        "begin_login_confirmation",
+        {
+          ...LANDING_ARGS,
+          p_recipient_user_id: "user-1",
+          p_lease_token: "lease-1",
+        },
+      ],
+      ["open_login_confirmation", LANDING_ARGS],
+    ]);
+    await expect(
+      openLoginConfirmation({ ...KEY, surface: "missionary" }),
+    ).rejects.toThrow(ProtectedLinksUnavailableError);
+    await expect(
+      openProtectedLanding(
+        { ...KEY, resumingConfirmation: true },
+        "registration",
+      ),
+    ).resolves.toEqual({ status: "refused" });
+  });
+
   it("redeems with the landing the browser held kept apart from the one the server minted (F2, F3)", async () => {
     admin.answer = { status: "replayed" };
     await redeemProtectedLink({

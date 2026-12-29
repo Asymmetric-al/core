@@ -41,6 +41,8 @@ type Handlers = Partial<
     | "issueProtectedLink"
     | "issueRegistrationLink"
     | "linkNamesGivingHistory"
+    | "beginLoginConfirmation"
+    | "openLoginConfirmation"
     | "resetUnconfirmedLogin"
     | "reserveLoginFinish"
     | "issueAccountClaimLink"
@@ -238,6 +240,39 @@ async function answer(name: string, body: unknown, db: Handlers) {
       assert.isDefined(db.linkNamesGivingHistory);
 
       return await db.linkNamesGivingHistory(args.p_selector);
+    }
+
+    case "begin_login_confirmation": {
+      const args = z
+        .strictObject({
+          ...landing,
+          p_recipient_user_id: text,
+          p_lease_token: text,
+        })
+        .parse(body);
+
+      assert.isDefined(db.beginLoginConfirmation);
+
+      return await db.beginLoginConfirmation(
+        landingKey(args),
+        args.p_recipient_user_id,
+        args.p_lease_token,
+      );
+    }
+
+    case "open_login_confirmation": {
+      const args = landingSchema.parse(body);
+      const row = await db.openLoginConfirmation?.(landingKey(args));
+
+      return row
+        ? {
+            status: "retry",
+            kind: row.kind,
+            surface: row.surface,
+            recipient_user_id: row.recipientUserId,
+            sealed_credential: row.sealed.toString("base64"),
+          }
+        : { status: "refused" };
     }
 
     case "reset_unconfirmed_login": {
