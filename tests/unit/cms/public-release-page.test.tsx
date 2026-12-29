@@ -951,11 +951,15 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     const list =
       await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
 
+    const trail =
+      await import("../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/public-page-trail");
+
     return {
       WorkerFrame: frames.WorkerFrame,
       ProjectFrame: frames.ProjectFrame,
       SupportOurMinistry: list.SupportOurMinistry,
       SupportOurMinistryLoading: list.SupportOurMinistryLoading,
+      PublicPageTrail: trail.PublicPageTrail,
     };
   }
 
@@ -1068,6 +1072,27 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
     expect(
       directChildren(await page.default(propsFor(undefined))).at(-1)?.props.id,
     ).toBe("support-our-ministry");
+  });
+
+  it("reserves one breadcrumb line in the Suspense fallback for nested pages and none for top-level pages", async () => {
+    const kinds = await parts();
+    const topLevel = await tree(["about-us"]);
+    expect(boundaryOf(topLevel, kinds.PublicPageTrail)).toEqual([]);
+
+    const nested = await tree(["about-us", "team"]);
+    const trailBoundaries = boundaryOf(nested, kinds.PublicPageTrail);
+    expect(trailBoundaries).toHaveLength(1);
+    const fallback = trailBoundaries[0]?.props.fallback;
+
+    if (
+      !isValidElement<{ "aria-hidden"?: string; className?: string }>(fallback)
+    ) {
+      throw new Error("Expected a height-reserving Suspense fallback");
+    }
+
+    expect(fallback.props["aria-hidden"]).toBe("true");
+    expect(fallback.props.className).toContain("mb-4");
+    expect(fallback.props.className).toContain("h-5");
   });
 
   it("draws one heading of the first rank, the page's title: body h1 nodes are demoted and frames draw none of their own", async () => {

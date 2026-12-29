@@ -26548,6 +26548,13 @@ export type Database = {
           site_id: string;
         }[];
       };
+      read_public_page_trail: {
+        Args: { p_host: string | null; p_path: string | null };
+        Returns: {
+          path: string;
+          title: string;
+        }[];
+      };
       read_public_project_frame: {
         Args: {
           p_host: string | null;

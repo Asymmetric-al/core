@@ -542,6 +542,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         {
           function: "public.read_public_old_address(p_host text, p_path text)",
         },
+        { function: "public.read_public_page_trail(p_host text, p_path text)" },
         {
           function:
             "public.read_public_release(p_host text, p_path text, p_release_id uuid)",

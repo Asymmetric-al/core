@@ -301,6 +301,7 @@ export async function bootCmsStack() {
   const cleanup = async () => {
     for (const collection of [
       "navigation",
+      "page-orders",
       "pages",
       "forms",
       "media",

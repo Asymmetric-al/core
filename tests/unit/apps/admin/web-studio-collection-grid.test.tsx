@@ -16,6 +16,7 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { NativeCollectionGrid } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
+import { PageAddressContext } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-addresses";
 import { PagePublicationContext } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/page-publication";
 
 import type { NativeCollectionGridProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
@@ -2841,5 +2842,94 @@ describe("NativeCollectionGrid", () => {
     const region = screen.getByRole("region", { name: "Pages" });
     expect(within(region).getByRole("table")).toBeTruthy();
     rect.mockRestore();
+  });
+
+  it("shows the full resolved page address in the slug column when PageAddressContext provides it", () => {
+    const view = setup();
+
+    const addresses = new Map([
+      ["1", "/about/year-end-giving"],
+      ["2", "/kenya-school"],
+    ]);
+
+    view.rerender(
+      <PageAddressContext value={addresses}>
+        <NativeCollectionGrid
+          title="Pages"
+          useAsTitle="title"
+          hasDrafts
+          listPath="/web-studio/collections/pages"
+          fields={[]}
+        />
+      </PageAddressContext>,
+    );
+
+    expect(
+      screen.getAllByText("/about/year-end-giving").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("year-end-giving")).toBeNull();
+  });
+
+  it("shows a live page’s live address beside Public even when its parent has an unpublished rename", () => {
+    const view = setup({
+      docs: [
+        {
+          id: "1",
+          title: "Team",
+          slug: "team",
+          parentPage: "p-about",
+        },
+        {
+          id: "2",
+          title: "Draft Child",
+          slug: "draft-child",
+          parentPage: "p-draft",
+        },
+      ],
+    });
+
+    const draftAddresses = new Map([
+      ["1", "/who-we-are/team"],
+      ["2", "/draft-section/draft-child"],
+    ]);
+
+    const publication: PagePublication = {
+      status: "ready",
+      states: {
+        "1": "public",
+        "2": "editors_only",
+        "p-about": "older_version_public",
+        "p-draft": "editors_only",
+      },
+      visibility: {
+        "1": "shown",
+        "p-about": "shown",
+      },
+      paths: {
+        "1": "/about/team",
+        "p-about": "/about",
+      },
+    };
+
+    view.rerender(
+      <PagePublicationContext value={publication}>
+        <PageAddressContext value={draftAddresses}>
+          <NativeCollectionGrid
+            title="Pages"
+            useAsTitle="title"
+            hasDrafts
+            listPath="/web-studio/collections/pages"
+            fields={[]}
+          />
+        </PageAddressContext>
+      </PagePublicationContext>,
+    );
+
+    expect(screen.getAllByText("/about/team").length).toBeGreaterThan(0);
+    expect(screen.queryByText("/who-we-are/team")).toBeNull();
+    expect(
+      screen.getAllByText("Publish parent page first").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("/draft-section/draft-child")).toBeNull();
   });
 });

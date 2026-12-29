@@ -25,6 +25,7 @@ export type ReleaseStanding = {
 type LivePage = {
   status: "live";
   reach: "listed" | "link_only";
+  path?: string | null;
   sourceVersionId: string;
   sourceUpdatedAt: string;
   visibility: PageVisibility;
@@ -227,7 +228,7 @@ export async function readPagePublicationHeads(
 
   const headRes = await client
     .from("site_release_heads")
-    .select("doc_id, status, release_id, withdrawal_cause")
+    .select("doc_id, status, path, release_id, withdrawal_cause")
     .eq("tenant_id", input.tenantId)
     .eq("doc_kind", "page")
     .eq("locale", input.locale)
@@ -297,7 +298,10 @@ export async function readPagePublicationHeads(
         return { ok: false };
       }
 
-      value.set(id, release);
+      value.set(id, {
+        ...release,
+        path: head.path ?? null,
+      });
       continue;
     }
 

@@ -61,6 +61,7 @@ export const SERVICE_PORT_CALLERS = Object.freeze([
   "apps/admin/src/cms/auth/supabase-strategy.ts",
   "apps/admin/src/cms/document-locks.ts",
   "apps/admin/src/cms/media-endpoints.ts",
+  "apps/admin/src/cms/page-order-endpoint.ts",
   "apps/admin/src/cms/publish-endpoints.ts",
   "apps/admin/src/cms/site-presentation-step.ts",
   "apps/admin/src/cms/starters/index.ts",

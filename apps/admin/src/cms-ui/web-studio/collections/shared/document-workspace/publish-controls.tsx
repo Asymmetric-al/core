@@ -1,6 +1,5 @@
 "use client";
 
-import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import {
   Alert,
   AlertDescription,
@@ -35,6 +34,7 @@ import { Globe, Undo2 } from "lucide-react";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useId,
@@ -51,8 +51,19 @@ import {
   useSaveStatus,
 } from "../../../shell/web-studio-save-status";
 import { FORM_PUBLICATION_REFUSAL } from "../../../../../cms/form-placement";
+import { isValidPublicPageAddress } from "../../../../../cms/page-address";
 import { readInstant } from "../../../../../cms/stale-document";
 
+import {
+  BranchReviewPanel,
+  fetchPageBranchReview,
+} from "./BranchReviewSection";
+import { DocumentParentBlocker } from "./document-subtitle";
+
+import type {
+  BranchReviewData,
+  BranchReviewOutcome,
+} from "./BranchReviewSection";
 import type { createPublishNotice } from "./publish-notice";
 import {
   checkConfirmation,
@@ -83,6 +94,7 @@ export type DocumentPublishControlsProps = {
   headState: DocumentReleaseHeadPayload;
   headAvailable: boolean;
   publishNotice: ReturnType<typeof createPublishNotice>;
+  parentBlockingMessage?: string | null;
   onAccessDenied?: () => void;
   onChanged: () => void;
 };
@@ -108,13 +120,8 @@ export const EMPTY_GIVING_LIST_MESSAGE = describeEmptyGivingList("page");
 
 const LINKED_PAGES = new Intl.ListFormat("en", { type: "conjunction" });
 
-const PAGE_ADDRESS_RE = /^\/[a-z0-9]+(?:-[a-z0-9]+)*$/i;
-
 function isReservedAddress(path: string): boolean {
-  return (
-    path !== "/" &&
-    (isReservedPublicPageSlug(path) || !PAGE_ADDRESS_RE.test(path))
-  );
+  return path !== "/" && !isValidPublicPageAddress(path);
 }
 
 const nameLinkedPages = (paths: readonly string[]) =>
@@ -307,9 +314,12 @@ function ScopedPublishControls({
   headState,
   headAvailable,
   publishNotice,
+  parentBlockingMessage,
   onAccessDenied,
   onChanged,
 }: DocumentPublishControlsProps & { scope: string }) {
+  const contextParentBlocker = useContext(DocumentParentBlocker);
+
   const saveStatus = useSaveStatus(
     loadedSaveKey(docKind === "page" ? "pages" : "navigation", docId),
   );
@@ -345,6 +355,21 @@ function ScopedPublishControls({
   const [openedRelease, setOpenedRelease] = useState<string | null>(null);
   const [menuRelease, setMenuRelease] = useState<string | null>();
   const [menuLoading, setMenuLoading] = useState(false);
+
+  const [branchState, setBranchState] = useState<{
+    key: string;
+    review: BranchReviewData | null;
+    digest: string | null;
+    target: string;
+    offset: number;
+    error: string | null;
+  } | null>(null);
+
+  const [branchChange, setBranchChange] = useState<string | null>(null);
+  const [branchShowAll, setBranchShowAll] = useState(false);
+  const [branchSearch, setBranchSearch] = useState("");
+  const [branchOffset, setBranchOffset] = useState(0);
+  const [branchRefreshKey, setBranchRefreshKey] = useState(0);
   const [notice, setNotice] = useState("");
   const [uncertain, setUncertain] = useState<Question | null>(null);
   const [isAnswerLost, setAnswerLost] = useState(false);
@@ -362,6 +387,15 @@ function ScopedPublishControls({
   const menuRead = useRef<AbortController | null>(null);
   const announce = useStatusAnnouncer();
   const target = { apiRoute, siteId, docKind };
+
+  function restartBranchReview(message: string) {
+    setBranchChange(message);
+    setBranchState(null);
+    setBranchShowAll(false);
+    setBranchSearch("");
+    setBranchOffset(0);
+    setBranchRefreshKey((current) => current + 1);
+  }
 
   const finish = (
     result: ConfirmationOutcome,
@@ -410,6 +444,17 @@ function ScopedPublishControls({
       } else if (result.message) {
         publishNotice.show(result.message);
       }
+
+      return;
+    }
+
+    if (
+      result.status === 409 &&
+      result.code === "branch_changed" &&
+      !saved.withdrawal
+    ) {
+      onChanged();
+      restartBranchReview(result.message);
 
       return;
     }
@@ -485,6 +530,7 @@ function ScopedPublishControls({
     setBusy(true);
     setUncertain(null);
     setError(null);
+    setBranchChange(null);
     setWithdrawError(null);
     setNotice("");
     announce("");
@@ -553,12 +599,33 @@ function ScopedPublishControls({
 
   const isLive = headState.head?.status === "live";
   const liveReleaseId = isLive ? (headState.head?.releaseId ?? null) : null;
+  const hasPlannedAddress = Boolean(headState.plannedPath);
+
+  const parentBlocker =
+    docKind === "page" && !hasPlannedAddress
+      ? (parentBlockingMessage ?? contextParentBlocker ?? null)
+      : null;
+
+  const isAddressChangingLive =
+    docKind === "page" &&
+    isLive &&
+    hasPlannedAddress &&
+    (Boolean(headState.addressChanging) ||
+      headState.plannedPath !== headState.head?.path);
+
+  const isReturningWithdrawn =
+    docKind === "page" &&
+    headState.head?.status === "withdrawn" &&
+    hasPlannedAddress;
 
   const selectedReach = reach === "default" ? headState.orgDefaultReach : reach;
 
+  const reachChosen =
+    selectedReach === "listed" || selectedReach === "link_only";
+
   const oldLinksFollow =
     headState.oldLinksCanFollow &&
-    (headState.head?.reach === "link_only" || selectedReach !== "link_only");
+    (headState.head?.reach === "link_only" || selectedReach === "listed");
 
   const releaseChanged =
     withdrawOpen &&
@@ -618,9 +685,143 @@ function ScopedPublishControls({
 
   const missingTarget =
     formSection !== undefined ||
+    parentBlocker !== null ||
     (docKind === "page" && !latestVersionId) ||
     latestSave !== "same" ||
     (docKind === "navigation" && !navigationUpdatedAt);
+
+  const needsBranchReview =
+    publishOpen &&
+    !uncertain &&
+    formSection === undefined &&
+    !modified &&
+    !isSaveUnsettled(saveStatus) &&
+    latestSave === "same" &&
+    (isAddressChangingLive || isReturningWithdrawn);
+
+  const branchTarget = JSON.stringify([
+    apiRoute,
+    siteId,
+    docId,
+    headState.plannedPath,
+    latestVersionId,
+    headState.latestVersionUpdatedAt,
+  ]);
+
+  const branchQueryKey = needsBranchReview
+    ? JSON.stringify([
+        branchTarget,
+        branchSearch,
+        branchOffset,
+        branchRefreshKey,
+      ])
+    : null;
+
+  const acceptBranchAnswer = useEffectEvent(
+    (key: string, outcome: BranchReviewOutcome) => {
+      if (key !== branchQueryKey) {
+        return;
+      }
+
+      const digest = branchState?.digest;
+
+      if (outcome.ok && digest && digest !== outcome.review.digest) {
+        restartBranchReview(
+          "The website changed while you were looking. Check the list again.",
+        );
+
+        return;
+      }
+
+      setBranchState({
+        key,
+        target: branchTarget,
+        offset: branchOffset,
+        digest: outcome.ok ? outcome.review.digest : (digest ?? null),
+        review: outcome.ok ? outcome.review : null,
+        error: outcome.ok ? null : outcome.error,
+      });
+    },
+  );
+
+  useEffect(() => {
+    if (!branchQueryKey || busy) {
+      return () => undefined;
+    }
+
+    const controller = new AbortController();
+
+    async function load(key: string) {
+      const outcome = await fetchPageBranchReview({
+        apiRoute,
+        siteId,
+        docId,
+        search: branchSearch,
+        offset: branchOffset,
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(10_000),
+        ]),
+      });
+
+      if (!controller.signal.aborted) {
+        acceptBranchAnswer(key, outcome);
+      }
+    }
+
+    const timer = branchSearch
+      ? setTimeout(() => runDetached(load(branchQueryKey)), 300)
+      : undefined;
+
+    if (!branchSearch) {
+      runDetached(load(branchQueryKey));
+    }
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    apiRoute,
+    branchOffset,
+    branchQueryKey,
+    branchSearch,
+    busy,
+    docId,
+    siteId,
+  ]);
+
+  const branchCurrent =
+    branchQueryKey !== null && branchState?.key === branchQueryKey;
+
+  const branchLoading = needsBranchReview && !branchCurrent;
+
+  const branchReview =
+    needsBranchReview && branchState?.target === branchTarget
+      ? branchState.review
+      : null;
+
+  const branchError = branchCurrent ? branchState.error : null;
+
+  const branchBlocked =
+    needsBranchReview &&
+    (branchLoading ||
+      Boolean(branchError) ||
+      !branchReview ||
+      Boolean(branchReview.rootBlocker) ||
+      branchReview.blockerCount > 0 ||
+      branchReview.tooLarge);
+
+  let rootChanges = 0;
+
+  if (branchReview && isLive) {
+    rootChanges = Number(branchReview.path !== headState.head?.path);
+  } else if (branchReview && isReturningWithdrawn && branchReview.count > 0) {
+    rootChanges = 1;
+  }
+
+  const changedAddressCount =
+    needsBranchReview && branchReview ? rootChanges + branchReview.count : 0;
 
   const resetPublish = () => {
     setReach(headState.orgDefaultReach ? "default" : "");
@@ -628,6 +829,11 @@ function ScopedPublishControls({
     setPairedNavId("none");
     setMenuLoading(false);
     setMenuRelease(undefined);
+    setBranchState(null);
+    setBranchChange(null);
+    setBranchShowAll(false);
+    setBranchSearch("");
+    setBranchOffset(0);
     setError(null);
   };
 
@@ -649,7 +855,14 @@ function ScopedPublishControls({
       return;
     }
 
-    if (busy || blocked || hold !== null || menuUnavailable || missingTarget) {
+    if (
+      busy ||
+      blocked ||
+      branchBlocked ||
+      hold !== null ||
+      menuUnavailable ||
+      missingTarget
+    ) {
       return;
     }
 
@@ -707,6 +920,9 @@ function ScopedPublishControls({
       body: JSON.stringify({
         ...payload,
         requestKey,
+        ...(needsBranchReview && branchReview
+          ? { branchDigest: branchReview.digest }
+          : undefined),
         expected: {
           pageReleaseId: docKind === "page" ? openedRelease : null,
           navigationReleaseId:
@@ -794,9 +1010,17 @@ function ScopedPublishControls({
     );
   }
 
-  const publishLabel = uncertain ? "Try again" : "Publish now";
+  let publishLabel = "Publish now";
+
+  if (uncertain) {
+    publishLabel = "Try again";
+  } else if (changedAddressCount > 1) {
+    publishLabel = `Publish and change ${changedAddressCount} addresses`;
+  }
+
   const withdrawLabel = uncertain ? "Try again" : "Withdraw now";
   const linkingDocument = docKind === "page" ? "page" : "menu";
+  const visibleError = error ?? (needsBranchReview ? null : branchChange);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -862,7 +1086,7 @@ function ScopedPublishControls({
                 {docKind === "page"
                   ? "Publish the latest saved version of this page."
                   : "Publish the latest saved version of this menu."}
-                {docKind === "page" && isLive && headState.addressChanging ? (
+                {isAddressChangingLive && reachChosen ? (
                   <span aria-live="polite" className="block">
                     {oldLinksFollow
                       ? "Old links will keep working automatically."
@@ -871,6 +1095,41 @@ function ScopedPublishControls({
                 ) : null}
               </DialogDescription>
             </DialogHeader>
+            {needsBranchReview && branchChange ? (
+              <Alert>
+                <AlertTitle>Review the updated addresses</AlertTitle>
+                <AlertDescription>{branchChange}</AlertDescription>
+              </Alert>
+            ) : null}
+            {needsBranchReview ? (
+              <BranchReviewPanel
+                currentPath={isLive ? (headState.head?.path ?? null) : null}
+                loading={branchLoading}
+                error={branchError}
+                review={branchReview}
+                showAll={branchShowAll}
+                search={branchSearch}
+                offset={branchState?.offset ?? 0}
+                disabled={busy || Boolean(uncertain)}
+                onSearchChange={(next) => {
+                  setBranchSearch(next);
+                  setBranchRefreshKey((current) => current + 1);
+                  setBranchOffset(0);
+                }}
+                onOffsetChange={setBranchOffset}
+                onShowAll={() => {
+                  setBranchShowAll(true);
+                  setBranchOffset(0);
+                }}
+                onRetry={() => setBranchRefreshKey((current) => current + 1)}
+              />
+            ) : null}
+            {parentBlocker ? (
+              <Alert variant="destructive">
+                <AlertTitle>Publish the parent page first</AlertTitle>
+                <AlertDescription>{parentBlocker}</AlertDescription>
+              </Alert>
+            ) : null}
             {formSection === undefined ? null : (
               <Alert>
                 <AlertTitle>Keep this page as a draft</AlertTitle>
@@ -1030,7 +1289,9 @@ function ScopedPublishControls({
                 </AlertDescription>
               </Alert>
             ) : null}
-            {headState.missingPagePaths === undefined ? null : (
+            {headState.missingPagePaths === undefined ||
+            (parentBlocker !== null &&
+              headState.missingPagePaths === null) ? null : (
               <MissingPagesNotice
                 document={linkingDocument}
                 missing={headState.missingPagePaths}
@@ -1057,14 +1318,14 @@ function ScopedPublishControls({
               yourself.
             </p>
             {retryNotice}
-            {error ? (
+            {visibleError ? (
               <Alert
                 variant="destructive"
                 tabIndex={-1}
                 ref={focusPublishError}
               >
                 <AlertTitle>Publishing could not finish</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>{visibleError}</AlertDescription>
               </Alert>
             ) : null}
             <DialogFooter>
@@ -1083,6 +1344,7 @@ function ScopedPublishControls({
                   busy ||
                   (!uncertain &&
                     (blocked ||
+                      branchBlocked ||
                       hold !== null ||
                       menuUnavailable ||
                       missingTarget))

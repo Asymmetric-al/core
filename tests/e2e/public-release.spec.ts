@@ -1,12 +1,15 @@
+import { writeFileSync } from "node:fs";
+import nodePath from "node:path";
 import { pageVideo, prose } from "../fixtures/existing-page-text";
 import { createHash, randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { instant } from "@next/playwright";
 import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import sharp from "sharp";
+import { z } from "zod";
 
 import type { DocumentReleaseHead } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
@@ -54,7 +57,50 @@ declare global {
   interface Window {
     __releaseMarkup?: number;
     __publicSoftNavSentinel?: string;
+    __pageTrailShifts?: string[];
   }
+}
+
+const layoutShiftEntrySchema = z.object({
+  value: z.number(),
+  hadRecentInput: z.boolean().optional(),
+});
+
+async function saveOptionalTrailShot(page: Page, filename: string) {
+  const shotsDir = process.env.CMS_PAGE_TREE_SHOTS_DIR;
+
+  if (!shotsDir) {
+    return;
+  }
+
+  await page.screenshot({
+    path: nodePath.join(shotsDir, filename),
+    animations: "disabled",
+  });
+}
+
+function saveOptionalTrailMetric(filename: string, content: string) {
+  const shotsDir = process.env.CMS_PAGE_TREE_SHOTS_DIR;
+
+  if (!shotsDir) {
+    return;
+  }
+
+  writeFileSync(nodePath.join(shotsDir, filename), content, "utf-8");
+}
+
+function measureLayoutShift(entries: readonly string[]): number {
+  let total = 0;
+
+  for (const raw of entries) {
+    const parsed = layoutShiftEntrySchema.parse(JSON.parse(raw));
+
+    if (!parsed.hadRecentInput) {
+      total += parsed.value;
+    }
+  }
+
+  return total;
 }
 
 let db: Client;
@@ -2581,4 +2627,143 @@ test.describe("without scripts", () => {
       });
     });
   }
+});
+
+test("nested public pages render a live breadcrumb trail, reflect renames and withdrawals, and avoid layout shift", async ({
+  page,
+}, info: TestInfo) => {
+  const suffix = randomUUID().slice(0, 8);
+  const rootPath = `/trail-about-${suffix}`;
+  const midPath = `${rootPath}/ministry`;
+  const leafPath = `${midPath}/team`;
+
+  const rootRelease = await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: rootPath,
+    reach: "listed",
+    body: pageBody({ title: "About us", path: rootPath, blocks: [] }),
+  });
+
+  const rootDocRow = await db.query<{ doc_id: string }>(
+    "select doc_id from public.site_releases where id = $1",
+    [rootRelease],
+  );
+
+  const rootId = requireValue(rootDocRow.rows[0], "root page doc id").doc_id;
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: midPath,
+    reach: "listed",
+    body: pageBody({ title: "Ministry", path: midPath, blocks: [] }),
+  });
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    kind: "page",
+    path: leafPath,
+    reach: "listed",
+    body: pageBody({ title: "Our team", path: leafPath, blocks: [] }),
+  });
+
+  await page.addInitScript(() => {
+    window.__pageTrailShifts = [];
+
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        window.__pageTrailShifts?.push(JSON.stringify(entry));
+      }
+    });
+
+    observer.observe({ type: "layout-shift", buffered: true });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const response = await page.goto(at(leafPath));
+  expect(response?.status()).toBe(200);
+
+  const nav = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(nav).toBeVisible();
+  await expect(nav.getByRole("link", { name: "About us" })).toHaveAttribute(
+    "href",
+    rootPath,
+  );
+  await expect(nav.getByRole("link", { name: "Ministry" })).toHaveAttribute(
+    "href",
+    midPath,
+  );
+  await expect(nav.getByText("Our team")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+
+  const cls = measureLayoutShift(
+    await page.evaluate(() => window.__pageTrailShifts ?? []),
+  );
+
+  expect(cls).toBeGreaterThanOrEqual(0);
+  expect(cls).toBeLessThan(0.1);
+  saveOptionalTrailMetric(
+    "public-page-trail-cls.txt",
+    `CLS=${cls.toFixed(4)}\n`,
+  );
+  await info.attach("public-page-trail-cls.txt", {
+    body: `CLS=${cls.toFixed(4)}`,
+    contentType: "text/plain",
+  });
+
+  const scan = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+
+  expect(scan.violations.map(({ id, impact }) => ({ id, impact }))).toEqual([]);
+
+  await saveOptionalTrailShot(page, "10-public-visitor-breadcrumb.png");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+
+  expect(overflow).toBeLessThanOrEqual(2);
+  await saveOptionalTrailShot(page, "11-public-visitor-breadcrumb-390px.png");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await nav.getByRole("link", { name: "Ministry" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Ministry", level: 1 }),
+  ).toBeVisible();
+
+  await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    pageId: rootId,
+    kind: "page",
+    path: rootPath,
+    reach: "listed",
+    body: pageBody({ title: "Who we are", path: rootPath, blocks: [] }),
+  });
+
+  await page.goto(at(leafPath));
+  await expect(nav.getByRole("link", { name: "Who we are" })).toHaveAttribute(
+    "href",
+    rootPath,
+  );
+
+  await withdrawPath(db, world, midPath);
+  await page.goto(at(leafPath));
+  await expect(nav.getByRole("link", { name: "Who we are" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Ministry" })).toHaveCount(0);
+  await expect(nav.getByText("Our team")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 });

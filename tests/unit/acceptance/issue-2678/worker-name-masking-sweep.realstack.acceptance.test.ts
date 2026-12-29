@@ -1047,6 +1047,8 @@ const SERVES_NO_WORKER_NAME = {
     "compares published page titles and addresses and screens planned destinations, covered by issue-2680/branch-publish.realstack",
   "public.read_public_old_address(text,text)":
     "the admitted address of an ordinary page after screening the old spelling, covered by issue-2680/old-addresses.realstack",
+  "public.read_public_page_trail(text,text)":
+    "live, listed ancestor paths and titles after withheld-name screening on both path and title, covered by issue-2680/public-page-trail.realstack",
   "public.read_public_site(text)": "a Site's name",
   "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":

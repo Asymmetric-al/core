@@ -399,7 +399,7 @@ export function sendDocumentSave(
         continue;
       }
 
-      if (stale) {
+      if (stale && loaded?.owner) {
         refuseLoadedSave(key, stale);
       }
 

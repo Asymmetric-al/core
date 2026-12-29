@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const PUBLISH_ENDPOINTS = "apps/admin/src/cms/publish-endpoints.ts";
 const MEDIA_ENDPOINTS = "apps/admin/src/cms/media-endpoints.ts";
+const PAGE_ORDER_ENDPOINT = "apps/admin/src/cms/page-order-endpoint.ts";
 
 function parse(path: string) {
   return ts.createSourceFile(
@@ -105,5 +106,22 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
         arguments: ["registerMediaRecord", "deleteMediaRecord"],
       },
     ]);
+  });
+
+  it("binds page ordering to the signed-in editor's page lookup", () => {
+    expect(
+      factoryBindings(PAGE_ORDER_ENDPOINT, "createPageOrderEndpoint"),
+    ).toEqual([
+      {
+        names: ["webStudioPageOrderEndpoint"],
+        arguments: ["pageOrderPorts"],
+      },
+    ]);
+    expect(
+      objectProperties(PAGE_ORDER_ENDPOINT, "pageOrderPorts"),
+    ).toMatchObject({
+      find: "actorFind",
+      writeOrders: "writeSitePageOrders",
+    });
   });
 });

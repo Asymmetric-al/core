@@ -252,10 +252,11 @@ const live = (served: boolean | "down", docId = OTHER_PAGE, path = "/") => {
   mocks.from.mockImplementation(async (_table, columns) => ({
     data:
       {
-        "doc_id,status,release_id,withdrawal_cause": [
+        "doc_id,status,path,release_id,withdrawal_cause": [
           {
             doc_id: docId,
             status: "live",
+            path,
             release_id: LIVE_RELEASE,
             withdrawal_cause: null,
           },
@@ -3053,7 +3054,7 @@ describe("ISM-03: the Pages list reads each page's publication state from Core, 
       visibility: { [LIVE]: "shown", [OLDER]: "shown", [LINKED]: "shown" },
     });
     expect(filters.site_release_heads).toBe(
-      "doc_id,status,release_id,withdrawal_cause",
+      "doc_id,status,path,release_id,withdrawal_cause",
     );
     expect(findVersions).toHaveBeenCalledWith(
       expect.objectContaining({

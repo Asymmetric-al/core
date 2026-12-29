@@ -19,6 +19,7 @@ import {
   isPlainObject,
   isString,
 } from "../../../../../../lib/value-guards";
+import { documentReferenceId } from "../document-workspace/use-document-release-head";
 import { DocumentThumbnailSource } from "./document-thumbnail-source";
 import { getStudioListConfig } from "./list-config";
 import type { StudioListCollectionSlug } from "./list-config";
@@ -42,6 +43,7 @@ export type NativeCollectionListViewProps = Omit<
   groupedData?: ListViewClientProps["groupedData"];
   Table?: React.ReactNode | React.ReactNode[];
   studioActions?: React.ReactNode;
+  customContent?: React.ReactNode;
   thumbnail?: (doc: JsonBodyObject) => string | null;
 };
 
@@ -64,6 +66,7 @@ function StudioCollectionListView({
   groupedData,
   viewType,
   studioActions,
+  customContent,
   thumbnail,
 }: NativeCollectionListViewProps) {
   const recordsId = useId();
@@ -76,20 +79,41 @@ function StudioCollectionListView({
     (group): readonly unknown[] => group.data?.docs ?? [],
   );
 
-  const publication = usePagePublication(
-    studioConfig.hasDrafts
-      ? [...listedDocs, ...groupedDocs].flatMap((doc) =>
-          isJsonBodyRecord(doc) && isString(doc.id)
-            ? [
-                {
-                  id: doc.id,
-                  updatedAt: isString(doc.updatedAt) ? doc.updatedAt : null,
-                },
-              ]
-            : [],
-        )
-      : [],
-  );
+  const trash = viewType === "trash";
+
+  const showingCustomContent =
+    customContent !== null && customContent !== undefined && !trash;
+
+  const publicationRows =
+    studioConfig.hasDrafts && !showingCustomContent
+      ? (() => {
+          const rows = new Map<string, string | null>();
+
+          for (const doc of [...listedDocs, ...groupedDocs]) {
+            if (!isJsonBodyRecord(doc) || !isString(doc.id)) {
+              continue;
+            }
+
+            rows.set(
+              doc.id.toLowerCase(),
+              isString(doc.updatedAt) ? doc.updatedAt : null,
+            );
+
+            const parentId = documentReferenceId.parse(doc.parentPage);
+
+            if (parentId && !rows.has(parentId.toLowerCase())) {
+              rows.set(parentId.toLowerCase(), null);
+            }
+          }
+
+          return [...rows.entries()].map(([id, updatedAt]) => ({
+            id,
+            updatedAt,
+          }));
+        })()
+      : [];
+
+  const publication = usePagePublication(publicationRows);
 
   const { getEntityConfig } = useConfig();
   const collectionConfig = getEntityConfig({ collectionSlug });
@@ -102,7 +126,6 @@ function StudioCollectionListView({
     : null;
 
   const useAsTitle = collectionConfig?.admin?.useAsTitle ?? "id";
-  const trash = viewType === "trash";
   const trashEnabled = Boolean(collectionConfig?.trash);
   const noun = title.toLowerCase();
 
@@ -183,29 +206,35 @@ function StudioCollectionListView({
                 totalDocs={data?.totalDocs ?? 0}
               >
                 <div id={recordsId} tabIndex={-1}>
-                  <PagePublicationContext.Provider
-                    value={studioConfig.hasDrafts ? publication : null}
-                  >
-                    <DocumentThumbnailSource.Provider
-                      value={thumbnail ?? resolveDocumentThumbnail}
+                  {customContent !== null &&
+                  customContent !== undefined &&
+                  !trash ? (
+                    customContent
+                  ) : (
+                    <PagePublicationContext.Provider
+                      value={studioConfig.hasDrafts ? publication : null}
                     >
-                      <NativeCollectionGrid
-                        title={title}
-                        singularTitle={studioConfig.titleSingular}
-                        bulk={bulk}
-                        useAsTitle={useAsTitle}
-                        hasDrafts={studioConfig.hasDrafts}
-                        listPath={studioConfig.listPath}
-                        createHref={createHref}
-                        createLabel={studioConfig.createLabel}
-                        fields={collectionConfig?.fields ?? []}
-                        groupedTable={Table}
-                        groupedData={groupedData}
-                        trash={trash}
-                        trashEnabled={trashEnabled}
-                      />
-                    </DocumentThumbnailSource.Provider>
-                  </PagePublicationContext.Provider>
+                      <DocumentThumbnailSource.Provider
+                        value={thumbnail ?? resolveDocumentThumbnail}
+                      >
+                        <NativeCollectionGrid
+                          title={title}
+                          singularTitle={studioConfig.titleSingular}
+                          bulk={bulk}
+                          useAsTitle={useAsTitle}
+                          hasDrafts={studioConfig.hasDrafts}
+                          listPath={studioConfig.listPath}
+                          createHref={createHref}
+                          createLabel={studioConfig.createLabel}
+                          fields={collectionConfig?.fields ?? []}
+                          groupedTable={Table}
+                          groupedData={groupedData}
+                          trash={trash}
+                          trashEnabled={trashEnabled}
+                        />
+                      </DocumentThumbnailSource.Provider>
+                    </PagePublicationContext.Provider>
+                  )}
                 </div>
               </SelectionProvider>
             </RelationshipProvider>
@@ -235,6 +264,7 @@ export function NativeCollectionListView(props: NativeCollectionListViewProps) {
     const {
       createHrefOverride: _createHrefOverride,
       studioActions: _studioActions,
+      customContent: _customContent,
       thumbnail: _thumbnail,
       Table = null,
       ...defaultProps

@@ -2274,6 +2274,28 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       }),
   ],
   [
+    "trail parent page",
+    "public.site_releases",
+    (organization) =>
+      release(organization, `/trail-${organization.marker.toLowerCase()}`, {
+        subject_kind: "standard",
+        body: { title: `${organization.marker} section` },
+      }),
+  ],
+  [
+    "nested page",
+    "public.site_releases",
+    (organization) =>
+      release(
+        organization,
+        `/trail-${organization.marker.toLowerCase()}/child`,
+        {
+          subject_kind: "standard",
+          body: { title: `${organization.marker} child` },
+        },
+      ),
+  ],
+  [
     "home page head",
     "public.site_release_heads",
     (organization) => releaseHead(organization, "home page"),
@@ -2292,6 +2314,16 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     "closed fund page head",
     "public.site_release_heads",
     (organization) => releaseHead(organization, "closed fund page"),
+  ],
+  [
+    "trail parent page head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "trail parent page"),
+  ],
+  [
+    "nested page head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "nested page"),
   ],
 ];
 

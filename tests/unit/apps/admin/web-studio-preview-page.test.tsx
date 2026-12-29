@@ -32,7 +32,14 @@ import {
   renderPublicBlocks,
 } from "../../../../packages/ui/components/public/blocks";
 
-const fixture = { findByID: vi.fn() };
+const fixture = {
+  findByID: vi.fn(),
+  findPages: vi.fn<(options?: unknown) => Promise<{ docs: unknown[] }>>(
+    async () => ({
+      docs: [],
+    }),
+  ),
+};
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const ROW = "00000000-0000-4000-8000-0000000000a1";
@@ -255,6 +262,10 @@ function installDraftStore() {
 
       return Object.assign(payload, {
         find: async (options: Parameters<BasePayload["find"]>[0]) => {
+          if (options.collection === "pages") {
+            return await fixture.findPages(options);
+          }
+
           principalQuery.parse(options);
 
           return { docs: [{ id: USER, email: null }] };
@@ -1145,5 +1156,28 @@ describe("Web Studio private preview page", () => {
       expect.objectContaining({ id: "page-1", overrideAccess: false }),
     );
     expect(screen.queryByText("Private preview")).toBeNull();
+  });
+
+  it("still renders the draft preview when the optional ancestor trail lookup fails", async () => {
+    fixture.findByID.mockResolvedValue({
+      id: "page-child",
+      title: "Team",
+      slug: "team",
+      site: ROW,
+      parentPage: LIVE_PAGE,
+      _status: "draft",
+      layout: [
+        {
+          blockType: "hero",
+          headline: "Team headline",
+        },
+      ],
+    });
+    fixture.findPages.mockRejectedValueOnce(new Error("trail query down"));
+
+    await renderPreview(undefined, "page-child");
+    expect(screen.getByText("Private preview")).toBeTruthy();
+    expect(screen.getByText("Team headline")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
   });
 });

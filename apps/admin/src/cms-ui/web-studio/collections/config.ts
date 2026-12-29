@@ -1,7 +1,7 @@
 import { ClipboardList, FileText, ImageIcon, LayoutList } from "lucide-react";
 
 import { isString } from "../../../../lib/value-guards";
-import { buildDonorPreviewPathForPageSlug } from "../adapters/preview-url";
+import { resolvePageAddress } from "../../../cms/page-address";
 import { WEB_STUDIO_COLLECTION_PREFERENCE_MAP } from "../preferences/keys";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
@@ -113,9 +113,18 @@ export const WEB_STUDIO_COLLECTION_CONFIGS: Record<
         return null;
       }
 
-      const slug = isString(data?.slug) ? data.slug : "";
+      if (isString(data?.path) && data.path.startsWith("/")) {
+        return data.path;
+      }
 
-      return buildDonorPreviewPathForPageSlug(slug);
+      const address = resolvePageAddress(data);
+
+      const hasParent =
+        data?.parentPage !== null &&
+        data?.parentPage !== undefined &&
+        data?.parentPage !== "";
+
+      return address ?? (hasParent ? null : "/");
     },
     sectionLabel: "Pages",
     slug: "pages",

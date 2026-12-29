@@ -147,6 +147,7 @@ export type NativeCollectionEditViewProps = DocumentViewClientProps & {
   documentActions?: ReactNode;
   documentSummary?: ReactNode;
   hideMediaPreview?: boolean;
+  inspectorPanel?: ReactNode;
   studioCollection: WebStudioCollectionSlug;
 };
 
@@ -671,6 +672,7 @@ function NativeCollectionInspector({
   docPermissions,
   heading,
   inspectorItems,
+  inspectorPanel,
   mediaPreviewUrl,
   previewSupported,
   previewURL,
@@ -682,6 +684,7 @@ function NativeCollectionInspector({
   docPermissions: { read?: boolean; update?: boolean } | null | undefined;
   heading: string;
   inspectorItems: InspectorItem[];
+  inspectorPanel?: ReactNode;
   mediaPreviewUrl: string | null;
   previewSupported: boolean;
   previewURL: string | undefined;
@@ -714,6 +717,7 @@ function NativeCollectionInspector({
           <div ref={setStateTarget} />
         </CardContent>
       </Card>
+      {inspectorPanel}
       <section aria-labelledby={detailsHeadingId}>
         <Card>
           <CardHeader>
@@ -1182,6 +1186,7 @@ function NativeCollectionEditor({
   documentActions,
   documentSummary,
   hideMediaPreview,
+  inspectorPanel,
   studioCollection,
   ...props
 }: NativeCollectionEditViewProps) {
@@ -1468,6 +1473,7 @@ function NativeCollectionEditor({
                 docPermissions={docPermissions}
                 heading={model.heading}
                 inspectorItems={model.inspectorItems}
+                inspectorPanel={inspectorPanel}
                 mediaPreviewUrl={
                   hideMediaPreview ? null : model.mediaPreviewUrl
                 }

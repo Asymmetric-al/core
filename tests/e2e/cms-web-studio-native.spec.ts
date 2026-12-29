@@ -1212,7 +1212,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         await expect(select).toBeChecked();
         await select.tap();
         await expect(select).not.toBeChecked();
-        const address = cards.getByText(slug, { exact: true });
+        const address = cards.getByText(`/${slug}`, { exact: true });
         await expect(address).toBeVisible();
         expect(
           await address.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
@@ -1300,7 +1300,7 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           .tap();
 
         const tableAddress = page
-          .getByText(slug, { exact: true })
+          .getByText(`/${slug}`, { exact: true })
           .filter({ visible: true })
           .first();
 

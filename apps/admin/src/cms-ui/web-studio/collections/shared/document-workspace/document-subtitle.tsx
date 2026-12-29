@@ -3,6 +3,12 @@ import type { ReactNode } from "react";
 
 export const DocumentKind = createContext<string | null>(null);
 
+export const DocumentAddress = createContext<string | null | undefined>(
+  undefined,
+);
+
+export const DocumentParentBlocker = createContext<string | null>(null);
+
 /**
  * A note after the document type ("· /slug"). The dot travels with its note,
  * so a wrapped line never ends on a dot; on phones the note takes its own
@@ -41,15 +47,24 @@ export function NativeDocumentSubtitle({
   slug: string | null;
   titleSingular: string;
 }) {
+  const kind = useContext(DocumentKind);
+  const fullAddress = useContext(DocumentAddress);
+
+  let shownAddress: string | null = null;
+
+  if (slug) {
+    shownAddress = fullAddress === undefined ? slug : fullAddress;
+  }
+
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
       <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
-        <span>{useContext(DocumentKind) ?? titleSingular}</span>
+        <span>{kind ?? titleSingular}</span>
         {reference}
       </span>
-      {slug ? (
+      {shownAddress ? (
         <SubtitleNote className="min-w-0 font-mono text-xs wrap-anywhere">
-          {slug}
+          {shownAddress}
         </SubtitleNote>
       ) : null}
       {readOnly ? (

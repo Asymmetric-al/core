@@ -137,12 +137,14 @@ function renderFlow(
 
     if (
       (init?.method ?? "GET") === "GET" &&
-      [
-        "/api/admin/missionaries?limit=200&offset=0",
-        "/api/admin/missionaries?limit=200&offset=200",
-        "/api/admin/funds?limit=200&offset=0",
-        "/api/admin/funds?limit=200&offset=200",
-      ].includes(url)
+      (url.startsWith("/api/cms/pages?") ||
+        url.startsWith("/api/cms/web-studio/page-publication?") ||
+        [
+          "/api/admin/missionaries?limit=200&offset=0",
+          "/api/admin/missionaries?limit=200&offset=200",
+          "/api/admin/funds?limit=200&offset=0",
+          "/api/admin/funds?limit=200&offset=200",
+        ].includes(url))
     ) {
       return await directory(url);
     }
@@ -1435,5 +1437,159 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       client.setDefaultOptions(previousDefaults);
       client.clear();
     }
+  });
+
+  it("lets a new ordinary page choose a parent, previews the full address, and posts parentPage", async () => {
+    const aboutId = "7a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f61";
+    fixture.search = "template=standard";
+
+    const { create } = renderFlow((url) => {
+      if (url.startsWith("/api/cms/pages?")) {
+        return Response.json({
+          docs: [
+            {
+              id: aboutId,
+              title: "About",
+              slug: "about",
+              family: "standard",
+              parentPage: null,
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.startsWith("/api/cms/web-studio/page-publication?")) {
+        return Response.json({
+          states: { [aboutId]: "public" },
+          visibility: { [aboutId]: "shown" },
+          paths: { [aboutId]: "/about" },
+        });
+      }
+
+      return Response.json({});
+    });
+
+    const parentTrigger = await screen.findByRole("button", {
+      name: "Where should this page go? Top level",
+    });
+
+    await waitFor(() => {
+      expect(parentTrigger.hasAttribute("disabled")).toBe(false);
+    });
+    expect(parentTrigger.textContent).toContain("Top level");
+    fireEvent.click(parentTrigger);
+
+    const aboutOption = await screen.findByRole("option", { name: /About/ });
+    fireEvent.click(aboutOption);
+    expect(
+      screen.getByRole("button", {
+        name: "Where should this page go? About (/about)",
+      }),
+    ).toBe(parentTrigger);
+
+    fireEvent.change(screen.getByLabelText(/^Title/), {
+      target: { value: "Team" },
+    });
+
+    await expect(
+      screen.findByText("Web address: /about/team"),
+    ).resolves.toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create draft" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(
+      JSON.parse(z.string().parse(create.mock.calls[0]?.[1]?.body)),
+    ).toMatchObject({
+      site: SITE,
+      parentPage: aboutId,
+      title: "Team",
+      slug: "team",
+    });
+  });
+
+  it("plans a new page’s address from the parent’s live path and warns when the parent is unpublished", async () => {
+    const renamedId = "7a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f62";
+    const draftParentId = "7a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f63";
+    fixture.search = "template=standard";
+
+    renderFlow((url) => {
+      if (url.startsWith("/api/cms/pages?")) {
+        return Response.json({
+          docs: [
+            {
+              id: renamedId,
+              title: "About us",
+              slug: "who-we-are",
+              family: "standard",
+              parentPage: null,
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+            {
+              id: draftParentId,
+              title: "Draft section",
+              slug: "draft-section",
+              family: "standard",
+              parentPage: null,
+              updatedAt: "2026-12-01T00:00:00.000Z",
+            },
+          ],
+          hasNextPage: false,
+          nextPage: null,
+        });
+      }
+
+      if (url.startsWith("/api/cms/web-studio/page-publication?")) {
+        return Response.json({
+          states: {
+            [renamedId]: "older_version_public",
+            [draftParentId]: "editors_only",
+          },
+          visibility: { [renamedId]: "shown" },
+          paths: { [renamedId]: "/about" },
+        });
+      }
+
+      return Response.json({});
+    });
+
+    const parentTrigger = await screen.findByRole("button", {
+      name: "Where should this page go? Top level",
+    });
+
+    await waitFor(() => {
+      expect(parentTrigger.hasAttribute("disabled")).toBe(false);
+    });
+
+    fireEvent.click(parentTrigger);
+    fireEvent.click(await screen.findByRole("option", { name: /About us/ }));
+    expect(
+      screen.getByRole("button", {
+        name: "Where should this page go? About us (/who-we-are)",
+      }),
+    ).toBe(parentTrigger);
+
+    fireEvent.change(screen.getByLabelText(/^Title/), {
+      target: { value: "Team" },
+    });
+
+    await expect(
+      screen.findByText("Web address: /about/team"),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText("Web address: /who-we-are/team")).toBeNull();
+
+    fireEvent.click(parentTrigger);
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Draft section/ }),
+    );
+
+    await expect(
+      screen.findByText(
+        "Publish “Draft section” first before publishing this page.",
+      ),
+    ).resolves.toBeTruthy();
   });
 });

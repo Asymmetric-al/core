@@ -319,7 +319,8 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         const { webStudioPagePublicationEndpoint, webStudioPublishEndpoint } =
           await import("../../../../apps/admin/src/cms/publish-endpoints");
 
-        const page = await s.page(A, SITE_A);
+        const slug = `page-${randomUUID().slice(0, 8)}`;
+        const page = await s.page(A, SITE_A, { slug });
 
         const autosave = (title: string) =>
           s.payload.update({
@@ -379,6 +380,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await expect(readList()).resolves.toEqual({
           states: { [page.id]: initial },
           visibility: { [page.id]: "not_shown" },
+          paths: { [page.id]: `/${slug}` },
         });
 
         await autosave("Later draft");
@@ -386,6 +388,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         await expect(readList()).resolves.toEqual({
           states: { [page.id]: edited },
           visibility: { [page.id]: "not_shown" },
+          paths: { [page.id]: `/${slug}` },
         });
       },
     );

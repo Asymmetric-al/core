@@ -69,7 +69,7 @@ const withdrawn = z.object({
 
 export type ConfirmationOutcome =
   | { kind: "confirmed"; message: string }
-  | { kind: "refused"; message: string; status: number }
+  | { kind: "refused"; message: string; status: number; code?: string }
   | {
       kind: "unchecked";
       message: string | null;
@@ -289,6 +289,7 @@ function explainRefusal(
     return {
       kind: "refused",
       status: response.status,
+      code: detail.code,
       message: withdrawal
         ? "The published version changed. Check which version is published before withdrawing it."
         : "The published version changed while you were deciding. Look at what is live now, then publish again if you still want to.",
@@ -298,6 +299,7 @@ function explainRefusal(
   return {
     kind: "refused",
     status: response.status,
+    code: detail?.code,
     message:
       detail?.error?.trim() || detail?.errors?.[0]?.message?.trim() || fallback,
   };

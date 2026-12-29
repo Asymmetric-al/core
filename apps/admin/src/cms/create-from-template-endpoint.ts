@@ -31,6 +31,7 @@ import {
 } from "./tenancy/core-session";
 import { createWithReceipt } from "./tenancy/save-receipt";
 import { CANONICAL_UUID } from "./tenancy/reference-guard";
+import { idOf } from "./tenancy/reference-id";
 import { normalizeWebAddressSegment as slugifySegment } from "./web-address";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
@@ -303,7 +304,7 @@ const validationErrorDataSchema = z.object({
 
 type ValidationRefusalPayload = {
   error: string;
-  fieldErrors?: { slug: string[] };
+  fieldErrors?: { slug?: string[]; parentPage?: string[] };
 };
 
 function refusalResponse(cause: unknown): Response | null {
@@ -315,12 +316,19 @@ function refusalResponse(cause: unknown): Response | null {
       .filter((item) => item.path === "slug")
       .map((item) => item.message ?? "");
 
+    const parentPage = errors
+      .filter((item) => item.path === "parentPage")
+      .map((item) => item.message ?? "");
+
     const payload: ValidationRefusalPayload = {
       error: errors[0]?.message ?? cause.message,
     };
 
-    if (slug.length > 0) {
-      payload.fieldErrors = { slug };
+    if (slug.length > 0 || parentPage.length > 0) {
+      payload.fieldErrors = {
+        ...(slug.length > 0 ? { slug } : undefined),
+        ...(parentPage.length > 0 ? { parentPage } : undefined),
+      };
     }
 
     return jsonResponse(payload, 400);
@@ -424,8 +432,11 @@ async function copyDraft(
       })
     : [];
 
+  const parentPage = idOf(original.parentPage);
+
   return await saveDraft(req, {
     site,
+    ...(parentPage ? { parentPage } : undefined),
     family,
     slug,
     articleDate: parsed.articleDate,

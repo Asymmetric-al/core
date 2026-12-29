@@ -9,6 +9,7 @@ import { webStudioRefusalAfterError } from "./src/cms/auth/web-studio-refusal";
 import { Forms } from "./src/cms/collections/forms";
 import { Media } from "./src/cms/collections/media";
 import { Navigation } from "./src/cms/collections/navigation";
+import { PageOrders } from "./src/cms/collections/page-orders";
 import { Pages } from "./src/cms/collections/pages";
 import { PrincipalLinks } from "./src/cms/collections/principal-links";
 import { SitePresentations } from "./src/cms/collections/site-presentations";
@@ -26,6 +27,7 @@ import { resolvePayloadEmailAdapter } from "./src/cms/payload-runtime-integratio
 import { keepOneConnectionForReads } from "./src/cms/payload-save-queue";
 import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
+import { webStudioPageOrderEndpoint } from "./src/cms/page-order-endpoint";
 import {
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
@@ -142,6 +144,7 @@ export default buildConfig({
     webStudioWithdrawEndpoint,
     webStudioHeadsEndpoint,
     webStudioPageBranchEndpoint,
+    webStudioPageOrderEndpoint,
     webStudioPagePublicationEndpoint,
     webStudioSitesEndpoint,
     webStudioMenuPlacementsEndpoint,
@@ -171,6 +174,7 @@ export default buildConfig({
     PrincipalLinks,
     SitePresentations,
     Pages,
+    PageOrders,
     Navigation,
     Forms,
     Media,

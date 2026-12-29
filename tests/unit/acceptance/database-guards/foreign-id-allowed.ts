@@ -42,6 +42,11 @@ export const PUBLIC_BY_DESIGN = new Map<
       reason:
         "Returns only an admitted successor on the website serving this host",
     },
+    "public.read_public_page_trail": {
+      address: "p_host",
+      reason:
+        "Returns only live, listed, screened ancestor breadcrumbs on the website serving this host",
+    },
     "public.read_public_project_frame": {
       address: "p_host",
       reason: "Returns the project shown on a published project page",

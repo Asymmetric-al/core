@@ -76,6 +76,7 @@ const head = (
   release: string | null,
   cause: string | null = null,
   locale = "en",
+  path: string | null = null,
 ) => ({
   id: doc,
   tenant_id: tenant,
@@ -83,6 +84,7 @@ const head = (
   doc_id: doc,
   locale,
   status,
+  path,
   release_id: release,
   withdrawal_cause: cause,
 });
@@ -94,11 +96,11 @@ function store(
   return strictTableClient<Record<string, string | null>>(
     {
       site_release_heads: [
-        head(TENANT, LIVE, "live", R_LIVE),
-        head(TENANT, LINK, "live", R_LINK),
+        head(TENANT, LIVE, "live", R_LIVE, null, "en", "/about"),
+        head(TENANT, LINK, "live", R_LINK, null, "en", "/shared"),
         head(TENANT, WITHDRAWN, "withdrawn", null, "worker_restriction"),
-        head(TENANT, NEVER, "live", R_LIVE, null, "fr"),
-        head(OTHER, FOREIGN, "live", R_FOREIGN),
+        head(TENANT, NEVER, "live", R_LIVE, null, "fr", "/a-propos"),
+        head(OTHER, FOREIGN, "live", R_FOREIGN, null, "en", "/foreign"),
       ],
       site_releases: [
         {
@@ -235,6 +237,7 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
       [LIVE]: {
         status: "live",
         reach: "listed",
+        path: "/about",
         sourceVersionId: V_LIVE,
         sourceUpdatedAt: SAVED_AT,
         visibility: "shown",
@@ -242,6 +245,7 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
       [LINK]: {
         status: "live",
         reach: "link_only",
+        path: "/shared",
         sourceVersionId: LINK,
         sourceUpdatedAt: PUBLISHED_AT,
         visibility: "shown",

@@ -18,6 +18,7 @@ import type { PayloadRequest } from "payload";
 export type PagePublicationAnswer = {
   states: Record<string, PagePublicationState>;
   visibility: Record<string, PageVisibility>;
+  paths?: Record<string, string>;
 };
 
 const uuid = z.guid().toLowerCase();
@@ -93,6 +94,7 @@ export async function readPagePublication(
     return null;
   }
 
+  const paths: Record<string, string> = {};
   const answer: PagePublicationAnswer = { states: {}, visibility: {} };
 
   for (const [id, version] of latest) {
@@ -101,7 +103,15 @@ export async function readPagePublication(
 
     if (head?.status === "live") {
       answer.visibility[id] = head.visibility;
+
+      if (head.path) {
+        paths[id] = head.path;
+      }
     }
+  }
+
+  if (Object.keys(paths).length > 0) {
+    answer.paths = paths;
   }
 
   return answer;

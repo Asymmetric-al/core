@@ -140,6 +140,101 @@ export function isUniqueViolation(cause: unknown): boolean {
   return text.includes("code:23505") || /must be unique/i.test(text);
 }
 
+function isLockTimeout(cause: unknown): boolean {
+  return errorText(cause).includes("code:55P03");
+}
+
+export async function writeSitePageOrders(
+  req: PayloadRequest,
+  input: {
+    tenantId: string;
+    siteId: string;
+    parentPage: string | null;
+    orderedPageIds: readonly string[];
+    locale?: string;
+  },
+): Promise<
+  | { ok: true; positions: Record<string, number> }
+  | { ok: false; reason: "level_mismatch" | "busy" }
+> {
+  const tenantId = input.tenantId.toLowerCase();
+  const siteId = input.siteId.toLowerCase();
+  const parentPage = input.parentPage ? input.parentPage.toLowerCase() : null;
+  const locale = input.locale ?? "en";
+  const orderedIds = input.orderedPageIds.map((id) => id.toLowerCase());
+  const lockKey = `page_orders:${tenantId}:${siteId}:${parentPage ?? "__root__"}`;
+
+  const client = await req.payload.db.pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL lock_timeout = '5s'");
+    await client.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+      [lockKey],
+    );
+
+    const matched = await client.query<{ id: string }>(
+      `SELECT p.id
+         FROM cms.pages p
+         LEFT JOIN LATERAL (
+           SELECT id, version_parent_page_id
+             FROM cms._pages_v
+            WHERE parent_id = p.id
+              AND latest
+              AND version_tenant = p.tenant
+              AND version_site_id = p.site_id
+            ORDER BY updated_at DESC, id DESC
+            LIMIT 1
+         ) v ON true
+        WHERE p.tenant = $1
+          AND p.site_id = $2::uuid
+          AND p.id = ANY($3::uuid[])
+          AND (
+            ($4::uuid IS NULL AND CASE WHEN v.id IS NULL THEN p.parent_page_id ELSE v.version_parent_page_id END IS NULL)
+            OR
+            ($4::uuid IS NOT NULL AND CASE WHEN v.id IS NULL THEN p.parent_page_id ELSE v.version_parent_page_id END = $4::uuid)
+          )`,
+      [tenantId, siteId, orderedIds, parentPage],
+    );
+
+    if (matched.rows.length !== orderedIds.length) {
+      await client.query("ROLLBACK");
+
+      return { ok: false, reason: "level_mismatch" };
+    }
+
+    await client.query(
+      `INSERT INTO cms.page_orders (tenant, site_id, locale, page_id, position, updated_at, created_at)
+       SELECT $1, $2::uuid, $3, t.page_id, (t.ord - 1)::numeric, now(), now()
+         FROM unnest($4::uuid[]) WITH ORDINALITY AS t(page_id, ord)
+       ON CONFLICT (tenant, site_id, locale, page_id)
+       DO UPDATE SET position = EXCLUDED.position, updated_at = now()`,
+      [tenantId, siteId, locale, orderedIds],
+    );
+
+    await client.query("COMMIT");
+
+    const positions: Record<string, number> = {};
+
+    for (const [index, pageId] of orderedIds.entries()) {
+      positions[pageId] = index;
+    }
+
+    return { ok: true, positions };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+
+    if (isLockTimeout(error)) {
+      return { ok: false, reason: "busy" };
+    }
+
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function findOne(
   payload: PayloadStore,
   collection: CollectionSlug,

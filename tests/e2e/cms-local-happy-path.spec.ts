@@ -496,6 +496,56 @@ async function withdrawPublishedPage(
   await expect(withdraw).toBeHidden();
 }
 
+async function checkReservedAddress(
+  page: Page,
+  id: string,
+  path: string,
+  title: string,
+) {
+  const api = `${adminBaseURL}/web-studio/api/web-studio`;
+  const siteId = await siteOf(page, adminBaseURL);
+
+  const state = await page.request.get(`${api}/heads`, {
+    params: { siteId, docKind: "page", docId: id, locale: "en" },
+  });
+
+  expect(state.status()).toBe(200);
+
+  const saved = z
+    .object({
+      latestVersionId: z.guid(),
+      latestVersionUpdatedAt: z.string(),
+      plannedPath: z.literal(path),
+      head: z.object({ releaseId: z.guid() }),
+    })
+    .parse(await state.json());
+
+  const refused = await page.request.post(`${api}/publish`, {
+    headers: await writeHeaders(page, adminBaseURL),
+    data: {
+      siteId,
+      locale: "en",
+      reach: "listed",
+      requestKey: crypto.randomUUID(),
+      page: {
+        docId: id,
+        versionId: saved.latestVersionId,
+        versionUpdatedAt: saved.latestVersionUpdatedAt,
+      },
+      expected: {
+        pageReleaseId: saved.head.releaseId,
+        navigationReleaseId: null,
+      },
+    },
+  });
+
+  expect(refused.status(), await refused.text()).toBe(409);
+  expect(await refused.json()).toMatchObject({
+    code: "address_reserved",
+    error: `“${path}” is an old address of the page “${title}”. It can't be used again.`,
+  });
+}
+
 async function expireRefusedPublish(id: string) {
   const db = new Client({ connectionString: process.env.PAYLOAD_DATABASE_URI });
   await db.connect();
@@ -1262,12 +1312,11 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await expect(dialog).toBeHidden();
 
       await rename(original);
-      await send.click();
       await expect(
-        dialog.getByText(
-          `“/${original}” is an old address of the page “${title}”. It can't be used again.`,
-        ),
+        dialog.getByText("This address is already in use or reserved."),
       ).toBeVisible();
+      await expect(send).toBeDisabled();
+      await checkReservedAddress(page, id, `/${original}`, title);
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await rename(`${original}-corrected`);
       await send.click();
@@ -2187,5 +2236,201 @@ test.describe("@cms-local strict local CMS happy path", () => {
     );
 
     expect(gone.status()).toBe(404);
+  });
+
+  test("moves a published page branch through the real review dialog without mocks", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await signInToStudio(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const stamp = Date.now();
+    const site = await siteOf(page, adminBaseURL);
+
+    const headers = {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    };
+
+    const api = `${adminBaseURL}/web-studio/api/pages`;
+    const parentSlug = `branch-parent-${stamp}`;
+    const renamedSlug = `branch-moved-${stamp}`;
+    const createdIds: string[] = [];
+    const publishedIds: string[] = [];
+
+    const publishSinglePage = async (id: string) => {
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      await page.getByRole("button", { name: "Publish", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+      await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await dialog.getByRole("button", { name: "Publish now" }).click();
+      await expect(
+        page.getByRole("button", { name: "Withdraw", exact: true }),
+      ).toBeVisible();
+      publishedIds.push(id);
+    };
+
+    try {
+      const parentRes = await page.request.post(`${api}?draft=true`, {
+        headers,
+        data: {
+          title: `Live Branch Parent ${stamp}`,
+          slug: parentSlug,
+          site,
+          family: "standard",
+        },
+      });
+
+      expect(parentRes.ok(), await parentRes.text()).toBe(true);
+
+      const parentId = String(
+        createdDocResponseSchema.parse(await parentRes.json()).doc.id,
+      );
+
+      createdIds.push(parentId);
+
+      const childRes = await page.request.post(`${api}?draft=true`, {
+        headers,
+        data: {
+          title: `Live Branch Child ${stamp}`,
+          slug: "team",
+          parentPage: parentId,
+          site,
+          family: "standard",
+        },
+      });
+
+      expect(childRes.ok(), await childRes.text()).toBe(true);
+
+      const childId = String(
+        createdDocResponseSchema.parse(await childRes.json()).doc.id,
+      );
+
+      createdIds.push(childId);
+
+      const grandchildRes = await page.request.post(`${api}?draft=true`, {
+        headers,
+        data: {
+          title: `Live Branch Grandchild ${stamp}`,
+          slug: "lead",
+          parentPage: childId,
+          site,
+          family: "standard",
+        },
+      });
+
+      expect(grandchildRes.ok(), await grandchildRes.text()).toBe(true);
+
+      const grandchildId = String(
+        createdDocResponseSchema.parse(await grandchildRes.json()).doc.id,
+      );
+
+      createdIds.push(grandchildId);
+
+      await publishSinglePage(parentId);
+      await publishSinglePage(childId);
+      await publishSinglePage(grandchildId);
+
+      await page.goto(
+        `${adminBaseURL}/web-studio/collections/pages/${parentId}`,
+      );
+
+      const inspector = page.getByRole("complementary", { name: "Inspector" });
+
+      const addressPart = inspector.getByRole("textbox", {
+        name: "Address part",
+      });
+
+      await expect(addressPart).toHaveValue(parentSlug);
+      await expect(
+        page.getByRole("link", { name: "Versions 1", exact: true }),
+      ).toBeVisible();
+      await addressPart.fill(renamedSlug);
+
+      const saveDraftButton = page.getByRole("button", {
+        name: /^Save Draft$/i,
+      });
+
+      const savedDraft = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+            `/web-studio/api/pages/${parentId}` &&
+          response.request().method() === "PATCH",
+      );
+
+      await saveDraftButton.click();
+      expect((await savedDraft).status()).toBe(200);
+      await expect(page.getByText("Submitting...")).toBeHidden();
+      await expect(saveDraftButton).toBeDisabled();
+      await expect(
+        page.getByRole("link", { name: "Versions 2", exact: true }),
+      ).toBeVisible();
+      await expect(
+        inspector.getByText("Older version public", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        inspector.getByText(
+          `Live now: /${parentSlug}. After publishing: /${renamedSlug}.`,
+        ),
+      ).toBeVisible();
+
+      const publishButton = page.getByRole("button", {
+        name: "Publish",
+        exact: true,
+      });
+
+      await expect(publishButton).toBeEnabled();
+      await publishButton.click();
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByText("2 pages below it move with it"),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(`/${parentSlug}`, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(`/${renamedSlug}`, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(`/${parentSlug}/team → /${renamedSlug}/team`),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText(
+          `/${parentSlug}/team/lead → /${renamedSlug}/team/lead`,
+        ),
+      ).toBeVisible();
+      await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await dialog
+        .getByRole("button", { name: "Publish and change 3 addresses" })
+        .click();
+      await expect(dialog).toBeHidden();
+      await expect(
+        inspector.getByText(`Web address: /${renamedSlug}`),
+      ).toBeVisible();
+
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages`);
+      await page
+        .getByRole("button", { name: "Structure", exact: true })
+        .click();
+      await expect(
+        page.getByText(`/${renamedSlug}/team`, { exact: true }),
+      ).toBeVisible();
+    } finally {
+      for (const id of [...publishedIds].reverse()) {
+        await withdrawPublishedPage(
+          page,
+          `${adminBaseURL}/web-studio/collections/pages/${id}`,
+          true,
+        ).catch(() => undefined);
+      }
+
+      for (const id of [...createdIds].reverse()) {
+        await deleteDocument(page, adminBaseURL, "pages", id).catch(
+          () => undefined,
+        );
+      }
+    }
   });
 });
