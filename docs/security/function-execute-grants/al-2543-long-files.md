@@ -1,4 +1,4 @@
-## AL-2543 checked import counts
+## AL-2543 long files: checked import counts and the status an import shows
 
 | Function                                                                                        | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
