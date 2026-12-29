@@ -27,6 +27,7 @@ import {
   target,
   toColumns,
   turnOn,
+  pressConfirm,
 } from "../issue-2557/harness";
 import {
   codeOf,
@@ -123,11 +124,7 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
       ),
     );
 
-    const confirmed = await s.commands.confirm(s.caller(), {
-      operationId: randomUUID(),
-      importId: id,
-      planRevision: 1,
-    });
+    const confirmed = await pressConfirm(s, id, { planRevision: 1 });
 
     if (confirmed.outcome === "refused" || confirmed.job === undefined) {
       throw new Error("Confirm gave no job");
