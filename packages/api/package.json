@@ -202,6 +202,7 @@
     "./crm": "./src/crm/index.ts",
     "./admin/crm": "./src/admin/crm/index.ts",
     "./admin/crm/parties": "./src/admin/crm/parties/index.ts",
+    "./admin/crm/tasks": "./src/admin/crm/tasks/index.ts",
     "./admin/crm/search": "./src/admin/crm/search/index.ts",
     "./admin/crm/imports": "./src/admin/crm/imports/index.ts",
     "./admin/crm/detail": "./src/admin/crm/detail/index.ts",

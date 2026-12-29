@@ -51,6 +51,34 @@ export type {
 } from "./crm-parties";
 
 export {
+  crmTaskCursorSchema,
+  crmTaskDefinitionSchema,
+  crmTaskFiltersSchema,
+  crmTaskPageSchema,
+  crmTaskRowSchema,
+  crmTaskScopeSchema,
+  crmTaskSortSchema,
+  crmTaskStatusSchema,
+  crmTaskUrgencySchema,
+  readCrmTaskCursor,
+} from "./crm-tasks";
+
+export type {
+  CrmTaskColumnId,
+  CrmTaskCursor,
+  CrmTaskDefinition,
+  CrmTaskFilter,
+  CrmTaskFilters,
+  CrmTaskListResponse,
+  CrmTaskPredicate,
+  CrmTaskRow,
+  CrmTaskScope,
+  CrmTaskSort,
+  CrmTaskStatus,
+  CrmTaskUrgency,
+} from "./crm-tasks";
+
+export {
   CRM_SEARCH_MAX_LENGTH,
   crmSearchMatch,
   crmSearchPrefix,

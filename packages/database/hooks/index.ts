@@ -20,6 +20,12 @@ export { useAdminCrmSearch, rememberCrmRecord } from "./admin-crm-search";
 export { useCrmParties, useCrmPartyFacets } from "./admin-crm-parties";
 
 export {
+  ADMIN_CRM_TASKS_QUERY_KEY,
+  useCrmTasks,
+  type CrmTaskListQuery,
+} from "./admin-crm-tasks";
+
+export {
   useCrmPartyViews,
   PartyViewError,
   type PartyViewEdit,
