@@ -1,4 +1,4 @@
-## AL-1388 Web Studio upload recovery
+## AL-1388 CMS media intakes for Web Studio upload recovery
 
 | Function                                                                | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------- | -------- | --------------------------------------- |
