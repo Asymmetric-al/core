@@ -84,11 +84,7 @@ function importPath(from: string, specifier: string): string {
   return packageTarget(specifier) ?? specifier;
 }
 
-export function resolve(
-  sources: Sources,
-  from: string,
-  specifier: string,
-): string | undefined {
+export function resolutionCandidates(from: string, specifier: string) {
   const base = importPath(from, specifier);
 
   return [
@@ -98,7 +94,17 @@ export function resolve(
     `${base}/index.ts`,
     `${base}/index.tsx`,
     base.replace(/\.js$/, ".ts"),
-  ].find((file) => sources.has(file));
+  ];
+}
+
+export function resolve(
+  sources: Sources,
+  from: string,
+  specifier: string,
+): string | undefined {
+  return resolutionCandidates(from, specifier).find((file) =>
+    sources.has(file),
+  );
 }
 
 export const parse = (file: string, text: string) =>
@@ -147,12 +153,16 @@ export function repositorySources(): Sources {
   return new Map(files.map((file) => [file, read(file)]));
 }
 
+export function inPhase30Folder(file: string): boolean {
+  return PHASE_30_FOLDER.test(path.posix.dirname(file));
+}
+
 export function phase30Files(sources: Sources) {
   const importers = new Map<string, string[]>();
   const modules = new Set<string>();
 
   for (const [file, text] of sources) {
-    if (PHASE_30_FOLDER.test(path.posix.dirname(file))) {
+    if (inPhase30Folder(file)) {
       modules.add(file);
     }
 

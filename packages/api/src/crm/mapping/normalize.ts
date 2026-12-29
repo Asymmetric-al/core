@@ -33,9 +33,7 @@ export function normalizePhone(
     return `+1${digits}`;
   }
 
-  return digits.startsWith("1") && digits.length === 11
-    ? `+${digits}`
-    : `+${digits}`;
+  return `+${digits}`;
 }
 
 export interface SplitFullNameResult {

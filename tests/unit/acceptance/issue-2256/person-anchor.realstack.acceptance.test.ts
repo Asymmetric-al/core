@@ -47,6 +47,7 @@ const NOT_A_TENANT_READER = new Set([
   "update_own_profile true",
   "record_mail_communication true",
   "crm_duplicate_donors true",
+  "crm_note_author_names false",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {
@@ -240,7 +241,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     ).resolves.toBe("0");
   });
 
-  it("1: parties has the persons anchor's keys: primary key id, UNIQUE (tenant_id, id), a tenant key that restricts deletion, RLS enabled + forced", async () => {
+  it("1: AL-570 adds a unique key for kind-matched references to the persons anchor's keys: primary key id, UNIQUE (tenant_id, id), a tenant key that restricts deletion, RLS enabled + forced", async () => {
     expect(
       (
         await rows(
@@ -254,6 +255,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT",
         "PRIMARY KEY (id)",
         "UNIQUE (tenant_id, id)",
+        "UNIQUE (tenant_id, id, party_kind)",
       ].sort(),
     );
     await expect(
@@ -564,6 +566,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       );
 
       expect(profilesTenantIdReads(String(mailSource))).toEqual([]);
+
+      const noteAuthorNamesSrc = await one(
+        "SELECT prosrc FROM pg_proc WHERE oid='private.crm_note_author_names(uuid,uuid[])'::regprocedure",
+      );
+
+      expect(String(noteAuthorNamesSrc)).toMatch(/\ba\.tenant_id\b/);
+      expect(profilesTenantIdReads(String(noteAuthorNamesSrc))).toEqual([]);
 
       const deriveRunSummaryTenantSrc = await one(
         "SELECT prosrc FROM pg_proc WHERE oid='private.derive_eve_run_summary_tenant()'::regprocedure",

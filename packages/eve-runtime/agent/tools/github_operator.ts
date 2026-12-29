@@ -19,7 +19,7 @@ import { isString } from "../../src/value-guards";
 
 const operatorInput = z
   .object({
-    approvalId: z.uuid().optional(),
+    approvalId: z.guid().optional(),
     baseBranch: z.string().optional(),
     body: z.string().optional(),
     branch: z.string().optional(),

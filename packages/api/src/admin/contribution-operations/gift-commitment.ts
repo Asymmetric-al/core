@@ -9,7 +9,7 @@ const giftCommitmentAnswerSchema = z.object({
   linked: z.boolean(),
   commitment: z
     .object({
-      group_id: z.uuid(),
+      group_id: z.guid(),
       status: z.string(),
       cadence: z.literal("monthly"),
       amount_cents: z.int().nonnegative(),

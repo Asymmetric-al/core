@@ -38,6 +38,16 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     ],
   },
   {
+    name: "workflows/chunk.requested/import_file",
+    class: "proves_assignment",
+    functions: [
+      "tenant_guard.read_import_file_job",
+      "tenant_guard.record_import_file_verdict",
+      "tenant_guard.finish_import_file_read",
+      "tenant_guard.stop_import_file_read",
+    ],
+  },
+  {
     name: "workflows/chunk.requested/import",
     class: "proves_assignment",
     functions: [

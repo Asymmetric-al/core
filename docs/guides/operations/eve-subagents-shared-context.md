@@ -17,15 +17,23 @@ Supabase stores three append-only metadata sets:
 - `eve_shared_context_conflicts` for preserved disagreements; and
 - `eve_shared_context_resolutions` for governed outcomes.
 
-These tables are service-role only with RLS enabled. The append RPC verifies
-that the root session belongs to the same tenant. Tool input has no tenant,
-actor, run, session, or writer field.
+Row-level security applies to all three tables. Workers use the service role.
+Verified platform operators use session-scoped reads and command functions.
+The append function verifies that the root session belongs to the same tenant.
+Tool input has no tenant, actor, run, session, or writer field.
+
+The claim’s `accountable_run_id` holds the root Eve session ID as text.
+Find related audit events by `rootSessionId` in their evidence summary.
+These events have no governance run UUID, including rejected writes.
+If the tool reports a stored but unaudited claim or resolution, inspect the
+saved context and investigate the audit failure. Repeating a claim creates
+another record.
 
 ## Required configuration
 
 Apply `20260718070400_eve_subagent_shared_context.sql`. Configure the existing
 Supabase service-role environment only in the runtime host, never the sandbox.
-Admin sessions use #426's verified Supabase identity. GitHub sessions use the
+Operator sessions use #426's verified Supabase identity. GitHub sessions use the
 tenant-linked Eve App service-principal configuration documented by the GitHub
 operator guide.
 
@@ -64,7 +72,8 @@ Before any launch:
 3. verify catalog, routing, model-role, budget, eval-gate, and cap unit tests;
 4. verify valid, malformed, sensitive, cross-tenant, disagreement, resolution,
    and high-risk-blocking tests;
-5. confirm the Supabase tables expose no anon or authenticated grants;
+5. verify anonymous access is denied and operator reads and writes stay within
+   their authorized scope;
 6. confirm the release switch remains off; and
 7. run strict OpenSpec validation and the local checks in `docs/ci.md`.
 

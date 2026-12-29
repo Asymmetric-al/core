@@ -39,7 +39,11 @@ function field(row: Row, column: string): string {
   return String(scalar.parse(value));
 }
 
-type BeforeRead = (table: string, read: number) => Promise<void> | void;
+type BeforeRead = (
+  table: string,
+  read: number,
+  searchParams: URLSearchParams,
+) => Promise<void> | void;
 
 function dataApiFetch(
   tables: Record<string, Row[]>,
@@ -62,7 +66,7 @@ function dataApiFetch(
 
     const read = (readsByTable.get(table) ?? 0) + 1;
     readsByTable.set(table, read);
-    await beforeRead?.(table, read);
+    await beforeRead?.(table, read, searchParams);
 
     let out = read % 2 === 0 ? rows.toReversed() : [...rows];
     const orders: [string, boolean][] = [];
@@ -117,6 +121,7 @@ function strictDataApiFetch(
   tables: Record<string, Row[]>,
   beforeRead?: BeforeRead,
   foreignTables: Record<string, Row[]> = {},
+  caps: Record<string, number> = {},
 ): typeof fetch {
   const readsByTable = new Map<string, number>();
 
@@ -135,16 +140,25 @@ function strictDataApiFetch(
 
     const read = (readsByTable.get(table) ?? 0) + 1;
     readsByTable.set(table, read);
-    await beforeRead?.(table, read);
+    await beforeRead?.(table, read, searchParams);
 
     const combined = [...(foreignTables[table] ?? []), ...rows];
 
     const client = strictTableClient(
       { [table]: read % 2 === 0 ? combined.toReversed() : combined },
-      { cap: MAX_ROWS },
+      { cap: caps[table] ?? MAX_ROWS },
     );
 
-    const query = client.from(table).select(searchParams.get("select") ?? "*");
+    const counted = new Headers(init?.headers)
+      .get("prefer")
+      ?.includes("count=exact");
+
+    const query = client
+      .from(table)
+      .select(
+        searchParams.get("select") ?? "*",
+        counted ? { count: "exact" } : undefined,
+      );
 
     for (const [column, filter] of searchParams) {
       if (["select", "limit", "offset"].includes(column)) {
@@ -158,6 +172,8 @@ function strictDataApiFetch(
         }
       } else if (filter.startsWith("eq.")) {
         query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("gte.")) {
+        query.gte(column, filter.slice(4));
       } else if (filter.startsWith("in.(")) {
         query.in(column, filter.slice(4, -1).split(","));
       } else {
@@ -171,9 +187,18 @@ function strictDataApiFetch(
       query.range(offset, offset + limit - 1);
     }
 
-    const { data, error } = await query;
+    const { data, error, count } = await query;
+    const offset = Number(searchParams.get("offset") ?? 0);
 
-    return Response.json(error ?? data, { status: error ? 400 : 200 });
+    const range =
+      Array.isArray(data) && data.length > 0
+        ? `${offset}-${offset + data.length - 1}`
+        : "*";
+
+    return Response.json(error ?? data, {
+      status: error ? 400 : 200,
+      headers: { "Content-Range": `${range}/${count ?? "*"}` },
+    });
   };
 }
 
@@ -295,6 +320,17 @@ function labelJoin(conversationIndex: number, labelIndex: number) {
       Date.UTC(2026, 1, 1) + conversationIndex * 60_000,
     ).toISOString(),
   };
+}
+
+const windowId = (index: number) =>
+  `conv-12345678-1234-4321-8123-${String(index).padStart(12, "0")}`;
+
+function windowConversation(index: number) {
+  return { ...conversation(index), id: windowId(index) };
+}
+
+function windowJoin(index: number, labelIndex = 0) {
+  return { ...labelJoin(index, labelIndex), conversation_id: windowId(index) };
 }
 
 function supportTables(tables: Record<string, Row[]>) {
@@ -506,6 +542,476 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
+  const directoryOffsets = ["0", "500", "1000", "1100"];
+
+  it.each([
+    {
+      load: "listWindow",
+      extraJoins: [],
+      filter: null,
+      order: "created_at.asc,id.asc",
+      offsets: directoryOffsets,
+    },
+    {
+      load: "get",
+      extraJoins: [],
+      filter: "in.(label-01099,label-00001)",
+      order: "id.asc",
+      offsets: ["0"],
+    },
+    {
+      load: "get with a missing literal ID",
+      extraJoins: [{ ...labelJoin(0, 1100), label_id: "missing,(legacy)" }],
+      filter: null,
+      order: "id.asc",
+      offsets: directoryOffsets,
+    },
+  ])(
+    "$load reads the tenant's label pages once and preserves join order",
+    async ({ load, extraJoins, filter, order, offsets }) => {
+      const pages: URLSearchParams[] = [];
+      const { conversations } = supabaseSupportHubAdapter;
+
+      const loaded = await inTenant(
+        {
+          support_conversations: [conversation(0)],
+          support_conversation_labels: [
+            labelJoin(0, 1),
+            { ...labelJoin(0, 1099), created_at: "2025-01-01T00:00:00.000Z" },
+            ...extraJoins,
+          ],
+          support_labels: upTo(1100, label),
+        },
+        async () =>
+          load === "listWindow"
+            ? (await conversations.listWindow({})).conversations[0]
+            : await conversations.get("conv-00000"),
+        (table, _read, searchParams) => {
+          if (table === "support_labels") {
+            pages.push(searchParams);
+          }
+        },
+      );
+
+      expect(loaded?.labels.map(({ id }) => id)).toEqual([
+        "label-01099",
+        "label-00001",
+      ]);
+
+      for (const page of pages) {
+        expect(page.get("tenant_id")).toBe(`eq.${TENANT}`);
+        expect(page.get("order")).toBe(order);
+        expect(page.get("id")).toBe(filter);
+      }
+
+      expect(pages.map((page) => page.get("offset"))).toEqual(offsets);
+    },
+  );
+
+  it("reads only the selected tenant and conversation on every label assignment page", async () => {
+    const pages: URLSearchParams[] = [];
+
+    const detail = await inTenant(
+      {
+        support_conversations: [conversation(0)],
+        support_conversation_labels: [
+          ...upTo(1200, (index) => labelJoin(index + 1, 0)),
+          labelJoin(0, 1),
+        ],
+        support_labels: [label(0), label(1)],
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00000"),
+      (table, _read, params) => {
+        if (table === "support_conversation_labels") {
+          pages.push(params);
+        }
+      },
+    );
+
+    expect(detail?.labels.map(({ id }) => id)).toEqual(["label-00001"]);
+    expect(pages).toHaveLength(2);
+
+    for (const params of pages) {
+      expect(params.get("tenant_id")).toBe(`eq.${TENANT}`);
+      expect(params.get("conversation_id")).toBe("eq.conv-00000");
+      expect(params.get("select")).toBe("label_id");
+    }
+  });
+
+  it("batches large sets of assigned labels without requesting the whole directory", async () => {
+    const reads: URLSearchParams[] = [];
+    const assigned = upTo(1001, (index) => labelJoin(1, index));
+
+    const detail = await inTenant(
+      {
+        support_conversations: [conversation(1)],
+        support_conversation_labels: [
+          ...assigned.toReversed(),
+          labelJoin(1, 500),
+        ],
+        support_labels: upTo(1200, label),
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+      (table, _read, params) => {
+        if (table === "support_labels") {
+          reads.push(params);
+        }
+      },
+    );
+
+    expect(detail?.labels.map(({ id }) => id)).toEqual(
+      assigned.map(({ label_id }) => label_id),
+    );
+    expect(reads.length).toBeGreaterThan(1);
+    expect(reads.length).toBeLessThan(10);
+
+    for (const params of reads) {
+      expect(params.get("tenant_id")).toBe(`eq.${TENANT}`);
+      expect(params.get("id")).not.toBeNull();
+      expect(params.toString().length).toBeLessThan(6500);
+    }
+  });
+
+  it("uses one paged dictionary for literal IDs, skipping repeats and missing labels in assignment order", async () => {
+    const dictionaryOffsets: number[] = [];
+    const literal = { ...label(501), id: "label,(legacy)" };
+
+    const detail = await inTenant(
+      {
+        support_conversations: [conversation(1)],
+        support_conversation_labels: [
+          ...upTo(501, (index) => labelJoin(1, index)).toReversed(),
+          {
+            ...labelJoin(1, 501),
+            label_id: literal.id,
+            created_at: "2025-01-01T00:00:00.000Z",
+          },
+          labelJoin(1, 500),
+          labelJoin(1, 502),
+        ],
+        support_labels: [...upTo(501, label), literal],
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+      (table, _read, params) => {
+        if (table === "support_labels") {
+          dictionaryOffsets.push(Number(params.get("offset")));
+        }
+      },
+    );
+
+    expect(detail?.labels.map(({ id }) => id)).toEqual([
+      literal.id,
+      ...upTo(501, (index) => `label-${pad(index)}`),
+    ]);
+    expect(dictionaryOffsets).toEqual([0, 500, 502]);
+  });
+
+  it("reads just the assigned agent and team, including historical assignments", async () => {
+    const agent = {
+      ...settingsRow(1001),
+      id: 'agent,(old)"\\',
+      email: "a@b",
+      is_active: false,
+    };
+
+    const team = { ...settingsRow(1002), id: "team +#&", name: "Renamed" };
+    const lookups: [string, string | null, string | null][] = [];
+
+    const detail = await inTenant(
+      {
+        support_conversations: [
+          { ...conversation(1), assignee_agent_id: agent.id, team_id: team.id },
+        ],
+        support_agents: [...upTo(1001, settingsRow), agent],
+        support_teams: [...upTo(1001, settingsRow), team],
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+      (table, _read, params) => {
+        if (table === "support_agents" || table === "support_teams") {
+          lookups.push([table, params.get("tenant_id"), params.get("id")]);
+        }
+      },
+    );
+
+    expect(detail?.assignee).toEqual({
+      id: agent.id,
+      name: agent.name,
+      email: agent.email,
+      avatarUrl: null,
+      title: null,
+    });
+    expect(detail?.team).toMatchObject({ id: team.id, name: "Renamed" });
+    expect(lookups.toSorted(([a], [b]) => a.localeCompare(b))).toEqual([
+      ["support_agents", `eq.${TENANT}`, `eq.${agent.id}`],
+      ["support_teams", `eq.${TENANT}`, `eq.${team.id}`],
+    ]);
+  });
+
+  it("skips unused directories when there is no assignment or label", async () => {
+    const tables: string[] = [];
+
+    const detail = await inTenant(
+      {
+        support_conversations: [conversation(1)],
+        support_conversation_labels: [labelJoin(2, 1)],
+        support_labels: [label(1)],
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+      (table) => {
+        tables.push(table);
+      },
+    );
+
+    expect(detail).toMatchObject({ assignee: null, team: null, labels: [] });
+    expect(tables).toEqual([
+      "support_conversations",
+      "support_conversation_labels",
+    ]);
+  });
+
+  it("treats an empty conversation or label ID as a literal key", async () => {
+    const detail = await inTenant(
+      {
+        support_conversations: [{ ...conversation(1), id: "" }],
+        support_conversation_labels: [
+          { ...labelJoin(1, 1), conversation_id: "", label_id: "" },
+          labelJoin(2, 2),
+        ],
+        support_labels: [{ ...label(1), id: "" }, label(2)],
+      },
+      () => supabaseSupportHubAdapter.conversations.get(""),
+    );
+
+    expect(detail?.labels.map(({ id }) => id)).toEqual([""]);
+  });
+
+  it("loads label details while checking for another assignment page", async () => {
+    let started = false;
+    let overlapped = false;
+
+    const detail = await inTenant(
+      {
+        support_conversations: [conversation(1)],
+        support_conversation_labels: [labelJoin(1, 1)],
+        support_labels: [label(1)],
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+      async (table, read) => {
+        if (table === "support_labels") {
+          started = true;
+        }
+
+        if (table === "support_conversation_labels" && read === 2) {
+          await setImmediate();
+          overlapped = started;
+        }
+      },
+    );
+
+    expect(detail?.labels.map(({ id }) => id)).toEqual(["label-00001"]);
+    expect(overlapped).toBe(true);
+  });
+
+  it("batches only referenced definitions and returns them in assignment order", async () => {
+    const reads: URLSearchParams[] = [];
+
+    const detail = await inTenant(
+      {
+        support_conversations: [conversation(1)],
+        support_conversation_labels: [
+          labelJoin(1, 1),
+          labelJoin(2, 2),
+          labelJoin(1, 1),
+          { ...labelJoin(1, 1001), created_at: "2025-01-01T00:00:00Z" },
+        ],
+        support_labels: [
+          ...upTo(1001, label),
+          { ...label(1001), name: "Renamed" },
+        ],
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+      (table, _read, params) => {
+        if (table === "support_labels") {
+          reads.push(params);
+        }
+      },
+    );
+
+    expect(detail?.labels.map(({ name }) => name)).toEqual([
+      "Renamed",
+      "Label 1",
+    ]);
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.get("tenant_id")).toBe(`eq.${TENANT}`);
+    expect(reads[0]?.get("id")).toBe("in.(label-01001,label-00001)");
+  });
+
+  it("skips hydration when the conversation exists only in another tenant", async () => {
+    const tables: string[] = [];
+
+    const detail = await inTenant(
+      { support_conversations: [conversation(0)] },
+      () => supabaseSupportHubAdapter.conversations.get("other-conv-00000"),
+      (table) => {
+        tables.push(table);
+      },
+    );
+
+    expect(detail).toBeNull();
+    expect(tables).toEqual(["support_conversations"]);
+  });
+
+  it("bounds encoded filters without dropping long identities or literal label IDs", async () => {
+    const long = "名".repeat(900);
+    const ids = ["", "a,b", '("quoted")', "x\\y", " a ", long];
+    const queries: URLSearchParams[] = [];
+
+    const detail = await inTenant(
+      {
+        support_conversations: [
+          { ...conversation(1), assignee_agent_id: long, team_id: long },
+        ],
+        support_agents: [
+          ...upTo(501, settingsRow),
+          { ...settingsRow(501), id: long, user_id: "private" },
+        ],
+        support_teams: [
+          ...upTo(501, settingsRow),
+          { ...settingsRow(502), id: long },
+        ],
+        support_conversation_labels: ids.map((id, index) => ({
+          ...labelJoin(1, index),
+          label_id: id,
+          created_at: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+        })),
+        support_labels: [
+          ...upTo(501, label),
+          ...ids.map((id, index) => ({ ...label(index), id })),
+        ],
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+      (_table, _read, params) => {
+        queries.push(params);
+      },
+    );
+
+    expect(detail?.assignee?.id).toBe(long);
+    expect(detail?.assignee).not.toHaveProperty("userId");
+    expect(detail?.team?.id).toBe(long);
+    expect(detail?.labels.map(({ id }) => id)).toEqual(ids);
+
+    for (const params of queries) {
+      expect(params.get("tenant_id")).toBe(`eq.${TENANT}`);
+      expect(params.toString().length).toBeLessThan(6500);
+    }
+  });
+
+  it("follows short assignment pages without borrowing missing metadata from another tenant", async () => {
+    const offsets: number[] = [];
+    const lookups: (string | null)[] = [];
+
+    const answer = strictDataApiFetch(
+      supportTables({
+        support_conversations: [
+          {
+            ...conversation(1),
+            assignee_agent_id: "other-agent-00000",
+            team_id: "other-team-00000",
+          },
+        ],
+        support_conversation_labels: [
+          ...upTo(3, () => ({ ...labelJoin(1, 0), label_id: "gone" })),
+          ...[1, 2, 3, 3].map((index) => labelJoin(1, index)),
+          { ...labelJoin(1, 4), label_id: "other-label-00000" },
+        ],
+        support_labels: [label(1), label(2), label(3)],
+      }),
+      (table, _read, params) => {
+        if (table === "support_conversation_labels") {
+          offsets.push(Number(params.get("offset")));
+        }
+
+        if (table === "support_labels") {
+          lookups.push(params.get("id"));
+        }
+      },
+      foreignSupportTables(),
+      { support_conversation_labels: 2, support_labels: 1 },
+    );
+
+    const detail = await runWithSupportHubRequestContext(
+      { tenantId: TENANT, sessionClient: createFakeSupabaseClient(answer) },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+    );
+
+    expect(offsets).toEqual([0, 2, 4, 6, 8]);
+    expect(lookups.filter((filter) => filter?.includes("gone"))).toHaveLength(
+      1,
+    );
+    expect(detail).toMatchObject({ assignee: null, team: null });
+    expect(detail?.labels.map(({ name }) => name)).toEqual([
+      "Label 1",
+      "Label 2",
+      "Label 3",
+    ]);
+  });
+
+  it.each([
+    ["support_conversation_labels", 2],
+    ["support_labels", 2],
+    ["support_agents", 1],
+    ["support_teams", 1],
+  ] as const)(
+    "rejects partial conversation detail if %s read %i is denied",
+    async (table, deniedRead) => {
+      const answer = strictDataApiFetch(
+        supportTables({
+          support_conversations: [
+            { ...conversation(1), assignee_agent_id: "agent", team_id: "team" },
+          ],
+          support_conversation_labels: upTo(501, (index) =>
+            labelJoin(1, index),
+          ),
+          support_labels: upTo(501, label),
+        }),
+        undefined,
+        foreignSupportTables(),
+      );
+
+      let reads = 0;
+
+      const sessionClient = createFakeSupabaseClient(async (input, init) => {
+        const { pathname } = postgrestRequestUrl(input);
+
+        if (pathname !== `/rest/v1/${table}`) {
+          return await answer(input, init);
+        }
+
+        reads += 1;
+
+        if (reads === deniedRead) {
+          return Response.json(
+            { code: "42501", message: "permission denied" },
+            { status: 403 },
+          );
+        }
+
+        return await answer(input, init);
+      });
+
+      await expect(
+        runWithSupportHubRequestContext(
+          { tenantId: TENANT, sessionClient },
+          () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+        ),
+      ).rejects.toMatchObject({
+        name: "SupportHubDbError",
+        code: "42501",
+        message: `${table}.select: permission denied`,
+      });
+    },
+  );
+
   it("shows a label added between two pages without repeating another label", async () => {
     const joins = upTo(1200, (index) => labelJoin(index, 0));
 
@@ -581,6 +1087,546 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     expect(listed.filter((row) => row.labels.length === 1)).toHaveLength(1200);
   });
 
+  it("finishes sparse assignment paging without waiting for the label dictionary", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    let reads = 0;
+    let readsWhileLoading = 0;
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(2001, conversation),
+        support_labels: [label(0)],
+        support_conversation_labels: [labelJoin(1999, 0)],
+      },
+      () => supabaseSupportHubAdapter.conversations.listWindow({}),
+      async (table, read) => {
+        if (table === "support_labels" && read === 2) {
+          await setImmediate();
+          readsWhileLoading = reads;
+        }
+
+        if (table === "support_conversation_labels") {
+          reads += 1;
+        }
+      },
+    );
+
+    expect(listed.conversations.at(-1)?.labels.map(({ id }) => id)).toEqual([
+      "label-00000",
+    ]);
+    expect(reads).toBeLessThanOrEqual(2);
+    expect(readsWhileLoading).toBe(2);
+  });
+
+  it("continues short assignment pages before any labels arrive when batches cannot save bytes", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    let reads = 0;
+    let readsWhileLoading = 0;
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(2191, windowConversation),
+        support_labels: upTo(2191, label),
+        support_conversation_labels: upTo(2191, windowJoin),
+      },
+      () => supabaseSupportHubAdapter.conversations.listWindow({}),
+      async (table, read, params) => {
+        if (table === "support_labels" && read === 1) {
+          await setImmediate();
+          readsWhileLoading = reads;
+        }
+
+        if (table === "support_conversation_labels") {
+          params.set("limit", "73");
+          reads += 1;
+        }
+      },
+    );
+
+    expect(listed.conversations).toHaveLength(2000);
+    expect(reads).toBe(32);
+    expect(readsWhileLoading).toBeGreaterThan(1);
+  });
+
+  it("starts scoped assignment reads while later agent and team pages are loading", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    let scoped = false;
+    const directories = new Map<string, number>();
+    const pending = new Set<string>();
+
+    const listed = await inTenant(
+      {
+        support_conversations: [
+          {
+            ...conversation(0),
+            assignee_agent_id: "row-00500",
+            team_id: "row-00500",
+          },
+          ...upTo(2000, (index) => conversation(index + 1)),
+        ],
+        support_labels: [label(0)],
+        support_agents: upTo(501, settingsRow),
+        support_teams: upTo(501, settingsRow),
+        support_conversation_labels: upTo(9000, (index) => labelJoin(index, 0)),
+      },
+      () => supabaseSupportHubAdapter.conversations.listWindow({}),
+      async (table, read, params) => {
+        if (table === "support_conversation_labels") {
+          params.set("limit", "500");
+          scoped ||= params.has("conversation_id");
+        } else if (table !== "support_conversations") {
+          directories.set(table, read);
+
+          if (table !== "support_labels" && read === 2) {
+            await setImmediate();
+
+            if (scoped) {
+              pending.add(table);
+            }
+          }
+        }
+      },
+    );
+
+    expect(listed.conversations[0]).toMatchObject({
+      assignee: { id: "row-00500" },
+      team: { id: "row-00500" },
+      labels: [{ id: "label-00000" }],
+    });
+    expect(Object.fromEntries(directories)).toEqual({
+      support_agents: 3,
+      support_teams: 3,
+      support_labels: 2,
+    });
+    expect(pending).toEqual(new Set(["support_agents", "support_teams"]));
+  });
+
+  it("resumes tenant paging once the labels seen rule out scoped batches", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    let reads = 0;
+    let readsWhileLoading = 0;
+    let labels = 0;
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(2001, conversation),
+        support_labels: upTo(60, label),
+        support_conversation_labels: upTo(9000, (index) =>
+          labelJoin(index, 59),
+        ),
+      },
+      () =>
+        supabaseSupportHubAdapter.conversations.listWindow({
+          labelSlugs: ["label-59"],
+        }),
+      async (table, read, params) => {
+        if (table === "support_labels") {
+          labels += 1;
+          params.set("limit", "2");
+
+          if (read === 3) {
+            await setImmediate();
+            readsWhileLoading = reads;
+          }
+        }
+
+        if (table === "support_conversation_labels") {
+          params.set("limit", "500");
+          reads += 1;
+        }
+      },
+    );
+
+    expect(listed.conversations).toHaveLength(2000);
+    expect(labels).toBe(31);
+    expect(reads).toBe(19);
+    expect(readsWhileLoading).toBeGreaterThan(1);
+  });
+
+  it.each(["support_labels", "support_agents", "support_teams"])(
+    "cancels parallel reads when a later %s page fails",
+    async (denied) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+
+      const answer = strictDataApiFetch(
+        supportTables({
+          support_conversations: upTo(2001, conversation),
+          support_conversation_labels: [labelJoin(0, 0)],
+          support_labels: [label(0)],
+          support_agents: [settingsRow(0)],
+          support_teams: [settingsRow(0)],
+        }),
+        undefined,
+        foreignSupportTables(),
+      );
+
+      const pending: (AbortSignal | null | undefined)[] = [];
+      let settled = false;
+      let lateRequests = 0;
+
+      const sessionClient = createFakeSupabaseClient(async (input, init) => {
+        const url = postgrestRequestUrl(input);
+        const table = url.pathname.slice("/rest/v1/".length);
+
+        if (settled) {
+          lateRequests += 1;
+        }
+
+        if (table === denied) {
+          if (url.searchParams.get("offset") === "1") {
+            return Response.json(
+              { code: "42501", message: "metadata denied" },
+              { status: 403 },
+            );
+          }
+        } else if (table !== "support_conversations") {
+          pending.push(init?.signal);
+          await setImmediate();
+        }
+
+        return await answer(input, init);
+      });
+
+      await expect(
+        runWithSupportHubRequestContext(
+          { tenantId: TENANT, sessionClient },
+          () => supabaseSupportHubAdapter.conversations.listWindow({}),
+        ),
+      ).rejects.toMatchObject({
+        code: "42501",
+        message: `${denied}.select: metadata denied`,
+      });
+
+      settled = true;
+      await setImmediate();
+      expect(lateRequests).toBe(0);
+      expect(pending).toHaveLength(3);
+      expect(pending.every((signal) => signal?.aborted)).toBe(true);
+    },
+  );
+
+  it("keeps a new assignment to an earlier conversation while paging a truncated window", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    const joins = upTo(2001, (index) => labelJoin(index, 0));
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(2001, conversation),
+        support_labels: [label(0), label(1)],
+        support_conversation_labels: joins,
+      },
+      () => supabaseSupportHubAdapter.conversations.listWindow({}),
+      (table, read) => {
+        if (table === "support_conversation_labels" && read === 2) {
+          joins.push({
+            ...labelJoin(0, 1),
+            created_at: "2027-01-01T00:00:00.000Z",
+          });
+        }
+      },
+    );
+
+    expect(listed.conversations[0]?.labels.map(({ id }) => id)).toEqual([
+      "label-00000",
+      "label-00001",
+    ]);
+  });
+
+  it.each([2191, 20_000])(
+    "includes both ordered appends when filtering across batches of %i assignments",
+    async (size) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+
+      const joins = upTo(size, (index) =>
+        index < 2191 ? windowJoin(index) : labelJoin(index, 0),
+      );
+
+      const batches = new Set<string>();
+
+      const listed = await inTenant(
+        {
+          support_conversations: upTo(2191, windowConversation),
+          support_labels: [label(0), label(1)],
+          support_conversation_labels: joins,
+        },
+        () =>
+          supabaseSupportHubAdapter.conversations.listWindow({
+            labelSlugs: ["label-1"],
+          }),
+        (table, read, params) => {
+          if (table !== "support_conversation_labels") {
+            return;
+          }
+
+          const batch = params.get("conversation_id");
+
+          if (batch) {
+            batches.add(batch);
+          }
+
+          params.set(
+            "limit",
+            String(Math.min(73, Number(params.get("limit")))),
+          );
+
+          if (read === 13 || read === 14) {
+            joins.push({
+              ...windowJoin(read === 13 ? 0 : 1999, 1),
+              created_at: `2027-01-01T00:00:${read}.000Z`,
+            });
+          }
+        },
+      );
+
+      expect(listed.truncated).toBe(true);
+      expect(listed.conversations.map((row) => row.id)).toEqual([
+        windowId(0),
+        windowId(1999),
+      ]);
+      expect(
+        listed.conversations.map((row) => row.labels.map((item) => item.id)),
+      ).toEqual([
+        ["label-00000", "label-00001"],
+        ["label-00000", "label-00001"],
+      ]);
+
+      expect(batches.size > 3).toBe(size === 20_000);
+    },
+  );
+
+  it.each([
+    [1501, 50],
+    [2001, 64],
+    [2191, 73],
+  ] as const)(
+    "bounds requests, URLs and offsets across tied timestamps for %i assignments with a %i-row cap",
+    async (size, cap) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+      const count = Math.max(size, 2001);
+      const groupSize = 2 * cap + 1;
+
+      const joins = upTo(size, (index) => ({
+        ...windowJoin(index + count - size),
+        created_at: labelJoin(Math.floor(index / groupSize), 0).created_at,
+      }));
+
+      let requests = 0;
+      let bytes = 0;
+      let largestOffset = 0;
+
+      const answer = strictDataApiFetch(
+        supportTables({
+          support_conversations: upTo(count, windowConversation),
+          support_labels: [label(0)],
+          support_conversation_labels: joins,
+        }),
+        undefined,
+        foreignSupportTables(),
+      );
+
+      const sessionClient = createFakeSupabaseClient(async (input, init) => {
+        const url = postgrestRequestUrl(input);
+
+        if (!url.pathname.endsWith("/support_conversation_labels")) {
+          return await answer(input, init);
+        }
+
+        requests += 1;
+        bytes += Buffer.byteLength(url.href);
+        const params = url.searchParams;
+        largestOffset = Math.max(largestOffset, Number(params.get("offset")));
+        params.set("limit", String(Math.min(cap, Number(params.get("limit")))));
+
+        const response = await answer(url, init);
+        bytes += (await response.clone().arrayBuffer()).byteLength;
+
+        return response;
+      });
+
+      const result = await runWithSupportHubRequestContext(
+        { tenantId: TENANT, sessionClient },
+        () =>
+          supabaseSupportHubAdapter.conversations.listWindow({
+            labelSlugs: ["label-0"],
+          }),
+      );
+
+      expect(result.conversations.map((row) => row.id)).toEqual(
+        joins.slice(0, 2000 - (count - size)).map((row) => row.conversation_id),
+      );
+      expect(requests).toBeLessThanOrEqual(Math.ceil(size / cap) + 1);
+      expect(bytes).toBeLessThan(Buffer.byteLength(JSON.stringify(joins)));
+      expect(largestOffset).toBeLessThanOrEqual(groupSize + cap);
+    },
+  );
+
+  it("keeps a nearly full window of densely labelled conversations on a short read path", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    let reads = 0;
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(2001, conversation),
+        support_labels: upTo(3, label),
+        support_conversation_labels: upTo(2001, (index) =>
+          upTo(3, (labelIndex) => labelJoin(index, labelIndex)),
+        ).flat(),
+      },
+      () => supabaseSupportHubAdapter.conversations.listWindow({}),
+      (table) => {
+        if (table === "support_conversation_labels") {
+          reads += 1;
+        }
+      },
+    );
+
+    expect(listed.conversations).toHaveLength(2000);
+    expect(listed.conversations.every((row) => row.labels.length === 3)).toBe(
+      true,
+    );
+    expect(reads).toBeLessThanOrEqual(14);
+  });
+
+  function windowWithShortPages(
+    reads: URL[],
+    { id = "conv-01999", refuse = false, large = false, noBodyOnRead = 0 } = {},
+  ) {
+    const answer = strictDataApiFetch(
+      supportTables({
+        support_conversations: [
+          ...upTo(1999, conversation),
+          { ...conversation(1999), id },
+          conversation(2000),
+        ],
+        support_labels: upTo(3, label),
+        support_conversation_labels: [
+          labelJoin(2000, 0),
+          ...upTo(large ? 9999 : 25, (index) => ({
+            ...labelJoin(index + 2001, 0),
+            conversation_id: `outside-${index}`,
+          })),
+          labelJoin(0, 1),
+          ...[1, 0, 0, 99].map((index) => ({
+            ...labelJoin(1999, index),
+            conversation_id: id,
+          })),
+          {
+            ...labelJoin(1999, 2),
+            conversation_id: id,
+            created_at: "2025-01-01T00:00:00.000Z",
+          },
+        ],
+      }),
+      undefined,
+      foreignSupportTables(),
+    );
+
+    const sessionClient = createFakeSupabaseClient(async (input, init) => {
+      const url = postgrestRequestUrl(input);
+
+      if (url.pathname.endsWith("/support_conversation_labels")) {
+        reads.push(url);
+
+        if (reads.length === noBodyOnRead) {
+          return new Response(null, { status: 404 });
+        }
+
+        const params = url.searchParams;
+
+        if (
+          refuse &&
+          params.has("conversation_id") &&
+          Number(params.get("offset")) > 0
+        ) {
+          return Response.json(
+            { code: "42501", message: "assignment read denied" },
+            { status: 403 },
+          );
+        }
+
+        const limit = Number(params.get("limit") ?? MAX_ROWS);
+        const cap = large && !params.has("conversation_id") ? 500 : 2;
+        params.set("limit", String(Math.min(limit, cap)));
+      }
+
+      return await answer(url, init);
+    });
+
+    return runWithSupportHubRequestContext(
+      { tenantId: TENANT, sessionClient },
+      () =>
+        supabaseSupportHubAdapter.conversations.listWindow({
+          labelSlugs: ["label-0"],
+        }),
+    );
+  }
+
+  it("bounds label reads to the truncated window before filtering by slug", async () => {
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    const reads: URL[] = [];
+    const listed = await windowWithShortPages(reads, { large: true });
+
+    expect(listed).toMatchObject({ truncated: true, limit: 2000 });
+    expect(labelIdsByConversation(listed.conversations)).toEqual(
+      new Map([["conv-01999", ["label-00002", "label-00000", "label-00001"]]]),
+    );
+    expect(warn).toHaveBeenCalledOnce();
+    expect(reads.length).toBeLessThan(17);
+    expect(reads.some((url) => url.searchParams.has("conversation_id"))).toBe(
+      true,
+    );
+
+    for (const url of reads) {
+      expect(url.searchParams.get("tenant_id")).toBe(`eq.${TENANT}`);
+      expect(url.href.length).toBeLessThan(7000);
+      expect(url.searchParams.get("conversation_id") ?? "").not.toContain(
+        "conv-02000",
+      );
+    }
+  });
+
+  it.each([
+    ["conv-01999", false],
+    ['unquoted,("value")\\text /你好', true],
+    ["a".repeat(7000), true],
+  ] as const)(
+    "pages small assignment sets and arbitrary text IDs without ID filters (case %#)",
+    async (id, large) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+      const reads: URL[] = [];
+      const listed = await windowWithShortPages(reads, { id, large });
+
+      expect(labelIdsByConversation(listed.conversations)).toEqual(
+        new Map([[id, ["label-00002", "label-00000", "label-00001"]]]),
+      );
+      expect(reads.some((url) => url.searchParams.has("conversation_id"))).toBe(
+        false,
+      );
+    },
+  );
+
+  it.each([1, 2])(
+    "rejects the filtered window when assignment read %i returns no body",
+    async (noBodyOnRead) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+      await expect(
+        windowWithShortPages([], { large: true, noBodyOnRead }),
+      ).rejects.toMatchObject({ name: "SupportHubDbError" });
+    },
+  );
+
+  it("rejects the entire window when a later assignment batch page is denied", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+
+    await expect(
+      windowWithShortPages([], { refuse: true, large: true }),
+    ).rejects.toMatchObject({
+      name: "SupportHubDbError",
+      code: "42501",
+      message: "support_conversation_labels.select: assignment read denied",
+    });
+  });
+
   it.each([
     ["labels", "support_labels"],
     ["macros", "support_macros"],
@@ -615,44 +1661,56 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     },
   );
 
-  it("keeps the database error code when a later page of labels is refused", async () => {
-    const answer = strictDataApiFetch({
-      support_labels: [
-        ...upTo(1100, label),
-        { ...label(0), tenant_id: OTHER_TENANT, id: "other-label-00000" },
-      ],
-    });
+  it.each(["labels", "conversations"] as const)(
+    "%s keeps the database error code when a later page of labels is refused",
+    async (resource) => {
+      const answer = strictDataApiFetch(
+        supportTables({
+          support_conversations: [conversation(0)],
+          support_labels: upTo(1100, label),
+        }),
+        undefined,
+        foreignSupportTables(),
+      );
 
-    let reads = 0;
+      let reads = 0;
 
-    const sessionClient = createFakeSupabaseClient(async (input, init) => {
-      reads += 1;
+      const sessionClient = createFakeSupabaseClient(async (input, init) => {
+        if (postgrestRequestUrl(input).pathname !== "/rest/v1/support_labels") {
+          return await answer(input, init);
+        }
 
-      return reads === 2
-        ? Response.json(
-            {
-              code: "42501",
-              message: "permission denied for table support_labels",
-              details: null,
-              hint: null,
-            },
-            { status: 403 },
-          )
-        : await answer(input, init);
-    });
+        reads += 1;
 
-    await expect(
-      runWithSupportHubRequestContext({ tenantId: TENANT, sessionClient }, () =>
-        supabaseSupportHubAdapter.labels.list(),
-      ),
-    ).rejects.toMatchObject({
-      name: "SupportHubDbError",
-      code: "42501",
-      message:
-        "support_labels.select: permission denied for table support_labels",
-    });
-    expect(reads).toBe(2);
-  });
+        return reads === 2
+          ? Response.json(
+              {
+                code: "42501",
+                message: "permission denied for table support_labels",
+                details: null,
+                hint: null,
+              },
+              { status: 403 },
+            )
+          : await answer(input, init);
+      });
+
+      await expect(
+        runWithSupportHubRequestContext(
+          { tenantId: TENANT, sessionClient },
+          async () => {
+            await supabaseSupportHubAdapter[resource].list({});
+          },
+        ),
+      ).rejects.toMatchObject({
+        name: "SupportHubDbError",
+        code: "42501",
+        message:
+          "support_labels.select: permission denied for table support_labels",
+      });
+      expect(reads).toBe(2);
+    },
+  );
 
   it("keeps every attachment and attachment status on a thread past the cap", async () => {
     const messages = upTo(1100, (index) => supportMessage(index));

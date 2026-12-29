@@ -21,7 +21,11 @@ export const MANIFEST_GUARDS = [
   "tests/unit/scripts/vercel-ignore-build.test.ts",
 ];
 
+const PRINCIPAL_IMPORT_GUARD =
+  "tests/unit/acceptance/issue-2258/rpc-contract.acceptance.test.ts";
+
 export const SOURCE_GUARDS = [
+  PRINCIPAL_IMPORT_GUARD,
   "tests/unit/acceptance/issue-2303/frozen-tables.acceptance.test.ts",
   "tests/unit/acceptance/issue-2676/money-embeds.realstack.acceptance.test.ts",
   "tests/unit/apps/client-graph-server-only.test.ts",
@@ -40,8 +44,34 @@ export const SOURCE_GUARDS = [
 
 export const BROWSER_SPEC_GUARDS = ["tests/unit/e2e/e2e-flake-guards.test.ts"];
 
+export const REPOSITORY_GUARDS = [
+  "tests/unit/scripts/release/hosted-default-privileges.test.ts",
+];
+
+export const WEB_STUDIO_GUARDS = [
+  "tests/unit/cms/payload-generated-files.test.ts",
+];
+
 const PRODUCT_SOURCE = /^(?:apps|packages)\/.+\.[cm]?[jt]sx?$/;
 const BROWSER_SPEC_SOURCE = /^tests\/e2e\/.+\.ts$/;
+const REPOSITORY_SOURCE = /^(?:\.github|apps|packages|scripts|tests)\//;
+
+const WEB_STUDIO_INPUTS = new Set([
+  "apps/admin/payload.config.ts",
+  "apps/admin/package.json",
+  "apps/admin/tsconfig.json",
+  "bun.lock",
+  "packages/lib/cms/public-menu.ts",
+  "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
+  "tooling/typescript-config/base.json",
+  "tooling/typescript-config/nextjs.json",
+]);
+
+const WEB_STUDIO_SOURCE =
+  /^(?:(?:apps\/admin\/(?:app\/\(payload\)|src\/(?:cms|cms-ui|migrations))|scripts\/cms)\/.+\.[cm]?[jt]sx?|apps\/admin\/src\/migrations\/.+\.json)$/;
+
+const PRINCIPAL_SOURCE = /\.(?:tsx?|mts|m?js)$/;
 const MANIFESTS = new Set(["package.json", "bun.lock", "turbo.json"]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const ORACLE_FILE = /^(.+)\/tests\/oracles\/(?:.+\/)?[^/]+\.oracle\.ts$/;
@@ -102,6 +132,14 @@ export function isOracleFile(file) {
 
 export function isTestFile(file) {
   return TEST_FILE.test(file) || isOracleFile(file);
+}
+
+function scansPrincipalImports(file) {
+  return (
+    PRINCIPAL_SOURCE.test(file) &&
+    !file.startsWith("tests/") &&
+    !/\.test\.[^/]*$/.test(file)
+  );
 }
 
 export function oracleWorkspaces(files) {
@@ -284,7 +322,7 @@ function leadsToTheFile(before, above) {
   return true;
 }
 
-function reference(pattern, above) {
+function reference(pattern, above, literal) {
   if (above.length === 0) {
     return pattern;
   }
@@ -295,6 +333,10 @@ function reference(pattern, above) {
     source: pattern.source,
     toString: () => String(pattern),
     test(text) {
+      if (!text.includes(literal)) {
+        return false;
+      }
+
       for (const match of text.matchAll(everywhere)) {
         const before = text.slice(Math.max(0, match.index - 300), match.index);
 
@@ -358,24 +400,30 @@ export function searchFor(
     );
 
   const above = (count) => segments.slice(0, -count).reverse();
+
+  const occurrence = (
+    text,
+    parents,
+    lead = BEFORE,
+    extension = OPTIONAL_CODE_EXTENSION,
+  ) => reference(named(text, lead, extension), parents, text);
+
   const patterns = [];
   const locals = [];
 
   if (oneWord) {
     if (isCode) {
       patterns.push(
-        reference(named(name, BEFORE, CODE_EXTENSION_REQUIRED), above(1)),
+        occurrence(name, above(1), BEFORE, CODE_EXTENSION_REQUIRED),
       );
     }
 
     if (!atRoot) {
-      patterns.push(
-        reference(named(segments.slice(-2).join("/"), BEFORE), above(2)),
-      );
+      patterns.push(occurrence(segments.slice(-2).join("/"), above(2)));
     }
   } else {
     const lead = atRoot && sharedByAnother(suffix) ? BEFORE_AT_ROOT : BEFORE;
-    patterns.push(reference(named(suffix, lead), above(taken)));
+    patterns.push(occurrence(suffix, above(taken), lead));
   }
 
   if (!atRoot && (taken > 1 || oneWord)) {
@@ -412,7 +460,7 @@ export function searchFor(
 
     if (!PLAIN_WORD.test(folder)) {
       patterns.push(
-        reference(named(folder, BEFORE, ""), folders.slice(0, -held).reverse()),
+        occurrence(folder, folders.slice(0, -held).reverse(), BEFORE, ""),
       );
     }
 
@@ -492,21 +540,9 @@ export function findTests({
 }) {
   const keys = tracked.map(keyOf);
   const known = new Set(testFiles);
-  const bodies = new Map();
-
-  const bodyOf = (file) => {
-    if (!bodies.has(file)) {
-      bodies.set(file, read(file) ?? "");
-    }
-
-    return bodies.get(file);
-  };
-
-  const files = new Set();
-  const counts = [];
   const notes = [];
 
-  for (const file of [...new Set(changed)].sort()) {
+  const searches = [...new Set(changed)].sort().map((file) => {
     const search = searchFor(file, tracked, keys, workspaces);
 
     const patterns =
@@ -520,16 +556,28 @@ export function findTests({
       namers.add(file);
     }
 
-    for (const test of testFiles) {
-      if (test === file) {
-        continue;
-      }
+    if (search.note) {
+      notes.push(search.note);
+    }
 
-      const body = bodyOf(test);
+    return { file, namers, patterns, locals: search.locals };
+  });
 
+  const active = searches.filter(
+    ({ patterns, locals }) => patterns.length > 0 || locals.length > 0,
+  );
+
+  for (const test of known) {
+    if (active.every(({ namers }) => namers.has(test))) {
+      continue;
+    }
+
+    const body = read(test) ?? "";
+
+    for (const { patterns, locals, namers } of active) {
       if (
         patterns.some((pattern) => pattern.test(body)) ||
-        search.locals.some(
+        locals.some(
           (local) =>
             test.startsWith(`${local.dir}/`) && local.pattern.test(body),
         )
@@ -537,11 +585,12 @@ export function findTests({
         namers.add(test);
       }
     }
+  }
 
-    if (search.note) {
-      notes.push(search.note);
-    }
+  const files = new Set();
+  const counts = [];
 
+  for (const { file, namers } of searches) {
     counts.push([file, namers.size]);
 
     for (const namer of namers) {
@@ -556,6 +605,17 @@ export function findTests({
     ...(changed.some((file) => BROWSER_SPEC_SOURCE.test(file))
       ? BROWSER_SPEC_GUARDS
       : []),
+    ...(changed.some((file) => REPOSITORY_SOURCE.test(file))
+      ? REPOSITORY_GUARDS
+      : []),
+    ...(changed.some(
+      (file) =>
+        WEB_STUDIO_INPUTS.has(file) ||
+        (WEB_STUDIO_SOURCE.test(file) && !isTestFile(file)),
+    )
+      ? WEB_STUDIO_GUARDS
+      : []),
+    ...(changed.some(scansPrincipalImports) ? [PRINCIPAL_IMPORT_GUARD] : []),
   ];
 
   for (const guard of scans) {
@@ -581,8 +641,11 @@ export function collectChangedFiles({ base, git }) {
   ].sort();
 }
 
+const USAGE =
+  "Usage: node scripts/verify/tests-naming-changes.mjs [--base <ref>] [--run] [-- <file>...]";
+
 function parseArguments(argv) {
-  const options = { base: DEFAULT_BASE, run: false, files: [] };
+  const options = { base: DEFAULT_BASE, run: false, help: false, files: [] };
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
@@ -594,15 +657,15 @@ function parseArguments(argv) {
       break;
     }
 
-    if (argument === "--run") {
+    if (argument === "--help" || argument === "-h") {
+      options.help = true;
+    } else if (argument === "--run") {
       options.run = true;
     } else if (argument === "--base" && argv[index + 1]) {
       options.base = argv[index + 1];
       index += 1;
     } else {
-      throw new Error(
-        `unknown argument ${argument}. Usage: node scripts/verify/tests-naming-changes.mjs [--base <ref>] [--run] [-- <file>...]`,
-      );
+      throw new Error(`unknown argument ${argument}. ${USAGE}`);
     }
   }
 
@@ -611,6 +674,20 @@ function parseArguments(argv) {
 
 function main(argv) {
   const options = parseArguments(argv);
+
+  if (options.help) {
+    process.stdout.write(`${USAGE}
+
+List changed tests and tests that name changed files. By default no tests run.
+
+  --base <ref>  Compare against this Git ref (default ${DEFAULT_BASE}).
+  --run         Also run the selected root Vitest tests and oracles.
+  -- <file>...  Use these repository-relative paths instead of detecting changes.
+  -h, --help    Show this help and exit.
+`);
+
+    return 0;
+  }
 
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     encoding: "utf-8",

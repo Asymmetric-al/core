@@ -4,6 +4,8 @@ import type { ImportChange } from "./use-import-change";
 
 export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 
+export type PreparedFile = NonNullable<Prepared["file"]>;
+
 export interface StepProps {
   readonly view: ImportAnswer;
   readonly busy: boolean;

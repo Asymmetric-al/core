@@ -34,6 +34,7 @@ import {
 } from "./real-world";
 import type { Member, RealWorld } from "./real-world";
 
+const UPLOADS = "public.imports_migration_uploads";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
 const IMPORTS = "public.imports_migration_imports";
@@ -212,6 +213,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       p_text_encoding: null,
       p_columns: [],
       p_confirmed: true,
+      p_source_namespace_id: null,
     });
 
     return { member, importId };
@@ -248,6 +250,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
           p_text_encoding: null,
           p_columns: [],
           p_confirmed: false,
+          p_source_namespace_id: null,
         },
       ],
       ["open_data_import_plan", { ...edit, p_content: "{}" }],
@@ -429,7 +432,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(world.recorded()).resolves.toEqual(before);
   });
 
-  it("gives no client role a way to a table, and only a signed-in person a function", async () => {
+  it("keeps the tables and public functions closed and the guard commands signed-in only", async () => {
     for (const databaseRole of ["anon", "authenticated", "service_role"]) {
       for (const table of RECORDS) {
         for (const sql of [
@@ -448,8 +451,10 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     }
 
     const { rows } = await db.query(
-      `select r.name as holder, bool_or(has_function_privilege(r.name, p.oid, 'execute')) as any,
-              bool_and(has_function_privilege(r.name, p.oid, 'execute')) as every, count(*)::int as functions
+      `select r.name as holder,
+              count(*) filter (where has_function_privilege(r.name, p.oid, 'execute'))::int as callable,
+              count(*) filter (where n.nspname = 'public' and has_function_privilege(r.name, p.oid, 'execute'))::int as exposed,
+              count(*)::int as functions
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         cross join unnest(array['anon', 'authenticated', 'service_role']) r (name)
         where n.nspname in ('public', 'tenant_guard') and p.proname like '%\\_data\\_import%'
@@ -457,9 +462,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", any: false, every: false, functions: 26 },
-      { holder: "authenticated", any: true, every: true, functions: 26 },
-      { holder: "service_role", any: false, every: false, functions: 26 },
+      { holder: "anon", callable: 0, exposed: 0, functions: 42 },
+      { holder: "authenticated", callable: 21, exposed: 0, functions: 42 },
+      { holder: "service_role", callable: 0, exposed: 0, functions: 42 },
     ]);
   });
 
@@ -529,7 +534,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       "plan_sha256 = null",
       "schema_version = 1",
       "profile_id = 'another'",
-      "profile_version = '2'",
+      "profile_version = '1'",
       "mapped_fields = '[]'",
       "confirmed_by = gen_random_uuid()",
       "file_id = gen_random_uuid()",
@@ -712,7 +717,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       plan_sha256: plan.content_sha256,
       schema_version: 3,
       profile_id: "staff-import",
-      profile_version: "1",
+      profile_version: "2",
       mapped_fields: [
         { column: 1, field: "first_name" },
         { column: 2, field: "last_name" },
@@ -863,7 +868,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       [world.A, id],
     );
 
-    for (const table of RECORDS) {
+    for (const table of RECORDS.filter((name) => name !== UPLOADS)) {
       const { rows } = await db.query(
         `select string_agg(quote_ident(attname), ', ') filter (where attname <> 'retention_class') as columns
            from pg_attribute where attrelid = $1::regclass and attnum > 0 and not attisdropped`,

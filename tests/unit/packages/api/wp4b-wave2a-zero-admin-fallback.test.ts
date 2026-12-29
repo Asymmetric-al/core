@@ -493,6 +493,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
           "missionary_tenant_directory",
           "missionary_own_legacy_gifts",
           "missionary_partners_with_gifts",
+          "missionary_removed_update_readers",
           "missionary_posted_gift_history",
           "missionary_recent_gifts",
           "missionary_own_partners",

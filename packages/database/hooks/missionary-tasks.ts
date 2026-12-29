@@ -1,12 +1,19 @@
 "use client";
 
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
+import {
+  isTransientLoadFailure,
+  readRefusalKind,
+  useInterruptedRefresh,
+  useListLoadOptions,
+  withdrawFailedRead,
+} from "../load-failure";
 import {
   appendTasks,
   BOARD_STATUSES,
@@ -19,7 +26,6 @@ import {
   TaskListResponseSchema,
   TaskPageResponseSchema,
 } from "../missionary-tasks";
-import { isWorkerRecordNotSetUpError } from "../worker-record-state";
 
 import type {
   LoadedLane,
@@ -28,7 +34,7 @@ import type {
   TaskLane,
   TaskViewRequest,
 } from "../missionary-task-views";
-import type { Task } from "../missionary-tasks";
+import type { Task, TaskCounts } from "../missionary-tasks";
 import type { QueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 
@@ -169,13 +175,14 @@ async function readTaskView(
   latestRead += 1;
   const read = latestRead;
 
-  const shown = (lane: TaskLane) =>
-    client.getQueryData<LoadedTaskView>(viewKey(request))?.lanes[lane]?.tasks
-      .length ?? 0;
+  const current = (lane: TaskLane) =>
+    client.getQueryData<LoadedTaskView>(viewKey(request))?.lanes[lane];
+
+  const shown = (lane: TaskLane) => current(lane)?.tasks.length ?? 0;
 
   let view = await readFirstPages(request, read, shown("list"), signal);
 
-  if (request.limit !== undefined) {
+  if (request.limit !== undefined && !current("list")?.hasLoadedMore) {
     return view;
   }
 
@@ -210,19 +217,56 @@ function narrowsSameView(held: TaskViewRequest, request: TaskViewRequest) {
 }
 
 export function useMissionaryTaskView(request: TaskViewRequest | null) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const [shown, setShown] = useState<TaskViewRequest>();
+
+  const previous =
+    shown && request && shown !== request && narrowsSameView(shown, request)
+      ? shown
+      : undefined;
+
+  const subscribe = useCallback(
+    (notify: () => void) =>
+      previous
+        ? queryClient.getQueryCache().subscribe(notify)
+        : () => undefined,
+    [previous, queryClient],
+  );
+
+  const placeholderData = useSyncExternalStore(
+    subscribe,
+    () => {
+      const state = previous
+        ? queryClient.getQueryState<LoadedTaskView>(viewKey(previous))
+        : undefined;
+
+      return !state ||
+        state.error ||
+        state.fetchStatus === "paused" ||
+        state.data?.refreshError
+        ? undefined
+        : state.data;
+    },
+    () => undefined,
+  );
+
+  const query = useQuery({
+    ...useListLoadOptions(VIEWS_KEY),
     queryKey: viewKey(request),
     queryFn: request
       ? ({ client, signal }) => readTaskView(client, request, signal)
       : skipToken,
-    placeholderData: (held: LoadedTaskView | undefined) =>
-      held && request && narrowsSameView(held.request, request)
-        ? held
-        : undefined,
+    placeholderData,
     networkMode: "always",
     retry: false,
     staleTime: 0,
   });
+
+  if (!query.isPlaceholderData && query.data && query.data.request !== shown) {
+    setShown(query.data.request);
+  }
+
+  return query;
 }
 
 export function useMissionaryTaskCounts({
@@ -234,8 +278,13 @@ export function useMissionaryTaskCounts({
   donorId?: string;
   enabled?: boolean;
 }) {
+  const queryKey = [...COUNTS_KEY, { day, donorId }] as const;
+  const interrupted = useInterruptedRefresh(queryKey);
+
   return useQuery({
-    queryKey: [...COUNTS_KEY, { day, donorId }],
+    ...useListLoadOptions(COUNTS_KEY, 1),
+    queryKey,
+    select: (counts: TaskCounts) => (interrupted ? undefined : counts),
     enabled,
     queryFn: day
       ? async ({ signal }) => {
@@ -262,8 +311,6 @@ export function useMissionaryTaskCounts({
         }
       : skipToken,
     networkMode: "always",
-    retry: (failures, error) =>
-      failures < 1 && !isWorkerRecordNotSetUpError(error),
     staleTime: 0,
   });
 }
@@ -272,32 +319,55 @@ function taskCache(client: QueryClient) {
   const change = (
     request: TaskViewRequest,
     update: (view: LoadedTaskView) => LoadedTaskView,
-  ) =>
+  ) => {
+    const key = viewKey(request);
+    const current = client.getQueryState<LoadedTaskView>(key);
+
+    if (!current?.data) {
+      return;
+    }
+
+    const next = update(current.data);
+
     client.setQueryData<LoadedTaskView>(
-      viewKey(request),
-      (view) => view && update(view),
+      key,
+      current.error && isTransientLoadFailure(current.error)
+        ? { ...next, refreshError: current.error }
+        : next,
     );
+  };
 
   const cancelReads = () => client.cancelQueries({ queryKey: TASKS_KEY });
 
   return {
     cancelReads,
     newestRead: () => latestRead,
-    async readAgain() {
-      await cancelReads();
+    async readAgain(mode: "join" | "replace" = "replace") {
+      if (mode === "replace") {
+        await cancelReads();
+      }
+
       client.removeQueries({ queryKey: VIEWS_KEY, type: "inactive" });
-      const views = client.invalidateQueries({ queryKey: VIEWS_KEY });
-      runDetached(client.invalidateQueries({ queryKey: COUNTS_KEY }));
+      const options = { cancelRefetch: false };
+      const views = client.invalidateQueries({ queryKey: VIEWS_KEY }, options);
+      runDetached(client.invalidateQueries({ queryKey: COUNTS_KEY }, options));
       await views;
     },
     view: (request: TaskViewRequest) =>
       client.getQueryData<LoadedTaskView>(viewKey(request)),
     change,
-    changeShown: (update: (view: LoadedTaskView) => LoadedTaskView) =>
-      client.setQueriesData<LoadedTaskView>(
-        { queryKey: VIEWS_KEY, type: "active" },
-        (view) => view && update(view),
-      ),
+    changeShown(update: (view: LoadedTaskView) => LoadedTaskView) {
+      const shown = client.getQueriesData<LoadedTaskView>({
+        queryKey: VIEWS_KEY,
+        type: "active",
+      });
+
+      for (const [, view] of shown) {
+        if (view) {
+          change(view.request, update);
+        }
+      }
+    },
     async loadMore(request: TaskViewRequest, lane: TaskLane) {
       const shown = client.getQueryData<LoadedTaskView>(viewKey(request));
       const held = shown?.lanes[lane];
@@ -330,8 +400,36 @@ function taskCache(client: QueryClient) {
           return;
         }
 
-        change(request, (view) => markLoadingMore(view, lane, "failed"));
-        throw error;
+        const cache = client.getQueryCache();
+
+        const query = cache.find<unknown, unknown>({
+          queryKey: viewKey(request),
+        });
+
+        if (!query) {
+          return;
+        }
+
+        const active = query.isActive();
+
+        const transient =
+          error instanceof Error && isTransientLoadFailure(error);
+
+        if (!active && !transient) {
+          cache.remove(query);
+
+          return;
+        }
+
+        if (error instanceof Error && readRefusalKind(error) !== null) {
+          withdrawFailedRead(cache, query, error, Date.now());
+        } else {
+          change(request, (view) => markLoadingMore(view, lane, "failed"));
+        }
+
+        if (active) {
+          throw error;
+        }
       }
     },
   };

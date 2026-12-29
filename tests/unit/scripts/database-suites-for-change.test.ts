@@ -49,6 +49,14 @@ describe("which pull requests get the early database check (AL-3450)", () => {
 describe("which suites the early database check runs (AL-3450)", () => {
   const exists = () => true;
 
+  it("checks every tenant table for a migration that edits no test (AL-2275)", () => {
+    const plan = suitesForChange(["supabase/migrations/20270101000000_a.sql"]);
+
+    expect(plan.schemaWide).toContain(
+      "tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts",
+    );
+  });
+
   it("runs the suites the change edits, then every schema-wide suite", () => {
     expect(
       suitesForChange([suite("b"), "supabase/seed.sql", suite("a")], exists),
@@ -115,6 +123,15 @@ describe("which suites the early database check runs (AL-3450)", () => {
       expect.arrayContaining([
         "tests/unit/acceptance/issue-2678/wp5-expand-drop-readiness.realstack.acceptance.test.ts",
         "tests/unit/acceptance/issue-2681/wp8a-part1.realstack.acceptance.test.ts",
+      ]),
+    );
+  });
+
+  it("lists the suites that failed in the merge queue on 26 December 2026 for a migration that did not edit them", () => {
+    expect(SCHEMA_WIDE_SUITES).toEqual(
+      expect.arrayContaining([
+        "tests/unit/acceptance/issue-2685/al695-signup-terms.realstack.acceptance.test.ts",
+        "tests/unit/acceptance/issue-694/do-not-publish-targets.realstack.acceptance.test.ts",
       ]),
     );
   });

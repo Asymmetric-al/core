@@ -500,6 +500,7 @@ describe("message rendering", () => {
     expect(plain).toBe(
       `[Test]\n\nx\n\n----------\nGrace ${wales}\n12 Hill Road\nStop: https://example.org/s\n`,
     );
+    expect(html).toContain(wales);
     expect(html.replaceAll(wales, "")).not.toMatch(/[\u{E0000}-\u{E007F}]/u);
   });
 

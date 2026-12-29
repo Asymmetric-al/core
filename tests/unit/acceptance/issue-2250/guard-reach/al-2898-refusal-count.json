@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2898 (20270357521100). Adds the seven-argument private.issue_agent_token overload to carry refused_tries and refused_tries_since onto successor tokens and the eight-argument private.refuse_agent_exchange overload to separate the refusal audit window from the rate-limit retry window. Both are postgres-owned SECURITY INVOKER functions with an empty search path acting under the guard's own row policies, executable only by tenant_guard. Existing overloads remain for expand-only compatibility."
+  ],
+  "entries": [
+    "private.issue_agent_token(authz.agent_connections,bytea,bytea,integer,timestamp with time zone,integer,timestamp with time zone) EXECUTE",
+    "private.refuse_agent_exchange(authz.agent_connections,uuid,text,text,text,integer,timestamp with time zone,timestamp with time zone) EXECUTE"
+  ]
+}

@@ -12,10 +12,9 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../packages/api/src/donate/guest/intake-handler";
-import type {
-  GuestActor,
-  GuestIntakeRpc,
-} from "../../../../packages/api/src/donate/guest/intake-handler";
+import type { GuestActor } from "../../../../packages/api/src/donate/guest/intake-handler";
+import { createRecurringIntakeHandler } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
+import type { RecurringRpcArgs } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -46,7 +45,11 @@ const checkoutBody = z.looseObject({
 
 const CORE = "give.asymmetric.al";
 
+const MONTHLY = "monthly";
+
 const WRAPPERS = {
+  signed_in_recurring_gift_for_fund:
+    "SELECT public.signed_in_recurring_gift_for_fund(p_fund_id => $1::uuid, p_req => $2::jsonb) AS r",
   signed_in_gift_for_fund:
     "SELECT public.signed_in_gift_for_fund(p_fund_id => $1::uuid, p_step => $2, p_request => $3::jsonb) AS r",
   signed_in_gift_for_worker:
@@ -69,7 +72,7 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
   const counts = { readPayment: 0, sendFirst: 0, clientSecret: 0 };
   const sent = new Map<string, string>();
 
-  const rpc = async (fn: string, args: Parameters<GuestIntakeRpc>[1]) => {
+  const rpc = async (fn: string, args: RecurringRpcArgs) => {
     const sql = Object.entries(WRAPPERS).find(
       ([command]) => command === fn,
     )?.[1];
@@ -78,7 +81,8 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
       return { data: null, error: { code: "XX000", message: `unwired ${fn}` } };
     }
 
-    const name = readText(args.p_step);
+    const isMonthly = fn === "signed_in_recurring_gift_for_fund";
+    const name = isMonthly ? MONTHLY : readText(args.p_step);
     wire.calls.push(name);
     await role(db, null);
     await db.query(
@@ -86,11 +90,15 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     );
     await role(db, "service_role");
 
-    const a = await attempt(db, sql, [
-      args.p_fund_id ?? args.p_missionary_id,
-      name,
-      JSON.stringify(args.p_request),
-    ]);
+    const target = args.p_fund_id ?? args.p_missionary_id;
+
+    const a = await attempt(
+      db,
+      sql,
+      isMonthly
+        ? [target, JSON.stringify(args.p_req)]
+        : [target, name, JSON.stringify(args.p_request)],
+    );
 
     await role(db, null);
     await wire.after?.(name, wire.calls.filter((c) => c === name).length);
@@ -136,6 +144,22 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     },
   });
 
+  const recurring = createRecurringIntakeHandler({
+    enabled: () => true,
+    challengeSecret: () => "1x0000000000000000000000000000000AA",
+    verifyChallenge: async () => ({ ok: true as const }),
+    rpc: () => rpc,
+    resolveActor: async () => who.actor,
+    dispatch: {
+      sendOperation: async () => {
+        counts.sendFirst += 1;
+
+        return null;
+      },
+    },
+    invoices: { retrieveInvoiceClientSecret: async () => null },
+  });
+
   const config = createGivingConfigHandler({
     enabled: () => true,
     publishableKey: () => "pk_test_http0001",
@@ -160,6 +184,17 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
     sent,
     give: async (body: ReturnType<typeof giftBody>) => {
       const res = await intake(post("/api/donate/guest", body));
+
+      return { status: res.status, body: checkoutBody.parse(await res.json()) };
+    },
+    giveMonthly: async (body: ReturnType<typeof giftBody>) => {
+      const res = await recurring(
+        post("/api/donate/recurring", {
+          ...body,
+          cadence: MONTHLY,
+          anchorDate: new Date().toISOString().slice(0, 10),
+        }),
+      );
 
       return { status: res.status, body: checkoutBody.parse(await res.json()) };
     },
@@ -406,6 +441,59 @@ describe.skipIf(!ADMIN_URL)(
           without(await writes(db, [w.A.tenant, w.B.tenant]), "attempts"),
         ).toEqual(without(mixedBefore, "attempts"));
         expect(http.counts).toEqual(sent);
+      }));
+
+    it("FR-50: a monthly gift names the organization's website for a guest gift: when the donor account ended while the form was open, when it ends between the two steps, and when the login has no linked account; only the last one can still give once signed in", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        const who = checkoutSession(null);
+        const http = onDatabase(db, who);
+
+        const gift = () =>
+          giftBody([{ fundId: w.A.fund, amountCents: 2500 }], {
+            sourceSiteId: w.siteA.siteId,
+          });
+
+        const refused = (error: string) => ({
+          status: 403,
+          body: { error, guestGivingHost: w.siteA.host },
+        });
+
+        const ended = await giver(db, [w.A]);
+        await revoke(db, ended.assignments[w.A.tenant]);
+        who.actor = actorOf(ended);
+        await expect(http.giveMonthly(gift())).resolves.toEqual(
+          refused("no_donor_account"),
+        );
+        expect(http.wire.calls).toEqual(["limit", "guest_way"]);
+
+        const ending = await giver(db, [w.A]);
+        who.actor = actorOf(ending);
+        http.wire.after = async (name) => {
+          if (name === "limit") {
+            await revoke(db, ending.assignments[w.A.tenant]);
+          }
+        };
+
+        await expect(http.giveMonthly(gift())).resolves.toEqual(
+          refused("monthly_account_required"),
+        );
+        http.wire.after = undefined;
+        await expect(http.give(gift())).resolves.toEqual(
+          refused("no_donor_account"),
+        );
+
+        const unlinked = await giver(db, [w.A]);
+        await role(db, null);
+        await db.query("DELETE FROM public.account_links WHERE user_id = $1", [
+          unlinked.user,
+        ]);
+        who.actor = actorOf(unlinked);
+        await expect(http.giveMonthly(gift())).resolves.toEqual(
+          refused("monthly_account_required"),
+        );
+        expect(http.counts.sendFirst).toBe(0);
+        await expect(http.give(gift())).resolves.toMatchObject({ status: 200 });
       }));
 
     it("N10: config answers the same for an absent fund, a hidden fund, an inactive fund and an absent worker, to a donor of A and to a donor of B only", () =>

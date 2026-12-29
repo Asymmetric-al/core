@@ -23,6 +23,7 @@ import type {
 } from "@asym/ui/components/data-grid-panel";
 import { DataGridColumnHeader } from "@asym/ui/components/reui/data-grid/data-grid-column-header";
 import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Empty,
   EmptyDescription,
@@ -37,19 +38,20 @@ import {
   ItemMedia,
 } from "@asym/ui/components/shadcn/item";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@asym/ui/components/shadcn/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@asym/ui/components/shadcn/tooltip";
 import { cn } from "@asym/ui/lib/utils";
-import { Flag, SearchX, Users } from "lucide-react";
+import { ChevronDown, Flag, SearchX, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
@@ -117,9 +119,10 @@ function PersonCell({ person }: { person: CarePersonnel }) {
           {person.name}
         </span>
         <span className="truncate text-xs text-muted-foreground">
-          {person.nameMissing
-            ? `${person.role} · ${person.location}`
-            : person.role}
+          {person.role}
+        </span>
+        <span className="text-xs whitespace-normal text-muted-foreground wrap-anywhere">
+          {person.location}
         </span>
       </span>
     </DataGridRowPrimary>
@@ -141,6 +144,43 @@ function LastContact({ lastCheckIn }: { lastCheckIn: string | null }) {
   );
 }
 
+function CareNeedsCell({ gaps }: { gaps: string[] }) {
+  if (gaps.length === 0) {
+    return <span className="text-sm text-muted-foreground">None</span>;
+  }
+
+  if (gaps.length === 1) {
+    return (
+      <span className="text-sm whitespace-normal wrap-anywhere">{gaps[0]}</span>
+    );
+  }
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        render={
+          <Button type="button" variant="ghost" size="multiline">
+            <span className="text-start">
+              {gaps[0]}
+              <span className="text-muted-foreground">{` +${gaps.length - 1}`}</span>
+            </span>
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        }
+      />
+      <PopoverContent align="end">
+        <PopoverTitle>Open care needs</PopoverTitle>
+        <ul className="mt-2 flex max-h-60 flex-col gap-2 overflow-y-auto text-sm wrap-anywhere">
+          {gaps.map((gap, index) => (
+            <li key={index}>{gap}</li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 const COLUMNS: DataGridColumnDef<DirectoryPerson>[] = [
   {
     accessorKey: "name",
@@ -153,19 +193,10 @@ const COLUMNS: DataGridColumnDef<DirectoryPerson>[] = [
   },
   {
     accessorKey: "region",
-    header: ({ column }) => (
-      <DataGridColumnHeader column={column} title="Region" />
-    ),
-    cell: ({ row }) => (
-      <span className="flex min-w-0 flex-col">
-        <span className="truncate text-sm">{row.original.region}</span>
-        <span className="truncate text-xs text-muted-foreground">
-          {row.original.location}
-        </span>
-      </span>
-    ),
+    header: ({ column }) => <DataGridColumnHeader column={column} />,
+    cell: ({ row }) => <span className="text-sm">{row.original.region}</span>,
     size: 200,
-    meta: { headerTitle: "Region" },
+    meta: { headerTitle: "Assignment region" },
   },
   {
     id: "status",
@@ -194,27 +225,7 @@ const COLUMNS: DataGridColumnDef<DirectoryPerson>[] = [
     header: ({ column }) => (
       <DataGridColumnHeader column={column} title="Open care needs" />
     ),
-    cell: ({ row }) => {
-      const gaps = row.original.careGaps;
-
-      return gaps.length === 0 ? (
-        <span className="text-sm text-muted-foreground">None</span>
-      ) : (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span className="block truncate text-sm">
-                {gaps[0]}
-                {gaps.length > 1 ? (
-                  <span className="text-muted-foreground">{` +${gaps.length - 1}`}</span>
-                ) : null}
-              </span>
-            }
-          />
-          <TooltipContent>{gaps.join(", ")}</TooltipContent>
-        </Tooltip>
-      );
-    },
+    cell: ({ row }) => <CareNeedsCell gaps={row.original.careGaps} />,
     size: 240,
     meta: { headerTitle: "Open care needs" },
   },
@@ -247,9 +258,11 @@ function PersonnelMobileRow({ person }: { person: DirectoryPerson }) {
             {person.nameMissing ? person.location : person.region}
           </ItemDescription>
           <LastContact lastCheckIn={person.lastCheckIn} />
-          <ItemDescription>
-            Open care needs:{" "}
-            {person.careGaps.length ? person.careGaps.join(", ") : "None"}
+          <ItemDescription className="line-clamp-none">
+            <span className="wrap-anywhere">
+              Open care needs:{" "}
+              {person.careGaps.length ? person.careGaps.join(", ") : "None"}
+            </span>
           </ItemDescription>
         </ItemContent>
       </Item>

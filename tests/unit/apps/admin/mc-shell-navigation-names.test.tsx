@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { QueryProvider } from "@asym/database/providers";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
@@ -66,16 +67,22 @@ const router = {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <AppRouterContext value={router}>
-      <PathnameContext value={shellState.pathname}>
-        <MCShell initialState={initialState()}>{children}</MCShell>
-      </PathnameContext>
-    </AppRouterContext>
+    <QueryProvider>
+      <AppRouterContext value={router}>
+        <PathnameContext value={shellState.pathname}>
+          <MCShell initialState={initialState()}>{children}</MCShell>
+        </PathnameContext>
+      </AppRouterContext>
+    </QueryProvider>
   );
 }
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/admin/member-care/emergency-access/reviews") {
+      return Response.json({ reviews: [] });
+    }
+
     if (url !== "/api/auth/session") {
       throw new Error(`Unexpected request ${url}`);
     }

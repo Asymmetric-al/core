@@ -4,9 +4,6 @@
 -- - Two tenants (AL-2675): the demo organization, which holds the demo
 --   dataset, and a second organization as a fixture, so every suite and the
 --   seeded application have two tenants
--- - Four profile identities: the demo owner, the demo organization's member
---   care worker, the second organization's administrator, and one donor who
---   gives to both organizations
 -- - Relationally valid across all public app tables
 
 BEGIN;
@@ -85,6 +82,16 @@ BEGIN
   END IF;
 END
 $donor_giving$;
+DO $relationships$
+BEGIN
+  IF to_regclass('public.households') IS NOT NULL THEN
+    DELETE FROM public.org_contacts;
+    DELETE FROM public.household_members;
+    DELETE FROM public.org_profiles;
+    DELETE FROM public.households;
+  END IF;
+END;
+$relationships$;
 DELETE FROM public.donors;
 DELETE FROM public.missionaries;
 DELETE FROM public.parties;
@@ -133,17 +140,7 @@ VALUES (
   'en-US',
   '2025-11-01T09:00:00Z'::timestamptz,
   '2026-02-16T09:00:00Z'::timestamptz
-)
-ON CONFLICT (id) DO UPDATE
-SET
-  name = EXCLUDED.name,
-  slug = EXCLUDED.slug,
-  org_post_visibility = EXCLUDED.org_post_visibility,
-  org_settings = EXCLUDED.org_settings,
-  billing_email = EXCLUDED.billing_email,
-  default_timezone = EXCLUDED.default_timezone,
-  locale = EXCLUDED.locale,
-  updated_at = EXCLUDED.updated_at;
+);
 
 INSERT INTO auth.users (
   id,
@@ -292,13 +289,7 @@ SET
   updated_at = EXCLUDED.updated_at;
 
 -- ---------------------------------------------------------------------------
--- 1b) Second tenant (AL-2675): a fixture organization with its administrator
---     and one donor who gives to both organizations. It holds no business
---     data; it exists so tenant isolation and membership rules are exercised
---     against the seeded application. The demo organization's member care
---     worker (AL-2677, WP4b part 1b) is created here too. Logins use the demo
---     password, like the demo owner, and exist only in seeded local and
---     disposable databases.
+-- 1b) Second tenant and cross-organization fixtures (AL-2675, AL-2677)
 -- ---------------------------------------------------------------------------
 INSERT INTO public.tenants (
   id,
@@ -323,17 +314,7 @@ VALUES (
   'en-GB',
   '2026-11-17T09:00:00Z'::timestamptz,
   '2026-11-17T09:00:00Z'::timestamptz
-)
-ON CONFLICT (id) DO UPDATE
-SET
-  name = EXCLUDED.name,
-  slug = EXCLUDED.slug,
-  org_post_visibility = EXCLUDED.org_post_visibility,
-  org_settings = EXCLUDED.org_settings,
-  billing_email = EXCLUDED.billing_email,
-  default_timezone = EXCLUDED.default_timezone,
-  locale = EXCLUDED.locale,
-  updated_at = EXCLUDED.updated_at;
+);
 
 INSERT INTO auth.users (
   id,
@@ -835,29 +816,7 @@ VALUES (
   '{"website":"https://demo.givehope.test"}'::jsonb,
   '2025-11-01T09:00:00Z'::timestamptz,
   '2026-02-16T09:00:00Z'::timestamptz
-)
-ON CONFLICT (id) DO UPDATE
-SET
-  tenant_id = EXCLUDED.tenant_id,
-  party_id = EXCLUDED.party_id,
-  profile_id = EXCLUDED.profile_id,
-  bio = EXCLUDED.bio,
-  mission_field = EXCLUDED.mission_field,
-  funding_goal = EXCLUDED.funding_goal,
-  current_funding = EXCLUDED.current_funding,
-  tagline = EXCLUDED.tagline,
-  location = EXCLUDED.location,
-  phone = EXCLUDED.phone,
-  timezone = EXCLUDED.timezone,
-  region = EXCLUDED.region,
-  health_status = EXCLUDED.health_status,
-  last_check_in = EXCLUDED.last_check_in,
-  manual_attention = EXCLUDED.manual_attention,
-  health_signals = EXCLUDED.health_signals,
-  birth_date = EXCLUDED.birth_date,
-  cover_url = EXCLUDED.cover_url,
-  social_links = EXCLUDED.social_links,
-  updated_at = EXCLUDED.updated_at;
+);
 
 -- Sam Ortiz's ministry assignments, one in each organization; their ids
 -- are not the profile id (AL-2678; part 2 moves missionary_id onto them).
@@ -991,6 +950,50 @@ VALUES
   ('00000000-0000-0000-0000-000000000001', '57000000-0000-4000-8000-000000000001', '22000000-0000-0000-0000-000000000201', 'profile_backfill', '2026-11-23T09:00:00Z', '2026-11-23T09:00:00Z'),
   ('00000000-0000-0000-0000-000000000002', '57000000-0000-4000-8000-000000000001', '22000000-0000-0000-0000-000000000202', 'profile_backfill', '2026-11-23T09:00:00Z', '2026-11-23T09:00:00Z'),
   ('00000000-0000-0000-0000-000000000001', '44444444-4444-4444-4444-444444444444', '23000000-0000-0000-0000-000000000016', 'account_claim', '2026-11-17T09:00:00Z', '2026-11-17T09:00:00Z');
+
+-- The worker who also gives already has a documented kind. Two individual
+-- donors remain unknown. A household name is entered independently of its members.
+DO $relationships$
+DECLARE
+  demo constant uuid := '00000000-0000-0000-0000-000000000001';
+  harbor constant uuid := '00000000-0000-0000-0000-000000000002';
+  first_home constant uuid := '24000000-0000-0000-0000-000000000001';
+  second_home constant uuid := '24000000-0000-0000-0000-000000000002';
+  association constant uuid := '24000000-0000-0000-0000-000000000003';
+  first_head constant uuid := '23000000-0000-0000-0000-000000000004';
+  partner constant uuid := '23000000-0000-0000-0000-000000000007';
+  former constant uuid := '23000000-0000-0000-0000-000000000010';
+  second_head constant uuid := '22000000-0000-0000-0000-000000000202';
+  stamp constant timestamptz := '2026-11-23T09:00:00Z';
+BEGIN
+  IF to_regclass('public.households') IS NOT NULL THEN
+    UPDATE public.parties SET party_kind = 'person', party_kind_source = 'staff'
+     WHERE tenant_id = demo AND id IN (first_head, partner, former);
+
+    INSERT INTO public.parties (tenant_id, id, display_name, party_kind, party_kind_source, created_at, updated_at)
+    VALUES (demo, first_home, 'Oak Street Household', 'household', 'staff', stamp, stamp),
+           (harbor, second_home, 'Harbor Household', 'household', 'staff', stamp, stamp),
+           (harbor, association, 'Harbor Association', 'org', 'staff', stamp, stamp);
+
+    INSERT INTO public.households (tenant_id, id, head_party_id, created_at, updated_at)
+    VALUES (demo, first_home, first_head, stamp, stamp),
+           (harbor, second_home, second_head, stamp, stamp);
+    INSERT INTO public.household_members
+      (tenant_id, id, household_id, member_party_id, role, started_at, ended_at, created_at, updated_at)
+    VALUES (demo, '25000000-0000-0000-0000-000000000001', first_home, first_head, NULL, stamp, NULL, stamp, stamp),
+           (demo, '25000000-0000-0000-0000-000000000002', first_home, partner, 'partner', stamp, NULL, stamp, stamp),
+           (demo, '25000000-0000-0000-0000-000000000003', first_home, former, 'child', stamp, '2026-12-01T00:00:00Z', stamp, '2026-12-01T00:00:00Z'),
+           (harbor, '25000000-0000-0000-0000-000000000004', second_home, second_head, NULL, stamp, NULL, stamp, stamp);
+
+    INSERT INTO public.org_profiles (tenant_id, id, org_type, legal_name, created_at, updated_at)
+    VALUES (harbor, association, 'partner', 'Harbor Association', stamp, stamp);
+    INSERT INTO public.org_contacts (tenant_id, id, org_party_id, contact_party_id, started_at, created_at, updated_at)
+    VALUES (demo, '26000000-0000-0000-0000-000000000001', '23000000-0000-0000-0000-000000000002', first_head, stamp, stamp, stamp),
+           (demo, '26000000-0000-0000-0000-000000000002', '23000000-0000-0000-0000-000000000003', partner, stamp, stamp, stamp),
+           (harbor, '26000000-0000-0000-0000-000000000003', association, second_head, stamp, stamp, stamp);
+  END IF;
+END;
+$relationships$;
 
 WITH fund_seed AS (
   SELECT
@@ -1414,7 +1417,6 @@ WITH demo_donations AS (
     gs,
     ('80000000-0000-0000-0000-' || lpad((28 + gs)::text, 12, '0'))::uuid AS id,
     ((gs - 1) % 5) + 1 AS donor_idx,
-    ((gs - 1) % 4) + 1 AS fund_idx,
     (date '2025-12-01' + ((gs - 1) * interval '12 days'))::date AS gift_date,
     ((50 + (gs * 10)) * 100)::bigint AS amount_cents
   FROM generate_series(1, 8) AS gs
@@ -1951,15 +1953,7 @@ VALUES
     '2026-03-22T12:30:00Z'::timestamptz,
     '2026-03-22T12:30:00Z'::timestamptz,
     '2026-03-22T12:30:00Z'::timestamptz
-  )
-ON CONFLICT (id) DO UPDATE
-SET
-  author_name_snapshot = EXCLUDED.author_name_snapshot,
-  type = EXCLUDED.type,
-  title = EXCLUDED.title,
-  description = EXCLUDED.description,
-  occurred_at = EXCLUDED.occurred_at,
-  updated_at = EXCLUDED.updated_at;
+  );
 
 INSERT INTO public.member_care_goals (
   id,
@@ -1994,14 +1988,7 @@ VALUES
     '11111111-1111-1111-1111-111111111111',
     '2026-04-03T09:00:00Z'::timestamptz,
     '2026-04-09T09:00:00Z'::timestamptz
-  )
-ON CONFLICT (id) DO UPDATE
-SET
-  title = EXCLUDED.title,
-  status = EXCLUDED.status,
-  target_date = EXCLUDED.target_date,
-  updated_by = EXCLUDED.updated_by,
-  updated_at = EXCLUDED.updated_at;
+  );
 
 INSERT INTO public.member_care_requirements (
   id,
@@ -2036,14 +2023,7 @@ VALUES
     '11111111-1111-1111-1111-111111111111',
     '2026-03-22T09:00:00Z'::timestamptz,
     '2026-04-04T09:00:00Z'::timestamptz
-  )
-ON CONFLICT (id) DO UPDATE
-SET
-  activity_type = EXCLUDED.activity_type,
-  interval_days = EXCLUDED.interval_days,
-  notes = EXCLUDED.notes,
-  updated_by = EXCLUDED.updated_by,
-  updated_at = EXCLUDED.updated_at;
+  );
 
 INSERT INTO public.member_care_private_notes (
   id,
@@ -2065,12 +2045,7 @@ VALUES
     '<p>Confidential pastoral note for the demo author-only secure notes surface.</p>',
     '2026-04-05T15:00:00Z'::timestamptz,
     '2026-04-05T15:00:00Z'::timestamptz
-  )
-ON CONFLICT (id) DO UPDATE
-SET
-  author_name_snapshot = EXCLUDED.author_name_snapshot,
-  content = EXCLUDED.content,
-  updated_at = EXCLUDED.updated_at;
+  );
 
 INSERT INTO public.follower_requests (
   id,
@@ -2539,10 +2514,6 @@ FROM (
 ) x
 WHERE f.id = x.fund_id;
 
-UPDATE public.funds
-SET current_amount = 0
-WHERE id = '40000000-0000-0000-0000-000000000008';
-
 UPDATE public.missionaries m
 SET current_funding = COALESCE(x.total_missionary_amount, 0)
 FROM (
@@ -2570,16 +2541,3 @@ FROM (
 WHERE c.id = x.campaign_id;
 
 COMMIT;
-
--- ---------------------------------------------------------------------------
--- Sanity queries (run manually after seeding)
--- ---------------------------------------------------------------------------
--- SELECT COUNT(*) AS profiles FROM public.profiles;
--- SELECT COUNT(*) AS missionaries FROM public.missionaries;
--- SELECT COUNT(*) AS donors FROM public.donors;
--- SELECT COUNT(*) AS funds FROM public.funds;
--- SELECT COUNT(*) AS posts FROM public.posts;
--- SELECT COUNT(*) AS campaigns FROM public.campaigns;
--- SELECT COUNT(*) AS donations FROM public.donations;
--- SELECT COUNT(*) AS notification_queue FROM public.notification_queue;
--- SELECT COUNT(*) AS pledge_charge_attempts FROM public.pledge_charge_attempts;

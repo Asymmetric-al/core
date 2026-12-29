@@ -72,6 +72,8 @@ function visit(v, file) {
     /^Q\d{2}-[PJ]\d{2,3}$/.test(locator) &&
     targets.length
   ) {
+    if (locator.includes("-P")) proofs.add(locator);
+    else journeys.add(locator);
     const expected = sourceRows.get(locator);
     if (!expected) errors.push(`${file}: unknown source obligation ${locator}`);
     else {
@@ -93,18 +95,6 @@ function visit(v, file) {
         );
     }
   }
-  if (
-    typeof locator === "string" &&
-    /^Q\d{2}-P\d{2,3}$/.test(locator) &&
-    targets.length
-  )
-    proofs.add(locator);
-  if (
-    typeof locator === "string" &&
-    /^Q\d{2}-J\d{2,3}$/.test(locator) &&
-    targets.length
-  )
-    journeys.add(locator);
   if (v.source_path && v.source_sha256) {
     const source = path.join(root, v.source_path);
     if (!fs.existsSync(source) || digest(source) !== v.source_sha256)

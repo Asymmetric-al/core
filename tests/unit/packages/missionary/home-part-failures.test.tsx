@@ -4,6 +4,7 @@ import { QueryClientProvider } from "../../../../packages/database/node_modules/
 
 import { MotionProvider } from "@asym/lib/motion-provider";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -198,6 +199,132 @@ function stat(region: HTMLElement, label: string) {
   return within(region).getByText(label).nextElementSibling?.textContent;
 }
 
+describe("refreshing a loaded Home", () => {
+  const portalKey = ["missionary", "portal"];
+
+  const refresh = () =>
+    act(() => getQueryClient().invalidateQueries({ queryKey: portalKey }));
+
+  it.each([
+    ["a server error", () => new Response(null, { status: 500 })],
+    ["a network error", () => Promise.reject(new TypeError("Offline"))],
+    ["an unexpected response", () => Response.json({ portal: false })],
+  ] as const)(
+    "replaces a loaded Home with the unavailable state on %s until Try again succeeds (REQ28-Q08)",
+    async (_reason, failure) => {
+      let read: () => Response | Promise<Response> = () => answer({});
+      await home(() => read());
+      const gifts = await card("Recent gifts");
+      expect(gifts.textContent).toContain("Taylor Nguyen");
+      read = failure;
+      await refresh();
+      await screen.findByText("We couldn’t load your home page.");
+      expect(screen.queryByRole("region", { name: "Recent gifts" })).toBeNull();
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+      expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
+
+      const retry = screen.getByRole("button", { name: "Try again" });
+      read = () => Response.json({ portal: { ...everyPart, recentGifts: [] } });
+      retry.focus();
+      fireEvent.click(retry);
+      const recovered = await card("Recent gifts");
+      await within(recovered).findByText(
+        "Gifts will show up here as they arrive.",
+      );
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { level: 1 }),
+        ),
+      );
+    },
+  );
+
+  it.each([401, 403, 404, 410])(
+    "withdraws the previous Home on %s even if the next read fails transiently",
+    async (status) => {
+      let read = () => answer({});
+      await home(() => read());
+      await screen.findByText("Taylor Nguyen");
+      read = () => new Response(null, { status: 500 });
+      await refresh();
+
+      const firstRetry = await screen.findByRole("button", {
+        name: "Try again",
+      });
+
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+
+      read = () => new Response(null, { status });
+      fireEvent.click(firstRetry);
+      await waitFor(() =>
+        expect(getQueryClient().getQueryData(portalKey)).toBeUndefined(),
+      );
+      await screen.findByText("We couldn’t load your home page.");
+      expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+
+      const retry = screen.getByRole("button", { name: "Try again" });
+      read = () => new Response(null, { status: 503 });
+      fireEvent.click(retry);
+      await waitFor(() => expect(retry.textContent).toBe("Try again"));
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
+      expect(screen.queryByRole("region", { name: "Recent gifts" })).toBeNull();
+      expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+
+      read = () => Response.json({ portal: { ...everyPart, recentGifts: [] } });
+      fireEvent.click(retry);
+      await screen.findByText("Gifts will show up here as they arrive.");
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
+
+  it("keeps the first refusal when two Home retries overlap", async () => {
+    let read = () => answer({});
+    await home(() => read());
+    await screen.findByText("Taylor Nguyen");
+    read = () => new Response(null, { status: 503 });
+    await refresh();
+    const retry = await screen.findByRole("button", { name: "Try again" });
+
+    const responses = vi
+      .fn(read)
+      .mockReturnValueOnce(new Response(null, { status: 403 }));
+
+    read = responses;
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+    await waitFor(() =>
+      expect(getQueryClient().isFetching({ queryKey: portalKey })).toBe(0),
+    );
+    expect(responses).toHaveBeenCalledOnce();
+    await screen.findByText("We couldn’t load your home page.");
+    expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+    expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+  });
+
+  it("lets a worker setup refusal replace a previously loaded Home", async () => {
+    let read = () => answer({});
+    await home(() => read());
+    await screen.findByText("Taylor Nguyen");
+    read = () =>
+      Response.json({ code: "WORKER_RECORD_NOT_SET_UP" }, { status: 409 });
+    await refresh();
+    await screen.findByTestId("worker-record-not-set-up");
+    expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+    expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Retry|Try again/ }),
+    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "Add partner" })).toBeNull();
+  });
+});
+
 describe("one part of Home that couldn’t load", () => {
   it("says so in the monthly support card only", async () => {
     await home(() => answer(supportFailed));
@@ -256,6 +383,24 @@ describe("one part of Home that couldn’t load", () => {
     expect((await card("Recent gifts")).textContent).toContain("$50.00");
     expect(failures()).toEqual([]);
   });
+
+  it.each([
+    ["4", everyPart.support],
+    ["0", { ...supportFailed.support, monthlyPartnerCount: 0 }],
+    ["Unavailable", supportFailed.support],
+  ] as const)(
+    "keeps Monthly partners at %s when giving totals fail",
+    async (expected, support) => {
+      await home(
+        () => Response.json({ portal: { ...everyPart, support } }),
+        () => new Response(null, { status: 500 }),
+      );
+      const region = await card("Monthly support");
+      await within(region).findByText("We couldn’t load your giving totals.");
+      expect(stat(region, "Monthly partners")).toBe(expected);
+      expect(within(region).queryByText("This month so far")).toBeNull();
+    },
+  );
 
   it("offers Try again in the giving chart", async () => {
     let failing = true;

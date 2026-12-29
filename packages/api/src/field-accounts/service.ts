@@ -70,7 +70,7 @@ const creationSchema = z
     currency: z.string().regex(/^[a-z]{3}$/u),
     currencyVersion: z.number().int().nonnegative(),
     confirmCurrency: z.boolean(),
-    commandId: z.uuid(),
+    commandId: z.guid(),
   })
   .refine(
     (command) => !command.confirmCurrency || command.currencyVersion === 0,

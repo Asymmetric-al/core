@@ -11,7 +11,11 @@ import type { WebStudioRefusal } from "./auth/web-studio-refusal";
 import { readWebStudioSelection } from "./web-studio-access";
 import { WebStudioServerFunctionUnavailableError } from "./web-studio-server-function-unavailable-error";
 
+import { isJsonBodyRecord, isString } from "../../lib/value-guards";
+
+import type { JsonBodyValue } from "../../lib/value-guards";
 import type { WebStudioSelectionState } from "./web-studio-access";
+import type { ServerFunctionClientArgs } from "payload";
 
 /**
  * Payload's server functions in Web Studio (plan 5.2: "A save, upload or
@@ -105,4 +109,34 @@ export async function runForWebStudioDocument<T>(
   }
 
   return await run();
+}
+
+export const WEB_STUDIO_SERVER_FUNCTIONS: ReadonlySet<string> = new Set([
+  "form-state",
+  "get-activity-widget-docs",
+  "get-default-layout",
+  "render-document",
+  "render-document-slots",
+  "render-field",
+  "render-list",
+  "render-tab",
+  "render-widget",
+  "slugify",
+  "switch-language",
+  "table-state",
+]);
+
+export async function runNamedServerFunction<T>(
+  args: ServerFunctionClientArgs | JsonBodyValue,
+  run: () => Promise<T>,
+): Promise<T> {
+  return await runForWebStudioDocument(async () => {
+    const name = isJsonBodyRecord(args) ? args.name : undefined;
+
+    if (!isString(name) || !WEB_STUDIO_SERVER_FUNCTIONS.has(name)) {
+      throw new Error("Web Studio has no server function of that name.");
+    }
+
+    return await run();
+  });
 }

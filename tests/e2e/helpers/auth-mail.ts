@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
+import { readRowId } from "../../fixtures/pg-results";
 import { isLocalHostname } from "../playwright-shared";
 
 const createdUserSchema = z.object({ id: z.string() });
@@ -176,6 +177,56 @@ export async function seedDonorPortalFixture(
   });
 }
 
+export async function seedGiverDonor(
+  dbUrl: string,
+  email: string,
+): Promise<string> {
+  let donorId = "";
+
+  await donorFixtureTransaction(dbUrl, async (db) => {
+    await db.query("select set_config('app.current_tenant_id', $1, true)", [
+      AUTH_MAIL_TENANT_ID,
+    ]);
+
+    const { rows } = await db.query(
+      `select private.insert_giver_donor(
+                $1::uuid, public.donor_party_for_insert($1::uuid, null, 'Auth Mail Giver', $2), 'Auth Mail Giver', $2, null) as id`,
+      [AUTH_MAIL_TENANT_ID, email],
+    );
+
+    donorId = readRowId(rows[0]);
+  });
+
+  return donorId;
+}
+
+export async function removeGiverDonor(dbUrl: string, donorId: string) {
+  await donorFixtureTransaction(dbUrl, async (db) => {
+    const { rows } = await db.query(
+      "select party_id as id from public.donors where tenant_id=$1 and id=$2",
+      [AUTH_MAIL_TENANT_ID, donorId],
+    );
+
+    const partyId = readRowId(rows[0]);
+    await db.query(
+      "delete from public.account_claim_requests where tenant_id=$1 and donor_id=$2",
+      [AUTH_MAIL_TENANT_ID, donorId],
+    );
+    await db.query(
+      "delete from public.account_links where tenant_id=$1 and party_id=$2",
+      [AUTH_MAIL_TENANT_ID, partyId],
+    );
+    await db.query("delete from public.donors where tenant_id=$1 and id=$2", [
+      AUTH_MAIL_TENANT_ID,
+      donorId,
+    ]);
+    await db.query("delete from public.parties where tenant_id=$1 and id=$2", [
+      AUTH_MAIL_TENANT_ID,
+      partyId,
+    ]);
+  });
+}
+
 async function grantMembership(
   env: AuthMailEnv,
   userId: string,
@@ -319,23 +370,11 @@ const SESSION_COOKIE = /^(?:asym-session|sb-.+-auth-token(?:\.\d+)?)$/;
 export async function liveSessionCookies(page: Page): Promise<string[]> {
   const cookies = await page.context().cookies();
 
-  return cookies.flatMap(({ name, value, expires }) =>
-    SESSION_COOKIE.test(name) &&
-    value !== "" &&
-    (expires === -1 || expires * 1000 > Date.now())
+  return cookies.flatMap(({ name, expires }) =>
+    SESSION_COOKIE.test(name) && (expires === -1 || expires * 1000 > Date.now())
       ? [name]
       : [],
   );
-}
-
-/**
- * Waits until the dev server has stopped sending the page's code, so the form
- * is hydrated. Text typed into a server-rendered field before hydration is
- * dropped when React takes the field over, which on a slow first compile sent
- * a form with an empty field.
- */
-export async function waitForHydratedForm(page: Page) {
-  await page.waitForLoadState("networkidle");
 }
 
 export async function waitForHydratedControl(control: Locator) {
@@ -347,6 +386,22 @@ export async function waitForHydratedControl(control: Locator) {
       ),
     )
     .toBe(true);
+}
+
+/**
+ * Waits until the dev server has stopped sending the page's code, so the form
+ * is hydrated. Text typed into a server-rendered field before hydration is
+ * dropped when React takes the field over, which on a slow first compile sent
+ * a form with an empty field.
+ */
+export async function waitForHydratedForm(page: Page) {
+  await page.waitForLoadState("networkidle");
+
+  const [field] = await page.locator("form input:visible").all();
+
+  if (field) {
+    await waitForHydratedControl(field);
+  }
 }
 
 export async function waitForEditableField(field: Locator) {

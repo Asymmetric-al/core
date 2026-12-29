@@ -15,6 +15,10 @@ import { NextResponse } from "next/server";
 
 import { refusedClaim } from "./doorway-account-claim";
 import {
+  pledgesPath,
+  refusedMonthlyGiftProof,
+} from "./doorway-monthly-gift-proof";
+import {
   clearLanding,
   CSRF_COOKIE,
   DOORWAY_HEADERS,
@@ -42,6 +46,7 @@ import {
 } from "./link-seal";
 import { endBrowserSession } from "./signout";
 import {
+  openLoginConfirmation,
   pressProtectedLink,
   readProtectedLanding,
   readProtectedLinkOrigin,
@@ -236,10 +241,17 @@ export async function postToDoorway(
 
   const kept = readCookie(request, LANDING_COOKIE);
 
-  const refused = () =>
-    surface === "donor_account" && step === "claim"
-      ? refusedClaim(path)
-      : doorwayRefused({ path, recoveryPath }, step);
+  const refused = () => {
+    if (surface === "donor_account" && step === "claim") {
+      return refusedClaim(path);
+    }
+
+    if (surface === "donor_account" && step === "prove") {
+      return refusedMonthlyGiftProof(path);
+    }
+
+    return doorwayRefused({ path, recoveryPath }, step);
+  };
 
   try {
     const origin = await readProtectedLinkOrigin(selector);
@@ -358,7 +370,12 @@ export async function postToDoorway(
         return refused();
       }
 
-      return doorwayResponse(await producer.landing(contextFor(landingId)), {
+      const view = await producer.landing({
+        ...contextFor(landingId),
+        press: answer.status === "redeemed" ? "fresh" : "resumed",
+      });
+
+      return doorwayResponse(view, {
         cookies: [
           doorwayCookie(
             LANDING_COOKIE,
@@ -375,12 +392,45 @@ export async function postToDoorway(
       return refused();
     }
 
-    const landing = await readProtectedLanding({
+    const key = {
       selector,
       surface,
       landingDigest: landingDigest(kept),
       nameGeneration: name.nameGeneration,
-    });
+    };
+
+    let landing = await readProtectedLanding(key);
+
+    if (
+      (step === "password" || step === "show") &&
+      (landing.status === "refused" ||
+        (landing.kind === "invitation" && landing.state === "redeemed"))
+    ) {
+      const retry = await openLoginConfirmation(key);
+
+      if (retry) {
+        const resume = producerFor(retry.kind);
+
+        if (!resume) {
+          return refused();
+        }
+
+        if (retry.status === "busy") {
+          return resume.stillFinishing
+            ? await resume.stillFinishing(contextFor(kept))
+            : refused();
+        }
+
+        return await resume.act(
+          { ...contextFor(kept), resumingConfirmation: true },
+          form,
+        );
+      }
+
+      if (landing.status === "refused") {
+        landing = await readProtectedLanding(key);
+      }
+    }
 
     const producer =
       landing.status === "live" && landing.surface === surface
@@ -395,7 +445,11 @@ export async function postToDoorway(
   } catch {
     console.error("[auth] protected_link_unavailable");
 
-    return doorwayUnavailable(recoveryPath);
+    return doorwayUnavailable(
+      surface === "donor_account" && step === "prove"
+        ? pledgesPath()
+        : recoveryPath,
+    );
   }
 }
 

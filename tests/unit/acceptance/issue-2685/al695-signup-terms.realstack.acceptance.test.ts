@@ -1,5 +1,5 @@
+import { transactionBody } from "../shared/migration-sql";
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -22,18 +22,10 @@ const LATER_MIGRATIONS = [
   "20270356810000_al695_checkout_terms.sql",
   "20270357360300_al694_new_gift_targets.sql",
   "20270357364300_al813_restart_monthly_gift.sql",
+  "20270357366573_al3338_quarantined_recurring_pause.sql",
 ];
 
 const DAY = 86_400;
-
-const transactionBody = (file: string) => {
-  const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
-
-  return sql.slice(
-    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
-    sql.lastIndexOf("\nCOMMIT;"),
-  );
-};
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text, "utf-8").digest("hex");
@@ -95,6 +87,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       await db.query("set constraints all immediate");
       await db.query(step);
+      await db.query("set local search_path to default");
       await db.query("set constraints all deferred");
     };
 

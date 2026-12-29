@@ -1,3 +1,4 @@
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 
 import { NOT_CONFIRMED } from "../unconfirmed-write-alert";
@@ -20,6 +21,26 @@ const LEVEL_VARIANTS = {
   restricted: "warning",
   high_risk: "destructive-subtle",
 } as const;
+
+export function RereadFailed({
+  title,
+  onRetry,
+}: {
+  title: string;
+  onRetry: () => void;
+}) {
+  return (
+    <DataGridRefreshNotice
+      className="px-0"
+      error={{
+        title,
+        message:
+          "Anything shown is from the last successful load and may be out of date.",
+        onRetry,
+      }}
+    />
+  );
+}
 
 export function WorkerBadges({
   worker,

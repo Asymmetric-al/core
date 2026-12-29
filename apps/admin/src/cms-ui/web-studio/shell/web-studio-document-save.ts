@@ -16,6 +16,7 @@ import {
   readLoadedSave,
   refuseLoadedSave,
 } from "./web-studio-loaded-save";
+import { isTextUnsent } from "./web-studio-open-text";
 import {
   ENDED_SCOPE,
   fieldRefusalSchema,
@@ -24,6 +25,7 @@ import {
   MISSED_SESSION,
   readFinalRefusal,
   readSaveResult,
+  readSaveStatus,
   refuseSave,
   settleSave,
   STALE_SAVE,
@@ -32,7 +34,11 @@ import {
 
 import { keepSavedForm, readForm } from "./web-studio-sent-form";
 
-import type { SaveCheckedCollection } from "../../../cms/stale-document";
+import type {
+  SaveCheckedCollection,
+  StaleDocument,
+} from "../../../cms/stale-document";
+import type { SaveResult } from "./web-studio-save-status";
 
 export type DocumentSave = {
   autosave: boolean;
@@ -152,6 +158,10 @@ function failedAnswer(message: string | null): Response {
   );
 }
 
+function skippedSave(): Response {
+  return Response.json({ errors: [] }, { status: 409 });
+}
+
 export function refuseDocumentSave({ key }: DocumentSave): void {
   refuseSave(key, isSessionHeld() ? MISSED_SESSION : ENDED_SCOPE);
 }
@@ -163,8 +173,18 @@ export function sendDocumentSave(
   send: (headers: Headers, signal?: AbortSignal) => Promise<Response>,
   withoutMessage: (response: Response) => Response,
 ): Promise<Response> {
-  const attempt = startSave(key, sentText);
+  const owner = readLoadedSave(key)?.owner;
   const sentForm = readForm(key);
+
+  if (
+    autosave &&
+    sentText !== null &&
+    (!sentForm || isTextUnsent(key, sentText))
+  ) {
+    return Promise.resolve(skippedSave());
+  }
+
+  const attempt = startSave(key, sentText);
   const metSessionEnd = watchSessionEnd();
 
   const missSession = (isUnknown: boolean) => {
@@ -176,12 +196,16 @@ export function sendDocumentSave(
   return afterPendingSave(key, async () => {
     const loaded = readLoadedSave(key);
 
+    if (loaded?.owner !== owner) {
+      return skippedSave();
+    }
+
     const refusal = loaded?.conflict ? STALE_SAVE : readFinalRefusal(key);
 
     if (autosave && refusal) {
       settleSave(key, attempt, refusal);
 
-      return Response.json({ errors: [] }, { status: 409 });
+      return skippedSave();
     }
 
     if (metSessionEnd()) {
@@ -211,29 +235,48 @@ export function sendDocumentSave(
       }
     }
 
-    if (!read) {
-      settleSave(key, attempt, LOST_ANSWER);
+    const finish = (
+      result: SaveResult,
+      savedAt: string | null,
+      stale: StaleDocument | null,
+    ) => {
+      if (readLoadedSave(key)?.owner !== owner) {
+        if (loaded?.whileAway) {
+          loaded.whileAway.current = { key, result, savedAt, sentText, stale };
+        }
 
-      return failedAnswer(autosave ? null : CONNECTION_FAILED_MESSAGE);
-    }
-
-    const { answer, response } = read;
-
-    if (response.ok) {
-      const savedAt = saveAnswerSchema.parse(answer);
+        return;
+      }
 
       if (savedAt) {
         advanceLoadedSave(key, loaded, savedAt);
         keepSavedForm(key, savedAt, sentForm);
       }
+
+      if (stale) {
+        refuseLoadedSave(key, stale);
+      }
+
+      const activeAttempt =
+        result.outcome.kind === "saved" &&
+        readSaveStatus(key)?.inFlight.size === 0
+          ? startSave(key, sentText)
+          : attempt;
+
+      settleSave(key, activeAttempt, result);
+    };
+
+    if (!read) {
+      finish(LOST_ANSWER, null, null);
+
+      return failedAnswer(autosave ? null : CONNECTION_FAILED_MESSAGE);
     }
+
+    const { answer, response } = read;
+    const savedAt = response.ok ? saveAnswerSchema.parse(answer) : null;
 
     const stale =
       response.status === 409 ? staleDocumentAnswer.parse(answer) : null;
-
-    if (stale) {
-      refuseLoadedSave(key, stale);
-    }
 
     const result = stale
       ? STALE_SAVE
@@ -243,7 +286,7 @@ export function sendDocumentSave(
           response.headers.get(WEB_STUDIO_REFUSAL_HEADER),
         );
 
-    settleSave(key, attempt, result);
+    finish(result, savedAt, stale);
 
     if (autosave && (stale || result.outcome.kind === "retrying")) {
       return withoutMessage(response);

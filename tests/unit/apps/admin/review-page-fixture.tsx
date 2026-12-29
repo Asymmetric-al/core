@@ -24,6 +24,8 @@ import type { ReviewGroup } from "../../../../packages/api/src/admin/imports-mig
 import { runDetached } from "../../../../packages/database/detached";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 
+import { readFile } from "./file-fixture";
+
 export const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 
 export type Row = RowsAnswer["rows"][number];
@@ -41,7 +43,7 @@ const FIELDS = [
 export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 
 export const PREPARED: Prepared = {
-  file: { name: "people.csv" },
+  file: readFile(),
   fields: FIELDS,
   mapping: {
     headerRow: 1,
@@ -210,7 +212,10 @@ export function reviewServer() {
     );
 
     const body = z.string().safeParse(init?.body);
-    const step = url.pathname.split(ID).at(-1)?.slice(1) ?? "";
+
+    const step = url.pathname.includes("/upload/sign/")
+      ? "part"
+      : (url.pathname.split(ID).at(-1)?.slice(1) ?? "");
 
     const request: Asked = {
       address: `${init?.method ?? "GET"} ${step}`.trim(),

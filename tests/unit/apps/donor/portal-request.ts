@@ -1,5 +1,5 @@
 import { createAuthRequests } from "../../auth/next-auth-request";
-import { vi, assert } from "vitest";
+import { vi, assert, expect } from "vitest";
 import { z } from "zod";
 
 export const USER = "00000000-0000-4000-9000-0000000000d1";
@@ -35,6 +35,7 @@ export function portalRequest() {
     claimed: boolean;
     entryReturn: string;
     arrival: string | null;
+    organization: string | null;
     website: string | null;
     cookies: string[];
   }
@@ -46,6 +47,7 @@ export function portalRequest() {
     claimed: true,
     entryReturn: "",
     arrival: null,
+    organization: "Harbor Trust",
     website: null,
     cookies: [],
   };
@@ -60,6 +62,7 @@ export function portalRequest() {
     state.claimed = true;
     state.entryReturn = "";
     state.arrival = null;
+    state.organization = "Harbor Trust";
     state.website = null;
     state.cookies = [];
     activeFetches = 0;
@@ -78,10 +81,51 @@ export function portalRequest() {
           const tenant = request.headers.get("x-asym-tenant");
           const row = request.headers.get("x-asym-assignment");
 
+          if (request.headers.get("apikey") === "portal-service-key") {
+            if (path === "POST /rest/v1/rpc/mail_read_tenant_sender") {
+              expect(await request.json()).toEqual({ p_tenant_id: TENANT });
+
+              return Response.json(null);
+            }
+
+            if (
+              path === "GET /rest/v1/tenants" &&
+              params.get("id") === `eq.${TENANT}` &&
+              params.get("select") === "name"
+            ) {
+              return state.organization === null
+                ? Response.json({ message: "down" }, { status: 503 })
+                : Response.json([{ name: state.organization }]);
+            }
+          }
+
           if (
             url.origin === "http://127.0.0.1:54321" &&
             request.headers.get("apikey") === "test-anon-key"
           ) {
+            if (path === "POST /rest/v1/rpc/admit_public_request_v2") {
+              const asked = z
+                .strictObject({
+                  p_host: z.string(),
+                  p_path: z.string(),
+                })
+                .parse(await request.json());
+
+              return Response.json(
+                asked.p_host === state.website && asked.p_path === "/"
+                  ? [
+                      {
+                        tenant_id: TENANT,
+                        site_id: SITE,
+                        release_id: "00000000-0000-4000-8000-000000000a01",
+                        generation: 1,
+                        listed: true,
+                      },
+                    ]
+                  : [],
+              );
+            }
+
             if (
               path === "POST /rest/v1/rpc/check_website_hand_off" &&
               state.entry

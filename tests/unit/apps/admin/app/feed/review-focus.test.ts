@@ -49,6 +49,26 @@ test.each([
   },
 );
 
+test("focus skips the same position on another page that arrived before the decision settled", async () => {
+  const focus = queue();
+  const card = document.querySelector<HTMLElement>("[data-review-card]");
+  const button = card?.querySelector("button");
+  assert(card && button);
+  card.dataset.reviewPage = "100";
+  button.focus();
+  focus.acting(button);
+  card.remove();
+
+  for (const other of document.querySelectorAll<HTMLElement>(
+    "[data-review-card]",
+  )) {
+    other.dataset.reviewPage = "0";
+  }
+
+  focus.settled();
+  await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
+});
+
 test("focus stays out of the list while a dialog is open, and goes there once it has closed", async () => {
   const dialog = { open: true };
   const focus = decideAndRemove("First", () => dialog.open);

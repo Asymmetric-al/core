@@ -1,5 +1,12 @@
 export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map();
 
+export const IN_CUSTODY: ReadonlyMap<string, string> = new Map([
+  [
+    "uploads",
+    "The store must confirm that the bytes are gone before an upload can be deleted or logged.",
+  ],
+]);
+
 export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
   [
     "imports_migration_row_outcomes",
@@ -8,6 +15,10 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
   [
     "imports_migration_row_duplicates",
     "What was filed for an added row. It refers to the row's outcome, which stays with its import.",
+  ],
+  [
+    "imports_migration_uploads",
+    "It stops no deletion: deleting a draft empties the reference (ON DELETE SET NULL). The row stays until custody has deleted the bytes.",
   ],
 ]);
 
@@ -21,6 +32,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 1,
-  digest: "34fa4bace2bd52418c1873aa563388fb82b95f86f41c322aedd4023d1156a153",
+  version: 2,
+  digest: "3ff6a3aa1567c50fd2f53f2a41c4e2715890397204b553d647706960a8424ae1",
 } as const;

@@ -277,6 +277,13 @@ async function seedParties(db: pg.Client) {
       giving_preferences: `'{"defaultAnonymousToRecipient":false}'::jsonb`,
     });
   }
+
+  await insertRow(db, "follows", {
+    tenant_id: quoted("organization"),
+    donor_id: quoted("donorRecord"),
+    ministry_assignment_id: quoted("workerRecord"),
+    status: "'removed'",
+  });
 }
 
 async function seedGifts(db: pg.Client) {

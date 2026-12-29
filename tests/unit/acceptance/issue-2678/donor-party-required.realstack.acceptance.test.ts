@@ -1,3 +1,4 @@
+import { tx } from "../shared/postgres";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -28,16 +29,6 @@ import {
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
-
-async function tx<T>(db: Client, fn: () => Promise<T>) {
-  await db.query("begin");
-
-  try {
-    return await fn();
-  } finally {
-    await db.query("rollback");
-  }
-}
 
 async function failure(db: Client, sql: string, params: unknown[] = []) {
   await db.query("savepoint probe");
@@ -76,7 +67,7 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance writes only private.donor_email_provenance; D-18, AL-2678 worker-keys expand: zz_wp5_assignment_key_{insert,update} are dropped once commands write ministry_assignment_id directly; D-18, AL-2681 donor giving zero rows: donors_donor_giving and donors_donor_giving_delete are added and write only private.donor_giving; D-18, AL-2686 WP13 people: import_person_touch_ministry_assignment_id and import_person_touch_self are added and write only private.import_bindings; D-18, AL-2671: donors_crm_giving and donors_crm_giving_update are added and refresh only private.crm_donor_giving)", () =>
+    it("1. after r5b, donors.party_id is NOT NULL, the temporary fill trigger and its function are absent, and no role or path can commit a donor without a Party (D-18, AL-2678 WP5 claim A: the provenance trigger zy_donor_email_provenance writes only private.donor_email_provenance; D-18, AL-2678 worker-keys expand: zz_wp5_assignment_key_{insert,update} are dropped once commands write ministry_assignment_id directly; D-18, AL-2681 donor giving zero rows: donors_donor_giving and donors_donor_giving_delete are added and write only private.donor_giving; D-18, AL-2686 WP13 people: import_person_touch_ministry_assignment_id and import_person_touch_self are added and write only private.import_bindings; D-18, AL-2671: donors_crm_giving and donors_crm_giving_update are added and refresh only private.crm_donor_giving; AL-570 adds donors_record_party_kind to record donor facts and refuse households)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
 
@@ -95,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
           "donors_crm_giving_update",
           "donors_donor_giving",
           "donors_donor_giving_delete",
+          "donors_record_party_kind",
           "import_person_touch_ministry_assignment_id",
           "import_person_touch_self",
           "zy_donor_email_provenance",

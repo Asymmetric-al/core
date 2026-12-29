@@ -87,22 +87,38 @@ export function accountClaimMail(
   return { subject, text, html };
 }
 
-export function registrationMail(
+export function monthlyGiftProofMail(
   organization: string | null,
   url: string,
 ): AuthMail {
   const name = organization?.trim() || "your organization";
+  const subject = "Confirm your monthly gift";
+
+  const text = [
+    `Someone signed in to your account asked to confirm a monthly gift to ${name} that was given with this email address.`,
+    "",
+    `To confirm it, open this link: ${url}`,
+    "",
+    "The link works once, in one browser, while you are signed in to this account, and expires in 30 minutes. If you didn’t ask, ignore this email: nothing changes without it, and the gift can still be stopped from your account.",
+  ].join("\n");
+
+  const html = `<p>Someone signed in to your account asked to confirm a monthly gift to ${escape(name)} that was given with this email address.</p><p><a href="${escape(url)}">Confirm your monthly gift</a></p><p>The link works once, in one browser, while you are signed in to this account, and expires in 30 minutes. If you didn’t ask, ignore this email: nothing changes without it, and the gift can still be stopped from your account.</p>`;
+
+  return { subject, text, html };
+}
+
+export function registrationMail(name: string, url: string): AuthMail {
   const subject = "Finish creating your account";
 
   const text = [
-    `Someone asked to create an account with ${name} for this address.`,
+    `Someone asked to create an account with ${name} for this address. Finishing it also adds any giving history ${name} can match to you by this address.`,
     "",
     `To choose your password and finish, open this link: ${url}`,
     "",
-    "The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: no account is finished without it.",
+    "The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: without it no account is finished and no giving history is added.",
   ].join("\n");
 
-  const html = `<p>Someone asked to create an account with ${escape(name)} for this address.</p><p><a href="${escape(url)}">Choose your password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: no account is finished without it.</p>`;
+  const html = `<p>Someone asked to create an account with ${escape(name)} for this address. Finishing it also adds any giving history ${escape(name)} can match to you by this address.</p><p><a href="${escape(url)}">Choose your password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: without it no account is finished and no giving history is added.</p>`;
 
   return { subject, text, html };
 }
