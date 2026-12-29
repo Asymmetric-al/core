@@ -306,21 +306,27 @@ describe("duplicate comparison service and routes", () => {
       expect(pathname).toBe("/rest/v1/rpc/crm_duplicate_pairs");
       calls.push(await parsePostgrestJsonBody(init, rpcBodySchema));
 
-      return Response.json([
-        listRow,
-        {
-          ...listRow,
-          pair_id: PAIR_B,
-          confidence: "possible",
-          confidence_rank: 2,
-          signals: [{ signal: "name_phone" }],
-        },
-      ]);
+      const next = {
+        ...listRow,
+        pair_id: PAIR_B,
+        confidence: "possible",
+        confidence_rank: 2,
+      };
+
+      return Response.json(
+        calls.length === 1
+          ? [{ ...listRow, found_at: "2026-12-20T12:00:00.123456Z" }, next]
+          : [next],
+      );
     });
 
-    const params = parseDuplicatePairsQuery(
-      new URLSearchParams("confidence=high&limit=1"),
-    );
+    const query = new URLSearchParams({
+      donorId: LEFT_DONOR,
+      confidence: "high,possible",
+      limit: "1",
+    });
+
+    const params = parseDuplicatePairsQuery(query);
 
     const page = await listDuplicatePairs(
       client,
@@ -331,8 +337,8 @@ describe("duplicate comparison service and routes", () => {
     expect(calls).toEqual([
       {
         p_tenant_id: administrator.tenantId,
-        p_donor_id: null,
-        p_confidence: ["high"],
+        p_donor_id: LEFT_DONOR,
+        p_confidence: ["high", "possible"],
         p_kinds: null,
         p_after_rank: null,
         p_after_created_at: null,
@@ -347,6 +353,24 @@ describe("duplicate comparison service and routes", () => {
     expect(page.rows[0]?.reasons).toEqual(["Same email", "Same name"]);
     expect(JSON.stringify(page)).not.toContain("people_search");
     expect(JSON.stringify(page)).not.toContain("same_mailbox");
+
+    query.set("after", z.string().parse(page.nextCursor));
+
+    const next = await listDuplicatePairs(
+      client,
+      administrator.tenantId,
+      parseDuplicatePairsQuery(query),
+    );
+
+    expect(calls[1]).toEqual({
+      ...calls[0],
+      p_after_rank: 1,
+      p_after_created_at: "2026-12-20T12:00:00.123456Z",
+      p_after_id: PAIR_A,
+    });
+    expect(next.rows.map((row) => row.pairId)).toEqual([PAIR_B]);
+    expect(next.hasMore).toBe(false);
+    expect(next.nextCursor).toBeNull();
   });
 
   it("maps single pair detail including kindUnknown, household, relationship count, and giving", async () => {

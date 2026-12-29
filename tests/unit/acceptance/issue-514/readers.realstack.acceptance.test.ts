@@ -150,6 +150,68 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       expect((await run(pairsSql({ limit: 0 }))).code).toBe("22023");
     }));
 
+  it("pages a donor family from either end of a redirect, on either side, with kind filters", () =>
+    setup(async () => {
+      const old = await createDonor(db);
+      const current = await createDonor(db);
+      const incoming = await createDonor(db, { kind: "org" });
+      const other = await createDonor(db);
+      const unrelated = await createDonor(db);
+
+      await db.query(
+        "insert into public.donor_merge_redirects (tenant_id,merged_donor_id,surviving_donor_id) values ($1,$2,$3)",
+        [tenant, old.donorId, current.donorId],
+      );
+
+      const first = await createPair(db, {
+        existingDonorId: old.donorId,
+        incomingDonorId: incoming.donorId,
+        createdAt: "2026-12-21T00:00:00.000002Z",
+      });
+
+      const second = await createPair(db, {
+        existingDonorId: other.donorId,
+        incomingDonorId: current.donorId,
+        createdAt: "2026-12-21T00:00:00.000001Z",
+      });
+
+      const ids = async (donorId: string, kinds: string[] | null = null) =>
+        (await read(pairsSql({ donorId, kinds }))).map((row) => row.pair_id);
+
+      await expect(ids(incoming.donorId)).resolves.toEqual([first]);
+      await expect(ids(unrelated.donorId)).resolves.toEqual([]);
+
+      for (const donorId of [old.donorId, current.donorId]) {
+        await expect(ids(donorId, ["org"])).resolves.toEqual([first]);
+
+        const page =
+          await read(`select pair_id,confidence_rank,found_at::text as stamp
+          from (${pairsSql({ donorId, limit: 1 })}) scoped`);
+
+        expect(page.map((row) => row.pair_id)).toEqual([first, second]);
+
+        const cursor = z
+          .object({
+            pair_id: z.uuid(),
+            confidence_rank: z.number(),
+            stamp: z.string(),
+          })
+          .parse(page[0]);
+
+        const next = await read(
+          pairsSql({
+            donorId,
+            limit: 1,
+            afterRank: cursor.confidence_rank,
+            afterCreatedAt: cursor.stamp,
+            afterId: cursor.pair_id,
+          }),
+        );
+
+        expect(next.map((row) => row.pair_id)).toEqual([second]);
+      }
+    }));
+
   it("returns surviving records, unknown-kind flags, relationship counts from crm_relationship_list, and giving figures only with contributions.view_detail", () =>
     setup(async () => {
       const oldLeft = await createDonor(db, {
@@ -177,6 +239,15 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       await db.query(
         "insert into public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id) values ($1, $2, $3)",
         [tenant, oldLeft.donorId, survLeft.donorId],
+      );
+
+      await db.query(
+        "update public.parties set created_at='2024-02-03T10:00:00Z' where id=$1",
+        [survLeft.partyId],
+      );
+      await db.query(
+        "update public.donors set created_at='2025-02-03T10:00:00Z' where id=$1",
+        [survLeft.donorId],
       );
 
       const survRight = await createDonor(db, {
@@ -256,6 +327,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
             kind_unknown: z.boolean(),
             email: z.string().nullable(),
             phone: z.string().nullable(),
+            created_at: z.string(),
             mobile: z.string().nullable(),
             work_phone: z.string().nullable(),
             website: z.string().nullable(),
@@ -294,6 +366,11 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       expect(withGiving.left.donor_id).toBe(survLeft.donorId);
       expect(withGiving.left.party_id).toBe(survLeft.partyId);
       expect(withGiving.left.display_name).toBe("Jordan Hale");
+      expect(withGiving.left.mobile).toBe("+1-555-0102");
+      expect(withGiving.left.work_phone).toBe("+1-555-0103");
+      expect(new Date(withGiving.left.created_at).toISOString()).toBe(
+        "2024-02-03T10:00:00.000Z",
+      );
       expect(withGiving.left.kind_unknown).toBe(false);
       expect(withGiving.left.household).toEqual({
         party_id: home,
