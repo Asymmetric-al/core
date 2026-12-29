@@ -241,7 +241,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
     ).resolves.toBe("0");
   });
 
-  it("1: parties has the persons anchor's keys: primary key id, UNIQUE (tenant_id, id), a tenant key that restricts deletion, RLS enabled + forced", async () => {
+  it("1: AL-570 adds a unique key for kind-matched references to the persons anchor's keys: primary key id, UNIQUE (tenant_id, id), a tenant key that restricts deletion, RLS enabled + forced", async () => {
     expect(
       (
         await rows(
@@ -255,6 +255,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT",
         "PRIMARY KEY (id)",
         "UNIQUE (tenant_id, id)",
+        "UNIQUE (tenant_id, id, party_kind)",
       ].sort(),
     );
     await expect(

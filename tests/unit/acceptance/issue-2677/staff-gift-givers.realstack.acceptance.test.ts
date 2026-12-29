@@ -8,6 +8,7 @@ import {
   MIG,
   migrationBody,
 } from "../issue-2674/harness";
+import { REOPEN_DIRECT_READS } from "../issue-2678/close-direct-reads";
 import {
   activities,
   correctGift,
@@ -459,6 +460,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await during(
           async () => {
+            await db.query(migrationBody(REOPEN_DIRECT_READS));
             await db.query(migrationBody(`${MIG}/rollback_${MONTHLY_GIFTS}`));
           },
           async () => {

@@ -196,7 +196,7 @@ const readsIn = (source: string) =>
     .map(({ name }) => name)
     .sort();
 
-describe("reads of the columns a later migration closes to signed-in sessions", () => {
+describe("reads of the columns restricted for signed-in sessions", () => {
   it("are at most the listed ones: staff gifts come from the gated functions", () => {
     const reads = inventoryModules(
       {

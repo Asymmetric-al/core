@@ -6,7 +6,9 @@ import type {
   Claim,
   ClaimImportChunkArgs,
   CommitImportArgs,
+  ConfirmImportAddressesArgs,
   ImportActivePhase,
+  ImportAddressConfirmation,
   ImportBatchState,
   ImportPhase,
   ImportReversal,
@@ -119,6 +121,12 @@ export const importReversalSchema: z.ZodType<ImportReversal> = z.object({
   funds_stay: z.number().int().nonnegative().nullable(),
 });
 
+export const importAddressConfirmationSchema: z.ZodType<ImportAddressConfirmation> =
+  z.object({
+    confirmed_at: z.string(),
+    withdrawn_at: z.string().nullable(),
+  });
+
 export const activeImportSchema: z.ZodType<ActiveImport> = z.object({
   batch_id: z.guid().nullable(),
 });
@@ -142,6 +150,7 @@ export const importStatusSchema: z.ZodType<Status> = z.object({
   created_at: z.string().nullable().default(null),
   legal_entities: z.record(z.string(), z.string()).default({}),
   reversal: importReversalSchema.nullable().default(null),
+  addresses: importAddressConfirmationSchema.nullable().default(null),
 });
 
 export const importUploadSchema: z.ZodType<Upload> = z.object({
@@ -186,6 +195,9 @@ export interface HumanImports {
   commit_import: (args: CommitImportArgs) => Promise<Status>;
   reverse_import: (args: ReverseImportArgs) => Promise<Status>;
   resume_import: (args: ResumeImportArgs) => Promise<Status>;
+  confirm_import_addresses: (
+    args: ConfirmImportAddressesArgs,
+  ) => Promise<Status>;
 }
 
 export interface WorkerImports {
@@ -218,8 +230,10 @@ export type {
   Claim,
   ClaimImportChunkArgs,
   CommitImportArgs,
+  ConfirmImportAddressesArgs,
   FileRow,
   ImportActivePhase,
+  ImportAddressConfirmation,
   ImportBatchState,
   ImportPhase,
   ImportPostRequest,

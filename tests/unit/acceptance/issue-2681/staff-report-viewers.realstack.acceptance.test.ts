@@ -422,15 +422,8 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, $3)",
           [party, side.tenant, values.name],
         );
-        await replica(
-          db,
-          `UPDATE public.parties
-              SET public_alias = $2, security_level = $3, security_level_source = 'manual'
-            WHERE id = $1`,
-          [party, values.alias ?? null, values.level],
-        );
 
-        return readRowId(
+        const workerId = readRowId(
           (
             await db.query(
               `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -439,6 +432,16 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0],
         );
+
+        await replica(
+          db,
+          `UPDATE public.parties
+              SET public_alias = $2, security_level = $3, security_level_source = 'manual'
+            WHERE id = $1`,
+          [party, values.alias ?? null, values.level],
+        );
+
+        return workerId;
       }
 
       it("come from the Party for a worker with no login or a former one, and only from the public alias at the two protected levels", () =>

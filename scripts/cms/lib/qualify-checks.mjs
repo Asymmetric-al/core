@@ -85,6 +85,16 @@ export function judgeSuppliedMediaIds(proof) {
   );
 }
 
+export function cmsNameCollisions(objects) {
+  const names = new Set(
+    objects.filter(({ schema }) => schema === "cms").map(({ name }) => name),
+  );
+
+  return objects.filter(
+    ({ schema, name }) => schema !== "cms" && names.has(name),
+  );
+}
+
 export function judgeLedgerKey(ledger) {
   return Boolean(
     ledger && ledger.idType === "uuid" && ledger.sequence === null,
