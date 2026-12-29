@@ -1797,6 +1797,26 @@ export function takeSecretFromAddress(): string | null {
   }
 }
 
+export function keepAnonymousInAddress(anonymous: boolean) {
+  const url = new URL(window.location.href);
+
+  if ((url.searchParams.get("anonymous") === "1") === anonymous) {
+    return;
+  }
+
+  if (anonymous) {
+    url.searchParams.set("anonymous", "1");
+  } else {
+    url.searchParams.delete("anonymous");
+  }
+
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+}
+
 export function forgetGiftKey(
   shared: ListedStorage | null,
   key: string,

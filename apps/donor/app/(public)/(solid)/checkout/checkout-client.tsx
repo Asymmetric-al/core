@@ -45,6 +45,7 @@ import {
   forgetGiftKey,
   forgetPayment,
   isMonthlyDate,
+  keepAnonymousInAddress,
   pageGifts,
   rememberedPayment,
   canRestoreHeldPayment,
@@ -594,6 +595,12 @@ function keepHiddenName(choice: boolean | null) {
   return choice || null;
 }
 
+function nameStartFor(mode: "guest" | "signed_in", config: Config): NameStart {
+  return mode === "signed_in" && config.state === "ready"
+    ? config.nameStart
+    : "show";
+}
+
 function nameStartOf(
   value: CheckoutJsonRecord[string],
   surface: CheckoutSurface,
@@ -1077,6 +1084,7 @@ function GiveForm(props: {
   amountInBounds: boolean;
   onAmountRefused: () => void;
   coverFees: boolean;
+  anonymous: boolean;
   mode: "guest" | "signed_in";
   sourceSiteId: string | null;
   signInHref: string | null;
@@ -1111,7 +1119,6 @@ function GiveForm(props: {
     setFirstName,
     lastName,
     setLastName,
-    anonymousChoice,
     setAnonymousChoice,
   } = props.donorDetails;
 
@@ -1142,8 +1149,8 @@ function GiveForm(props: {
 
   const { restart } = props.client.link;
   const signedIn = props.mode === "signed_in";
-  const nameStart = signedIn ? props.config.nameStart : "show";
-  const anonymous = anonymousChoice ?? nameStart !== "show";
+  const nameStart = nameStartFor(props.mode, props.config);
+  const { anonymous } = props;
   const wasAnonymous = restart?.wasAnonymous === true && nameStart === "show";
   const needsLegalName = signedIn && props.config.needsLegalName;
   const last = touched ? outcome : (outcome ?? props.heldOutcome);
@@ -2718,6 +2725,21 @@ function CheckoutGift(
     }
   }, []);
 
+  const startsAnonymous = link.anonymous === true;
+  const { anonymousChoice } = donorDetails;
+
+  const anonymous =
+    anonymousChoice ??
+    (startsAnonymous || nameStartFor(mode, config) !== "show");
+
+  const isRestart = link.restart !== undefined;
+  const wantedInAddress = anonymousChoice ?? startsAnonymous;
+  useEffect(() => {
+    if (!isRestart) {
+      keepAnonymousInAddress(wantedInAddress);
+    }
+  }, [isRestart, wantedInAddress]);
+
   useEffect(() => {
     if (sessionEnded()) {
       return () => undefined;
@@ -3010,6 +3032,7 @@ function CheckoutGift(
     target: link.target,
     amountCents: cents,
     coverFees,
+    anonymous,
   };
 
   const signInHref = `/login?next=${encodeURIComponent(
@@ -3073,6 +3096,7 @@ function CheckoutGift(
           amountCents: cents,
           monthly,
           coverFees,
+          anonymous,
           returnUrl: handOffReturn(
             props.websiteHost,
             link.returnUrl,
@@ -3495,6 +3519,7 @@ function CheckoutGift(
                 document.querySelector<HTMLElement>("#checkout-amount")?.focus()
               }
               coverFees={coverFees}
+              anonymous={anonymous}
               mode={mode}
               sourceSiteId={sourceSiteId}
               signInHref={props.accountLinks ? signInHref : null}

@@ -79,6 +79,7 @@ type SubmitResult = { error?: { type: string; message?: string } };
 type Confirmation = {
   clientSecret: string;
   confirmParams: {
+    return_url?: string;
     payment_method_data?: {
       billing_details?: Partial<Record<string, string>>;
     };
@@ -3168,6 +3169,7 @@ describe("AL-2681 B fix round X6: the hand-off and the sign-in keep the gift", (
         publishableKey: "pk_test_1",
         connectedAccountId: "acct_1",
         wayBackHost: "site.example.test",
+        nameStart: "show",
       },
     };
 
@@ -4351,6 +4353,232 @@ describe("AL-2681 part C item 56: the fee choice end to end, from the hand-off l
         name: /\b(?:full|whole|entire|all|every)\b|100 ?%|\b(?:reach|arrive)/i,
       }),
     ).not.toContain(box);
+  });
+});
+
+describe("the choice to give without a name travels with the gift (AL-2671)", () => {
+  const ORIGIN = "https://give.asymmetric.al";
+  const WEBSITE = "www.hope-mission.org";
+  const box = () => screen.findByRole("checkbox", { name: /anonymously/i });
+
+  const ticked = async () =>
+    (await box()).getAttribute("aria-checked") === "true";
+
+  const linkOf = (search: Record<string, string> = {}) =>
+    checkoutTargets.readCheckoutLink({
+      fund_id: FUND,
+      amount: "25",
+      sourceSiteId: SITE,
+      ...search,
+    });
+
+  const onWebsite = (search?: Record<string, string>) =>
+    props({
+      accountOrigin: ORIGIN,
+      siteId: SITE,
+      websiteHost: WEBSITE,
+      link: linkOf(search),
+    });
+
+  const onAccount = (search?: Record<string, string>) =>
+    props({
+      surface: "donor_account",
+      signedInEmail: "dana@example.test",
+      link: linkOf(search),
+    });
+
+  const settingAnswers = (nameStart: string) => {
+    configAnswer = {
+      ...configAnswer,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: WEBSITE,
+        nameStart,
+      },
+    };
+  };
+
+  const hrefBy = async (name: string) =>
+    new URL(hrefOf(await screen.findByRole("link", { name })), ORIGIN);
+
+  const nextOf = (login: URL) =>
+    new URL(login.searchParams.get("next") ?? "", ORIGIN);
+
+  const signInHref = async () => {
+    donateAnswers = [{ status: 401, body: { error: "sign_in_required" } }];
+    await waitForEnabledGive();
+    fireEvent.click(giveButton());
+
+    return nextOf(await hrefBy("Sign in again"));
+  };
+
+  const carried = (url: URL) => url.searchParams.get("anonymous");
+
+  it.each([
+    [{ anonymous: "1" }, "show", true],
+    [{ anonymous: "1" }, "hide", true],
+    [{}, "show", false],
+    [{}, "hide", true],
+    [{ anonymous: "0" }, "hide", true],
+    [{ anonymous: "true" }, "show", false],
+  ])(
+    "an address with %o and a setting of %s start the box at %s, and the donor can change it",
+    async (search, nameStart, start) => {
+      settingAnswers(nameStart);
+      render(<CheckoutPageClient {...onAccount(search)} />);
+      await expect(ticked()).resolves.toBe(start);
+      fireEvent.click(await box());
+      await expect(ticked()).resolves.toBe(!start);
+      await waitForEnabledGive();
+      fireEvent.click(giveButton());
+      await waitFor(() => expect(donates()).toHaveLength(1));
+      expect(donates()[0]?.body).toMatchObject({ isAnonymous: !start });
+    },
+  );
+
+  it("'Give signed in' and its way back follow the box on the website", async () => {
+    render(<CheckoutPageClient {...onWebsite()} />);
+
+    const both = async () => {
+      const handOff = await hrefBy("Give signed in");
+
+      return [
+        carried(handOff),
+        carried(new URL(handOff.searchParams.get("return") ?? "")),
+      ];
+    };
+
+    await box();
+    await expect(both()).resolves.toEqual([null, null]);
+    fireEvent.click(await box());
+    await expect(both()).resolves.toEqual(["1", "1"]);
+    fireEvent.click(await box());
+    await expect(both()).resolves.toEqual([null, null]);
+  });
+
+  it.each([
+    ["show", {}, null, "1"],
+    ["show", { anonymous: "1" }, "1", null],
+    ["hide", {}, "1", null],
+    ["unread", {}, "1", null],
+  ])(
+    "with a setting of %s and an address with %o, 'Give as a guest instead' carries %s, and %s after a click on the box",
+    async (nameStart, search, before, after) => {
+      settingAnswers(nameStart);
+      render(<CheckoutPageClient {...onAccount(search)} />);
+      await box();
+      expect(carried(await hrefBy("Give as a guest instead"))).toBe(before);
+      fireEvent.click(await box());
+      expect(carried(await hrefBy("Give as a guest instead"))).toBe(after);
+    },
+  );
+
+  it.each([
+    ["show", null],
+    ["hide", "1"],
+  ])(
+    "with a setting of %s, 'Sign in again' leads back to a checkout with %s",
+    async (nameStart, value) => {
+      settingAnswers(nameStart);
+      render(<CheckoutPageClient {...onAccount()} />);
+      await box();
+      expect(carried(await signInHref())).toBe(value);
+    },
+  );
+
+  it("'Sign in again' follows a box the donor ticked", async () => {
+    settingAnswers("show");
+    render(<CheckoutPageClient {...onAccount()} />);
+    fireEvent.click(await box());
+    expect(carried(await signInHref())).toBe("1");
+  });
+
+  it("signed out on Core, the sign-in link keeps what the hand-off carried", async () => {
+    const name = "Sign in to give from your account";
+
+    for (const [search, value] of [
+      [{ anonymous: "1" }, "1"],
+      [{}, null],
+    ] as const) {
+      const view = render(
+        <CheckoutPageClient
+          {...props({ surface: "donor_account", link: linkOf(search) })}
+        />,
+      );
+
+      expect(carried(nextOf(await hrefBy(name)))).toBe(value);
+      view.unmount();
+    }
+  });
+
+  it("a giver without a donor account here takes the choice along to the website", async () => {
+    configAnswer = {
+      status: 403,
+      body: { error: "no_donor_account", guestGivingHost: WEBSITE },
+    };
+    render(<CheckoutPageClient {...onAccount({ anonymous: "1" })} />);
+    expect(carried(await hrefBy(`Give as a guest on ${WEBSITE}`))).toBe("1");
+  });
+
+  it("goes from the website to the account and back to the website as the donor left it", async () => {
+    const read = (url: URL) => Object.fromEntries(url.searchParams);
+    const first = render(<CheckoutPageClient {...onWebsite()} />);
+    fireEvent.click(await box());
+    const handOff = await hrefBy("Give signed in");
+    first.unmount();
+
+    settingAnswers("show");
+    const second = render(<CheckoutPageClient {...onAccount(read(handOff))} />);
+    await expect(ticked()).resolves.toBe(true);
+    const guest = await hrefBy("Give as a guest instead");
+    second.unmount();
+
+    render(<CheckoutPageClient {...onWebsite(read(guest))} />);
+    await expect(ticked()).resolves.toBe(true);
+  });
+
+  it("the page's own address follows the box, for a reload and for a payment that comes back", async () => {
+    const start = `?fund_id=${FUND}&amount=25.00&coverFees=0`;
+    window.history.replaceState({}, "", `/checkout${start}`);
+    render(<CheckoutPageClient {...onWebsite()} />);
+    await box();
+    expect(window.location.search).toBe(start);
+    fireEvent.click(await box());
+    await waitFor(() =>
+      expect(window.location.search).toBe(`${start}&anonymous=1`),
+    );
+    fireEvent.click(await box());
+    await waitFor(() => expect(window.location.search).toBe(start));
+
+    fireEvent.click(await box());
+    stripe.outcomes = ["decline"];
+    await fillAndGive();
+    await screen.findByText(/Your card was declined/);
+    const [confirmed] = stripe.confirms;
+    assert.isDefined(confirmed);
+    const back = new URL(String(confirmed.confirmParams.return_url));
+    expect(carried(back)).toBe("1");
+    await expect(ticked()).resolves.toBe(true);
+  });
+
+  it("a tick that only comes from the setting is not written into the page's address", async () => {
+    settingAnswers("hide");
+    window.history.replaceState({}, "", `/checkout?fund_id=${FUND}`);
+    render(<CheckoutPageClient {...onAccount()} />);
+    await expect(ticked()).resolves.toBe(true);
+    expect(window.location.search).toBe(`?fund_id=${FUND}`);
+  });
+
+  it("'Give again' starts from the address again", async () => {
+    settingAnswers("show");
+    render(<CheckoutPageClient {...onAccount({ anonymous: "1" })} />);
+    fireEvent.click(await box());
+    await waitForEnabledGive();
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+    fireEvent.click(screen.getByRole("button", { name: "Give again" }));
+    await expect(ticked()).resolves.toBe(true);
   });
 });
 
@@ -5556,6 +5784,7 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
         publishableKey: "pk_test_1",
         connectedAccountId: "acct_1",
         wayBackHost: null,
+        nameStart: "show",
         ...body,
       },
     };
@@ -8280,6 +8509,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       amount: "999",
       fund_id: OTHER_FUND,
       coverFees: "1",
+      anonymous: "1",
       sourceSiteId: SITE,
     });
 

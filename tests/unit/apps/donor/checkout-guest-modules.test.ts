@@ -1216,6 +1216,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       amountCents: 2500,
       monthly: true,
       coverFees: true,
+      anonymous: false,
       sourceSiteId: SITE,
       returnUrl: null,
     });
@@ -1239,10 +1240,59 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
       amountCents: null,
       monthly: false,
       coverFees: false,
+      anonymous: false,
       sourceSiteId: null,
       returnUrl: null,
     });
   });
+
+  it("reads the choice to give without a name from exactly 1, and never for a gift that starts again", () => {
+    expect(
+      ["1", "0", "true", "yes", "", undefined].map(
+        (anonymous) => readCheckoutLink({ fund_id: FUND, anonymous }).anonymous,
+      ),
+    ).toEqual([true, false, false, false, false, false]);
+    expect(readCheckoutLink({ restart: SITE, anonymous: "1" }).anonymous).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    [true, "1"],
+    [false, null],
+  ])(
+    "the path and the hand-off carry a box that is ticked (%s) as %s, and read back the same",
+    (anonymous, value) => {
+      const gift = {
+        target: { kind: "fund" as const, id: FUND },
+        amountCents: 2500,
+        coverFees: false,
+        anonymous,
+      };
+
+      const path = new URL(
+        checkoutPath({ ...gift, sourceSiteId: null }),
+        "https://www.hope-mission.org",
+      );
+
+      const handOff = new URL(
+        giftHandOffHref({
+          ...gift,
+          accountOrigin: "https://give.asymmetric.al",
+          siteId: SITE,
+          monthly: false,
+          returnUrl: null,
+        }),
+      );
+
+      for (const { searchParams } of [path, handOff]) {
+        expect(searchParams.get("anonymous")).toBe(value);
+        expect(
+          readCheckoutLink(Object.fromEntries(searchParams)).anonymous,
+        ).toBe(anonymous);
+      }
+    },
+  );
 
   it("the public return is read only through the check it is given (AL-2671 N5 part 2 PR 2, invariant 1): with none it is dropped, and a refused one is dropped", () => {
     const back = "https://www.hope-mission.org/about-us";
