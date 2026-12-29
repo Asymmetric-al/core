@@ -30,6 +30,8 @@ export const requiredCases = [
     "redirects unauthenticated Web Studio users",
     "returns 404 on retired public CMS routes",
     "loads seeded Web Studio collections",
+    "an editor watches preparation across a reload",
+    "an editor recovers one picture across lost replies",
     "an editor uploads an image",
   ].map((name) => ({ name, file: happyFile })),
 ];
