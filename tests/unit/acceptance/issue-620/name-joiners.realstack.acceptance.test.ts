@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import * as pg from "pg";
@@ -56,6 +56,11 @@ const SEARCH_STACK = [
   "20270357366405_al2671_r36b_task_search_without_accents.sql",
   "20270357366401_al2671_search_without_accents.sql",
 ] as const;
+
+const LATER_STEPS_NEWEST_FIRST = readdirSync("supabase/migrations")
+  .filter((file) => /^\d+_.+\.sql$/u.test(file) && file > MIGRATION)
+  .toSorted()
+  .toReversed();
 
 const PERSIAN = "علی\u200Cرضا رضایی";
 const PERSIAN_PLAIN = "علیرضا رضایی";
@@ -1228,7 +1233,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const beforeAllRollbacks = await catalog();
 
-      for (const file of SEARCH_STACK) {
+      for (const file of [...LATER_STEPS_NEWEST_FIRST, ...SEARCH_STACK]) {
         await db.query(sqlBody(`rollback_${file}`));
       }
 
@@ -1239,7 +1244,10 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).resolves.toBe(true);
 
-      for (const file of [...SEARCH_STACK].toReversed()) {
+      for (const file of [
+        ...LATER_STEPS_NEWEST_FIRST,
+        ...SEARCH_STACK,
+      ].toReversed()) {
         await db.query(sqlBody(file));
       }
 

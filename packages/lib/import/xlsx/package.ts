@@ -340,7 +340,7 @@ async function readSheets(
                     budget.take(ENTRY_BYTES + name.length * 2);
 
                     const sheetName = detached(unescapeText(name));
-                    const characters = [...sheetName].length;
+                    const characters = sheetName.match(/./gsu)?.length ?? 0;
 
                     if (
                       characters === 0 ||

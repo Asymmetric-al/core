@@ -474,11 +474,15 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
 
       const names = async () =>
         (
-          await db.query(
+          await db.query<{ sheet_name: string }>(
             "select sheet_name from public.imports_migration_mapping_versions where import_id = $1",
             [record.id],
           )
         ).rows;
+
+      const theSheetsHeading: unknown = expect.arrayContaining([
+        expect.objectContaining({ cells: ["Members of the mission"] }),
+      ]);
 
       await age(db, record.id, 15);
       await sweeps.startDeleting("import_draft", "run_staging");
@@ -489,9 +493,7 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
         origin_import_id: record.id,
         retention_class: "import_file",
         sheets: LISTED,
-        header_reads: expect.arrayContaining([
-          expect.objectContaining({ cells: ["Members of the mission"] }),
-        ]),
+        header_reads: theSheetsHeading,
       });
       await expect(names()).resolves.toEqual([
         { sheet_name: "Members 😀 2027" },

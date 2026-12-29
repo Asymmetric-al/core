@@ -100,8 +100,8 @@ describe("#2558 migration and CI", () => {
 
     const replacements = (source: string) =>
       [...source.matchAll(/CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gu)]
-        .map((match) => match[1])
-        .toSorted();
+        .flatMap(([, name]) => (name === undefined ? [] : [name]))
+        .toSorted((one, other) => one.localeCompare(other));
 
     const restored = readFileSync(
       `supabase/migrations/rollback_${NAME}`,
