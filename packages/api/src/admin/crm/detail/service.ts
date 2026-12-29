@@ -9,7 +9,11 @@ import {
   buildCrmGiftHistoryRow,
   buildCrmPostedGiftHistoryRow,
 } from "./gift-history";
-import { loadCrmPersonRecord, loadRecordParty } from "./person-record";
+import {
+  loadCrmPersonRecord,
+  loadRecordParty,
+  loadRecordWorkers,
+} from "./person-record";
 import type { CrmPersonDonation, CrmPersonRecord } from "./person-record";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { isText } from "../../../shared/json-coerce";
@@ -239,10 +243,36 @@ function buildSupportSummary(input: {
   };
 }
 
-function giftRowInputs(record: CrmPersonRecord) {
+type RecordWorkers = Awaited<ReturnType<typeof loadRecordWorkers>>;
+
+function recordPostedRows(
+  ids: string[],
+  raw: CrmPersonRecord["posted_rows"],
+  workers: RecordWorkers,
+) {
+  const rows = parseStaffPostedContributionRows(ids, raw);
+
+  for (const row of rows.values()) {
+    for (const line of row.lines) {
+      const id = line.missionary_id;
+
+      if (
+        id &&
+        line.worker_public_name &&
+        (workers.merged.has(id) || !workers.names.has(id))
+      ) {
+        line.worker_public_name = workers.names.get(id) ?? null;
+      }
+    }
+  }
+
+  return rows;
+}
+
+function giftRowInputs(record: CrmPersonRecord, workers: RecordWorkers) {
   const { donations } = record;
 
-  const postedRowsByDonationId = parseStaffPostedContributionRows(
+  const postedRowsByDonationId = recordPostedRows(
     postedLineBasedDonationIds({
       donations,
       stagedGifts: record.staged_gifts,
@@ -253,6 +283,7 @@ function giftRowInputs(record: CrmPersonRecord) {
       ),
     }),
     record.posted_rows,
+    workers,
   );
 
   return assembleSharedContributionRowInputs({
@@ -267,9 +298,7 @@ function giftRowInputs(record: CrmPersonRecord) {
       postedRowsByDonationId,
     }),
     funds: record.funds,
-    missionaryLabelsById: new Map(
-      record.workers.map((worker) => [worker.id, worker.name]),
-    ),
+    missionaryLabelsById: workers.names,
     postedRowsByDonationId,
   });
 }
@@ -332,7 +361,7 @@ export async function getAdminCrmDonorDetail(input: {
   const { donor, donations, staged_gifts: stagedGifts } = record;
   const messages = buildCrmCommunicationTimeline({ ...input, loaded });
 
-  const [party, receiptStates] = await Promise.all([
+  const [party, receiptStates, workers] = await Promise.all([
     loadRecordParty(
       input.sessionClient,
       input.tenantId,
@@ -343,6 +372,7 @@ export async function getAdminCrmDonorDetail(input: {
       input.sessionClient,
       donations.map((donation) => donation.id),
     ),
+    loadRecordWorkers(input.sessionClient, input.tenantId, record.workers),
   ]);
 
   if (!party) {
@@ -355,7 +385,7 @@ export async function getAdminCrmDonorDetail(input: {
   const timelineActivityTruncated =
     activityRows.length > TIMELINE_ACTIVITY_LIMIT;
 
-  const sharedInputs = giftRowInputs(record);
+  const sharedInputs = giftRowInputs(record, workers);
 
   const {
     correctionsByDonationId,
@@ -397,11 +427,12 @@ export async function getAdminCrmDonorDetail(input: {
 
   const importedRowsById =
     record.imported_rows &&
-    parseStaffPostedContributionRows(
+    recordPostedRows(
       record.gifts.flatMap((gift) =>
         gift.donation_id === null ? [gift.id] : [],
       ),
       record.imported_rows,
+      workers,
     );
 
   const buildIntakeRow = (donation: CrmPersonDonation) => {

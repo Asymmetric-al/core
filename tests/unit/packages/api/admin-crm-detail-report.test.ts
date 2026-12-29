@@ -20,6 +20,7 @@ import { ownRows } from "./admin/organization-funds-fixture";
 import { staffReportAnswer } from "./admin/staff-report-document";
 import { policies } from "./projection/fixtures";
 
+import { staffWorkerName } from "../../../../packages/api/src/shared/staff-worker-name";
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
 import { deriveGiftHistoryRows } from "../../../../packages/api/src/admin/crm/gift-history-row-model";
 import {
@@ -275,7 +276,46 @@ function createSupabaseFixture(
       return Response.json(rows.slice(0, args.p_limit + 1));
     }
 
+    if (route === "missionaries") {
+      from(route);
+
+      const links = (own.missionaries ?? []).map(({ id, tenant_id }) => ({
+        id: z.string().parse(id),
+        tenant_id,
+        party_id: id,
+      }));
+
+      return Response.json(readRows(new QueryBuilder(links), searchParams));
+    }
+
     if (route === "rpc/crm_party_rows") {
+      if (searchParams.get("party_id")?.startsWith("in.")) {
+        const workers = z
+          .array(
+            z.object({
+              id: z.string(),
+              party: z
+                .object({
+                  display_name: z.string(),
+                  security_level: z.string(),
+                  public_alias: z.string().nullable(),
+                })
+                .nullish(),
+            }),
+          )
+          .parse(own.missionaries ?? []);
+
+        const rows = workers.map(({ id, party }) => ({
+          party_id: id,
+          worker_id: id,
+          display_name: staffWorkerName(party),
+          lifecycle_status: "active",
+          ...own.crm_party_rows?.find((row) => row.worker_id === id),
+        }));
+
+        return Response.json(readRows(new QueryBuilder(rows), searchParams));
+      }
+
       const rows =
         own.crm_party_rows ??
         own.donors?.map((donor) => ({
@@ -1259,7 +1299,11 @@ describe("Phase 5 CRM donor detail and reports", () => {
         tenantId: "tenant-1",
       });
 
-      expect(client.from.mock.calls).toEqual([["field_policies"], ["donors"]]);
+      expect(client.from.mock.calls).toEqual([
+        ["field_policies"],
+        ["donors"],
+        ...((tables.donations?.length ?? 0) > 0 ? [["missionaries"]] : []),
+      ]);
       expect(client.candidateQuery).toHaveBeenCalledOnce();
       expect(client.personRecord.mock.calls).toEqual([
         [{ p_donor_id: "donor-1", p_limit: 100 }],
@@ -1651,6 +1695,63 @@ describe("Phase 5 CRM donor detail and reports", () => {
     ]);
     expect(detail.support.lifetimeGivingCents).toBe(6500);
     expect(detail.support.lastGiftAt).toBe("2026-02-18T00:00:00.000Z");
+  });
+
+  it("uses the list names on imported gifts after a merge", async () => {
+    const gift = importedGift("posted-import");
+
+    const client = createSupabaseFixture({
+      ...baseTables,
+      ...gift,
+      posted_gift_effective_lines: gift.posted_gift_effective_lines.map(
+        (line) => ({
+          ...line,
+          fund_id: null,
+          missionary_id: "missionary-1",
+        }),
+      ),
+      crm_party_rows: [
+        {
+          party_id: "party-1",
+          tenant_id: "tenant-1",
+          display_name: "Valley team",
+          donor_id: null,
+          party_kind: "person",
+          org_type: null,
+          email: null,
+          phone: null,
+          location: null,
+          tags: null,
+        },
+        {
+          worker_id: "missionary-1",
+          lifecycle_status: "merged",
+          display_name: "Name withheld",
+        },
+      ],
+    });
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: client.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(detail.giftHistory).toMatchObject([
+      {
+        id: "posted-import",
+        amountCents: 6500,
+        shared: {
+          donorName: "Valley team",
+          designationSummary: { missionaryName: "Name withheld" },
+        },
+      },
+    ]);
+    expect(JSON.stringify(detail)).not.toMatch(
+      /Mina Missionary|Ada Donor|ada@example/,
+    );
   });
 
   it("shows a corrected imported gift under its new name, with the correction that waits", async () => {

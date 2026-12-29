@@ -1170,7 +1170,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       const current = randomUUID();
       const earlier = randomUUID();
       const ids = [current, earlier];
-      const worker = randomUUID();
+      const workers = [randomUUID(), randomUUID()];
 
       try {
         await db.query(
@@ -1180,14 +1180,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           [current, earlier, tenantA],
         );
         await db.query(
-          "insert into public.missionaries(id, tenant_id, legal_entity_id, party_id) values ($1,$2,$3,$4)",
-          [worker, tenantA, entityA, current],
+          "insert into public.missionaries(id, tenant_id, legal_entity_id, party_id) values ($1,$2,$3,$4),($5,$2,$3,$6)",
+          [workers[0], tenantA, entityA, current, workers[1], earlier],
         );
         await db.query(
           `insert into public.donors (id, tenant_id, party_id, name, email, phone, location, title, avatar_url, notes, tags, ministry_assignment_id, status)
-           select id,tenant_id,id,display_name,id::text || '@example.test','56789','Old Town','Director','https://example.test/photo','Old note','{old}',$2,'active'
+           select id,tenant_id,id,display_name,id::text || '@example.test','56789','Old Town','Director','https://example.test/photo','Old note','{old}',case when id=$3 then $2::uuid else $4::uuid end,'active'
            from public.parties where id = any($1)`,
-          [ids, worker],
+          [ids, workers[0], current, workers[1]],
         );
         await db.query(
           "update public.parties set merged_into_party_id=$1 where id=$2",
@@ -1195,8 +1195,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         );
         await db.query(
           `insert into public.donations(tenant_id,donor_id,missionary_id,amount,currency,status,gift_date)
-           select $1, id, $2, 2468, 'usd','completed','2038-02-18' from public.donors where id=any($3)`,
-          [tenantA, worker, ids],
+           select $1, id, ministry_assignment_id, 2468, 'usd','completed','2038-02-18' from public.donors where id=any($2)`,
+          [tenantA, ids],
         );
         await db.query(
           `insert into public.crm_notes(tenant_id,linked_record_id,linked_record_type,title,body,visibility)
@@ -1225,19 +1225,17 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
               tags: [],
               profileId: null,
               status: "active",
-              missionaryName: "Valley team",
+              missionaryName: name,
             },
             giftHistory: [
               {
                 amountCents: 2468,
-                missionaryName: "Valley team",
+                missionaryName: name,
                 shared: { donorName: name },
               },
             ],
             support: {
-              byMissionary: [
-                { missionaryName: "Valley team", amountCents: 2468 },
-              ],
+              byMissionary: [{ missionaryName: name, amountCents: 2468 }],
             },
             timeline: [{ kind: "gift" }],
             duplicateWarnings: [],
@@ -1255,11 +1253,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           ids,
         ]);
         await db.query(
-          "delete from public.giving_target_entity_locks where missionary_id=$1",
-          [worker],
+          "delete from public.giving_target_entity_locks where missionary_id=any($1)",
+          [workers],
         );
         await db.query("delete from public.donors where id=any($1)", [ids]);
-        await db.query("delete from public.missionaries where id=$1", [worker]);
+        await db.query("delete from public.missionaries where id=any($1)", [
+          workers,
+        ]);
         await db.query("delete from public.parties where id=any($1)", [ids]);
       }
     });

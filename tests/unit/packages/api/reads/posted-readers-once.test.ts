@@ -640,7 +640,24 @@ function createFakeClient(
       return Response.json([]);
     }
 
+    if (
+      name === "missionaries" &&
+      url.searchParams.get("select") === "id,party_id"
+    ) {
+      return Response.json([{ id: WORKER_1, party_id: WORKER_1 }]);
+    }
+
     if (name === "crm_party_rows") {
+      if (url.searchParams.get("party_id")?.startsWith("in.")) {
+        return Response.json([
+          {
+            worker_id: WORKER_1,
+            display_name: "Mina",
+            lifecycle_status: "active",
+          },
+        ]);
+      }
+
       return Response.json([
         {
           tenant_id: TENANT,

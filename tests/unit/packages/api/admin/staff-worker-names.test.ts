@@ -272,6 +272,14 @@ const NO_ANSWER = new Set([
 
 const linkTableReads: string[] = [];
 
+const workerParty = z
+  .object({
+    display_name: z.string().nullable(),
+    public_alias: z.string().nullable(),
+    security_level: z.string().nullable(),
+  })
+  .nullable();
+
 const ownWorkers = PEOPLE.flatMap(({ worker }) =>
   worker.tenant_id === TENANT ? [worker] : [],
 );
@@ -285,6 +293,16 @@ async function answer(url: URL, request: Request): Promise<Response> {
     const args: unknown = await request.json();
 
     if (name === "crm_party_rows") {
+      if (url.searchParams.get("party_id")?.startsWith("in.")) {
+        return Response.json(
+          ownWorkers.map(({ id, party }) => ({
+            worker_id: id,
+            display_name: staffWorkerName(workerParty.parse(party)),
+            lifecycle_status: "active",
+          })),
+        );
+      }
+
       const id = url.searchParams.get("party_id")?.slice(3);
       const worker = PEOPLE.find((at) => partyId(at) === id);
 
@@ -292,7 +310,10 @@ async function answer(url: URL, request: Request): Promise<Response> {
         return Response.json([]);
       }
 
-      const shown = worker ? staffWorkerName(worker.worker.party) : "Ann Giver";
+      const shown = worker
+        ? staffWorkerName(workerParty.parse(worker.worker.party))
+        : "Ann Giver";
+
       const named = !worker || shown === worker.worker.party?.display_name;
 
       return Response.json([

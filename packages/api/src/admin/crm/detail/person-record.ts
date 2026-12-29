@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 
+import { CRM_LOOKUP_CHUNK_SIZE } from "../member-labels";
+
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 
 const INVALID_UUID = "22P02";
@@ -143,7 +145,7 @@ const personRecordSchema = z.object({
       restriction_class: text,
     }),
   ),
-  workers: z.array(z.object({ id: z.string(), name: z.string() })),
+  workers: z.array(z.object({ id: z.string() })),
   approval_policy: z
     .object({
       ownership_mode: z.string(),
@@ -254,4 +256,57 @@ export async function loadRecordParty(
   }
 
   return { ...row, primaryOrganization: profile.data?.legal_name ?? null };
+}
+
+export async function loadRecordWorkers(
+  client: RequestSessionClient,
+  tenantId: string,
+  workers: CrmPersonRecord["workers"],
+) {
+  const names = new Map<string, string>();
+  const merged = new Set<string>();
+
+  for (let start = 0; start < workers.length; start += CRM_LOOKUP_CHUNK_SIZE) {
+    const ids = workers
+      .slice(start, start + CRM_LOOKUP_CHUNK_SIZE)
+      .map(({ id }) => id);
+
+    const links = await client
+      .from("missionaries")
+      .select("id,party_id")
+      .eq("tenant_id", tenantId)
+      .in("id", ids);
+
+    if (links.error) {
+      throw toApiHttpError(links.error, "Failed to load assigned workers.");
+    }
+
+    if (!links.data.length) {
+      continue;
+    }
+
+    const rows = await client
+      .rpc("crm_party_rows", { p_tenant_id: tenantId })
+      .select("worker_id,display_name,lifecycle_status")
+      .in(
+        "party_id",
+        links.data.map(({ party_id }) => party_id),
+      );
+
+    if (rows.error) {
+      throw toApiHttpError(rows.error, "Failed to load worker names.");
+    }
+
+    for (const row of rows.data) {
+      if (ids.includes(row.worker_id)) {
+        names.set(row.worker_id, row.display_name);
+
+        if (row.lifecycle_status === "merged") {
+          merged.add(row.worker_id);
+        }
+      }
+    }
+  }
+
+  return { names, merged };
 }
