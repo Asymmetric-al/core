@@ -3,6 +3,7 @@
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { partyDefinitionSchema } from "@asym/database/types";
 import type {
+  PartyDefinition,
   PartyScope,
   PartyView,
   PartyViewsResponse,
@@ -67,6 +68,7 @@ const recentChurches: PartyView = {
     ...activeChurches.definition,
     filters: { and: [] },
     sort: [{ field: "lastTouchAt", dir: "desc" }],
+    columns: ["name", "lastTouchAt"],
   },
 };
 
@@ -181,6 +183,44 @@ function mountList({
   }
 
   return { fetchMock, travel, ...rendered };
+}
+
+function writableView(definition: PartyDefinition) {
+  const view = { ...ownChurches, definition };
+
+  const preferences = async (_path: string, init?: RequestInit) => {
+    if (init?.method === "POST" || init?.method === "PUT") {
+      view.definition = z
+        .object({ definition: partyDefinitionSchema })
+        .parse(JSON.parse(z.string().parse(init.body))).definition;
+
+      return Response.json({ view });
+    }
+
+    return Response.json({ ...baseChoices, views: [activeChurches, view] });
+  };
+
+  return { view, preferences };
+}
+
+async function saveAndReload(
+  preferences: ReturnType<typeof writableView>["preferences"],
+) {
+  fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+  await screen.findByText("View saved.");
+  cleanup();
+  getQueryClient().clear();
+  mountList({ searchParams: `?view=${ownChurches.id}`, preferences });
+  await screen.findByRole("button", { name: /List views.*My district/ });
+  expect(screen.queryByText("Changed")).toBeNull();
+}
+
+async function hideColumn(label: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: label }));
+  await screen.findByText("Changed");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("edited")).toBe("1");
 }
 
 const trigger = () => screen.getByRole("button", { name: /List views/ });
@@ -744,22 +784,7 @@ describe("CRM saved view repairs", () => {
         },
       };
 
-      let stored = wide.definition;
-
-      const preferences = async (_path: string, init?: RequestInit) => {
-        if (init?.method === "POST" || init?.method === "PUT") {
-          stored = z
-            .object({ definition: partyDefinitionSchema })
-            .parse(JSON.parse(z.string().parse(init.body))).definition;
-
-          return Response.json({ view: { ...wide, definition: stored } });
-        }
-
-        return Response.json({
-          ...baseChoices,
-          views: [activeChurches, { ...wide, definition: stored }],
-        });
-      };
+      const { preferences, view } = writableView(wide.definition);
 
       const first = mountList({
         searchParams: `?view=${kind === "own" ? wide.id : activeChurches.id}`,
@@ -791,7 +816,7 @@ describe("CRM saved view repairs", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await screen.findByText("View saved.");
-      expect(stored.keepVisible).toEqual(["tags"]);
+      expect(view.definition.keepVisible).toEqual(["tags"]);
       expect(screen.queryByText("Changed")).toBeNull();
       first.unmount();
       getQueryClient().clear();
@@ -819,27 +844,54 @@ describe("CRM saved view repairs", () => {
     },
   );
 
-  it("lets the owner hide Created while ordered by Created", async () => {
-    const view: PartyView = {
-      ...ownChurches,
+  it.each([
+    {
+      label: "Created",
+      header: /Created/,
       definition: {
-        ...ownChurches.definition,
+        ...activeChurches.definition,
         sort: [{ field: "createdAt", dir: "asc" }],
+        columns: ["name", "lifecycleStatus", "createdAt"],
       },
-    };
+    },
+    {
+      label: "Portal access",
+      header: /Portal access/,
+      definition: {
+        ...activeChurches.definition,
+        filters: { and: [{ field: "portal", op: "is", value: true }] },
+        columns: ["name", "portal"],
+      },
+    },
+  ] satisfies { label: string; header: RegExp; definition: PartyDefinition }[])(
+    "keeps $label hidden through Save and reload when ordered or filtered by it",
+    async ({ label, header, definition }) => {
+      const { preferences } = writableView(definition);
+      mountList({ preferences });
+      await screen.findByRole("columnheader", { name: header });
+      await hideColumn(label);
+      expect(screen.queryByRole("columnheader", { name: header })).toBeNull();
+      await saveAndReload(preferences);
+      expect(screen.queryByRole("columnheader", { name: header })).toBeNull();
+    },
+  );
+
+  it("shows Created for an unsaved order and remembers it until the owner hides it", async () => {
+    const { preferences, view } = writableView(activeChurches.definition);
 
     mountList({
-      preferences: async () =>
-        Response.json({ ...baseChoices, views: [activeChurches, view] }),
+      searchParams: `?view=${view.id}&edited=1&sort=createdAt:asc`,
+      preferences,
     });
-    await screen.findByRole("columnheader", { name: /Created/ });
-    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
-    fireEvent.click(
-      await screen.findByRole("menuitemcheckbox", { name: "Created" }),
-    );
     await screen.findByText("Changed");
+    await screen.findByRole("columnheader", { name: /Created/ });
+    await saveAndReload(preferences);
+    expect(view.definition.columns).toContain("createdAt");
+    await screen.findByRole("columnheader", { name: /Created/ });
+    await hideColumn("Created");
+    await saveAndReload(preferences);
+    expect(view.definition.columns).not.toContain("createdAt");
     expect(screen.queryByRole("columnheader", { name: /Created/ })).toBeNull();
-    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("edited")).toBe("1");
   });
 
   it("inline save keeps typing and filter edits made while the request is in flight and never writes the address", async () => {

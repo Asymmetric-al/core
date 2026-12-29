@@ -3,11 +3,7 @@
 import { useTenantRouter } from "@asym/auth/tenant-navigation";
 import { useCrmParties, useCrmPartyFacets } from "@asym/database/hooks";
 import { partySortSchema } from "@asym/database/types";
-import type {
-  PartyFilter,
-  PartyScope,
-  PartyListRow,
-} from "@asym/database/types";
+import type { PartyScope, PartyListRow } from "@asym/database/types";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
 import {
   DataGridPanel,
@@ -338,14 +334,6 @@ function mobileSummary(row: PartyListRow) {
   return row.email ?? row.phone ?? row.householdName;
 }
 
-function filteredColumns(filter: PartyFilter): string[] {
-  if ("field" in filter) {
-    return [filter.field];
-  }
-
-  return ("and" in filter ? filter.and : filter.or).flatMap(filteredColumns);
-}
-
 interface WindowFocusTarget {
   cursor: string | null;
   trigger: HTMLButtonElement;
@@ -414,7 +402,7 @@ export function PartyGrid({
       tiers,
       overrides: columnOverrides,
       onOverridesChange: updateColumns,
-      keepVisible: [sortedColumn, ...filteredColumns(filters)],
+      keepVisible: list.views.automaticColumns,
     });
 
   const allowance = useCrmVirtualAllowance(panelRef);

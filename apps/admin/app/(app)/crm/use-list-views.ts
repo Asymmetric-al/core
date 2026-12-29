@@ -3,14 +3,16 @@
 import { useCrmPartyViews } from "@asym/database/hooks";
 import type {
   PartyDefinition,
+  PartyFilter,
   PartyScope,
+  PartySort,
   PartyView,
   PartyViewTableId,
 } from "@asym/database/types";
 import { useQueryStates } from "nuqs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-import { columnTiers } from "./columns";
+import { columnTiers, sortColumn } from "./columns";
 import {
   columnsFromOverrides,
   listDelta,
@@ -29,6 +31,18 @@ import {
 import type { PartyListState, UsablePartyView } from "./list-address";
 import { runDetached } from "../_lib/route-guards";
 import { useLatestCallback } from "../_lib/use-latest-callback";
+
+function filteredColumns(filter: PartyFilter): string[] {
+  if ("field" in filter) {
+    return [filter.field];
+  }
+
+  return ("and" in filter ? filter.and : filter.or).flatMap(filteredColumns);
+}
+
+function automaticColumns(sort: PartySort, filters: PartyFilter) {
+  return [sortColumn(sort.field), ...filteredColumns(filters)];
+}
 
 function correctAddress(patch: Record<string, string | null>) {
   const url = new URL(window.location.href);
@@ -131,11 +145,13 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
           widest,
           shown.definition.columns,
           shown.definition.keepVisible,
+          automaticColumns(shown.definition.sort[0], shown.definition.filters),
         )
       : {};
 
   const columnOverrides = readColumnOverrides(current.columns) ?? viewOverrides;
-  const columns = columnsFromOverrides(widest, columnOverrides);
+  const automatic = automaticColumns(state.sort, state.filters);
+  const columns = columnsFromOverrides(widest, columnOverrides, automatic);
 
   const keepVisible = columns.filter(
     (id) => columnOverrides[id] && widest[id] !== false,
@@ -333,6 +349,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     shown,
     first,
     tiers,
+    automaticColumns: automatic,
     columnOverrides,
     openView,
     clearEdited,

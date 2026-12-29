@@ -173,11 +173,13 @@ export function writeColumnOverrides(
 export function columnsFromOverrides(
   widest: Record<string, boolean>,
   overrides: Record<string, boolean>,
+  automatic: readonly string[] = [],
 ): PartyDefinition["columns"] {
-  const effective = { ...widest, ...overrides };
-
   return ALL_COLUMNS.filter(
-    (field) => field === "name" || effective[field] !== false,
+    (field) =>
+      field === "name" ||
+      (overrides[field] ??
+        (widest[field] !== false || automatic.includes(field))),
   );
 }
 
@@ -185,6 +187,7 @@ export function overridesFromColumns(
   widest: Record<string, boolean>,
   columns: readonly string[],
   keepVisible: readonly string[] = [],
+  automatic: readonly string[] = [],
 ) {
   const selected = new Set(columns);
   const overrides: Record<string, boolean> = {};
@@ -195,9 +198,14 @@ export function overridesFromColumns(
     }
 
     const inView = selected.has(field);
-    const inWidest = widest[field] !== false;
 
-    if (inView !== inWidest || (inView && keepVisible.includes(field))) {
+    const visibleByDefault =
+      widest[field] !== false || automatic.includes(field);
+
+    if (
+      inView !== visibleByDefault ||
+      (inView && keepVisible.includes(field))
+    ) {
       overrides[field] = inView;
     }
   }
