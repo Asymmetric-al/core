@@ -187,9 +187,9 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-5744379379
 
 ### Requirement: D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always
 
-Every Accounting Release MUST freeze exact source coverage, one Accounting Posting Intent, one balanced Canonical Accounting Effect, governing version pins, and one Accounting Destination. A release for QuickBooks Online or Xero MUST also freeze one Accounting Destination Connection, one Provider Delivery Plan, and one exclusive delivery lane.
+Every Accounting Release MUST freeze exact source coverage, governing version pins, one Accounting Destination, one Posting Intent and one balanced Canonical Effect. A release for Core's own ledger MAY hold several source facts, each with its own intent and effect. One for QuickBooks Online or Xero MUST also freeze one connection, Provider Delivery Plan and delivery lane.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-1856109b2a8a07f41037` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-f99804e8d7d278035c54` MUST apply without exception.
 
 #### Scenario: Direct delivery succeeds with exact readback
 
@@ -206,6 +206,15 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-1856109b2a
 - THEN the release is posted there as `fund-accounting-ledger` says
 - AND it has no connection, Provider Delivery Plan, delivery lane or provider
   operation
+
+#### Scenario: Several gifts are released to Core's own ledger together
+
+- GIVEN Finance reviewed several gifts of one month for books that Core keeps
+- WHEN they confirm the release
+- THEN one release freezes a Posting Intent and a balanced effect for each gift,
+  and Core posts one entry for each
+- AND when one of the gifts can no longer be released as reviewed, Core releases
+  none of them
 
 #### Scenario: A direct operation times out after possible acceptance
 
@@ -322,7 +331,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-acf32ebb65
 
 Every Accounting Release MUST combine one typed **Accounting Posting Intent** with one exact provider-neutral **Canonical Accounting Effect**.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-67e81dda11559087397d` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-324b94771c9a341defcf` MUST apply without exception.
 
 #### Scenario: A complete balanced intent is released
 
@@ -590,7 +599,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-9f3414c2b9
 
 Phase 20 MUST persist source-labelled Stripe Balance Transactions, fees, refunds, disputes, transfers, currencies, and payout evidence through idempotent webhook ingestion plus scheduled pagination and repair.
 
-Every clause in `openspec/contracts/accounting-operations.md#contract-a9214583177fd225518a` MUST apply without exception.
+Every clause in `openspec/contracts/accounting-operations.md#contract-5b013c462dd40ae70b0c` MUST apply without exception.
 
 #### Scenario: A supported automatic payout is complete
 
@@ -607,6 +616,14 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-a921458317
 - THEN it records a bounded balance-window snapshot with an explicit
   non-attributed capability label
 - AND it does not manufacture transaction-to-payout membership
+
+#### Scenario: The money of a stored movement becomes available
+
+- GIVEN Core stored a Balance Transaction while its `status` was `pending`
+- WHEN Stripe answers with the same Balance Transaction as `available`
+- THEN the stored component, its first status and its raw-evidence digest stay as
+  they are
+- AND Core adds no new version of it
 
 #### Scenario: A contributing transaction already includes its fee
 
