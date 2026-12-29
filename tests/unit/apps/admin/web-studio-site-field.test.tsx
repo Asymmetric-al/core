@@ -146,6 +146,16 @@ describe("the Site of a page or menu in its document form", () => {
     expect(view.container.textContent).not.toContain(SITE);
   });
 
+  it("says why nothing can be chosen when the organization has no Site yet (AL-1343)", async () => {
+    renderField(undefined, sites());
+
+    await expect(
+      screen.findByText(
+        "This organization has no Site in Web Studio yet, so this cannot be saved.",
+      ),
+    ).resolves.toBeTruthy();
+  });
+
   it("shows no ID for a Site the list does not hold", async () => {
     const { view } = renderField(
       OTHER_SITE,

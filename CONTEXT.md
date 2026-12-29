@@ -2595,7 +2595,10 @@ A stored edge is a `crm_relationships` row — one canonical, typed, time-bound
 row per relationship, ended rather than deleted, never a mirrored reciprocal
 pair. A derived edge is a read-only view computed from source truth (supports
 from the giving ledger, household membership, organization contacts), never
-persisted as a row and never granting or widening access.
+persisted as a row and never granting or widening access. Dispositions for the
+24 launch relationship types (derived, stored, deferred, reserved, or owned
+outside the graph) are recorded in
+[section D of the Phase 9 PRD](docs/prds/sitestacker-parity/phase-09-full-crm-depth-relationship-graph.md#d-data-model-all-tenant-scoped-composite-keys-force-rls-posture-per-repo-discipline).
 _Avoid_: persisting derived kinds, reciprocal mirror records, hard-deleting
 relationships, edges as permissions, edges for gift-level facts
 
@@ -2606,9 +2609,9 @@ visibility.
 _Avoid_: unlabeled merged lists, one visibility rule for all sources
 
 **Relationship role**:
-The qualifier a party carries on a specific edge (treasurer on a
-board-member edge, coach on an applicant edge). Lives on the edge, never as
-a stored party-role table.
+The qualifier a party carries on a specific edge (attender on a
+church-membership edge, field leader on a reports-to edge). Lives on the
+edge, never as a stored party-role table.
 _Avoid_: party_roles table, role tags detached from their relationship
 
 **Supports policy**:
@@ -2621,11 +2624,15 @@ fixed-pledge expectations never enter cash-received totals.
 _Avoid_: unstated support thresholds, staff-entered supports edges
 
 **Saved view / List (segment)**:
-A saved view is a live, named, shareable lens over a record kind (filters +
-sort + columns; always a live query, never stored membership). A list or
-segment — a curated membership container — is a distinct, reserved future
-concept. Phase 27's appeal working list records appeal-specific planning intent;
-it is not that general-purpose List/segment capability or a stored saved view.
+A saved view is a live, named lens over a record kind (filters + sort +
+columns; always a live query, never stored membership). A CRM saved view is
+private to its owner at launch; what people share is the filtered URL. The
+Content Library's Saved Library Views, which a Site can share, are separate
+([ADR-0164](docs/adr/0164-bounded-personal-and-site-shared-saved-library-views.md)).
+A list or segment — a curated membership container — is a distinct, reserved
+future concept. Phase 27's appeal working list records appeal-specific planning
+intent; it is not that general-purpose List/segment capability or a stored saved
+view.
 _Avoid_: static list copies, views that store record membership
 
 **Staff-assignment edge**:

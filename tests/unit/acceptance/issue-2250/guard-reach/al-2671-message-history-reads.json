@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2671 (20270357366591): the guard reads public.stripe_connect_events under row security, where PostgreSQL does not search an index by a JSON expression, so one gift, refund or dispute read every stored message of the payment account. private.payment_messages returns the ids of the messages about one payment or one payment request, and private.invoice_was_not_recurring whether Core has already read a paid invoice as no Core monthly gift. Both are postgres-owned SECURITY DEFINER functions with an empty search path that refuse any organization but the one entered. They return ids and a yes or no, never a message. private.task_messages, a postgres-owned SECURITY INVOKER function, returns the ids of the messages one task links to under the guard's own row security. No table grant changed."
+  ],
+  "entries": [
+    "private.invoice_was_not_recurring(uuid,text,boolean,text) EXECUTE",
+    "private.payment_messages(uuid,text,boolean,text,uuid) EXECUTE",
+    "private.task_messages(uuid,uuid) EXECUTE"
+  ]
+}

@@ -80,6 +80,7 @@ import {
   amountBounds,
   CHECKOUT_WORDS,
   FINAL_STATES,
+  GUEST_GIFT_REFUSALS,
   intakeRefusalWords,
   isCheckoutJsonRecord,
   isCheckoutNumber,
@@ -1840,7 +1841,7 @@ function GiveForm(props: {
         }
 
         const guestHost =
-          refusal.error === "no_donor_account" && !mayHavePayment && !restart
+          GUEST_GIFT_REFUSALS.has(refusal.error) && !mayHavePayment && !restart
             ? refusal.guestGivingHost
             : undefined;
 

@@ -83,6 +83,8 @@ import {
 import { RemoveFromUpdatesDialog } from "./remove-from-updates-dialog";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
+import type { Donor } from "./donor-types";
+
 /** Matches the shared `scroll-fade-x` fade width (calc(var(--spacing) * 6)). */
 const TAB_REVEAL_INSET = 24;
 
@@ -644,6 +646,27 @@ function DonorDetailEmpty({
   );
 }
 
+function DonorDetailCard({
+  donor,
+  children,
+}: {
+  donor: Donor;
+  children: React.ReactNode;
+}) {
+  const { donors } = useDonorsPageViewFields();
+  const leaving = donors.selected !== donor;
+
+  if (leaving && !donors.all.includes(donor)) {
+    return null;
+  }
+
+  return (
+    <Card inert={leaving} className="overflow-hidden h-full flex flex-col">
+      {children}
+    </Card>
+  );
+}
+
 export function DonorsPageDetail() {
   const view = useDonorsPageViewFields();
   const { profile } = view;
@@ -681,7 +704,7 @@ export function DonorsPageDetail() {
     detailRef.current?.scrollIntoView({ block: "start" });
     const backButton = backButtonNodeRef.current;
 
-    if (backButton) {
+    if (backButton && !backButton.closest("[inert]")) {
       backButton.focus({ preventScroll: true });
     } else {
       pendingBackFocusRef.current = true;
@@ -712,7 +735,7 @@ export function DonorsPageDetail() {
             transition={smoothTransition}
             className="@container/partner h-full"
           >
-            <Card className="overflow-hidden h-full flex flex-col">
+            <DonorDetailCard donor={selectedDonor}>
               <div className="p-4 @sm/partner:p-6 border-b border-border bg-card shrink-0">
                 <div className="flex flex-col @2xl/partner:flex-row items-start justify-between gap-4">
                   <DonorDetailIdentity
@@ -751,7 +774,7 @@ export function DonorsPageDetail() {
                       value="overview"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailOverview />
+                      <DonorsPageDetailOverview donor={selectedDonor} />
                     </TabsContent>
 
                     <TabsContent
@@ -770,14 +793,14 @@ export function DonorsPageDetail() {
                       value="contact"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailContact />
+                      <DonorsPageDetailContact donor={selectedDonor} />
                     </TabsContent>
 
                     <TabsContent
                       value="recurring"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailRecurring />
+                      <DonorsPageDetailRecurring donor={selectedDonor} />
                     </TabsContent>
 
                     <TabsContent value="giving" className="mt-0">
@@ -786,7 +809,7 @@ export function DonorsPageDetail() {
                   </div>
                 </ScrollArea>
               </Tabs>
-            </Card>
+            </DonorDetailCard>
           </motion.div>
         ) : (
           <DonorDetailEmpty

@@ -40,6 +40,8 @@ const TEXT = [
   "_x0041\r",
   "TRUE",
   "x".repeat(32_767),
+  Array.from({ length: 300 }, (_line, index) => String(index + 1)).join("\n"),
+  `${"x".repeat(32_766)}\r`,
 ];
 
 const samples = {

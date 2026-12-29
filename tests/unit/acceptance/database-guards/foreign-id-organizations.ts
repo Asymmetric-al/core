@@ -737,6 +737,8 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       status: "decision_pending",
     }),
     "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      id: randomUUID(),
+      changed_fields: ["first_name"],
       actor_profile_id: actor.user,
       actor_kind: "human",
       operation: "person.create",
@@ -744,10 +746,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       resource_id: rows.get("public.parties")?.id,
       source_surface: "crm_record",
     }),
+    "private.crm_audit_values": ({ rows, marker }) => ({
+      event_id: rows.get("public.crm_audit_events")?.id,
+      after_snapshot: JSON.stringify({ first_name: marker }),
+    }),
     "public.crm_person_receipts": ({ rows }) => ({
       identity: `crm/${randomUUID()}`,
       values_digest: "a".repeat(64),
       party_id: rows.get("public.parties")?.id,
+    }),
+    "public.crm_shared_mailboxes": ({ marker, rows }) => ({
+      party_id: rows.get("public.parties")?.id,
+      email_normalized: `${marker.toLowerCase()}-home@example.test`,
+      identity: `crm/${randomUUID()}`,
     }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),
@@ -1015,16 +1026,54 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       freshness_window_seconds: 3600,
       destination_policy: { kind: "none", minimumSeverity: "low" },
     }),
-    "public.eve_launch_manifests": ({ marker }) => ({
-      generated_at: minutesFromNow(0),
-      expires_at: minutesFromNow(5),
-      status: marker === WITH_THE_ACTIVE_LAUNCH ? "active" : "completed",
-      deployment_id: marker,
-      document: { schemaVersion: "eve-launch-manifest-v1" },
-      evaluation: { ready: true, blockers: [] },
-      migration_version: "20270101000000_sweep",
-      revision: hexDigest().slice(0, 40),
-    }),
+    "public.eve_launch_manifests": ({ marker }) => {
+      const generatedAt = minutesFromNow(0);
+      const expiresAt = minutesFromNow(5);
+      const evalConfigRevision = hexDigest();
+      const modelPolicyRevision = hexDigest();
+      const revision = hexDigest().slice(0, 40);
+
+      return {
+        generated_at: generatedAt,
+        expires_at: expiresAt,
+        status: marker === WITH_THE_ACTIVE_LAUNCH ? "active" : "completed",
+        content_hash: hexDigest(),
+        environment: "production",
+        deployment_id: marker,
+        migration_version: "20270101000000_sweep",
+        governance_state_version: 1,
+        policy_version: 1,
+        model_policy_revision: modelPolicyRevision,
+        eval_config_revision: evalConfigRevision,
+        revision,
+        document: {
+          schemaVersion: "eve-launch-manifest-v1",
+          generatedAt,
+          expiresAt,
+          target: {
+            deploymentId: marker,
+            environment: "production",
+            evalConfigRevision,
+            governanceStateVersion: 1,
+            migrationVersion: "20270101000000_sweep",
+            modelPolicyRevision,
+            policyVersion: 1,
+            revision,
+          },
+          composition: [],
+          reversal: [],
+          runbooks: [],
+          slices: [],
+          observations: [],
+        },
+        evaluation: {
+          ready: true,
+          blockers: [],
+          evaluatedAt: generatedAt,
+          evidenceCount: 0,
+        },
+      };
+    },
     "public.eve_launch_records": ({ marker }) => ({
       activated_at: minutesFromNow(0),
       canary_deadline: minutesFromNow(5),
