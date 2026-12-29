@@ -4,6 +4,7 @@ import * as migration_20261022_002412_payload_v4_public_beta_metadata from "./20
 import * as migration_20261117_040437_payload_v4_beta_9_upload_state from "./20261117_040437_payload_v4_beta_9_upload_state";
 import * as migration_20261117_082928_cms_runtime_ledger_read_only from "./20261117_082928_cms_runtime_ledger_read_only";
 import * as migration_20261125_120829_clean_baseline from "./20261125_120829_clean_baseline";
+import * as migration_20261228_151623_save_receipts from "./20261228_151623_save_receipts";
 
 export const migrations = [
   {
@@ -35,5 +36,10 @@ export const migrations = [
     up: migration_20261125_120829_clean_baseline.up,
     down: migration_20261125_120829_clean_baseline.down,
     name: "20261125_120829_clean_baseline",
+  },
+  {
+    up: migration_20261228_151623_save_receipts.up,
+    down: migration_20261228_151623_save_receipts.down,
+    name: "20261228_151623_save_receipts",
   },
 ];

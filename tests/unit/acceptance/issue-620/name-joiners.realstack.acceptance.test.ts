@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import * as pg from "pg";
@@ -45,6 +45,28 @@ const MIGRATION = "20270357366597_al620_name_joiners.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 
 const SEARCH_STACK = [
+  "20270357469800_al2579_held_expiry.sql",
+  "20270357469700_al2575_fill_or_ignore.sql",
+  "20270357469600_al2565_manage_mappings.sql",
+  "20270357469500_al2565_remembered_mappings.sql",
+  "20270357469400_al2565_value_choices.sql",
+  "20270357469300_al2566_discard_drafts.sql",
+  "20270357469200_al2580_rename_import.sql",
+  "20270357469100_al2576_resume.sql",
+  "20270357469050_al2576_suspended_organization.sql",
+  "20270357468900_al2566_two_people.sql",
+  "20270357468700_al620_shared_mailbox_import.sql",
+  "20270357366651_al2580_one_summary.sql",
+  "20270357366650_al2566_follow_only.sql",
+  "20270357366649_al2543_long_files.sql",
+  "20270357366648_al2569_review_and_filing.sql",
+  "20270357366647_al2543_import_rights.sql",
+  "20270357366646_al2567_plan_edits.sql",
+  "20270357366645_al2564_xlsx_files.sql",
+  "20270357366644_al2576_every_end.sql",
+  "20270357366641_al2560_columns_step.sql",
+  "20270357366639_al2571_one_heavy_job.sql",
+  "20270357366638_al2571_confirm_what_was_seen.sql",
   MIGRATION,
   "20270357366585_al2671_support_source_search_without_accents.sql",
   "20270357366584_al2671_note_author_on_record.sql",
@@ -56,11 +78,6 @@ const SEARCH_STACK = [
   "20270357366405_al2671_r36b_task_search_without_accents.sql",
   "20270357366401_al2671_search_without_accents.sql",
 ] as const;
-
-const LATER_STEPS_NEWEST_FIRST = readdirSync("supabase/migrations")
-  .filter((file) => /^\d+_.+\.sql$/u.test(file) && file > MIGRATION)
-  .toSorted()
-  .toReversed();
 
 const PERSIAN = "علی\u200Cرضا رضایی";
 const PERSIAN_PLAIN = "علیرضا رضایی";
@@ -1233,7 +1250,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const beforeAllRollbacks = await catalog();
 
-      for (const file of [...LATER_STEPS_NEWEST_FIRST, ...SEARCH_STACK]) {
+      for (const file of SEARCH_STACK) {
         await db.query(sqlBody(`rollback_${file}`));
       }
 
@@ -1244,10 +1261,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).resolves.toBe(true);
 
-      for (const file of [
-        ...LATER_STEPS_NEWEST_FIRST,
-        ...SEARCH_STACK,
-      ].toReversed()) {
+      for (const file of [...SEARCH_STACK].toReversed()) {
         await db.query(sqlBody(file));
       }
 

@@ -11,7 +11,9 @@ import {
 import {
   readAuthSender,
   recoveryMail,
+  registrationMail,
 } from "../../../packages/api/src/auth/auth-mail";
+import { readOrganizationName } from "../../../packages/api/src/auth/organization-name";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-service-key");
@@ -19,6 +21,7 @@ vi.hoisted(() => {
 });
 
 const settings = vi.fn();
+const tenant = vi.fn<() => { name: string }[] | null>();
 const unexpected: string[] = [];
 
 const READY = {
@@ -34,10 +37,24 @@ const READY = {
 beforeEach(() => {
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-key");
   settings.mockReset();
+  tenant.mockReset();
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
+
+      if (
+        request.url ===
+          "https://mail.example.test/rest/v1/tenants?select=name&id=eq.t" &&
+        request.headers.get("apikey") === "test-service-key" &&
+        request.method === "GET"
+      ) {
+        const rows = tenant();
+
+        return rows
+          ? Response.json(rows)
+          : Response.json({ message: "down" }, { status: 503 });
+      }
 
       if (
         request.url !==
@@ -101,5 +118,47 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
     expect(mail.html).toContain("Give &lt;Hope&gt; &amp; Co");
     expect(mail.html).toContain(`href="${url}"`);
     expect(mail.html).not.toContain("<Hope>");
+  });
+
+  it("names the organization and both purposes in the registration mail, and says neither that a record exists nor that none does (AL-2671 FR-114)", () => {
+    const url = "https://a.example.test/auth/link/S#v1.V";
+    const mail = registrationMail("Give <Hope> & Co", url);
+    expect(mail.subject).toBe("Finish creating your account");
+    expect(mail.text).toContain(
+      "Someone asked to create an account with Give <Hope> & Co for this address. Finishing it also adds any giving history Give <Hope> & Co can match to you by this address.",
+    );
+    expect(mail.text).toContain(
+      "without it no account is finished and no giving history is added.",
+    );
+    expect(mail.text.split(url)).toHaveLength(2);
+    expect(mail.html.split(`href="${url}"`)).toHaveLength(2);
+    expect(mail.html).toContain(
+      "any giving history Give &lt;Hope&gt; &amp; Co can match to you by this address",
+    );
+    expect(mail.html).not.toContain("<Hope>");
+  });
+
+  it("reads the organization's name from its sender, else its own name, and says when neither can be read", async () => {
+    settings.mockResolvedValue({ ...READY, resend_api_key_encrypted: null });
+    await expect(readOrganizationName("t")).resolves.toBe("Give Hope");
+    expect(tenant).not.toHaveBeenCalled();
+    tenant.mockReturnValue([{ name: " Hope Trust " }]);
+
+    for (const row of [
+      null,
+      { ...READY, resend_api_key_encrypted: null, default_from_name: " " },
+    ]) {
+      settings.mockResolvedValue(row);
+      await expect(readOrganizationName("t")).resolves.toBe("Hope Trust");
+    }
+
+    for (const answer of [[], [{ name: " " }], null]) {
+      tenant.mockReturnValue(answer);
+      await expect(readOrganizationName("t")).resolves.toBeNull();
+    }
+
+    tenant.mockReturnValue([{ name: "Hope Trust" }]);
+    settings.mockRejectedValue(new Error("down"));
+    await expect(readOrganizationName("t")).resolves.toBeNull();
   });
 });

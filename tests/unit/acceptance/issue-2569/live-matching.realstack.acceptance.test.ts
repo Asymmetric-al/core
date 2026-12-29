@@ -30,6 +30,7 @@ import {
 import type { Stage } from "../issue-2557/harness";
 import { recoverImport } from "../issue-2557/job-scenarios";
 import { codeOf } from "../issue-2557/real-world";
+import { household, setKind } from "../issue-570/harness";
 import { addPerson, countOf, liveWorld, mergeInto, row } from "./live-people";
 import type { LiveWorld, NewPerson } from "./live-people";
 import { describeMatchOwnerContract, idsIn } from "./match-owner-contract";
@@ -1491,13 +1492,39 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       await expect(fileOne(john, mary)).rejects.toThrow("crm_import_not_known");
     });
 
-    it("has no household record, so nothing is filed as likely spouses", async () => {
+    it("AL-570 adds households and members, but sharing a household never files a pair as likely spouses", async () => {
       const { rows } = await db.query(
-        `select table_name from information_schema.tables
-          where table_schema in ('public', 'private') and table_name ~ 'household'`,
+        `select table_schema, table_name from information_schema.tables
+          where table_schema in ('public', 'private') and table_name ~ 'household'
+          order by table_name collate "C"`,
       );
 
-      expect(rows).toEqual([]);
+      expect(rows).toEqual([
+        { table_schema: "public", table_name: "household_members" },
+        { table_schema: "public", table_name: "households" },
+      ]);
+      const mary = await add({ name: "Mary Smith" });
+      const john = await add({ name: "John Smith" });
+      const home = await household(db, live.tenant);
+      await db.query(setKind, [mary, "person"]);
+      await db.query(setKind, [john, "person"]);
+      await db.query(
+        `insert into public.household_members(tenant_id, household_id, member_party_id)
+         values ($1, $2, $3), ($1, $2, $4)`,
+        [live.tenant, home, mary, john],
+      );
+      await expect(fileOne(john, mary)).resolves.toMatchObject({
+        outcome: "filed",
+        kind: "possible_duplicate",
+      });
+      expect(
+        (
+          await db.query(
+            `select duplicate_kind from ${FILINGS} where tenant_id = $1 and import_id = $2`,
+            [live.tenant, live.importId],
+          )
+        ).rows,
+      ).toEqual([{ duplicate_kind: "possible_duplicate" }]);
     });
 
     it("leads to the page of the one who came later, and hides a pair with a protected person", async () => {

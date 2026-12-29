@@ -9,6 +9,8 @@ import {
 } from "vitest";
 import {
   admitLinkRecipient,
+  beginLoginConfirmation,
+  openLoginConfirmation,
   confirmProtectedLanding,
   consumeProtectedLanding,
   extendLinkIssuanceLease,
@@ -25,6 +27,8 @@ import {
   readSoleRecoveryAssignment,
   redeemProtectedLink,
   releaseLinkIssuanceLease,
+  reserveLoginFinish,
+  resetUnconfirmedLogin,
   sealProtectedLanding,
   stashProtectedLandingSession,
   takeLinkIssuanceLease,
@@ -49,12 +53,16 @@ const procedures = new Set([
   "seal_protected_landing",
   "read_protected_landing",
   "open_protected_landing",
+  "begin_login_confirmation",
+  "open_login_confirmation",
   "confirm_protected_landing",
   "consume_protected_landing",
   "sole_recovery_membership",
   "protected_link_origin",
   "take_link_issuance_lease",
   "release_link_issuance_lease",
+  "reserve_login_finish",
+  "reset_unconfirmed_login",
   "press_protected_link",
   "stash_protected_landing_session",
   "admit_membership_link_recipient",
@@ -124,6 +132,81 @@ beforeEach(() => {
 });
 
 describe("AL-2671 N4 2a fix round: every protected-link call names the selector and surface, and a redemption carries the browser's landing apart from the fresh one", () => {
+  it("asks another form to wait without giving it a login or a credential", async () => {
+    admin.answer = {
+      status: "busy",
+      surface: KEY.surface,
+      kind: "invitation",
+    };
+    await expect(openLoginConfirmation(KEY)).resolves.toEqual(admin.answer);
+    await expect(
+      openLoginConfirmation({ ...KEY, surface: "missionary" }),
+    ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
+  });
+
+  it("opens a freshly bound invitation without looking for a previous confirmation", async () => {
+    const sealed = Buffer.from("invitation");
+    admin.answer = {
+      status: "sealed",
+      recipient_user_id: "user-1",
+      sealed_credential: sealed.toString("base64"),
+      awaits_confirmation: false,
+    };
+    await expect(
+      openProtectedLanding(KEY, "invitation", "fresh"),
+    ).resolves.toEqual({
+      status: "sealed",
+      recipientUserId: "user-1",
+      sealed,
+      awaitsConfirmation: false,
+    });
+    expect(admin.calls).toEqual([
+      ["open_protected_landing", { ...LANDING_ARGS, p_kind: "invitation" }],
+    ]);
+  });
+
+  it("keeps the exact landing and live reservation on a new login retry", async () => {
+    admin.answer = true;
+    await expect(
+      beginLoginConfirmation(KEY, "user-1", "lease-1"),
+    ).resolves.toBe(true);
+    const sealed = Buffer.from("sealed");
+    admin.answer = {
+      status: "retry",
+      surface: KEY.surface,
+      kind: "invitation",
+      recipient_user_id: "user-1",
+      sealed_credential: sealed.toString("base64"),
+    };
+    await expect(openLoginConfirmation(KEY)).resolves.toEqual({
+      status: "retry",
+      surface: KEY.surface,
+      kind: "invitation",
+      recipientUserId: "user-1",
+      sealed,
+    });
+    expect(admin.calls).toEqual([
+      [
+        "begin_login_confirmation",
+        {
+          ...LANDING_ARGS,
+          p_recipient_user_id: "user-1",
+          p_lease_token: "lease-1",
+        },
+      ],
+      ["open_login_confirmation", LANDING_ARGS],
+    ]);
+    await expect(
+      openLoginConfirmation({ ...KEY, surface: "missionary" }),
+    ).rejects.toThrow(ProtectedLinksUnavailableError);
+    await expect(
+      openProtectedLanding(
+        { ...KEY, resumingConfirmation: true },
+        "registration",
+      ),
+    ).resolves.toEqual({ status: "refused" });
+  });
+
   it("redeems with the landing the browser held kept apart from the one the server minted (F2, F3)", async () => {
     admin.answer = { status: "replayed" };
     await redeemProtectedLink({
@@ -299,6 +382,53 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
     expect(admin.calls.at(-1)).toEqual([
       "release_link_issuance_lease",
       { p_account: "ada@example.test", p_token: token },
+    ]);
+  });
+
+  it("reserves a login for the request that finishes it, and reads what a reset found (FR-114)", async () => {
+    const lease = {
+      account: "login-password:ada",
+      token: "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    };
+
+    for (const passwordChosen of [true, false, null]) {
+      admin.answer = { ...lease, passwordChosen };
+      await expect(reserveLoginFinish("ada")).resolves.toEqual(admin.answer);
+    }
+
+    for (const invalid of [lease, { ...lease, passwordChosen: "no" }]) {
+      admin.answer = invalid;
+      await expect(reserveLoginFinish("ada")).rejects.toBeInstanceOf(
+        ProtectedLinksUnavailableError,
+      );
+    }
+
+    admin.answer = null;
+    await expect(reserveLoginFinish("ada")).resolves.toBeNull();
+    admin.answer = { ...lease, passwordChosen: false, token: "not-a-token" };
+    await expect(reserveLoginFinish("ada")).rejects.toBeInstanceOf(
+      ProtectedLinksUnavailableError,
+    );
+
+    for (const found of [
+      { state: "waiting", email: "ada@example.test" },
+      { state: "confirmed" },
+      { state: "unknown" },
+    ]) {
+      admin.answer = found;
+      await expect(resetUnconfirmedLogin("ada")).resolves.toEqual(found);
+    }
+
+    for (const other of [null, { state: "waiting", email: null }, {}]) {
+      admin.answer = other;
+      await expect(resetUnconfirmedLogin("ada")).rejects.toBeInstanceOf(
+        ProtectedLinksUnavailableError,
+      );
+    }
+
+    expect(admin.calls.at(-1)).toEqual([
+      "reset_unconfirmed_login",
+      { p_user_id: "ada" },
     ]);
   });
 });

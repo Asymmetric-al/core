@@ -489,7 +489,7 @@ const changedSchema = z.object({ happened: z.string(), nextStep: z.string() });
 export function refusal(
   code: OutcomeCode,
   present?: SafeOutcome["present"],
-  maxRows?: number,
+  rowLimit?: number,
 ): ApiHttpError {
   const { status, ...said } = OUTCOMES[code];
 
@@ -503,8 +503,8 @@ export function refusal(
 
   return new ApiHttpError(
     status,
-    code === "rows_exceeded" && maxRows !== undefined
-      ? rowLimitReason(maxRows)
+    code === "rows_exceeded" && rowLimit !== undefined
+      ? rowLimitReason(rowLimit)
       : reason,
     code === "identity_check_needed" ? FRESH_PROOF_HEADERS : undefined,
     undefined,

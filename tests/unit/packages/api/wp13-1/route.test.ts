@@ -153,6 +153,7 @@ test("gates both handlers and reads only through the scoped caller RPC", async (
     created_at: "2026-12-22T10:00:00Z",
     legal_entities: {},
     reversal: null,
+    addresses: null,
   };
 
   rpc.mockResolvedValueOnce({

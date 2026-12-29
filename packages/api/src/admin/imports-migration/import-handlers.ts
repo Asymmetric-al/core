@@ -122,7 +122,7 @@ function requireAccepted<Answer extends Refusable>(
     throw refusal(
       answer.code,
       present && { ...present },
-      "maxRows" in answer ? answer.maxRows : undefined,
+      "rowLimit" in answer ? answer.rowLimit : undefined,
     );
   }
 }

@@ -73,6 +73,7 @@ const SAMPLE_STATUS: Status = {
   created_at: "2026-12-22T10:00:00Z",
   legal_entities: { [ENTITY_ID]: "Hope Missions Inc." },
   reversal: null,
+  addresses: null,
 };
 
 const SAMPLE_UPLOAD: Upload = {
@@ -216,6 +217,18 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       p_reason: "Second admin resumes",
     });
 
+    expect(
+      importArgs.confirm_import_addresses({
+        p_batch_id: BATCH_ID,
+        p_action: "withdraw",
+        p_reason: "The list was bought",
+      }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_action: "withdraw",
+      p_reason: "The list was bought",
+    });
+
     expect(importArgs.claim_import_chunk({ p_phase: "validate" })).toEqual({
       p_phase: "validate",
     });
@@ -309,7 +322,15 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       }),
     ).resolves.toEqual(SAMPLE_STATUS);
 
-    expect(fake.rpc).toHaveBeenCalledTimes(7);
+    await expect(
+      api.confirm_import_addresses({
+        p_batch_id: BATCH_ID,
+        p_action: "confirm",
+        p_reason: "The donors gave us these",
+      }),
+    ).resolves.toEqual(SAMPLE_STATUS);
+
+    expect(fake.rpc).toHaveBeenCalledTimes(8);
   });
 
   it("keeps a row's explanation and a reversal's counts, and reads an answer from before they existed", async () => {
@@ -342,6 +363,10 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         gifts_stay: 1,
         funds_stay: 0,
       },
+      addresses: {
+        confirmed_at: "2026-12-24T10:00:00Z",
+        withdrawn_at: "2026-12-26T10:00:00Z",
+      },
     };
 
     const {
@@ -349,6 +374,7 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       created_at: _createdAt,
       legal_entities: _legalEntities,
       reversal: _reversal,
+      addresses: _addresses,
       ...earlier
     } = SAMPLE_STATUS;
 
@@ -365,6 +391,7 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       created_at: null,
       legal_entities: {},
       reversal: null,
+      addresses: null,
     });
   });
 
@@ -569,6 +596,9 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
         return SAMPLE_STATUS;
       },
       async resume_import() {
+        return SAMPLE_STATUS;
+      },
+      async confirm_import_addresses() {
         return SAMPLE_STATUS;
       },
     };
