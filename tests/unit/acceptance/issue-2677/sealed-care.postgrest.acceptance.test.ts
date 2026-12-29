@@ -529,14 +529,29 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         );
       }
 
-      await db.query(
-        "alter table private.stored_files disable trigger stored_file_is_kept",
-      );
+      const clear = (table: string) =>
+        db.query(`delete from ${table} where tenant_id = $1`, [tenant]);
+
+      await clear("private.sealed_care_log");
+      await clear("private.sealed_care_files");
+      await db.query("begin");
+
+      try {
+        await db.query(
+          "alter table private.stored_files disable trigger stored_file_is_kept",
+        );
+        await clear("private.stored_files");
+        await db.query(
+          "alter table private.stored_files enable always trigger stored_file_is_kept",
+        );
+        await db.query("commit");
+      } catch (error) {
+        await db.query("rollback");
+
+        throw error;
+      }
 
       for (const table of [
-        "private.sealed_care_log",
-        "private.sealed_care_files",
-        "private.stored_files",
         "private.file_removals",
         "private.sealed_care_emergency_reviews",
         "private.sealed_care_emergencies",
@@ -558,12 +573,8 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         "public.parties",
         "authz.memberships",
       ]) {
-        await db.query(`delete from ${table} where tenant_id = $1`, [tenant]);
+        await clear(table);
       }
-
-      await db.query(
-        "alter table private.stored_files enable always trigger stored_file_is_kept",
-      );
 
       for (const { userId } of actors.values()) {
         const removed = await fetch(`${url}/auth/v1/admin/users/${userId}`, {

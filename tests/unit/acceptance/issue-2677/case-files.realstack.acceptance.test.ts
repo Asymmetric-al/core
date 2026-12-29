@@ -129,8 +129,7 @@ async function addTo(
 
 async function fileLines(db: Client, sealed: string) {
   const { rows } = await db.query(
-    `select p.display_name || ': ' || l.action as line, l.file_id,
-            l.emergency_id is not null as in_emergency
+    `select p.display_name || ': ' || l.action as line, l.file_id, l.emergency_id
        from private.sealed_care_log l
        join public.profiles p on p.user_id = l.actor_user_id
       where l.case_id = $1 and l.action like 'file\\_%' order by l.logged_at, l.id`,
@@ -220,7 +219,7 @@ describe.skipIf(!ADMIN_URL)(
             "Lee Lead: file_added",
             "Cam Counselor: file_opened",
             "Cam Counselor: file_opened",
-          ].map((line) => ({ line, file_id: file, in_emergency: false })),
+          ].map((line) => ({ line, file_id: file, emergency_id: null })),
         );
       }));
 
@@ -383,8 +382,11 @@ describe.skipIf(!ADMIN_URL)(
         await expect(list("SECOND", sealed)).resolves.toMatchObject(NOT_FOUND);
         await expect(open("SECOND", file)).resolves.toMatchObject(NOT_FOUND);
         await expect(fileLines(db, sealed)).resolves.toMatchObject([
-          { line: "Lee Lead: file_added", in_emergency: false },
-          { line: "Sol Second: file_opened_in_emergency", in_emergency: true },
+          { line: "Lee Lead: file_added", emergency_id: null },
+          {
+            line: "Sol Second: file_opened_in_emergency",
+            emergency_id: use.id,
+          },
         ]);
       }));
 
@@ -668,12 +670,115 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    async function withoutWaiting(
+      hold: () => Promise<object>,
+      ask: () => Promise<Answer>,
+    ) {
+      await db.query("begin");
+      await other.query("begin");
+
+      try {
+        await hold();
+        await other.query("set local lock_timeout = '2s'");
+
+        return await ask();
+      } finally {
+        await db.query("rollback");
+        await other.query("rollback");
+      }
+    }
+
     const caseWithFile = () =>
       saved(async () => {
         const sealed = await caseOf(db, id, "PLAIN");
 
         return { sealed, file: await addTo(db, id, sealed) };
       });
+
+    const emergency = () =>
+      saved(() =>
+        done(db, id, "SECOND", "start_sealed_care_emergency", [
+          id.PLAIN,
+          REASON,
+        ]),
+      );
+
+    const writeEntry = (sealed: string) =>
+      done(db, id, "LEAD", "add_sealed_care_entry", [sealed, "In use", null]);
+
+    const place = (sealed: string, role: string | null) =>
+      done(db, id, "LEAD", "set_sealed_care_participant", [
+        sealed,
+        id.SECOND,
+        role,
+      ]);
+
+    async function openingsWhile(
+      { sealed, file }: { sealed: string; file: string },
+      hold: () => Promise<object>,
+    ) {
+      const answer = await whileHeld(hold, () =>
+        run(other, id, "SECOND", "open_sealed_care_file", [file]),
+      );
+
+      expect(answer).toMatchObject({ code: null, r: { file_id: file } });
+      const lines = await fileLines(db, sealed);
+
+      return lines.filter(({ line }) => line !== "Lee Lead: file_added");
+    }
+
+    it("records one opening, as a participant, when emergency access became a place on the case while the file was opening", async () => {
+      const kept = await caseWithFile();
+      await emergency();
+
+      await expect(
+        openingsWhile(kept, () => place(kept.sealed, "carer")),
+      ).resolves.toEqual([
+        {
+          line: "Sol Second: file_opened",
+          file_id: kept.file,
+          emergency_id: null,
+        },
+      ]);
+    });
+
+    it("records one opening, under emergency access, when the place on the case ended while the file was opening", async () => {
+      const kept = await caseWithFile();
+      const use = await emergency();
+      await saved(() => place(kept.sealed, "carer"));
+
+      await expect(
+        openingsWhile(kept, () => place(kept.sealed, null)),
+      ).resolves.toEqual([
+        {
+          line: "Sol Second: file_opened_in_emergency",
+          file_id: kept.file,
+          emergency_id: use.id,
+        },
+      ]);
+    });
+
+    it("records one opening, under the emergency access that is left, when another one ended while the file was opening", async () => {
+      const kept = await caseWithFile();
+      const left = await emergency();
+      const ended = await emergency();
+
+      await expect(
+        openingsWhile(kept, async () => {
+          await writeEntry(kept.sealed);
+
+          return await done(db, id, "SECOND", "end_sealed_care_emergency", [
+            ended.id,
+          ]);
+        }),
+      ).resolves.toEqual([
+        {
+          line: "Sol Second: file_opened_in_emergency",
+          file_id: kept.file,
+          emergency_id: left.id,
+        },
+      ]);
+    });
 
     it("does not open a file to a person who was removed while it was opening", async () => {
       const { sealed, file } = await caseWithFile();
@@ -694,21 +799,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("does not open a file when emergency access ended while it was opening", async () => {
       const { sealed, file } = await caseWithFile();
-
-      const use = await saved(() =>
-        done(db, id, "SECOND", "start_sealed_care_emergency", [
-          id.PLAIN,
-          REASON,
-        ]),
-      );
+      const use = await emergency();
 
       const answer = await whileHeld(
         async () => {
-          await done(db, id, "LEAD", "add_sealed_care_entry", [
-            sealed,
-            "In use",
-            null,
-          ]);
+          await writeEntry(sealed);
           await db.query(
             "update private.sealed_care_emergencies set ended_at = clock_timestamp() where user_id = $1 and id <> $2 and ended_at is null",
             [id.SECOND, use.id],
@@ -723,6 +818,50 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(answer).toMatchObject(NOT_FOUND);
       await expect(fileLines(db, sealed)).resolves.toHaveLength(1);
+    });
+
+    it("does not open a file when emergency access ended while the opening was being recorded", async () => {
+      const { sealed, file } = await caseWithFile();
+      const use = await emergency();
+
+      const answer = await whileHeld(
+        async () => {
+          await db.query(
+            "select 1 from private.sealed_care_files where file_id = $1 for update",
+            [file],
+          );
+
+          return await done(db, id, "SECOND", "end_sealed_care_emergency", [
+            use.id,
+          ]);
+        },
+        () => run(other, id, "SECOND", "open_sealed_care_file", [file]),
+      );
+
+      expect(answer).toMatchObject(NOT_FOUND);
+      await expect(fileLines(db, sealed)).resolves.toHaveLength(1);
+    });
+
+    it("tells somebody outside the case at once that there is no such file while the case is in use", async () => {
+      const { sealed, file } = await caseWithFile();
+
+      await expect(
+        withoutWaiting(
+          () => writeEntry(sealed),
+          () => run(other, id, "OUT", "open_sealed_care_file", [file]),
+        ),
+      ).resolves.toMatchObject(NOT_FOUND);
+    });
+
+    it("opens a file for two people on the case at the same moment", async () => {
+      const { file } = await caseWithFile();
+
+      await expect(
+        withoutWaiting(
+          () => done(db, id, "LEAD", "open_sealed_care_file", [file]),
+          () => run(other, id, "COUN", "open_sealed_care_file", [file]),
+        ),
+      ).resolves.toMatchObject({ code: null, r: { file_id: file } });
     });
 
     it("adds one file when the same request arrives twice at the same moment", async () => {

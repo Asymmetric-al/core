@@ -18,7 +18,10 @@
 -- 5. A kept file cannot be deleted, as every file of the store
 --    (docs/security/private-files.md, "Keeping, holds and removal").
 -- 6. Lock order: the tenant, memberships, the worker, the case, then the stored
---    file. The cleanup of the store locks the stored file alone.
+--    file. The cleanup of the store locks the stored file alone. An opening
+--    locks the case FOR KEY SHARE before it decides, as its log line does after:
+--    nobody joins or leaves the case between the two, and openings do not wait
+--    for each other.
 --
 -- Down: rollback_20270357366621_al2899_case_files.sql, which refuses while an
 -- upload or a kept file of this kind exists.
@@ -324,8 +327,6 @@ DECLARE
   v_file private.sealed_care_files%ROWTYPE;
   v_standing TEXT;
   v_emergency_id UUID;
-  v_opening TEXT;
-  v_logged TEXT;
   v_answer JSONB;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
@@ -334,26 +335,35 @@ BEGIN
     FROM private.sealed_care_files AS f
    WHERE f.tenant_id = v_ctx.tenant_id AND f.file_id = p_file_id;
 
-  LOOP
-    v_standing := tenant_guard.sealed_care_standing(v_ctx.tenant_id, v_file.case_id, v_ctx.actor_id);
-    v_emergency_id := tenant_guard.sealed_care_open_emergency(v_ctx.tenant_id, v_file.case_id, v_ctx.actor_id);
-    IF v_standing IS NULL OR (v_standing = 'emergency' AND v_emergency_id IS NULL) THEN
-      RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
-    END IF;
+  IF tenant_guard.sealed_care_standing(v_ctx.tenant_id, v_file.case_id, v_ctx.actor_id) IS NULL THEN
+    RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
+  END IF;
 
-    v_opening := CASE WHEN v_standing = 'emergency' THEN v_emergency_id::TEXT ELSE 'participant' END;
-    EXIT WHEN v_opening = v_logged;
+  -- The lock the log line takes, taken before the decision: joining and leaving
+  -- a case need it FOR UPDATE, so neither can happen until this ends.
+  PERFORM 1
+     FROM private.sealed_care_cases AS c
+    WHERE c.tenant_id = v_ctx.tenant_id AND c.id = v_file.case_id
+      FOR KEY SHARE;
 
-    INSERT INTO private.sealed_care_log (tenant_id, case_id, file_id, emergency_id, actor_user_id, action)
-    VALUES (
-      v_ctx.tenant_id, v_file.case_id, v_file.file_id,
-      CASE WHEN v_standing = 'emergency' THEN v_emergency_id END,
-      v_ctx.actor_id,
-      CASE WHEN v_standing = 'emergency' THEN 'file_opened_in_emergency' ELSE 'file_opened' END
-    );
+  v_standing := tenant_guard.sealed_care_standing(v_ctx.tenant_id, v_file.case_id, v_ctx.actor_id);
+  v_emergency_id := tenant_guard.sealed_care_open_emergency(v_ctx.tenant_id, v_file.case_id, v_ctx.actor_id);
+  IF v_standing IS NULL OR (v_standing = 'emergency' AND v_emergency_id IS NULL) THEN
+    RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
+  END IF;
 
-    v_logged := v_opening;
-  END LOOP;
+  INSERT INTO private.sealed_care_log (tenant_id, case_id, file_id, emergency_id, actor_user_id, action)
+  VALUES (
+    v_ctx.tenant_id, v_file.case_id, v_file.file_id,
+    CASE WHEN v_standing = 'emergency' THEN v_emergency_id END,
+    v_ctx.actor_id,
+    CASE WHEN v_standing = 'emergency' THEN 'file_opened_in_emergency' ELSE 'file_opened' END
+  );
+
+  -- The line can wait for another row, and access can end meanwhile.
+  IF tenant_guard.sealed_care_standing(v_ctx.tenant_id, v_file.case_id, v_ctx.actor_id) IS NULL THEN
+    RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
+  END IF;
 
   SELECT pg_catalog.jsonb_build_object(
            'opened', TRUE,
@@ -377,7 +387,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.open_sealed_care_file(UUID, UUID) IS
-  'Opens one file of a sealed case for somebody the case exists for (AL-2899). Records each opening in private.sealed_care_log and nowhere else, and decides again after that write, which can wait. Anybody else gets the answer of an unknown id.';
+  'Opens one file of a sealed case for somebody the case exists for (AL-2899). Locks the case, decides, records the opening in one line of private.sealed_care_log and nowhere else, and decides again after that write, which can wait. Anybody else gets the answer of an unknown id.';
 REVOKE ALL ON FUNCTION tenant_guard.open_sealed_care_file(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.open_sealed_care_file(UUID, UUID) TO authenticated;
