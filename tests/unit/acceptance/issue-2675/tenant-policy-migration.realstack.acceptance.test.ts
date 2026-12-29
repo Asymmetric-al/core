@@ -2266,6 +2266,7 @@ describe.skipIf(!ADMIN_URL)(
             account_claim_requests: { requested_by: q("UB") },
             account_links: { linked_via: "'account_claim'" },
             contribution_correction_requests: { donation_id: q("g1") },
+            crm_table_named_views: { profile_id: q("UADM") },
             donations: {
               id: donationId,
               intake_format: "'line_based'",
