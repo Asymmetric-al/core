@@ -46,6 +46,8 @@ const ROLLBACK = `rollback_${MIGRATION}`;
 
 const SEARCH_STACK = [
   MIGRATION,
+  "20270357366585_al2671_support_source_search_without_accents.sql",
+  "20270357366584_al2671_note_author_on_record.sql",
   "20270357366576_al3534_givers_read_partner_updates.sql",
   "20270357366546_al2671_person_record_notes.sql",
   "20270357366544_al2671_search_page_limits.sql",
