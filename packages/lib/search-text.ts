@@ -25,5 +25,7 @@ export function foldForSearch(text: string): string {
       (letter) => PLAIN_LETTERS.get(letter) ?? letter,
     )
     .replaceAll(/([a-z])[\u0300-\u036F]+/gu, "$1")
-    .normalize("NFC");
+    .normalize("NFC")
+    .replaceAll(/[\u200C\u200D]/gu, "")
+    .replaceAll(/([a-z])[\u0300-\u036F]+/gu, "$1");
 }

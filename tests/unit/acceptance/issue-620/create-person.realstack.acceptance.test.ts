@@ -32,6 +32,7 @@ import {
 import type { RealWorld } from "../issue-2557/real-world";
 import {
   AUDIT,
+  AUDIT_VALUES,
   changeStored,
   claimedImport,
   countsOf,
@@ -249,8 +250,8 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       await expect(
         valueOf(
           db,
-          `select to_jsonb(e) - 'id' - 'created_at' as value from ${AUDIT} e where tenant_id = $1`,
-          [world.A],
+          `select to_jsonb(e) - 'id' - 'created_at' as value from private.crm_audit_history($1, 'party', $2) e`,
+          [world.A, personId],
         ),
       ).resolves.toEqual({
         tenant_id: world.A,
@@ -260,6 +261,20 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         resource_type: "party",
         resource_id: personId,
         source_surface: "crm_record",
+        changed_fields: [
+          "address_city",
+          "address_country",
+          "address_state",
+          "address_street",
+          "address_street2",
+          "address_zip",
+          "email",
+          "first_name",
+          "last_name",
+          "phone",
+        ],
+        left_out: [],
+        erased_at: null,
         reason: null,
         before_snapshot: null,
         after_snapshot: FULL,
@@ -295,6 +310,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         "crm_person_receipts",
         "donors",
         "parties",
+        "private.crm_audit_values",
         "private.crm_donor_giving",
         "private.donor_email_provenance",
       ]);
@@ -483,7 +499,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
           db,
           `select jsonb_agg(jsonb_build_array(d.name, d.email, d.email_normalized,
                     concat_ws(' ', e.after_snapshot ->> 'first_name', e.after_snapshot ->> 'last_name')) order by d.name) as value
-             from ${DONORS} d join ${AUDIT} e on e.resource_id = d.party_id where d.tenant_id = $1`,
+             from ${DONORS} d cross join lateral private.crm_audit_history(d.tenant_id, 'party', d.party_id) e where d.tenant_id = $1`,
           [world.A],
         ),
       ).resolves.toEqual([
@@ -566,22 +582,25 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       await expect(countsOf(db, world.A)).resolves.toEqual(peopleCount(0));
     });
 
-    it("leaves nothing behind when the audit write fails", async () => {
-      const { world, staff } = await staffWorld();
-      await db.query(
-        `create function pg_temp.fail() returns trigger language plpgsql as $$ begin raise exception 'forced' using errcode = 'P0001'; end $$`,
-      );
-      await db.query("grant execute on function pg_temp.fail() to public");
-      await db.query(
-        `create trigger forced before insert on ${AUDIT} for each row execute function pg_temp.fail()`,
-      );
-      const before = await rowsPerTable(db, world.A);
+    it.each([AUDIT, AUDIT_VALUES])(
+      "leaves nothing behind when the insert into %s fails",
+      async (table) => {
+        const { world, staff } = await staffWorld();
+        await db.query(
+          `create function pg_temp.fail() returns trigger language plpgsql as $$ begin raise exception 'forced' using errcode = 'P0001'; end $$`,
+        );
+        await db.query("grant execute on function pg_temp.fail() to public");
+        await db.query(
+          `create trigger forced before insert on ${table} for each row execute function pg_temp.fail()`,
+        );
+        const before = await rowsPerTable(db, world.A);
 
-      await expect(createAsStaff(db, staff, ANA)).resolves.toMatchObject({
-        code: "P0001",
-      });
-      await expect(rowsPerTable(db, world.A)).resolves.toEqual(before);
-    });
+        await expect(createAsStaff(db, staff, ANA)).resolves.toMatchObject({
+          code: "P0001",
+        });
+        await expect(rowsPerTable(db, world.A)).resolves.toEqual(before);
+      },
+    );
 
     it("gives the address no proof: it opens no claim on the record", async () => {
       const { world, staff } = await staffWorld();
@@ -665,8 +684,8 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
           db,
           `select jsonb_build_object('actor', e.actor_profile_id, 'kind', e.actor_kind, 'surface', e.source_surface,
                     'resource', e.resource_id, 'after', e.after_snapshot, 'identity', r.identity) as value
-             from ${AUDIT} e join ${RECEIPTS} r on r.party_id = e.resource_id where e.tenant_id = $1`,
-          [world.A],
+             from private.crm_audit_history($1, 'party', $2) e join ${RECEIPTS} r on r.tenant_id = e.tenant_id and r.party_id = e.resource_id`,
+          [world.A, personId],
         ),
       ).resolves.toEqual({
         actor: world.personOf(world.A),
@@ -763,13 +782,14 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       await expect(
         valueOf(
           db,
-          `select jsonb_agg(jsonb_build_array(d.phone, e.after_snapshot) order by d.name) as value
-             from ${DONORS} d join ${AUDIT} e on e.resource_id = d.party_id where d.tenant_id = $1`,
+          `select jsonb_agg(jsonb_build_array(d.phone, e.changed_fields, e.after_snapshot) order by d.name) as value
+             from ${DONORS} d cross join lateral private.crm_audit_history(d.tenant_id, 'party', d.party_id) e where d.tenant_id = $1`,
           [world.A],
         ),
       ).resolves.toEqual([
         [
           "(555) 123-4567",
+          ["first_name", "last_name", "phone"],
           {
             first_name: "Ana",
             last_name: "Reyes",
@@ -779,6 +799,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         ],
         [
           "+44 20 7946 0018",
+          ["first_name", "last_name", "phone"],
           { first_name: "Ben", last_name: "Okoro", phone: "+44 20 7946 0018" },
         ],
       ]);
@@ -1061,14 +1082,48 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
          select $1, id, display_name, replace(lower(display_name), ' ', '') || '@example.org' from p`,
         [world.A],
       );
+
+      const redirects = "public.donor_merge_redirects";
+      await db.query(`analyze ${DONORS}`);
+
+      const { rowCount } = await db.query(
+        `insert into ${redirects} (tenant_id, merged_donor_id, surviving_donor_id)
+         select $1, merged.id, survivor.id
+           from generate_series(20001, 40000) n
+           join ${DONORS} merged on merged.tenant_id = $1 and merged.name = 'Person ' || n
+           join ${DONORS} survivor on survivor.tenant_id = $1 and survivor.name = 'Person ' || (n + 20000)`,
+        [world.A],
+      );
+
+      expect(rowCount).toBe(20_000);
       await db.query(
         `insert into ${RECEIPTS} (tenant_id, identity, values_digest, party_id)
          select tenant_id, 'crm/' || id, repeat('a', 64), id from ${PARTIES} where tenant_id = $1`,
         [world.A],
       );
+      await db.query(
+        `with events as (
+           insert into ${AUDIT}
+             (tenant_id, actor_kind, operation, resource_type, resource_id, source_surface, changed_fields)
+           select tenant_id, 'system', 'person.create', 'party', id, 'api', '{first_name}'
+             from ${PARTIES} where tenant_id = $1
+           returning tenant_id, id, resource_id
+         )
+         insert into ${AUDIT_VALUES} (tenant_id, event_id, after_snapshot)
+         select e.tenant_id, e.id, jsonb_build_object('first_name', p.display_name)
+           from events e join ${PARTIES} p on p.tenant_id = e.tenant_id and p.id = e.resource_id`,
+        [world.A],
+      );
       await db.query("set local session_replication_role = origin");
 
-      for (const table of [PARTIES, DONORS, RECEIPTS]) {
+      for (const table of [
+        PARTIES,
+        DONORS,
+        redirects,
+        RECEIPTS,
+        AUDIT,
+        AUDIT_VALUES,
+      ]) {
         await db.query(`analyze ${table}`);
       }
 
@@ -1076,7 +1131,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         await valueOf(
           db,
           `select jsonb_object_agg(relname, seq_scan) as value from pg_stat_xact_user_tables
-            where relname in ('parties', 'donors', 'crm_person_receipts', 'crm_audit_events', 'donor_merge_redirects')`,
+            where relname in ('parties', 'donors', 'crm_person_receipts', 'crm_audit_events', 'crm_audit_values', 'donor_merge_redirects')`,
         );
 
       const before = await scans();
@@ -1100,11 +1155,12 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
     it("keeps audit events and receipts as they were written", async () => {
       const { world, staff } = await staffWorld();
       personOf(await createAsStaff(db, staff, ANA));
+      await db.query("set constraints all immediate");
 
       for (const sql of [
-        `update ${AUDIT} set reason = 'x' where tenant_id = '${world.A}'`,
+        `update ${AUDIT} set changed_fields = '{email}' where tenant_id = '${world.A}'`,
         `delete from ${AUDIT} where tenant_id = '${world.A}'`,
-        `truncate ${AUDIT}`,
+        `truncate ${AUDIT} cascade`,
         `update ${RECEIPTS} set identity = 'x' where tenant_id = '${world.A}'`,
         `update ${RECEIPTS} set party_id = null, erased_at = now() where tenant_id = '${world.A}'`,
         `delete from ${RECEIPTS} where tenant_id = '${world.A}'`,
@@ -1129,8 +1185,8 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       const { world } = await staffWorld();
 
       const insert = (resource: string, surface: string, kind = "human") =>
-        `insert into ${AUDIT} (tenant_id, actor_kind, operation, resource_type, resource_id, source_surface)
-         values ('${world.A}', '${kind}', 'x.y', '${resource}', gen_random_uuid(), '${surface}')`;
+        `insert into ${AUDIT} (tenant_id, actor_kind, operation, resource_type, resource_id, source_surface, changed_fields)
+         values ('${world.A}', '${kind}', 'x.y', '${resource}', gen_random_uuid(), '${surface}', '{body}')`;
 
       await expect(refusalOfSql(insert("party", "crm_list"))).resolves.toBe("");
       await expect(refusalOfSql(insert("gift", "api"))).resolves.toBe("23514");
@@ -1147,12 +1203,15 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         db,
         `select jsonb_agg(role || ' ' || object order by role, object) as value from (
            select r as role, t as object from unnest(array['anon', 'authenticated', 'service_role']) r,
-                  unnest(array['${AUDIT}', '${RECEIPTS}']) t
+                  unnest(array['${AUDIT}', '${AUDIT_VALUES}', '${RECEIPTS}']) t
             where has_table_privilege(r, t, 'select, insert, update, delete, truncate')
            union all
            select r, p.oid::regprocedure::text from unnest(array['anon', 'authenticated', 'service_role']) r,
                   pg_proc p where p.proname in ('create_crm_person', 'create_imported_person', 'create_person',
-                    'person_values', 'person_receipt_answer', 'crm_person_state', 'insert_crm_donor')
+                    'person_values', 'person_receipt_answer', 'crm_person_state', 'insert_crm_donor',
+                    'crm_person_values', 'crm_typed_email', 'crm_people_at_email', 'crm_surviving_people',
+                    'crm_address_now', 'crm_separation_digest', 'guard_crm_person_receipt',
+                    'guard_crm_audit_values', 'crm_audit_history', 'erase_crm_audit_values')
               and has_function_privilege(r, p.oid, 'execute')) f`,
       );
 
@@ -1216,7 +1275,7 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
     await db.query("rollback");
     await db.query("begin");
 
-    for (const table of [AUDIT, RECEIPTS]) {
+    for (const table of [AUDIT, AUDIT_VALUES, RECEIPTS]) {
       await db.query(`alter table ${table} disable trigger user`);
     }
 
@@ -1236,6 +1295,12 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
     );
     await db.query(
       `alter table ${AUDIT} enable always trigger crm_audit_events_no_truncate`,
+    );
+    await db.query(
+      `alter table ${AUDIT_VALUES} enable always trigger crm_audit_values_guard`,
+    );
+    await db.query(
+      `alter table ${AUDIT_VALUES} enable always trigger crm_audit_values_no_truncate`,
     );
     await db.query(
       `alter table ${RECEIPTS} enable always trigger crm_person_receipts_guard`,

@@ -1,4 +1,4 @@
--- Rollback of 20270357460000_al2558_import_files.sql.
+-- Rollback of 20270357366599_al2558_import_files.sql.
 -- It refuses once an upload is recorded: the row is the only place that says which file of
 -- custody belongs to an import, and under which import profile it was accepted. Roll the
 -- application back first. Restore the seven AL-2555 functions and their previous rule version.
