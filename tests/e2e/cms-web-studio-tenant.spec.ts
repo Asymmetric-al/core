@@ -1,3 +1,4 @@
+import { newPublicForm } from "@asym/lib/cms/public-form";
 import { expect as baseExpect, test } from "@playwright/test";
 import type {
   APIResponse,
@@ -41,6 +42,12 @@ import {
   webStudioScope,
   writeHeaders,
 } from "./helpers/web-studio";
+import {
+  DB_LIMITS,
+  firstPageVersion,
+  preferencesContaining,
+  storedNavigation,
+} from "./helpers/web-studio-records";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
@@ -89,19 +96,6 @@ const docsWithIdSchema = z.object({
 const docsCountSchema = z.object({ docs: z.array(z.unknown()) });
 const messageBodySchema = z.object({ message: z.string().optional() });
 
-const preferencesResponseSchema = z.object({
-  docs: z
-    .array(
-      z.object({
-        key: z.unknown().optional(),
-        value: z.unknown().optional(),
-      }),
-    )
-    .optional(),
-  hasNextPage: z.unknown().optional(),
-});
-
-const labelDocSchema = z.object({ label: z.string() });
 const titleDocSchema = z.object({ title: z.string() });
 
 const meResponseSchema = z.object({
@@ -147,12 +141,6 @@ const rowIn = (tenant: string) => {
   }
 
   return membership.id;
-};
-
-const DB_LIMITS = {
-  connectionTimeoutMillis: 10_000,
-  statement_timeout: 30_000,
-  query_timeout: 30_000,
 };
 
 const CLOSE_LIMIT = { timeout: 10_000 };
@@ -310,14 +298,14 @@ function recordBrowserDialogs(page: Page) {
  * failure here is reported, never thrown over the case's own error.
  */
 async function deleteDocumentsInDb(
-  collection: "pages" | "navigation",
+  collection: "pages" | "navigation" | "forms",
   ids: string[],
 ) {
   if (ids.length === 0) {
     return;
   }
 
-  const table = collection === "pages" ? "cms.pages" : "cms.navigation";
+  const table = `cms.${collection}`;
 
   const client = new Client({
     connectionString: process.env.DATABASE_URL,
@@ -344,7 +332,7 @@ async function deleteDocumentsInDb(
 
 async function cleanUp(
   page: Page,
-  collection: "pages" | "navigation",
+  collection: "pages" | "navigation" | "forms",
   ...ids: string[]
 ) {
   if (!signsInThroughStub) {
@@ -592,19 +580,10 @@ async function pinOpenDocument(page: Page) {
   await expect(pin).toHaveAttribute("aria-pressed", "true");
 }
 
-async function expectNoStoredTitle(page: Page, stamp: string, where: string) {
-  const response = await page.request.get(
-    `${base}/web-studio/api/payload-preferences?limit=100&depth=0`,
-    { headers: NO_IDLE_CONNECTION },
-  );
+async function expectNoStoredTitle(stamp: string, where: string) {
+  const matches = await preferencesContaining(stamp);
 
-  expect.soft(response.status(), `${where}: status`).toBe(200);
-
-  const body = preferencesResponseSchema.parse(await response.json());
-
-  expect.soft(body.hasNextPage, `${where}: a further page`).toBe(false);
-
-  const holding = (body.docs ?? []).flatMap((row) => {
+  const holding = matches.flatMap((row) => {
     const value = JSON.stringify(row.value) ?? "";
 
     return [`Alpha ${stamp}`, `Bravo ${stamp}`].flatMap((title) =>
@@ -1317,7 +1296,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
           )
         ).status(),
       ).toBe(404);
-      await expectNoStoredTitle(page, stamp, where("stored preferences"));
+      await expectNoStoredTitle(stamp, where("stored preferences"));
 
       const titleField = page.getByRole("textbox", { name: /^Title/ }).first();
       await received.goto(`${base}/web-studio/collections/pages/${ownPage}`);
@@ -1463,11 +1442,14 @@ test("@cms a Web Studio REST call with no session gets JSON 401 that names the r
         headers: NO_IDLE_CONNECTION,
       }),
     () =>
-      page.request.patch(`${base}/web-studio/api/pages/1`, {
-        maxRedirects: 0,
-        headers: { ...headers, ...NO_IDLE_CONNECTION },
-        data: { title: "x" },
-      }),
+      page.request.patch(
+        `${base}/web-studio/api/pages/00000000-0000-4000-8000-000000000001`,
+        {
+          maxRedirects: 0,
+          headers: { ...headers, ...NO_IDLE_CONNECTION },
+          data: { title: "x" },
+        },
+      ),
   ]) {
     const response = await call();
     expect(response.status()).toBe(401);
@@ -1682,12 +1664,19 @@ test("@cms Save in a page opened for one organization, after another tab switche
 
         const body: unknown = await response.json();
 
-        return { status: response.status, body };
+        return {
+          status: response.status,
+          refusal: response.headers.get("x-asym-web-studio-refusal"),
+          body,
+        };
       },
       { s: stamp, site: await siteOf(other, base) },
     );
 
-    expect(fromTemplate.status).toBe(409);
+    expect(fromTemplate).toMatchObject({
+      status: 409,
+      refusal: "scope_mismatch",
+    });
     expect(messageBodySchema.parse(fromTemplate.body).message).toBe(
       STALE_MESSAGE,
     );
@@ -1827,7 +1816,7 @@ test("@cms a preferences write from a tab opened for one organization, after ano
 
     const deleteResult = await page.evaluate(async (prefKey) => {
       const response = await fetch(
-        `/web-studio/api/payload-preferences/${prefKey}`,
+        `/web-studio/api/payload-preferences?where[key][equals]=${encodeURIComponent(prefKey)}`,
         {
           method: "DELETE",
         },
@@ -1870,7 +1859,7 @@ test("@cms a preferences write from a tab opened for one organization, after ano
 
     const activeDelete = await other.evaluate(async (prefKey) => {
       const response = await fetch(
-        `/web-studio/api/payload-preferences/${prefKey}`,
+        `/web-studio/api/payload-preferences?where[key][equals]=${encodeURIComponent(prefKey)}`,
         {
           method: "DELETE",
         },
@@ -2119,6 +2108,99 @@ async function typeUnsaved(
   await expect.poll(locks).toBe(1);
 }
 
+async function renameSelected(
+  page: Page,
+  collection: "navigation" | "forms",
+  name: string,
+) {
+  const field = collection === "forms" ? "Form title" : "Label";
+  await page
+    .locator("[data-web-studio-bulk-actions]")
+    .getByRole("button", { name: "Edit", exact: true })
+    .click();
+  await page.getByRole("combobox", { name: /fields to edit/i }).click();
+  await page.getByRole("option", { name: field, exact: true }).click();
+  const edit = page.locator(".edit-many__form");
+  await edit.getByRole("textbox", { name: new RegExp(`^${field}`) }).fill(name);
+
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      response.url().startsWith(`${base}/web-studio/api/${collection}?`),
+  );
+
+  await edit.getByRole("button", { name: "Save", exact: true }).click();
+
+  return await saved;
+}
+
+test("@cms the list renames a selected menu without updating the other menu", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const tag = `menu-list-${Date.now()}`;
+  const { remove } = await createMenu(page, `First ${tag}`);
+  const other = page.getByRole("checkbox", { name: "Select Main Navigation" });
+
+  try {
+    await page.goto(`${base}/web-studio/collections/navigation`);
+    await expect(other).toHaveCount(1);
+    await page.getByRole("checkbox", { name: `Select First ${tag}` }).check();
+    const result = await renameSelected(page, "navigation", `Changed ${tag}`);
+    expect(result.status()).toBe(200);
+    await expect(
+      page.getByRole("checkbox", { name: `Select Changed ${tag}` }),
+    ).toHaveCount(1);
+    await expect(other).toHaveCount(1);
+  } finally {
+    await remove();
+  }
+});
+
+test("@cms the list renames two selected forms without updating the third", async ({
+  page,
+}) => {
+  await signIn(page);
+  await enter(page, DEMO);
+  const tag = `form-list-${Date.now()}`;
+  const site = await siteOf(page, base, NO_IDLE_CONNECTION);
+  const ids: string[] = [];
+
+  try {
+    for (const title of [`First ${tag}`, `Second ${tag}`, `Third ${tag}`]) {
+      const created = await page.request.post(`${base}/web-studio/api/forms`, {
+        headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
+        data: { title, site, definition: newPublicForm("general_inquiry") },
+      });
+
+      expect(created.status()).toBe(201);
+      ids.push(String(createdDocSchema.parse(await created.json()).doc.id));
+    }
+
+    await page.goto(
+      `${base}/web-studio/collections/forms?where[title][like]=${tag}`,
+    );
+
+    for (const name of ["First", "Second"]) {
+      await page
+        .getByRole("checkbox", { name: `Select ${name} ${tag}` })
+        .check();
+    }
+
+    const result = await renameSelected(page, "forms", `Changed ${tag}`);
+    expect(result.status()).toBe(200);
+    await expect(
+      page.getByRole("checkbox", { name: `Select Changed ${tag}` }),
+    ).toHaveCount(2);
+    await expect(
+      page.getByRole("checkbox", { name: `Select Third ${tag}` }),
+    ).toBeVisible();
+  } finally {
+    await cleanUp(page, "forms", ...ids);
+  }
+});
+
 test("@cms two editors of one organization on a document with no versions: the second meets the lock instead of overwriting, and leaving releases it (D-18: WP6 part 2b menus belong to a Site and link to absolute addresses)", async ({
   page,
   browser,
@@ -2181,13 +2263,7 @@ test("@cms two editors of one organization on a document with no versions: the s
       },
     });
 
-    const stored = labelDocSchema.parse(
-      await (
-        await page.request.get(`${base}/web-studio/api/navigation/${id}`, {
-          headers: NO_IDLE_CONNECTION,
-        })
-      ).json(),
-    );
+    const stored = await storedNavigation(id);
 
     expect(stored.label).toBe(`Lock ${stamp}`);
 
@@ -2495,12 +2571,10 @@ test("@cms signing in with a Web Studio page next renders that page once, as one
   await signInFromLoginPage(page);
 
   await page.waitForURL((url) => url.pathname === target);
-  // The native shell, or Web Studio's own sign-in view for a stub person
-  // with no Payload account (as admin-tenant-address.spec.ts notes).
   await expect(
     page
       .getByTestId("web-studio-native-shell")
-      .or(page.getByText("Web Studio", { exact: true }))
+      .or(page.getByText("ask your administrator to check your access"))
       .first(),
   ).toBeVisible();
 
@@ -2894,19 +2968,6 @@ async function openLayoutClipboard(page: Page) {
   ).toBeVisible();
 }
 
-async function versionsOf(page: Page, id: string) {
-  const body = docsWithIdSchema.parse(
-    await (
-      await page.request.get(
-        `${base}/web-studio/api/pages/versions?depth=0&limit=10&sort=createdAt&where[parent][equals]=${id}`,
-        { headers: NO_IDLE_CONNECTION },
-      )
-    ).json(),
-  );
-
-  return body.docs.map((doc) => String(doc.id));
-}
-
 async function lockCount(page: Page, id: string) {
   const body = docsCountSchema.parse(
     await (
@@ -3110,16 +3171,14 @@ test("@cms an editor's own lock never says another editor is active; a restore o
       expect(patched.status()).toBe(200);
     }
 
-    const version = requireDefined(
-      (await versionsOf(page, id))[0],
-      "page version",
-    );
+    const version = await firstPageVersion(id);
 
     const autosave = autosaveOf("pages", id);
     await page.route(autosave, (route) => route.abort());
     await page.goto(`${base}/web-studio/collections/pages/${id}`);
     const title = page.getByRole("textbox", { name: /^Title/ }).first();
     await expect(title).toHaveValue(`Third ${stamp}`);
+
     await title.fill(`Holder ${stamp}`);
     await expect.poll(() => lockCount(page, id)).toBe(1);
     await expect(page.getByText("Locked", { exact: true })).toHaveCount(0);
@@ -3155,7 +3214,7 @@ test("@cms an editor's own lock never says another editor is active; a restore o
       ).json(),
     );
 
-    expect(stored.title).not.toBe(`Restore ${stamp}`);
+    expect(stored.title).toBe(`Third ${stamp}`);
 
     await page.unroute(autosave);
     expect(await restoreFrom(page, version)).toBe(200);

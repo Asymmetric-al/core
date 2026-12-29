@@ -1,0 +1,81 @@
+import { isDeepStrictEqual } from "node:util";
+import { parseSearchParams } from "@payloadcms/ui/utilities/parseSearchParams";
+import { z } from "zod";
+
+import { listFilter, separateFilterGroups } from "./tenancy/filter-groups";
+
+import type { JsonBodyValue } from "../../lib/value-guards";
+import { isString, isObjectValue } from "../../lib/value-guards";
+
+import type { ServerFunctionClientArgs } from "payload";
+
+const drawerQuery = z.looseObject({ where: listFilter });
+
+export function studioListArguments(
+  call: ServerFunctionClientArgs,
+): ServerFunctionClientArgs {
+  if (call.name !== "render-list") {
+    return call;
+  }
+
+  const query = drawerQuery.safeParse(call.args.query);
+
+  if (!query.success) {
+    return call;
+  }
+
+  return {
+    ...call,
+    args: {
+      ...call.args,
+      query: { ...query.data, where: separateFilterGroups(query.data.where) },
+    },
+  };
+}
+
+function appendFilter(
+  query: URLSearchParams,
+  key: string,
+  value: JsonBodyValue,
+) {
+  if (isObjectValue(value)) {
+    for (const [field, child] of Object.entries(value)) {
+      appendFilter(query, `${key}[${field}]`, child);
+    }
+  } else if (isString(value)) {
+    query.append(key, value);
+  }
+}
+
+export function groupedListQuery(params: Record<string, string | string[]>) {
+  const filters = new URLSearchParams();
+  const query = new URLSearchParams();
+
+  for (const [key, value] of Object.entries(params)) {
+    const target = key.startsWith("where[") ? filters : query;
+
+    for (const item of Array.isArray(value) ? value : [value]) {
+      target.append(key, item);
+    }
+  }
+
+  if (!filters.size) {
+    return null;
+  }
+
+  const where = listFilter.safeParse(parseSearchParams(filters).where);
+
+  if (!where.success) {
+    return null;
+  }
+
+  const grouped = separateFilterGroups(where.data);
+
+  if (isDeepStrictEqual(grouped, where.data)) {
+    return null;
+  }
+
+  appendFilter(query, "where", z.json().parse(grouped));
+
+  return query.toString();
+}

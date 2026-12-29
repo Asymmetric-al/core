@@ -12,7 +12,6 @@ import {
 import { StaffIdleLimitFromRequest } from "@asym/ui/components/staff-idle-limit-from-request";
 import config from "@payload-config";
 import "@payloadcms/next/css";
-import { handleServerFunctions } from "@payloadcms/next/layouts";
 import { RootProviders } from "@payloadcms/ui";
 import { RenderServerComponent } from "@payloadcms/ui/elements/RenderServerComponent";
 import { getRootLayoutData } from "@payloadcms/ui/layouts/Root/getRootLayoutData";
@@ -41,9 +40,11 @@ import {
 } from "@/src/cms/payload-database-config";
 import { NextRouterAdapter } from "@/src/cms/payload-next-router-adapter";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
+import { studioListArguments } from "@/src/cms/web-studio-list-query";
 import { runNamedServerFunction } from "@/src/cms/web-studio-server-function";
 import { webStudioServerFunctions } from "@/src/cms/web-studio-server-functions";
 import { WEB_STUDIO_AGENT_PERMISSIONS } from "@/src/cms-ui/web-studio/agent-permissions";
+import { WebStudioUnavailable } from "@/src/cms-ui/web-studio/shell/web-studio-unavailable";
 import { MissionControlLink } from "@/src/cms-ui/web-studio/shell/mission-control-link";
 import { WebStudioDocument } from "@/src/cms-ui/web-studio/shell/web-studio-document";
 
@@ -59,15 +60,18 @@ const serverFunction: ServerFunctionClient = async (args) => {
   try {
     // Only for the document rendered for the organization the cookie selects
     // now; any other is refused before Payload runs (JC2).
-    return await runNamedServerFunction(args, () =>
-      handleServerFunctions({
-        ...args,
+    return await runNamedServerFunction(args, async () => {
+      const { handleServerFunctions } =
+        await import("@payloadcms/next/layouts");
+
+      return await handleServerFunctions({
+        ...studioListArguments(args),
         config,
         importMap,
         // form-state without document locks (council C3; document-locks.ts).
         serverFunctions: webStudioServerFunctions,
-      }),
-    );
+      });
+    });
   } catch (error: unknown) {
     const name =
       isPlainObject(args) && "name" in args && isString(args.name)
@@ -240,6 +244,10 @@ async function PayloadEmbeddedShell({ children }: Props) {
   });
 
   const permissions = await getAccessResults({ req });
+
+  if (!permissions.canAccessAdmin) {
+    return <WebStudioUnavailable />;
+  }
 
   const data = await getRootLayoutData({
     cookies: parsedCookies,

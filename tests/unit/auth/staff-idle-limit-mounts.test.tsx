@@ -126,7 +126,7 @@ vi.mock(
       user: null,
       i18n: {},
     }),
-    getAccessResults: async () => ({}),
+    getAccessResults: async () => ({ canAccessAdmin: true }),
   }),
 );
 

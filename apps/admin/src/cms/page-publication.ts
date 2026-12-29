@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { isCallable, isString } from "../../lib/value-guards";
 
+import { actorLatestPageVersions } from "./ports/actor-port";
 import { pageVersionSave } from "./stale-document";
 
 import type { CoreSession } from "./tenancy/core-session";
@@ -30,7 +31,6 @@ const latestPageVersionSchema = z.object({
 
 async function readLatestPageVersions(
   req: PayloadRequest,
-  tenantId: string,
   ids: readonly string[],
 ): Promise<Map<string, { id: string; updatedAt: string }> | null> {
   if (!isCallable(req.payload?.findVersions)) {
@@ -38,23 +38,7 @@ async function readLatestPageVersions(
   }
 
   try {
-    const result = await req.payload.findVersions({
-      collection: "pages",
-      depth: 0,
-      limit: 0,
-      overrideAccess: false,
-      pagination: false,
-      req,
-      select: { parent: true, updatedAt: true, version: { updatedAt: true } },
-      user: req.user,
-      where: {
-        and: [
-          { parent: { in: [...ids] } },
-          { latest: { equals: true } },
-          { "version.tenant": { equals: tenantId } },
-        ],
-      },
-    });
+    const result = await actorLatestPageVersions(req, { ids });
 
     return new Map(
       result.docs.flatMap((doc) => {
@@ -87,7 +71,7 @@ export async function readPagePublication(
       docIds: input.ids,
       locale: input.locale,
     }),
-    readLatestPageVersions(req, input.tenantId, input.ids),
+    readLatestPageVersions(req, input.ids),
   ]);
 
   if (!heads.ok || !latest) {

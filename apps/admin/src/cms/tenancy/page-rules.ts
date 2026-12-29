@@ -10,6 +10,7 @@ import {
 } from "../../../lib/value-guards";
 import { isWebStudioUnavailable } from "../auth/web-studio-refusal";
 import { articleRefusals, isPageFamily } from "../page-family";
+import { actorPageVersion, actorPageLock } from "../ports/actor-port";
 import { isServicePortRequest } from "../ports/service-port";
 import { availableStarterFamilies } from "../starters";
 import {
@@ -169,14 +170,7 @@ async function versionParent(
   id: string | number,
 ): Promise<string | null> {
   try {
-    const version = await req.payload.findVersionByID({
-      collection: "pages",
-      context: req.context,
-      depth: 0,
-      id: String(id),
-      overrideAccess: false,
-      req,
-    });
+    const version = await actorPageVersion(req, String(id));
 
     const parsed = versionParentSchema.safeParse(version);
 
@@ -216,24 +210,7 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async (
     return args;
   }
 
-  const { docs } = await req.payload.find({
-    collection: "payload-locked-documents",
-    context: req.context,
-    depth: 0,
-    limit: 1,
-    overrideAccess: false,
-    pagination: false,
-    req,
-    sort: "-updatedAt",
-    where: {
-      and: [
-        { "document.relationTo": { equals: "pages" } },
-        { "document.value": { equals: parent } },
-      ],
-    },
-  });
-
-  const [firstLock] = docs;
+  const firstLock = await actorPageLock(req, parent);
 
   if (!firstLock) {
     return args;

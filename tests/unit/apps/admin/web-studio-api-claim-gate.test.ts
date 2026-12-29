@@ -24,6 +24,8 @@ import {
 import type { WebStudioRefusal } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { claimedCallsOnly } from "../../../../apps/admin/src/cms/web-studio-api-route";
 
+import { WEB_STUDIO_OPERATIONS } from "../../../../apps/admin/src/cms/web-studio-operations";
+
 const routeHandlers = vi.hoisted(() => {
   const served = () => vi.fn(async () => new Response("served"));
 
@@ -76,22 +78,9 @@ type Endpoint = { method: Method; path: string };
 const ROOT: readonly Endpoint[] = [
   { method: "GET", path: "/access" },
   { method: "GET", path: "/og" },
-  { method: "POST", path: "/web-studio/create-from-template" },
-  { method: "POST", path: "/web-studio/media/register" },
-  { method: "POST", path: "/web-studio/media/remove" },
-  { method: "POST", path: "/web-studio/media/answers" },
-  { method: "POST", path: "/web-studio/publish" },
-  { method: "POST", path: "/web-studio/publish-result" },
-  { method: "POST", path: "/web-studio/withdraw" },
-  { method: "GET", path: "/web-studio/old-addresses" },
-  { method: "GET", path: "/web-studio/address-targets" },
-  { method: "POST", path: "/web-studio/repair-address" },
-  { method: "GET", path: "/web-studio/heads" },
-  { method: "GET", path: "/web-studio/page-branch" },
-  { method: "POST", path: "/web-studio/page-order" },
-  { method: "GET", path: "/web-studio/page-publication" },
-  { method: "GET", path: "/web-studio/sites" },
-  { method: "GET", path: "/web-studio/menu-placements" },
+  ...WEB_STUDIO_OPERATIONS.filter((entry) =>
+    entry.path.startsWith("/web-studio/"),
+  ),
 ];
 
 const COLLECTION: readonly Endpoint[] = [
@@ -573,7 +562,19 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
   });
 });
 
-describe("Web Studio's REST route gates all six of its exports", () => {
+async function expectAbsent(response: Response) {
+  expect(response.status).toBe(404);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  await expect(response.json()).resolves.toEqual({
+    message: "Route not found",
+  });
+
+  for (const handler of Object.values(routeHandlers)) {
+    expect(handler).not.toHaveBeenCalled();
+  }
+}
+
+describe("Web Studio's REST route gates every export", () => {
   const METHODS: readonly Method[] = [
     "GET",
     "POST",
@@ -610,7 +611,7 @@ describe("Web Studio's REST route gates all six of its exports", () => {
   );
 
   it.each(METHODS)(
-    "off: %s reaches Payload's handler (guard)",
+    "off: %s to the provider access endpoint is still unavailable",
     async (method) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
 
@@ -622,8 +623,125 @@ describe("Web Studio's REST route gates all six of its exports", () => {
         { params: Promise.resolve({ slug: ["access"] }) },
       );
 
-      await expect(response.text()).resolves.toBe("served");
+      expect(response.status).toBe(404);
+      await expectAbsent(response);
+    },
+  );
+});
+
+describe("API operations offered in Web Studio", () => {
+  it.each(WEB_STUDIO_OPERATIONS)(
+    "allows $method $path after checking the editor",
+    async ({ method, path: address }) => {
+      const concreteAddress = address
+        .replace(":id", USER)
+        .replace(":key", "collection-pages");
+
+      const result = await route[method](
+        requestFor(method, concreteAddress, RIGHT),
+        {
+          params: Promise.resolve({
+            slug: concreteAddress.slice(1).split("/"),
+          }),
+        },
+      );
+
+      await expect(result.text()).resolves.toBe("served");
       expect(routeHandlers[method]).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    "/pages//",
+    "/pages/",
+    "/pages/%2f",
+    "/pages/%2Fversions",
+    "/%70ages",
+    "/Pages",
+    "/pages/../pages",
+    "/pages/..",
+    "/pages/:id",
+    "/pages/versions/anything",
+    "/payload-preferences/..",
+    "/payload-preferences/a%2Fb",
+    "/pages/count",
+    "/principal-links/login",
+    "/principal-links",
+    "/payload-kv",
+    "/graphql",
+    "/og",
+    "/unknown",
+  ])(
+    "refuses %s identically with or without a session, before dispatch",
+    async (pathname) => {
+      const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+
+      try {
+        for (const sessionPresent of [false, true]) {
+          vi.stubEnv("CORE_SERVE_UNDER_PATHS", sessionPresent ? "1" : "0");
+          signedIn = sessionPresent;
+
+          const result = await route.GET(
+            requestFor("GET", `${pathname}?person=someone`, RIGHT),
+            {
+              params: Promise.resolve({ slug: pathname.slice(1).split("/") }),
+            },
+          );
+
+          await expectAbsent(result);
+        }
+
+        expect(warn.mock.calls).toEqual([
+          ["[web-studio] refused GET other 404"],
+          ["[web-studio] refused GET other 404"],
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
+  it.each(["HEAD", "OPTIONS"] as const)(
+    "does not infer %s from a listed read",
+    async (method) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+
+      expect.assertions(9);
+      await expectAbsent(
+        await route[method](
+          new Request(`${ORIGIN}/web-studio/api/pages`, { method }),
+          { params: Promise.resolve({ slug: ["pages"] }) },
+        ),
+      );
+    },
+  );
+
+  it("requires the provider dispatch segments to agree with the URL", async () => {
+    expect.assertions(9);
+    await expectAbsent(
+      await route.GET(requestFor("GET", "/pages", RIGHT), {
+        params: Promise.resolve({ slug: ["principal-links"] }),
+      }),
+    );
+  });
+
+  it.each(["X-Payload-HTTP-Method-Override", "X-HTTP-Method-Override"])(
+    "checks the read that Payload dispatches for %s",
+    async (header) => {
+      const headers = { ...RIGHT, [header]: "GET" };
+
+      await expectAbsent(
+        await route.POST(requestFor("POST", "/web-studio/publish", headers), {
+          params: Promise.resolve({ slug: ["web-studio", "publish"] }),
+        }),
+      );
+
+      const result = await route.POST(requestFor("POST", "/pages", headers), {
+        params: Promise.resolve({ slug: ["pages"] }),
+      });
+
+      await expect(result.text()).resolves.toBe("served");
+      expect(routeHandlers.POST).toHaveBeenCalledOnce();
     },
   );
 });

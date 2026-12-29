@@ -55,7 +55,11 @@ async function loadPayload({ qualificationConfig = false } = {}) {
     "payload-database-config.ts",
   );
 
-  const service = await fromAdmin("src", "cms", "ports", "service-port.ts");
+  const service = {
+    ...(await fromAdmin("src", "cms", "ports", "service-port.ts")),
+    ...(await fromAdmin("src", "cms", "ports", "fixture-port.ts")),
+  };
+
   const actor = await fromAdmin("src", "cms", "ports", "actor-port.ts");
 
   const constraints = await fromAdmin(

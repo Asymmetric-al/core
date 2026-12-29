@@ -24,7 +24,7 @@ import type { Metadata } from "next";
 import type { PayloadRequest } from "payload";
 
 import { PreviewDocument } from "./PreviewDocument";
-import { isString } from "@/lib/value-guards";
+import { actorFind, actorPreviewPage } from "@/src/cms/ports/actor-port";
 import { getPayloadClient } from "@/src/cms/get-payload";
 import { resolvePageTrail } from "@/src/cms/page-address";
 import { readPagePublication } from "@/src/cms/page-publication";
@@ -49,30 +49,23 @@ type PageProps = {
   }>;
 };
 
+const relationSchema = z
+  .union([
+    z.string(),
+    z.number(),
+    z.object({ id: z.union([z.string(), z.number()]) }),
+  ])
+  .nullable()
+  .optional()
+  .catch(null);
+
 const sitePageRowSchema = z.object({
   id: z.union([z.string(), z.number()]).transform(String),
   slug: z.string().nullable().optional().catch(null),
   title: z.string().nullable().optional().catch(null),
-  parentPage: z
-    .union([
-      z.string(),
-      z.number(),
-      z.object({ id: z.union([z.string(), z.number()]) }),
-    ])
-    .nullable()
-    .optional()
-    .catch(null),
+  parentPage: relationSchema,
+  site: relationSchema,
 });
-
-const relationId = (
-  value: string | { id: string } | null | undefined,
-): string | null => {
-  if (value === null || value === undefined || value === "") {
-    return null;
-  }
-
-  return isString(value) ? value : value.id;
-};
 
 const optionalNonEmptyString = z
   .string()
@@ -272,24 +265,16 @@ export default async function WebStudioAuthenticatedPreviewPage({
     user: auth.user,
   });
 
-  const doc = await payload.findByID({
-    collection,
-    depth: 2,
-    disableErrors: true,
-    draft: true,
-    id,
-    overrideAccess: false,
-    req: authedReq,
-    user: auth.user,
-  });
+  const doc = await actorPreviewPage(authedReq, id);
 
   if (!doc) {
     notFound();
   }
 
   const page = buildWebStudioPreviewModel({ collection, doc });
-  const siteId = relationId(doc.site);
-  const docParentId = relationId(doc.parentPage);
+  const { slug, title, parentPage, site } = sitePageRowSchema.parse(doc);
+  const siteId = idOf(site);
+  const docParentId = idOf(parentPage);
   const hasParent = Boolean(docParentId);
 
   const readDraftTrail = async () => {
@@ -298,22 +283,16 @@ export default async function WebStudioAuthenticatedPreviewPage({
     }
 
     try {
-      const sitePages = await payload.find({
+      const sitePages = await actorFind(authedReq, {
         collection: "pages",
-        depth: 0,
         draft: true,
-        limit: 0,
-        overrideAccess: false,
-        pagination: false,
-        req: authedReq,
         select: { title: true, slug: true, parentPage: true },
-        user: auth.user,
         where: { site: { equals: siteId } },
       });
 
       const byId = new Map<string, PageAddressNode>();
 
-      for (const rawItem of sitePages.docs) {
+      for (const rawItem of sitePages) {
         const parsedItem = sitePageRowSchema.safeParse(rawItem);
 
         if (!parsedItem.success) {
@@ -333,8 +312,8 @@ export default async function WebStudioAuthenticatedPreviewPage({
       const trail = resolvePageTrail(
         {
           id: doc.id,
-          slug: doc.slug,
-          title: doc.title,
+          slug: slug ?? null,
+          title: title ?? null,
           parentPage: docParentId,
         },
         byId,

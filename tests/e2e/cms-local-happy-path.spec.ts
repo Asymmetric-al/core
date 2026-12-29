@@ -1738,19 +1738,30 @@ test.describe("@cms-local strict local CMS happy path", () => {
       "local-cms-draft-preview",
     );
 
-    const navigation = await findPayloadDoc(
-      page.request,
-      "navigation",
-      "label",
-      "Main Navigation",
-    );
-
     const media = await findPayloadDoc(
       page.request,
       "media",
       "alt",
       "Local CMS Demo Image",
     );
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/navigation`);
+    await expect(
+      page.getByTestId("web-studio-native-shell").filter({ visible: true }),
+    ).toBeVisible();
+
+    const menu = page.getByRole("link", {
+      name: "Main Navigation",
+      exact: true,
+    });
+
+    await expect(menu).toBeVisible();
+    await expectNoPayloadFailure(page);
+
+    const menuHref = z
+      .string()
+      .regex(/^\/web-studio\/collections\/navigation\/[\da-f-]+$/i)
+      .parse(await menu.getAttribute("href"));
 
     const collectionRoutes: CollectionRouteExpectation[] = [
       {
@@ -1762,11 +1773,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
         textbox: { name: /^Title/, value: "Local CMS Home" },
       },
       {
-        href: "/web-studio/collections/navigation",
-        text: "Main Navigation",
-      },
-      {
-        href: `/web-studio/collections/navigation/${navigation.id}`,
+        href: menuHref,
         text: "Main Navigation",
       },
       {

@@ -13,6 +13,7 @@ import {
   writeHeaders,
   NO_IDLE_CONNECTION,
 } from "./helpers/web-studio";
+import { storedMenuItems } from "./helpers/web-studio-records";
 
 import type { Browser, Locator, Page, TestInfo } from "@playwright/test";
 
@@ -24,9 +25,7 @@ const sites = z.object({
   sites: z.array(z.object({ id: z.guid(), label: z.string() })),
 });
 
-const savedMenus = z.object({
-  docs: z.array(z.object({ site: z.guid(), purpose: z.string() })),
-});
+const mainMenus = z.array(z.object({ site: z.guid() }));
 
 const placement = z
   .object({ id: z.guid(), live: z.boolean().nullable() })
@@ -374,16 +373,16 @@ for (const width of [390, 820, 1440]) {
         await (await page.request.get(`${root}/api/web-studio/sites`)).json(),
       ).sites;
 
-      const existing = savedMenus.parse(
-        await (await page.request.get(`${root}/api/navigation?depth=0`)).json(),
-      ).docs;
+      const { rows } = await db.query(
+        "select site_id as site from cms.navigation where tenant = $1 and purpose = 'primary'",
+        [TENANTS.second],
+      );
+
+      const existing = mainMenus.parse(rows);
 
       const website = sites.shape.sites.element.parse(
         websites.find(
-          (site) =>
-            !existing.some(
-              (menu) => menu.site === site.id && menu.purpose === "primary",
-            ),
+          (site) => !existing.some((menu) => menu.site === site.id),
         ),
       );
 
@@ -479,22 +478,7 @@ for (const width of [390, 820, 1440]) {
         row(page, title).getByText(/This page isn’t live/),
       ).toBeVisible();
 
-      const draft = async () =>
-        z
-          .object({
-            items: z.array(
-              z.object({
-                page: z.guid().nullable(),
-                label: z.string(),
-                id: z.string(),
-              }),
-            ),
-          })
-          .parse(
-            await (
-              await page.request.get(`${root}/api/navigation/${footer}?depth=0`)
-            ).json(),
-          ).items;
+      const draft = () => storedMenuItems(footer);
 
       expect(await draft()).toHaveLength(1);
       await button(page, "Save").press("Enter");

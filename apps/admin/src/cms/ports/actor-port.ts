@@ -36,41 +36,162 @@ function withTenant(actor: CmsActor, where?: Where): Where {
   return where ? { and: [where, tenant] } : tenant;
 }
 
-export async function actorFind(
+type ActorQuery = RequestedFields & {
+  collection: CollectionSlug;
+  where?: Where;
+  limit?: number;
+  depth?: number;
+  draft?: boolean;
+  sort?: string;
+  pagination?: boolean;
+};
+
+export async function actorFindResult(
   req: PayloadRequest,
   {
     collection,
     where,
-    limit = 0,
+    limit,
     depth = 0,
     draft,
     select,
     populate,
-  }: RequestedFields & {
-    collection: CollectionSlug;
-    where?: Where;
-    limit?: number;
-    depth?: number;
-    draft?: boolean;
-  },
-): Promise<ActorDocument[]> {
+    sort,
+    pagination = false,
+  }: ActorQuery,
+) {
   const actor = requireEditingActor(req);
 
-  const { docs } = await req.payload.find({
+  return await req.payload.find({
     collection,
     depth,
     draft,
     select,
     populate,
     limit,
+    sort,
+    pagination,
     overrideAccess: false,
-    pagination: false,
     req,
     user: req.user,
     where: withTenant(actor, where),
   });
+}
+
+export async function actorFind(
+  req: PayloadRequest,
+  options: ActorQuery,
+): Promise<ActorDocument[]> {
+  const { docs } = await actorFindResult(req, { limit: 0, ...options });
 
   return docs.map((doc) => actorDocumentSchema.parse(doc));
+}
+
+export async function actorCount(
+  req: PayloadRequest,
+  collection: CollectionSlug,
+  where?: Where,
+) {
+  const actor = requireEditingActor(req);
+
+  return await req.payload.count({
+    collection,
+    overrideAccess: false,
+    req,
+    user: req.user,
+    where: withTenant(actor, where),
+  });
+}
+
+export async function actorPreviewPage(req: PayloadRequest, id: string) {
+  const actor = requireEditingActor(req);
+
+  const doc = await req.payload.findByID({
+    collection: "pages",
+    depth: 2,
+    disableErrors: true,
+    draft: true,
+    id,
+    overrideAccess: false,
+    req,
+    user: req.user,
+  });
+
+  return doc?.tenant === actor.tenantId ? doc : null;
+}
+
+export async function actorPageVersion(req: PayloadRequest, id: string) {
+  const actor = requireEditingActor(req);
+
+  const result = await req.payload.findVersionByID({
+    collection: "pages",
+    context: req.context,
+    depth: 0,
+    id,
+    overrideAccess: false,
+    req,
+    user: req.user,
+  });
+
+  if (result.version.tenant !== actor.tenantId) {
+    throw new Forbidden(req.t);
+  }
+
+  return result;
+}
+
+export async function actorLatestPageVersions(
+  req: PayloadRequest,
+  input: { ids: readonly string[] } | { id: string; siteId: string },
+) {
+  const actor = requireEditingActor(req);
+  const one = "id" in input;
+
+  return await req.payload.findVersions({
+    collection: "pages",
+    depth: 0,
+    limit: one ? 1 : 0,
+    pagination: false,
+    overrideAccess: false,
+    req,
+    user: req.user,
+    sort: one ? "-updatedAt" : undefined,
+    select: one
+      ? undefined
+      : { parent: true, updatedAt: true, version: { updatedAt: true } },
+    where: {
+      and: [
+        { parent: one ? { equals: input.id } : { in: [...input.ids] } },
+        { latest: { equals: true } },
+        { "version.tenant": { equals: actor.tenantId } },
+        ...(one ? [{ "version.site": { equals: input.siteId } }] : []),
+      ],
+    },
+  });
+}
+
+export async function actorPageLock(req: PayloadRequest, parent: string) {
+  requireEditingActor(req);
+
+  const { docs } = await req.payload.find({
+    collection: "payload-locked-documents",
+    context: req.context,
+    depth: 0,
+    limit: 1,
+    overrideAccess: false,
+    pagination: false,
+    req,
+    user: req.user,
+    sort: "-updatedAt",
+    where: {
+      and: [
+        { "document.relationTo": { equals: "pages" } },
+        { "document.value": { equals: parent } },
+      ],
+    },
+  });
+
+  return docs[0];
 }
 
 export async function actorFindOne(

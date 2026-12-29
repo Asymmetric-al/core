@@ -28,11 +28,21 @@ import type {
   BasePayload,
   CollectionSlug,
   PayloadRequest,
-  RequestContext,
   Where,
 } from "payload";
 
-const SERVICE_PORT = Symbol("asym.cms.service-port");
+import {
+  serviceContext,
+  isServicePortRequest as hasServiceMarker,
+} from "./service-context";
+
+export function isServicePortRequest(
+  req: Pick<PayloadRequest, "context"> | null | undefined,
+) {
+  return hasServiceMarker(req);
+}
+
+export { SERVICE_COMMANDS } from "./service-commands";
 
 type PayloadStore = Pick<
   BasePayload,
@@ -68,32 +78,6 @@ const pageVersionDocSchema = z.object({
   updatedAt: z.union([z.string(), z.date()]).nullish(),
   version: z.record(z.string(), payloadFieldValueSchema).nullish(),
 });
-
-function hasServicePortMarker(
-  value: RequestContext | undefined,
-): value is RequestContext & { [SERVICE_PORT]: boolean } {
-  return value !== undefined && SERVICE_PORT in value;
-}
-
-function serviceContext(): RequestContext {
-  const ctx: RequestContext = { _asymServicePort: true };
-
-  Object.defineProperty(ctx, SERVICE_PORT, {
-    value: true,
-    enumerable: true,
-    configurable: true,
-  });
-
-  return ctx;
-}
-
-export function isServicePortRequest(
-  req: Pick<PayloadRequest, "context"> | null | undefined,
-): boolean {
-  const context = req?.context;
-
-  return hasServicePortMarker(context) && context[SERVICE_PORT];
-}
 
 function errorText(cause: unknown): string {
   if (!isObjectValue(cause)) {
@@ -134,7 +118,7 @@ function errorText(cause: unknown): string {
   return parts.join(" ");
 }
 
-export function isUniqueViolation(cause: unknown): boolean {
+function isUniqueViolation(cause: unknown): boolean {
   const text = errorText(cause);
 
   return text.includes("code:23505") || /must be unique/i.test(text);
@@ -549,91 +533,95 @@ export async function deleteMediaRecord(
   }
 }
 
-export type ServiceWrite = {
-  collection: CollectionSlug;
-  data: JsonBodyObject;
-  draft?: boolean;
-};
-
-export async function serviceCreate(
+export async function readSitePresentation(
   payload: PayloadStore,
-  { collection, data, draft }: ServiceWrite,
-): Promise<ServiceDocument> {
-  const created = await payload.create({
-    collection,
-    context: serviceContext(),
-    data,
-    depth: 0,
-    draft,
-    overrideAccess: true,
+  siteId: string,
+) {
+  return await findOne(payload, "site-presentations", {
+    id: { equals: siteId },
   });
-
-  return payloadDocumentSchema.parse(created);
 }
 
-export async function serviceUpdate(
-  payload: PayloadStore,
-  { collection, data, draft, id }: ServiceWrite & { id: string },
-): Promise<ServiceDocument> {
-  const updated = await payload.update({
-    id,
-    collection,
-    context: serviceContext(),
-    data,
-    depth: 0,
-    draft,
-    overrideAccess: true,
-  });
-
-  return payloadDocumentSchema.parse(updated);
-}
-
-export async function serviceFind(
-  payload: PayloadStore,
-  {
-    collection,
-    where,
-    depth = 0,
-    draft,
-    req,
-  }: {
-    collection: CollectionSlug;
-    where?: Where;
-    depth?: number;
-    draft?: boolean;
-    req?: PayloadRequest;
-  },
-): Promise<ServiceDocument[]> {
-  if (req !== undefined && !isServicePortRequest(req)) {
+export async function readReferenceTargets(
+  req: PayloadRequest,
+  tenant: string,
+  collection: "site-presentations" | "media" | "pages" | "forms",
+  ids: readonly string[],
+) {
+  if (!isServicePortRequest(req)) {
     throw new Error(
-      "The service port joins only a request it made; a person's request never becomes a service read.",
+      "The reference guard reads as the service only for a request the service port made.",
     );
   }
 
-  const { docs } = await payload.find({
+  const { docs } = await req.payload.find({
     collection,
-    context: serviceContext(),
-    depth,
-    draft,
+    context: req.context,
+    depth: 0,
     limit: 0,
+    pagination: false,
+    req,
+    overrideAccess: true,
+    select:
+      collection === "pages" || collection === "forms"
+        ? { tenant: true, site: true }
+        : { tenant: true },
+    where: { and: [{ tenant: { equals: tenant } }, { id: { in: [...ids] } }] },
+  });
+
+  return docs;
+}
+
+async function serviceMatches(
+  req: PayloadRequest,
+  options: {
+    collection: "pages" | "navigation";
+    where: Where;
+    draft?: boolean;
+  },
+) {
+  if (!isServicePortRequest(req)) {
+    throw new Error(
+      "The service port reads as the service only for a request it made.",
+    );
+  }
+
+  const { docs } = await req.payload.find({
+    ...options,
+    context: req.context,
+    depth: 0,
+    limit: 2,
     overrideAccess: true,
     pagination: false,
     req,
-    where,
   });
 
   return docs.map((doc) => payloadDocumentSchema.parse(doc));
 }
 
-export async function serviceDelete(
-  payload: PayloadStore,
-  { collection, id }: { collection: CollectionSlug; id: string },
-): Promise<void> {
-  await payload.delete({
-    id,
-    collection,
-    context: serviceContext(),
-    overrideAccess: true,
+export async function readPagesToPlace(
+  req: PayloadRequest,
+  where: Where,
+  draft: boolean,
+) {
+  return await serviceMatches(req, { collection: "pages", where, draft });
+}
+
+export async function readMenuForPurpose(
+  req: PayloadRequest,
+  menu: { tenant: string; site: string; purpose: "primary" | "footer" },
+) {
+  const { tenant, site, purpose } = menu;
+
+  return await serviceMatches(req, {
+    collection: "navigation",
+    where: {
+      and: [
+        { tenant: { equals: tenant } },
+        { site: { equals: site } },
+        { purpose: { equals: purpose } },
+      ],
+    },
   });
 }
 
@@ -1200,7 +1188,13 @@ export async function readPublishDocuments(
     navigationDoc = row;
   }
 
-  const tenantMedia = await serviceFind(payload, {
+  const { docs: tenantMedia } = await payload.find({
+    context: serviceContext(),
+    depth: 0,
+    limit: 0,
+    pagination: false,
+    overrideAccess: true,
+    select: { alt: true },
     collection: "media",
     where: { tenant: { equals: tenant } },
   });
@@ -1244,8 +1238,10 @@ export async function readPublishDocuments(
   const mediaAltById = new Map<string, string>();
 
   for (const item of tenantMedia) {
-    if (isString(item.alt)) {
-      mediaAltById.set(item.id.toLowerCase(), item.alt);
+    const id = idOf(item.id);
+
+    if (id && isString(item.alt)) {
+      mediaAltById.set(id.toLowerCase(), item.alt);
     }
   }
 

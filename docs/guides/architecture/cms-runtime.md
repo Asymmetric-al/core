@@ -92,9 +92,13 @@ A page save that fails is shown, repeated and guarded. `web-studio-save-status.t
 
 When a staff session expires while a page has unsaved text, the page is covered and keeps that text for the same person ([ADR 0011](../../../packages/auth/docs/adr/0011-document-scope-guards.md), decision 10). The editor reports its unsaved text with `registerUnsavedWork`, because rich text, pickers and sections are not plain fields. Automatic saving stops as the page is covered, and a save that waited behind another one is not sent. After the same person has signed in again the editor says that the session ended before the latest changes were saved, and still asks before leaving. Nothing is sent until they press Save Draft. That save takes the usual queue and stale-save check, so it cannot replace a version saved in the meantime, and autosave goes on once it is accepted. A Publish, Withdraw or other change that met the end is not repeated either, and the page says that it may not have been saved. The publication state is only read, so a read of it that met the end is repeated after the same person is back. Another person, a sign-out or 12 hours wipe the page as before.
 
-Registration is collection-scoped via `admin.components.views` in each collection config. Pages, navigation and media have one list and one editor each, Web Studio's own; no setting brings Payload's back.
+Web Studio registers its lists and editors for pages, menus, forms and media in each collection's `admin.components.views`. Payload stores drafts and provides access checks, list state and the document form runtime, including Lexical, relationships and arrays. Core and Supabase own identity and permissions. Only a Core release can supply a public page.
 
-Payload implements CMS storage schema, bounded collection access, editor list state and the document form runtime (including Lexical, relationships and arrays). Supabase and the Core permission services remain the human identity/access authority; Payload editor status is not the adopted Phase 22–24 public release or serving authority. The native shell currently owns the **default** list/edit surfaces; nested document subviews such as versions/API/live-preview still use stock Payload routing/components unless a collection-specific wrapper is added later.
+`apps/admin/src/cms/web-studio-operations.ts` names the pages and REST operations that staff can use. Both page rendering and metadata check the page list. Only pages have version views. The draft preview has its own route and checks. After the organization, origin and lock checks, an unlisted REST operation returns the same 404 whether Payload knows it or not. The warning records the method and status only. The provider contract test accounts for the other routes in the sanitized configuration, including the internal collections and Next.js adapter. Server functions have a separate list in `web-studio-server-function.ts`.
+
+Payload's cookie check applies to its local sign-in strategy. Web Studio uses Core sign-in, so writes also need proof of same origin. The route checks Origin first, then Sec-Fetch-Site when Origin is absent, then the Referer origin if both headers are absent. A write without evidence is refused.
+
+List pages redirect once when a bookmark needs nested filter groups. The list drawer applies the same grouping before rendering. This keeps rows, totals, selection and bulk actions on the same filter.
 
 The Web Studio shell renders inside the Payload `(payload)` layout. `MCShell`
 (`apps/admin/app/mc-shell.tsx`) skips its own chrome for `/web-studio` paths, so
@@ -119,18 +123,21 @@ do not wrap Web Studio views in the Mission Control shell a second time.
 
 - Tenant context is the assignment the strategy resolved (`apps/admin/src/cms/access/tenant-context.ts`); only an actor holding `web_studio.edit` edits.
 - Collection access is deny-by-default and scoped to the selected organization's tenant for every actor; a foreign `tenant` on create or a changed `tenant` on update is refused, not rewritten, and a reference to another tenant's Site, page or media is refused with its field path.
-- Two ports carry every Local API call: `apps/admin/src/cms/ports/actor-port.ts` (access on, the user, a tenant condition) and `apps/admin/src/cms/ports/service-port.ts`, the only module that passes `overrideAccess: true`. The CI gate `bun run verify:cms-override-inventory` fails on any `overrideAccess: true` or direct `payload.db.*` elsewhere in `apps/` and `packages/`, outside the lock-access read and the release's pool verdict (`apps/admin/src/cms/payload-pool-verdict.ts`, one connection checked out of Payload's own pool for the session-role check).
-- The gate also fails an import of the service port by a module not in `SERVICE_PORT_CALLERS`: a static or dynamic import, a `require`, a re-export, a relative specifier resolved against the importing file (a sibling in `ports/` included), and a specifier written as a concatenation or a template of string literals (#2839).
+- `apps/admin/src/cms/ports/actor-port.ts` passes the editor and request with access checks on. Queries use the selected organization. Single records and versions also have their own checks. Locks have no tenant field, so lock access checks the linked document.
+- `apps/admin/src/cms/ports/service-port.ts` provides named operations for internal work. `SERVICE_COMMANDS` in the adjacent `service-commands.ts` records the purpose, data, source of authority, repeat behavior and callers for each operation. It supplies the verifier's `SERVICE_PORT_CALLERS`. General fixture reads and writes live in `fixture-port.ts`. The running application cannot import it.
+- `bun run verify:cms-override-inventory` checks direct Local API calls, access overrides, database calls and port imports. The runtime exceptions are the documented lock reads in `document-locks.ts` and the connection role check in `payload-pool-verdict.ts`. The verifier counts offline qualification calls separately.
 - `scripts/verify/cms-public-sole-entry.mjs` rejects donor public routes that read the CMS schema or call the retired HTTP endpoints.
+
+**28 December 2026.** Publishing is the registered non-interactive command. The editor requests a short-lived intent. The system supplies its ID and exact publication inputs to `fulfil_site_publish`, which rechecks the assignment, Site, version and expected head before committing. Web Studio has no separate scheduled worker. The first release needs none, and adding one would require the Phase 12 staff-access owner's contract for registered service purposes.
 
 ### What the override gate cannot see
 
 `scripts/verify/cms-override-inventory.mjs` reads each file's syntax tree alone, so it cannot see:
 
 - options passed through parameters or helpers: an options object built in one function and handed to a Local API call in another;
-- port functions passed on as values: a listed caller that hands `serviceFind` or another port function to a module that is not listed;
+- port functions passed on as values: a listed caller that hands a port function to a module that is not listed;
 - computed keys outside a Local API call: a computed key in an object that later reaches a call (it fails only a computed key written in a call's own options, for every method Payload's Local API has, `jobs.queue`, `renameFile`, `validate` and `validateGlobal` included);
-- computed import paths: a specifier built at run time, such as `cms:qualify`'s `fromAdmin("src", "cms", "ports", "service-port.ts")` (`scripts/cms/lib/payload-qualification-body.mjs`), whose overrides the gate's allowlist counts instead.
+- computed import paths: a specifier built at run time, such as `cms:qualify`'s `fromAdmin("src", "cms", "ports", "fixture-port.ts")` (`scripts/cms/lib/payload-qualification-body.mjs`), whose overrides the gate's allowlist counts instead.
 
 Review covers these; the gate keeps the literal cases out.
 

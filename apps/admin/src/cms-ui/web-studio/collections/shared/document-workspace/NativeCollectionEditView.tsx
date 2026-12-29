@@ -226,7 +226,6 @@ function resolveNativeCollectionEditModel({
   data,
   documentId,
   hasSavePermission,
-  isLivePreviewEnabled,
   previewSupported,
   publicPreviewURL,
   studioCollection,
@@ -238,7 +237,6 @@ function resolveNativeCollectionEditModel({
   data: JsonBodyObject | null | undefined;
   documentId: string | null;
   hasSavePermission: boolean | undefined;
-  isLivePreviewEnabled: boolean | undefined;
   previewSupported: boolean;
   publicPreviewURL: string | null;
   studioCollection: WebStudioCollectionSlug;
@@ -275,15 +273,10 @@ function resolveNativeCollectionEditModel({
       ? `${studioConfig.listPath}/${encodeURIComponent(documentId)}`
       : null;
 
-  const apiHref = documentPath ? `${documentPath}/api` : null;
-
   const versionsHref =
     studioConfig.hasVersions && documentPath
       ? `${documentPath}/versions`
       : null;
-
-  const livePreviewHref =
-    isLivePreviewEnabled && documentPath ? `${documentPath}/preview` : null;
 
   const inspectorItems = buildNativeInspectorItems({
     data,
@@ -298,12 +291,10 @@ function resolveNativeCollectionEditModel({
       : null;
 
   return {
-    apiHref,
     authenticatedPreviewURL,
     documentPath,
     heading,
     inspectorItems,
-    livePreviewHref,
     mediaPreviewUrl,
     publicPreviewURL,
     readOnly,
@@ -468,9 +459,7 @@ function NativeCollectionEditHeader({
 }
 
 function NativeCollectionEditActions({
-  apiHref,
   documentPath,
-  livePreviewHref,
   onOpenSettings,
   pinToggle,
   previewLinks,
@@ -478,9 +467,7 @@ function NativeCollectionEditActions({
   versionCount,
   versionsHref,
 }: {
-  apiHref: string | null;
   documentPath: string | null;
-  livePreviewHref: string | null;
   onOpenSettings: () => void;
   pinToggle?: ReactNode;
   previewLinks?: ReactNode;
@@ -498,10 +485,6 @@ function NativeCollectionEditActions({
           count: versionCount,
           current: false,
         }
-      : null,
-    apiHref ? { href: apiHref, label: "API", current: false } : null,
-    livePreviewHref
-      ? { href: livePreviewHref, label: "Live preview", current: false }
       : null,
   ].filter((view) => view !== null);
 
@@ -1222,8 +1205,7 @@ function NativeCollectionEditor({
 
   const documentData = isJsonBodyRecord(data) ? data : null;
 
-  const { isLivePreviewEnabled, previewURL, setPreviewURL } =
-    useLivePreviewContext();
+  const { previewURL, setPreviewURL } = useLivePreviewContext();
 
   const { getPreference } = usePreferences();
 
@@ -1297,7 +1279,6 @@ function NativeCollectionEditor({
     data: documentData,
     documentId,
     hasSavePermission,
-    isLivePreviewEnabled,
     previewSupported,
     publicPreviewURL,
     studioCollection,
@@ -1350,9 +1331,7 @@ function NativeCollectionEditor({
                 <span ref={setPublishTarget} className="contents" />
                 {documentActions}
                 <NativeCollectionEditActions
-                  apiHref={model.apiHref}
                   documentPath={model.documentPath}
-                  livePreviewHref={model.livePreviewHref}
                   onOpenSettings={() => setSettingsOpen(true)}
                   pinToggle={
                     collectionSlug && pinDocumentId !== null ? (

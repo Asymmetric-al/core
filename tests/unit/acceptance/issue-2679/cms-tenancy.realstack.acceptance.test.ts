@@ -237,9 +237,9 @@ describe.skipIf(!ADMIN_URL)(
           "/web-studio/api/pages/versions?limit=0&depth=0",
         );
 
-        expect(restList.status).toBe(200);
-        const restIds = readDocs(restList.json?.docs).map(readRowId);
-        expect(restIds).not.toContain(bVersion);
+        expect(restList.status).toBe(404);
+        expect(restList.json).toEqual({ message: "Route not found" });
+        expect(JSON.stringify(restList.json)).not.toContain(bVersion);
 
         const restRestore = await s.restAs(
           editorA,
@@ -2200,7 +2200,7 @@ describe.skipIf(!ADMIN_URL)(
         it("in bulk: PATCH ?where[id][equals]=…&draft=true&unpublishAllLocales=true updates no page, and the published snapshot and the page are unchanged", async () => {
           const state = await publishedWithSnapshot();
 
-          const response = await s.restAs(
+          const response = await s.providerRestAs(
             editorA,
             "PATCH",
             `/web-studio/api/pages?where[id][equals]=${state.live.id}&draft=true&unpublishAllLocales=true`,

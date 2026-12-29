@@ -642,7 +642,7 @@ export async function restTitles(
 export async function deleteDocument(
   page: Page,
   baseURL: string,
-  collection: "pages" | "navigation",
+  collection: "pages" | "navigation" | "forms",
   id: string,
   { maxRetries = 0 }: { maxRetries?: number } = {},
 ) {

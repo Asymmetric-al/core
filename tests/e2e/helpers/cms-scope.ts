@@ -126,6 +126,25 @@ const list = z.object({
   totalDocs: z.number(),
 });
 
+const placements = z.object({ menus: z.array(z.object({ id: z.guid() })) });
+
+function readPlacements(
+  page: Page,
+  { siteId, pageId }: { siteId: string; pageId: string },
+  menuId?: string,
+) {
+  const query = new URLSearchParams({ siteId, pageId });
+
+  if (menuId) {
+    query.set("menuId", menuId);
+  }
+
+  return page.request.get(`${api}/web-studio/menu-placements?${query}`, {
+    headers: NO_IDLE_CONNECTION,
+    maxRedirects: 0,
+  });
+}
+
 export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
   const { tenantId } = sites[0];
   const allSites = Object.values(scopeSites());
@@ -133,7 +152,6 @@ export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
 
   for (const [collection, key] of [
     ["pages", "pageId"],
-    ["navigation", "menuId"],
     ["media", "mediaId"],
     ["site-presentations", "siteId"],
   ] as const) {
@@ -159,7 +177,7 @@ export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
         sites.map((site) => ({
           id: site[key],
           tenant: tenantId,
-          site: key === "pageId" || key === "menuId" ? site.siteId : undefined,
+          site: key === "pageId" ? site.siteId : undefined,
         })),
       ),
     );
@@ -184,6 +202,17 @@ export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
       docs: [{ id: site.pageId, site: site.siteId, tenant: tenantId }],
       totalDocs: 1,
     });
+
+    const menus = await readPlacements(page, site);
+    expect(menus.status()).toBe(200);
+
+    const visible = new Set(
+      placements.parse(await menus.json()).menus.map((menu) => menu.id),
+    );
+
+    expect(
+      allSites.map((item) => item.menuId).filter((id) => visible.has(id)),
+    ).toEqual([site.menuId]);
   }
 }
 
@@ -659,7 +688,6 @@ export async function expectSameAbsence(
 
   for (const [collection, id] of [
     ["pages", site.pageId],
-    ["navigation", site.menuId],
     ["media", site.mediaId],
   ] as const) {
     const open = (page: Page, docId: string) =>
@@ -674,6 +702,36 @@ export async function expectSameAbsence(
     const status = donor ? 403 : 404;
     expect(await refusal(await open(other, id), site, status)).toEqual(
       await refusal(await open(other, missing), site, status),
+    );
+  }
+
+  const ownMenu = await readPlacements(owner, site);
+  expect(ownMenu.status()).toBe(200);
+  expect(
+    placements.parse(await ownMenu.json()).menus.map((menu) => menu.id),
+  ).toContain(site.menuId);
+
+  const outside = donor ? 403 : 404;
+  const absent = { siteId: missing, pageId: missing };
+  expect(
+    await refusal(
+      await readPlacements(other, site, site.menuId),
+      site,
+      outside,
+    ),
+  ).toEqual(
+    await refusal(await readPlacements(other, absent, missing), site, outside),
+  );
+
+  if (ownSite) {
+    expect(
+      await refusal(
+        await readPlacements(other, ownSite, site.menuId),
+        site,
+        404,
+      ),
+    ).toEqual(
+      await refusal(await readPlacements(other, ownSite, missing), site, 404),
     );
   }
 
@@ -867,10 +925,7 @@ export async function expectStaleTabRefused(
   expect(storedState(site)).toEqual(before);
 }
 
-const preferencesSchema = z.object({
-  docs: z.array(z.object({ key: z.string(), value: z.unknown() })),
-  hasNextPage: z.literal(false),
-});
+const preferenceKeys = z.array(z.string().regex(/^[\w-][\w.-]*$/));
 
 export async function expectNoCarryOver(
   page: Page,
@@ -908,22 +963,31 @@ export async function expectNoCarryOver(
     }
   }
 
-  const preferences = await page.request.get(
-    `${api}/payload-preferences?limit=100&depth=0`,
-    { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
+  const storedKeys = preferenceKeys.parse(
+    queryJson(
+      "select coalesce(json_agg(distinct key),'[]') from cms.payload_preferences",
+    ),
   );
 
-  expect(preferences.status()).toBe(200);
-  const preferenceText = await preferences.text();
-  expect(preferenceText).not.toContain(title);
-  expect(preferenceText).not.toContain(fromSite.marker);
-  const parsedPreferences = preferencesSchema.parse(JSON.parse(preferenceText));
+  for (const key of new Set([
+    "pinned-documents",
+    "recently-viewed",
+    ...storedKeys,
+  ])) {
+    const preference = await page.request.get(
+      `${api}/payload-preferences/${key}`,
+      { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
+    );
 
-  const otherPreferences = parsedPreferences.docs.filter(
-    (doc) => doc.key !== "recently-viewed",
-  );
+    expect(preference.status(), key).toBe(200);
+    const text = await preference.text();
+    expect(text, key).not.toContain(title);
+    expect(text, key).not.toContain(fromSite.marker);
 
-  expect(JSON.stringify(otherPreferences)).not.toContain(fromSite.pageId);
+    if (key !== "recently-viewed") {
+      expect(text, key).not.toContain(fromSite.pageId);
+    }
+  }
 
   const browserStorage = JSON.stringify(
     await page.evaluate(() => [

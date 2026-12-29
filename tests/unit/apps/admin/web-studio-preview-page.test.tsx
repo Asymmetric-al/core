@@ -408,6 +408,7 @@ beforeEach(async () => {
   await installSession();
   fixture.findByID.mockResolvedValue({
     id: "page-1",
+    tenant: TA,
     title: "About our work",
     _status: "draft",
     layout: [
@@ -590,6 +591,7 @@ describe("Web Studio private preview page", () => {
 
     const draft = (...actions: [label: string, href: string][]) => ({
       id: "page-1",
+      tenant: TA,
       title: "School",
       family: "project",
       fundId: FUND,
@@ -875,6 +877,7 @@ describe("Web Studio private preview page", () => {
     ])("shows %s", async (label, payloadStatus, head, answer) => {
       fixture.findByID.mockResolvedValue({
         id: LIVE_PAGE,
+        tenant: TA,
         title: "About",
         _status: payloadStatus,
       });
@@ -922,6 +925,7 @@ describe("Web Studio private preview page", () => {
 
     fixture.findByID.mockResolvedValue({
       id: "page-1",
+      tenant: TA,
       title: "Every block",
       _status: "draft",
       layout: examples.map(({ block }) => block),
@@ -947,6 +951,7 @@ describe("Web Studio private preview page", () => {
 
     fixture.findByID.mockResolvedValue({
       id: "page-1",
+      tenant: TA,
       title: "Every block",
       _status: "draft",
       layout,
@@ -995,6 +1000,7 @@ describe("Web Studio private preview page", () => {
   it("does not warn about an empty Body text editor under a section", async () => {
     fixture.findByID.mockResolvedValue({
       id: "page-1",
+      tenant: TA,
       title: "Library",
       legacyContentFallback: true,
       content: {
@@ -1017,6 +1023,7 @@ describe("Web Studio private preview page", () => {
     async (legacyContentFallback) => {
       fixture.findByID.mockResolvedValue({
         id: "page-1",
+        tenant: TA,
         title: "Library",
         legacyContentFallback,
         content: { root: { type: "root", children: [video] } },
@@ -1047,6 +1054,7 @@ describe("Web Studio private preview page", () => {
   it("explains how to include Body text when the setting is off and there are no sections", async () => {
     fixture.findByID.mockResolvedValue({
       id: "page-1",
+      tenant: TA,
       title: "Library",
       legacyContentFallback: false,
       content: { root: { type: "root", children: [video] } },
@@ -1066,6 +1074,7 @@ describe("Web Studio private preview page", () => {
 
       fixture.findByID.mockResolvedValue({
         id: "page-1",
+        tenant: TA,
         title: "Library",
         _status: "draft",
         ...(placement === "body"
@@ -1114,6 +1123,7 @@ describe("Web Studio private preview page", () => {
   it("distinguishes an unsupported section from an empty draft", async () => {
     fixture.findByID.mockResolvedValue({
       id: "page-1",
+      tenant: TA,
       title: "Empty",
       _status: "draft",
       layout: [{ blockType: "carousel", headline: "Unknown" }],
@@ -1124,6 +1134,7 @@ describe("Web Studio private preview page", () => {
     cleanup();
     fixture.findByID.mockResolvedValue({
       id: "page-1",
+      tenant: TA,
       title: "Empty",
       _status: "draft",
       layout: [],
@@ -1146,21 +1157,25 @@ describe("Web Studio private preview page", () => {
     expect(fixture.findByID).not.toHaveBeenCalled();
   });
 
-  it("answers a missing or withheld record with the segment's not-found view, rendering nothing of it", async () => {
-    fixture.findByID.mockResolvedValue(null);
+  it.each([null, { id: "page-1", tenant: USER, title: "Other organization" }])(
+    "answers a missing or withheld record %j with the segment's not-found view, rendering nothing of it",
+    async (record) => {
+      fixture.findByID.mockResolvedValue(record);
 
-    await expect(renderPreview()).rejects.toMatchObject({
-      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
-    });
-    expect(fixture.findByID).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "page-1", overrideAccess: false }),
-    );
-    expect(screen.queryByText("Private preview")).toBeNull();
-  });
+      await expect(renderPreview()).rejects.toMatchObject({
+        digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+      });
+      expect(fixture.findByID).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "page-1", overrideAccess: false }),
+      );
+      expect(screen.queryByText("Private preview")).toBeNull();
+    },
+  );
 
   it("still renders the draft preview when the optional ancestor trail lookup fails", async () => {
     fixture.findByID.mockResolvedValue({
       id: "page-child",
+      tenant: TA,
       title: "Team",
       slug: "team",
       site: ROW,

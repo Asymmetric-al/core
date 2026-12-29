@@ -28,10 +28,8 @@
  */
 import { z } from "zod";
 import { isObjectValue } from "../../../../packages/auth/guards";
-import type {
-  ServiceWrite,
-  PrincipalLinkRow,
-} from "../../../../apps/admin/src/cms/ports/service-port";
+import type { ServiceWrite } from "../../../../apps/admin/src/cms/ports/fixture-port";
+import type { PrincipalLinkRow } from "../../../../apps/admin/src/cms/ports/service-port";
 import { readRequiredRow } from "../../../fixtures/pg-results";
 import { readRow, readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
@@ -93,6 +91,7 @@ describe.skipIf(!ADMIN_URL)(
     // Round 3 (CR6): an administrator whose selected organization is A.
     let adminOfA: Editor;
     let documentOfA: Doc;
+    let provider: (request: Request) => Promise<Response>;
     let rest: Record<"GET" | "POST" | "PATCH" | "DELETE", RouteHandler>;
     let createE2EAuthCookieValue: typeof import("../../../../packages/auth/e2e-auth").createE2EAuthCookieValue;
     let e2eCookieName: string;
@@ -102,7 +101,9 @@ describe.skipIf(!ADMIN_URL)(
       assignmentId: string;
     }) => Promise<{ name: string; value: string }>;
 
-    let service: typeof import("../../../../apps/admin/src/cms/ports/service-port");
+    let service: typeof import("../../../../apps/admin/src/cms/ports/service-port") &
+      typeof import("../../../../apps/admin/src/cms/ports/fixture-port");
+
     const HOME = { label: "Home", href: "https://example.org/" };
 
     beforeAll(async () => {
@@ -137,9 +138,13 @@ describe.skipIf(!ADMIN_URL)(
       // The navigation form renders no custom component, so an empty import
       // map serves; the full one pulls Payload's stylesheets into Node.
       payload = await payloadModule.getPayload({ config, importMap: {} });
+      provider = (request) =>
+        payloadModule.handleEndpoints({ config, request });
 
-      service =
-        await import("../../../../apps/admin/src/cms/ports/service-port");
+      service = {
+        ...(await import("../../../../apps/admin/src/cms/ports/service-port")),
+        ...(await import("../../../../apps/admin/src/cms/ports/fixture-port")),
+      };
 
       const make = async (
         collection: ServiceWrite["collection"],
@@ -783,19 +788,21 @@ describe.skipIf(!ADMIN_URL)(
         const before = await locksOn(documentOfA);
         expect(before).toHaveLength(1);
 
-        const createResponse = await rest.POST(
-          await fromOtherOrganization(
-            "POST",
-            "/web-studio/api/payload-locked-documents",
-            {
-              document: { relationTo: "navigation", value: documentOfA.id },
-              user: { relationTo: "principal-links", value: editorA1.id },
-            },
-          ),
-          { params: Promise.resolve({ slug: [LOCKS] }) },
+        const create = await fromOtherOrganization(
+          "POST",
+          "/web-studio/api/payload-locked-documents",
+          {
+            document: { relationTo: "navigation", value: documentOfA.id },
+            user: { relationTo: "principal-links", value: editorA1.id },
+          },
         );
 
-        expect(createResponse.status).toBe(403);
+        const createResponse = await rest.POST(create.clone(), {
+          params: Promise.resolve({ slug: [LOCKS] }),
+        });
+
+        expect(createResponse.status).toBe(404);
+        await expect(provider(create)).resolves.toMatchObject({ status: 403 });
 
         const listed = await rest.GET(
           await fromOtherOrganization(
@@ -846,7 +853,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(postResponse.status).toBe(404);
         await expect(postResponse.json()).resolves.toEqual({
-          message: 'Route not found "/web-studio/api/graphql"',
+          message: "Route not found",
         });
 
         const getResponse = await rest.GET(
@@ -856,7 +863,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(getResponse.status).toBe(404);
         await expect(getResponse.json()).resolves.toEqual({
-          message: 'Route not found "/web-studio/api/graphql"',
+          message: "Route not found",
         });
         await expect(locksOn(documentOfA)).resolves.toEqual(before);
       });

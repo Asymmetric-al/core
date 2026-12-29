@@ -20,6 +20,7 @@ import {
   coreSession,
   fakePayload,
   LATEST_PAGE,
+  TENANT,
 } from "./web-studio-dashboard-payload";
 
 import { WEB_STUDIO_COLLECTIONS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
@@ -202,7 +203,9 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
         .find((collection) => collection.slug === "pages"),
     ).toMatchObject({ total: 14, editorsOnly: 11, editorsOnlyFailed: false });
     expect(
-      fixture.count.mock.calls.flatMap(([{ where }]) => (where ? [where] : [])),
+      fixture.count.mock.calls.flatMap(([{ where }]) =>
+        where?.and ? [where.and[0]] : [],
+      ),
     ).toEqual([{ id: { not_in: [LATEST_PAGE, OTHER_PAGE, APPEAL_PAGE] } }]);
     expect(data.pagesToCheck).toEqual({
       items: [
@@ -243,7 +246,9 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
         .find((collection) => collection.slug === "pages"),
     ).toMatchObject({ total: 14, editorsOnly: 11, editorsOnlyFailed: false });
     expect(
-      fixture.count.mock.calls.flatMap(([{ where }]) => (where ? [where] : [])),
+      fixture.count.mock.calls.flatMap(([{ where }]) =>
+        where?.and ? [where.and[0]] : [],
+      ),
     ).toEqual([{ id: { not_in: [LATEST_PAGE, OTHER_PAGE, APPEAL_PAGE] } }]);
     expect(data.pagesToCheck).toEqual({
       items: [],
@@ -272,7 +277,10 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       collection: "pages",
       overrideAccess: false,
       req: fixture.req,
-      where: { id: { not_in: [OTHER_PAGE] } },
+      user: fixture.req.user,
+      where: {
+        and: [{ id: { not_in: [OTHER_PAGE] } }, { tenant: { equals: TENANT } }],
+      },
     });
   });
 
@@ -397,7 +405,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
   );
 
   it("shows the true empty state only after successful recent reads", async () => {
-    const fixture = await fakePayload({ anonymous: true });
+    const fixture = await fakePayload();
     fixture.find.mockResolvedValue(fixture.emptyPage);
 
     const data = await loadWebStudioDashboardData({
@@ -809,10 +817,15 @@ describe("AL-2671 FR-82: pages a worker restriction took down", () => {
       ([args]) => args,
     );
 
+    expect(calls.length).toBeGreaterThan(0);
     expect(calls.length).toBeLessThanOrEqual(READS_PER_LOAD);
 
     for (const args of calls) {
       expect(args.req).toBe(fixture.req);
+      expect(args.user).toBe(fixture.req.user);
+      expect(args.where?.and ?? [args.where]).toContainEqual({
+        tenant: { equals: TENANT },
+      });
       expect(args.overrideAccess).toBe(false);
     }
   });
@@ -903,10 +916,15 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
       ([args]) => args,
     );
 
+    expect(calls.length).toBeGreaterThan(0);
     expect(calls.length).toBeLessThanOrEqual(READS_PER_LOAD);
 
     for (const args of calls) {
       expect(args.req).toBe(fixture.req);
+      expect(args.user).toBe(fixture.req.user);
+      expect(args.where?.and ?? [args.where]).toContainEqual({
+        tenant: { equals: TENANT },
+      });
       expect(args.overrideAccess).toBe(false);
     }
   });

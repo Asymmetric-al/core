@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 
 import { isPlainObject, isString } from "../../../../lib/value-guards";
+import { actorCount, actorFindResult } from "../../../cms/ports/actor-port";
 import { payloadFieldValueSchema } from "../../../cms/ports/payload-doc-schema";
 import { openCoreSession } from "../../../cms/tenancy/core-session";
 import {
@@ -201,12 +202,7 @@ async function countEditorsOnlyPages(
   }
 
   return await countOrNull(payload, "editors-only page count", () =>
-    payload.count({
-      collection: "pages",
-      overrideAccess: false,
-      req,
-      where: { id: { not_in: published } },
-    }),
+    actorCount(req, "pages", { id: { not_in: published } }),
   );
 }
 
@@ -248,13 +244,12 @@ async function loadPagesToCheck(
     const titleField =
       payload.collections.pages?.config?.admin?.useAsTitle ?? "id";
 
-    const result = await payload.find({
+    const result = await actorFindResult(req, {
       collection: "pages",
       depth: 0,
       draft: true,
       limit: PAGES_TO_CHECK_LIMIT,
-      overrideAccess: false,
-      req,
+      pagination: true,
       sort: "-updatedAt",
       where: { id: { in: [...toCheck.keys()] } },
     });
@@ -315,13 +310,11 @@ async function loadTakenDown(
         const titleField =
           payload.collections[slug]?.config?.admin?.useAsTitle ?? "id";
 
-        const result = await payload.find({
+        const result = await actorFindResult(req, {
           collection: slug,
           depth: 0,
           draft: hasDrafts(payload, slug),
-          overrideAccess: false,
           pagination: false,
-          req,
           select: { [titleField]: true },
           where: { id: { in: ids } },
         });
@@ -390,14 +383,12 @@ async function loadRecent({
         payload.collections[collection.slug]?.config?.admin?.useAsTitle ?? "id";
 
       try {
-        const result = await payload.find({
+        const result = await actorFindResult(req, {
           collection: collection.slug,
           depth: 0,
           draft: hasDrafts(payload, collection.slug),
           limit: RECENT_LIMIT,
-          overrideAccess: false,
           pagination: false,
-          req,
           sort: "-updatedAt",
         });
 
@@ -462,12 +453,7 @@ export async function loadWebStudioDashboardData(
             const totalCount = countOrNull(
               payload,
               `${collection.slug} count`,
-              () =>
-                payload.count({
-                  collection: collection.slug,
-                  overrideAccess: false,
-                  req,
-                }),
+              () => actorCount(req, collection.slug),
             );
 
             const [total, editorsOnly] = await Promise.all([

@@ -6,7 +6,7 @@ import {
 } from "../../../lib/value-guards";
 
 import { actorFind } from "../ports/actor-port";
-import { lockMenuCreation, serviceFind } from "../ports/service-port";
+import { lockMenuCreation, readMenuForPurpose } from "../ports/service-port";
 import { CANONICAL_UUID } from "./reference-guard";
 import { idOf } from "./reference-id";
 import { navigationLinkLabel } from "./refusal";
@@ -113,7 +113,7 @@ export const uniqueMenuRule: DocumentRule = async ({
 
   const existing = asActor
     ? await actorFind(req, { collection: "navigation", where, limit: 1 })
-    : await serviceFind(req.payload, { collection: "navigation", where, req });
+    : await readMenuForPurpose(req, { tenant, site, purpose });
 
   return existing.length > 0
     ? [

@@ -63,8 +63,10 @@ export async function bootCmsStack() {
 
   const payload = await payloadModule.getPayload({ config, importMap: {} });
 
-  const service =
-    await import("../../../../apps/admin/src/cms/ports/service-port");
+  const service = {
+    ...(await import("../../../../apps/admin/src/cms/ports/service-port")),
+    ...(await import("../../../../apps/admin/src/cms/ports/fixture-port")),
+  };
 
   const actor = await import("../../../../apps/admin/src/cms/ports/actor-port");
 
@@ -178,7 +180,8 @@ export async function bootCmsStack() {
       req: { headers, user },
     });
 
-  const restAs = async (
+  const sendAs = async (
+    surface: "studio" | "provider",
     user: Person,
     method: CmsMethod,
     path: string,
@@ -244,11 +247,10 @@ export async function bootCmsStack() {
       .split("/")
       .filter(Boolean);
 
-    const handler = rest[method];
-
-    const response = await handler(request, {
-      params: Promise.resolve({ slug }),
-    });
+    const response =
+      surface === "provider"
+        ? await payloadModule.handleEndpoints({ config, request })
+        : await rest[method](request, { params: Promise.resolve({ slug }) });
 
     const text = await response.text();
     let json: JsonBodyObject | null = null;
@@ -332,7 +334,8 @@ export async function bootCmsStack() {
     page,
     navigation,
     reqFor,
-    restAs,
+    restAs: sendAs.bind(null, "studio"),
+    providerRestAs: sendAs.bind(null, "provider"),
     settle,
     created,
     cleanup,

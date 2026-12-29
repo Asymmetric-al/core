@@ -203,7 +203,12 @@ beforeEach(() => {
   state.findByID.mockImplementation(
     async ({ user }: { user: { tenantId: string } }) =>
       user.tenantId === TA
-        ? { id: "page-1", title: "Draft of the year", _status: "draft" }
+        ? {
+            id: "page-1",
+            tenant: TA,
+            title: "Draft of the year",
+            _status: "draft",
+          }
         : null,
   );
 });

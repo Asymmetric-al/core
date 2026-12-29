@@ -293,7 +293,13 @@ type GuardDoc = {
   site?: string | { id: string };
 };
 
-const principal = { id: "u", collection: "principal-links" };
+const principal = {
+  id: "u",
+  collection: "principal-links",
+  tenantId: "00000000-0000-4000-8000-0000000000a1",
+  assignmentId: "a",
+  staffRole: "development",
+};
 
 async function readingAs(
   docs: GuardDoc[],
@@ -325,7 +331,7 @@ describe("F2: the guard reads as the actor with overrideAccess false, and as the
   const tenant = "00000000-0000-4000-8000-0000000000a1";
 
   it("reads as the actor with overrideAccess: false and the actor as user", async () => {
-    const user = { id: "u", collection: "principal-links" };
+    const user = principal;
     const req = await readingAs([{ id: MEDIA, tenant }], user);
     const calls = vi.mocked(req.payload.find).mock.calls;
 

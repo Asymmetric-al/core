@@ -2,7 +2,7 @@
 
 import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { isValidElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToReadableStream } from "react-dom/server";
 import {
   afterEach,
   assert,
@@ -42,7 +42,9 @@ const SCOPE_B = {
 const state = vi.hoisted(() => ({
   signedIn: false,
   userReads: 0,
+  studioAvailable: true,
   order: new Array<string>(),
+  metadata: 0,
 }));
 
 const session = JSON.stringify({
@@ -66,7 +68,8 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () =>
     new Headers({
-      "x-asym-pathname": "/web-studio/collections/pages/7",
+      "x-asym-pathname":
+        "/web-studio/collections/pages/00000000-0000-4000-8000-000000000007",
       cookie: state.signedIn
         ? `__Host-sb-example-auth-token=base64-${Buffer.from(session).toString("base64url")}`
         : "",
@@ -124,7 +127,11 @@ vi.mock(
 
       return <p>Payload view</p>;
     },
-    generatePageMetadata: async () => ({}),
+    generatePageMetadata: async () => {
+      state.metadata += 1;
+
+      return {};
+    },
   }),
 );
 
@@ -151,9 +158,10 @@ vi.mock(
       return Object.assign(payload, {
         find: async () => ({ docs: [{ id: SCOPE_B.userId, email: null }] }),
         findByID: async () => ({
-          id: "7",
+          id: "00000000-0000-4000-8000-000000000007",
           _status: "draft",
           title: "Draft preview title",
+          tenant: SCOPE_B.tenantId,
           layout: [],
           content: null,
           summary: null,
@@ -163,7 +171,7 @@ vi.mock(
   }),
 );
 
-const { default: CatchAllPage } =
+const { default: CatchAllPage, generateMetadata } =
   await import("../../../../apps/admin/app/(payload)/web-studio/[[...segments]]/page");
 
 const { default: PreviewPage } =
@@ -173,7 +181,9 @@ const unexpected: unknown[] = [];
 
 beforeEach(() => {
   state.signedIn = false;
+  state.studioAvailable = true;
   state.order = [];
+  state.metadata = 0;
   state.userReads = 0;
   vi.stubEnv("E2E_AUTH_BYPASS", undefined);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -198,6 +208,13 @@ beforeEach(() => {
               state.order.push("gate");
             } else {
               assert.deepEqual(state.order, ["gate", "payload"]);
+
+              if (!state.studioAvailable) {
+                return Response.json(
+                  { message: "Temporarily unavailable" },
+                  { status: 503 },
+                );
+              }
             }
 
             return Response.json({ id: SCOPE_B.userId });
@@ -246,19 +263,28 @@ describe.each([
     "Payload's catch-all page",
     () =>
       CatchAllPage({
-        params: Promise.resolve({ segments: ["collections", "pages", "7"] }),
+        params: Promise.resolve({
+          segments: [
+            "collections",
+            "pages",
+            "00000000-0000-4000-8000-000000000007",
+          ],
+        }),
         searchParams: Promise.resolve({}),
       }),
-    "/web-studio/collections/pages/7",
+    "/web-studio/collections/pages/00000000-0000-4000-8000-000000000007",
     "Payload view",
   ],
   [
     "the draft preview",
     () =>
       PreviewPage({
-        params: Promise.resolve({ collection: "pages", id: "7" }),
+        params: Promise.resolve({
+          collection: "pages",
+          id: "00000000-0000-4000-8000-000000000007",
+        }),
       }),
-    "/web-studio/preview/pages/7",
+    "/web-studio/preview/pages/00000000-0000-4000-8000-000000000007",
     "Draft preview title",
   ],
 ])("%s", (_label, open, pathname, content) => {
@@ -303,5 +329,293 @@ describe.each([
     expect(provider.props.scope).toEqual(SCOPE_B);
     expect(provider.props.segment).toBe(WEB_STUDIO_SEGMENT);
     expect(renderToStaticMarkup(element.props.children)).toContain(content);
+  });
+});
+
+describe("Web Studio page admission", () => {
+  const page = (segments: string[]) => ({
+    params: Promise.resolve({ segments }),
+    searchParams: Promise.resolve({}),
+  });
+
+  it.each([
+    "forgot",
+    "reset/token",
+    "create-first-user",
+    "verify/token",
+    "logout-inactivity",
+    "unauthorized",
+    "collections/pages/00000000-0000-4000-8000-000000000007/api",
+    "collections/principal-links",
+    "collections/media/create",
+    "collections/navigation/7/versions",
+    "collections/pages/unknown",
+    "collections/pages/00000000-0000-4000-8000-000000000007/versions/7/extra",
+    "collections/pages/00000000-0000-4000-8000-000000000007%2Fapi",
+    "collections/pages//7",
+    "collections/Pages",
+    "collections/pages/..",
+    "globals/home",
+  ])("keeps %s out of the provider and its metadata", async (path) => {
+    state.signedIn = true;
+    const args = page(path.split("/"));
+    await expect(generateMetadata(args)).resolves.toMatchObject({
+      title: "Page not found",
+      robots: { index: false },
+    });
+    await expect(CatchAllPage(args)).rejects.toMatchObject({
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
+    expect(state.metadata).toBe(0);
+    expect(state.order).toEqual(["gate"]);
+  });
+
+  it.each([
+    "",
+    "account",
+    "templates",
+    "pages/new-from-template",
+    "collections/pages",
+    "collections/pages/create",
+    "collections/forms/create",
+    "collections/forms/00000000-0000-4000-8000-000000000007",
+    "collections/navigation/create",
+    "collections/media/00000000-0000-4000-8000-000000000007",
+    "collections/pages/00000000-0000-4000-8000-000000000007/versions",
+    "collections/pages/00000000-0000-4000-8000-000000000007/versions/00000000-0000-4000-8000-000000000008",
+  ])("renders the offered view %s", async (path) => {
+    state.signedIn = true;
+    const args = page(path ? path.split("/") : []);
+    await generateMetadata(args);
+    await CatchAllPage(args);
+    expect(state.metadata).toBe(1);
+    expect(state.order).toEqual(["gate", "payload"]);
+  });
+
+  it("uses the same page title for a direct visit to a missing address", async () => {
+    const { metadata } =
+      await import("../../../../apps/admin/app/(payload)/web-studio/[[...segments]]/not-found");
+
+    expect(metadata).toMatchObject({
+      title: "Page not found",
+      robots: { index: false },
+    });
+  });
+
+  const wanted = "/web-studio/collections/pages?sort=-updatedAt&page=3";
+
+  const enter = (redirect?: string | string[], path = "login") =>
+    CatchAllPage({
+      ...page([path]),
+      searchParams: Promise.resolve<Record<string, string | string[]>>(
+        redirect === undefined ? {} : { redirect },
+      ),
+    });
+
+  it("returns a staff member to the requested list with its query after signing in", async () => {
+    state.signedIn = true;
+    await expect(enter(wanted)).rejects.toMatchObject({
+      digest: `NEXT_REDIRECT;replace;${wanted};307;`,
+    });
+    expect(state.order).toEqual(["gate", "payload"]);
+    expect(state.userReads).toBe(2);
+  });
+
+  it.each([
+    undefined,
+    "//outside.example/",
+    "/web-studio/unknown",
+    "/web-studio/api/pages",
+    "/web-studio/login",
+    "/web-studio/logout",
+    "/web-studio/organization",
+    [wanted, wanted],
+  ])("falls back to the Studio home for %j", async (redirect) => {
+    state.signedIn = true;
+    await expect(enter(redirect)).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/web-studio;307;",
+    });
+    expect(state.order).toEqual(["gate", "payload"]);
+  });
+
+  it("keeps the existing sign-out destination", async () => {
+    state.signedIn = true;
+    await expect(enter(wanted, "logout")).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/web-studio;307;",
+    });
+    expect(state.order).toEqual(["gate"]);
+  });
+
+  it("stops the document layout before the editor on a temporary Studio read failure", async () => {
+    const { default: PayloadLayout } =
+      await import("../../../../apps/admin/app/(payload)/layout");
+
+    state.signedIn = true;
+    state.studioAvailable = false;
+
+    const render = await renderToReadableStream(
+      <PayloadLayout>
+        <p>Private draft</p>
+      </PayloadLayout>,
+    );
+
+    const screen = await new Response(render).text();
+    expect(screen).toContain("Web Studio can’t open right now");
+    expect(screen).toContain("Try again");
+    expect(screen).toContain("Back to Mission Control");
+    expect(screen).not.toContain("Private draft");
+    expect(state.order).toEqual(["gate", "payload"]);
+  });
+
+  it("stops on a failed Studio read and offers another try instead of returning to the dashboard", async () => {
+    state.signedIn = true;
+    state.studioAvailable = false;
+    const result = await enter(wanted);
+
+    if (
+      !isValidElement<Parameters<typeof WebStudioPageScope>[0]>(result) ||
+      result.type !== WebStudioPageScope
+    ) {
+      throw new TypeError("Expected a scoped recovery screen");
+    }
+
+    const message = renderToStaticMarkup(result.props.children);
+    expect(message).toContain("Web Studio can’t open right now");
+    expect(message).toContain("Try again");
+    expect(message).not.toContain("This account can’t open");
+    expect(state.order).toEqual(["gate", "payload"]);
+
+    state.studioAvailable = true;
+    state.userReads = 0;
+    state.order = [];
+    await expect(enter(wanted)).rejects.toMatchObject({
+      digest: `NEXT_REDIRECT;replace;${wanted};307;`,
+    });
+  });
+});
+
+describe("Studio list filters", () => {
+  it.each([
+    { equals: undefined },
+    { greater_than: new Date("2026-01-01T00:00:00Z") },
+  ])(
+    "preserves both drawer groups alongside a partly filled or dated condition %o",
+    async (field) => {
+      const { studioListArguments } =
+        await import("../../../../apps/admin/src/cms/web-studio-list-query");
+
+      const and = [{ title: { equals: "News" } }];
+      const or = [{ slug: { equals: "today" } }];
+      const query = { page: 1, where: { and, or, updatedAt: field } };
+      const args = { collectionSlug: "pages", query, drawerSlug: "pages" };
+      const call = { name: "render-list", args };
+      const grouped = studioListArguments(call);
+
+      expect(grouped).toStrictEqual({
+        ...call,
+        args: {
+          ...args,
+          query: {
+            page: 1,
+            where: { and: [{ and }, { or }, { updatedAt: field }] },
+          },
+        },
+      });
+
+      expect(studioListArguments(grouped)).toStrictEqual(grouped);
+      expect(query.where).toStrictEqual({ and, or, updatedAt: field });
+    },
+  );
+
+  it("keeps a scalar and repeated values beside bookmarked groups and redirects only once", async () => {
+    const { groupedListQuery } =
+      await import("../../../../apps/admin/src/cms/web-studio-list-query");
+
+    const query = groupedListQuery({
+      "where[and][0][title][equals]": "News",
+      "where[or][0][slug][in]": ["here", "there"],
+      "where[extra]": "1",
+      limit: "10",
+    });
+
+    const grouped = {
+      limit: "10",
+      "where[and][0][and][0][title][equals]": "News",
+      "where[and][1][or][0][slug][in][0]": "here",
+      "where[and][1][or][0][slug][in][1]": "there",
+      "where[and][2][extra]": "1",
+    };
+
+    expect(query).toBe(new URLSearchParams(grouped).toString());
+    expect(groupedListQuery(grouped)).toBeNull();
+  });
+
+  it("redirects the list once so the rows, count and selection keep both groups and all other parameters", async () => {
+    state.signedIn = true;
+    const params = Promise.resolve({ segments: ["collections", "pages"] });
+
+    const extra = {
+      page: "2",
+      sort: ["title", "-createdAt"],
+      next: "//outside.example",
+      limit: "25",
+    };
+
+    const searchParams = Promise.resolve({
+      ...extra,
+      "where[and][0][title][equals]": "Sons & daughters",
+      "where[or][0][id][in][0]": "a",
+      "where[or][0][id][in][1]": "b",
+    });
+
+    const query = new URLSearchParams();
+    query.append("page", "2");
+    query.append("sort", "title");
+    query.append("sort", "-createdAt");
+    query.append("next", "//outside.example");
+    query.append("limit", "25");
+
+    const grouped = {
+      "where[and][0][and][0][title][equals]": "Sons & daughters",
+      "where[and][1][or][0][id][in][0]": "a",
+      "where[and][1][or][0][id][in][1]": "b",
+    };
+
+    for (const [key, value] of Object.entries(grouped)) {
+      query.append(key, value);
+    }
+
+    await expect(CatchAllPage({ params, searchParams })).rejects.toMatchObject({
+      digest: `NEXT_REDIRECT;replace;/web-studio/collections/pages?${query};307;`,
+    });
+    expect(state.order).toEqual(["gate"]);
+    state.userReads = 0;
+    await CatchAllPage({
+      params,
+      searchParams: Promise.resolve({ ...extra, ...grouped }),
+    });
+    expect(state.order).toEqual(["gate", "gate", "payload"]);
+  });
+
+  it("keeps a drawer's nested single condition alongside its group, without changing other calls", async () => {
+    const { studioListArguments } =
+      await import("../../../../apps/admin/src/cms/web-studio-list-query");
+
+    const title = { title: { equals: "News" } };
+    const group = { or: [{ id: { equals: "a" } }] };
+
+    const args = {
+      collectionSlug: "pages",
+      query: { limit: 10, where: { and: [{ ...title, ...group }] } },
+    };
+
+    const call = { name: "render-list", args };
+    const expected = { and: [{ and: [title, group] }] };
+    expect(studioListArguments(call)).toEqual({
+      ...call,
+      args: { ...args, query: { limit: 10, where: expected } },
+    });
+    const other = { ...call, name: "form-state" };
+    expect(studioListArguments(other)).toBe(other);
   });
 });

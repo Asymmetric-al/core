@@ -42,7 +42,11 @@ import {
 } from "./publication-addresses";
 import { readPagePublication } from "./page-publication";
 import { readPayloadJsonBody } from "./payload-request-json";
-import { actorFind, requireEditingActor } from "./ports/actor-port";
+import {
+  actorFind,
+  actorLatestPageVersions,
+  requireEditingActor,
+} from "./ports/actor-port";
 import { firstFormSection, FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { readPublishDocuments } from "./ports/service-port";
 import {
@@ -1353,25 +1357,7 @@ function headsHandler({
 
     const latestVersion =
       docKind === "page" && isCallable(req.payload?.findVersions)
-        ? req.payload
-            .findVersions({
-              collection: "pages",
-              depth: 0,
-              limit: 1,
-              overrideAccess: false,
-              pagination: false,
-              req,
-              sort: "-updatedAt",
-              user: req.user,
-              where: {
-                and: [
-                  { parent: { equals: docId } },
-                  { latest: { equals: true } },
-                  { "version.tenant": { equals: actor.tenantId } },
-                  { "version.site": { equals: siteId } },
-                ],
-              },
-            })
+        ? actorLatestPageVersions(req, { id: docId, siteId })
             .then((result) => {
               const newest = result.docs[0];
 

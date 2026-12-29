@@ -18,6 +18,7 @@ import {
   switchOrganization,
   writeHeaders,
 } from "./helpers/web-studio";
+import { storedNavigation } from "./helpers/web-studio-records";
 
 import type { Client } from "pg";
 
@@ -26,11 +27,6 @@ const createdNavigationSchema = z.object({
     id: z.union([z.string(), z.number()]),
     updatedAt: z.string(),
   }),
-});
-
-const navigationDocSchema = z.object({
-  label: z.string(),
-  updatedAt: z.string(),
 });
 
 function requireDemoAdminTenantId(): string {
@@ -283,16 +279,7 @@ test.describe("@cms CMS publish flow guards", () => {
       expect(publishCalls).toBe(1);
       expect(saveRequests).toEqual([]);
 
-      const afterPublishRes = await page.request.get(
-        `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
-        { headers: NO_IDLE_CONNECTION },
-      );
-
-      expect(afterPublishRes.ok()).toBe(true);
-
-      const afterPublishDoc = navigationDocSchema.parse(
-        await afterPublishRes.json(),
-      );
+      const afterPublishDoc = await storedNavigation(documentId);
 
       expect(afterPublishDoc.label).toBe(originalLabel);
       expect(afterPublishDoc.updatedAt).toBe(originalUpdatedAt);
@@ -382,16 +369,7 @@ test.describe("@cms CMS publish flow guards", () => {
       ).toBeVisible();
       await expect(labelInput).toHaveValue(unsavedLabel);
 
-      const afterWithdrawRes = await page.request.get(
-        `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
-        { headers: NO_IDLE_CONNECTION },
-      );
-
-      expect(afterWithdrawRes.ok()).toBe(true);
-
-      const afterWithdrawDoc = navigationDocSchema.parse(
-        await afterWithdrawRes.json(),
-      );
+      const afterWithdrawDoc = await storedNavigation(documentId);
 
       expect(afterWithdrawDoc.label).toBe(originalLabel);
       expect(afterWithdrawDoc.updatedAt).toBe(originalUpdatedAt);

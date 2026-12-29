@@ -1012,6 +1012,15 @@ describe("AL-1347 Web Studio save receipts", () => {
         for (const value of [key, "bad"]) {
           await expect(
             s.restAs(ana, "POST", url, {}, { headers: { [KEY]: value } }),
+          ).resolves.toMatchObject({ status: 404 });
+          await expect(
+            s.providerRestAs(
+              ana,
+              "POST",
+              url,
+              {},
+              { headers: { [KEY]: value } },
+            ),
           ).resolves.toMatchObject({ status: 403 });
         }
       }
@@ -1059,21 +1068,25 @@ describe("AL-1347 Web Studio save receipts", () => {
       const doc = await s.page(tenant, site);
       const key = randomUUID();
 
-      for (const [path, value] of [
-        [`pages/${doc.id}?draft=true`, "bad"],
-        [`pages?draft=true&where[id][equals]=${doc.id}`, key],
-      ] as const) {
-        const answer = await s.restAs(
+      const bulk = `/web-studio/api/pages?draft=true&where[id][equals]=${doc.id}`;
+      const data = { title: "No" };
+      const keyed = { headers: { [KEY]: key } };
+
+      await expect(
+        s.restAs(
           ana,
           "PATCH",
-          `/web-studio/api/${path}`,
-          { title: "No" },
-          { headers: { [KEY]: value } },
-        );
-
-        expect(answer.status).toBe(400);
-      }
-
+          `/web-studio/api/pages/${doc.id}?draft=true`,
+          data,
+          { headers: { [KEY]: "bad" } },
+        ),
+      ).resolves.toMatchObject({ status: 400 });
+      await expect(
+        s.restAs(ana, "PATCH", bulk, data, keyed),
+      ).resolves.toMatchObject({ status: 404 });
+      await expect(
+        s.providerRestAs(ana, "PATCH", bulk, data, keyed),
+      ).resolves.toMatchObject({ status: 400 });
       await expect(versions(doc.id)).resolves.toHaveLength(1);
       await expect(receipts(key)).resolves.toHaveLength(0);
     });

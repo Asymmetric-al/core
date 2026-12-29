@@ -257,7 +257,7 @@ describe.skipIf(!ADMIN_URL)(
             expect([list.status, ids(list.json)]).toEqual([200, [pages.match]]);
           }
 
-          const count = await s.restAs(
+          const count = await s.providerRestAs(
             ana,
             "GET",
             `${API}/pages/count?${filter}`,
@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect([count.status, count.json?.totalDocs]).toEqual([200, 1]);
 
-          const versions = await s.restAs(
+          const versions = await s.providerRestAs(
             ana,
             "GET",
             `${API}/pages/versions?depth=0&${filterFor(first, pages, { id: "parent", title: "version.title" })}`,
@@ -298,7 +298,7 @@ describe.skipIf(!ADMIN_URL)(
         async (first) => {
           const pages = await samplePages(`Changed, ${first} first`);
 
-          const changed = await s.restAs(
+          const changed = await s.providerRestAs(
             ana,
             "PATCH",
             `${API}/pages?draft=true&${filterFor(first, pages)}`,
@@ -339,7 +339,8 @@ describe.skipIf(!ADMIN_URL)(
           `pages?where[or][0][tenant][equals]=${B}&where[and][0][id][exists]=true`,
           `navigation?where[items.page.tenant][equals]=${B}`,
         ]) {
-          const list = await s.restAs(ana, "GET", `${API}/${path}`);
+          const send = path.startsWith("pages?") ? s.restAs : s.providerRestAs;
+          const list = await send(ana, "GET", `${API}/${path}`);
 
           expect([path, list.status, list.json?.totalDocs]).toEqual([
             path,
@@ -368,7 +369,10 @@ describe.skipIf(!ADMIN_URL)(
               ["pages?draft=true&", ""],
               ["pages/versions?", "version."],
             ]) {
-              const answer = await s.restAs(
+              const send =
+                list === "pages/versions?" ? s.providerRestAs : s.restAs;
+
+              const answer = await send(
                 ana,
                 "GET",
                 `${API}/${list}where[${prefix}${path}][like]=${ben.id}`,
@@ -438,7 +442,7 @@ describe.skipIf(!ADMIN_URL)(
         const saved = await s.restAs(ben, "POST", own, { value: { b: 1 } });
         expect(saved.status).toBe(200);
 
-        const list = await s.restAs(
+        const list = await s.providerRestAs(
           ana,
           "GET",
           `${API}/payload-preferences?where[key][equals]=${key}`,
@@ -459,9 +463,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const kept = await s.restAs(ben, "GET", own);
         expect(kept.json?.value).toEqual({ b: 1 });
-        await s.restAs(ben, "DELETE", own);
+        await s.providerRestAs(ben, "DELETE", own);
 
-        const notes = await s.restAs(ana, "GET", `${API}/payload-kv`);
+        const notes = await s.providerRestAs(ana, "GET", `${API}/payload-kv`);
         expect(notes.status).toBe(403);
       });
 
@@ -506,7 +510,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("nobody registers a first person, and there is no job to read or run", async () => {
-        const register = await s.restAs(
+        const register = await s.providerRestAs(
           ana,
           "POST",
           `${API}/principal-links/first-register`,

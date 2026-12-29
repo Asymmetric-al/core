@@ -323,7 +323,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       slug: "delta",
     });
 
-    const directCreate = await s.restAs(
+    const directCreate = await s.providerRestAs(
       user,
       "POST",
       "/web-studio/api/page-orders",
@@ -440,7 +440,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     const orderId = list.docs?.[0]?.id;
     expect(orderId).toBeTruthy();
 
-    const directPatch = await s.restAs(
+    const directPatch = await s.providerRestAs(
       user,
       "PATCH",
       `/web-studio/api/page-orders/${orderId}`,
@@ -449,7 +449,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
 
     expect(directPatch.status).toBe(403);
 
-    const directDelete = await s.restAs(
+    const directDelete = await s.providerRestAs(
       user,
       "DELETE",
       `/web-studio/api/page-orders/${orderId}`,

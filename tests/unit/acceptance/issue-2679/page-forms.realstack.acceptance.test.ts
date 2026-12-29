@@ -66,7 +66,11 @@ describe.skipIf(!ADMIN_URL)("Private website forms", () => {
     const form = await create(ana, site, key);
     expect((await create(ana, site, key)).id).toBe(form.id);
     const address = `${path}/${form.id}`;
-    expect((await s.restAs(other, "GET", address)).status).not.toBe(200);
+    const own = await s.providerRestAs(ana, "GET", address);
+    expect(own.status).toBe(200);
+    expect(own.json?.id).toBe(form.id);
+    const foreignRead = await s.providerRestAs(other, "GET", address);
+    expect([403, 404]).toContain(foreignRead.status);
     expect(
       (
         await s.restAs(
