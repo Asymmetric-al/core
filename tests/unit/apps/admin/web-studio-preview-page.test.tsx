@@ -912,6 +912,74 @@ describe("Web Studio private preview page", () => {
 
   const video = pageVideo("A library visit");
 
+  it("does not warn about an empty Body text editor under a section", async () => {
+    fixture.findByID.mockResolvedValue({
+      id: "page-1",
+      title: "Library",
+      legacyContentFallback: true,
+      content: {
+        root: {
+          type: "root",
+          children: [
+            { type: "paragraph", children: [{ type: "text", text: "" }] },
+          ],
+        },
+      },
+      layout: [{ blockType: "hero", headline: "Our reading group" }],
+    });
+    await renderPreview();
+    expect(screen.getByText("Our reading group")).toBeTruthy();
+    expect(screen.queryByText(/Body text/i)).toBeNull();
+  });
+
+  it.each([true, false])(
+    "explains why sections replace Body text with fallback=%s",
+    async (legacyContentFallback) => {
+      fixture.findByID.mockResolvedValue({
+        id: "page-1",
+        title: "Library",
+        legacyContentFallback,
+        content: { root: { type: "root", children: [video] } },
+        layout: [
+          {
+            blockType: "rich-text",
+            body: {
+              root: {
+                type: "root",
+                children: [pageVideo("In a section", "vimeo")],
+              },
+            },
+          },
+        ],
+      });
+      await renderPreview();
+      expect(screen.getByText("In a section")).toBeTruthy();
+      expect(screen.queryByText("A library visit")).toBeNull();
+      expect(
+        screen.getByText(/copy.*Body text.*Rich Text section/i),
+      ).toBeTruthy();
+      expect(
+        screen.getAllByRole("button", { name: /Play video/ }),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("explains how to include Body text when the setting is off and there are no sections", async () => {
+    fixture.findByID.mockResolvedValue({
+      id: "page-1",
+      title: "Library",
+      legacyContentFallback: false,
+      content: { root: { type: "root", children: [video] } },
+      layout: [],
+    });
+    await renderPreview();
+    expect(
+      screen.getByText(/Use body text when there are no sections/),
+    ).toBeTruthy();
+    expect(screen.queryByText("A library visit")).toBeNull();
+    expect(screen.queryByText(/no previewable/)).toBeNull();
+  });
+
   describe.each(["body", "section"])("video in the %s", (placement) => {
     async function show(...children: object[]) {
       const content = { root: { type: "root", version: 1, children } };
@@ -921,7 +989,7 @@ describe("Web Studio private preview page", () => {
         title: "Library",
         _status: "draft",
         ...(placement === "body"
-          ? { content }
+          ? { content, legacyContentFallback: true }
           : { layout: [{ blockType: "rich-text", body: content }] }),
       });
 
@@ -956,7 +1024,7 @@ describe("Web Studio private preview page", () => {
       await show(video, video);
       expect(
         screen.getByText(
-          "Use one video in this text. Add another Rich text section for the next one.",
+          "Use one video here. For more videos, put one in each Rich Text section and copy any Body text into those sections before publishing.",
         ),
       ).toBeTruthy();
       expect(screen.queryByText("A library visit")).toBeNull();

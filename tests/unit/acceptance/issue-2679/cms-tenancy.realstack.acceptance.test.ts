@@ -1185,7 +1185,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(versionsOf(doc.id)).resolves.toBe(before);
       });
 
-      it("asks for a new section when a duplicate contains two videos in the same text", async () => {
+      it("explains how to keep Body text when a duplicate contains two videos in the same text", async () => {
         const doc = await s.page(A, siteA.id);
 
         const video = pageVideo("Our library");
@@ -1205,7 +1205,7 @@ describe.skipIf(!ADMIN_URL)(
                 {
                   path: "layout.0.body",
                   message:
-                    "Use one video in this text. Add another Rich text section for the next one.",
+                    "Use one video here. For more videos, put one in each Rich Text section and copy any Body text into those sections before publishing.",
                 },
               ],
             },

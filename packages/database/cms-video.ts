@@ -3,7 +3,7 @@ import { z } from "zod";
 import { hasVisibleText } from "./cms-text";
 
 export const SECOND_VIDEO =
-  "Use one video in this text. Add another Rich text section for the next one.";
+  "Use one video here. For more videos, put one in each Rich Text section and copy any Body text into those sections before publishing.";
 
 export const VIDEO_START_LIMIT = 86_400;
 
