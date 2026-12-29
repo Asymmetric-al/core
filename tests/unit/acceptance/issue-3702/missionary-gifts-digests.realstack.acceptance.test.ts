@@ -175,6 +175,7 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "read_data_import_plan",
   "read_import_batch",
   "read_payout",
+  "read_public_old_address",
   "read_tenant_domain_onboarding",
   "record_data_import_columns",
   "record_data_import_upload_part",

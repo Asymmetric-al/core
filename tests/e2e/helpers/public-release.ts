@@ -424,6 +424,22 @@ export async function withdrawPath(
   );
 }
 
+export async function pageHolding(
+  db: pg.Client,
+  world: Pick<ReleaseWorld, "tenant" | "site">,
+  path: string,
+) {
+  const { rows } = await db.query<{ doc_id: string }>(
+    `SELECT doc_id FROM public.site_release_heads
+      WHERE tenant_id = $1 AND site_id = $2 AND doc_kind = 'page' AND path = $3`,
+    [world.tenant, world.site, path],
+  );
+
+  const pageId = rows[0]?.doc_id;
+
+  return pageId ? { pageId } : {};
+}
+
 export async function restrictWorker(db: pg.Client, world: ReleaseWorld) {
   const started = performance.now();
   await db.query(
