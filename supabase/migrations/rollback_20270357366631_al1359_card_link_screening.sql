@@ -1,4 +1,4 @@
--- Rollback of 20270357366620_al1359_card_link_screening.sql (AL-1359).
+-- Rollback of 20270357366631_al1359_card_link_screening.sql (AL-1359).
 -- Restores the body from 20261202011100_wp7_3_publish_commands.sql, which reads
 -- an address in a section's list as plain words. Take back the release that
 -- publishes Cards sections first. It can run more than once.

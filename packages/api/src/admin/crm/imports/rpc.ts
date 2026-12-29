@@ -13,6 +13,7 @@ import type {
   ApplyImportChunkArgs,
   ClaimImportChunkArgs,
   CommitImportArgs,
+  ConfirmImportAddressesArgs,
   HumanImports,
   IssueImportUploadArgs,
   PurgeImportChunkArgs,
@@ -98,6 +99,13 @@ export const importArgs = {
     return rpcArgs("resume_import", {
       p_batch_id: args.p_batch_id,
       p_phase: args.p_phase,
+      p_reason: args.p_reason,
+    });
+  },
+  confirm_import_addresses(args: ConfirmImportAddressesArgs) {
+    return rpcArgs("confirm_import_addresses", {
+      p_batch_id: args.p_batch_id,
+      p_action: args.p_action,
       p_reason: args.p_reason,
     });
   },
@@ -202,6 +210,16 @@ export function humanImports(session: RequestSessionClient): HumanImports {
     async resume_import(args) {
       const data = unwrapRpc(
         await session.rpc("resume_import", importArgs.resume_import(args)),
+      );
+
+      return importStatusSchema.parse(data);
+    },
+    async confirm_import_addresses(args) {
+      const data = unwrapRpc(
+        await session.rpc(
+          "confirm_import_addresses",
+          importArgs.confirm_import_addresses(args),
+        ),
       );
 
       return importStatusSchema.parse(data);

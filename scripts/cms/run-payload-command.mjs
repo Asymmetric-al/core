@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import nextEnv from "@next/env";
 
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
+import { CMS_CATALOG_SQL, evaluateCmsCatalog } from "../lib/catalog-cms.mjs";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { LOCAL_DATABASE_URL, LOCAL_PAYLOAD_SECRET } from "./lib/local-data.mjs";
 import {
@@ -188,6 +189,40 @@ const result = spawnSync(
 if (result.error) {
   console.error(`error: Failed to run Payload CLI: ${result.error.message}`);
   process.exit(1);
+}
+
+if (
+  result.status === 0 &&
+  ["migrate", "migrate:fresh", "migrate:refresh"].includes(command) &&
+  !args.some((arg) => arg === "--help" || arg === "-h")
+) {
+  try {
+    const rows = queryJson(CMS_CATALOG_SQL, { databaseUrl });
+
+    if (!Array.isArray(rows)) {
+      throw new TypeError("The CMS catalog query returned no answer");
+    }
+
+    const failures = evaluateCmsCatalog(rows, true);
+
+    for (const failure of failures) {
+      console.error(`${failure.code} ${failure.table}: ${failure.detail}`);
+    }
+
+    if (failures.length > 0) {
+      throw new Error("CMS catalog gate failed");
+    }
+
+    console.error(
+      `PASS: CMS catalog gate checked ${rows.filter((row) => row.kind === "table").length} tables.`,
+    );
+  } catch (error) {
+    console.error(
+      error instanceof Error ? error.message : "CMS catalog gate failed",
+    );
+    console.error("Payload has already saved its changes.");
+    process.exit(1);
+  }
 }
 
 process.exit(result.status ?? 1);

@@ -85,6 +85,10 @@ topology rulings.
     - the donor record was created as a church, a foundation, or an
       organization.
 
+    A row in `public.crm_person_receipts` records such a statement when staff
+    or the imported file asked to create a person (clarified 28 December 2026,
+    [#570](https://github.com/Asymmetric-al/core/issues/570)).
+
     The default value `individual` of `donors.type` is not a fact, and neither
     is a word in a name.
 

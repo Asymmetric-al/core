@@ -8,6 +8,8 @@ import {
   findUserIdByEmail,
   passwordSignInStatus,
   readAuthMailEnv,
+  removeGiverDonor,
+  seedGiverDonor,
   uniqueTestEmail,
   waitForHydratedForm,
   warmUpRoutes,
@@ -65,6 +67,14 @@ function requireDonorRun(testInfo: TestInfo, reason: string) {
   }
 
   return { activeEnv: env, baseURL };
+}
+
+function databaseOf(activeEnv: AuthMailEnv): string {
+  if (!activeEnv.dbUrl) {
+    throw new Error("Run this journey with `bun run test:e2e:auth-mail`.");
+  }
+
+  return activeEnv.dbUrl;
 }
 
 async function deleteUserByEmailIfExists(
@@ -202,6 +212,59 @@ test("a new address registers only after arriving from the organization's websit
   } finally {
     await asking.close();
     await pressing.close();
+    await deleteUserByEmailIfExists(activeEnv, email);
+  }
+});
+
+test("AL-2671 FR-114: a giver without an account finishes it with one mailed link, which also adds their record: no second mail and no claim page", async ({
+  page,
+}, testInfo) => {
+  const { activeEnv, baseURL } = requireDonorRun(
+    testInfo,
+    "Registration is open in the donor portal only.",
+  );
+
+  const dbUrl = databaseOf(activeEnv);
+  const origin = new URL(baseURL).origin;
+  const email = uniqueTestEmail("fr114-one-link");
+  const donorId = await seedGiverDonor(dbUrl, email);
+
+  try {
+    const siteId = await entrySiteOf(activeEnv, AUTH_MAIL_TENANT_ID);
+    await page.goto(`${origin}/auth/hand-off?site=${siteId}&to=login`);
+    await expect(page).toHaveURL(`${origin}/login`);
+    await page.goto("/register");
+    await waitForHydratedForm(page);
+    await page.getByLabel("Email").fill(email);
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByText(`Any link goes to ${email}`)).toBeVisible();
+
+    const sent = await mail.link(email);
+    expect(await pressCoreLink(page, sent.link, sent.path)).toBe(200);
+    await expect(
+      page.getByText(
+        /adds any giving history .+ can match to you by this address/,
+      ),
+    ).toBeVisible();
+    await page.getByLabel("Password").fill("one link is enough");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /^Welcome back/ }),
+    ).toBeVisible();
+    await expect(page).toHaveURL(`${origin}/donor-dashboard`);
+    await expect(
+      ownerIds(
+        activeEnv,
+        `select d.id from public.account_links al
+           join auth.users u on u.id = al.user_id
+           join public.donors d on d.tenant_id = al.tenant_id and d.party_id = al.party_id
+          where u.email = $1`,
+        [email],
+      ),
+    ).resolves.toEqual([donorId]);
+    expect(mailTo(email)).toHaveLength(1);
+  } finally {
+    await removeGiverDonor(dbUrl, donorId);
     await deleteUserByEmailIfExists(activeEnv, email);
   }
 });

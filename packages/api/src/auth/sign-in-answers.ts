@@ -35,6 +35,7 @@ export function providerUnavailable(error: {
     error.name === "AuthRetryableFetchError" ||
     error.status === undefined ||
     error.status === 0 ||
+    error.status === 408 ||
     error.status === 429 ||
     error.status >= 500
   );

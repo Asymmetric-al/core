@@ -542,6 +542,9 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
+      await db.query(
+        `lock table ${LOCKED_TABLES.map((table) => `public.${table}`).join(", ")} in share update exclusive mode`,
+      );
       const fx = await seedTwoTenants(db);
       organizations = {
         A: await organization(fx.A, FIGURES.A),
