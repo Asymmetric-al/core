@@ -664,7 +664,7 @@ describe("#2550 package", () => {
     const worksheet = part(FIRST_SHEET);
 
     expect(workbook.namespaceURI).toBe(MAIN);
-    expect(childNames(workbook)).toEqual(["sheets"]);
+    expect(childNames(workbook)).toEqual(["bookViews", "sheets"]);
     expect(
       elements(workbook, "sheet").map((item) => attributesOf(item)),
     ).toEqual([
@@ -672,12 +672,24 @@ describe("#2550 package", () => {
       { name: "Second", sheetId: "2", "r:id": "rId2" },
     ]);
     expect(worksheet.namespaceURI).toBe(MAIN);
-    expect(childNames(worksheet)).toEqual(["cols", "sheetData"]);
+    expect(childNames(worksheet)).toEqual(["sheetViews", "cols", "sheetData"]);
     expect(
       new Set(
         [...worksheet.querySelectorAll("*")].map((item) => item.localName),
       ),
-    ).toEqual(new Set(["cols", "col", "sheetData", "row", "c", "is", "t"]));
+    ).toEqual(
+      new Set([
+        "sheetViews",
+        "sheetView",
+        "cols",
+        "col",
+        "sheetData",
+        "row",
+        "c",
+        "is",
+        "t",
+      ]),
+    );
     expect(childNames(part("xl/styles.xml"))).toEqual([
       "fonts",
       "fills",
@@ -687,6 +699,21 @@ describe("#2550 package", () => {
       "cellStyles",
     ]);
     expect(cells("xl/worksheets/sheet2.xml").get("A3")?.value).toBe("2");
+  });
+
+  it("has the one window that Excel needs to print, with the first sheet open", async () => {
+    const { part } = await both();
+
+    const views = (path: string, name: string) =>
+      elements(part(path), name).map((view) => attributesOf(view));
+
+    expect(views("xl/workbook.xml", "workbookView")).toEqual([{}]);
+    expect(views(FIRST_SHEET, "sheetView")).toEqual([
+      { tabSelected: "1", workbookViewId: "0" },
+    ]);
+    expect(views("xl/worksheets/sheet2.xml", "sheetView")).toEqual([
+      { workbookViewId: "0" },
+    ]);
   });
 
   it("tells the program to keep the blanks around every text", async () => {
