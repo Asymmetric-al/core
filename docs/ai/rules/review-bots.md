@@ -70,8 +70,9 @@ goal is signal over noise: real bugs surface, nits do not bury them.
   coverage per revision. A quota notice, error or silence provides no review
   evidence. Group findings with the same trigger and consequence. Record the
   material correction or rebuttal once and link all related discussions.
-  Keep one response and resolution per thread. Batch fixes where you can. A
-  true finding that arrives later gets a push of its own.
+  Keep one response and resolution per thread, and answer again only when the
+  bot adds or changes a finding there. Batch fixes where you can. A true
+  finding that arrives later gets a push of its own.
 
 ## Answering a review bot's findings
 
@@ -95,18 +96,21 @@ findings, and they are not a review either.
    bot describes: the `file:line` that rules it out, a test or command that runs
    that case, or the spec or recorded decision that asks for today's behaviour.
    A suggestion that fixes no fault and that no written rule asks for is not a
-   true finding: name the formatter, lint or written rule that the code already
-   meets. "Minor", "out of scope", "by design" and "existing pattern" are not
-   proof, with or without a link.
+   true finding: show from the code that nothing is wrong, and name the
+   formatter, lint or written rule that settles it when there is one. "Minor",
+   "out of scope", "by design" and "existing pattern" are not proof, with or
+   without a link.
 4. **Resolve the thread after the reply**, never before it. A thread that is
    outdated, or that the bot closed itself, still needs the reply. Answer a
    finding without a thread in a comment that names it.
 5. **Look again on the exact head** right before you queue or merge the pull
    request, and on the source pull request right before you start a production
-   release. Each bot's check on that head has finished, no thread is open, and
-   every finding is fixed or disproved, also in comments the bot has edited. Do
-   not wait for a bot that reports a limit or an error, or that has no check
-   there.
+   release. No thread is open, and every finding is fixed or disproved, also in
+   comments the bot has edited. Each bot that reviews this repository has
+   finished on that head: its check or its status comment says so. If it shows
+   neither yet, or stands still, find out why. Go on without it only when it
+   skipped the head, failed, reached its limit or gives no sign after the
+   required checks have finished, and say so on the pull request.
 6. **If a finding arrives in the merge queue,** check it at once. Take the pull
    request out unless you can disprove the finding, reply and resolve before it
    merges.
