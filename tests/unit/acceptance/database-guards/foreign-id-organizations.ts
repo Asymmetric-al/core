@@ -847,6 +847,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       column_number: 1,
       edit_kind: "fix",
     }),
+    "public.imports_migration_review_counts": ({ rows }) => ({
+      ...importStaging(rows),
+      plan_revision: 1,
+      revision: 1,
+      people: "{}",
+      groups: "{}",
+    }),
     "public.imports_migration_plan_edit_values": ({ rows }) => ({
       ...runEvidence,
       import_id: rows.get("public.imports_migration_imports")?.id,
