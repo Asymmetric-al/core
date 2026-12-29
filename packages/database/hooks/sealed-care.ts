@@ -244,14 +244,33 @@ async function readReviews(signal: AbortSignal) {
   }
 }
 
+const reviewReturns = new WeakMap<QueryClient, Set<() => void>>();
+
+function beginReturnRead(queryClient: QueryClient) {
+  for (const begin of reviewReturns.get(queryClient) ?? []) {
+    begin();
+  }
+}
+
 export function useEmergencyReviews({ polled }: { polled: boolean }) {
   const queryClient = useQueryClient();
 
   const [checking, setChecking] = useState(true);
+  const [waitingForReturn, setWaitingForReturn] = useState(false);
 
   const query = useQuery({
     ...useSealedCareRead(REVIEWS_KEY),
     queryKey: REVIEWS_KEY,
+    refetchOnReconnect: () => {
+      beginReturnRead(queryClient);
+
+      return true;
+    },
+    refetchOnWindowFocus: () => {
+      beginReturnRead(queryClient);
+
+      return "always";
+    },
     refetchInterval: polled && REVIEWS_INTERVAL_MS,
     queryFn: ({ signal }) => readReviews(signal),
   });
@@ -259,11 +278,24 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
   const isFetching = query.fetchStatus !== "idle";
 
   useEffect(() => {
+    let pendingReturns = 0;
+
     const checkOnReturn = (active: boolean) => {
       if (active) {
-        setChecking(true);
+        pendingReturns += 1;
+        setWaitingForReturn(true);
       }
     };
+
+    const begin = () => {
+      pendingReturns = Math.max(0, pendingReturns - 1);
+      setWaitingForReturn(pendingReturns > 0);
+      setChecking(true);
+    };
+
+    const listeners = reviewReturns.get(queryClient) ?? new Set<() => void>();
+    listeners.add(begin);
+    reviewReturns.set(queryClient, listeners);
 
     const stops = [
       focusManager.subscribe(checkOnReturn),
@@ -297,10 +329,13 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
     ];
 
     return () => {
+      listeners.delete(begin);
+
       for (const stop of stops) {
         stop();
       }
 
+      setWaitingForReturn(false);
       setChecking(true);
     };
   }, [queryClient]);
@@ -322,7 +357,7 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
     isFetching: query.isFetching,
     isPending: query.isPending,
     refetch,
-    isChecking: isFetching && (!polled || checking),
+    isChecking: waitingForReturn || (isFetching && (!polled || checking)),
   };
 }
 
