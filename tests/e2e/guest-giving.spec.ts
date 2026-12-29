@@ -1503,7 +1503,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).toEqual([]);
   });
 
-  test("the website's Give signed in carries a worker gift's every term, 29.50, monthly and the fee choice, through Core's hand-off and a real sign-in to Core's checkout; the website omits the return because its name has a port (AL-2671 N5 part 2 PR 2, review note N9)", async ({
+  test("the website's Give signed in carries a worker gift's every term, 29.50, monthly, the fee choice and a ticked choice to give without a name, through Core's hand-off and a real sign-in to Core's checkout; the website omits the return because its name has a port (AL-2671 N5 part 2 PR 2, review note N9)", async ({
     page,
   }) => {
     await withDonorLogin(
@@ -1514,6 +1514,15 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         const posts = donatePosts(page);
         const terms = `missionary_id=${world.workers.named}&amount=29.50&frequency=monthly&coverFees=1`;
         await page.goto(checkoutUrl(world.hosts.siteA, terms));
+
+        const anonymous = page.getByRole("checkbox", {
+          name: "Give anonymously to the missionary and the public",
+        });
+
+        await anonymous.check();
+        await expect(page).toHaveURL(/[?&]anonymous=1(&|$)/);
+        await page.reload();
+        await expect(anonymous).toBeChecked();
         const giveSignedIn = page.getByRole("link", { name: "Give signed in" });
         await expect(giveSignedIn).toBeVisible();
         const handOff = new URL(await requireHref(giveSignedIn));
@@ -1525,6 +1534,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           amount: "29.50",
           frequency: "monthly",
           coverFees: "1",
+          anonymous: "1",
         });
 
         const carried = {
@@ -1532,6 +1542,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           amount: "29.50",
           frequency: "monthly",
           coverFees: "1",
+          anonymous: "1",
           sourceSiteId: world.sites.siteA,
         };
 
@@ -1558,13 +1569,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           carried,
         );
         const monthly = page.getByRole("checkbox", { name: "Give monthly" });
-
-        const anonymous = page.getByRole("checkbox", {
-          name: "Give anonymously to the missionary and the public",
-        });
-
         await expect(monthly).toBeChecked();
-        await anonymous.check();
+        await expect(anonymous).toBeChecked();
         await expect(
           page.getByText(/^By giving monthly, you authorize/),
         ).toBeVisible();
