@@ -195,6 +195,12 @@ export function ListViews({ model }: { model: ListViewsState }) {
   }, [isError, reset, stateKey]);
 
   useEffect(() => {
+    if (!busy) {
+      saving.current = false;
+    }
+  }, [busy]);
+
+  useEffect(() => {
     if (!showSave && saveFocused.current) {
       saveFocused.current = false;
 

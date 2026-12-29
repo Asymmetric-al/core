@@ -18,6 +18,7 @@ import {
   within,
 } from "@testing-library/react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
@@ -156,7 +157,7 @@ function mountList({
 
   window.history.replaceState({ __NA: true }, "", `/crm${searchParams}`);
 
-  const tree = (address: string) => (
+  const tree = (address: string, mode: "visible" | "hidden" = "visible") => (
     <AppRouterContext.Provider value={router}>
       <QueryProvider>
         <NuqsTestingAdapter
@@ -164,7 +165,9 @@ function mountList({
           searchParams={address}
           onUrlUpdate={onUrlUpdate}
         >
-          <List scope={scope} />
+          <Activity mode={mode}>
+            <List scope={scope} />
+          </Activity>
         </NuqsTestingAdapter>
       </QueryProvider>
     </AppRouterContext.Provider>
@@ -182,7 +185,11 @@ function mountList({
     });
   }
 
-  return { fetchMock, travel, ...rendered };
+  function setMode(mode: "visible" | "hidden") {
+    rendered.rerender(tree(location.search, mode));
+  }
+
+  return { fetchMock, travel, setMode, ...rendered };
 }
 
 function writableView(definition: PartyDefinition) {
@@ -475,6 +482,43 @@ describe("CRM saved view repairs", () => {
       expect(input).toHaveProperty("value", typing ? "anna smith" : "");
     },
   );
+
+  it("can save again when a pending save finishes on a hidden list", async () => {
+    const gate = Promise.withResolvers<boolean>();
+    const { preferences } = writableView(ownChurches.definition);
+    const puts = vi.fn();
+
+    const { setMode } = mountList({
+      preferences: async (path, init) => {
+        if (init?.method === "PUT") {
+          puts();
+          await gate.promise;
+        }
+
+        return await preferences(path, init);
+      },
+    });
+
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts).toHaveBeenCalledOnce());
+    setMode("hidden");
+    gate.resolve(true);
+    await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
+    setMode("visible");
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    fireEvent.click(
+      within(screen.getByRole("columnheader", { name: /Updated/ })).getByRole(
+        "button",
+      ),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(puts).toHaveBeenCalledTimes(2));
+    await screen.findByText("View saved.");
+  });
 
   it("sends one inline save for two clicks before the next render", async () => {
     const pending = Promise.withResolvers<Response>();
