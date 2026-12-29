@@ -139,6 +139,8 @@ export interface CrmDonorDetailResponse {
     primaryOrganization: string | null;
     location: string | null;
     status: string | null;
+    hasLogin: boolean;
+    detailsWithheld: boolean;
     profileId: string | null;
     /** The owner's name when the organization can supply it. */
     missionaryName?: string | null;

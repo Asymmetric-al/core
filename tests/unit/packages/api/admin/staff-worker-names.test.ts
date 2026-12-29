@@ -323,6 +323,8 @@ async function answer(url: URL, request: Request): Promise<Response> {
           donor_id: named ? id : null,
           display_name: shown,
           party_kind: "person",
+          lifecycle_status: "active",
+          has_login: false,
           org_type: null,
           email: null,
           phone: null,

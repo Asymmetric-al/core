@@ -21,6 +21,7 @@ import { staffReportAnswer } from "./admin/staff-report-document";
 import { policies } from "./projection/fixtures";
 
 import { staffWorkerName } from "../../../../packages/api/src/shared/staff-worker-name";
+import { loadRecordWorkers } from "../../../../packages/api/src/admin/crm/detail/person-record";
 import { getAdminCrmDonorDetail } from "../../../../packages/api/src/admin/crm/detail/service";
 import { deriveGiftHistoryRows } from "../../../../packages/api/src/admin/crm/gift-history-row-model";
 import {
@@ -328,6 +329,8 @@ function createSupabaseFixture(
           location: null,
           tags: [],
           party_kind: "person",
+          lifecycle_status: "active",
+          has_login: true,
           org_type: null,
         }));
 
@@ -512,6 +515,111 @@ const importedGift = (id: string) =>
   }) satisfies Record<string, Row[]>;
 
 describe("Phase 5 CRM donor detail and reports", () => {
+  const partyRow = {
+    tenant_id: "tenant-1",
+    party_id: "party-1",
+    party_kind: "person",
+    org_type: null,
+    display_name: "Ada Donor",
+    donor_id: "donor-1",
+    lifecycle_status: "active",
+    has_login: false,
+    email: null,
+    phone: null,
+    location: null,
+    tags: [],
+  };
+
+  function readRecord(overrides: Record<string, Row[]>) {
+    const { sessionClient } = createSupabaseFixture({
+      ...baseTables,
+      ...overrides,
+    });
+
+    return getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient,
+      tenantId: "tenant-1",
+    });
+  }
+
+  it.each(["merged", "archived", "deceased", "inactive"])(
+    "shows the list lifecycle %s independently of giving",
+    async (status) => {
+      const detail = await readRecord({
+        crm_party_rows: [{ ...partyRow, lifecycle_status: status }],
+      });
+
+      expect(detail.donor).toMatchObject({
+        status,
+        hasLogin: false,
+        detailsWithheld: false,
+      });
+    },
+  );
+
+  it.each([
+    { tags: [null] },
+    { party_kind: "org", org_type: "future" },
+    { lifecycle_status: "future" },
+    { has_login: "unknown" },
+  ])("reports malformed list data as a server error for %o", async (fields) => {
+    await expect(
+      readRecord({ crm_party_rows: [{ ...partyRow, ...fields }] }),
+    ).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("answers not found when the list has no party row", async () => {
+    await expect(readRecord({ crm_party_rows: [] })).rejects.toMatchObject({
+      status: 404,
+      message: "CRM donor record not found.",
+    });
+  });
+
+  it("answers not found when the list row belongs to another donor", async () => {
+    await expect(
+      readRecord({ crm_party_rows: [{ ...partyRow, donor_id: "donor-2" }] }),
+    ).rejects.toMatchObject({
+      status: 404,
+      message: "CRM donor record not found.",
+    });
+  });
+
+  it("answers not found when the donor has no party link", async () => {
+    await expect(
+      readRecord({ donors: [{ ...baseTables.donors[0], party_id: null }] }),
+    ).rejects.toMatchObject({
+      status: 404,
+      message: "CRM donor record not found.",
+    });
+  });
+
+  it("resolves worker names beyond the first 150 in the selected organization", async () => {
+    const workers = Array.from({ length: 151 }, (_, i) => ({
+      id: `worker-${i}`,
+    }));
+
+    const { sessionClient } = createSupabaseFixture({
+      missionaries: [
+        ...workers.map(({ id }) =>
+          standardWorker(id, "tenant-1", `Name for ${id}`),
+        ),
+        standardWorker("other", "tenant-2", "Other worker"),
+      ],
+    });
+
+    const { names } = await loadRecordWorkers(sessionClient, "tenant-1", [
+      ...workers,
+      { id: "other" },
+    ]);
+
+    expect(names.size).toBe(151);
+    expect(names.get("worker-150")).toBe("Name for worker-150");
+    expect(names.has("other")).toBe(false);
+  });
+
   it.each(["Valley team", "Name withheld"])(
     "uses the list name %s on the record and its gifts",
     async (name) => {
@@ -532,6 +640,8 @@ describe("Phase 5 CRM donor detail and reports", () => {
             tenant_id: "tenant-1",
             party_id: "party-1",
             party_kind: "person",
+            lifecycle_status: "active",
+            has_login: true,
             org_type: null,
             display_name: name,
             donor_id: null,
@@ -556,6 +666,8 @@ describe("Phase 5 CRM donor detail and reports", () => {
         email: null,
         phone: null,
         profileId: null,
+        hasLogin: true,
+        detailsWithheld: true,
         notesPreview: null,
         title: null,
         location: null,
@@ -616,6 +728,8 @@ describe("Phase 5 CRM donor detail and reports", () => {
             donor_id: named ? "donor-1" : null,
             display_name: "River",
             party_kind: kind,
+            lifecycle_status: "active",
+            has_login: false,
             org_type: orgType,
             email: null,
             phone: null,
@@ -637,6 +751,8 @@ describe("Phase 5 CRM donor detail and reports", () => {
         kind,
         orgType,
         primaryOrganization,
+        hasLogin: false,
+        detailsWithheld: !named,
         name: "River",
       });
       expect(detail.donor).not.toHaveProperty("organization");
@@ -1698,6 +1814,51 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(detail.support.lastGiftAt).toBe("2026-02-18T00:00:00.000Z");
   });
 
+  it.each(["River team", null])(
+    "keeps the public gift label %s after an ordinary merge",
+    async (label) => {
+      const gift = importedGift("posted-import");
+
+      const detail = await readRecord({
+        ...gift,
+        posted_gift_effective_lines: gift.posted_gift_effective_lines.map(
+          (line) => ({ ...line, fund_id: null, missionary_id: "missionary-1" }),
+        ),
+        staff_posted_contribution_rows: [
+          {
+            donation_id: "posted-import",
+            correction_state: "none",
+            line_count: 1,
+            lines: [
+              {
+                line_number: 1,
+                fund_id: null,
+                fund_name: null,
+                missionary_id: "missionary-1",
+                worker_public_name: label,
+                is_fee_cover: false,
+                amount: 6500,
+              },
+            ],
+          },
+        ],
+        crm_party_rows: [
+          partyRow,
+          {
+            worker_id: "missionary-1",
+            lifecycle_status: "merged",
+            display_name: "Mina Missionary",
+            tags: [],
+          },
+        ],
+      });
+
+      expect(
+        detail.giftHistory[0]?.shared.designationSummary.missionaryName,
+      ).toBe(label);
+    },
+  );
+
   it("uses the list names on imported gifts after a merge", async () => {
     const gift = importedGift("posted-import");
 
@@ -1718,6 +1879,8 @@ describe("Phase 5 CRM donor detail and reports", () => {
           display_name: "Valley team",
           donor_id: null,
           party_kind: "person",
+          lifecycle_status: "active",
+          has_login: true,
           org_type: null,
           email: null,
           phone: null,
@@ -1727,6 +1890,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
         {
           worker_id: "missionary-1",
           lifecycle_status: "merged",
+          tags: null,
           display_name: "Name withheld",
         },
       ],

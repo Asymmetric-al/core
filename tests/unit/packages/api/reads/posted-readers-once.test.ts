@@ -665,6 +665,8 @@ function createFakeClient(
           donor_id: DONOR,
           display_name: "Ada",
           party_kind: "person",
+          lifecycle_status: "active",
+          has_login: false,
           org_type: null,
           email: null,
           phone: null,

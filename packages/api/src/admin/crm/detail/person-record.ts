@@ -1,4 +1,8 @@
-import { partyKindSchema, partyOrgTypeSchema } from "@asym/database/types";
+import {
+  partyKindSchema,
+  partyLifecycleSchema,
+  partyOrgTypeSchema,
+} from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
@@ -62,7 +66,6 @@ const personRecordSchema = z.object({
     ministry_assignment_id: text,
     avatar_url: text,
     title: text,
-    status: text,
     notes: text,
     created_at: text,
     updated_at: text,
@@ -200,6 +203,8 @@ const recordParty = z.object({
   donor_id: text,
   display_name: z.string().min(1),
   party_kind: partyKindSchema,
+  lifecycle_status: partyLifecycleSchema,
+  has_login: z.boolean(),
   org_type: partyOrgTypeSchema.nullable(),
   email: text,
   phone: text,
@@ -216,7 +221,7 @@ export async function loadRecordParty(
   const { data, error } = await sessionClient
     .rpc("crm_party_rows", { p_tenant_id: tenantId })
     .select(
-      "tenant_id,party_id,donor_id,display_name,party_kind,org_type,email,phone,location,tags",
+      "tenant_id,party_id,donor_id,display_name,party_kind,org_type,lifecycle_status,has_login,email,phone,location,tags",
     )
     .eq("party_id", partyId)
     .maybeSingle();
@@ -225,18 +230,26 @@ export async function loadRecordParty(
     throw toApiHttpError(error, "Failed to load the CRM party.");
   }
 
-  const row = recordParty.nullable().parse(data);
+  const result = recordParty.nullable().safeParse(data);
 
-  if (
-    row &&
-    (row.tenant_id !== tenantId ||
-      row.party_id !== partyId ||
-      (row.donor_id !== null && row.donor_id !== donorId))
-  ) {
-    throw new ApiHttpError(500, "Unexpected CRM party.");
+  if (!result.success) {
+    throw new ApiHttpError(
+      500,
+      "The CRM party has an unexpected shape.",
+      undefined,
+      undefined,
+      { cause: result.error },
+    );
   }
 
-  if (!row) {
+  const row = result.data;
+
+  if (
+    !row ||
+    row.tenant_id !== tenantId ||
+    row.party_id !== partyId ||
+    (row.donor_id !== null && row.donor_id !== donorId)
+  ) {
     return null;
   }
 
@@ -264,7 +277,7 @@ export async function loadRecordWorkers(
   workers: CrmPersonRecord["workers"],
 ) {
   const names = new Map<string, string>();
-  const merged = new Set<string>();
+  const withheldAfterMerge = new Set<string>();
 
   for (let start = 0; start < workers.length; start += CRM_LOOKUP_CHUNK_SIZE) {
     const ids = workers
@@ -287,7 +300,7 @@ export async function loadRecordWorkers(
 
     const rows = await client
       .rpc("crm_party_rows", { p_tenant_id: tenantId })
-      .select("worker_id,display_name,lifecycle_status")
+      .select("worker_id,display_name,lifecycle_status,tags")
       .in(
         "party_id",
         links.data.map(({ party_id }) => party_id),
@@ -301,12 +314,12 @@ export async function loadRecordWorkers(
       if (ids.includes(row.worker_id)) {
         names.set(row.worker_id, row.display_name);
 
-        if (row.lifecycle_status === "merged") {
-          merged.add(row.worker_id);
+        if (row.lifecycle_status === "merged" && row.tags === null) {
+          withheldAfterMerge.add(row.worker_id);
         }
       }
     }
   }
 
-  return { names, merged };
+  return { names, withheldAfterMerge };
 }

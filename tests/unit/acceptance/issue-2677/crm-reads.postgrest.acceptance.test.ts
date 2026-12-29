@@ -1168,6 +1168,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
     it("shows the list name on a worker’s record, gifts and assignment across a merge", async () => {
       const current = randomUUID();
+      const login = randomUUID();
       const earlier = randomUUID();
       const ids = [current, earlier];
       const workers = [randomUUID(), randomUUID()];
@@ -1178,6 +1179,18 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
            values ($1,$3,'Fixture Current','person','staff','restricted','Valley team'),
                   ($2,$3,'Fixture Earlier','person','staff','standard',null)`,
           [current, earlier, tenantA],
+        );
+        await db.query(
+          "insert into auth.users(id,email,raw_user_meta_data) values ($1,$2,'{}'::jsonb)",
+          [login, `${login}@crm-fixture.invalid`],
+        );
+        await db.query(
+          "insert into authz.memberships(user_id,tenant_id,role) values ($1,$2,'missionary')",
+          [login, tenantA],
+        );
+        await db.query(
+          "insert into public.account_links(tenant_id,user_id,party_id,linked_via) select $1,id,$2,'profile_backfill' from public.profiles where user_id=$3",
+          [tenantA, current, login],
         );
         await db.query(
           "insert into public.missionaries(id, tenant_id, legal_entity_id, party_id) values ($1,$2,$3,$4),($5,$2,$3,$6)",
@@ -1224,7 +1237,9 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
               notesPreview: null,
               tags: [],
               profileId: null,
-              status: "active",
+              status: id === current ? "active" : "merged",
+              hasLogin: id === current,
+              detailsWithheld: true,
               missionaryName: name,
             },
             giftHistory: [
@@ -1240,6 +1255,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             timeline: [{ kind: "gift" }],
             duplicateWarnings: [],
           });
+          expect(JSON.stringify(body)).not.toContain(login);
           expect(JSON.stringify(body)).not.toMatch(
             /Fixture Current|Fixture Earlier|Old Town|@example.test/,
           );
@@ -1260,6 +1276,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         await db.query("delete from public.missionaries where id=any($1)", [
           workers,
         ]);
+        await db.query("delete from public.account_links where party_id=$1", [
+          current,
+        ]);
+        await db.query("delete from authz.memberships where user_id=$1", [
+          login,
+        ]);
+        await db.query("delete from auth.users where id=$1", [login]);
         await db.query("delete from public.parties where id=any($1)", [ids]);
       }
     });
@@ -1308,6 +1331,23 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           type: "kind not known",
           organization: null,
         });
+        await db.query(
+          "update public.parties set tags=array[null]::text[] where id=$1",
+          [other],
+        );
+
+        const malformed = await detail(
+          request(`/api/admin/crm/records/${other}`),
+        );
+
+        const requestId: unknown = expect.any(String);
+
+        expect(malformed.status).toBe(500);
+        await expect(malformed.json()).resolves.toEqual({
+          error: "Internal error",
+          requestId,
+        });
+
         await db.query(
           "update public.parties set security_level='restricted',public_alias='River team' where id=$1",
           [church],

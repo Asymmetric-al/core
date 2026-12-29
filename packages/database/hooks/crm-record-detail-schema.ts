@@ -129,6 +129,8 @@ const donor = z.looseObject({
   primaryOrganization: z.string().nullable(),
   location: z.string().nullable(),
   status: z.string().nullable(),
+  hasLogin: z.boolean(),
+  detailsWithheld: z.boolean(),
   profileId: z.string().nullable(),
   missionaryName: z.string().nullish(),
   ownerAssignmentId: z.string().nullish(),

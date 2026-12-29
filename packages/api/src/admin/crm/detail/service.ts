@@ -259,7 +259,7 @@ function recordPostedRows(
       if (
         id &&
         line.worker_public_name &&
-        (workers.merged.has(id) || !workers.names.has(id))
+        (workers.withheldAfterMerge.has(id) || !workers.names.has(id))
       ) {
         line.worker_public_name = workers.names.get(id) ?? null;
       }
@@ -342,7 +342,7 @@ export async function getAdminCrmDonorDetail(input: {
   assertNoError(activityResult.error, "Failed to load donor activities.");
   assertNoError(link.error, "Failed to load the CRM party.");
 
-  if (!link.data || record.donor.id !== input.donorId.toLowerCase()) {
+  if (!link.data?.party_id || record.donor.id !== input.donorId.toLowerCase()) {
     throw new ApiHttpError(404, "CRM donor record not found.");
   }
 
@@ -625,7 +625,9 @@ export async function getAdminCrmDonorDetail(input: {
       primaryOrganization: party.primaryOrganization,
       phone: party.phone,
       profileId: named ? donor.profile_id : null,
-      status: donor.status,
+      status: party.lifecycle_status,
+      detailsWithheld: !named,
+      hasLogin: party.has_login,
       tags: party.tags ?? [],
       title: named ? donor.title : null,
       updatedAt: donor.updated_at,
