@@ -42,12 +42,12 @@ REVOKE ALL ON FUNCTION public.missionary_partner_kinds(uuid[]) FROM PUBLIC, anon
 GRANT EXECUTE ON FUNCTION public.missionary_partner_kinds(uuid[]) TO authenticated;
 
 -- The fill leaves reversible imports untouched. Until a fact is recorded,
--- exclude historical organization types from first-name matching only.
+-- exclude creation-time organization evidence from first-name matching only.
 CREATE FUNCTION private.crm_match_kind(p_donor public.donors)
 RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
 BEGIN ATOMIC
   SELECT coalesce(p.party_kind,
-           CASE WHEN tenant_guard.stored_organization_type(p_donor.type) IS NOT NULL THEN 'org' END)
+           CASE WHEN private.donor_organization_evidence(p_donor.tenant_id, p_donor.party_id) IS NOT NULL THEN 'org' END)
     FROM public.parties AS p
    WHERE p.tenant_id = p_donor.tenant_id AND p.id = p_donor.party_id;
 END;

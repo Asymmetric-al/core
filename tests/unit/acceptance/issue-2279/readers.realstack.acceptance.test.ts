@@ -17,10 +17,10 @@ const readers = {
     "The import returns existing donors at a normalized address.",
   "private.donor_is_restricted_by_id: whole row":
     "The restriction check passes the donor to the existing visibility rule.",
+  "private.donor_organization_evidence: type, type":
+    "Staff commands and import matching check creation-time organization evidence without exposing private tables.",
   "private.find_crm_people: calls crm_people_at_email, calls crm_people_by_email":
     "Import matching compares donors found by their email addresses.",
-  "private.crm_match_kind: type":
-    "Historical organization types exclude unclassified imports from first-name matching.",
   "private.crm_present_name: organization":
     "Import comparison keeps the original blank-name fallback for existing rows.",
   "private.fill_party_kinds: organization, organization, type":
@@ -30,8 +30,8 @@ const readers = {
     "CRM inserts a donor with a compatible type.",
   "private.insert_crm_organization_donor: organization, type":
     "CRM inserts the organization donor and its previous label.",
-  "private.record_donor_party_kind: organization, type":
-    "The insert trigger records supported donor facts.",
+  "private.record_donor_party_kind: organization, type, type, type":
+    "The donor trigger records supported creation facts and excludes later type edits from backfill.",
   "public.crm_donor_rows: organization, organization, type":
     "Staff CRM rows still expose the previous columns.",
   "public.crm_donor_text_page: type, type, whole row":
@@ -56,8 +56,6 @@ const readers = {
     "Giving report snapshots keep the original label.",
   "tenant_guard.add_partner: type":
     "The write stores Individual for compatibility with earlier readers.",
-  "tenant_guard.party_problem: type":
-    "Staff commands check the old donor type for conflicting facts.",
   "tenant_guard.set_crm_party_kind: organization, organization, organization, type, type, type, type, type":
     "Staff commands keep the previous donor fields consistent on write.",
   "tenant_guard.update_crm_organization: organization, organization, organization, type, type, type":

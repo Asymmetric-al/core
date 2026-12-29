@@ -99,7 +99,8 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       "private.crm_present_name",
       "private.crm_first_name_agrees",
       "private.crm_match_kind",
-      "tenant_guard.stored_organization_type",
+      "private.donor_organization_evidence",
+      "private.import_donor_type",
       "private.crm_person_revision",
       "private.crm_surviving_donor",
       "private.crm_people_by_email",
@@ -131,7 +132,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       .slice(0, 16);
 
     expect({ [CRM_PEOPLE_RULES]: digest }).toEqual({
-      "crm-people-rules-5": "a71dd41edd2ef1c5",
+      "crm-people-rules-5": "1b7fd3121a5e01ee",
     });
   });
 

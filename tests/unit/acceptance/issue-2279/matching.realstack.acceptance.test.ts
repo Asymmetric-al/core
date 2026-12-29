@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
+import { bindImportedDonor } from "../issue-570/commands";
 import { A, B, denied, household, migrated, party } from "../issue-570/harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
@@ -60,12 +61,20 @@ describe.skipIf(!ADMIN_URL)("AL-2279 import agreement", () => {
 
         const find = async (first: string) =>
           (
-            await db.query("select private.find_crm_people($1,$2) as hits", [
-              A,
-              JSON.stringify([
-                { row_number: 1, email, first_name: first, last_name: "Smith" },
-              ]),
-            ])
+            await db.query<{ hits: unknown }>(
+              "select private.find_crm_people($1,$2) as hits",
+              [
+                A,
+                JSON.stringify([
+                  {
+                    row_number: 1,
+                    email,
+                    first_name: first,
+                    last_name: "Smith",
+                  },
+                ]),
+              ],
+            )
           ).rows;
 
         const check = "select private.check_crm_people($1,$2) as answer";
@@ -92,9 +101,109 @@ describe.skipIf(!ADMIN_URL)("AL-2279 import agreement", () => {
             { hits: [{ id: person, agrees: false }] },
           ]);
 
-          const answer = agrees
-            ? await denied(db, "CRM01", check, args)
-            : (await db.query(check, args)).rows;
+          let answer: unknown;
+
+          if (agrees) {
+            await denied(db, "CRM01", check, args);
+          } else {
+            answer = (await db.query<{ answer: unknown }>(check, args)).rows;
+          }
+
+          const accepted = [
+            expect.objectContaining({
+              answer: [expect.objectContaining({ row_number: 1 })],
+            }),
+          ];
+
+          expect(answer).toEqual(agrees ? undefined : accepted);
+        };
+
+        await verify();
+        await db.query("select * from private.fill_party_kinds(null,1000)");
+        await verify();
+      }),
+  );
+
+  it.each([
+    ["post-migration edited non-imported donor", "edited", true],
+    ["sealed imported church with mutated donors.type", "sealed_church", false],
+    [
+      "imported donor without sealed type and mutated donors.type",
+      "sealed_none",
+      true,
+    ],
+  ] as const)(
+    "follows creation-time donor evidence for %s before and after the fill",
+    (_label, mode, agrees) =>
+      rollback(async () => {
+        const email = `${randomUUID()}@example.org`;
+        const person = await party(db, null);
+
+        await db.query(
+          `insert into public.donors(tenant_id,party_id,name,email,type) values
+        ($1,$2,'Mary Smith',$3,'individual')`,
+          [A, person, email],
+        );
+
+        if (mode === "edited") {
+          await db.query(
+            "update public.donors set type='Church' where party_id=$1",
+            [person],
+          );
+        } else if (mode === "sealed_church") {
+          await bindImportedDonor(db, person, "church");
+        } else {
+          await bindImportedDonor(db, person, null);
+          await db.query(
+            "update public.donors set type='church' where party_id=$1",
+            [person],
+          );
+        }
+
+        await db.query("select set_config('app.current_tenant_id',$1,true)", [
+          A,
+        ]);
+
+        const args = [
+          A,
+          JSON.stringify([
+            {
+              row_number: 1,
+              given: [
+                { field: "first_name", value: "Mary" },
+                { field: "last_name", value: "Smith" },
+                { field: "email", value: email },
+              ],
+            },
+          ]),
+        ];
+
+        const verify = async () => {
+          const hits = (
+            await db.query("select private.find_crm_people($1,$2) as hits", [
+              A,
+              JSON.stringify([
+                {
+                  row_number: 1,
+                  email,
+                  first_name: "Mary",
+                  last_name: "Smith",
+                },
+              ]),
+            ])
+          ).rows;
+
+          expect(hits).toMatchObject([{ hits: [{ id: person, agrees }] }]);
+
+          const check = "select private.check_crm_people($1,$2) as answer";
+
+          let answer: unknown;
+
+          if (agrees) {
+            await denied(db, "CRM01", check, args);
+          } else {
+            answer = (await db.query<{ answer: unknown }>(check, args)).rows;
+          }
 
           const accepted = [
             expect.objectContaining({
