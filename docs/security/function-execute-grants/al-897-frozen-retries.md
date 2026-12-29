@@ -9,7 +9,7 @@
 | `tenant_guard.mail_frozen_claim(uuid, uuid, text, text[], text)`                              | DEFINER  | `service_role`, `tenant_guard` (owner) |
 | `tenant_guard.mail_frozen_settle(uuid, uuid, integer, text, text, text, text)`                | DEFINER  | `service_role`, `tenant_guard` (owner) |
 
-Migration `20270357366647_al897_frozen_retries.sql` keeps the existing claim and settlement grants.
+Migration `20270357366649_al897_frozen_retries.sql` keeps the existing claim and settlement grants.
 The scheduled worker can discover due record and tenant IDs across organizations.
 Discovery skips expired records and returns no recipient, content, key or submission details.
 Claims and the scheduled sweep use the same expiry rule. It reads only its argument and preserves
