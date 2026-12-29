@@ -81,6 +81,7 @@ RETURNS TABLE (
   tenant_id uuid,
   task_id uuid,
   summary text,
+  summary_sort text,
   issue_type text,
   urgency text,
   urgency_rank smallint,
@@ -129,6 +130,7 @@ BEGIN
     SELECT a.tenant_id,
            a.task_id,
            a.summary,
+           pg_catalog.left(a.summary, 200) AS summary_sort,
            a.issue_type,
            a.urgency,
            CASE a.urgency

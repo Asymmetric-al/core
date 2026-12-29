@@ -30,12 +30,35 @@ export type CrmTaskSort = z.infer<typeof crmTaskSortSchema>;
 
 const cursorToken = z.base64url().min(1).max(2048);
 
+function withinCodePoints(value: string, max: number) {
+  let count = 0;
+
+  for (const _point of value) {
+    count += 1;
+
+    if (count > max) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+const summaryCursorText = z
+  .string()
+  .refine(
+    (value) =>
+      !value.includes("\0") &&
+      !/\p{Surrogate}/u.test(value) &&
+      withinCodePoints(value, 200),
+  );
+
 const cursorValues = {
   urgency: z.int().min(0).max(2),
   dueAt: partyInstantSchema.nullable(),
   lastSeenAt: partyInstantSchema,
   firstSeenAt: partyInstantSchema,
-  summary: partyTextSchema,
+  summary: summaryCursorText,
 };
 
 export const crmTaskCursorSchema = z

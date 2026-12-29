@@ -12,7 +12,7 @@ export const crmTaskOrder = {
   dueAt: "due_at",
   lastSeenAt: "last_seen_at",
   firstSeenAt: "first_seen_at",
-  summary: "summary",
+  summary: "summary_sort",
 } as const satisfies Record<CrmTaskSort["field"], string>;
 
 const filterColumns = {

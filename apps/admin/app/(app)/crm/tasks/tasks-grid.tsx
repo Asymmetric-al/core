@@ -243,6 +243,10 @@ function mobileDateMeta(row: CrmTaskRow, field: CrmTaskSort["field"]) {
     return `First seen ${formatCrmDate(row.firstSeenAt)}`;
   }
 
+  if (field === "lastSeenAt") {
+    return `Last seen ${formatCrmDate(row.lastSeenAt)}`;
+  }
+
   if (row.dueAt) {
     return `Due ${formatCrmDate(row.dueAt)}`;
   }

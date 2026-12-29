@@ -21592,6 +21592,7 @@ export type Database = {
           last_seen_at: string;
           status: string;
           summary: string;
+          summary_sort: string;
           task_id: string;
           tenant_id: string;
           updated_at: string;

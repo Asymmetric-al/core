@@ -26,6 +26,7 @@ const row = {
   tenant_id: administrator.tenantId,
   task_id: TASK_A,
   summary: "Check 100% receipt (batch, #42)",
+  summary_sort: "Check 100% receipt (batch, #42)",
   issue_type: "receipt_failed",
   urgency: "critical",
   urgency_rank: 0,
@@ -149,7 +150,7 @@ describe("AL-612 CRM task query and predicate builder", () => {
     );
 
     expect(logic).toContain("assigned_to_me.eq.true");
-    expect(logic).toContain(`summary.gt."${literal}"`);
+    expect(logic).toContain(`summary_sort.gt."${literal}"`);
     expect(logic).toMatch(/^and\(assigned_to_me\.eq\.true,/);
   });
 
@@ -247,7 +248,7 @@ describe("AL-612 CRM task list service", () => {
     ["urgency", "urgency_rank.desc"],
     ["lastSeenAt", "last_seen_at.desc"],
     ["firstSeenAt", "first_seen_at.desc"],
-    ["summary", "summary.desc"],
+    ["summary", "summary_sort.desc"],
   ])(
     "orders %s with %s and deterministic task_id tie-breaker",
     async (sort, order) => {
@@ -282,6 +283,68 @@ describe("AL-612 CRM task list service", () => {
       ),
     ).rejects.toThrow("Unexpected CRM task scope.");
   });
+
+  it.each([
+    ["1500 ASCII", "A".repeat(1500), "A".repeat(200)],
+    ["500 Thai", "ก".repeat(500), "ก".repeat(200)],
+    ["400 emoji", "🙂".repeat(400), "🙂".repeat(200)],
+  ])(
+    "preserves full %s summary text while keeping the summary cursor within 2048 chars",
+    async (_label, longSummary, summarySort) => {
+      const queries: URLSearchParams[] = [];
+
+      const client = createFakeSupabaseClient(async (input) => {
+        queries.push(postgrestRequestUrl(input).searchParams);
+
+        return Response.json([
+          {
+            ...row,
+            task_id: TASK_A,
+            summary: longSummary,
+            summary_sort: summarySort,
+          },
+          {
+            ...row,
+            task_id: TASK_B,
+            summary: `${longSummary} tail`,
+            summary_sort: summarySort,
+          },
+        ]);
+      });
+
+      const firstPage = await listCrmTasks(
+        client,
+        row.tenant_id,
+        parseCrmTaskQuery(
+          new URLSearchParams("limit=1&scope=all&sort=summary&dir=asc"),
+        ),
+      );
+
+      expect(queries[0]?.get("order")).toBe("summary_sort.asc,task_id.asc");
+      expect(firstPage.rows[0]?.summary).toBe(longSummary);
+      expect(firstPage.hasMore).toBe(true);
+      expect(firstPage.nextCursor).toBeTruthy();
+      expect((firstPage.nextCursor ?? "").length).toBeLessThanOrEqual(2048);
+
+      const nextQuery = parseCrmTaskQuery(
+        new URLSearchParams({
+          scope: "all",
+          sort: "summary",
+          dir: "asc",
+          limit: "1",
+          after: firstPage.nextCursor ?? "",
+        }),
+      );
+
+      expect(nextQuery.cursor).toEqual({
+        id: TASK_A,
+        scope: "all",
+        field: "summary",
+        direction: "asc",
+        value: summarySort,
+      });
+    },
+  );
 });
 
 describe("AL-612 GET /api/admin/crm/tasks", () => {

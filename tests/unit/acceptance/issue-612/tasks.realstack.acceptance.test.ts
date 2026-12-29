@@ -317,6 +317,18 @@ describe.skipIf(!ADMIN_URL)("AL-612 CRM task queue reader", () => {
 
       await seedTask({
         issueType: "receipt_failed",
+        status: "dismissed",
+        attention: { summary: "Dismissed task should stay hidden." },
+      });
+
+      await seedTask({
+        issueType: "receipt_failed",
+        status: "suppressed",
+        attention: { summary: "Suppressed task should stay hidden." },
+      });
+
+      await seedTask({
+        issueType: "receipt_failed",
         status: "open",
         attention: {
           status: "resolved",
@@ -449,5 +461,59 @@ describe.skipIf(!ADMIN_URL)("AL-612 CRM task queue reader", () => {
       );
 
       expect(literalRows).toEqual([{ task_id: mineTask }]);
+    }));
+
+  it("bounds summary_sort to 200 characters while preserving full multibyte summary text", () =>
+    setup(async () => {
+      const asciiLong = `${"A".repeat(1495)} tail`;
+      const thaiLong = "ก".repeat(500);
+      const emojiLong = "🙂".repeat(400);
+
+      const asciiTask = await seedTask({
+        issueType: "receipt_failed",
+        attention: { summary: asciiLong },
+      });
+
+      const thaiTask = await seedTask({
+        issueType: "receipt_failed",
+        attention: { summary: thaiLong },
+      });
+
+      const emojiTask = await seedTask({
+        issueType: "receipt_failed",
+        attention: { summary: emojiLong },
+      });
+
+      const rows = await readAs(
+        "administrator",
+        `select task_id, summary, summary_sort
+           from public.crm_task_rows('${id.organization}')
+          order by summary_sort asc, task_id asc`,
+      );
+
+      expect(rows).toEqual([
+        {
+          task_id: asciiTask,
+          summary: asciiLong,
+          summary_sort: "A".repeat(200),
+        },
+        {
+          task_id: thaiTask,
+          summary: thaiLong,
+          summary_sort: "ก".repeat(200),
+        },
+        {
+          task_id: emojiTask,
+          summary: emojiLong,
+          summary_sort: "🙂".repeat(200),
+        },
+      ]);
+
+      const tailMatch = await readAs(
+        "administrator",
+        `select task_id from public.crm_task_rows('${id.organization}', 'tail')`,
+      );
+
+      expect(tailMatch).toEqual([{ task_id: asciiTask }]);
     }));
 });

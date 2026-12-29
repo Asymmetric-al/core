@@ -60,11 +60,13 @@ export function TaskFiltersBar({
   canClear: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [limit, setLimit] = useState(false);
   const id = useId();
   const entries = "and" in filters ? filters.and : [filters];
 
   function update(and: unknown[]) {
     const next = crmTaskFiltersSchema.safeParse({ and });
+    setLimit(!next.success);
 
     if (next.success) {
       onChange(next.data);
@@ -170,6 +172,14 @@ export function TaskFiltersBar({
                 ))}
               </div>
             </fieldset>
+            {limit ? (
+              <p
+                role="alert"
+                className="col-span-full text-sm text-destructive"
+              >
+                Remove a filter before adding another.
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

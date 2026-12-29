@@ -280,6 +280,7 @@ describe("Mission Control search for each staff session", () => {
       "CRM › Churches",
       "CRM › Organizations",
       "CRM › Households",
+      "CRM › Tasks",
       "CRM › Notes",
       "CRM › Relationships",
       "Workers",
