@@ -954,6 +954,9 @@ test("shows neighbour error copy, hides toolbar on 404 and 403, and Retry and Re
   render(workspace(""));
 
   const retryButton = await screen.findByRole("button", { name: "Retry" });
+  expect
+    .soft(retryButton.closest('[data-slot="alert-description"]'))
+    .toBeNull();
   expect(
     screen.getByText(
       "Something went wrong while loading. Retry, or try again in a few minutes.",
@@ -997,6 +1000,9 @@ test("shows neighbour error copy, hides toolbar on 404 and 403, and Retry and Re
   );
 
   const resetButton = await screen.findByRole("button", { name: "Reset list" });
+  expect
+    .soft(resetButton.closest('[data-slot="alert-description"]'))
+    .toBeNull();
   expect(
     screen.getByText("The link to this list is out of date or incomplete."),
   ).toBeTruthy();

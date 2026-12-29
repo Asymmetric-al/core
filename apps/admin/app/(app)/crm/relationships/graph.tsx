@@ -263,13 +263,13 @@ function GraphError({
       <Alert role="alert">
         <AlertTitle>Couldn&apos;t load relationships</AlertTitle>
         <AlertDescription>
-          <div className="flex flex-col items-start gap-2">
-            <span>The link to this list is out of date or incomplete.</span>
-            <Button variant="outline" onClick={onReset}>
-              Reset list
-            </Button>
-          </div>
+          The link to this list is out of date or incomplete.
         </AlertDescription>
+        <div className="col-start-2 mt-2">
+          <Button variant="outline" size="sm" onClick={onReset}>
+            Reset list
+          </Button>
+        </div>
       </Alert>
     );
   }
@@ -283,16 +283,14 @@ function GraphError({
   return (
     <Alert role="alert">
       <AlertTitle>{panel.title}</AlertTitle>
-      <AlertDescription>
-        <div className="flex flex-col items-start gap-2">
-          <span>{panel.message}</span>
-          {panel.onRetry ? (
-            <Button variant="outline" onClick={panel.onRetry}>
-              Retry
-            </Button>
-          ) : null}
+      <AlertDescription>{panel.message}</AlertDescription>
+      {panel.onRetry ? (
+        <div className="col-start-2 mt-2">
+          <Button variant="outline" size="sm" onClick={panel.onRetry}>
+            Retry
+          </Button>
         </div>
-      </AlertDescription>
+      ) : null}
     </Alert>
   );
 }
