@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { buildCall } from "./foreign-id-arguments";
+import { buildCall, waitForOneDay } from "./foreign-id-arguments";
 import type { Organization } from "./foreign-id-organizations";
 
 const person = {
@@ -48,7 +48,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("sends the day of the call, also when a run passes midnight or the end of a year", () => {
+test("sends the day of the call, not the day on which the file was loaded", () => {
   const sent = () => ({
     "pause from": sentTo("pause_recurring_gift", "p_starts_on", "date"),
     "resume on": sentTo("resume_recurring_gift", "p_ends_on", "date"),
@@ -77,3 +77,16 @@ test("sends the day of the call, also when a run passes midnight or the end of a
     year: [2027],
   });
 });
+
+test.each([
+  ["at noon", "2026-12-31T12:00:00.000Z", 0],
+  ["with just enough time left", "2026-12-31T23:55:59.999Z", 0],
+  ["with too little time left", "2026-12-31T23:56:00.000Z", 241_000],
+  ["right before midnight", "2026-12-31T23:59:59.999Z", 1001],
+  ["at midnight", "2027-01-01T00:00:00.000Z", 0],
+])(
+  "a sweep of four minutes stays within one UTC day: %s",
+  (_, now, expected) => {
+    expect(waitForOneDay(Date.parse(now), 240_000)).toBe(expected);
+  },
+);

@@ -209,17 +209,24 @@ The exact live required-check sets are recorded only in § Branch protection.
 ### A stalled checkout
 
 `actions/checkout` tries a failed fetch three times, but it waits without
-end for one that is only slow. The full history normally arrives in 20 to 30
-seconds. On 28 and 29 December 2026 five jobs on `develop` waited 23 to 47
-minutes for it, and four of them ran into their time limit, three of those in
-the full browser jobs (AL-3618). `test-e2e` and `test-e2e-cms`, and
-`affected-cms`, which has the same environment as the latter, therefore set
-`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`: Git ends a download
-that stays below 1 MB/s for a minute, and the checkout tries again on a new
+end for one that is only slow. A checkout with the full history normally takes
+under a minute. Between 25 and 29 December 2026 some took 19 to 50 minutes,
+until the job reached its time limit: seven runs on `develop` and in the merge
+queue, and one pull request (AL-3618). The log shows `git fetch` running with
+no output, so it does not show whether the server or the download was slow.
+
+Each job that fetches the full history therefore sets
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`. Git ends a transfer
+that stays below 1 MB/s for two minutes, and the action tries again on a new
 connection. When all three attempts are that slow, the job fails within about
-four minutes and names the reason. The `migrate` jobs do not set them: the
-names their environment may hold are pinned in
-`tests/unit/helpers/workflow-yaml.ts`.
+seven minutes, or at its own time limit, and the log names the reason.
+
+The `migrate` jobs do not set them and can still stall, because
+`tests/unit/helpers/workflow-yaml.ts` pins the names their environment may
+hold. Neither does `affected-database`, which must prepare its database with
+the same steps. `release.yml` does not set them either.
+`tests/unit/workflows/stalled-checkout.test.ts` finds the jobs by their
+checkout and fails when another one leaves the limits out.
 
 ### Bun toolchain
 

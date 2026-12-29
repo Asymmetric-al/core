@@ -501,10 +501,21 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 const thisYear = () => new Date().getUTCFullYear();
 
-const firstOfNextMonth = () =>
-  new Date(Date.UTC(thisYear(), new Date().getUTCMonth() + 1, 1))
+function firstOfNextMonth() {
+  const now = new Date();
+
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
     .toISOString()
     .slice(0, 10);
+}
+
+const DAY = 86_400_000;
+
+export function waitForOneDay(now: number, needed: number) {
+  const left = DAY - (now % DAY);
+
+  return left > needed ? 0 : left + 1000;
+}
 
 const VALUES_AT_THE_CALL = new Map<string, () => Json>(
   Object.entries({
