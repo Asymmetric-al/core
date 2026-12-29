@@ -238,17 +238,27 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     : null;
 
   useEffect(() => {
-    if (mergePicks && shown) {
-      const { filter, sort } = partyViewAddress(shown, state);
-
-      correct({
-        filter,
-        sort,
-        columns: resolvedColumns,
-        edited: changed && !shown.isSystem ? "1" : null,
-      });
+    if (!mergePicks || !shown || !matchesAddress(params)) {
+      return;
     }
-  }, [shown, mergePicks, correct, changed, state, resolvedColumns]);
+
+    const { filter, sort } = partyViewAddress(shown, state);
+    const edited = changed && !shown.isSystem ? "1" : null;
+
+    if (
+      filter !== params.filter ||
+      sort !== params.sort ||
+      resolvedColumns !== params.columns ||
+      edited !== params.edited
+    ) {
+      runDetached(
+        update(
+          { filter, sort, columns: resolvedColumns, edited },
+          { history: "replace" },
+        ),
+      );
+    }
+  }, [shown, mergePicks, update, changed, state, params, resolvedColumns]);
 
   const stateKey = [
     chosen?.id ?? "",

@@ -1047,6 +1047,38 @@ describe("CRM saved view repairs", () => {
     },
   );
 
+  it("keeps a resolved column choice when the router finishes the pending navigation", async () => {
+    const pending = Promise.withResolvers<Response>();
+
+    const { setMode } = mountList({
+      searchParams: `?view=${recentChurches.id}`,
+      preferences: async () => await pending.promise,
+    });
+
+    await screen.findByText("Loading views…");
+    await toggleColumn("Phone");
+    await waitForParameter("columns", "phone");
+    pending.resolve(Response.json(baseChoices));
+    await screen.findByRole("button", { name: /List views.*Recently changed/ });
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).has("edited")).toBe(false),
+    );
+    const resolved = location.search;
+    const latest = onUrlUpdate.mock.lastCall?.[0].queryString;
+    window.history.replaceState(window.history.state, "", `/crm${latest}`);
+    setMode("visible");
+    expect(location.search).toBe(resolved);
+    expect(
+      screen.queryByRole("button", { name: /Remove Status: Active/ }),
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole("columnheader", { name: /Updated/ })
+        .getAttribute("aria-sort"),
+    ).toBe("descending");
+    expect(screen.getByRole("columnheader", { name: /Phone/ })).toBeTruthy();
+  });
+
   it("keeps a built-in link's filter and order when picking a column during load", async () => {
     const pending = Promise.withResolvers<Response>();
     const filter = JSON.stringify(activeChurches.definition.filters);
