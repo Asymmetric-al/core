@@ -8,6 +8,7 @@ import {
   duplicatesWorld,
   household,
   id,
+  limitToCrm,
   pairSql,
   pairsSql,
   party,
@@ -301,7 +302,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       expect(withGiving.left.current_relationships_count).toBe(3);
       expect(withGiving.left.current_relationships_more).toBe(false);
       expect(withGiving.left.has_login).toBe(true);
-      expect(withGiving.left.origin).toBe("staff");
+      expect(withGiving.left.origin).toBeNull();
       expect(withGiving.left.giving).toEqual({
         totals_by_currency: [
           { currency: "cad", lifetime_cents: 2500 },
@@ -313,11 +314,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       expect(withGiving.right.party_kind).toBeNull();
       expect(withGiving.right.has_login).toBe(false);
 
-      await db.query(
-        `create or replace function authz.assignment_capabilities(p_assignment_id uuid)
-         returns text[] language sql stable parallel safe set search_path=''
-         as $$ select array['admin.crm.manage'] $$`,
-      );
+      await limitToCrm(db);
 
       const givingReads = async () =>
         (

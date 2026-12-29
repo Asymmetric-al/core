@@ -12,7 +12,7 @@ export const duplicateConfidenceSchema = z.enum(["high", "possible", "low"]);
 export const duplicateKindFilterSchema = z.enum(["person", "org", "unknown"]);
 
 export const duplicateOriginSchema = z
-  .enum(["import", "gift", "staff"])
+  .enum(["import", "gift", "staff", "missionary"])
   .nullable();
 
 export const duplicateAddressSchema = z

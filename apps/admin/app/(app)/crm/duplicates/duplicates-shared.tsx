@@ -83,6 +83,7 @@ const ORIGIN_LABELS: Record<Exclude<DuplicateOrigin, null>, string> = {
   import: "Import",
   gift: "Gift",
   staff: "Staff",
+  missionary: "Missionary",
 };
 
 export function DuplicateConfidenceBadge({

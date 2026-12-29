@@ -204,3 +204,11 @@ export function duplicatesWorld() {
 
   return { db, read, run, setup };
 }
+
+export async function limitToCrm(db: Client) {
+  await db.query(
+    `create or replace function authz.assignment_capabilities(p_assignment_id uuid)
+         returns text[] language sql stable parallel safe set search_path=''
+         as $$ select array['admin.crm.manage'] $$`,
+  );
+}

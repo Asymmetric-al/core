@@ -626,42 +626,40 @@ BEGIN
        WHERE al.tenant_id = p_tenant_id AND al.party_id = v_side_party.id
     ) INTO v_has_login;
 
+    -- Only creation receipts identify the source. A later change of kind,
+    -- email or import binding says nothing about who made the record.
     v_origin := CASE
       WHEN v_side_donor.import_batch_id IS NOT NULL
         OR v_side_party.import_batch_id IS NOT NULL
-        OR v_side_party.party_kind_source = 'import'
         OR EXISTS (
-          SELECT 1 FROM private.import_bindings AS ib
-           WHERE ib.tenant_id = p_tenant_id AND ib.party_id = v_side_party.id
+          SELECT FROM public.crm_person_receipts AS r
+           WHERE r.tenant_id = p_tenant_id AND r.party_id = v_side_party.id
+             AND r.identity LIKE 'import/%'
         )
       THEN 'import'
-      WHEN v_can_read_giving
-        AND EXISTS (
-          SELECT 1 FROM private.donor_email_provenance AS ep
-           WHERE ep.tenant_id = p_tenant_id
-             AND ep.donor_id = v_side_donor.id
-             AND ep.email_source = 'giver'
-        )
-      THEN 'gift'
-      WHEN v_side_party.party_kind_source = 'staff'
-        OR EXISTS (
-          SELECT 1 FROM public.crm_command_logs AS l
-           WHERE l.tenant_id = p_tenant_id
-             AND l.action = 'add_partner'
-             AND l.resource_id = v_side_donor.id::text
-        )
-        OR EXISTS (
-          SELECT 1 FROM public.crm_person_receipts AS r
-           WHERE r.tenant_id = p_tenant_id
-             AND r.party_id = v_side_party.id
-        )
-        OR EXISTS (
-          SELECT 1 FROM private.donor_email_provenance AS ep
-           WHERE ep.tenant_id = p_tenant_id
-             AND ep.donor_id = v_side_donor.id
-             AND ep.email_source = 'staff'
-        )
+      WHEN EXISTS (
+        SELECT FROM public.crm_person_receipts AS r
+         WHERE r.tenant_id = p_tenant_id AND r.party_id = v_side_party.id
+           AND r.identity LIKE 'crm/%'
+      )
       THEN 'staff'
+      WHEN EXISTS (
+        SELECT FROM public.crm_command_logs AS l
+         WHERE l.tenant_id = p_tenant_id AND l.resource_id = v_side_donor.id::text
+           AND l.action = 'missionary.partner.create' AND l.resource_type = 'donor'
+           AND l.status = 'succeeded' AND l.result_summary ->> 'partyId' = v_side_party.id::text
+      )
+      THEN 'missionary'
+      WHEN NOT v_can_read_giving THEN NULL
+      WHEN EXISTS (
+        SELECT FROM public.donations AS d
+          JOIN public.audit_logs AS a ON a.tenant_id = d.tenant_id AND a.resource_id = d.id::text
+         WHERE d.tenant_id = p_tenant_id AND d.donor_id = v_side_donor.id
+           AND a.action = 'payment_applied' AND a.resource_type = 'donation'
+           AND a.details ->> 'donor_id' = v_side_donor.id::text
+           AND a.details ->> 'giver_resolved_by' IN ('new_party', 'account_link:new_donor')
+      )
+      THEN 'gift'
       ELSE NULL
     END;
 
