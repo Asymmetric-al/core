@@ -1,5 +1,6 @@
 "use client";
 
+import { readErrorStatus } from "@asym/database/load-failure";
 import {
   EMERGENCY_REASON_LIMIT,
   emergencyReasonSchema,
@@ -84,8 +85,11 @@ export function EmergencyAccessDialog({
         <ul className="list-disc ps-5 text-start">
           <li>You can read this person’s sealed cases for 24 hours.</li>
           <li>
-            Colleagues see your name, the time and your reason right away, and
-            one of them reviews it.
+            Colleagues who can review this see a notice on their Mission Control
+            pages, except in Web Studio, usually within a minute if they are
+            using it. In Member Care they see your name, the time and your
+            reason, and one of them has to review it. If nobody else with Member
+            Care access can review it, nobody is told and the review waits.
           </li>
           <li>Everything you open is on record.</li>
         </ul>
@@ -155,6 +159,25 @@ function ReviewDialog({
   onClose: () => void;
 }) {
   const save = useReviewEmergencyAccess(review.id);
+  const [read, setRead] = useState(review);
+
+  const submit = async (note: string) => {
+    try {
+      await save.mutateAsync(
+        read.taken_over === null
+          ? { note }
+          : { note, sawTakeOver: read.taken_over },
+      );
+    } catch (error) {
+      if (readErrorStatus(error) === 409) {
+        setRead(save.newest() ?? read);
+      }
+
+      throw error;
+    }
+
+    toast.success("Review saved");
+  };
 
   return (
     <CareTextDialog
@@ -165,14 +188,7 @@ function ReviewDialog({
       failure="Your review may not be saved. Your note is kept; try again."
       submit="Mark as reviewed"
       submitting="Saving…"
-      onSubmit={async (note) => {
-        await save.mutateAsync(
-          review.taken_over === null
-            ? { note }
-            : { note, sawTakeOver: review.taken_over },
-        );
-        toast.success("Review saved");
-      }}
+      onSubmit={submit}
       onClose={onClose}
     >
       <div className="flex flex-col gap-2">
@@ -180,7 +196,7 @@ function ReviewDialog({
           Check that the access was needed. One review is enough, and then this
           item goes away for everybody.
         </p>
-        {review.taken_over ? <p>{TOOK_OVER}</p> : null}
+        {read.taken_over ? <p>{TOOK_OVER}</p> : null}
       </div>
     </CareTextDialog>
   );
@@ -225,58 +241,55 @@ function ReviewItem({ review }: { review: EmergencyReview }) {
 
 export function EmergencyReviews({ caseId }: { caseId?: string }) {
   const headingId = useId();
-  const query = useEmergencyReviews();
+  const query = useEmergencyReviews({ polled: caseId === undefined });
 
   const reviews = (query.data?.reviews ?? []).filter(
     (review) => caseId === undefined || review.case_id === caseId,
   );
 
-  if (query.isError) {
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t load the reviews</AlertTitle>
-        <AlertDescription>
-          <p>
-            There may be emergency access to sealed cases for you to review.
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              query.refetch().catch(globalThis.reportError);
-            }}
-          >
-            Try again
-          </Button>
-        </AlertDescription>
-      </Alert>
-    );
-  }
-
-  if (reviews.length === 0) {
-    return null;
-  }
-
   return (
-    <section aria-labelledby={headingId}>
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2 id={headingId}>Emergency access to review</h2>
-          </CardTitle>
-          <CardDescription>
-            Somebody used emergency access to sealed cases. Read why, and ask
-            them if you need to.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="flex flex-col gap-3">
-            {reviews.map((review) => (
-              <ReviewItem key={review.id} review={review} />
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-    </section>
+    <>
+      {query.isError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Couldn’t load the reviews</AlertTitle>
+          <AlertDescription>
+            <p>
+              There may be emergency access to sealed cases for you to review.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                query.refetch().catch(globalThis.reportError);
+              }}
+            >
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {reviews.length > 0 ? (
+        <section aria-labelledby={headingId}>
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <h2 id={headingId}>Emergency access to review</h2>
+              </CardTitle>
+              <CardDescription>
+                Somebody used emergency access to sealed cases. Read why, and
+                ask them if you need to.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="flex flex-col gap-3">
+                {reviews.map((review) => (
+                  <ReviewItem key={review.id} review={review} />
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </section>
+      ) : null}
+    </>
   );
 }

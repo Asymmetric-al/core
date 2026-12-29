@@ -1223,11 +1223,11 @@ it does not introduce a second automation surface or executor.
   milestones, partitioned by the campaign reporting currency rather than
   silently summing unlike currencies.
 - **Fee handling consumes existing authorities**: the donor-facing fee-cover
-  choice and gross gift remain Phase 13 truth; exact processor cost,
-  organization-absorbed default, and optional designation-borne uncovered-cost
-  effect follow Phase 20 D19. Phase 36 may present those approved choices but
-  cannot create another fee formula, net a gift in place, or infer a Field
-  Account effect.
+  choice and gross gift remain Phase 13 truth. The fee goes to the Processing
+  Fee Fund, and the exact processor cost is the organization's expense under
+  Phase 20 D19. Phase 36 may present the approved fee choice but cannot create
+  another fee formula, net a gift in place, or charge a processor cost to a
+  Field Account.
 - Donor-portal "My Campaigns" management (25 socket).
 
 **Boundaries & guardrails.** Donor-created pages are moderated projections;

@@ -465,6 +465,42 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       expect(headAfter).toEqual(headBefore);
     });
 
+    it.each(["and", "or"] as const)(
+      "a delete of several pages removes only the one that matches every group of the filter (%s first)",
+      async (first) => {
+        const title = `Old page, ${first} first`;
+        const match = await s.page(A, SITE_A, { title });
+        const sameTitle = await s.page(A, SITE_A, { title });
+        const sameList = await s.page(A, SITE_A, { title: "Listed" });
+        const and = [{ title: { equals: title } }];
+
+        const or = [match, sameList].map(({ id }) => ({ id: { equals: id } }));
+
+        const removed = await s.payload.delete({
+          collection: "pages",
+          where: first === "and" ? { and, or } : { or, and },
+          overrideAccess: false,
+          user: publisherA,
+          req: await s.reqFor(
+            publisherA,
+            new Headers({ cookie: "sb-test-user=pub-a" }),
+          ),
+        });
+
+        expect(removed.errors).toEqual([]);
+        expect(removed.docs.map(({ id }) => id)).toEqual([match.id]);
+
+        const left = await s.admin.query(
+          "select id::text as id from cms.pages where id::text = any($1)",
+          [[match.id, sameTitle.id, sameList.id]],
+        );
+
+        expect(left.rows.map(readRowId).toSorted()).toEqual(
+          [sameTitle.id, sameList.id].toSorted(),
+        );
+      },
+    );
+
     it("R4: enforces live-head delete refusal via real site_release_heads RLS across publisher of A, non-publisher of A, and staff of B", async () => {
       const { hasLiveSiteHead, openCoreSession } =
         await import("../../../../apps/admin/src/cms/tenancy/core-session");

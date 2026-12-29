@@ -324,7 +324,11 @@ including scripts and tooling. Its import scan excludes `tests/` and
 prints those in `BROWSER_SPEC_GUARDS`, which scan every browser spec. A changed
 file under `.github/`, `apps/`, `packages/`, `scripts/` or `tests/` prints
 those in `REPOSITORY_GUARDS`, which scan scripts, tests and workflows beside
-that source. Add a new test of any of these kinds to its list.
+that source. A changed file that Payload's generated files are made from (the
+paths in `WEB_STUDIO_INPUTS`, and Web Studio's code and migration snapshots in
+`WEB_STUDIO_SOURCE`) prints those in `WEB_STUDIO_GUARDS`, which make these files
+again and compare them (AL-1343). Add a new test of any of these kinds to its
+list.
 
 `--run` passes the files of the root Vitest configuration to Vitest, started
 as `node` with Vitest's own entry file and no shell, so a path with a space
@@ -833,7 +837,7 @@ workspace.
 
 ### `affected-tests`
 
-- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`. It selects changed tests, root Vitest files and oracles that name a changed file, and the checks that scan the changed area. Those include `SOURCE_GUARDS` for app and package source, the principal import check for source elsewhere, `BROWSER_SPEC_GUARDS` for browser specs and `REPOSITORY_GUARDS` for scripts, tests, workflows and product code. [Local checks before a handback](#local-checks-before-a-handback) describes the same search.
+- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`. It selects changed tests, root Vitest files and oracles that name a changed file, and the checks that scan the changed area. Those include `SOURCE_GUARDS` for app and package source, the principal import check for source elsewhere, `BROWSER_SPEC_GUARDS` for browser specs, `REPOSITORY_GUARDS` for scripts, tests, workflows and product code, and `WEB_STUDIO_GUARDS` for what Payload's generated files are made from. [Local checks before a handback](#local-checks-before-a-handback) describes the same search.
 - _When it runs:_ Only on a same-repository pull request that leaves the long tests to the merge queue. Everywhere else the whole suites run and this job is skipped.
 - _Gate:_ `ci-gate` needs it. On those pull requests any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ On 22 and 23 December 2026 several changes entered the queue with a failing unit test that named a file they had changed, or that scans the source. Each removed itself from the queue about 10 to 15 minutes later and restarted the changes behind it (AL-3450). On 26 December one more entered with a test that scans tests and scripts as well. The queue built it three times, and nine merge groups failed on that test.
