@@ -97,7 +97,7 @@ const MIGRATIONS = path.resolve(
   "../../../../supabase/migrations",
 );
 
-const MIGRATION = "20270357366580_al1137_people_and_access.sql";
+const MIGRATION = "20270357366600_al1137_people_and_access.sql";
 
 const OWN_READ = "SELECT public.read_own_support_accounts($1) AS r";
 
