@@ -509,7 +509,7 @@ test("shows all five empty states accurately and Clear filters clears search and
 test("uses one status region across loading, counts, paging and choosing a record, and moves focus without losing it to body", async () => {
   const firstGate = Promise.withResolvers<undefined>();
   const secondGate = Promise.withResolvers<undefined>();
-  const scrollIntoView = vi.fn();
+  const scrollIntoView = vi.fn<HTMLElement["scrollIntoView"]>();
 
   vi.stubGlobal(
     "fetch",
@@ -842,7 +842,7 @@ test.each([
     const back = Promise.withResolvers<Response>();
     vi.stubGlobal("fetch", async (path: string) => {
       if (path.includes("type=unlisted")) {
-        return back.promise;
+        return await back.promise;
       }
 
       return path.includes("type=")
