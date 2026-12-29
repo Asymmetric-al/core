@@ -318,7 +318,10 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
   );
 
   return {
-    ...query,
+    data: query.data,
+    error: query.error,
+    isFetching: query.isFetching,
+    isPending: query.isPending,
     refetch,
     isChecking: isFetching && (!polled || checkState.checking),
   };
