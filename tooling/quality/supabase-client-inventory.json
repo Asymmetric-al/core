@@ -13323,7 +13323,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/confirm-scenarios.ts",
     "scope": "test",
-    "line": 1294,
+    "line": 1296,
     "column": 44,
     "kind": "call",
     "name": "caller",
