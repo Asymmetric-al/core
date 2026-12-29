@@ -54,10 +54,11 @@ edit or move as creation-time evidence. Removing a sealed row never changes
 a kind already recorded. A subsequent relationship or profile edit counts
 as use.
 
-When a record has no kind and its donor type says church, foundation or
-organization, the member, head and contact commands return `not_a_person`
-even for a ministry worker. Staff must first record the person explicitly
-with `set_crm_party_kind`.
+When a record has no kind and its creation-time donor evidence (the matching
+sealed import row for an imported donor, or an unexcluded stored donor type for
+a non-imported donor) says church, foundation or organization, the member, head
+and contact commands return `not_a_person` even for a ministry worker. Staff
+must first record the person explicitly with `set_crm_party_kind`.
 
 ## Boundaries
 
@@ -156,9 +157,9 @@ both change.
 `set_crm_party_kind` documents up to 100 different records. It returns a
 `partyId` and outcome per record in request order. An organization starts
 with the trimmed legal name from the donor. Without an explicit type it
-keeps a stored church or foundation. Choosing a person sets the donor type
-to `individual`. The audit records any previous organization type in its
-original spelling and the cleared value.
+keeps a church or foundation from creation-time donor evidence. Choosing a
+person sets the donor type to `individual`. The audit records any previous
+organization type in its original spelling and the cleared value.
 An existing kind is permanent and a worker can only be a person.
 
 ### Locks and history

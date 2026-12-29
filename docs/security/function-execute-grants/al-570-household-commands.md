@@ -7,6 +7,7 @@
 | `tenant_guard.party_audit(uuid, uuid, text, text, uuid, jsonb, jsonb)`                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.lock_crm_parties(uuid, uuid[])`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.stored_organization_type(text)`                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.donor_organization_evidence(uuid, uuid)`                                                         | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.party_problem(uuid, uuid, text)`                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.document_person(uuid, uuid, text, uuid, text)`                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.household_values(jsonb)`                                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |

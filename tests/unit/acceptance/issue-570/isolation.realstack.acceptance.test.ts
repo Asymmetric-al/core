@@ -236,8 +236,9 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
     ]);
   });
 
-  it("keeps the kind functions private with an empty search path and grants the guard only the recorder", async () => {
+  it("keeps the kind functions private with an empty search path and grants the guard only the recorder and evidence helper", async () => {
     const functions = [
+      "donor_organization_evidence",
       "guard_party_kind",
       "record_party_kind",
       "record_worker_party_kind",
@@ -259,17 +260,49 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
       functions.toSorted().map((proname) => ({
         proname,
         prosecdef: [
+          "donor_organization_evidence",
           "record_worker_party_kind",
           "record_donor_party_kind",
           "record_import_party_kind",
         ].includes(proname),
         proconfig: ['search_path=""'],
-        proacl:
-          proname === "record_party_kind"
-            ? "{postgres=X/postgres,tenant_guard=X/postgres}"
-            : "{postgres=X/postgres}",
+        proacl: ["donor_organization_evidence", "record_party_kind"].includes(
+          proname,
+        )
+          ? "{postgres=X/postgres,tenant_guard=X/postgres}"
+          : "{postgres=X/postgres}",
       })),
     );
+    await rollback(async () => {
+      const target = await party(db, null, B);
+
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        await db.query(`set local role ${role}`);
+        await denied(
+          db,
+          "42501",
+          "select private.donor_organization_evidence($1,$2)",
+          [B, target],
+        );
+        await db.query("reset role");
+      }
+
+      await db.query("set local role tenant_guard");
+      await denied(
+        db,
+        "42501",
+        "select private.donor_organization_evidence($1,$2)",
+        [B, target],
+      );
+      await db.query("select set_config('app.current_tenant_id',$1,true)", [A]);
+      await denied(
+        db,
+        "42501",
+        "select private.donor_organization_evidence($1,$2)",
+        [B, target],
+      );
+      await db.query("reset role");
+    });
     expect(
       (
         await db.query(

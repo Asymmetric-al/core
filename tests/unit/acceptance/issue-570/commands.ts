@@ -133,13 +133,56 @@ export async function audit(
   ]);
 }
 
-export async function bindImportedDonor(db: Client, id: string) {
+export async function bindImportedDonor(
+  db: Client,
+  id: string,
+  sealedType:
+    | "individual"
+    | "church"
+    | "foundation"
+    | "organization"
+    | null = null,
+) {
   const owner = await staff(db);
   const batch = randomUUID();
   await db.query(
-    `insert into private.import_batches(tenant_id,id,source,request_id,object_key,created_by,actor_id,assignment_id,state,committed_at)
-     values($1::uuid,$2::uuid,'legacy',$3,$1::uuid::text || '/' || $2::uuid::text || '/input.ndjson',$4,$4,$5,'committed',now())`,
+    `insert into private.import_batches(tenant_id,id,source,request_id,object_key,created_by,actor_id,assignment_id,state,phase)
+     values($1::uuid,$2::uuid,'legacy',$3,$1::uuid::text || '/' || $2::uuid::text || '/input.ndjson',$4,$4,$5,'validating','validate')`,
     [A, batch, randomUUID(), owner.user, owner.assignment],
+  );
+  await db.query(
+    "update public.parties set import_batch_id=$2 where tenant_id=$1 and id=$3",
+    [A, batch, id],
+  );
+
+  const donorRow = await db.query<{ id: string }>(
+    "update public.donors set import_batch_id=$2 where tenant_id=$1 and party_id=$3 returning id",
+    [A, batch, id],
+  );
+
+  expect(donorRow.rowCount).toBe(1);
+  const donorId = donorRow.rows[0]?.id;
+  expect(donorId).toBeDefined();
+
+  const payload =
+    sealedType === null
+      ? { kind: "donor", source: "legacy", external_id: donorId, id: donorId }
+      : {
+          kind: "donor",
+          source: "legacy",
+          external_id: donorId,
+          id: donorId,
+          type: sealedType,
+        };
+
+  await db.query(
+    `insert into private.import_rows(tenant_id,batch_id,row_no,kind,external_id,payload,row_hash)
+     values ($1,$2,1,'donor',$3,$4,repeat('a',64))`,
+    [A, batch, donorId, payload],
+  );
+  await db.query(
+    "update private.import_batches set state='committed',phase=null,committed_at=now() where tenant_id=$1 and id=$2",
+    [A, batch],
   );
 
   const binding = await db.query(

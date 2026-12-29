@@ -125,12 +125,48 @@ describe.skipIf(!ADMIN_URL)("AL-570 concurrent commands and rollback", () => {
     });
   });
 
-  it("waits for a donor type change before accepting a household member", async () => {
+  it("waits for a concurrent donor type edit and ignores the post-migration change", async () => {
     const person = await party(db);
     await db.query("insert into donors(tenant_id,party_id) values ($1,$2)", [
       A,
       person,
     ]);
+
+    await first.query("begin");
+    await first.query(
+      "update donors set type='church' where tenant_id=$1 and party_id=$2",
+      [A, person],
+    );
+
+    const reply = await racing("create_crm_household", {
+      p_operation_id: randomUUID(),
+      p_household: { name: "Family", members: [{ party_id: person }] },
+    });
+
+    expect("data" in reply).toBe(true);
+    idOf("data" in reply ? reply.data : null, "householdId");
+    await late.query("commit");
+    await expect(kindOf(db, person)).resolves.toMatchObject([
+      { party_kind: "person", party_kind_source: "staff" },
+    ]);
+  });
+
+  it("waits for a donor lock on a legacy church before refusing a household member", async () => {
+    const person = await party(db);
+    await db.query(
+      "alter table public.donors disable trigger donors_record_party_kind",
+    );
+
+    try {
+      await db.query(
+        "insert into donors(tenant_id,party_id,type) values ($1,$2,'church')",
+        [A, person],
+      );
+    } finally {
+      await db.query(
+        "alter table public.donors enable trigger donors_record_party_kind",
+      );
+    }
 
     const history = `select id::text as entry from households
       union all select id::text from crm_audit_events order by entry`;
@@ -139,7 +175,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 concurrent commands and rollback", () => {
 
     await first.query("begin");
     await first.query(
-      "update donors set type='church' where tenant_id=$1 and party_id=$2",
+      "update donors set phone='5550101' where tenant_id=$1 and party_id=$2",
       [A, person],
     );
     await expect(

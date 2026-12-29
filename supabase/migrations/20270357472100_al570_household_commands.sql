@@ -183,13 +183,48 @@ $$;
 REVOKE ALL ON FUNCTION tenant_guard.stored_organization_type(text) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.stored_organization_type(text) TO tenant_guard;
 
+-- Creation-time organization evidence from a party's donor row, matching private.fill_party_kinds.
+CREATE FUNCTION private.donor_organization_evidence(p_tenant_id uuid, p_party_id uuid)
+RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_donor record;
+  v_word text;
+BEGIN
+  PERFORM private.require_entered_crm(p_tenant_id);
+  SELECT d.id, d.type, d.import_batch_id INTO v_donor
+    FROM public.donors d
+   WHERE d.tenant_id = p_tenant_id AND d.party_id = p_party_id;
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+  IF v_donor.import_batch_id IS NOT NULL THEN
+    SELECT private.import_donor_type(b) INTO v_word
+      FROM private.import_bindings b
+     WHERE (b.tenant_id, b.party_id, b.batch_id, b.target_id) =
+           (p_tenant_id, p_party_id, v_donor.import_batch_id, v_donor.id)
+       AND b.kind = 'donor'
+     ORDER BY b.row_no LIMIT 1;
+  ELSIF EXISTS (
+    SELECT FROM private.party_kind_donor_exclusions e
+     WHERE e.tenant_id = p_tenant_id AND e.donor_id = v_donor.id
+  ) THEN
+    RETURN NULL;
+  ELSE
+    v_word := lower(btrim(v_donor.type));
+  END IF;
+  RETURN CASE WHEN v_word IN ('church','foundation','organization') THEN v_word END;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.donor_organization_evidence(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.donor_organization_evidence(uuid, uuid) TO tenant_guard;
+
 CREATE FUNCTION tenant_guard.party_problem(p_tenant_id uuid, p_id uuid, p_kind text)
 RETURNS text LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
 AS $$
 DECLARE
   v_kind text;
   v_closed boolean;
-  v_stored text;
 BEGIN
   SELECT party_kind, merged_into_party_id IS NOT NULL OR lifecycle_status = 'archived' OR import_archived_at IS NOT NULL
     INTO v_kind, v_closed FROM public.parties WHERE tenant_id = p_tenant_id AND id = p_id;
@@ -197,9 +232,8 @@ BEGIN
   IF v_closed THEN RETURN 'record_closed'; END IF;
   IF p_kind = 'person' AND v_kind <> 'person' THEN RETURN 'not_a_person'; END IF;
   IF p_kind = 'person' AND v_kind IS NULL THEN
-    SELECT tenant_guard.stored_organization_type(type) INTO v_stored
-      FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = p_id FOR UPDATE;
-    IF v_stored IS NOT NULL THEN RETURN 'not_a_person'; END IF;
+    PERFORM FROM public.donors WHERE tenant_id = p_tenant_id AND party_id = p_id FOR UPDATE;
+    IF private.donor_organization_evidence(p_tenant_id, p_id) IS NOT NULL THEN RETURN 'not_a_person'; END IF;
   END IF;
   IF p_kind = 'household' AND v_kind IS DISTINCT FROM 'household' THEN RETURN 'not_a_household'; END IF;
   IF p_kind = 'org' AND v_kind IS DISTINCT FROM 'org' THEN RETURN 'not_an_organization'; END IF;

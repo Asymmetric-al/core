@@ -397,14 +397,13 @@ BEGIN
       -- The first change to an imported party also locks its import binding.
       SELECT type, NULLIF(btrim(organization),'') INTO v_stored, v_legal FROM public.donors
        WHERE tenant_id = p_tenant_id AND party_id = v_id FOR UPDATE;
-      v_type := tenant_guard.stored_organization_type(v_stored);
       v_before := '{"party_kind":null}';
       v_after := jsonb_build_object('party_kind',p_kind);
       IF p_kind = 'org' THEN
-        v_type := COALESCE(p_org_type,NULLIF(v_type,'organization'));
+        v_type := COALESCE(p_org_type,NULLIF(private.donor_organization_evidence(p_tenant_id,v_id),'organization'));
         v_after := v_after || jsonb_build_object('org_type',v_type,'legal_name',v_legal);
       ELSE
-        IF v_type IS NOT NULL THEN
+        IF tenant_guard.stored_organization_type(v_stored) IS NOT NULL THEN
           v_before := v_before || jsonb_build_object('org_type',v_stored);
           v_after := v_after || '{"org_type":null}'::jsonb;
         END IF;

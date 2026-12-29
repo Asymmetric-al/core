@@ -41,6 +41,26 @@ describe.skipIf(!ADMIN_URL)(
     const existing = async (type: string) => {
       const id = await party(db);
       await db.query(
+        "alter table public.donors disable trigger donors_record_party_kind",
+      );
+
+      try {
+        await db.query(
+          "insert into donors(tenant_id,party_id,type,organization) values ($1,$2,$3,'Official')",
+          [A, id, type],
+        );
+      } finally {
+        await db.query(
+          "alter table public.donors enable trigger donors_record_party_kind",
+        );
+      }
+
+      return id;
+    };
+
+    const editedAfterCreation = async (type: string) => {
+      const id = await party(db);
+      await db.query(
         "insert into donors(tenant_id,party_id,organization) values ($1,$2,'Official')",
         [A, id],
       );
@@ -97,10 +117,10 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
-    it("leaves a stored church skipped by the fill reversible", () =>
+    it("leaves a sealed imported church skipped by the fill reversible even if donors.type was mutated", () =>
       rollback(async () => {
-        const id = await existing("Church");
-        await bindImportedDonor(db, id);
+        const id = await existing("individual");
+        await bindImportedDonor(db, id, "church");
         await db.query("select * from private.fill_party_kinds(null,1000)");
         await expect(kindOf(db, id)).resolves.toMatchObject([
           { party_kind: null },
@@ -118,6 +138,92 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ touched_at: null }]);
+        await expect(classify([id], "org")).resolves.toEqual({
+          outcome: "done",
+          records: [changed(id)],
+        });
+        await expect(kindOf(db, id)).resolves.toMatchObject([
+          {
+            party_kind: "org",
+            party_kind_source: "staff",
+            org_type: "church",
+          },
+        ]);
+      }));
+
+    it("ignores post-migration non-imported donor type edits in party checks and org classification", () =>
+      rollback(async () => {
+        const home = await household(db);
+        const asMember = await editedAfterCreation("Church");
+        const asOrg = await editedAfterCreation("Church");
+        const asPerson = await editedAfterCreation("Church");
+
+        idOf(
+          await command(db, "add_crm_household_member", {
+            p_household_id: home,
+            p_person_id: asMember,
+          }),
+          "membershipId",
+        );
+        await expect(kindOf(db, asMember)).resolves.toMatchObject([
+          { party_kind: "person", party_kind_source: "staff" },
+        ]);
+
+        await expect(classify([asOrg], "org")).resolves.toEqual({
+          outcome: "done",
+          records: [changed(asOrg)],
+        });
+        await expect(kindOf(db, asOrg)).resolves.toMatchObject([
+          { party_kind: "org", party_kind_source: "staff", org_type: null },
+        ]);
+        expect(
+          (await db.query("select type from donors where party_id=$1", [asOrg]))
+            .rows,
+        ).toEqual([{ type: "organization" }]);
+
+        await expect(classify([asPerson], "person")).resolves.toEqual({
+          outcome: "done",
+          records: [changed(asPerson)],
+        });
+        await expect(kindOf(db, asPerson)).resolves.toMatchObject([
+          { party_kind: "person", party_kind_source: "staff", org_type: null },
+        ]);
+        await audit(
+          db,
+          asPerson,
+          "party.kind_set",
+          { party_kind: "person", org_type: null },
+          { party_kind: null, org_type: "Church" },
+          "crm_list",
+        );
+      }));
+
+    it("ignores mutable donors.type on an imported donor whose sealed row omits type", () =>
+      rollback(async () => {
+        const asMember = await existing("individual");
+        await bindImportedDonor(db, asMember, null);
+        await db.query("update donors set type='church' where party_id=$1", [
+          asMember,
+        ]);
+
+        const asOrg = await existing("individual");
+        await bindImportedDonor(db, asOrg, null);
+        await db.query("update donors set type='church' where party_id=$1", [
+          asOrg,
+        ]);
+
+        idOf(await createHousehold(db, [asMember]), "householdId");
+        await expect(kindOf(db, asMember)).resolves.toMatchObject([
+          { party_kind: "person", party_kind_source: "staff" },
+        ]);
+
+        await expect(classify([asOrg], "org")).resolves.toEqual({
+          outcome: "done",
+          records: [changed(asOrg)],
+        });
+        await expect(kindOf(db, asOrg)).resolves.toMatchObject([
+          { party_kind: "org", party_kind_source: "staff", org_type: null },
+        ]);
       }));
 
     it.each(["person", "org"])(

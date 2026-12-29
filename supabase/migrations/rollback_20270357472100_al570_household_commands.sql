@@ -23,6 +23,7 @@ DROP FUNCTION tenant_guard.membership_problem(uuid, uuid, uuid, timestamptz);
 DROP FUNCTION tenant_guard.household_values(jsonb);
 DROP FUNCTION tenant_guard.document_person(uuid, uuid, text, uuid, text);
 DROP FUNCTION tenant_guard.party_problem(uuid, uuid, text);
+DROP FUNCTION private.donor_organization_evidence(uuid, uuid);
 DROP FUNCTION tenant_guard.stored_organization_type(text);
 DROP FUNCTION tenant_guard.lock_crm_parties(uuid, uuid[]);
 DROP FUNCTION tenant_guard.party_audit(uuid, uuid, text, text, uuid, jsonb, jsonb);

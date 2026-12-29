@@ -485,7 +485,11 @@ They share the receipt namespace with `create_person`. The guard can read
 and insert the required columns of profiles and relationships, update profile
 fields and end relationships. It cannot change keys, delete or truncate.
 Existing donor rights cover `name`, `organization` and `type`. The entered-tenant check in
-`private.insert_crm_organization_donor` keeps the email insert private.
+`private.insert_crm_organization_donor` keeps the email insert private. The entered-tenant
+definer `private.donor_organization_evidence` returns only the normalized creation-time
+organization word (or NULL) from the sealed import row or unexcluded donor type so the guard
+needs no table privileges on `private.import_rows`, `private.import_bindings` or
+`private.party_kind_donor_exclusions`.
 
 - `parties_guard_party_kind` calls `private.guard_party_kind` before an update.
   The three-column unique key makes a kind change conflict with concurrent
@@ -495,7 +499,8 @@ Existing donor rights cover `name`, `organization` and `type`. The entered-tenan
   `private.record_donor_party_kind` on insert and on a change of party or donor
   type, recording later type or party changes in
   `private.party_kind_donor_exclusions` (forced RLS, deny-by-default, owner
-  access only) so `private.fill_party_kinds` ignores them.
+  access only) so `private.fill_party_kinds` and
+  `private.donor_organization_evidence` ignore them.
 - `import_bindings_record_party_kind` calls `private.record_import_party_kind`
   before inserting a donor binding. It and `private.fill_party_kinds` use
   `private.import_donor_type` to verify the sealed row against the donor and
