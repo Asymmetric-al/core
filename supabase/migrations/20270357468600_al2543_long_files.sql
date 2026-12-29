@@ -1,35 +1,37 @@
+-- LOCK-REVIEWED: issue=AL-2543 The foreign keys reference tenants and inactive import plans. No backfill.
 -- AL-2543. Keep Review totals with the current checked plan until Confirm.
 -- The command already holds the import row. Write the derived counts last,
 -- under that lock. No file values, record identifiers or access decisions.
--- A plan replacement, confirmation or staging purge discards the totals.
+-- The revision invalidates old totals. The staging sweep removes them with the plan.
 --
 -- Recovery. A second run stops at CREATE TABLE (42P07). This check is true after commit:
--- SELECT to_regclass('private.import_review_counts') IS NOT NULL;
+-- SELECT to_regclass('public.imports_migration_review_counts') IS NOT NULL;
 -- Down: rollback_20270357468600_al2543_long_files.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-CREATE TABLE private.import_review_counts (
+CREATE TABLE public.imports_migration_review_counts (
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
-  environment text NOT NULL,
+  environment text NOT NULL CHECK (environment IN ('production', 'preview')),
   import_id uuid NOT NULL,
   plan_revision integer NOT NULL,
   revision integer NOT NULL,
   people jsonb NOT NULL,
   groups jsonb NOT NULL,
+  retention_class public.imports_migration_retention_class NOT NULL CHECK (retention_class = 'run_staging'),
   PRIMARY KEY (tenant_id, environment, import_id),
   FOREIGN KEY (tenant_id, environment, import_id, plan_revision)
     REFERENCES public.imports_migration_plan_revisions (tenant_id, environment, import_id, revision)
     ON DELETE CASCADE
 );
-ALTER TABLE private.import_review_counts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE private.import_review_counts FORCE ROW LEVEL SECURITY;
-CREATE POLICY import_review_counts_tenant ON private.import_review_counts FOR ALL TO tenant_guard
+ALTER TABLE public.imports_migration_review_counts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.imports_migration_review_counts FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_guard_isolation ON public.imports_migration_review_counts FOR ALL TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
-REVOKE ALL ON private.import_review_counts FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT, INSERT, UPDATE, DELETE ON private.import_review_counts TO tenant_guard;
+REVOKE ALL ON TABLE public.imports_migration_review_counts FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.imports_migration_review_counts TO tenant_guard;
 
 CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import public.imports_migration_imports, p_left_out_fields text[])
  RETURNS jsonb
@@ -186,7 +188,7 @@ CREATE OR REPLACE FUNCTION tenant_guard.count_import_people(p_import public.impo
  SET search_path TO ''
 AS $function$
   SELECT coalesce((
-    SELECT c.people FROM private.import_review_counts AS c
+    SELECT c.people FROM public.imports_migration_review_counts AS c
      WHERE c.tenant_id = p_import.tenant_id AND c.environment = p_import.environment
        AND c.import_id = p_import.id AND c.plan_revision = p_import.plan_revision
        AND c.revision = p_import.revision
@@ -234,7 +236,7 @@ BEGIN
   IF v_import.confirmed_at IS NULL AND p_outcome IS NULL AND p_group IS DISTINCT FROM '*' THEN
     SELECT coalesce(c.groups -> coalesce(p_group, '*'), '[]'::jsonb)
       INTO v_records
-      FROM private.import_review_counts AS c
+      FROM public.imports_migration_review_counts AS c
      WHERE c.tenant_id = v_import.tenant_id AND c.environment = v_import.environment
        AND c.import_id = v_import.id AND c.plan_revision = v_import.plan_revision
        AND c.revision = v_import.revision
@@ -386,12 +388,6 @@ BEGIN
            'left_out', coalesce(OLD.left_out_count, 0), 'held', coalesce(OLD.held_count, 0))
   END;
 
-  IF OLD.plan_revision IS NOT NULL AND OLD.confirmed_at IS NULL
-     AND (NEW.plan_revision IS NULL OR NEW.confirmed_at IS NOT NULL) THEN
-    DELETE FROM private.import_review_counts AS c
-     WHERE c.tenant_id = OLD.tenant_id AND c.environment = OLD.environment AND c.import_id = OLD.id;
-  END IF;
-
   IF NEW.plan_revision IS NULL THEN
     NEW.needs_decision_count := NULL;
     NEW.fill_in_count := NULL;
@@ -439,11 +435,11 @@ BEGIN
 
     -- A group containing a match always goes through the live record query.
     -- Grouping sets also serve the unfiltered request without double counting.
-    INSERT INTO private.import_review_counts AS c
-      (tenant_id, environment, import_id, plan_revision, revision, people, groups)
+    INSERT INTO public.imports_migration_review_counts AS c
+      (tenant_id, environment, import_id, plan_revision, revision, people, groups, retention_class)
     SELECT NEW.tenant_id, NEW.environment, NEW.id, NEW.plan_revision, NEW.revision,
            tenant_guard.count_writable_import_people(NEW, '{}'::text[]),
-           coalesce(pg_catalog.jsonb_object_agg(g.label, g.records), '{}'::jsonb)
+           coalesce(pg_catalog.jsonb_object_agg(g.label, g.records), '{}'::jsonb), 'run_staging'
       FROM (
         SELECT coalesce(b.planned, '*') AS label,
                CASE WHEN pg_catalog.bool_or(b.matched) THEN 'null'::jsonb
@@ -531,6 +527,108 @@ BEGIN
 
   RETURN NEW;
 END;
+$function$;
+
+COMMENT ON TABLE public.imports_migration_review_counts IS
+  'Checked totals follow their plan through Legal hold and staging cleanup. tenant_guard grants: SELECT, INSERT, UPDATE on public.imports_migration_review_counts';
+
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT 'imports_migration_review_counts', k.field_key, s.surface, false, false, false, 'internal'
+  FROM pg_catalog.unnest(ARRAY['tenant_id','environment','import_id','plan_revision','revision','people','groups','retention_class']) AS k(field_key)
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control','donor','missionary','public','export']) AS s(surface)
+ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+CREATE OR REPLACE FUNCTION tenant_guard.sweep_sources()
+ RETURNS TABLE(source text, place integer, cadence text, classes public.imports_migration_retention_class[], tables text[])
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  VALUES (
+    'imports', 1, 'daily',
+    ARRAY['import_draft', 'run_staging']::public.imports_migration_retention_class[],
+    ARRAY['imports_migration_plan_edit_values', 'imports_migration_plan_edits',
+          'imports_migration_held_rows', 'imports_migration_plan_decisions', 'imports_migration_staged_rows',
+          'imports_migration_review_counts', 'imports_migration_plan_revisions', 'imports_migration_mapping_versions', 'imports_migration_imports']),
+  ('uploads', 2, 'daily',
+    ARRAY['unfinished_upload', 'import_file']::public.imports_migration_retention_class[],
+    ARRAY['imports_migration_uploads']),
+  ('plan_edit_values', 3, 'daily',
+    ARRAY['plan_edit_cell_values']::public.imports_migration_retention_class[],
+    ARRAY['imports_migration_plan_edit_values']);
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.sweep_artifact_size(p_tenant_id uuid, p_source text, p_artifact_id uuid)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_environment text := private.imports_environment();
+BEGIN
+  IF p_source = 'uploads' THEN
+    RETURN (SELECT u.received_bytes FROM public.imports_migration_uploads AS u
+             WHERE u.tenant_id = p_tenant_id AND u.environment = v_environment AND u.id = p_artifact_id);
+  END IF;
+
+  IF p_source = 'plan_edit_values' THEN
+    RETURN (SELECT coalesce(pg_catalog.sum(pg_catalog.pg_column_size(v.*)), 0)
+              FROM public.imports_migration_plan_edit_values AS v
+             WHERE v.tenant_id = p_tenant_id AND v.environment = v_environment AND v.import_id = p_artifact_id);
+  END IF;
+
+  IF p_source <> 'imports' THEN
+    RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN coalesce((
+    SELECT pg_catalog.sum(z.bytes)
+      FROM (
+        SELECT pg_catalog.pg_column_size(t.*) AS bytes FROM public.imports_migration_plan_edits AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+           AND EXISTS (SELECT FROM public.imports_migration_imports AS i
+               WHERE i.tenant_id = p_tenant_id AND i.environment = v_environment
+                 AND i.id = p_artifact_id AND i.confirmed_at IS NULL)
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) AS bytes FROM public.imports_migration_plan_edit_values AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+           AND EXISTS (SELECT FROM public.imports_migration_imports AS i
+               WHERE i.tenant_id = p_tenant_id AND i.environment = v_environment
+                 AND i.id = p_artifact_id AND i.confirmed_at IS NULL)
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) AS bytes FROM public.imports_migration_held_rows AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_plan_decisions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_staged_rows AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_review_counts AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_plan_revisions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_mapping_versions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_imports AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.id = p_artifact_id
+           AND t.confirmed_at IS NULL
+      ) AS z), 0)::bigint;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+ RETURNS integer
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  SELECT 7;
 $function$;
 
 COMMIT;

@@ -141,7 +141,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
               c.revision = i.revision as current,
               c.plan_revision = i.plan_revision as checked
          from public.imports_migration_imports i
-         join private.import_review_counts c on (c.tenant_id,c.environment,c.import_id) = (i.tenant_id,i.environment,i.id)
+         join public.imports_migration_review_counts c on (c.tenant_id,c.environment,c.import_id) = (i.tenant_id,i.environment,i.id)
         where i.id = $1`,
       [id],
     );

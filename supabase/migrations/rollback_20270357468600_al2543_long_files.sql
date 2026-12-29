@@ -419,5 +419,95 @@ AS $function$
        END;
 $function$;
 
-DROP TABLE private.import_review_counts;
+CREATE OR REPLACE FUNCTION tenant_guard.sweep_sources()
+ RETURNS TABLE(source text, place integer, cadence text, classes public.imports_migration_retention_class[], tables text[])
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  VALUES (
+    'imports', 1, 'daily',
+    ARRAY['import_draft', 'run_staging']::public.imports_migration_retention_class[],
+    ARRAY['imports_migration_plan_edit_values', 'imports_migration_plan_edits',
+          'imports_migration_held_rows', 'imports_migration_plan_decisions', 'imports_migration_staged_rows',
+          'imports_migration_plan_revisions', 'imports_migration_mapping_versions', 'imports_migration_imports']),
+  ('uploads', 2, 'daily',
+    ARRAY['unfinished_upload', 'import_file']::public.imports_migration_retention_class[],
+    ARRAY['imports_migration_uploads']),
+  ('plan_edit_values', 3, 'daily',
+    ARRAY['plan_edit_cell_values']::public.imports_migration_retention_class[],
+    ARRAY['imports_migration_plan_edit_values']);
+$function$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.sweep_artifact_size(p_tenant_id uuid, p_source text, p_artifact_id uuid)
+ RETURNS bigint
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_environment text := private.imports_environment();
+BEGIN
+  IF p_source = 'uploads' THEN
+    RETURN (SELECT u.received_bytes FROM public.imports_migration_uploads AS u
+             WHERE u.tenant_id = p_tenant_id AND u.environment = v_environment AND u.id = p_artifact_id);
+  END IF;
+
+  IF p_source = 'plan_edit_values' THEN
+    RETURN (SELECT coalesce(pg_catalog.sum(pg_catalog.pg_column_size(v.*)), 0)
+              FROM public.imports_migration_plan_edit_values AS v
+             WHERE v.tenant_id = p_tenant_id AND v.environment = v_environment AND v.import_id = p_artifact_id);
+  END IF;
+
+  IF p_source <> 'imports' THEN
+    RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN coalesce((
+    SELECT pg_catalog.sum(z.bytes)
+      FROM (
+        SELECT pg_catalog.pg_column_size(t.*) AS bytes FROM public.imports_migration_plan_edits AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+           AND EXISTS (SELECT FROM public.imports_migration_imports AS i
+               WHERE i.tenant_id = p_tenant_id AND i.environment = v_environment
+                 AND i.id = p_artifact_id AND i.confirmed_at IS NULL)
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) AS bytes FROM public.imports_migration_plan_edit_values AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+           AND EXISTS (SELECT FROM public.imports_migration_imports AS i
+               WHERE i.tenant_id = p_tenant_id AND i.environment = v_environment
+                 AND i.id = p_artifact_id AND i.confirmed_at IS NULL)
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) AS bytes FROM public.imports_migration_held_rows AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_plan_decisions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_staged_rows AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_plan_revisions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_mapping_versions AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.import_id = p_artifact_id
+        UNION ALL
+        SELECT pg_catalog.pg_column_size(t.*) FROM public.imports_migration_imports AS t
+         WHERE t.tenant_id = p_tenant_id AND t.environment = v_environment AND t.id = p_artifact_id
+           AND t.confirmed_at IS NULL
+      ) AS z), 0)::bigint;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+ RETURNS integer
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  SELECT 6;
+$function$;
+
+DELETE FROM public.field_policies WHERE record_type = 'imports_migration_review_counts';
+DROP TABLE public.imports_migration_review_counts;
 COMMIT;

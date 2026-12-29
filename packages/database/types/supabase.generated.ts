@@ -9180,6 +9180,60 @@ export type Database = {
           },
         ];
       };
+      imports_migration_review_counts: {
+        Row: {
+          environment: string;
+          groups: NonNullable<Json>;
+          import_id: string;
+          people: NonNullable<Json>;
+          plan_revision: number;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          groups: NonNullable<Json>;
+          import_id: string;
+          people: NonNullable<Json>;
+          plan_revision: number;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision: number;
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          groups?: NonNullable<Json>;
+          import_id?: string;
+          people?: NonNullable<Json>;
+          plan_revision?: number;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          revision?: number;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_review_coun_tenant_id_environment_import_fkey";
+            columns: ["tenant_id", "environment", "import_id", "plan_revision"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_plan_revisions";
+            referencedColumns: [
+              "tenant_id",
+              "environment",
+              "import_id",
+              "revision",
+            ];
+          },
+          {
+            foreignKeyName: "imports_migration_review_counts_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_row_duplicates: {
         Row: {
           duplicate_id: string | null;

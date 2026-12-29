@@ -37,7 +37,7 @@ export const RECORDS = [
 const REVIEW_RECORDS = [
   "public.imports_migration_plan_edit_values",
   "public.imports_migration_plan_edits",
-  "private.import_review_counts",
+  "public.imports_migration_review_counts",
 ];
 
 const SWEEP_RECORDS = [
