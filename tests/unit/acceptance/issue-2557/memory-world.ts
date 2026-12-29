@@ -9,6 +9,11 @@ import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { memoryWorld as switchWorld } from "../issue-2552/memory-world";
+import {
+  isFileJobCommand,
+  isUploadCommand,
+  memoryFiles,
+} from "../issue-2558/memory-files";
 import type { World } from "./harness";
 import {
   columnUse,
@@ -213,6 +218,7 @@ export function memoryWorld(
 ): World {
   const switches = switchWorld(A);
   const workflows = workflowWorld(switches.A, switches.B);
+  const files = memoryFiles(workflows);
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
   const namespaces = new Map<string, Arguments & { readonly id: string }>();
@@ -492,13 +498,17 @@ export function memoryWorld(
     };
   };
 
-  const leaseOf = async (requestId: string, token: number | undefined) => {
+  const leaseOf = async (
+    requestId: string,
+    token: number | undefined,
+    anyToken = false,
+  ) => {
     const leases = await workflows.leases();
 
     return leases.find(
       (each) =>
         each.dispatch_request_id === requestId &&
-        each.fencing_token === token &&
+        (anyToken || each.fencing_token === token) &&
         each.status === "leased" &&
         Date.parse(each.lease_expires_at ?? "") > Date.now(),
     );
@@ -647,7 +657,8 @@ export function memoryWorld(
     if (
       name !== "read_job_imports_switches" &&
       !JOB_COMMANDS.has(name) &&
-      !PLAN_COMMANDS.has(name)
+      !PLAN_COMMANDS.has(name) &&
+      !isFileJobCommand(name)
     ) {
       return undefined;
     }
@@ -669,6 +680,26 @@ export function memoryWorld(
       });
 
       return "code" in states ? { ...states, message: "" } : states;
+    }
+
+    if (isFileJobCommand(name)) {
+      const beforeClaim =
+        name === "stop_import_file_read" && held.p_fencing_token === undefined;
+
+      const lease = await leaseOf(call.id, held.p_fencing_token, beforeClaim);
+
+      if (beforeClaim && lease !== undefined) {
+        return { data: { outcome: "replaced" } };
+      }
+
+      return files.worker(
+        name,
+        args,
+        call,
+        (importId) => imports.get(`${tenant}/${importId}`)?.row,
+        lease !== undefined,
+        isProved,
+      );
     }
 
     const isCheck = call.subject_type === "import_plan";
@@ -1062,12 +1093,36 @@ export function memoryWorld(
       return { outcome: "not_found" };
     }
 
+    const fileCall = {
+      row: () => stored.row,
+      person: people.get(tenant) ?? "",
+      member: {
+        user: staff.get(tenant)?.userId ?? "",
+        assignment: staff.get(tenant)?.assignmentId ?? "",
+      },
+      recordFile: (file: Arguments) =>
+        edit(
+          "record_data_import_file",
+          { ...file, p_expected_revision: stored.row.revision },
+          stored,
+          text.parse(file.p_operation_id),
+        ),
+    };
+
+    if (["read_data_import_file", "read_data_import_header"].includes(name)) {
+      return await files.human(name, args, fileCall);
+    }
+
     if (name.startsWith("read_")) {
       return read(name, args, stored);
     }
 
     if (!(await isOn(tenant, stored.row.kind))) {
       return { outcome: "not_switched_on" };
+    }
+
+    if (isUploadCommand(name)) {
+      return await files.human(name, args, fileCall);
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {
@@ -1149,6 +1204,24 @@ export function memoryWorld(
           .flatMap(({ outcomes }) => [...outcomes.values()])
           .toSorted((first, second) => first.row_number - second.row_number),
       ),
+    receiving: async ({ tenantId, importId, fileId, from }) => {
+      const draft = imports.get(`${tenantId}/${importId}`)?.row;
+
+      return await Promise.resolve(
+        draft?.confirmed_at === null &&
+          files
+            .recorded()
+            .some(
+              (file) =>
+                file.tenant_id === tenantId &&
+                file.import_id === importId &&
+                file.id === fileId &&
+                file.import_revision === draft.revision &&
+                file.state === "receiving" &&
+                file.received_bytes === from,
+            ),
+      );
+    },
     personOf: (tenant) => people.get(tenant) ?? randomUUID(),
     assignmentOf: (tenant) => staff.get(tenant) ?? newMember(),
     addColleague: async (tenant) => {
@@ -1192,8 +1265,9 @@ export function memoryWorld(
       await Promise.resolve(
         z
           .json()
-          .parse(
-            [...imports.values()].map(
+          .parse([
+            files.recorded(),
+            ...[...imports.values()].map(
               ({ row, mappings, plans, decisions, outcomes, duplicates }) => [
                 { ...row },
                 mappings,
@@ -1207,7 +1281,7 @@ export function memoryWorld(
                 [...duplicates.values()],
               ],
             ),
-          ),
+          ]),
       ),
     startFirstImporter: async (tenant) => {
       await Promise.resolve(active.add(tenant));

@@ -41,7 +41,6 @@ const positive = new Map(
     ],
     donor: [
       "public.account_links",
-      "public.donors",
       "public.donor_feed_preferences",
       "authz.memberships",
     ],
@@ -53,6 +52,12 @@ const positive = new Map(
     "entered-user": ["private.hidden_guide_invitations", "public.staged_gifts"],
   }),
 );
+
+const noDirectRead = new Map([
+  ["public.account_claim_requests", "donor"],
+  ["public.donor_pledges", "missionary"],
+  ["public.donors", "donor"],
+]);
 
 async function staffCallers(db: Client, own: Organization) {
   const { rows } = await db.query(
@@ -485,12 +490,8 @@ export async function checkTableIsolation(
           problems.push(`${label} cannot see own row`);
         }
 
-        if (
-          name === "public.account_claim_requests" &&
-          kind === "donor" &&
-          own
-        ) {
-          problems.push(`${label} can read a claim directly`);
+        if (noDirectRead.get(name) === kind && own) {
+          problems.push(`${label} can read its own row directly`);
         }
 
         if (personal > 0) {
