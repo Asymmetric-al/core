@@ -896,7 +896,6 @@ describe("missionary handler delegation", () => {
           ? [
               "staff_crm_person_record",
               "staff_donor_activities",
-              "crm_duplicate_pairs",
               "staff_person_communications",
             ]
           : [],

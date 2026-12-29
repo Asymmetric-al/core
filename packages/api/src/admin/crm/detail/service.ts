@@ -314,38 +314,26 @@ export async function getAdminCrmDonorDetail(input: {
   /** Filters which contribution operations surface inline on gift rows (#270). */
   viewerCapabilities?: string[];
 }): Promise<CrmDonorDetailResponse> {
-  const [record, activityResult, duplicateResult, loaded, link] =
-    await Promise.all([
-      loadCrmPersonRecord(
-        input.sessionClient,
-        input.donorId,
-        GIFT_HISTORY_LIMIT,
-      ),
-      input.sessionClient
-        .rpc("staff_donor_activities", {
-          p_donor_id: input.donorId,
-          p_limit: TIMELINE_ACTIVITY_LIMIT + 1,
-        })
-        .select("id, type, title, description, amount, date, created_at")
-        .order("date", { ascending: false })
-        .order("id", { ascending: true })
-        .order("title", { ascending: true, nullsFirst: true })
-        .setHeader("x-asym-crm-notes", "1"),
-      listDuplicatePairs(input.sessionClient, input.tenantId, {
-        donorId: input.donorId,
-        confidence: null,
-        kinds: null,
-        cursor: null,
-        limit: DUPLICATE_WARNING_LIMIT,
-      }),
-      loadCrmCommunications(input),
-      input.sessionClient
-        .from("donors")
-        .select("party_id")
-        .eq("tenant_id", input.tenantId)
-        .eq("id", input.donorId)
-        .maybeSingle(),
-    ]);
+  const [record, activityResult, loaded, link] = await Promise.all([
+    loadCrmPersonRecord(input.sessionClient, input.donorId, GIFT_HISTORY_LIMIT),
+    input.sessionClient
+      .rpc("staff_donor_activities", {
+        p_donor_id: input.donorId,
+        p_limit: TIMELINE_ACTIVITY_LIMIT + 1,
+      })
+      .select("id, type, title, description, amount, date, created_at")
+      .order("date", { ascending: false })
+      .order("id", { ascending: true })
+      .order("title", { ascending: true, nullsFirst: true })
+      .setHeader("x-asym-crm-notes", "1"),
+    loadCrmCommunications(input),
+    input.sessionClient
+      .from("donors")
+      .select("party_id")
+      .eq("tenant_id", input.tenantId)
+      .eq("id", input.donorId)
+      .maybeSingle(),
+  ]);
 
   if (!record) {
     throw new ApiHttpError(404, "CRM donor record not found.");
@@ -361,7 +349,7 @@ export async function getAdminCrmDonorDetail(input: {
   const { donor, donations, staged_gifts: stagedGifts } = record;
   const messages = buildCrmCommunicationTimeline({ ...input, loaded });
 
-  const [party, receiptStates, workers] = await Promise.all([
+  const [party, receiptStates, workers, duplicateResult] = await Promise.all([
     loadRecordParty(
       input.sessionClient,
       input.tenantId,
@@ -373,6 +361,13 @@ export async function getAdminCrmDonorDetail(input: {
       donations.map((donation) => donation.id),
     ),
     loadRecordWorkers(input.sessionClient, input.tenantId, record.workers),
+    listDuplicatePairs(input.sessionClient, input.tenantId, {
+      donorId: donor.id,
+      confidence: null,
+      kinds: null,
+      cursor: null,
+      limit: DUPLICATE_WARNING_LIMIT,
+    }),
   ]);
 
   if (!party) {

@@ -63,7 +63,6 @@ const routes = (calls: Call[], step: number) =>
 const FIRST_STEP = [
   "donors",
   "field_policies",
-  "rpc/crm_duplicate_pairs",
   "rpc/staff_crm_person_record",
   "rpc/staff_donor_activities",
   "rpc/staff_person_communications",
@@ -300,6 +299,7 @@ describeLive(
           expect(calls).toHaveLength(8);
           expect(routes(calls, 1)).toEqual(FIRST_STEP);
           expect(routes(calls, 2)).toEqual([
+            "rpc/crm_duplicate_pairs",
             "rpc/crm_party_rows",
             "rpc/staff_receipt_delivery_states",
           ]);
@@ -412,7 +412,10 @@ describeLive(
         const { calls } = await open(finance, id);
 
         expect(calls).toHaveLength(7);
-        expect(routes(calls, 2)).toEqual(["rpc/crm_party_rows"]);
+        expect(routes(calls, 2)).toEqual([
+          "rpc/crm_duplicate_pairs",
+          "rpc/crm_party_rows",
+        ]);
         expect(routes(calls, 1)).toEqual(FIRST_STEP);
       }
 

@@ -662,6 +662,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       message: "CRM donor record not found.",
     });
     expect(client.from.mock.calls).toEqual([["field_policies"], ["donors"]]);
+    expect(client.candidateQuery).not.toHaveBeenCalled();
     expect(client.rpc.mock.calls.map(([name]) => name).toSorted()).toEqual([
       "staff_donor_activities",
       "staff_person_communications",
