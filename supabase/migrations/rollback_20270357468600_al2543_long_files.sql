@@ -205,7 +205,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.count_import_people(p_import imports_migration_imports)
+CREATE OR REPLACE FUNCTION tenant_guard.count_import_people(p_import public.imports_migration_imports)
  RETURNS jsonb
  LANGUAGE sql
  STABLE
@@ -291,7 +291,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import imports_migration_imports, p_left_out_fields text[])
+CREATE OR REPLACE FUNCTION tenant_guard.count_writable_import_people(p_import public.imports_migration_imports, p_left_out_fields text[])
  RETURNS jsonb
  LANGUAGE sql
  STABLE
@@ -422,7 +422,7 @@ AS $function$
 $function$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.sweep_sources()
- RETURNS TABLE(source text, place integer, cadence text, classes imports_migration_retention_class[], tables text[])
+ RETURNS TABLE(source text, place integer, cadence text, classes public.imports_migration_retention_class[], tables text[])
  LANGUAGE sql
  IMMUTABLE
  SET search_path TO ''

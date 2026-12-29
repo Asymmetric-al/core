@@ -446,18 +446,20 @@ BEGIN
         SELECT coalesce(b.planned, '*') AS label,
                CASE WHEN pg_catalog.bool_or(b.matched) THEN 'null'::jsonb
                     ELSE pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-                      'record_id', NULL, 'reason_code', b.reason_code, 'refused_choice', b.refused_choice,
+                      'record_id', NULL, 'multiple', b.multiple, 'reason_code', b.reason_code, 'refused_choice', b.refused_choice,
                       'excluded', b.excluded, 'address_from_service', b.from_service,
                       'rows', b.found, 'last_row', b.last_row)) END AS records
           FROM (
-            SELECT r.planned, r.reason_code, r.refused_choice, r.content ? 'excluded' AS excluded,
+            SELECT r.planned, coalesce(pg_catalog.cardinality(r.fitted_record_ids) > 1, false) AS multiple,
+                   r.reason_code, r.refused_choice, r.content ? 'excluded' AS excluded,
                    coalesce((r.content ->> 'address_from_service')::boolean, false) AS from_service,
                    pg_catalog.bool_or(r.record_id IS NOT NULL) AS matched,
                    pg_catalog.count(*) AS found, pg_catalog.max(r.row_number) AS last_row
               FROM public.imports_migration_staged_rows AS r
              WHERE r.tenant_id = NEW.tenant_id AND r.environment = NEW.environment
                AND r.import_id = NEW.id AND r.plan_revision = NEW.plan_revision
-             GROUP BY GROUPING SETS ((r.planned), ()), r.reason_code, r.refused_choice,
+             GROUP BY GROUPING SETS ((r.planned), ()), coalesce(pg_catalog.cardinality(r.fitted_record_ids) > 1, false),
+                      r.reason_code, r.refused_choice,
                       r.content ? 'excluded', coalesce((r.content ->> 'address_from_service')::boolean, false)
           ) AS b
          GROUP BY b.planned
