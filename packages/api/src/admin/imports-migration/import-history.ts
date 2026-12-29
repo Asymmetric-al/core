@@ -92,6 +92,7 @@ export const historySchema = z.array(
 type HistoryRow = z.output<typeof historySchema>[number];
 
 export interface HistoryEntry {
+  readonly revision: number;
   readonly who: string;
   readonly did: string;
   readonly when: string;
@@ -111,7 +112,8 @@ export const historyView = (
   rows: readonly HistoryRow[],
   timeZone: string,
 ): readonly HistoryEntry[] =>
-  newestFirst(rows).map(({ kind, name, last_at: at }) => ({
+  newestFirst(rows).map(({ kind, name, last_at: at, revision }) => ({
+    revision,
     who: kind === "draft_expired" ? "Asym" : (name ?? LIST_WORDS.noStarterName),
     did: DONE_WORDS[kind],
     when: momentIn(at, timeZone),

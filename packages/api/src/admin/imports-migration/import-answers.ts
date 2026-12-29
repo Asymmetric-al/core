@@ -218,6 +218,7 @@ export const importAnswer = z.object({
   startedBy: z.string(),
   history: z.array(
     z.object({
+      revision: row,
       who: z.string(),
       did: z.string(),
       when: z.string(),

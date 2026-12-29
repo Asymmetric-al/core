@@ -27,7 +27,7 @@ function Entry({ who, did, when, at }: Entries[number]) {
   );
 }
 
-const keyOf = ({ at, did }: Entries[number]) => `${at}/${did}`;
+const keyOf = ({ revision, did }: Entries[number]) => `${revision}/${did}`;
 
 export function ImportHistory({ entries }: { entries: Entries }) {
   const id = useId();

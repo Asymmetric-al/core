@@ -2525,6 +2525,12 @@ test("follows an import after a change of access and expands a long file name", 
 });
 
 const FIRST_PERSON = "Grace Field";
+
+const changedByMaria = (page: Page) =>
+  page.getByText(
+    /^Maria Lopez changed this (?:at 16:00|on 1 May 2027, 16:00 Indochina Time)\.$/,
+  );
+
 const SECOND_PERSON = "Maria Lopez";
 
 const useAs = (page: Page, field: string) =>
@@ -2589,11 +2595,11 @@ for (const width of [1280, 768, 390]) {
     await expect(saysSaved(second)).toBeVisible();
     letGo();
 
+    await expect(changedByMaria(page)).toBeVisible();
     await expect(
-      page.getByText(/^Maria Lopez changed this at \d{2}:\d{2}\.$/),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Your choices are still here, but they aren't saved."),
+      page
+        .getByRole("alert")
+        .getByText("Your choices are still here, but they aren't saved."),
     ).toBeVisible();
     await expect(useAs(page, "First name")).toBeChecked();
     await expect(useAs(page, "Last name")).toBeChecked();
@@ -2656,9 +2662,7 @@ for (const width of [1280, 768, 390]) {
     await fromTop(second, `2566-again-${width}`);
 
     await press(page, button(page, "Add 3 people"));
-    await expect(
-      page.getByText(/^Maria Lopez changed this at \d{2}:\d{2}\.$/),
-    ).toBeVisible();
+    await expect(changedByMaria(page)).toBeVisible();
     await expect(page.getByText(why, { exact: true })).toBeVisible();
     await expect(button(page, "Add 3 people")).toBeVisible();
     await check(page);

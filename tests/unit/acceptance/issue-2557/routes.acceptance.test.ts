@@ -669,7 +669,11 @@ describe("#2557 import routes", () => {
     await expect(view(id)).resolves.toMatchObject({
       revision: first.revision,
       history: [
-        { who: "Maria Lopez", did: "Chose what the columns hold" },
+        {
+          who: "Maria Lopez",
+          did: "Chose what the columns hold",
+          revision: first.revision,
+        },
         { did: "Confirmed the header row" },
         { did: "Picked how to read the file" },
         { did: "Chose a file" },
