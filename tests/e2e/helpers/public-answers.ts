@@ -1,9 +1,10 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { computeCacheBustingSearchParam } from "next/dist/shared/lib/router/utils/cache-busting-search-param";
 import sharp from "sharp";
 import { z } from "zod";
 
+import { waitForHydratedControl } from "./auth-mail";
 import {
   databaseReads,
   rawGet,
@@ -561,7 +562,7 @@ export function renderedMarkup(regions: string[]) {
   return { chunks: [...chunks].sort(), markup };
 }
 
-export async function renderedPage(page: Page, world: Visitors, site: Site) {
+async function readAboutPage(page: Page, world: Visitors, site: Site) {
   const response = await page.goto(`${releaseOrigin(site.host)}/about`);
   expect(response?.status()).toBe(200);
   await expect(page.getByRole("heading", { name: site.title })).toBeVisible();
@@ -573,7 +574,35 @@ export async function renderedPage(page: Page, world: Visitors, site: Site) {
   ).toHaveAttribute("src", site.src);
   const portal = page.getByRole("link", { name: "Donor Portal", exact: true });
   await expect(portal).toBeVisible();
+
+  const privacy = page
+    .getByRole("contentinfo")
+    .getByRole("link", { name: "Privacy Policy", exact: true });
+
+  await waitForHydratedControl(privacy);
   scan(world, site, await page.content(), "browser document");
 
   return renderedMarkup(await page.evaluate(renderedRegions));
+}
+
+export async function renderedPage(page: Page, world: Visitors, site: Site) {
+  const footer = /\/(?:privacy|terms|cookies)\/?(?:\?|$)/;
+  const snapshot: PromiseWithResolvers<void> = Promise.withResolvers();
+
+  const deferFooterPrefetch = async (route: Route) => {
+    if (route.request().headers()["next-router-prefetch"]) {
+      await snapshot.promise;
+    }
+
+    await route.fallback();
+  };
+
+  await page.route(footer, deferFooterPrefetch);
+
+  try {
+    return await readAboutPage(page, world, site);
+  } finally {
+    snapshot.resolve();
+    await page.unroute(footer, deferFooterPrefetch);
+  }
 }
