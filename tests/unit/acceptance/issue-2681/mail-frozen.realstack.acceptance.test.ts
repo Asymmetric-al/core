@@ -58,10 +58,10 @@ const FORWARD = "supabase/migrations/20270357366540_al2113_frozen_mail.sql";
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366540_al2113_frozen_mail.sql";
 
-const RETRIES = "supabase/migrations/20270357366646_al897_frozen_retries.sql";
+const RETRIES = "supabase/migrations/20270357366647_al897_frozen_retries.sql";
 
 const UNDO_RETRIES =
-  "supabase/migrations/rollback_20270357366646_al897_frozen_retries.sql";
+  "supabase/migrations/rollback_20270357366647_al897_frozen_retries.sql";
 
 const PURPOSE = "newsletter_test";
 const SOURCE = `private.mail_source_${PURPOSE}(uuid, uuid, uuid)`;
