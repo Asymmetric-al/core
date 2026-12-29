@@ -185,6 +185,15 @@ export async function publicationAddresses(
         })
       : undefined;
 
+  const returning =
+    Boolean(pageId) &&
+    !current &&
+    path !== undefined &&
+    path !== "/" &&
+    (page?.family === undefined ||
+      page.family === "standard" ||
+      page.family === "article");
+
   const links = new Map<string, string>();
   const menuLinks = new Map<string, string>();
 
@@ -210,7 +219,11 @@ export async function publicationAddresses(
 
   for (const [href, spelling] of paths) {
     const destination = lookup?.links[spelling];
-    const isThisPage = destination !== undefined && destination === current;
+
+    const isThisPage =
+      (returning && lookup?.returningPaths.has(spelling)) ||
+      (destination !== undefined && destination === current);
+
     lead(href, isThisPage ? (path ?? destination) : destination);
   }
 

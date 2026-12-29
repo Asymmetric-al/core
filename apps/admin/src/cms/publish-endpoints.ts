@@ -7,6 +7,7 @@ import {
 } from "@asym/api/cms/publish/fulfil";
 import {
   readBlockedPagePictures,
+  withdrawToPage,
   readGivingListEmpty,
   readSitePageBranch,
   readSitePublishResult,
@@ -32,6 +33,7 @@ import {
   readPublishingActor,
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import { addressEndpoints } from "./address-endpoints";
 import {
   ParentPageRequiredError,
   plannedPageAddress,
@@ -190,6 +192,7 @@ const withdrawBodySchema = z
     locale: z.string().trim().min(1).max(32).optional(),
     reason: z.string().min(1).max(500),
     expectedReleaseId: uuid,
+    replacementReleaseId: uuid.optional(),
   })
   .strict();
 
@@ -314,9 +317,15 @@ function prefixItemSource(
 }
 
 function publishConflict(
-  code: "live_release_changed" | "request_key_used" | "intent_expired",
+  code:
+    | "live_release_changed"
+    | "request_key_used"
+    | "intent_expired"
+    | "destination_changed",
 ) {
   const messages = {
+    destination_changed:
+      "The destination changed or is unavailable. Choose another listed page or withdraw without a replacement.",
     request_key_used:
       "This confirmation has already been used. Review your choices and confirm again.",
     intent_expired:
@@ -462,11 +471,14 @@ function mapReadRefusal(
   }
 }
 
-const resultBody = z.strictObject({
-  siteId: uuid,
-  requestKey: uuid,
-  withdrawal: z.boolean().optional(),
-});
+const resultBody = z
+  .strictObject({
+    siteId: uuid,
+    requestKey: uuid,
+    withdrawal: z.boolean().optional(),
+    replacementReleaseId: uuid.optional(),
+  })
+  .refine((value) => !value.replacementReleaseId || value.withdrawal === true);
 
 function unconfirmed() {
   return json(
@@ -513,6 +525,7 @@ function resultHandler(open: typeof openCoreSession): Endpoint["handler"] {
         siteId: body.value.siteId,
         requestKey: body.value.requestKey,
         withdrawal: body.value.withdrawal ?? false,
+        fingerprint: body.value.replacementReleaseId,
       });
 
       if (error) {
@@ -1001,15 +1014,34 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
 
     const session = await openSession(req, open);
 
-    const { data, error } = await session.client.rpc("withdraw_site_release", {
-      p_tenant_id: actor.tenantId,
-      p_site_id: body.value.siteId,
-      p_doc_kind: body.value.docKind,
-      p_doc_id: body.value.docId,
-      p_locale: body.value.locale || "en",
-      p_reason: body.value.reason,
-      p_expected_release_id: body.value.expectedReleaseId,
-    });
+    const { replacementReleaseId, docKind, locale } = body.value;
+
+    if (
+      replacementReleaseId &&
+      (docKind !== "page" || (locale && locale !== "en"))
+    ) {
+      return json({ error: "Choose a page on this website." }, 400);
+    }
+
+    const { data, error } = replacementReleaseId
+      ? await withdrawToPage(session.client, {
+          tenantId: actor.tenantId,
+          ...body.value,
+          replacementReleaseId,
+        })
+      : await session.client.rpc("withdraw_site_release", {
+          p_tenant_id: actor.tenantId,
+          p_site_id: body.value.siteId,
+          p_doc_kind: body.value.docKind,
+          p_doc_id: body.value.docId,
+          p_locale: body.value.locale || "en",
+          p_reason: body.value.reason,
+          p_expected_release_id: body.value.expectedReleaseId,
+        });
+
+    if (replacementReleaseId && error?.hint === "destination_changed") {
+      return publishConflict("destination_changed");
+    }
 
     if (error) {
       return mapRpcError(error);
@@ -1245,6 +1277,7 @@ async function readDraftChecks(
 }
 
 function addressChange(
+  ordinary: boolean | undefined,
   livePath: string | null,
   saved: JsonBodyObject | undefined,
   plannedPath?: string,
@@ -1258,6 +1291,7 @@ function addressChange(
   return {
     addressChanging: true,
     oldLinksCanFollow:
+      ordinary &&
       (family === "standard" || family === "article") &&
       livePath !== "/" &&
       plannedPath !== "/",
@@ -1349,6 +1383,7 @@ function headsHandler({
     const [headRead, navDocs, latestPageVersion, draftChecks] =
       await Promise.all([
         readWebStudioReleaseHead(session.client, {
+          checkAddressSource: canPublish,
           tenantId: actor.tenantId,
           siteId,
           docKind,
@@ -1394,7 +1429,9 @@ function headsHandler({
       canPublish,
       ...(canPublish
         ? {
+            canReplace: headRead.value.canReplace,
             ...addressChange(
+              headRead.value.canReplace,
               headRead.value.head?.status === "live"
                 ? headRead.value.head.path
                 : null,
@@ -1710,6 +1747,20 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
   };
 
   return {
+    ...addressEndpoints(
+      async (req) => {
+        const actor = requirePublishingActor(req);
+        const session = await openSession(req, ports.open);
+
+        if (session.tenantId !== actor.tenantId) {
+          throw new Forbidden(req.t);
+        }
+
+        return session;
+      },
+      json,
+      mapRpcError,
+    ),
     webStudioPublishEndpoint,
     webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,
@@ -1720,6 +1771,9 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
 }
 
 export const {
+  webStudioAddressesEndpoint,
+  webStudioAddressTargetsEndpoint,
+  webStudioRepairEndpoint,
   webStudioPublishEndpoint,
   webStudioPublishResultEndpoint,
   webStudioWithdrawEndpoint,

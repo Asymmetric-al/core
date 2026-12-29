@@ -1041,6 +1041,14 @@ const SERVES_NO_WORKER_NAME = {
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
     "returns story, tagline and photo, no name",
+  "public.web_studio_address_targets(uuid,uuid,uuid,text,integer)":
+    "returns screened titles and paths of eligible ordinary pages, covered by issue-2680/address-repairs.realstack",
+  "public.web_studio_old_addresses(uuid,uuid,uuid,integer)":
+    "returns screened paths and a count of hidden addresses, covered by issue-2680/address-repairs.realstack",
+  "tenant_guard.repair_site_address(uuid,uuid,text,uuid,uuid,uuid)":
+    "returns a revision ID after checking the source and listed destination",
+  "tenant_guard.withdraw_site_page_to(uuid,uuid,uuid,text,uuid,uuid)":
+    "returns the withdrawal receipt with IDs and a revision after checking the destination",
   "public.web_studio_page_links(uuid,uuid,text[],uuid,uuid)":
     "checks an existing parent and returns screened page addresses, covered by issue-2680/publish-endpoint.realstack",
   "tenant_guard.review_site_page_branch(uuid,uuid,uuid,text,text,integer)":

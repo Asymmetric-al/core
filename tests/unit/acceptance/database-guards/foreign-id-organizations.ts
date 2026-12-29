@@ -2241,6 +2241,36 @@ const LATE_ROWS: typeof NAMED_ROWS = [
     }),
   ],
   [
+    "address source",
+    "public.site_releases",
+    (organization) =>
+      release(organization, `/archive-${randomUUID()}`, {
+        subject_kind: "standard",
+        reach: "listed",
+        body: { title: "Archive" },
+      }),
+  ],
+  [
+    "address target",
+    "public.site_releases",
+    (organization) =>
+      release(organization, `/guide-${randomUUID()}`, {
+        subject_kind: "standard",
+        reach: "listed",
+        body: { title: "Donor guide" },
+      }),
+  ],
+  [
+    "address source head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "address source"),
+  ],
+  [
+    "address target head",
+    "public.site_release_heads",
+    (organization) => releaseHead(organization, "address target"),
+  ],
+  [
     "home page",
     "public.site_releases",
     (organization) => release(organization, "/"),
@@ -2895,6 +2925,30 @@ async function seedOrganization(
   );
 
   organization.rows.set("former address", { path: formerPath });
+  await db.query(
+    `INSERT INTO private.site_page_addresses (tenant_id, site_id, locale, path_key, path, page_id, reach)
+      SELECT tenant_id, site_id, locale, sha256(convert_to(path,'UTF8')), path, doc_id, reach
+        FROM public.site_releases WHERE id IN ($1, $2)`,
+    [
+      seededRow(organization, "address source").id,
+      seededRow(organization, "address target").id,
+    ],
+  );
+
+  const repairPath = `/repaired-${randomUUID()}`;
+
+  await db.query(
+    `INSERT INTO private.site_page_addresses (tenant_id, site_id, locale, path_key, path, page_id, reach, left_at, kind, revision)
+      SELECT tenant_id, site_id, locale, sha256(convert_to($1,'UTF8')), $1, doc_id, reach, published_at, 'repair', $3
+        FROM public.site_releases WHERE id = $2`,
+    [
+      repairPath,
+      seededRow(organization, "address source").id,
+      seededRow(organization, "private.site_address_receipts").request_key,
+    ],
+  );
+
+  organization.rows.set("repaired address", { path: repairPath });
   await uploadFile(db, organization, "bank file to import");
   await uploadFile(db, organization, "case file to add");
   await readImportFile(db, organization);

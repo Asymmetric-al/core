@@ -11,6 +11,7 @@ import {
 const question = z.strictObject({
   requestKey: z.guid(),
   withdrawal: z.boolean(),
+  replacementReleaseId: z.guid().optional(),
   time: z.number(),
 });
 
@@ -69,7 +70,12 @@ const withdrawn = z.object({
 
 export type ConfirmationOutcome =
   | { kind: "confirmed"; message: string }
-  | { kind: "refused"; message: string; status: number; code?: string }
+  | {
+      kind: "refused";
+      message: string;
+      status: number;
+      code?: string | undefined;
+    }
   | {
       kind: "unchecked";
       message: string | null;
@@ -174,6 +180,7 @@ export async function checkConfirmation(
       siteId: target.siteId,
       requestKey: saved.requestKey,
       withdrawal: saved.withdrawal,
+      replacementReleaseId: saved.replacementReleaseId,
     }),
     signal,
   );

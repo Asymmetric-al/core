@@ -32,6 +32,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
+import { OldAddresses } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/old-addresses";
 import { DocumentPublishControls } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-controls";
 import { createPublishNotice } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/publish-notice";
 import { buildNativeDocumentStateItems } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
@@ -299,6 +300,107 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("Old web addresses", () => {
+  const history = {
+    rows: [
+      { path: "/first", revision: null },
+      { path: "/manual", revision: ASSET_ID },
+    ],
+    hidden: 1,
+    more: false,
+  };
+
+  const open = async () => {
+    fetchMock.mockResolvedValueOnce(Response.json(history));
+    render(
+      <OldAddresses
+        apiRoute="/web-studio/api"
+        siteId={SITE_ID}
+        docId={DOC_ID}
+      />,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Old web addresses" }));
+    await screen.findByText("Protected automatically");
+
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("shows automatic links without actions, counts hidden addresses and confirms removal against the reviewed revision", async () => {
+    const dialog = await open();
+    expect(dialog.getByText("1 address is hidden for safety.")).toBeTruthy();
+    expect(dialog.queryByRole("button", { name: /first/ })).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "Remove /manual" }));
+    expect(
+      dialog.getByText(/Visitors at .*manual.*Page not found/),
+    ).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: "This address changed. Check it again." },
+        { status: 409 },
+      ),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm removal" }));
+    expect((await dialog.findByRole("alert")).textContent).toContain(
+      "This address changed",
+    );
+    expect(
+      JSON.parse(z.string().parse(fetchMock.mock.calls[1]?.[1]?.body)),
+    ).toMatchObject({
+      siteId: SITE_ID,
+      revision: ASSET_ID,
+      targetReleaseId: null,
+      path: "/manual",
+    });
+  });
+
+  it("keeps a typed path after a refusal and retries an interrupted confirmation with the same key", async () => {
+    const dialog = await open();
+
+    const pages = {
+      pages: [{ releaseId: VER_ID, title: "Welcome", path: "/welcome" }],
+    };
+
+    fetchMock.mockResolvedValueOnce(Response.json(pages));
+    fireEvent.click(
+      dialog.getByRole("button", { name: "Fix an old web address" }),
+    );
+    const address = dialog.getByLabelText<HTMLInputElement>("Old web address");
+    fireEvent.change(address, { target: { value: "/typed" } });
+    fireEvent.click(
+      await dialog.findByRole("button", { name: /Welcome.*welcome/ }),
+    );
+    expect(document.activeElement).toBe(
+      dialog.getByRole("button", { name: "Choose a different page" }),
+    );
+    expect(dialog.getByText(/Visitors at .*typed.*Welcome/)).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ error: "Choose another address." }, { status: 409 }),
+    );
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm fix" }));
+    await dialog.findByRole("alert");
+    expect(address.value).toBe("/typed");
+    fireEvent.change(address, { target: { value: "/corrected" } });
+    fetchMock.mockRejectedValueOnce(new TypeError("lost reply"));
+    fireEvent.click(dialog.getByRole("button", { name: "Confirm fix" }));
+    const retry = await dialog.findByRole("button", { name: "Try again" });
+    const body = fetchMock.mock.calls.at(-1)?.[1]?.body;
+
+    const request = z
+      .object({ requestKey: z.guid() })
+      .parse(JSON.parse(z.string().parse(body)));
+
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ revision: request.requestKey }))
+      .mockResolvedValueOnce(Response.json(history));
+    fireEvent.click(retry);
+    await dialog.findByText("Protected automatically");
+    expect(fetchMock.mock.calls.at(-2)?.[1]?.body).toBe(body);
+    expect(dialog.getByText("Old web address updated.")).toBeTruthy();
+  });
+});
+
 describe("Web Studio publish recovery", () => {
   const success = {
     intentId: VER_ID,
@@ -326,8 +428,9 @@ describe("Web Studio publish recovery", () => {
     current: string | null = null,
     addressChanging = false,
     reach: "listed" | "link_only" = "listed",
-    orgDefaultReach: "listed" | "link_only" = "listed",
-    oldLinksCanFollow = true,
+    orgDefaultReach: "listed" | "link_only" | null = "listed",
+    oldLinksCanFollow: boolean | null = true,
+    canReplace = true,
   ) => {
     let plannedPath: string | undefined;
 
@@ -355,7 +458,8 @@ describe("Web Studio publish recovery", () => {
           confirmationScope: scope,
           addressChanging,
           plannedPath,
-          oldLinksCanFollow,
+          oldLinksCanFollow: oldLinksCanFollow ?? undefined,
+          canReplace,
           head: current
             ? {
                 id: VER_ID,
@@ -820,6 +924,239 @@ describe("Web Studio publish recovery", () => {
       navigation: { docId: NAV_ID },
       expected: { navigationReleaseId: ASSET_ID },
     });
+  });
+
+  it("makes no promise about old links before choosing reach", async () => {
+    render(editor("first", ASSET_ID, true, "listed", null));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText(/Old links/)).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: /^Listed/ }));
+    expect(
+      dialog.getByText("Old links will keep working automatically."),
+    ).toBeTruthy();
+  });
+
+  it("offers no replacement when the live release is outside ordinary page history", async () => {
+    render(editor("first", ASSET_ID, false, "listed", "listed", false, false));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    expect(
+      dialog.getByText("Visitors will see “Page not found”."),
+    ).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Withdraw now" })).toBeTruthy();
+  });
+
+  it("gives no verdict on earlier links when the source check fails", async () => {
+    render(editor("first", ASSET_ID, true, "listed", "listed", null));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText(/Old links/)).toBeNull();
+    fireEvent.click(dialog.getByRole("radio", { name: /^Link only/ }));
+    expect(dialog.queryByText(/Old links/)).toBeNull();
+  });
+
+  const pickPageForWithdrawal = async () => {
+    render(editor("first", ASSET_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const reason = dialog.getByLabelText<HTMLTextAreaElement>("Reason");
+    fireEvent.change(reason, { target: { value: "Camp ended" } });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        pages: [{ releaseId: VER_ID, title: "Camp guide", path: "/guide" }],
+      }),
+    );
+    const choice = dialog.getByRole("checkbox");
+    fireEvent.click(choice);
+    const page = await dialog.findByRole("button", { name: /Camp guide/ });
+
+    const confirm = dialog.getByRole<HTMLButtonElement>("button", {
+      name: "Withdraw now",
+    });
+
+    return { dialog, choice, confirm, reason, page };
+  };
+
+  it("explains that automatic addresses follow a withdrawal destination but manual repairs stop", async () => {
+    const { dialog, page } = await pickPageForWithdrawal();
+    expect(
+      dialog.queryByText("Visitors will see “Page not found”."),
+    ).toBeNull();
+    expect(dialog.getByText(/Choose a listed page/)).toBeTruthy();
+    fireEvent.click(page);
+    expect(
+      dialog.getByText(/automatically protected addresses.*Camp guide/),
+    ).toBeTruthy();
+    expect(dialog.getByText(/fixed by hand.*Page not found/)).toBeTruthy();
+  });
+
+  it.each(["choose again", "withdraw without one"])(
+    "recovers from a changed destination without losing the reason, then lets staff %s",
+    async (mode) => {
+      const { dialog, page, choice, confirm, reason } =
+        await pickPageForWithdrawal();
+
+      fireEvent.click(page);
+      fetchMock
+        .mockResolvedValueOnce(
+          Response.json(
+            {
+              code: "destination_changed",
+              error: "Choose a current destination.",
+            },
+            { status: 409 },
+          ),
+        )
+        .mockResolvedValueOnce(
+          Response.json({
+            pages: [{ releaseId: NAV_ID, title: "New guide", path: "/new" }],
+          }),
+        );
+      fireEvent.click(confirm);
+      await dialog.findByText("Choose a current destination.");
+      expect(reason.value).toBe("Camp ended");
+      expect(confirm.disabled).toBe(true);
+      expect(dialog.queryByText(/Camp guide/)).toBeNull();
+      const updated = await dialog.findByRole("button", { name: /New guide/ });
+      fireEvent.click(mode === "choose again" ? updated : choice);
+      expect(confirm.disabled).toBe(false);
+      expect(dialog.queryByText("Choose a current destination.")).toBeNull();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ status: "withdrawn", withdrawnReleaseId: ASSET_ID }),
+      );
+      vi.useFakeTimers();
+      fireEvent.click(confirm);
+      await tick(0);
+      await tick(1000);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(spoken).toContain("Withdrawn");
+
+      const sent = z
+        .record(z.string(), z.unknown())
+        .parse(
+          JSON.parse(z.string().parse(fetchMock.mock.calls.at(-1)?.[1]?.body)),
+        );
+
+      expect(sent).toMatchObject({
+        reason: "Camp ended",
+        expectedReleaseId: ASSET_ID,
+      });
+      expect(sent.replacementReleaseId).toBe(
+        mode === "choose again" ? NAV_ID : undefined,
+      );
+    },
+  );
+
+  it("blocks a changed source even if the publisher clears the replacement", async () => {
+    const { dialog, page, choice, confirm, reason } =
+      await pickPageForWithdrawal();
+
+    fireEvent.click(page);
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ code: "live_release_changed" }, { status: 409 }),
+    );
+    fireEvent.click(confirm);
+    await dialog.findByText(/Check which version is published/);
+    fireEvent.click(choice);
+    expect(confirm.disabled).toBe(true);
+    expect(reason.value).toBe("Camp ended");
+    expect(onChanged).toHaveBeenCalledOnce();
+  });
+
+  it("keeps withdrawal available when replacement search fails", async () => {
+    render(editor("first", ASSET_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      dialog.getByText("Visitors will see “Page not found”."),
+    ).toBeTruthy();
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+
+    const choice = dialog.getByRole("checkbox", {
+      name: "Send visitors to another page instead",
+    });
+
+    fireEvent.click(choice);
+    await expect(
+      dialog.findByText(/couldn’t load pages/),
+    ).resolves.toBeTruthy();
+
+    const confirm = dialog.getByRole<HTMLButtonElement>("button", {
+      name: "Withdraw now",
+    });
+
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(choice);
+    expect(confirm.disabled).toBe(false);
+  });
+
+  it("checks the chosen replacement on retry and on the closing receipt after losing a reply", async () => {
+    render(editor("first", ASSET_ID));
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "Retired" },
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({
+        pages: [{ releaseId: VER_ID, title: "Welcome", path: "/welcome" }],
+      }),
+    );
+    fireEvent.click(
+      dialog.getByRole("checkbox", {
+        name: "Send visitors to another page instead",
+      }),
+    );
+    fireEvent.click(
+      await dialog.findByRole("button", { name: /Welcome.*welcome/ }),
+    );
+    expect(document.activeElement).toBe(
+      dialog.getByRole("button", { name: "Choose a different page" }),
+    );
+    expect(dialog.getByText(/Visitors.*Welcome.*welcome/)).toBeTruthy();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError("lost"))
+      .mockResolvedValueOnce(
+        Response.json({
+          alreadyWithdrawn: true,
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          status: "withdrawn",
+          withdrawnReleaseId: ASSET_ID,
+          replaced: false,
+        }),
+      );
+    vi.useFakeTimers();
+    fireEvent.click(dialog.getByRole("button", { name: "Withdraw now" }));
+    await tick(1000);
+
+    const bodies = fetchMock.mock.calls
+      .slice(1)
+      .map(([, request]) =>
+        z
+          .record(z.string(), z.unknown())
+          .parse(JSON.parse(z.string().parse(request?.body))),
+      );
+
+    expect(bodies).toEqual([
+      expect.objectContaining({
+        expectedReleaseId: ASSET_ID,
+        replacementReleaseId: VER_ID,
+      }),
+      bodies[0],
+      expect.objectContaining({
+        requestKey: ASSET_ID,
+        withdrawal: true,
+        replacementReleaseId: VER_ID,
+      }),
+    ]);
+    expect(spoken).toContain("Withdrawn");
   });
 
   it("describes the fate of old links as the publisher changes reach, including the organization default", async () => {

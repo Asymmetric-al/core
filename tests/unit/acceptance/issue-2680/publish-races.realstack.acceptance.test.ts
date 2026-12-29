@@ -1051,6 +1051,110 @@ describe.skipIf(!ADMIN_URL)(
       });
     }, 60_000);
 
+    it("serializes a competing repair, a second submission and an older publisher on the same source", async () => {
+      await withFixture(async (f, [first, second, admin]) => {
+        const page = await publishPage(admin, f, "target");
+        const other = await publishPage(admin, f, "other");
+
+        async function release(doc: string) {
+          const answer = await admin.query(
+            "select release_id from public.site_release_heads where doc_id=$1",
+            [doc],
+          );
+
+          return readText(readColumn(answer.rows[0], "release_id"));
+        }
+
+        const destination = await release(page);
+        const alternative = await release(other);
+        const publish = await preparePage(admin, f, randomUUID(), "repair");
+        const firstPid = await backendPid(first);
+        const secondPid = await backendPid(second);
+        const key = randomUUID();
+
+        const repair = (db: Client, target: string, request: string) =>
+          db.query(
+            "select public.repair_site_address($1,$2,'/repair',$3,null,$4) as receipt",
+            [f.tenant, f.site, target, request],
+          );
+
+        await beginAsUser(first, f.publisher, f.tenant, f.devAssignment);
+        await repair(first, destination, key);
+        await beginAsService(second);
+        const pending = settle(fulfilQuery(second, publish));
+        await waitsOn(admin, secondPid, firstPid);
+        await first.query("commit");
+        await expect(pending).resolves.toMatchObject({
+          code: "23505",
+          hint: "address_reserved",
+        });
+        await second.query("rollback");
+        await beginAsUser(first, f.publisher, f.tenant, f.devAssignment);
+        await repair(first, destination, key);
+        await beginAsUser(second, f.publisher, f.tenant, f.devAssignment);
+        const conflict = settle(repair(second, alternative, randomUUID()));
+        await waitsOn(admin, secondPid, firstPid);
+        await first.query("commit");
+        await expect(conflict).resolves.toMatchObject({ code: "23505" });
+        await second.query("rollback");
+
+        const result = await admin.query(
+          "select page_id from private.site_page_addresses where site_id=$1 and path='/repair'",
+          [f.site],
+        );
+
+        expect(result.rows).toEqual([{ page_id: page }]);
+
+        const audit = await admin.query(
+          "select count(*)::int from public.audit_logs where tenant_id=$1 and action='site_address.repaired'",
+          [f.tenant],
+        );
+
+        expect(audit.rows).toEqual([{ count: 1 }]);
+      });
+    }, 60_000);
+
+    it("ends ordinary ownership when the same document is published as a worker, so it cannot go back", async () => {
+      await withFixture(async (f, [writer, , admin]) => {
+        const pageDoc = await publishPage(admin, f, "ordinary");
+        const pageVersion = randomUUID();
+        const pageSlug = "worker-page";
+
+        const intentId = await requestIntent(admin, f, {
+          pageDoc,
+          pageVersion,
+          pageSlug,
+          subjectKind: "missionary",
+          missionary: f.worker,
+        });
+
+        await beginAsService(writer);
+        await fulfilQuery(writer, {
+          intentId,
+          pageDoc,
+          pageVersion,
+          pageSlug,
+          pageBody: { title: "Our worker", blocks: [] },
+          digest: sha256(pageVersion),
+        });
+        await writer.query("commit");
+
+        const previous = await admin.query(
+          "select left_at is not null as retired from private.site_page_addresses where site_id=$1 and page_id=$2",
+          [f.site, pageDoc],
+        );
+
+        expect(previous.rows).toEqual([{ retired: true }]);
+        const back = await preparePage(admin, f, pageDoc, "ordinary");
+        await beginAsService(writer);
+        await expect(settle(fulfilQuery(writer, back))).resolves.toMatchObject({
+          code: "23505",
+          hint: "address_reserved",
+        });
+        await writer.query("rollback");
+      });
+    }, 60_000);
+
     it("an older publisher can update a page in place, but cannot reverse a move or take another page's address", async () => {
       await withFixture(async (f, [writer, , admin]) => {
         const about = randomUUID();

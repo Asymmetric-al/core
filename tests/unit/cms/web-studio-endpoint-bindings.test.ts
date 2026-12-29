@@ -80,6 +80,9 @@ describe("Web Studio's mounted endpoints bind the real ports", () => {
     ).toEqual([
       {
         names: [
+          "webStudioAddressesEndpoint",
+          "webStudioAddressTargetsEndpoint",
+          "webStudioRepairEndpoint",
           "webStudioPublishEndpoint",
           "webStudioPublishResultEndpoint",
           "webStudioWithdrawEndpoint",

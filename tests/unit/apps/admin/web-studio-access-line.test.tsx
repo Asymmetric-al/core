@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -44,7 +45,7 @@ const fixture = vi.hoisted(() => ({
   form: { getData: () => ({}), setModified: () => undefined },
   formFields: [{}, () => undefined],
   router: { push: () => undefined },
-  getPreference: async () => undefined,
+  getPreference: vi.fn<() => Promise<{ inspectorOpen: boolean } | undefined>>(),
   serverFunction: async () => ({ items: [], page: 1, totalDocs: 0 }),
   setPreference: async () => undefined,
   setPreviewURL: () => undefined,
@@ -107,12 +108,15 @@ vi.mock(
 );
 
 const heads = vi.fn<(address: string) => Promise<Response>>();
+const repairs = vi.fn<(body: unknown) => void>();
 const unexpected: string[] = [];
 let lineObserver: MutationObserver | undefined;
 let queryClient: QueryClient;
 
 beforeEach(() => {
   unexpected.length = 0;
+  fixture.getPreference.mockReset().mockResolvedValue(undefined);
+  repairs.mockClear();
   heads.mockReset().mockImplementation(async (address) => {
     unexpected.push(address);
     throw new Error(`Unexpected publication read ${address}`);
@@ -127,6 +131,21 @@ beforeEach(() => {
       init?.method === "GET"
     ) {
       return await heads(address);
+    }
+
+    if (address.startsWith("/web-studio/api/web-studio/old-addresses?")) {
+      return Response.json({ rows: [], hidden: 0, more: false });
+    }
+
+    if (address.startsWith("/web-studio/api/web-studio/address-targets?")) {
+      return Response.json({
+        pages: [{ title: "Welcome", releaseId: DOC, path: "/welcome" }],
+      });
+    }
+
+    if (address === "/web-studio/api/web-studio/repair-address") {
+      repairs(init?.body);
+      throw new TypeError("Reply lost");
     }
 
     unexpected.push(address);
@@ -148,8 +167,9 @@ afterEach(() => {
   }
 });
 
-function headsAnswer(canPublish: boolean) {
+function headsAnswer(canPublish: boolean, confirmationScope = "publisher") {
   return Response.json({
+    confirmationScope,
     canPublish,
     orgDefaultReach: "listed",
     latestVersionId: null,
@@ -235,6 +255,124 @@ function recordAccessLines() {
 
   return seen;
 }
+
+describe("Old addresses in the page inspector", () => {
+  const openRepair = async () => {
+    heads.mockResolvedValueOnce(headsAnswer(true));
+    openDocument({ collection: "pages", sessionCanPublish: true });
+
+    const inspector = within(
+      screen.getByRole("complementary", { name: "Inspector" }),
+    );
+
+    fireEvent.click(
+      await inspector.findByRole("button", { name: "Old web addresses" }),
+    );
+
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Old web addresses" }),
+    );
+
+    fireEvent.click(
+      await dialog.findByRole("button", { name: "Fix an old web address" }),
+    );
+    fireEvent.change(dialog.getByLabelText("Old web address"), {
+      target: { value: "/old-camp" },
+    });
+    fireEvent.click(
+      await dialog.findByRole("button", { name: /Welcome.*welcome/ }),
+    );
+
+    return dialog;
+  };
+
+  const refresh = async (response: Response) => {
+    heads.mockResolvedValueOnce(response);
+    await act(async () => {
+      await queryClient.refetchQueries({
+        queryKey: ["web-studio", "release-head"],
+      });
+    });
+  };
+
+  it.each(["editing", "waiting for confirmation"])(
+    "keeps the address and page through a failed publication check while %s",
+    async (stage) => {
+      const dialog = await openRepair();
+
+      if (stage === "waiting for confirmation") {
+        fireEvent.click(dialog.getByRole("button", { name: "Confirm fix" }));
+        await dialog.findByRole("button", { name: "Try again" });
+      }
+
+      await refresh(new Response(null, { status: 503 }));
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", { name: "Retry", hidden: true }).length,
+        ).toBeGreaterThan(0),
+      );
+
+      const current = within(
+        screen.getByRole("dialog", { name: "Old web addresses" }),
+      );
+
+      expect(
+        current.getByLabelText<HTMLInputElement>("Old web address").value,
+      ).toBe("/old-camp");
+      expect(current.getByText(/Visitors at .*old-camp.*Welcome/)).toBeTruthy();
+      await refresh(headsAnswer(true));
+      const action = stage === "editing" ? "Confirm fix" : "Try again";
+      fireEvent.click(current.getByRole("button", { name: action }));
+      await current.findByRole("button", { name: "Try again" });
+      expect(repairs).toHaveBeenCalledTimes(stage === "editing" ? 1 : 2);
+      expect(repairs.mock.calls.at(-1)?.[0]).toEqual(
+        repairs.mock.calls[0]?.[0],
+      );
+    },
+  );
+
+  it.each([
+    { change: "permission", answer: () => headsAnswer(false) },
+    { change: "forbidden", answer: () => new Response(null, { status: 403 }) },
+    { change: "scope", answer: () => headsAnswer(true, "another assignment") },
+  ])(
+    "closes the previous repair on a confirmed change of $change",
+    async ({ change, answer }) => {
+      await openRepair();
+      await refresh(answer());
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: "Old web addresses" }),
+        ).toBeNull(),
+      );
+      expect(
+        screen.queryAllByRole("button", { name: "Old web addresses" }).length >
+          0,
+      ).toBe(change === "scope");
+    },
+  );
+
+  it("keeps the accessible state and retry without a hidden address button when the inspector is off", async () => {
+    fixture.getPreference.mockResolvedValue({ inspectorOpen: false });
+    heads.mockResolvedValueOnce(headsAnswer(true));
+    openDocument({ collection: "pages", sessionCanPublish: true });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("complementary", { name: "Inspector" }),
+      ).toBeNull(),
+    );
+    await refresh(new Response(null, { status: 503 }));
+
+    const state = within(
+      await screen.findByRole("region", { name: "Document state" }),
+    );
+
+    expect(state.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(
+      state.queryByRole("button", { name: "Old web addresses" }),
+    ).toBeNull();
+  });
+});
 
 describe("Web Studio editor access line (FR-89)", () => {
   it("tells a publisher on navigation that they can publish, in the state strip and the inspector", async () => {

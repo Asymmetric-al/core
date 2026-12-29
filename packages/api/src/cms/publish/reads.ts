@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { readPictureUses } from "../media/reads";
 import type { PictureUse } from "../media/picture-use";
+import { isAddressSource } from "./addresses";
 import { readReleaseStandings } from "./page-publication";
 import type { PageVisibility } from "./page-publication";
 
@@ -12,6 +13,7 @@ export type PublishReadClient = SupabaseClient<Database>;
 export type WithdrawalCause = "manual" | "worker_restriction";
 
 export type WebStudioReleaseHeadRead = {
+  canReplace?: boolean | undefined;
   head: {
     id: string;
     status: "live" | "withdrawn";
@@ -139,6 +141,7 @@ export async function readWebStudioReleaseHead(
     docKind: "page" | "navigation";
     docId: string;
     locale: string;
+    checkAddressSource?: boolean;
   },
 ): Promise<{ ok: true; value: WebStudioReleaseHeadRead } | { ok: false }> {
   const noLiveHost: SiteLiveHostRead = { ok: true, host: null };
@@ -170,10 +173,20 @@ export async function readWebStudioReleaseHead(
   const rawHead = headRes.data;
   const release = rawHead?.release;
 
-  const checks =
-    rawHead?.status === "live" && rawHead.release_id
-      ? await readLiveReleaseChecks(client, input, rawHead.release_id)
-      : { hasUnavailableFund: false };
+  const live = rawHead?.status === "live" ? rawHead.release_id : null;
+
+  const [checks, canReplace] = await Promise.all([
+    live
+      ? readLiveReleaseChecks(client, input, live)
+      : { hasUnavailableFund: false },
+    live &&
+    input.checkAddressSource &&
+    input.docKind === "page" &&
+    input.locale === "en" &&
+    rawHead?.path !== "/"
+      ? isAddressSource(client, input, live)
+      : false,
+  ]);
 
   const rawDefault = defaultRes.data;
 
@@ -186,6 +199,7 @@ export async function readWebStudioReleaseHead(
   return {
     ok: true,
     value: {
+      ...(input.checkAddressSource ? { canReplace } : undefined),
       orgDefaultReach,
       siteHost: siteHost.host,
       head: rawHead
@@ -249,7 +263,7 @@ export async function readSitePublishResult(
     tenantId: string;
     siteId: string;
     requestKey: string;
-    fingerprint?: string;
+    fingerprint?: string | undefined;
     withdrawal?: boolean;
   },
 ) {
@@ -265,6 +279,7 @@ export async function readSitePublishResult(
 const pageLinks = z.object({
   unchangedParent: z.boolean(),
   links: z.record(z.string(), z.string()),
+  returningPaths: z.array(z.string()).optional(),
 });
 
 export async function readSitePageLinks(
@@ -279,6 +294,7 @@ export async function readSitePageLinks(
 ) {
   const paths = [...new Set(input.paths)];
   const links: Record<string, string> = {};
+  const returningPaths = new Set<string>();
   let unchangedParent = true;
 
   for (let start = 0; start < Math.max(1, paths.length); start += 500) {
@@ -298,9 +314,13 @@ export async function readSitePageLinks(
 
     unchangedParent &&= parsed.data.unchangedParent;
     Object.assign(links, parsed.data.links);
+
+    for (const path of parsed.data.returningPaths ?? []) {
+      returningPaths.add(path);
+    }
   }
 
-  return { links, unchangedParent };
+  return { links, returningPaths, unchangedParent };
 }
 
 const branchReview = z.object({
@@ -461,3 +481,10 @@ export async function readLiveMenuPlacements(
 
   return error ? null : (z.array(z.guid()).safeParse(data).data ?? null);
 }
+
+export {
+  readOldAddresses,
+  repairAddress,
+  searchAddressTargets,
+  withdrawToPage,
+} from "./addresses";

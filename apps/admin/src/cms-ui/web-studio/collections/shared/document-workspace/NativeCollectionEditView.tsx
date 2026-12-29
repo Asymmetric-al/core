@@ -61,6 +61,7 @@ import {
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
 import { DocumentOpenOnce } from "./document-open-once";
+import { OldAddresses } from "./old-addresses";
 import {
   DocumentPageData,
   DocumentTextRecord,
@@ -927,6 +928,7 @@ function NativeDocumentFormBridge({
   previewSupported,
   publishTarget,
   releaseHead,
+  inspectorOpen,
   stateTarget,
   statusTarget,
   stripCompactTarget,
@@ -938,6 +940,7 @@ function NativeDocumentFormBridge({
   previewSupported: boolean;
   publishTarget: HTMLSpanElement | null;
   releaseHead: ReturnType<typeof useDocumentReleaseHead>;
+  inspectorOpen: boolean;
   stateTarget: HTMLDivElement | null;
   statusTarget: HTMLSpanElement | null;
   stripCompactTarget: HTMLDivElement | null;
@@ -1066,10 +1069,36 @@ function NativeDocumentFormBridge({
   const publishSiteId = releaseHead.siteId;
   const publishHeadData = releaseHead.data;
 
+  const addresses =
+    inspectorOpen &&
+    publishDocKind === "page" &&
+    publishDocId &&
+    publishSiteId &&
+    publishHeadData?.canPublish &&
+    releaseHead.locale === "en" ? (
+      <OldAddresses
+        key={`${publishHeadData.confirmationScope}-${publishSiteId}-${publishDocId}`}
+        apiRoute={releaseHead.apiRoute}
+        docId={publishDocId}
+        siteId={publishSiteId}
+      />
+    ) : null;
+
   const onRetrySave =
     studioConfig.hasDrafts && saveKey && saveStatus?.outcome.kind !== "paused"
       ? () => askForRetry(saveKey)
       : undefined;
+
+  const summary = (
+    <div className="flex flex-col gap-3">
+      <NativeDocumentStateSummary
+        items={stateItems}
+        onRetryPublicationState={onRetryPublicationState}
+        onRetrySave={onRetrySave}
+      />
+      {addresses}
+    </div>
+  );
 
   return (
     <>
@@ -1152,32 +1181,14 @@ function NativeDocumentFormBridge({
             statusTarget,
           )
         : null}
-      {stateTarget
-        ? createPortal(
-            <NativeDocumentStateSummary
-              items={stateItems}
-              onRetryPublicationState={onRetryPublicationState}
-              onRetrySave={onRetrySave}
-            />,
-            stateTarget,
-          )
-        : null}
+      {stateTarget ? createPortal(summary, stateTarget) : null}
       {stripCompactTarget
         ? createPortal(
             <NativeDocumentStateCompact items={stateItems} />,
             stripCompactTarget,
           )
         : null}
-      {stripStateTarget
-        ? createPortal(
-            <NativeDocumentStateSummary
-              items={stateItems}
-              onRetryPublicationState={onRetryPublicationState}
-              onRetrySave={onRetrySave}
-            />,
-            stripStateTarget,
-          )
-        : null}
+      {stripStateTarget ? createPortal(summary, stripStateTarget) : null}
     </>
   );
 }
@@ -1448,6 +1459,7 @@ function NativeCollectionEditor({
                     previewSupported={previewSupported}
                     publishTarget={publishTarget}
                     releaseHead={releaseHead}
+                    inspectorOpen={workspace.inspectorOpen}
                     stateTarget={stateTarget}
                     statusTarget={statusTarget}
                     stripCompactTarget={stripCompactTarget}

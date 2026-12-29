@@ -1246,6 +1246,249 @@ test.describe("@cms-local strict local CMS happy path", () => {
     ).toBe(200);
   });
 
+  test.describe("Old web addresses", () => {
+    test.use({ hasTouch: true });
+
+    test("a publisher fixes one old web address and deliberately sends a withdrawn page to a listed one", async ({
+      page,
+    }, info) => {
+      test.setTimeout(360_000);
+      await signInToStudio(page);
+      const suffix = Date.now().toString(36);
+      const target = `Team ${suffix}`;
+      const previous = `Calendar ${suffix}`;
+      const source = `Camp ${suffix}`;
+      const path = `/camp-${suffix}`;
+      const legacy = `/retreat-${suffix}`;
+      const targetId = await createDraftPage(page, adminBaseURL, target);
+      const previousId = await createDraftPage(page, adminBaseURL, previous);
+      const sourceId = await createDraftPage(page, adminBaseURL, source);
+
+      const edit = (id: string) =>
+        `${adminBaseURL}/web-studio/collections/pages/${id}`;
+
+      const published = new Set<string>();
+
+      const publish = async (id: string) => {
+        await page.goto(edit(id));
+        await page
+          .getByRole("button", { name: "Publish", exact: true })
+          .click();
+        const dialog = page.getByRole("dialog", { name: "Publish page" });
+        await dialog.getByRole("radio", { name: /^Listed/ }).click();
+        await dialog.getByRole("button", { name: "Publish now" }).click();
+        await expect(dialog).toBeHidden();
+        await expect(
+          page.getByRole("button", { name: "Withdraw", exact: true }),
+        ).toBeVisible();
+        published.add(id);
+      };
+
+      const inspect = async (name: string) => {
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        expect(
+          await dialog.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth,
+          ),
+        ).toBe(true);
+        await page.screenshot({
+          path: info.outputPath(`${name}.png`),
+          animations: "disabled",
+        });
+
+        const scan = await new AxeBuilder({ page })
+          .include('[role="dialog"]')
+          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+          .analyze();
+
+        expect(scan.violations.map(({ id }) => id)).toEqual([]);
+      };
+
+      try {
+        await page.setViewportSize({ width: 1440, height: 960 });
+        await publish(previousId);
+        await publish(targetId);
+        await publish(sourceId);
+
+        const launcher = page
+          .getByRole("complementary", { name: "Inspector" })
+          .getByRole("button", { name: "Old web addresses" });
+
+        await launcher.focus();
+        await page.keyboard.press("Enter");
+        const dialog = page.getByRole("dialog", { name: "Old web addresses" });
+        await expect(dialog.getByText("No old addresses yet.")).toBeVisible();
+        await dialog
+          .getByRole("button", { name: "Fix an old web address" })
+          .press("Enter");
+        await dialog
+          .getByLabel("Old web address", { exact: true })
+          .fill(legacy);
+        await dialog.getByLabel("Find a listed page").fill(source);
+        await dialog
+          .getByRole("button", { name: new RegExp(source) })
+          .press("Enter");
+        await expect(
+          dialog.getByText(new RegExp(`Visitors at ${legacy}.*${path}`)),
+        ).toBeVisible();
+        await expect(
+          dialog.getByRole("button", { name: "Choose a different page" }),
+        ).toBeFocused();
+        await inspect("review-desktop");
+        await page.evaluate(() => {
+          document.documentElement.style.zoom = "200%";
+        });
+
+        try {
+          await inspect("review-zoom-200");
+        } finally {
+          await page.evaluate(() => {
+            document.documentElement.style.removeProperty("zoom");
+          });
+        }
+
+        await page.setViewportSize({ width: 820, height: 1180 });
+        await inspect("review-tablet");
+        await page.setViewportSize({ width: 720, height: 480 });
+        await inspect("review-double-size");
+
+        await page.route(
+          "**/web-studio/api/web-studio/repair-address",
+          async (route) => {
+            const reply = await route.fetch();
+            expect(reply.status()).toBe(200);
+            await route.abort("failed");
+          },
+          { times: 1 },
+        );
+
+        await dialog
+          .getByRole("button", { name: "Confirm fix" })
+          .press("Enter");
+        await expect(dialog.getByRole("alert")).toContainText(
+          "couldn’t confirm",
+        );
+        const headsRoute = "**/web-studio/api/web-studio/heads?**";
+        await page.route(
+          headsRoute,
+          (route) => route.fulfill({ status: 503 }),
+          { times: 1 },
+        );
+
+        const checkHeads = async (status: number) => {
+          const response = page.waitForResponse(
+            (reply) =>
+              reply.url().includes("/web-studio/heads?") &&
+              reply.status() === status,
+          );
+
+          await page.evaluate(() =>
+            window.dispatchEvent(new Event("visibilitychange")),
+          );
+          await response;
+        };
+
+        await checkHeads(503);
+        await expect(
+          page
+            .getByRole("button", { name: "Retry", includeHidden: true })
+            .first(),
+        ).toBeAttached();
+        await expect(
+          dialog.getByLabel("Old web address", { exact: true }),
+        ).toHaveValue(legacy);
+        await expect(
+          dialog.getByText(new RegExp(`Visitors at ${legacy}.*${path}`)),
+        ).toBeVisible();
+        await checkHeads(200);
+        await dialog.getByRole("button", { name: "Try again" }).press("Enter");
+        await expect(
+          dialog.getByRole("button", { name: `Change ${legacy}` }),
+        ).toBeVisible();
+        await page.setViewportSize({ width: 1440, height: 960 });
+        await page.keyboard.press("Escape");
+        await expect(launcher).toBeFocused();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByRole("button", { name: "Details", exact: true }).tap();
+        await page.getByRole("button", { name: "Old web addresses" }).tap();
+        await expect(
+          dialog.getByRole("button", { name: `Remove ${legacy}` }),
+        ).toBeVisible();
+        await inspect("history-phone");
+        await dialog.getByRole("button", { name: `Remove ${legacy}` }).tap();
+        await expect(
+          dialog.getByText(/Visitors at .*Page not found/),
+        ).toBeVisible();
+        await dialog.getByRole("button", { name: "Confirm removal" }).tap();
+        await expect(
+          dialog.getByText("Old web address updated."),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Withdraw", exact: true }).tap();
+
+        const withdraw = page.getByRole("dialog", {
+          name: "Withdraw from site",
+        });
+
+        await expect(
+          withdraw.getByText("Visitors will see “Page not found”."),
+        ).toBeVisible();
+        await withdraw.getByLabel("Reason", { exact: true }).fill("Camp ended");
+        await withdraw
+          .getByRole("checkbox", {
+            name: "Send visitors to another page instead",
+          })
+          .tap();
+        await expect(withdraw.getByText(/Choose a listed page/)).toBeVisible();
+        const picker = withdraw.getByLabel("Find a listed page");
+        await picker.fill(previous);
+        await withdraw
+          .getByRole("button", { name: new RegExp(previous) })
+          .tap();
+        const colleague = await page.context().newPage();
+
+        try {
+          await withdrawPublishedPage(colleague, edit(previousId), true);
+          published.delete(previousId);
+        } finally {
+          await colleague.close();
+        }
+
+        const confirm = withdraw.getByRole("button", { name: "Withdraw now" });
+        await confirm.tap();
+        await expect(
+          withdraw.getByText(/The destination changed/),
+        ).toBeVisible();
+        await expect(
+          withdraw.getByLabel("Reason", { exact: true }),
+        ).toHaveValue("Camp ended");
+        await expect(picker).toBeFocused();
+        await expect(confirm).toBeDisabled();
+        await inspect("stale-phone");
+        await picker.fill(target);
+        await withdraw.getByRole("button", { name: new RegExp(target) }).tap();
+        await expect(
+          withdraw.getByText(new RegExp(`Visitors.*${target}.*team-${suffix}`)),
+        ).toBeVisible();
+        await expect(
+          withdraw.getByText(/fixed by hand.*Page not found/),
+        ).toBeVisible();
+        await inspect("withdraw-phone");
+        await confirm.tap();
+        await expect(withdraw).toBeHidden();
+        published.delete(sourceId);
+      } finally {
+        await page.setViewportSize({ width: 1440, height: 960 });
+
+        for (const id of [sourceId, targetId, previousId]) {
+          await withdrawPublishedPage(page, edit(id), published.has(id));
+          await deleteDocument(page, adminBaseURL, "pages", id);
+        }
+      }
+    });
+  });
+
   test("a publisher sees what happens to old links and retries immediately after a refusal, only deletion needs the refused attempt to expire", async ({
     page,
   }, info) => {

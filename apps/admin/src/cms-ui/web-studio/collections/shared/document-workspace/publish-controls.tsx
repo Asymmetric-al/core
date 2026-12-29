@@ -55,6 +55,8 @@ import { FORM_PUBLICATION_REFUSAL } from "../../../../../cms/form-placement";
 import { isValidPublicPageAddress } from "../../../../../cms/page-address";
 import { readInstant } from "../../../../../cms/stale-document";
 
+import type { Replacement } from "./address-target";
+import { WithdrawalChoice } from "./address-target";
 import {
   BranchReviewPanel,
   fetchPageBranchReview,
@@ -328,6 +330,7 @@ function ScopedPublishControls({
   );
 
   const [publishOpen, setPublishOpen] = useState(false);
+  const [replacement, setReplacement] = useState<Replacement>(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
 
   const [reach, setReach] = useState<ReachChoice>(
@@ -462,7 +465,14 @@ function ScopedPublishControls({
       return;
     }
 
-    if (denied || result.status === 404 || result.status === 409) {
+    if (
+      saved.withdrawal &&
+      saved.replacementReleaseId &&
+      result.status === 409 &&
+      result.code === "destination_changed"
+    ) {
+      setReplacement(undefined);
+    } else if (denied || result.status === 404 || result.status === 409) {
       onChanged();
       setBlocked(true);
     }
@@ -705,7 +715,12 @@ function ScopedPublishControls({
       (checkedRelease?.id === liveReleaseId && !checkedRelease.moved));
 
   const withdrawDisabled =
-    busy || blocked || !headAvailable || !liveReleaseId || !confirmedReleaseId;
+    busy ||
+    blocked ||
+    !headAvailable ||
+    !liveReleaseId ||
+    !confirmedReleaseId ||
+    replacement === undefined;
 
   const latestSave =
     docKind === "page"
@@ -872,6 +887,7 @@ function ScopedPublishControls({
   };
 
   const resetWithdraw = () => {
+    setReplacement(null);
     setReason("");
     setWithdrawError(null);
     setReasonError(null);
@@ -990,6 +1006,7 @@ function ScopedPublishControls({
       saved: {
         requestKey: confirmedReleaseId,
         withdrawal: true,
+        replacementReleaseId: replacement?.releaseId,
         time: Date.now(),
       },
       page: false,
@@ -1001,6 +1018,7 @@ function ScopedPublishControls({
         locale,
         reason: trimmed,
         expectedReleaseId: confirmedReleaseId,
+        replacementReleaseId: replacement?.releaseId,
       }),
     });
   };
@@ -1120,7 +1138,9 @@ function ScopedPublishControls({
                 {docKind === "page"
                   ? "Publish the latest saved version of this page."
                   : "Publish the latest saved version of this menu."}
-                {isAddressChangingLive && reachChosen ? (
+                {isAddressChangingLive &&
+                reachChosen &&
+                headState.oldLinksCanFollow !== undefined ? (
                   <span aria-live="polite" className="block">
                     {oldLinksFollow
                       ? "Old links will keep working automatically."
@@ -1449,7 +1469,7 @@ function ScopedPublishControls({
               </Button>
             }
           />
-          <DialogContent>
+          <DialogContent scrollable>
             <form
               noValidate
               onSubmit={(event) => {
@@ -1489,6 +1509,26 @@ function ScopedPublishControls({
                   </p>
                 ) : null}
               </div>
+              {docKind === "page" ? (
+                <WithdrawalChoice
+                  available={Boolean(
+                    headState.canReplace &&
+                    headState.head?.visibility !== "not_shown",
+                  )}
+                  apiRoute={apiRoute}
+                  siteId={siteId}
+                  docId={docId}
+                  disabled={busy || Boolean(uncertain)}
+                  value={replacement}
+                  onChange={(next) => {
+                    setReplacement(next);
+
+                    if (!blocked) {
+                      setWithdrawError(null);
+                    }
+                  }}
+                />
+              ) : null}
               {headAvailable ? null : (
                 <Alert>
                   <AlertTitle>Publication state unconfirmed</AlertTitle>

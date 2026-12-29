@@ -83,6 +83,9 @@ const ROOT: readonly Endpoint[] = [
   { method: "POST", path: "/web-studio/publish" },
   { method: "POST", path: "/web-studio/publish-result" },
   { method: "POST", path: "/web-studio/withdraw" },
+  { method: "GET", path: "/web-studio/old-addresses" },
+  { method: "GET", path: "/web-studio/address-targets" },
+  { method: "POST", path: "/web-studio/repair-address" },
   { method: "GET", path: "/web-studio/heads" },
   { method: "GET", path: "/web-studio/page-branch" },
   { method: "POST", path: "/web-studio/page-order" },
@@ -172,14 +175,14 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
   });
 
-  it("include Core's thirteen custom endpoints (create from template, media register/remove/answers, publish/publish result/withdraw/heads/page branch/page order/page publication, sites and menu placements), and no upload, orderable or global endpoint", () => {
+  it("include Core's sixteen custom endpoints (create from template, media register/remove/answers, publish/publish result/withdraw/heads/page branch/page order/page publication, old addresses, address targets, repairs, sites and menu placements), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
       "utf-8",
     );
 
     expect(config).toMatch(
-      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*pictureEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPageBranchEndpoint,\s*webStudioPageOrderEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*webStudioMenuPlacementsEndpoint,\s*\]/,
+      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*pictureEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioAddressesEndpoint,\s*webStudioAddressTargetsEndpoint,\s*webStudioRepairEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPageBranchEndpoint,\s*webStudioPageOrderEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*webStudioMenuPlacementsEndpoint,\s*\]/,
     );
 
     const media = readFileSync(
@@ -215,6 +218,15 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
 
     expect(pageOrder).toContain('path: "/web-studio/page-order"');
+
+    const addresses = readFileSync(
+      path.join(process.cwd(), "apps/admin/src/cms/address-endpoints.ts"),
+      "utf-8",
+    );
+
+    expect(addresses).toContain('path: "/web-studio/old-addresses"');
+    expect(addresses).toContain('path: "/web-studio/address-targets"');
+    expect(addresses).toContain('path: "/web-studio/repair-address"');
 
     const sites = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/sites-endpoint.ts"),

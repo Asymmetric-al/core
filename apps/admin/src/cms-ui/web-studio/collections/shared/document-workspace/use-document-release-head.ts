@@ -50,6 +50,7 @@ export type DocumentReleaseHeadPayload = {
   parentBlockingMessage?: string | undefined;
   plannedPath?: string | undefined;
   oldLinksCanFollow?: boolean | undefined;
+  canReplace?: boolean | undefined;
   confirmationScope?: string | undefined;
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
@@ -122,6 +123,7 @@ export const releaseHeadPayload = z.object({
   parentBlockingMessage: z.string().min(1).optional(),
   plannedPath: z.string().min(1).optional().catch(undefined),
   oldLinksCanFollow: z.boolean().optional(),
+  canReplace: z.boolean().optional(),
   confirmationScope: z.string().optional(),
   canPublish: z.boolean(),
   orgDefaultReach: reachValue,

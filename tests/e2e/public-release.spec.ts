@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import type { DocumentReleaseHead } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
+import { keepAs, lit } from "../unit/acceptance/issue-2680/harness";
 import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
 import {
   createGivingWorld,
@@ -2813,4 +2814,90 @@ test("nested public pages render a live breadcrumb trail, reflect renames and wi
     "aria-current",
     "page",
   );
+});
+
+test("a repair and a withdrawal lead straight to the live page only on public reads", async ({
+  page,
+}) => {
+  const suffix = randomUUID().slice(0, 8);
+  const legacy = `/old-camp-${suffix}`;
+  const source = `/closed-camp-${suffix}`;
+  const destination = `/camp-guide-${suffix}`;
+  const current = await publishPlainPage(db, world, source, "Camp");
+  const target = await publishPlainPage(db, world, destination, "Guide");
+
+  const heads = await db.query<{ doc_id: string }>(
+    "select doc_id from public.site_release_heads where tenant_id=$1 and site_id=$2 and release_id=$3",
+    [world.tenant, world.site, current],
+  );
+
+  const doc = requireValue(heads.rows[0], "camp").doc_id;
+  const run = keepAs(db, { user: world.user });
+
+  const publisher = {
+    sub: "user",
+    headers: {
+      "x-asym-tenant": world.tenant,
+      "x-asym-assignment": world.assignment,
+    },
+  };
+
+  const scope = `${lit(world.tenant)},${lit(world.site)}`;
+  await db.query("begin");
+
+  try {
+    await db.query("delete from authz.memberships where user_id=$1", [
+      world.user,
+    ]);
+    await db.query(
+      "insert into authz.memberships(id,user_id,tenant_id,role,staff_role,is_active) values ($1,$2,$3,'staff','development',true)",
+      [world.assignment, world.user, world.tenant],
+    );
+
+    for (const command of [
+      `repair_site_address(${scope},${lit(legacy)},${lit(target)},null,${lit(randomUUID())})`,
+      `withdraw_site_page_to(${scope},${lit(doc)},'Season ended',${lit(current)},${lit(target)})`,
+    ]) {
+      const answer = await run(
+        "authenticated",
+        publisher,
+        `select public.${command}`,
+      );
+
+      expect(answer.code, answer.message).toBeNull();
+    }
+
+    await db.query("commit");
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  }
+
+  const query = "?next=%2Felsewhere&via=church&via=camp";
+  const headers = { host: new URL(at(source)).host };
+
+  for (const path of [legacy, source]) {
+    const url = `http://127.0.0.1:${PUBLIC_RELEASE_PORT}${path}${query}`;
+    const get = await rawGet(world.host, path + query);
+    expect(get.status).toBe(308);
+    expect(get.headers.location).toBe(destination + query);
+    expect(get.headers["cache-control"]).toBe("private, no-store");
+    const head = await page.request.head(url, { headers, maxRedirects: 0 });
+    expect(head.status()).toBe(308);
+    expect(head.headers().location).toBe(destination + query);
+    expect(head.headers()["cache-control"]).toBe("private, no-store");
+    const post = await page.request.post(url, { headers, maxRedirects: 0 });
+    expect(post.headers().location).toBeUndefined();
+  }
+
+  await withdrawPath(db, world, destination);
+
+  for (const path of [legacy, source]) {
+    const response = await page.goto(at(path));
+    expect(response?.status()).toBe(404);
+    expect(response?.headers().location).toBeUndefined();
+    await expect(
+      page.getByRole("heading", { name: "Page not found" }),
+    ).toBeVisible();
+  }
 });

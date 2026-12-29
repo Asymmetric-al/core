@@ -1,0 +1,268 @@
+"use client";
+
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
+import { Input } from "@asym/ui/components/shadcn/input";
+import { Label } from "@asym/ui/components/shadcn/label";
+import { formatAdminURL } from "payload/shared";
+import { useEffect, useId, useState } from "react";
+import type { z } from "zod";
+
+import { runDetached } from "../../../../../../lib/detached";
+import { addressTargets } from "../../../../../cms/address-contract";
+
+export type Destination = z.infer<typeof addressTargets>["pages"][number];
+
+export type AddressScope = { apiRoute: string; siteId: string; docId: string };
+
+export function useAddressRead<T>(
+  apiRoute: string,
+  path: string,
+  schema: z.ZodType<T>,
+) {
+  const [read, setRead] = useState<{
+    path: string;
+    value: T | null;
+    attempt: number;
+  }>();
+
+  const [attempt, retry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function load() {
+      let value = null;
+
+      try {
+        const response = await fetch(
+          formatAdminURL({ apiRoute, path: `/web-studio/${path}` }),
+          {
+            cache: "no-store",
+            credentials: "same-origin",
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(10_000),
+            ]),
+          },
+        );
+
+        if (response.ok) {
+          value = schema.parse(await response.json());
+        }
+      } catch {
+        value = null;
+      }
+
+      if (!controller.signal.aborted) {
+        setRead({ path, value, attempt });
+      }
+    }
+
+    runDetached(load());
+
+    return () => controller.abort();
+  }, [apiRoute, path, schema, attempt]);
+
+  return {
+    data:
+      read?.path === path && read.attempt === attempt ? read.value : undefined,
+    reload: () => {
+      retry((count) => count + 1);
+    },
+  };
+}
+
+function focusControl(control: HTMLElement | null) {
+  control?.focus();
+}
+
+export function ChooseDifferentPage({
+  disabled,
+  onClick,
+}: {
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      ref={focusControl}
+      variant="outline"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      Choose a different page
+    </Button>
+  );
+}
+
+type TargetProps = {
+  apiRoute: string;
+  siteId: string;
+  exclude?: string;
+  focusSearch?: boolean;
+  disabled: boolean;
+  onChoose: (target: Destination) => void;
+};
+
+export function AddressTarget({
+  apiRoute,
+  siteId,
+  exclude,
+  focusSearch,
+  disabled,
+  onChoose,
+}: TargetProps) {
+  const field = useId();
+  const [search, setSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+
+  const params = new URLSearchParams({
+    siteId,
+    search,
+    offset: String(offset),
+  });
+
+  if (exclude) {
+    params.set("docId", exclude);
+  }
+
+  const { data, reload } = useAddressRead(
+    apiRoute,
+    `address-targets?${params}`,
+    addressTargets,
+  );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Label htmlFor={field}>Find a listed page</Label>
+      <Input
+        id={field}
+        ref={focusSearch ? focusControl : undefined}
+        type="search"
+        placeholder="Title or web address"
+        maxLength={200}
+        disabled={disabled}
+        value={search}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+          }
+        }}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setOffset(0);
+        }}
+      />
+      <div role="status" className="text-sm text-muted-foreground">
+        {data === undefined ? "Looking for pages…" : null}
+        {data === null ? "We couldn’t load pages. Try again." : null}
+        {data?.pages.length === 0
+          ? "No matching pages. Try another title or address."
+          : null}
+      </div>
+      {data === null ? (
+        <Button type="button" variant="outline" onClick={reload}>
+          Try again
+        </Button>
+      ) : null}
+      {data?.pages.map((page) => (
+        <Button
+          key={page.releaseId}
+          type="button"
+          disabled={disabled}
+          variant="outline"
+          className="h-auto justify-start whitespace-normal text-left"
+          onClick={() => onChoose(page)}
+        >
+          <span className="min-w-0 wrap-anywhere">
+            {page.title}{" "}
+            <span className="text-muted-foreground">{page.path}</span>
+          </span>
+        </Button>
+      ))}
+      {offset > 0 || data?.more ? (
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!offset || disabled}
+            onClick={() => setOffset(offset - 5)}
+          >
+            Previous
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!data?.more || disabled}
+            onClick={() => setOffset(offset + 5)}
+          >
+            Next
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export type Replacement = Destination | null | undefined;
+
+export function WithdrawalChoice({
+  available,
+  apiRoute,
+  siteId,
+  docId,
+  value,
+  disabled,
+  onChange,
+}: AddressScope & {
+  available: boolean;
+  disabled: boolean;
+  value: Replacement;
+  onChange: (value: Replacement) => void;
+}) {
+  const choice = useId();
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <p role="status" className="text-sm wrap-anywhere">
+        {value === null ? "Visitors will see “Page not found”." : null}
+        {value === undefined
+          ? "Choose a listed page or clear the checkbox to show “Page not found”."
+          : null}
+        {value
+          ? `Visitors using this page’s current and automatically protected addresses will go to “${value.title}” (${value.path}). Links fixed by hand will show “Page not found”.`
+          : null}
+      </p>
+      {available || value !== null ? (
+        <Label htmlFor={choice}>
+          <Checkbox
+            id={choice}
+            expandTouchTarget
+            disabled={disabled}
+            checked={value !== null}
+            onCheckedChange={(checked) => onChange(checked ? undefined : null)}
+          />
+          Send visitors to another page instead
+        </Label>
+      ) : null}
+      {value === undefined ? (
+        <AddressTarget
+          apiRoute={apiRoute}
+          siteId={siteId}
+          exclude={docId}
+          focusSearch
+          disabled={disabled}
+          onChoose={onChange}
+        />
+      ) : null}
+      {value ? (
+        <ChooseDifferentPage
+          disabled={disabled}
+          onClick={() => onChange(undefined)}
+        />
+      ) : null}
+    </div>
+  );
+}

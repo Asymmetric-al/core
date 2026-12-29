@@ -29,6 +29,9 @@ import { resolvePayloadSchemaPush } from "./src/cms/payload-schema-push";
 import { resolvePayloadSecret } from "./src/cms/payload-secret";
 import { webStudioPageOrderEndpoint } from "./src/cms/page-order-endpoint";
 import {
+  webStudioAddressesEndpoint,
+  webStudioAddressTargetsEndpoint,
+  webStudioRepairEndpoint,
   webStudioHeadsEndpoint,
   webStudioPageBranchEndpoint,
   webStudioPagePublicationEndpoint,
@@ -142,6 +145,9 @@ export default buildConfig({
     webStudioPublishEndpoint,
     webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,
+    webStudioAddressesEndpoint,
+    webStudioAddressTargetsEndpoint,
+    webStudioRepairEndpoint,
     webStudioHeadsEndpoint,
     webStudioPageBranchEndpoint,
     webStudioPageOrderEndpoint,
