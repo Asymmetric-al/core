@@ -2,13 +2,14 @@ import { FILE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { displayFileName } from "./display-file-name";
 import { FileLetters, FileSummary } from "./file-summary";
 import { HeaderRow } from "./header-row";
 import { confirmLetters, readFileAgain } from "./import-api";
 import { IdReport } from "./id-report";
-import type { RowDraft } from "./kept-step";
+import type { KeptRow } from "./kept-step";
 import { Notice } from "./parts";
 import { SheetPicker } from "./sheet-picker";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
@@ -126,20 +127,24 @@ function FileNews({
 
 export function FileStep({
   file,
-  kept,
-  onKeep,
+  row,
+  resetsEdits,
+  onReset,
   onReplace,
+  children,
   ...step
 }: PreparedStepProps & {
+  children: ReactNode;
   file: PreparedFile;
   reading: boolean;
   revalidate: () => void;
   onRowAccess: (current: boolean) => void;
-  kept: RowDraft | undefined;
-  onKeep: (row: RowDraft) => void;
+  row: KeptRow;
+  resetsEdits: boolean;
+  onReset: (isChosen: boolean) => void;
   onReplace: () => void;
 }) {
-  const { view, busy, change } = step;
+  const { view, busy, change, newest } = step;
   const { advice, letters, separator, sheet, sheets, state, summary } = file;
   const [preview, setPreview] = useState(false);
   const fit = `${file.id}/${sheet}`;
@@ -169,7 +174,7 @@ export function FileStep({
             {
               importId: view.id,
               operationId: operationId(0),
-              expectedRevision: view.revision,
+              expectedRevision: await newest(),
               readRevision: file.readRevision,
             },
             file.id,
@@ -249,9 +254,12 @@ export function FileStep({
           {...step}
           onPreview={setPreview}
           file={file}
-          kept={kept}
-          onKeep={onKeep}
-        />
+          row={row}
+          resetsEdits={resetsEdits}
+          onReset={onReset}
+        >
+          {children}
+        </HeaderRow>
       ) : null}
     </div>
   );

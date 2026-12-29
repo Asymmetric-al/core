@@ -541,7 +541,7 @@ export function describeFileStep(
         const honest = createFileRecords(client, subject.tenantId);
 
         await expect(honest.confirmEncoding(...place)).resolves.toMatchObject({
-          outcome: "recorded",
+          outcome: "existing",
         });
         await expect(honest.read(record.id)).resolves.toMatchObject({
           outcome: "found",
@@ -1184,12 +1184,13 @@ export function describeFileStep(
           uploadId: sent.upload.id,
         };
 
-        for (const press of [1, 2]) {
-          await expect(
-            s.commands.confirmLetters(s.caller(), answer),
-            `press ${press}`,
-          ).resolves.toMatchObject({ outcome: "recorded" });
-        }
+        const confirmed = saved(
+          await s.commands.confirmLetters(s.caller(), answer),
+        );
+
+        await expect(
+          s.commands.confirmLetters(s.caller(), answer),
+        ).resolves.toEqual({ outcome: "existing", import: confirmed });
 
         await expect(fileOf(s, record.id)).resolves.toMatchObject({
           summary: { text: "Western European (Windows-1252)" },
@@ -1197,21 +1198,21 @@ export function describeFileStep(
         });
 
         await expect(
-          s.queries.readFileStart(s.caller(), previewOf(record)),
+          s.queries.readFileStart(s.caller(), previewOf(confirmed)),
         ).resolves.toMatchObject({
           rows: [{}, { cells: ["Zoë", "Müller", "zoe@example.org"] }, {}, {}],
         });
 
-        const mapped = saved(await confirmHeader(s, record, 1));
+        const mapped = saved(await confirmHeader(s, confirmed, 1));
 
-        const confirmed = saved(
+        const reviewed = saved(
           await s.commands.confirmColumns(s.caller(), {
             ...target(mapped),
             columns: MATCHES.slice(0, 3),
           }),
         );
 
-        await checkRows(s, target(confirmed));
+        await checkRows(s, target(reviewed));
         expect(s.matched[0]?.values.map(({ value }) => value)).toEqual([
           "Zoë",
           "Müller",
@@ -1291,13 +1292,16 @@ export function describeFileStep(
         );
 
         const place = { importId: record.id, uploadId: file.id };
-        await s.commands.confirmLetters(s.caller(), place);
+
+        const { revision: expectedRevision } = saved(
+          await s.commands.confirmLetters(s.caller(), place),
+        );
 
         const again = await s.commands.readAgain(s.caller(), {
           readRevision: 1,
           ...place,
           operationId: randomUUID(),
-          expectedRevision: record.revision,
+          expectedRevision,
           separator: ";",
         });
 

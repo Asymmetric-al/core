@@ -38,7 +38,9 @@ const PREPARE: readonly CommandName[] = [
   "cancelUpload",
   "readAgain",
   "confirmLetters",
+  "saveFileChoice",
   "confirmHeader",
+  "saveColumns",
   "confirmColumns",
   "buildPlan",
   "downloadRows",
@@ -65,7 +67,9 @@ const requestOf = (
     cancelUpload: file,
     readAgain: { ...edit, readRevision: 1, uploadId: file.uploadId },
     confirmLetters: file,
+    saveFileChoice: { ...edit, headerRow: 3 },
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
+    saveColumns: { ...edit, columns: [{ column: 3, field: "last_name" }] },
     confirmColumns: { ...edit, columns: MATCHES },
     buildPlan: edit,
     downloadRows: { importId, planRevision: 1 },
@@ -689,7 +693,7 @@ export function describeImports(
     it("drops the plan when the file or the header row changes, and builds a new one", async () => {
       const s = stage(world);
       const planned = await toReview(s);
-      const mapped = saved(await confirmHeader(s, planned));
+      const mapped = saved(await confirmHeader(s, planned, 3));
 
       expect(mapped).toMatchObject({
         status: "ready_to_review",

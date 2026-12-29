@@ -17,7 +17,6 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { comma, d17Profile, sourceOf } from "../issue-2083/fixtures";
 import { giveImportRights } from "../issue-2543/import-rights";
-import { linkRecord } from "../issue-2562/list-real-world";
 import { readPhase30Contract } from "../issue-2546/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { change } from "../issue-2552/harness";
@@ -30,6 +29,7 @@ import {
   codeOf,
   committedRows,
   FOLLOWED_IMPORT,
+  linkRecord,
   realWorld,
   RECORDS,
   removeWorld,

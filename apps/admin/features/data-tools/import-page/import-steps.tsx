@@ -40,17 +40,26 @@ import { DownloadRows } from "./download-rows";
 import { EndedBanner } from "./ended-banner";
 import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
-import { ColumnsNotice } from "./columns-notice";
+import { columnsSave, rowSave, useChoiceSaves } from "./choice-saves";
+import { decideColumn } from "./column-decisions";
+import type { DecidedColumn } from "./column-decisions";
 import { ColumnsStep } from "./columns-step";
 import { FileStep } from "./file-step";
 import type { FileUploads } from "./file-uploads";
 import { UnsavedCorrection, useCorrectionDraft } from "./correction-draft";
 import type { CorrectionDraft } from "./correction-draft";
 
-import { checkRows, importKey, importScope, refusalOf } from "./import-api";
+import {
+  checkRows,
+  importKey,
+  importScope,
+  isOutOfDate,
+  refusalOf,
+} from "./import-api";
+import { ImportHistory } from "./import-history";
 import { nextTurn, readInTurn } from "./import-turns";
 import { checkOf, isReady, useKeptStep } from "./kept-step";
-import type { KeptStep, Place } from "./kept-step";
+import type { KeptColumns, KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
 import {
   askForImportAgain,
@@ -67,6 +76,7 @@ import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
 import { useSayPhase } from "./use-say-phase";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
+import { SavedStatus, UnsavedNotice } from "./unsaved-notice";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -337,6 +347,20 @@ function waitsForNewCheck(
   return view.plan === null || isBehind(answer, view);
 }
 
+const fileKeyOf = ({ prepared }: ImportAnswer) =>
+  JSON.stringify([
+    prepared?.file?.id,
+    prepared?.file?.readRevision,
+    prepared?.mapping?.headerRow,
+    prepared?.mapping?.separator,
+    prepared?.mapping?.sheet,
+  ]);
+
+const NEXT_PLACE: ReadonlyMap<string | undefined, Place> = new Map([
+  ["row", "columns"],
+  ["columns", "review"],
+]);
+
 function builtFrom(
   view: ImportAnswer,
   { place, columns }: KeptStep,
@@ -346,7 +370,7 @@ function builtFrom(
     return `${place}/${view.end?.wish}`;
   }
 
-  if (place === "columns" && columns !== undefined) {
+  if (place === "columns" && columns !== null) {
     return `${columns.key}/${columns.partSavedIn}`;
   }
 
@@ -360,11 +384,31 @@ function builtFrom(
     ]);
   }
 
-  const file = view.prepared?.file;
+  if (place === "file") {
+    const file = view.prepared?.file;
 
-  return place === "file"
-    ? `${view.revision}/${file?.state}/${file?.letters === null}`
-    : `${view.revision}`;
+    return `${fileKeyOf(view)}/${file?.state}/${file?.letters === null}`;
+  }
+
+  return `${view.revision}`;
+}
+
+function decidedIn(
+  { hidden, prepared }: ImportAnswer,
+  columns: KeptColumns | null,
+): readonly DecidedColumn[] {
+  if (prepared === null || columns === null) {
+    return [];
+  }
+
+  const { country, fields } = prepared;
+  const byKey = new Map(fields.map((field) => [field.key, field]));
+
+  return columns.mapping.columns.flatMap((each) =>
+    each.empty || each.refused !== undefined
+      ? []
+      : [decideColumn(each, columns.draft, byKey, country, hidden)],
+  );
 }
 
 function useSayStarted(started: boolean) {
@@ -504,8 +548,13 @@ function OpenImport({
     importId: view.id,
     onRowAccess,
     onRunRefused: () => revalidate("confirm"),
-    onSaved: async (answer) => {
+    onSaved: async (answer, { same }) => {
       kept.ownSave(answer.revision);
+      const next = NEXT_PLACE.get(same.split("/", 1)[0]);
+
+      if (answer.revision === view.revision && next !== undefined) {
+        kept.pick(next);
+      }
 
       if (startedCheck(answer)) {
         announce("");
@@ -586,16 +635,111 @@ function OpenImport({
     setMessage(undefined);
   }
 
-  const columnsAnswer = change.variables?.same.startsWith("columns/") === true;
-  const currentError = columnsAnswer || applies ? change.error : null;
+  const lastAsked = change.variables?.same;
+  const columnsAnswer = lastAsked?.startsWith("columns/") === true;
+  const rowAnswer = lastAsked?.startsWith("row/") === true;
+
+  const currentError =
+    columnsAnswer || rowAnswer || applies ? change.error : null;
+
   const refused = refusalOf(currentError)?.code;
   const outOfDate = refused === "check_out_of_date";
 
+  const { row } = kept;
+  const decided = decidedIn(view, columns);
+  const resetsEdits = kept.resetsEdits;
+
+  const hasUnsaved =
+    place === "columns"
+      ? columns?.hasDraft === true
+      : row?.unsaved !== undefined;
+
+  const changedMeanwhile =
+    (place === "columns" ? columns : row)?.changedMeanwhile === true;
+
+  const nextColumns =
+    prepared === null ||
+    columns?.changedMeanwhile === true ||
+    (columns?.mapping.hasEdits === true && !resetsEdits)
+      ? undefined
+      : columnsSave(columns, decided, prepared.sources, resetsEdits);
+
+  const nextRow = row?.changedMeanwhile === true ? undefined : rowSave(row);
+
+  const saves = useChoiceSaves({
+    importId: view.id,
+    revision: view.revision,
+    next: nextRow ?? nextColumns,
+    waits:
+      change.isPending ||
+      isOutOfDate(change.error) ||
+      behind ||
+      isUnread ||
+      view.confirmed ||
+      prepared === null,
+    refresh: loadSaved,
+    onSaved: kept.keepReset,
+    onRowAccess,
+  });
+
+  const isChoosing = place === "columns" || place === "file";
+
   const keepsChoices =
-    place === "columns" &&
-    columns?.hasDraft === true &&
+    isChoosing &&
+    hasUnsaved &&
     refused === "changed_elsewhere" &&
-    columnsAnswer;
+    (place === "columns" ? columnsAnswer : rowAnswer);
+
+  const choiceError = keepsChoices ? change.error : saves.error;
+
+  const isHeld = hasUnsaved && (choiceError !== null || changedMeanwhile);
+
+  const letGo = () => {
+    saves.letGo();
+
+    if (keepsChoices) {
+      change.reset();
+    }
+  };
+
+  const unsavedNotice = isChoosing ? (
+    <UnsavedNotice
+      error={choiceError}
+      changedMeanwhile={changedMeanwhile}
+      startsAgain={place === "columns" && columns?.startsAgain === true}
+      hasUnsaved={hasUnsaved}
+      busy={change.isPending || reading}
+      onSave={() => {
+        const save = async () => {
+          if (choiceError !== null && !isOutOfDate(choiceError)) {
+            await refresh();
+          }
+
+          columns?.takeNewest();
+          row?.takeNewest();
+          letGo();
+        };
+
+        runDetached(save());
+      }}
+      onShowSaved={() => {
+        columns?.showSaved();
+        row?.showSaved();
+        letGo();
+        heading.current?.focus();
+      }}
+    />
+  ) : null;
+
+  const waiting = place === "columns" ? columns?.waiting : row?.waiting;
+
+  const savedStatus = (
+    <SavedStatus
+      isSaving={saves.isSaving}
+      hasSaved={saves.hasSaved && waiting === undefined}
+      isHeld={isHeld || waiting === "refused"}
+    />
+  );
 
   const requested = change.variables?.requestedRead;
 
@@ -731,29 +875,46 @@ function OpenImport({
           />
         ) : null}
         {!current && reading ? <LoadingImport /> : null}
-        {shown === "file" && prepared !== null && file !== null ? (
-          <FileStep
-            key={view.revision}
-            {...step}
-            prepared={prepared}
-            file={file}
-            reading={reading}
-            revalidate={() => revalidate("preview")}
-            kept={kept.row}
-            onKeep={kept.keepRow}
-            onReplace={replace}
-            onRowAccess={onRowAccess}
-          />
-        ) : null}
-        {shown === "columns" && prepared !== null && columns !== undefined ? (
+        {shown === "file" &&
+        prepared !== null &&
+        file !== null &&
+        row !== null ? (
           <>
-            <ColumnsNotice columns={columns} notSaved={keepsChoices} />
+            {unsavedNotice}
+            <FileStep
+              key={fileKeyOf(view)}
+              {...step}
+              prepared={prepared}
+              file={file}
+              reading={reading}
+              revalidate={() => revalidate("preview")}
+              newest={saves.newest}
+              row={row}
+              resetsEdits={resetsEdits}
+              onReset={kept.chooseReset}
+              onReplace={replace}
+              onRowAccess={onRowAccess}
+            >
+              {savedStatus}
+            </FileStep>
+          </>
+        ) : null}
+        {shown === "columns" && prepared !== null && columns !== null ? (
+          <>
+            {unsavedNotice}
             <ColumnsStep
               key={columns.key}
               {...step}
               prepared={prepared}
               columns={columns}
-            />
+              decided={decided}
+              isHeld={isHeld}
+              resetEdits={resetsEdits}
+              onReset={kept.chooseReset}
+              newest={saves.newest}
+            >
+              {savedStatus}
+            </ColumnsStep>
           </>
         ) : null}
         {shown === "review" && waitsForNewCheck(change.data, view) ? (
@@ -772,6 +933,9 @@ function OpenImport({
             onCheck={checkAgain}
             onReplace={replace}
           />
+        ) : null}
+        {shown === "review" && view.rebuilt !== null ? (
+          <p className="text-sm">{view.rebuilt}</p>
         ) : null}
         {shown === "review" && plan !== null ? (
           <ReviewStep
@@ -1032,6 +1196,7 @@ function CurrentImport({
         }}
         readImportAgain={found.refetch}
       />
+      <ImportHistory entries={view.history} />
     </div>
   );
 }

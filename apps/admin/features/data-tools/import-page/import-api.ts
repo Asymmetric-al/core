@@ -380,6 +380,33 @@ export const confirmColumns = async (
     ...(source !== undefined && { source }),
   });
 
+const patch = async (address: string, body: Body) =>
+  await writeRoute(
+    () => ownApiFetch(address, { ...jsonOf(body), method: "PATCH" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
+
+export const saveColumns = async (
+  { importId, ...edit }: Edit,
+  columns: readonly ColumnChoice[],
+  source: ImportSource | undefined,
+  addressService: boolean | undefined,
+  resetEdits: boolean,
+) =>
+  await patch(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    source,
+    addressService,
+    ...(resetEdits && { resetEdits }),
+  });
+
+export const saveRowPick = async (
+  { importId, ...edit }: Edit,
+  picked: { readonly headerRow?: number; readonly separator?: Separator },
+) => await patch(`${importRoute(importId)}/header-row`, { ...edit, ...picked });
+
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
 

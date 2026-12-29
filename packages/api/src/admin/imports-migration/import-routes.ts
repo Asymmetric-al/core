@@ -119,6 +119,24 @@ export const columns = withImportsOperation(
     }),
 );
 
+export const saveColumns = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().saveColumns({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const saveFileChoice = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().saveFileChoice({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const plan = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().plan({

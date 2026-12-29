@@ -13260,6 +13260,16 @@
         "public": "---",
         "export": "---"
       },
+      "file_choice": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "file_name": {
         "type": "text",
         "nullable": true,

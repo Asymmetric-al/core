@@ -1,0 +1,429 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
+import type { Json } from "@asym/database/types";
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { giveImportRights } from "../issue-2543/import-rights";
+import {
+  saved,
+  stage,
+  start,
+  toColumns,
+  toReview,
+  turnOn,
+  upload,
+} from "../issue-2557/harness";
+import {
+  addMember,
+  callAs,
+  committedRows,
+  inOrder,
+  realWorld,
+  removeWorld,
+} from "../issue-2557/real-world";
+import type { Member, RealWorld, Step } from "../issue-2557/real-world";
+import { describeDrafts, LETTERS_FILE } from "./drafts-scenarios";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const IMPORTS = "public.imports_migration_imports";
+const STEPS = "public.imports_migration_import_steps";
+const MAPPINGS = "public.imports_migration_mapping_versions";
+
+const WON = { data: { outcome: "recorded" } };
+const LOST = { data: { outcome: "changed_elsewhere" } };
+
+const historySchema = z.object({
+  data: z.looseObject({
+    outcome: z.literal("found"),
+    history: z.array(
+      z.strictObject({
+        kind: z.string(),
+        name: z.string().nullable(),
+        yours: z.boolean(),
+        first_at: z.string(),
+        last_at: z.string(),
+        revision: z.number(),
+      }),
+    ),
+  }),
+});
+
+const mappingSchema = z.object({
+  header_row: z.number(),
+  separator: z.string(),
+  text_encoding: z.string().nullable(),
+  columns: z.array(z.record(z.string(), z.json())),
+});
+
+type Mapping = z.output<typeof mappingSchema>;
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2566: the migrate job supplies the admin database URL for two people on one draft",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  beforeEach(async () => {
+    await db.query("begin");
+  });
+
+  afterEach(async () => {
+    await db.query("rollback");
+  });
+
+  afterAll(async () => {
+    await db.end();
+  });
+
+  describeDrafts("the shared scenarios", async () => await realWorld(db));
+
+  const historyFor = async (member: Member, id: string) =>
+    historySchema.parse(
+      await callAs(db, member, "read_data_import", {
+        p_tenant_id: member.tenant,
+        p_import_id: id,
+      }),
+    ).data.history;
+
+  it("answers the history only to somebody who may prepare or confirm in this organization", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id } = await toReview(stage(world));
+    const member = world.staffOf(world.A);
+
+    await expect(historyFor(member, id)).resolves.toMatchObject([
+      { kind: "draft_started", yours: true, revision: 1 },
+      { kind: "file_recorded", yours: true },
+      { kind: "header_confirmed", yours: true },
+      { kind: "columns_confirmed", yours: true },
+      { kind: "plan_built", yours: true },
+    ]);
+
+    for (const [rights, count] of [
+      [["imports.view", "imports.run"], 5],
+      [["imports.view"], 0],
+    ] as const) {
+      const colleague = await addMember(db, world.A);
+      await giveImportRights(db, colleague.user, world.A, rights);
+      const history = await historyFor(colleague, id);
+
+      expect(history, rights.join(", ")).toHaveLength(count);
+      expect(history.every(({ yours }) => !yours)).toBe(true);
+    }
+
+    const stranger = world.staffOf(world.B);
+
+    await expect(
+      callAs(db, stranger, "read_data_import", {
+        p_tenant_id: stranger.tenant,
+        p_import_id: id,
+      }),
+    ).resolves.toEqual({ data: { outcome: "not_found" } });
+  });
+
+  it("lets nobody call the reader of the history past read_data_import", async () => {
+    const { rows } = await db.query(
+      `select r.role, has_function_privilege(r.role, 'tenant_guard.import_history(${IMPORTS}, uuid)', 'EXECUTE') as may
+         from unnest(array['anon', 'authenticated', 'service_role', 'tenant_guard']) as r (role)`,
+    );
+
+    expect(rows).toEqual([
+      { role: "anon", may: false },
+      { role: "authenticated", may: false },
+      { role: "service_role", may: false },
+      { role: "tenant_guard", may: true },
+    ]);
+  });
+});
+
+describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const first = new pg.Client({ connectionString: ADMIN_URL });
+  const second = new pg.Client({ connectionString: ADMIN_URL });
+  const worlds: RealWorld[] = [];
+  let before: Record<string, number> = {};
+
+  beforeAll(async () => {
+    await Promise.all([db.connect(), first.connect(), second.connect()]);
+  });
+
+  beforeEach(async () => {
+    before = await committedRows(db);
+  });
+
+  afterEach(async () => {
+    await Promise.all(
+      [db, first, second].map(async (client) => await client.query("rollback")),
+    );
+
+    for (const world of worlds.splice(0)) {
+      await removeWorld(db, world);
+    }
+
+    const left = await committedRows(db);
+
+    if (!isDeepStrictEqual(left, before)) {
+      throw new Error(`Rows were left behind: ${JSON.stringify(left)}`);
+    }
+  });
+
+  afterAll(async () => {
+    await Promise.all([db.end(), first.end(), second.end()]);
+  });
+
+  const opened = async () => {
+    const world = await realWorld(db, { commits: true });
+    worlds.push(world);
+    await turnOn(world);
+    const tom = world.staffOf(world.A);
+    await world.replaceStaff(world.A);
+
+    return { s: stage(world), maria: world.staffOf(world.A), tom };
+  };
+
+  const stateOf = async (id: string) => {
+    const { rows } = await db.query(
+      `select i.revision, i.mapping_version, i.file_choice,
+              (select count(*)::integer from ${MAPPINGS} m where m.import_id = i.id) as mappings,
+              (select jsonb_agg(jsonb_build_array(s.revision, s.step, s.actor_id) order by s.revision)
+                 from ${STEPS} s where s.import_id = i.id) as steps
+         from ${IMPORTS} i where i.id = $1`,
+      [id],
+    );
+
+    return z
+      .object({
+        revision: z.number(),
+        mapping_version: z.number().nullable(),
+        file_choice: z.json(),
+        mappings: z.number(),
+        steps: z.array(z.tuple([z.number(), z.string(), z.string()])),
+      })
+      .parse(rows[0]);
+  };
+
+  const mappingOf = async (id: string) => {
+    const { rows } = await db.query(
+      `select m.header_row, m.separator, m.text_encoding, m.columns
+         from ${MAPPINGS} m join ${IMPORTS} i on i.id = m.import_id and i.mapping_version = m.version
+        where i.id = $1`,
+      [id],
+    );
+
+    return mappingSchema.parse(rows[0]);
+  };
+
+  const sends = (
+    id: string,
+    revision: number,
+    mapping: Mapping,
+    { columns, confirmed = false }: { columns: Json; confirmed?: boolean },
+  ) => {
+    const operationId = randomUUID();
+
+    return (member: Member): Step =>
+      async (client) =>
+        await callAs(client, member, "record_data_import_columns", {
+          p_tenant_id: member.tenant,
+          p_operation_id: operationId,
+          p_import_id: id,
+          p_expected_revision: revision,
+          p_header_row: mapping.header_row,
+          p_separator: mapping.separator,
+          p_text_encoding: mapping.text_encoding,
+          p_columns: Array.isArray(columns) ? columns : JSON.stringify(columns),
+          p_confirmed: confirmed,
+          p_source_namespace_id: null,
+        });
+  };
+
+  const changes = (id: string, revision: number, mapping: Mapping) => {
+    const having = (column: number, change: Json) =>
+      mapping.columns.map((each) =>
+        each.column === column
+          ? { ...each, ...z.record(z.string(), z.json()).parse(change) }
+          : each,
+      );
+
+    const matches = ["first_name", "last_name"];
+
+    const confirmed = mapping.columns.map((each, index) => ({
+      ...each,
+      field: matches[index] ?? null,
+      chosen: true,
+    }));
+
+    return {
+      first_name: {
+        step: "columns_saved",
+        send: sends(id, revision, mapping, {
+          columns: {
+            choices: true,
+            columns: having(1, { field: "first_name" }),
+          },
+        }),
+      },
+      last_name: {
+        step: "columns_saved",
+        send: sends(id, revision, mapping, {
+          columns: {
+            choices: true,
+            columns: having(2, { field: "last_name" }),
+          },
+        }),
+      },
+      confirm: {
+        step: "columns_confirmed",
+        send: sends(id, revision, mapping, {
+          columns: confirmed,
+          confirmed: true,
+        }),
+      },
+      header: {
+        step: "header_confirmed",
+        send: sends(
+          id,
+          revision,
+          { ...mapping, header_row: 3 },
+          { columns: having(1, { header: "Ana" }) },
+        ),
+      },
+      row_3: {
+        step: "file_choice_saved",
+        send: sends(
+          id,
+          revision,
+          { ...mapping, header_row: 3 },
+          { columns: { fileChoice: true } },
+        ),
+      },
+      row_1: {
+        step: "file_choice_saved",
+        send: sends(
+          id,
+          revision,
+          { ...mapping, header_row: 1 },
+          { columns: { fileChoice: true } },
+        ),
+      },
+    };
+  };
+
+  it.each(["first_name", "confirm", "row_3"] as const)(
+    "keeps the file name and worker state out of a preparer's %s save and retry",
+    async (choice) => {
+      const { s, maria } = await opened();
+      const { id, revision } = await toColumns(s);
+      const mapping = await mappingOf(id);
+      const save = changes(id, revision, mapping)[choice].send(maria);
+      await giveImportRights(db, maria.user, maria.tenant, ["imports.prepare"]);
+
+      for (const outcome of ["recorded", "existing"]) {
+        await db.query("begin");
+        const reply = await save(db);
+        await db.query("commit");
+
+        expect(reply).toMatchObject({
+          data: { outcome, import: { file_name: null } },
+        });
+        expect(reply).not.toHaveProperty("data.import.writing_token");
+        expect(reply).not.toHaveProperty("data.import.failed_start_token");
+        expect(reply).not.toHaveProperty("data.import.filing_given_up");
+      }
+    },
+  );
+
+  it.each([
+    ["first_name", "last_name"],
+    ["last_name", "first_name"],
+    ["first_name", "confirm"],
+    ["confirm", "first_name"],
+    ["header", "first_name"],
+    ["first_name", "header"],
+    ["row_3", "row_1"],
+    ["row_1", "row_3"],
+    ["row_3", "first_name"],
+    ["first_name", "row_3"],
+  ] as const)(
+    "lets %s win over %s, which writes nothing",
+    async (winner, loser) => {
+      const { s, maria, tom } = await opened();
+      const { id, revision } = await toColumns(s);
+      const mapping = await mappingOf(id);
+      const base = await stateOf(id);
+      const change = changes(id, revision, mapping);
+
+      const [early, late] = await inOrder(
+        { first, second, watcher: db },
+        change[winner].send(maria),
+        change[loser].send(tom),
+      );
+
+      expect(early).toMatchObject(WON);
+      expect(late).toEqual(LOST);
+
+      const after = await stateOf(id);
+      const isPick = change[winner].step === "file_choice_saved";
+
+      expect(after).toMatchObject({
+        revision: revision + 1,
+        mappings: base.mappings + (isPick ? 0 : 1),
+        steps: [...base.steps, [revision + 1, change[winner].step, maria.user]],
+      });
+
+      await db.query("begin");
+      const again = await change[winner].send(maria)(db);
+      await db.query("commit");
+
+      expect(again).toMatchObject({ data: { outcome: "existing" } });
+      await expect(stateOf(id)).resolves.toEqual(after);
+    },
+  );
+
+  it("records the letters once when two people confirm them together", async () => {
+    const { s, maria, tom } = await opened();
+    const sent = saved(await upload(s, await start(s), LETTERS_FILE));
+
+    const confirm =
+      (member: Member): Step =>
+      async (client) =>
+        await callAs(client, member, "confirm_data_import_file_encoding", {
+          p_tenant_id: member.tenant,
+          p_import_id: sent.id,
+          p_upload_id: sent.file?.id ?? "",
+        });
+
+    const base = await stateOf(sent.id);
+
+    await expect(
+      inOrder({ first, second, watcher: db }, confirm(maria), confirm(tom)),
+    ).resolves.toMatchObject([WON, { data: { outcome: "existing" } }]);
+    await expect(stateOf(sent.id)).resolves.toMatchObject({
+      steps: [
+        ...base.steps,
+        [sent.revision + 1, "letters_confirmed", maria.user],
+      ],
+    });
+  });
+});

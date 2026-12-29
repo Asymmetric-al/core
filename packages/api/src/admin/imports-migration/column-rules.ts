@@ -134,14 +134,17 @@ function decidedColumn(
   { field, rules: given = {}, chosen = false, reason }: ColumnChoice,
   fieldKind: PeopleField["kind"] | undefined,
   hidden: boolean,
+  isDraft: boolean,
 ): GivenColumn | OutcomeCode {
   const { rules: _, chosen: __, reason: ___, ...rest } = column;
 
   if (field === null || fieldKind === undefined) {
     const { examples: ____, found, ...other } = rest;
 
-    const leftOut =
+    const withoutCells =
       found === undefined ? other : { ...other, found: withoutExamples(found) };
+
+    const leftOut = isDraft ? rest : withoutCells;
 
     return reason === undefined || column.refused !== undefined
       ? { ...leftOut, field }
@@ -176,7 +179,7 @@ function decidedColumn(
     },
   });
 
-  if (wait !== undefined) {
+  if (wait !== undefined && !isDraft) {
     return WAIT_CODES[wait];
   }
 
@@ -202,6 +205,7 @@ function whyNotUsable(
   given: ReadonlyMap<number, ColumnChoice>,
   fields: readonly PeopleField[],
   editable: ReadonlySet<string>,
+  isDraft: boolean,
 ): ColumnsRefused | undefined {
   const labels = new Map(
     fields.map((field) => [
@@ -257,6 +261,10 @@ function whyNotUsable(
     return named("field_not_editable", locked);
   }
 
+  if (isDraft) {
+    return undefined;
+  }
+
   const shared = matched.filter(({ column, field }) =>
     matched.some((other) => other.field === field && other.column !== column),
   );
@@ -264,12 +272,17 @@ function whyNotUsable(
   return shared.length > 0 ? named("columns_not_confirmed", shared) : undefined;
 }
 
+interface DecidedHow {
+  readonly hidden?: boolean;
+  readonly isDraft?: boolean;
+}
+
 export function decidedColumns(
   columns: readonly ImportColumn[],
   choices: readonly ColumnChoice[],
   fields: readonly PeopleField[],
   editable: ReadonlySet<string>,
-  hidden = false,
+  { hidden = false, isDraft = false }: DecidedHow = {},
 ): { readonly columns: readonly GivenColumn[] } | ColumnsRefused {
   const given = new Map(choices.map((choice) => [choice.column, choice]));
   const kinds = new Map(fields.map(({ key, kind }) => [key, kind]));
@@ -299,14 +312,18 @@ export function decidedColumns(
     restrictionFor(column, restrictions),
   );
 
-  if (repeated !== undefined) {
+  if (repeated !== undefined && !isDraft) {
     return {
       code: "restriction_repeated",
       present: { columns: repeated.map(({ column }) => column) },
     };
   }
 
-  const changed = columns.flatMap((column) => {
+  const asked = isDraft
+    ? columns.filter(({ column }) => given.has(column))
+    : columns;
+
+  const changed = asked.flatMap((column) => {
     const key = restrictionFor(column, restrictions);
 
     return key !== undefined &&
@@ -324,7 +341,7 @@ export function decidedColumns(
     };
   }
 
-  const refused = whyNotUsable(columns, given, fields, editable);
+  const refused = whyNotUsable(asked, given, fields, editable, isDraft);
 
   if (refused !== undefined) {
     return refused;
@@ -333,16 +350,21 @@ export function decidedColumns(
   const decided: GivenColumn[] = [];
 
   for (const column of columns) {
-    const choice = given.get(column.column) ?? {
-      column: column.column,
-      field: null,
-    };
+    const sent = given.get(column.column);
+
+    if (sent === undefined && isDraft) {
+      decided.push(column);
+      continue;
+    }
+
+    const choice = sent ?? { column: column.column, field: null };
 
     const next = decidedColumn(
       column,
       choice,
       choice.field === null ? undefined : kinds.get(choice.field),
       hidden,
+      isDraft,
     );
 
     if (!(next instanceof Object)) {

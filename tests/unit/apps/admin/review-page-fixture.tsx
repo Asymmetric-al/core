@@ -53,6 +53,7 @@ export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 export const PREPARED: Prepared = {
   file: readFile(),
   fields: FIELDS,
+  picked: null,
   lockedFields: [],
   mapping: {
     headerRow: 1,
@@ -97,6 +98,8 @@ export const importWith = (
   id: ID,
   hidden: false,
   startedBy: "Grace Field",
+  history: [],
+  rebuilt: null,
   followOnly: false,
   name: "People import",
   kind: "People import",

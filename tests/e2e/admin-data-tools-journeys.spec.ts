@@ -216,6 +216,16 @@ async function meetSignIn(page: Page) {
   return new URL(page.url()).searchParams.get("next") ?? "";
 }
 
+async function expectChosen(page: Page) {
+  for (const field of ["First name", "Last name", "Email"]) {
+    await expect(radio(page, `Use as ${field}`)).toBeChecked();
+  }
+
+  await expect(
+    column(page, "Shoe size").getByRole("radio", { name: NO_FIT }),
+  ).toBeChecked();
+}
+
 test("comes back through the list and after a new sign-in to the same step, with everything saved", async ({
   page,
 }) => {
@@ -229,6 +239,7 @@ test("comes back through the list and after a new sign-in to the same step, with
   await expect(heading(page, "Confirm your columns")).toBeVisible();
   await expect(step(page, "Columns")).toHaveAttribute("aria-current", "step");
   await decideColumns(page);
+  await expect(words(page, "Your choices are saved.")).toBeVisible();
 
   await own.endSession();
   await button(page, "Check the rows").click();
@@ -244,7 +255,7 @@ test("comes back through the list and after a new sign-in to the same step, with
   await expect(words(page, "people.csv")).toBeVisible();
   await expect(radio(page, "Row 1")).toBeChecked();
   await step(page, "Columns").click();
-  await decideColumns(page);
+  await expectChosen(page);
   await checkRows(page);
   await expect(groupCount(page, "New")).toHaveText("New3");
 
@@ -255,14 +266,7 @@ test("comes back through the list and after a new sign-in to the same step, with
   await expect(heading(page, "Review and import")).toBeVisible();
   await expect(groupCount(page, "New")).toHaveText("New3");
   await step(page, "Columns").click();
-
-  for (const field of ["First name", "Last name", "Email"]) {
-    await expect(radio(page, `Use as ${field}`)).toBeChecked();
-  }
-
-  await expect(
-    column(page, "Shoe size").getByRole("radio", { name: NO_FIT }),
-  ).toBeChecked();
+  await expectChosen(page);
   expect(own.people.size).toBe(0);
 });
 
@@ -380,6 +384,7 @@ test("takes a person who may only prepare to Review with the keyboard, and says 
     ...AROUND_IT,
     "New1",
     "Choose another file",
+    "Earlier steps",
   ]);
   expect(own.asked).not.toContain("POST confirm");
 });

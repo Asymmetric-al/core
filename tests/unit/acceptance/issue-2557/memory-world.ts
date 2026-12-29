@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
@@ -205,6 +206,20 @@ interface Row extends PlannedImport {
   readonly partly_saved_count: number;
   readonly look_up_requested: boolean;
   readonly part_saved: boolean;
+  readonly file_choice: {
+    readonly file_id: string | null;
+    readonly read_revision: number | null;
+    readonly separator: string | null;
+    readonly header_row: number | null;
+  } | null;
+}
+
+interface StoredStep {
+  readonly step: string;
+  readonly actor: string;
+  readonly at: string;
+  readonly revision: number;
+  readonly operation: string;
 }
 
 const savedPart = (stored: Stored) =>
@@ -271,6 +286,9 @@ interface Stored extends Reviewed {
   filingStopped?: "authority_lost";
   row: Row;
   confirmedRevision?: number;
+  checker?: string;
+  readonly startedBy: string;
+  readonly history: StoredStep[];
   readonly mappings: { [key: string]: Json }[];
   readonly outcomes: Map<number, RowOutcome>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
@@ -345,6 +363,38 @@ const unfiledOf = ({ row, plans, outcomes, duplicates }: Stored) =>
         : [];
     },
   );
+
+const sentChoices = z.object({
+  choices: z.literal(true).optional(),
+  fileChoice: z.literal(true).optional(),
+  resetEdits: z.literal(true).optional(),
+  columns: z.array(z.json()).default([]),
+});
+
+const asSent = (value: Json): Json => {
+  const body = JSON.stringify(value);
+
+  return z.json().parse(JSON.parse(body));
+};
+
+const asRead = (columns: Json): Json =>
+  z
+    .array(z.record(z.string(), z.json()))
+    .parse(columns)
+    .map(
+      ({
+        field: _,
+        chosen: __,
+        reason: ___,
+        rules: ____,
+        fromAddressService: _____,
+        examples: ______,
+        found: _______,
+        ...column
+      }) => column,
+    );
+
+const GRACE = "Grace Field";
 
 const newMember = () => ({
   assignmentId: randomUUID(),
@@ -423,6 +473,24 @@ export function memoryWorld(
     ]),
   );
 
+  const names = new Map<string, string | null>(
+    [...staff.values()].map(({ userId }) => [userId, GRACE]),
+  );
+
+  const userOf = (tenant: string) => staff.get(tenant)?.userId ?? "";
+
+  const enlist = (tenant: string, name: string | null) => {
+    const colleague = newMember();
+    const personId = randomUUID();
+    names.set(colleague.userId, name);
+    members.set(colleague.assignmentId, { tenant, userId: colleague.userId });
+
+    return () => {
+      staff.set(tenant, colleague);
+      people.set(tenant, personId);
+    };
+  };
+
   const answer = (outcome: string, { row }: Stored): Json => ({
     outcome,
     import: { ...row },
@@ -437,13 +505,35 @@ export function memoryWorld(
     );
   };
 
-  const change = (stored: Stored, operation: string, changes: Partial<Row>) => {
+  const recordStep = (
+    stored: Stored,
+    operation: string,
+    step: string,
+    actor = userOf(stored.row.tenant_id),
+  ) => {
+    steps.set(operation, stored.row.id);
+    stored.history.push({
+      step,
+      actor,
+      at: new Date().toISOString(),
+      revision: stored.row.revision,
+      operation,
+    });
+  };
+
+  const change = (
+    stored: Stored,
+    operation: string,
+    step: string,
+    changes: Partial<Row>,
+    actor?: string,
+  ) => {
     stored.row = {
       ...stored.row,
       ...changes,
       revision: stored.row.revision + 1,
     };
-    steps.set(operation, stored.row.id);
+    recordStep(stored, operation, step, actor);
 
     return answer("recorded", stored);
   };
@@ -578,7 +668,7 @@ export function memoryWorld(
         job: "import",
         kind: running.kind,
         started_at: running.started_at,
-        started_by: "Grace Field",
+        started_by: GRACE,
       };
     }
 
@@ -958,6 +1048,7 @@ export function memoryWorld(
 
     const actorId = people.get(tenant) ?? "";
     const revision = Math.max(row.last_plan_revision, ...plans.keys()) + 1;
+    stored.checker = userOf(tenant);
 
     stored.row = {
       ...row,
@@ -1161,12 +1252,18 @@ export function memoryWorld(
         text.parse(args.p_action),
       );
 
-      change(stored, operation, {
-        ...countsOf(plan),
-        ...(dirty && {
-          edited_plan_revision: whole.parse(args.p_plan_revision),
-        }),
-      });
+      change(
+        stored,
+        operation,
+        "rows_decided",
+        {
+          ...countsOf(plan),
+          ...(dirty && {
+            edited_plan_revision: whole.parse(args.p_plan_revision),
+          }),
+        },
+        user,
+      );
 
       const { revision, id } = stored.row;
       editReceipts.set(operation, {
@@ -1191,7 +1288,7 @@ export function memoryWorld(
       return saved("existing", 0);
     }
 
-    change(stored, operation, countsOf(plan));
+    change(stored, operation, "rows_decided", countsOf(plan), user);
 
     return saved("recorded", decided);
   };
@@ -1301,7 +1398,7 @@ export function memoryWorld(
     stored.omittedRows = new Set(omitted);
     confirmations.add(operation);
     stored.confirmedRevision = row.revision;
-    change(stored, operation, {
+    change(stored, operation, "import_confirmed", {
       status: waits ? "waiting_to_start" : "importing",
       started_at: waits ? null : new Date().toISOString(),
       confirmed_at: new Date().toISOString(),
@@ -1533,14 +1630,20 @@ export function memoryWorld(
       };
     }
 
-    change(stored, row.checking_operation_id ?? "", {
-      ...countsOf(plan),
-      ...NO_CHECK,
-      status: "ready_to_review",
-      plan_revision: revision,
-      reviewed_plan_revision: revision,
-      plan_started_at: row.checking_started_at,
-    });
+    change(
+      stored,
+      row.checking_operation_id ?? "",
+      "plan_built",
+      {
+        ...countsOf(plan),
+        ...NO_CHECK,
+        status: "ready_to_review",
+        plan_revision: revision,
+        reviewed_plan_revision: revision,
+        plan_started_at: row.checking_started_at,
+      },
+      stored.checker,
+    );
 
     return {
       data: { outcome: "finished", tenant_id: tenant, row_count: plan.count },
@@ -2152,7 +2255,11 @@ export function memoryWorld(
       ? await endImport(stored, code)
       : await askToStop(stored, code);
 
-    steps.set(operation, row.id);
+    recordStep(
+      stored,
+      operation,
+      isCancel ? "import_cancelled" : "import_stop_asked",
+    );
 
     return {
       outcome: "recorded",
@@ -2173,7 +2280,7 @@ export function memoryWorld(
     args: Arguments,
     stored: Stored,
     operation: string,
-  ): Json => {
+  ): Json | undefined => {
     const { row, mappings } = stored;
 
     if (
@@ -2188,7 +2295,7 @@ export function memoryWorld(
       stored.lastEdit = [];
       stored.excluded.clear();
 
-      return change(stored, operation, {
+      return change(stored, operation, "file_recorded", {
         ...planGone(row),
         ...NO_CHECK,
         status: row.status === "draft" ? "checking_file" : row.status,
@@ -2198,6 +2305,23 @@ export function memoryWorld(
         file_bytes: whole.parse(args.p_file_bytes),
         mapping_version: null,
       });
+    }
+
+    const sent = sentChoices.safeParse(args.p_columns).data;
+
+    if (sent?.fileChoice) {
+      const choice = {
+        file_id: row.file_id,
+        read_revision: files.readRevisionOf(row.file_id),
+        separator: text.nullable().parse(args.p_separator ?? null),
+        header_row: whole.nullable().parse(args.p_header_row ?? null),
+      };
+
+      return isDeepStrictEqual(choice, row.file_choice)
+        ? answer("existing", stored)
+        : change(stored, operation, "file_choice_saved", {
+            file_choice: choice,
+          });
     }
 
     const source = text.nullable().parse(args.p_source_namespace_id ?? null);
@@ -2215,9 +2339,36 @@ export function memoryWorld(
       throw new Error("A mapping has a separator or a sheet");
     }
 
-    const reset = z
-      .object({ resetEdits: z.literal(true), columns: z.array(z.json()) })
-      .safeParse(args.p_columns);
+    const isConfirmed = args.p_confirmed === true;
+    const isChoice = isConfirmed || sent?.choices === true;
+    const known = mappings[(row.mapping_version ?? 0) - 1];
+
+    const columns = asSent(
+      withAuthor(sent?.columns ?? args.p_columns ?? null, row.id),
+    );
+
+    const unconfirmedNamespace = sent?.choices
+      ? (source ?? row.source_namespace_id)
+      : null;
+
+    const namespaceId = isConfirmed ? source : unconfirmedNamespace;
+
+    const isSame =
+      known !== undefined &&
+      !sent?.resetEdits &&
+      known.header_row === args.p_header_row &&
+      known.separator === (args.p_separator ?? null) &&
+      known.text_encoding === (args.p_text_encoding ?? null) &&
+      known.sheet === (sheet?.ordinal ?? null) &&
+      (isChoice
+        ? isDeepStrictEqual(known.columns, columns) &&
+          row.source_namespace_id === namespaceId &&
+          (known.confirmed === true || !isConfirmed)
+        : isDeepStrictEqual(asRead(known.columns ?? []), asRead(columns)));
+
+    if (isSame) {
+      return answer("existing", stored);
+    }
 
     const current = stored.plans.get(row.plan_revision ?? 0);
 
@@ -2225,9 +2376,9 @@ export function memoryWorld(
       (stored.edits.length ||
         stored.excluded.size ||
         (current && hasCorrections(current))) &&
-      !reset.success
+      !sent?.resetEdits
     ) {
-      return { outcome: "changed_elsewhere" };
+      return undefined;
     }
 
     stored.edits = [];
@@ -2241,14 +2392,9 @@ export function memoryWorld(
       text_encoding: args.p_text_encoding ?? null,
       sheet: sheet?.ordinal ?? null,
       sheet_name: sheet?.name ?? null,
-      columns: withAuthor(
-        reset.success ? reset.data.columns : (args.p_columns ?? null),
-        row.id,
-      ),
-      confirmed: args.p_confirmed ?? null,
+      columns,
+      confirmed: isConfirmed,
     });
-
-    const namespaceId = args.p_confirmed === true ? source : null;
 
     const reviewedSheetName = (record: Stored): string | null => {
       const plan = record.plans.get(record.row.reviewed_plan_revision ?? 0);
@@ -2274,17 +2420,85 @@ export function memoryWorld(
         ? row.reviewed_plan_revision
         : null;
 
-    return change(stored, operation, {
-      ...planGone(row),
-      ...NO_CHECK,
-      mapping_version: mappings.length,
-      source_namespace_id: namespaceId,
-      reviewed_plan_revision: nextReviewed,
-      ...(reset.success && {
-        edits_set_aside_revision: row.reviewed_plan_revision,
-      }),
-      ...(nextReviewed === null && { replaced_counts: null }),
-    });
+    const unconfirmedStep = sent?.choices
+      ? "columns_saved"
+      : "header_confirmed";
+
+    return change(
+      stored,
+      operation,
+      isConfirmed ? "columns_confirmed" : unconfirmedStep,
+      {
+        ...planGone(row),
+        ...NO_CHECK,
+        ...(!isChoice && { file_choice: null }),
+        mapping_version: mappings.length,
+        source_namespace_id: namespaceId,
+        reviewed_plan_revision: nextReviewed,
+        ...(sent?.resetEdits && {
+          edits_set_aside_revision: row.reviewed_plan_revision,
+        }),
+        ...(nextReviewed === null && { replaced_counts: null }),
+      },
+    );
+  };
+
+  const historyOf = (stored: Stored, viewer: string): Json => {
+    const { row } = stored;
+
+    const kindOf = ({ step, operation }: StoredStep) => {
+      if (
+        step === "file_recorded" &&
+        files.isReadAgain(row.file_id, operation)
+      ) {
+        return "file_read_again";
+      }
+
+      const action = editReceipts.get(operation)?.action;
+
+      return step === "rows_decided" &&
+        action !== undefined &&
+        !action.startsWith("exclude")
+        ? "rows_corrected"
+        : step;
+    };
+
+    const done = stored.history.map((each) => ({
+      ...each,
+      kind: kindOf(each),
+    }));
+
+    if (row.checking_started_at !== null) {
+      done.push({
+        step: "check_asked",
+        kind: "check_asked",
+        actor: stored.checker ?? "",
+        at: row.checking_started_at,
+        revision: row.revision,
+        operation: "",
+      });
+    }
+
+    const merged: ((typeof done)[number] & { firstAt: string })[] = [];
+
+    for (const each of done) {
+      const last = merged.at(-1);
+
+      if (last?.kind === each.kind && last.actor === each.actor) {
+        merged[merged.length - 1] = { ...each, firstAt: last.firstAt };
+      } else {
+        merged.push({ ...each, firstAt: each.at });
+      }
+    }
+
+    return merged.map(({ kind, actor, at, firstAt, revision }) => ({
+      kind,
+      name: names.get(actor) ?? null,
+      yours: actor === viewer,
+      first_at: firstAt,
+      last_at: at,
+      revision,
+    }));
   };
 
   const shownStatus = async ({ row }: Stored) => {
@@ -2324,11 +2538,11 @@ export function memoryWorld(
         outcome: "found",
         import: { ...row },
         ...summaryOf(stored),
-        started_by_name: "Grace Field",
+        started_by_name: names.get(stored.startedBy) ?? null,
+        history: historyOf(stored, userOf(row.tenant_id)),
         shown_status: await shownStatus(stored),
         time_zone: "Asia/Bangkok",
-        stopped_for:
-          row.importing_stopped === "authority_lost" ? "Grace Field" : null,
+        stopped_for: row.importing_stopped === "authority_lost" ? GRACE : null,
         people: isCounted && plan !== undefined ? peopleIn(plan) : null,
         waits_for: waitsFor(stored),
         check_opened: plans.has(row.checking_revision ?? 0),
@@ -2457,7 +2671,10 @@ export function memoryWorld(
           partly_saved_count: 0,
           look_up_requested: false,
           part_saved: false,
+          file_choice: null,
         },
+        startedBy: userOf(tenant),
+        history: [],
         mappings: [],
         plans: new Map(),
         edits: [],
@@ -2472,6 +2689,7 @@ export function memoryWorld(
       };
 
       imports.set(`${tenant}/${operation}`, stored);
+      recordStep(stored, operation, "draft_started");
 
       return answer("recorded", stored);
     }
@@ -2497,6 +2715,9 @@ export function memoryWorld(
         user: staff.get(tenant)?.userId ?? "",
         assignment: staff.get(tenant)?.assignmentId ?? "",
       },
+      recordLetters: () => {
+        change(stored, randomUUID(), "letters_confirmed", {});
+      },
       recordFile: (file: Arguments) => {
         const chosenSheet = text
           .nullable()
@@ -2521,6 +2742,10 @@ export function memoryWorld(
           stored,
           text.parse(file.p_operation_id),
         );
+
+        if (savedFile === undefined) {
+          throw new Error("The file is not recorded");
+        }
 
         if (
           chosenSheet !== null &&
@@ -2687,15 +2912,12 @@ export function memoryWorld(
       return await Promise.resolve(colleague);
     },
     replaceStaff: async (tenant) => {
-      const colleague = newMember();
-      staff.set(tenant, colleague);
-      people.set(tenant, randomUUID());
-      members.set(colleague.assignmentId, {
-        tenant,
-        userId: colleague.userId,
-      });
+      const sitDown = enlist(tenant, GRACE);
+      sitDown();
       await Promise.resolve();
     },
+    addStaff: async (tenant, name) =>
+      await Promise.resolve(enlist(tenant, name)),
     endAssignment: async (tenant) => {
       members.delete(staff.get(tenant)?.assignmentId ?? "");
       await Promise.resolve();
@@ -2740,8 +2962,17 @@ export function memoryWorld(
           .parse([
             files.recorded(),
             ...[...imports.values()].map(
-              ({ row, mappings, plans, decisions, outcomes, duplicates }) => [
+              ({
+                row,
+                history,
+                mappings,
+                plans,
+                decisions,
+                outcomes,
+                duplicates,
+              }) => [
                 { ...row },
+                history.map((step) => ({ ...step })),
                 mappings,
                 [...plans.values()].map(({ content, rows, held }) => [
                   content,

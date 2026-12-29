@@ -6,6 +6,7 @@ import type { z } from "zod";
 
 import {
   confirmedAnswer,
+  editRefusalAnswer,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -29,8 +30,14 @@ import {
   POST as startFile,
   PUT as nextPart,
 } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
-import { POST as sendHeaderRow } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
-import { POST as sendColumns } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
+import {
+  PATCH as saveFileChoice,
+  POST as sendHeaderRow,
+} from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
+import {
+  PATCH as saveColumns,
+  POST as sendColumns,
+} from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as checkRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
 import { GET as readProblems } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/problems/route";
 import { POST as confirmImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
@@ -70,9 +77,9 @@ const at = (path: string) => `http://localhost/api/admin/data-tools/${path}`;
 const get = (path: string) =>
   new NextRequest(at(path), { headers: callerHeaders() });
 
-const post = (path: string, body: unknown) =>
+const post = (path: string, body: unknown, method = "POST") =>
   new NextRequest(at(path), {
-    method: "POST",
+    method,
     headers: { ...callerHeaders(), "content-type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -468,6 +475,20 @@ describe("#2557 import routes", () => {
         sendColumns,
         post(`imports/${id}/columns`, { ...edit(1), columns: [] }),
       ],
+      [
+        "saved columns",
+        saveColumns,
+        post(
+          `imports/${id}/columns`,
+          { ...edit(1), columns: MATCHES },
+          "PATCH",
+        ),
+      ],
+      [
+        "picked header row",
+        saveFileChoice,
+        post(`imports/${id}/header-row`, { ...edit(1), headerRow: 1 }, "PATCH"),
+      ],
       ["plan", checkRows, post(`imports/${id}/plan`, edit(1))],
       ["problems", readProblems, get(`imports/${id}/problems`)],
       ["confirm", confirmImport, confirmation(id)],
@@ -535,6 +556,138 @@ describe("#2557 import routes", () => {
     expect(stopped.unnamed).toBe(
       stopped.open?.replace("Grace Field", "the person who started it"),
     );
+  });
+
+  it("#2566 saves choices on their way, and tells a later one who was first, when and what to do", async () => {
+    const { importId: id } = await started();
+    const file = await sent(id);
+    const header = { headerRow: 2, separator: "," };
+
+    const picked = await answered(
+      saveFileChoice,
+      post(
+        `imports/${id}/header-row`,
+        { ...edit(file.revision), headerRow: 2 },
+        "PATCH",
+      ),
+      savedAnswer,
+    );
+
+    await expect(view(id)).resolves.toMatchObject({
+      revision: picked.revision,
+      prepared: { picked: { headerRow: 2, separator: null }, mapping: null },
+      rebuilt: null,
+    });
+
+    const { revision } = await answered(
+      sendHeaderRow,
+      post(`imports/${id}/header-row`, { ...edit(picked.revision), ...header }),
+      savedAnswer,
+    );
+
+    const tom = await s.seat("Tom Okoro");
+    await s.seat("Maria Lopez");
+
+    const first = await answered(
+      saveColumns,
+      post(
+        `imports/${id}/columns`,
+        { ...edit(revision), columns: MATCHES.slice(0, 1) },
+        "PATCH",
+      ),
+      savedAnswer,
+    );
+
+    expect(first.revision).toBe(revision + 1);
+    tom();
+
+    const late = () =>
+      [
+        [
+          saveColumns,
+          post(
+            `imports/${id}/columns`,
+            { ...edit(revision), columns: MATCHES.slice(1, 2) },
+            "PATCH",
+          ),
+        ],
+        [
+          sendColumns,
+          post(`imports/${id}/columns`, {
+            ...edit(revision),
+            columns: MATCHES,
+          }),
+        ],
+        [
+          saveFileChoice,
+          post(
+            `imports/${id}/header-row`,
+            { ...edit(revision), headerRow: 3 },
+            "PATCH",
+          ),
+        ],
+        [
+          sendHeaderRow,
+          post(`imports/${id}/header-row`, {
+            ...edit(revision),
+            ...header,
+            headerRow: 3,
+          }),
+        ],
+        [checkRows, post(`imports/${id}/plan`, edit(revision))],
+        [startFile, upload(id, { revision })],
+      ] as const;
+
+    const written = recordedTelemetry();
+    const before = await s.world.recorded();
+
+    for (const [name, words] of [
+      [
+        "Maria Lopez",
+        /^Maria Lopez changed this at \d{2}:\d{2}\. Reload to see their changes\.$/u,
+      ],
+      [
+        undefined,
+        /^A colleague changed this at \d{2}:\d{2}\. Name not available\. Reload to see their changes\.$/u,
+      ],
+    ] as const) {
+      hidden = name === undefined;
+
+      for (const [route, request] of late()) {
+        const response = await ask(route, request);
+        const body = editRefusalAnswer.parse(await response.json());
+        expect(response.status).toBe(409);
+        expect(body.code).toBe("changed_elsewhere");
+        expect(`${body.error} ${body.nextStep}`).toMatch(words);
+      }
+    }
+
+    await expect(s.world.recorded()).resolves.toEqual(before);
+    expect(written.written()).not.toContain("Maria");
+    hidden = false;
+
+    await expect(view(id)).resolves.toMatchObject({
+      revision: first.revision,
+      history: [
+        { who: "Maria Lopez", did: "Chose what the columns hold" },
+        { did: "Confirmed the header row" },
+        { did: "Picked how to read the file" },
+        { did: "Chose a file" },
+        { did: "Created this import" },
+      ],
+    });
+
+    const second = await answered(
+      saveColumns,
+      post(
+        `imports/${id}/columns`,
+        { ...edit(first.revision), columns: MATCHES.slice(1, 2) },
+        "PATCH",
+      ),
+      savedAnswer,
+    );
+
+    expect(second.revision).toBe(first.revision + 1);
   });
 
   it("gives no cell value and no name while values are hidden", async () => {

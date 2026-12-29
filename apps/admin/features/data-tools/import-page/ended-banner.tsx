@@ -8,11 +8,7 @@ import {
   RESULT_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -93,38 +89,37 @@ export function EndedBanner({
   };
 
   return (
-    <Alert
-      ref={banner}
-      role="group"
-      aria-labelledby={id}
-      tabIndex={-1}
-      variant={variant}
-      className="max-w-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      <Icon aria-hidden="true" />
-      <AlertTitle id={id} className="line-clamp-none">
-        {ENDED_TITLES[code]}
-      </AlertTitle>
-      <AlertDescription>
-        {view.notice === null ? null : <p>{view.notice}</p>}
-        {next === null ? null : <p>{next}</p>}
-        {filing ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-2"
-            aria-disabled={looking ? true : undefined}
-            onClick={() => {
-              if (!looking) {
-                runDetached(look());
-              }
-            }}
-          >
-            {RESULT_WORDS.lookAgain}
-          </Button>
-        ) : null}
-      </AlertDescription>
-    </Alert>
+    <div className="max-w-2xl">
+      <Alert
+        ref={banner}
+        role="group"
+        aria-labelledby={id}
+        tabIndex={-1}
+        variant={variant}
+      >
+        <Icon aria-hidden="true" />
+        <AlertDescription>
+          <strong id={id}>{ENDED_TITLES[code]}</strong>
+          {view.notice === null ? null : <p>{view.notice}</p>}
+          {next === null ? null : <p>{next}</p>}
+          {filing ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              aria-disabled={looking ? true : undefined}
+              onClick={() => {
+                if (!looking) {
+                  runDetached(look());
+                }
+              }}
+            >
+              {RESULT_WORDS.lookAgain}
+            </Button>
+          ) : null}
+        </AlertDescription>
+      </Alert>
+    </div>
   );
 }

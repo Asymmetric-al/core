@@ -1,0 +1,685 @@
+// @vitest-environment jsdom
+
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-page/import-steps";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type {
+  ImportAnswer,
+  ImportColumnAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { answerSave, readSave, TOO_LATE } from "./draft-saves-fixture";
+import type { DraftSave } from "./draft-saves-fixture";
+import { readFile } from "./file-fixture";
+import { ID, importWith } from "./review-page-fixture";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const REASON = "Order numbers of the bookshop";
+
+const NOT_SAVED =
+  "Your choices are still here, but they aren't saved. Save them now or show the saved choices.";
+
+const NO_ANSWER = "We didn't get an answer";
+const SAVED = "Your choices are saved.";
+
+const DOUBT = {
+  happened: "Row 3 holds a value that looks like a card number.",
+  nextStep: "Leave this column out unless you know it's something else.",
+};
+
+const field = (key: string, label: string) => ({
+  key,
+  label,
+  required: false,
+  address: false,
+  kind: "text" as const,
+  blankTokens: ["N/A"],
+});
+
+const column = (
+  number: number,
+  header: string,
+  proposed: string | null,
+  more: Partial<ImportColumnAnswer> = {},
+): ImportColumnAnswer => ({
+  column: number,
+  header,
+  empty: false,
+  proposed,
+  examples: [],
+  field: null,
+  ...more,
+});
+
+const DRAFT = importWith(
+  {},
+  {
+    status: { code: "checking_file", label: "Checking file" },
+    groups: [],
+    plan: null,
+    revision: 3,
+    prepared: {
+      file: readFile(),
+      fields: [
+        field("first_name", "First name"),
+        field("email", "Email"),
+        field("notes", "Notes"),
+      ],
+      picked: null,
+      lockedFields: [],
+      mapping: {
+        headerRow: 1,
+        separator: ",",
+        sheet: null,
+        confirmed: false,
+        fileId: "file-1",
+        version: 1,
+        columns: [
+          column(1, "Given name", "first_name"),
+          column(2, "Mail", "email"),
+          column(3, "Orders", "notes", { doubt: DOUBT }),
+        ],
+      },
+    },
+  },
+);
+
+const NO_COLUMNS: ImportAnswer = {
+  ...DRAFT,
+  prepared: DRAFT.prepared && { ...DRAFT.prepared, mapping: null },
+};
+
+interface Asked {
+  readonly address: string;
+  readonly body: string;
+}
+
+let view: ImportAnswer;
+let asked: Asked[];
+let next: (() => Promise<Response> | Response)[];
+
+const pass = async (ms = 50) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+const open = async (shown = view) => {
+  view = shown;
+  render(
+    <NuqsTestingAdapter>
+      <QueryClientProvider client={new QueryClient()}>
+        <ImportSteps importId={ID} hidden={shown.hidden} />
+      </QueryClientProvider>
+    </NuqsTestingAdapter>,
+  );
+  await pass();
+};
+
+const reopen = async () => {
+  cleanup();
+  await open();
+};
+
+const card = (name: string) => screen.getByRole("group", { name });
+
+const radio = (name: string, choice: string) =>
+  within(card(name)).getByRole("radio", { name: choice });
+
+const isChosen = (name: string, choice: string) =>
+  radio(name, choice).getAttribute("aria-checked") === "true";
+
+const choose = async (name: string, choice: string) => {
+  fireEvent.click(radio(name, choice));
+  await pass();
+};
+
+const press = async (name: RegExp | string) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await pass();
+};
+
+const reasonField = () =>
+  screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "Why it's something else",
+  });
+
+const write = async (text: string) => {
+  fireEvent.change(reasonField(), { target: { value: text } });
+  await pass();
+};
+
+const leaveField = async () => {
+  fireEvent.blur(reasonField());
+  await pass();
+};
+
+const saves = (address = "PATCH columns"): DraftSave[] =>
+  asked.flatMap((each) =>
+    each.address === address
+      ? [readSave(address.replace("PATCH ", ""), each.body)]
+      : [],
+  );
+
+const sentIn = (address?: string) =>
+  saves(address).map(({ expectedRevision, choices, picked }) => [
+    expectedRevision,
+    choices?.columns.map((each) => each.column) ?? picked,
+  ]);
+
+const alertText = () =>
+  screen
+    .queryAllByRole("alert")
+    .filter((alert) => alert.closest("[data-column]") === null)
+    .map(({ textContent }) => textContent)
+    .join(" ");
+
+const status = () =>
+  [...document.querySelectorAll('p[role="status"]')]
+    .map(({ textContent }) => textContent)
+    .join(" ");
+
+const refuse = (code: OutcomeCode) => {
+  const { reason, nextStep, status: httpStatus } = OUTCOMES[code];
+
+  return Response.json(
+    { error: reason, code, nextStep },
+    { status: httpStatus },
+  );
+};
+
+const theirs = (
+  change: (each: ImportColumnAnswer) => ImportColumnAnswer = (each) => each,
+): ImportAnswer => {
+  const { prepared } = view;
+
+  if (!prepared?.mapping) {
+    throw new Error("No columns to change.");
+  }
+
+  return {
+    ...view,
+    revision: view.revision + 1,
+    prepared: {
+      ...prepared,
+      mapping: {
+        ...prepared.mapping,
+        columns: prepared.mapping.columns.map(change),
+      },
+    },
+  };
+};
+
+const leftOut = (number: number) => (each: ImportColumnAnswer) =>
+  each.column === number
+    ? {
+        ...each,
+        field: null,
+        chosen: undefined,
+        reason: "not_needed" as const,
+        rules: undefined,
+      }
+    : each;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  view = DRAFT;
+  asked = [];
+  next = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const { pathname } = new URL(
+      input instanceof Request ? input.url : input,
+      "https://core.example.test",
+    );
+
+    const place = pathname.split(ID).at(-1)?.slice(1) ?? "";
+    const address = `${init?.method ?? "GET"} ${place}`.trim();
+    asked.push({ address, body: z.string().catch("").parse(init?.body) });
+    await Promise.resolve();
+
+    if (address === "GET file") {
+      return Response.json({
+        separator: ",",
+        rows: [1, 2].map((row) => ({ row, cells: ["a", "b"], count: 2 })),
+      });
+    }
+
+    if (init?.method === "PATCH") {
+      const reply = next.shift();
+
+      if (reply !== undefined) {
+        return await reply();
+      }
+
+      const { response, view: after } = answerSave(
+        view,
+        place,
+        z.string().parse(init.body),
+      );
+
+      view = after;
+
+      return response;
+    }
+
+    if (init?.method === "POST") {
+      view = { ...view, revision: view.revision + 1 };
+
+      return Response.json({ importId: ID, revision: view.revision });
+    }
+
+    return Response.json(view);
+  });
+});
+
+afterEach(async () => {
+  cleanup();
+  await pass(60_000);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("#2566 each finished choice is saved", () => {
+  it("one after the other, each on the newest version", async () => {
+    await open();
+    const first = Promise.withResolvers<undefined>();
+    next.push(async () => {
+      await first.promise;
+
+      const { response, view: after } = answerSave(
+        view,
+        "columns",
+        asked.findLast(({ address }) => address === "PATCH columns")?.body ??
+          "",
+      );
+
+      view = after;
+
+      return response;
+    });
+    await choose("Given name", "Use as First name");
+    await choose("Mail", "Use as Email");
+
+    expect(sentIn()).toEqual([[3, [1]]]);
+    expect(status()).toContain("Saving your choices…");
+
+    first.resolve(undefined);
+    await pass();
+
+    expect(sentIn()).toEqual([
+      [3, [1]],
+      [4, [2]],
+    ]);
+    expect(new Set(saves().map(({ operationId }) => operationId)).size).toBe(2);
+    expect(status()).toContain(SAVED);
+
+    await reopen();
+    expect(isChosen("Given name", "Use as First name")).toBe(true);
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+  });
+
+  it("only once it is finished, and a typed reason when the person leaves the field", async () => {
+    await open();
+    await choose("Mail", "Leave out");
+    await choose("Orders", "This is something else");
+    await write("Order num");
+    await write(REASON);
+    expect(saves()).toEqual([]);
+    expect(status()).not.toContain(SAVED);
+
+    await leaveField();
+    expect(saves()).toMatchObject([
+      {
+        expectedRevision: 3,
+        choices: {
+          columns: [{ column: 3, rules: { override: { reason: REASON } } }],
+        },
+      },
+    ]);
+    expect(reasonField().value).toBe(REASON);
+    expect(status()).not.toContain(SAVED);
+
+    await choose("Mail", "We don't need it in Asym");
+    expect(sentIn()).toEqual([
+      [3, [3]],
+      [4, [2]],
+    ]);
+    expect(status()).toContain(SAVED);
+
+    await reopen();
+    expect(reasonField().value).toBe(REASON);
+    expect(isChosen("Mail", "We don't need it in Asym")).toBe(true);
+  });
+
+  it("keeps the focus where the person is", async () => {
+    await open();
+    const choice = radio("Mail", "Use as Email");
+    choice.focus();
+    await choose("Mail", "Use as Email");
+    await pass(6000);
+
+    expect(view.revision).toBe(4);
+    expect(document.activeElement).toBe(radio("Mail", "Use as Email"));
+  });
+
+  it("sends a choice again as the same request when its answer was lost", async () => {
+    await open();
+    next.push(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    await choose("Mail", "Use as Email");
+    await pass(3000);
+
+    expect(sentIn()).toEqual([
+      [3, [2]],
+      [3, [2]],
+    ]);
+    expect(new Set(saves().map(({ operationId }) => operationId)).size).toBe(1);
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("says that nobody answered, keeps the choice, and saves it when asked", async () => {
+    await open();
+    next.push(
+      ...Array.from({ length: 4 }, () => () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    );
+    await choose("Mail", "Use as Email");
+    await pass(10_000);
+
+    expect(alertText()).toContain(NO_ANSWER);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(status()).toContain("Not saved yet.");
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+
+    const attempts = saves().length;
+
+    await press("Save my choices");
+    expect(saves()).toHaveLength(attempts + 1);
+    expect(alertText()).toBe("");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("shows a refused choice at its column, and goes on with the others", async () => {
+    await open();
+    next.push(() => refuse("field_not_editable"));
+    await choose("Given name", "Use as First name");
+
+    expect(card("Given name").textContent).toContain(
+      OUTCOMES.field_not_editable.reason,
+    );
+    expect(isChosen("Given name", "Use as First name")).toBe(true);
+    await choose("Mail", "Use as Email");
+
+    expect(sentIn()).toEqual([
+      [3, [1]],
+      [3, [2]],
+    ]);
+    expect(status()).toContain("Not saved yet.");
+
+    await choose("Given name", "Leave out");
+    await choose("Given name", "We don't need it in Asym");
+    expect(sentIn().at(-1)).toEqual([4, [1]]);
+    expect(card("Given name").textContent).not.toContain(
+      OUTCOMES.field_not_editable.reason,
+    );
+    expect(status()).toContain(SAVED);
+  });
+
+  it("holds every choice when nothing can be saved, and saves them when asked", async () => {
+    await open();
+    next.push(() => refuse("not_switched_on"));
+    await choose("Given name", "Use as First name");
+    await choose("Mail", "Use as Email");
+
+    expect(sentIn()).toEqual([[3, [1]]]);
+    expect(alertText()).toContain(OUTCOMES.not_switched_on.reason);
+    expect(alertText()).toContain(NOT_SAVED);
+
+    await press("Save my choices");
+    expect(sentIn()).toEqual([
+      [3, [1]],
+      [3, [1]],
+      [4, [2]],
+    ]);
+    expect(status()).toContain(SAVED);
+  });
+});
+
+describe("#2566 two people on one draft", () => {
+  it("refuses the later choice, says who and when, and keeps it until it is saved again", async () => {
+    await open();
+    view = theirs(leftOut(2));
+    await choose("Mail", "Use as Email");
+
+    expect(alertText()).toContain(TOO_LATE);
+    expect(alertText()).toContain(NOT_SAVED);
+    expect(isChosen("Mail", "Use as Email")).toBe(true);
+    expect(card("Mail").textContent).toContain("Not saved yet.");
+    expect(card("Mail").textContent).toContain(
+      "Saved choice: Leave out, We don't need it in Asym.",
+    );
+    expect(card("Given name").textContent).not.toContain("Not saved yet.");
+
+    await pass(20_000);
+    expect(sentIn()).toEqual([[3, [2]]]);
+    expect(view.prepared?.mapping?.columns[1]?.field).toBeNull();
+
+    await press("Save my choices");
+    expect(sentIn()).toEqual([
+      [3, [2]],
+      [4, [2]],
+    ]);
+    expect(alertText()).not.toContain(TOO_LATE);
+    expect(view.prepared?.mapping?.columns[1]?.field).toBe("email");
+    expect(status()).toContain(SAVED);
+  });
+
+  it("holds the later choices too, and saves them after the refused one", async () => {
+    await open();
+    view = theirs(leftOut(1));
+    await choose("Mail", "Use as Email");
+    await choose("Orders", "Leave out");
+    await choose("Orders", "We aren't sure what it holds");
+
+    expect(sentIn()).toEqual([[3, [2]]]);
+    expect(isChosen("Given name", "We don't need it in Asym")).toBe(true);
+
+    await press("Save my choices");
+    expect(sentIn()).toEqual([
+      [3, [2]],
+      [4, [2]],
+      [5, [3]],
+    ]);
+  });
+
+  it("shows the saved choices when the person takes them", async () => {
+    await open();
+    view = theirs(leftOut(2));
+    await choose("Mail", "Use as Email");
+    await press("Show the saved choices");
+
+    expect(isChosen("Mail", "Leave out")).toBe(true);
+    expect(alertText()).toBe("");
+    expect(saves()).toHaveLength(1);
+    expect(document.activeElement).not.toBe(document.body);
+
+    await choose("Given name", "Use as First name");
+    expect(sentIn().at(-1)).toEqual([4, [1]]);
+  });
+
+  it("does not write over a colleague's choice that arrives while the person is typing", async () => {
+    await open();
+    await choose("Orders", "This is something else");
+    await write(REASON);
+    view = theirs(leftOut(3));
+    await pass(6000);
+
+    expect(reasonField().value).toBe(REASON);
+    expect(alertText()).toContain("Somebody changed these choices meanwhile.");
+
+    await leaveField();
+    expect(saves()).toEqual([]);
+
+    await press("Save my choices");
+    expect(sentIn()).toEqual([[4, [3]]]);
+  });
+
+  it("shows a colleague's other choices as they come in, and keeps what the person types", async () => {
+    await open();
+    await choose("Orders", "This is something else");
+    await write(REASON);
+    view = theirs(leftOut(1));
+    await pass(6000);
+
+    expect(isChosen("Given name", "We don't need it in Asym")).toBe(true);
+    expect(reasonField().value).toBe(REASON);
+    expect(alertText()).not.toContain("Somebody changed");
+
+    await leaveField();
+    expect(sentIn()).toEqual([[4, [3]]]);
+  });
+});
+
+describe("#2566 the row of names and the separator", () => {
+  const picked = () =>
+    saves("PATCH header-row").map((each) => [
+      each.expectedRevision,
+      each.picked,
+    ]);
+
+  const isRow = (name: string) =>
+    screen.getByRole("radio", { name }).getAttribute("aria-checked") === "true";
+
+  it("are saved when they are picked, and found again", async () => {
+    await open(NO_COLUMNS);
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await pass();
+
+    expect(picked()).toEqual([[3, { headerRow: 2, separator: "," }]]);
+    expect(status()).toContain(SAVED);
+
+    await reopen();
+    expect(isRow("Row 2")).toBe(true);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Semicolon" }));
+    await pass();
+    expect(picked().at(-1)).toEqual([4, { separator: ";" }]);
+
+    await reopen();
+    expect(isRow("Semicolon")).toBe(true);
+  });
+
+  it("stay on screen when they come too late", async () => {
+    await open(NO_COLUMNS);
+
+    view = {
+      ...view,
+      revision: 4,
+      prepared: view.prepared && {
+        ...view.prepared,
+        picked: { headerRow: 1, separator: "," },
+      },
+    };
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await pass();
+
+    expect(alertText()).toContain(TOO_LATE);
+    expect(isRow("Row 2")).toBe(true);
+
+    await press("Save my choices");
+    expect(picked()).toEqual([
+      [3, { headerRow: 2, separator: "," }],
+      [4, { headerRow: 2, separator: "," }],
+    ]);
+    expect(alertText()).toBe("");
+  });
+
+  it("give way to the saved ones when the person takes them", async () => {
+    await open(NO_COLUMNS);
+
+    view = {
+      ...view,
+      revision: 4,
+      prepared: view.prepared && {
+        ...view.prepared,
+        picked: { headerRow: 1, separator: "," },
+      },
+    };
+    fireEvent.click(screen.getByRole("radio", { name: "Row 2" }));
+    await pass();
+    await press("Show the saved choices");
+
+    expect(isRow("Row 1")).toBe(true);
+    expect(alertText()).toBe("");
+    expect(picked()).toHaveLength(1);
+  });
+});
+
+describe("#2566 who did what", () => {
+  const entry = (who: string, did: string, hour: number) => ({
+    who,
+    did,
+    when: `1 May 2027, 0${hour}:00`,
+    at: `2027-05-01T0${hour}:00:00Z`,
+  });
+
+  const history = [
+    entry("Maria Lopez", "Chose what the columns hold", 5),
+    entry("You", "Confirmed the header row", 4),
+    entry("Name not available", "Confirmed the letters", 3),
+    entry("Tom Okoro", "Chose a file", 2),
+    entry("Tom Okoro", "Created this import", 1),
+  ];
+
+  it("lists the newest steps, and the earlier ones when asked", async () => {
+    await open({ ...DRAFT, history });
+
+    const region = screen.getByRole("region", { name: "Who did what" });
+
+    const listed = () =>
+      within(region)
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent);
+
+    expect(listed()).toEqual([
+      "Maria Lopez: Chose what the columns hold1 May 2027, 05:00",
+      "You: Confirmed the header row1 May 2027, 04:00",
+      "Name not available: Confirmed the letters1 May 2027, 03:00",
+    ]);
+
+    await press("Earlier steps");
+    expect(listed()).toHaveLength(5);
+  });
+
+  it("shows no list when there is nothing to tell", async () => {
+    await open();
+    expect(screen.queryByRole("region", { name: "Who did what" })).toBeNull();
+  });
+
+  it("says in Review why it was built again", async () => {
+    const rebuilt =
+      "Asym built this review again because another file was chosen.";
+
+    await open(importWith({ new: 1 }, { rebuilt }));
+    expect(screen.getByText(rebuilt)).toBeDefined();
+  });
+});

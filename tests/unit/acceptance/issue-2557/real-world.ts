@@ -147,6 +147,27 @@ export async function addMember(
   return { user, tenant, assignment: idSchema.parse(rows[0]).id };
 }
 
+export async function linkRecord(
+  db: Client,
+  tenant: string,
+  user: string,
+  level: string,
+) {
+  const party = randomUUID();
+
+  await db.query(
+    `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source)
+     values ($1, $2, 'Own record', 'Friend', $3, 'manual')`,
+    [party, tenant, level],
+  );
+
+  await db.query(
+    `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
+     values ($1, $2, $3, 'account_claim')`,
+    [tenant, user, party],
+  );
+}
+
 export async function callAs(
   db: Client,
   member: Member | string,
@@ -448,6 +469,21 @@ export async function realWorld(
     return answer;
   };
 
+  const enlist = async (tenant: string) => {
+    const member = await addMember(db, tenant, { admin: true });
+
+    const { rows } = await db.query(
+      "select user_id, id from public.profiles where user_id = $1",
+      [member.user],
+    );
+
+    for (const { user_id: user, id } of profileSchema.parse(rows)) {
+      people.set(user, id);
+    }
+
+    return member;
+  };
+
   const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
@@ -499,18 +535,25 @@ export async function realWorld(
     addColleague: async (tenant) =>
       assignmentOf(await addMember(db, tenant, { admin: true })),
     replaceStaff: async (tenant) => {
-      const member = await addMember(db, tenant, { admin: true });
+      staff.set(tenant, await enlist(tenant));
+    },
+    addStaff: async (tenant, name) => {
+      const member = await enlist(tenant);
 
-      const { rows } = await db.query(
-        "select user_id, id from public.profiles where user_id = $1",
-        [member.user],
+      await db.query(
+        `update public.profiles
+            set display_name = $2, full_name = null, first_name = null, last_name = null
+          where user_id = $1`,
+        [member.user, name ?? "Protected Person"],
       );
 
-      for (const { user_id: user, id } of profileSchema.parse(rows)) {
-        people.set(user, id);
+      if (name === null) {
+        await linkRecord(db, tenant, member.user, "restricted");
       }
 
-      staff.set(tenant, member);
+      return () => {
+        staff.set(tenant, member);
+      };
     },
     endAssignment: async (tenant) => {
       await db.query(

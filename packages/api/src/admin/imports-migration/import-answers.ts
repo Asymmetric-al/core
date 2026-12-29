@@ -60,11 +60,17 @@ export const editedAnswer = savedAnswer.extend({
   operationRevision: row.optional(),
 });
 
+const changedSchema = z.object({
+  changedAt: z.iso.datetime({ offset: true }),
+  happened: z.string().optional(),
+  nextStep: z.string().optional(),
+});
+
 export const editRefusalAnswer = z.object({
   error: z.string(),
   code: z.string(),
   nextStep: z.string(),
-  present: z.object({ changedAt: z.iso.datetime({ offset: true }) }).optional(),
+  present: changedSchema.optional(),
 });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
@@ -209,6 +215,15 @@ export type FileAnswer = z.output<typeof fileSchema>;
 
 export const importAnswer = z.object({
   startedBy: z.string(),
+  history: z.array(
+    z.object({
+      who: z.string(),
+      did: z.string(),
+      when: z.string(),
+      at: z.string(),
+    }),
+  ),
+  rebuilt: z.string().nullable(),
   followOnly: z.boolean(),
   id: z.guid(),
   hidden: z.boolean(),
@@ -295,6 +310,12 @@ export const importAnswer = z.object({
       maySeeFileName: z.boolean().optional(),
       file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
+      picked: z
+        .object({
+          headerRow: row.nullable(),
+          separator: separatorSchema.nullable(),
+        })
+        .nullable(),
       fields: z.array(
         z.object({
           key: z.string(),
@@ -464,6 +485,7 @@ export const refusalAnswer = z.object({
   present: z
     .union([
       decisionSchema.extend({ yours: z.boolean() }),
+      changedSchema,
       z.object({
         columns: z.array(row).optional(),
         fields: z.array(z.string()).optional(),

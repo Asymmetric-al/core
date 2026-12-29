@@ -449,12 +449,22 @@ export const FRESH_PROOF_REQUIRED =
 
 const FRESH_PROOF_HEADERS = { "x-asym-fresh-proof": "required" };
 
+const changedSchema = z.object({ happened: z.string(), nextStep: z.string() });
+
 export function refusal(
   code: OutcomeCode,
   present?: SafeOutcome["present"],
   maxRows?: number,
 ): ApiHttpError {
-  const { status, reason, nextStep } = OUTCOMES[code];
+  const { status, ...said } = OUTCOMES[code];
+
+  const changed =
+    code === "changed_elsewhere"
+      ? changedSchema.safeParse(present).data
+      : undefined;
+
+  const reason = changed?.happened ?? said.reason;
+  const nextStep = changed?.nextStep ?? said.nextStep;
 
   return new ApiHttpError(
     status,
