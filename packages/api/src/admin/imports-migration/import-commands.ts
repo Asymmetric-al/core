@@ -30,6 +30,7 @@ import {
   openCleanFile,
   PROFILE,
   readHeadings,
+  tooManyRows,
 } from "./import-files";
 import type { CleanFile } from "./import-files";
 import { withJob, withNextJob } from "./import-job-request";
@@ -44,6 +45,7 @@ import {
 } from "./import-records";
 import type {
   EditTarget,
+  FoundImport,
   ImportMapping,
   ImportRecord,
   ImportRecords,
@@ -304,6 +306,7 @@ export interface Opened<Request> extends Omit<Admitted<Request>, "outcome"> {
 }
 
 export interface Found {
+  readonly confirmationMapping: FoundImport["confirmationMapping"];
   readonly outcome: "found";
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
@@ -442,7 +445,7 @@ export function createImportCommands({
       return refuse("changed_elsewhere");
     }
 
-    return await openCleanFile(ports, stored.file, fields);
+    return await openCleanFile(ports, stored.file, fields, undefined, profiles);
   };
 
   const isCurrent = async (
@@ -451,7 +454,13 @@ export function createImportCommands({
     planRevision: number,
   ): Promise<OutcomeCode | undefined> => {
     const { owners: ports, records, found } = opened;
-    const { import: record, mapping } = found;
+    const { import: record, confirmationMapping } = found;
+
+    const mapping =
+      found.mapping ??
+      (confirmationMapping?.confirmed && record.mappingVersion !== undefined
+        ? { version: record.mappingVersion }
+        : null);
 
     if (record.plan?.revision !== planRevision || mapping === null) {
       return "changed_elsewhere";
@@ -464,7 +473,7 @@ export function createImportCommands({
       return file.code;
     }
 
-    const unread = notReadYet(file.stored);
+    const unread = notReadYet(file);
 
     if (unread !== undefined) {
       return unread.code;
@@ -518,7 +527,11 @@ export function createImportCommands({
     | (Refused & { readonly present?: ColumnsNamed })
   > => {
     const { fields } = await ports.peopleFields(subject);
-    const mapped = new Set(found.mapping?.columns.map(({ field }) => field));
+
+    const mapped = new Set(
+      found.confirmationMapping?.columns.map(({ field }) => field),
+    );
+
     const used = fields.filter(({ key }) => mapped.has(key));
     const locked = await lockedAmong(ports, subject, used);
     const needed = labelsAmong(locked, ({ required }) => required);
@@ -715,7 +728,7 @@ export function createImportCommands({
         return file;
       }
 
-      const unread = notReadYet(file.stored);
+      const unread = notReadYet(file);
 
       if (unread !== undefined) {
         return unread;
@@ -743,7 +756,9 @@ export function createImportCommands({
       }
 
       if ("code" in below) {
-        return refuse(below.code);
+        return below.code === "rows_exceeded"
+          ? tooManyRows(file)
+          : refuse(below.code);
       }
 
       if (below.rowCount === 0) {
@@ -980,7 +995,7 @@ export function createImportCommands({
 
         const file = await currentFile(caller, opened, []);
 
-        const refused = "outcome" in file ? file : notReadYet(file.stored);
+        const refused = "outcome" in file ? file : notReadYet(file);
 
         if (refused !== undefined) {
           return refused;

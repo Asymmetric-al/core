@@ -95,59 +95,84 @@ const WORKBOOK = {
   maxTextBytes: 2_000_000_000,
 } as const satisfies ImportWorkbookLimits;
 
+const third = {
+  ...second,
+  version: "3",
+  workbook: WORKBOOK,
+  change: {
+    reason:
+      "Excel files can be read now, so version 3 adds the limits for what is inside one. The limits for text files don't change. The three limits that a person reads about, 50 MB, 1 GB unpacked and 100 times, are the accepted ones. The others are starting values that nobody has measured yet.",
+    evidence: [
+      "https://github.com/Asymmetric-al/core/issues/2564",
+      "docs/features/imports-migration/grill/decision-log.md Q15 clause 13",
+      "docs/features/imports-migration/xlsx-reader.md",
+      "docs/features/imports-migration/parser-qualification.md",
+      "https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3",
+    ],
+    valueReasons: {
+      ...second.change.valueReasons,
+      workbook: {
+        maxMembers:
+          "A starting value that nobody has measured yet. A workbook has a few parts for each sheet, so this leaves room for more than a thousand sheets or pictures.",
+        maxExpandedBytes: "Accepted in #2564: at most 1 GB unpacked.",
+        maxExpansionRatio:
+          "Accepted in #2564: at most 100 times the size of the file.",
+        maxHeldBytes:
+          "A starting value. 600,000 different texts took about 50 MB in the reader's own measurement, so this holds a few million and still bounds the memory of the job.",
+        maxRowBytes:
+          "The same as for a row of a text file, because a stored row has the same limit.",
+        maxXmlDepth:
+          "A starting value. The parts of a workbook nest fewer than ten elements, and Excel's extensions a few more.",
+        maxXmlAttributes:
+          "A starting value. The widest elements of the format have about thirty attributes.",
+        maxXmlPrefixes:
+          "A starting value. Excel declares about ten to twenty prefixes in one part.",
+        maxNameLength:
+          "The names, types and addresses of the format are shorter than 255 characters.",
+        maxFormatLength: "Excel allows 255 characters in a number format.",
+        maxMergedAreas:
+          "A starting value. It leaves room for a merged area in each of 100,000 rows.",
+        maxFormulaAreas:
+          "A starting value. It leaves room for an array formula in each of 100,000 rows.",
+        maxFilledSlots:
+          "A starting value. The full 1,048,576 rows of a sheet can each have 95 gaps. The reader takes about 0.1 seconds for a million gaps, so this is about ten seconds.",
+        maxTextBytes:
+          "The same as the size limit of a CSV file, because this is the text the sheet would have as one.",
+      },
+    },
+    changedValues: Object.entries(WORKBOOK).map(([limit, to]) => ({
+      setting: `workbook.${limit}`,
+      from: null,
+      to,
+    })),
+  },
+} as const satisfies ImportProfile;
+
+const MAX_ROWS = 100_000;
+
 export const staffImport: readonly ImportProfile[] = [
   first,
   second,
+  third,
   {
-    ...second,
-    version: "3",
-    workbook: WORKBOOK,
+    ...third,
+    version: "4",
+    bounds: { ...third.bounds, maxRows: MAX_ROWS },
     change: {
       reason:
-        "Excel files can be read now, so version 3 adds the limits for what is inside one. The limits for text files don't change. The three limits that a person reads about, 50 MB, 1 GB unpacked and 100 times, are the accepted ones. The others are starting values that nobody has measured yet.",
+        "When a person cannot edit every field, Confirm must count people again without those fields. At a million rows this exceeds the eight seconds available to the request.",
       evidence: [
-        "https://github.com/Asymmetric-al/core/issues/2564",
-        "docs/features/imports-migration/grill/decision-log.md Q15 clause 13",
-        "docs/features/imports-migration/xlsx-reader.md",
-        "docs/features/imports-migration/parser-qualification.md",
-        "https://support.microsoft.com/en-us/office/excel-specifications-and-limits-1672b34d-7043-467e-8e27-269d656771c3",
+        "supabase/migrations/20270357468600_al2543_long_files.sql",
+        "tests/unit/acceptance/issue-2561/review-scenarios.ts",
       ],
       valueReasons: {
-        ...second.change.valueReasons,
-        workbook: {
-          maxMembers:
-            "A starting value that nobody has measured yet. A workbook has a few parts for each sheet, so this leaves room for more than a thousand sheets or pictures.",
-          maxExpandedBytes: "Accepted in #2564: at most 1 GB unpacked.",
-          maxExpansionRatio:
-            "Accepted in #2564: at most 100 times the size of the file.",
-          maxHeldBytes:
-            "A starting value. 600,000 different texts took about 50 MB in the reader's own measurement, so this holds a few million and still bounds the memory of the job.",
-          maxRowBytes:
-            "The same as for a row of a text file, because a stored row has the same limit.",
-          maxXmlDepth:
-            "A starting value. The parts of a workbook nest fewer than ten elements, and Excel's extensions a few more.",
-          maxXmlAttributes:
-            "A starting value. The widest elements of the format have about thirty attributes.",
-          maxXmlPrefixes:
-            "A starting value. Excel declares about ten to twenty prefixes in one part.",
-          maxNameLength:
-            "The names, types and addresses of the format are shorter than 255 characters.",
-          maxFormatLength: "Excel allows 255 characters in a number format.",
-          maxMergedAreas:
-            "A starting value. It leaves room for a merged area in each of 100,000 rows.",
-          maxFormulaAreas:
-            "A starting value. It leaves room for an array formula in each of 100,000 rows.",
-          maxFilledSlots:
-            "A starting value. The full 1,048,576 rows of a sheet can each have 95 gaps. The reader takes about 0.1 seconds for a million gaps, so this is about ten seconds.",
-          maxTextBytes:
-            "The same as the size limit of a CSV file, because this is the text the sheet would have as one.",
-        },
+        ...third.change.valueReasons,
+        maxRows:
+          "Counting 100,000 new people with last name left out took 1.47 seconds on a three-column plan. This leaves time for permission checks and recording the confirmation.",
       },
-      changedValues: Object.entries(WORKBOOK).map(([limit, to]) => ({
-        setting: `workbook.${limit}`,
-        from: null,
-        to,
-      })),
+      changedValues: [
+        { setting: "bounds.maxRows", from: third.bounds.maxRows, to: MAX_ROWS },
+      ],
     },
   },
 ];

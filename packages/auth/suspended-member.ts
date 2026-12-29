@@ -1,6 +1,7 @@
 import { createClient } from "@asym/database/supabase/server";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import { unstable_rethrow } from "next/navigation";
+import { connection } from "next/server";
 
 import { readActiveAssignments } from "./principal/assignment";
 import {
@@ -37,6 +38,7 @@ async function isInSuspendedOrganization(
 }
 
 async function readSuspendedMember(roleClass: RoleClass): Promise<boolean> {
+  await connection();
   const name = await readServerNameTenantState();
 
   if (isNameTenantRefused(name)) {

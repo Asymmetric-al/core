@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import {
   checkImportFile,
@@ -43,6 +43,15 @@ const readStaff = (content: string) => {
   );
 };
 
+test("bounds new staff files at the measured row count without changing older files or column limits", () => {
+  const prior = importProfiles.exact("staff-import", "3");
+  const current = importProfiles.current("staff-import");
+  expect(prior.bounds.maxRows).toBe(20_000_000);
+  expect(current.version).toBe("4");
+  expect(current.bounds).toEqual({ ...prior.bounds, maxRows: 100_000 });
+  expect(current.workbook).toEqual(prior.workbook);
+});
+
 describe("#2551 staff-import version 1", () => {
   it("holds exactly the values it was registered with", () => {
     const { change: _change, ...settings } = importProfiles.exact(
@@ -75,6 +84,7 @@ describe("#2551 staff-import version 1", () => {
 
   it("is registered beside the profiles of Accounting, and holds no fields", () => {
     expect(importProfiles.versions.map(({ id }) => id)).toEqual([
+      "staff-import",
       "staff-import",
       "staff-import",
       "staff-import",
@@ -332,7 +342,7 @@ describe("#2551 asking for a profile", () => {
     expect(() => importProfiles.exact(id, "1")).toThrow(TypeError);
   });
 
-  it.each(["", "0", "4", "latest"])("has no version %j", (version) => {
+  it.each(["", "0", "5", "latest"])("has no version %j", (version) => {
     expect(() => importProfiles.exact("staff-import", version)).toThrow(
       new TypeError("This import profile version is not registered"),
     );

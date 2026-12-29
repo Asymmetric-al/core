@@ -205,7 +205,7 @@ describe("the Imports list page", () => {
 
   it.each([
     [null, "Not set yet"],
-    ["2026-11-04T03:42:00Z", "No deadline"],
+    ["2026-11-04T03:42:00Z", "Does not apply"],
   ])(
     "says why there is no reversal deadline, finished at %s",
     async (finishedAt, words) => {

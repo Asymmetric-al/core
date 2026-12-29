@@ -54,7 +54,7 @@ export const LIST_WORDS = {
   notCounted: "Not counted yet",
   noOutcomes: "None yet",
   deadlineNotSet: "Not set yet",
-  noDeadline: "No deadline",
+  noDeadline: "Does not apply",
   noStarterName: "Name not available",
   statusNotKnown: "Status not known",
   loading: "Loading your imports…",

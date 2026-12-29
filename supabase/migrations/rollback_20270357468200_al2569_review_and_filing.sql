@@ -186,7 +186,9 @@ BEGIN
   v_ctx.actor_id := p_actor_user_id;
   v_ctx.tenant_id := p_tenant_id;
   v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx,
+    CASE WHEN 'imports.prepare' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
+         THEN 'imports.prepare' ELSE 'imports.view' END);
 
   SELECT i.*
     INTO v_import
@@ -261,7 +263,9 @@ BEGIN
   v_ctx.actor_id := p_actor_user_id;
   v_ctx.tenant_id := p_tenant_id;
   v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx,
+    CASE WHEN 'imports.prepare' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
+         THEN 'imports.prepare' ELSE 'imports.view' END);
 
   SELECT i.*
     INTO v_import
@@ -845,7 +849,9 @@ BEGIN
   v_ctx.actor_id := p_actor_user_id;
   v_ctx.tenant_id := p_tenant_id;
   v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx,
+    CASE WHEN 'imports.prepare' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
+         THEN 'imports.prepare' ELSE 'imports.view' END);
 
   SELECT i.*
     INTO v_import

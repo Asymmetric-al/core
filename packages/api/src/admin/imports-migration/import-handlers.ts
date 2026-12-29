@@ -118,7 +118,11 @@ function requireAccepted<Answer extends Refusable>(
   if (isRefused(answer)) {
     const present = "present" in answer ? answer.present : undefined;
 
-    throw refusal(answer.code, present && { ...present });
+    throw refusal(
+      answer.code,
+      present && { ...present },
+      "maxRows" in answer ? answer.maxRows : undefined,
+    );
   }
 }
 
@@ -334,6 +338,7 @@ function shownImport(
       prepared === undefined
         ? null
         : {
+            maySeeFileName: prepared.maySeeFileName && !hidden,
             file: shownFile(prepared, hidden),
             mapping: shownMapping(prepared, hidden),
             fields: prepared.fields.map((field) => ({

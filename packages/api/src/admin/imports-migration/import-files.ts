@@ -58,7 +58,7 @@ type Keep = (() => Promise<void>) | undefined;
 const READER_CODES = {
   encoding_unknown: "file_not_readable",
   first_rows_too_large: "first_rows_too_large",
-  rows_exceeded: "file_over_limits",
+  rows_exceeded: "rows_exceeded",
   slots_exceeded: "file_over_limits",
   cell_exceeded: "file_over_limits",
   columns_exceeded: "file_over_limits",
@@ -283,6 +283,7 @@ export async function openCleanFile(
   stored: StoredFile | undefined,
   fields: readonly PeopleField[],
   keep?: Keep,
+  profiles = importProfiles,
 ): Promise<CleanFile | Refused> {
   if (
     stored === undefined ||
@@ -312,6 +313,7 @@ export async function openCleanFile(
     stored.sizeBytes,
     fields,
     stored.profile,
+    profiles,
   );
 
   if ("outcome" in taken) {
@@ -560,11 +562,18 @@ export async function readFacts(
     : readerRefusal(read.code);
 }
 
-export function notReadYet({
-  stopped,
-  rowCount,
-  encodingConfirmed,
-}: StoredFile): Refused | undefined {
+export const tooManyRows = (file: CleanFile): Refused => ({
+  ...refuse("rows_exceeded"),
+  maxRows: file.accepted.target.bounds.maxRows,
+});
+
+export function notReadYet(file: CleanFile): Refused | undefined {
+  const { stopped, rowCount, encodingConfirmed } = file.stored;
+
+  if (stopped === "rows_exceeded") {
+    return tooManyRows(file);
+  }
+
   if (stopped !== undefined) {
     return refuse(stopped);
   }

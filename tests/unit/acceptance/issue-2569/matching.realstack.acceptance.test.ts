@@ -516,6 +516,19 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
         p_skip_changed: bulk,
       });
 
+    await expect(
+      asService(db, "read_import_review_records", {
+        p_membership_id: assignmentId,
+        p_actor_user_id: userId,
+        p_import_id: id,
+        p_plan_revision: 2,
+        p_group: "needs_decision",
+        p_outcome: null,
+      }),
+    ).resolves.toMatchObject({
+      data: { records: [{ multiple: true }, { multiple: true }] },
+    });
+
     const refused = { data: { outcome: "changed_elsewhere" } };
     await expect(choose(foreign)).resolves.toMatchObject(refused);
     await expect(choose(elsewhere)).resolves.toMatchObject(refused);

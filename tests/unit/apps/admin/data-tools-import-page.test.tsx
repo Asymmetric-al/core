@@ -71,6 +71,8 @@ const NO_OUTCOMES: ImportAnswer["outcomes"] = {
 const DRAFT: ImportAnswer = {
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -90,7 +92,13 @@ const DRAFT: ImportAnswer = {
   cannotConfirm: null,
   confirmNote: null,
   notice: null,
-  prepared: { file: null, mapping: null, fields: FIELDS, lockedFields: [] },
+  prepared: {
+    maySeeFileName: true,
+    file: null,
+    mapping: null,
+    fields: FIELDS,
+    lockedFields: [],
+  },
 };
 
 const WITH_FILE: ImportAnswer = {
@@ -279,12 +287,39 @@ describe("#2557 Hide values on the File step", () => {
     expect(spoken.join(" ")).not.toContain("Families");
   });
 
+  it("does not name the chosen file for Prepare alone", async () => {
+    shows({
+      ...DRAFT,
+      prepared: { file: null, mapping: null, fields: FIELDS, lockedFields: [] },
+    });
+    await open();
+    await giveFile();
+
+    expect(document.documentElement.outerHTML).not.toContain("Families");
+    expect(spoken.join(" ")).not.toContain("Families");
+  });
+
   it("names it while values are shown", async () => {
     shows(DRAFT);
     await open();
     await giveFile();
 
     expect(screen.getByText(FILE_NAME)).toBeDefined();
+  });
+});
+
+describe("#2566 following an import", () => {
+  it("shows progress without opening individual rows or offering an action", async () => {
+    shows({ ...importing(10), followOnly: true, prepared: null });
+    await open();
+
+    expect(
+      screen.getByRole("button", { name: "Request access" }),
+    ).toBeDefined();
+    expect(screen.getByText("Grace Field")).toBeDefined();
+    expect(screen.getByText("10")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show each row" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop import" })).toBeNull();
   });
 });
 

@@ -109,7 +109,11 @@ export interface ImportedPerson extends ImportWrite {
 }
 
 export type PersonAnswer =
-  | { readonly outcome: "added"; readonly personId: string }
+  | {
+      readonly outcome: "added";
+      readonly personId: string;
+      readonly leftOut?: readonly string[] | undefined;
+    }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
 
@@ -269,9 +273,16 @@ export type PersonFound =
     };
 
 export interface PersonToValidate {
+  readonly emailMatch?:
+    | {
+        readonly ids: readonly string[];
+        readonly marked: boolean;
+      }
+    | undefined;
   readonly row: number;
   readonly values: readonly PersonValue[];
   readonly record?: RecordVersion | undefined;
+  readonly separateFrom?: readonly string[] | undefined;
 }
 
 export type FieldChange =
@@ -291,6 +302,7 @@ export type ValidationAnswer =
       readonly outcome: "accepted";
       readonly changes: readonly FieldChange[];
       readonly existingRestrictions?: readonly string[] | undefined;
+      readonly leftOut?: readonly string[] | undefined;
     }
   | { readonly outcome: "refused"; readonly fields: readonly string[] };
 

@@ -109,7 +109,7 @@ function OutcomeRows({
     outcome === "not_added" || outcome === "not_filled_in",
   );
 
-  if (count === 0) {
+  if (view.followOnly || count === 0) {
     return null;
   }
 

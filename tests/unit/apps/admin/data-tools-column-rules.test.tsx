@@ -96,6 +96,8 @@ const importWith = (
 ): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },

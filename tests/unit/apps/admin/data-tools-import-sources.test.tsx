@@ -53,6 +53,8 @@ type Sources = NonNullable<ImportAnswer["prepared"]>["sources"];
 const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },

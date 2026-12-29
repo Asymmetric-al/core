@@ -20,6 +20,7 @@ import type {
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { useEffect, useState } from "react";
 
+import { displayFileName } from "./display-file-name";
 import { createFileUploads, FileNotReadAnyMoreError } from "./file-uploads";
 import type { FileUploads } from "./file-uploads";
 import { endsTheUpload, refusalOf } from "./import-api";
@@ -30,12 +31,10 @@ import type { StepProps } from "./step-props";
 const typeOf = (fileName: string) =>
   fileName.toLowerCase().endsWith(".xlsx") ? "xlsx" : "csv";
 
+const profile = importProfiles.current("staff-import");
+
 const checkSize = (type: "csv" | "xlsx", sizeBytes: number) =>
-  checkImportFile(
-    importProfiles.current("staff-import"),
-    { type, sizeBytes },
-    [],
-  );
+  checkImportFile(profile, { type, sizeBytes }, []);
 
 const { limitBytes } = checkSize("csv", 0);
 
@@ -75,7 +74,11 @@ function refusedText(
 
 const WORDS: FileDropZoneWords = {
   accepted: FILE_WORDS.accepted,
-  limits: sizeLimits(limitBytes, checkSize("xlsx", 0).limitBytes),
+  limits: sizeLimits(
+    limitBytes,
+    checkSize("xlsx", 0).limitBytes,
+    profile.bounds.maxRows,
+  ),
   drop: FILE_WORDS.drop,
   choose: FILE_WORDS.chooseFile,
   replace: FILE_WORDS.replace,
@@ -169,6 +172,12 @@ export function ChooseFile({
 
   useEffect(() => registerUnsavedWork(uploads.isSending), [uploads]);
 
+  const [displayName, setName] = useState("");
+
+  const chosen = view.prepared?.maySeeFileName
+    ? displayName
+    : FILE_WORDS.chosen;
+
   return (
     <div className="max-w-xl">
       <FileDropZone
@@ -178,13 +187,14 @@ export function ChooseFile({
         validate={({ name, size }) => tooLarge(name, size)}
         transfer={{ port: uploads.port, words: TRANSFER_WORDS }}
         onFileChange={(file) => {
+          setName(displayFileName(file?.name ?? ""));
           uploads.keepOnly(file);
 
           if (file === null) {
             onEnded();
           }
         }}
-        shownFileName={view.hidden ? FILE_WORDS.hiddenName : undefined}
+        shownFileName={view.hidden ? FILE_WORDS.hiddenName : chosen}
       />
     </div>
   );

@@ -109,7 +109,7 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
 
     const wrappers = async () =>
       (
-        await db.query(
+        await db.query<{ proname: string; callers: string[] }>(
           `select p.proname, array(
         select acl.grantee::regrole::text
           from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) acl
@@ -255,7 +255,9 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
             p_user_agent: null,
           });
 
-          expect(answer).toMatchObject({ data: expect.any(String) });
+          const anyText: unknown = expect.any(String);
+
+          expect(answer).toMatchObject({ data: anyText });
         },
       },
     );
@@ -294,7 +296,14 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
 
       const evidence = async () =>
         (
-          await db.query(
+          await db.query<{
+            actor_id: string;
+            recorded_at: Date;
+            row_number: number;
+            column_number: number;
+            old_value: string | null;
+            new_value: string | null;
+          }>(
             `select e.actor_id,e.recorded_at,e.row_number,e.column_number,v.old_value,v.new_value
        from public.imports_migration_plan_edits e left join public.imports_migration_plan_edit_values v
        using(tenant_id,environment,import_id,revision,row_number,column_number) where e.import_id=$1`,

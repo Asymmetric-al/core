@@ -988,7 +988,11 @@ export function describeMatching(
         });
       });
 
-      it.each(["the same people", "somebody else too"])(
+      it.each([
+        "the same people",
+        "somebody else too",
+        "the same people whose record changed",
+      ])(
         "carries a decision to a new check only while the row fits %s",
         async (who) => {
           const { s, known } = opened();
@@ -999,6 +1003,23 @@ export function describeMatching(
 
           if (who === "somebody else too") {
             known.add("Cy", "cy@example.org");
+          }
+
+          if (who === "the same people whose record changed") {
+            const find = s.answers.find;
+            s.answers.find = (person) => {
+              const answer = find?.(person) ?? { found: "nobody" };
+
+              return "records" in answer
+                ? {
+                    ...answer,
+                    records: answer.records.map((record) => ({
+                      ...record,
+                      revision: "r2",
+                    })),
+                  }
+                : answer;
+            };
           }
 
           await checkRows(s, target(await readImport(s, first.id)));

@@ -53,6 +53,8 @@ const SIZE = PART_BYTES * 3 + 5;
 const DRAFT: ImportAnswer = {
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -335,7 +337,9 @@ describe("#2558 before a file is chosen", () => {
       screen.getByText("CSV, TSV, text or Excel (.xlsx) files"),
     ).toBeDefined();
     expect(
-      screen.getByText("Up to 2 GB. Excel files up to 50 MB."),
+      screen.getByText(
+        "Up to 2 GB. Excel files up to 50 MB. Up to 100,000 rows below the header row.",
+      ),
     ).toBeDefined();
   });
 
@@ -1471,7 +1475,9 @@ describe("#2558 a file that is there", () => {
     });
     await press("Read the file again");
     expect(
-      requests("POST file/read").map(({ body }) => JSON.parse(body)),
+      requests("POST file/read").map(({ body }) =>
+        z.json().parse(JSON.parse(body)),
+      ),
     ).toMatchObject([{ readRevision: 7 }]);
     expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
     expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
@@ -1563,6 +1569,36 @@ describe("#2558 a file that is there", () => {
       expect(says(advice.happened)).toEqual([]);
     },
   );
+
+  it.each(["名簿.csv", "ก.csv", "Анна.csv"])(
+    "keeps the whole short name %s",
+    async (name) => {
+      view = withFile({ name });
+      await open();
+      expect(screen.getByText(name)).toBeDefined();
+    },
+  );
+
+  it("removes direction marks and line breaks from a file name", async () => {
+    view = withFile({ name: "people\u202Evsc.exe\n.csv" });
+    await open();
+    expect(screen.getByText("peoplevsc.exe.csv")).toBeDefined();
+  });
+
+  it.each([
+    "รายชื่อเดือนพฤษภาคม-รายชื่อเดือนพฤษภาคม-รายชื่อเดือนพฤษภาคม.csv",
+    "people-of-the-spring-conference-in-may-2026.csv",
+  ])("shortens %s until the reader asks for the whole name", async (name) => {
+    view = withFile({ name });
+    await open();
+    expect(screen.queryByText(name)).toBeNull();
+    await press("Show full file name");
+    expect(screen.getByText(name)).toBeDefined();
+    await pass(10_000);
+    expect(screen.getByText(name)).toBeDefined();
+    await press("Shorten file name");
+    expect(screen.queryByText(name)).toBeNull();
+  });
 
   it("shows no value of the former answer once values are hidden", async () => {
     view = withFile();

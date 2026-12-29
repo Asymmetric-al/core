@@ -1,3 +1,5 @@
+import { importProfiles } from "@asym/lib/import/profiles";
+import type { ImportProfiles } from "@asym/lib/import/profiles";
 import { isCountry, offeredBlankTokens } from "@asym/lib/import/cells";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
@@ -32,10 +34,15 @@ import type {
   MadeDecision,
   ReviewCaller,
 } from "./import-commands";
-import { resultOf } from "./import-list-words";
+import { LIST_WORDS, resultOf } from "./import-list-words";
 import { createFileRecords } from "./import-file-records";
 import type { FileSheet, StoredFile } from "./import-file-records";
-import { holdsSheets, openCleanFile, readFileStart } from "./import-files";
+import {
+  holdsSheets,
+  openCleanFile,
+  readFileStart,
+  tooManyRows,
+} from "./import-files";
 import type { FileStart } from "./import-files";
 import {
   blockingFields,
@@ -118,7 +125,7 @@ import {
   WITHHELD_ROW_WORDS,
 } from "./import-words";
 import type { ProtectedColumn } from "./import-words";
-import { OUTCOMES } from "./outcome-codes";
+import { OUTCOMES, rowLimitReason } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import { REVIEW_GROUPS, ROW_CHOICES } from "./plan-groups";
 import type { ReviewGroup, RowChoice } from "./plan-groups";
@@ -391,6 +398,8 @@ interface SourcesView {
 }
 
 export interface ImportView {
+  readonly startedBy: string;
+  readonly followOnly: boolean;
   readonly outcome: "found";
   readonly id: string;
   readonly name: string;
@@ -446,6 +455,7 @@ export interface ImportView {
   readonly prepared:
     | {
         readonly file: FileView | undefined;
+        readonly maySeeFileName: boolean;
         readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
         readonly mapping: MappingView | undefined;
@@ -646,8 +656,9 @@ const outcomeAdvice = (code: OutcomeCode): Advice => ({
 });
 
 function stateOf(
-  { state, type, sheets, stopped, rowCount }: StoredFile,
+  { state, type, sheets, stopped, rowCount, profile }: StoredFile,
   isReading: boolean,
+  profiles: ImportProfiles,
 ): Pick<FileView, "state" | "advice" | "readAgain" | "otherSeparator"> {
   const nothing = { readAgain: false, otherSeparator: false };
 
@@ -686,6 +697,19 @@ function stateOf(
       ...nothing,
       state: "stopped",
       advice: FILE_STATE_WORDS.emptySheet,
+    };
+  }
+
+  if (stopped === "rows_exceeded") {
+    const { bounds } = profiles.exact(profile.id, profile.version);
+
+    return {
+      ...nothing,
+      state: "stopped",
+      advice: {
+        happened: rowLimitReason(bounds.maxRows),
+        nextStep: OUTCOMES.rows_exceeded.nextStep,
+      },
     };
   }
 
@@ -772,13 +796,14 @@ function fileView(
   isReading: boolean,
   mapping: ImportMapping | null,
   dataRows: number | undefined,
+  profiles: ImportProfiles,
 ): FileView {
   const { id, separator, sheets, sheet, rowCount } = file;
 
   return {
     id,
     readRevision: z.int().positive().parse(file.readRevision),
-    ...stateOf(file, isReading),
+    ...stateOf(file, isReading, profiles),
     separator,
     sheets: sheets ?? [],
     sheet,
@@ -1311,6 +1336,7 @@ const confirmWords = (people: NonNullable<FoundImport["people"]>) =>
 
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
+  profiles = importProfiles,
   access,
   registry,
   openReview = openImportReview,
@@ -1631,7 +1657,11 @@ export function createImportQueries({
 
   const notWrittenFor = async (
     subject: AccessSubject,
-    { import: record, mapping, left_out_fields: recorded }: FoundImport,
+    {
+      import: record,
+      confirmationMapping: mapping,
+      left_out_fields: recorded,
+    }: FoundImport,
   ): Promise<
     Pick<ImportView, "cannotConfirm" | "notWritten"> & NotEditable
   > => {
@@ -1705,9 +1735,12 @@ export function createImportQueries({
       ? await owners?.ministryCountry?.(subject)
       : undefined;
 
+    const showFileName = await maySeeFileName(subject);
+
     return {
+      maySeeFileName: showFileName,
       hasFile: file !== undefined,
-      fileName: file && (await maySeeFileName(subject)) ? file.name : null,
+      fileName: file && showFileName ? file.name : null,
       mapping:
         mapping === null
           ? undefined
@@ -1890,9 +1923,8 @@ export function createImportQueries({
       plan.needsFixing === 0 &&
       plan.groups.needs_decision === 0;
 
-    const mayRun = ready
-      ? await decide(subject, { key: "imports.run" })
-      : undefined;
+    const run = await decide(subject, { key: "imports.run" });
+    const mayRun = ready ? run : undefined;
 
     const { fields, locked, ...left } = await notWrittenFor(subject, found);
 
@@ -1922,10 +1954,7 @@ export function createImportQueries({
     const filing = await filingState(caller, record);
     const possibleEnd = endFor(record);
 
-    const mayEnd =
-      possibleEnd === undefined
-        ? undefined
-        : await decide(subject, { key: "imports.run" });
+    const mayEnd = possibleEnd === undefined ? undefined : run;
 
     if (
       filing !== true &&
@@ -1954,6 +1983,7 @@ export function createImportQueries({
                 (mapping === null
                   ? undefined
                   : file.headerCounts[mapping.headerRow]),
+              profiles,
             ),
           sources,
         }
@@ -1963,6 +1993,8 @@ export function createImportQueries({
       outcome: "found",
       id: record.id,
       name: record.name,
+      startedBy: found.started_by_name ?? LIST_WORDS.noStarterName,
+      followOnly: !prepares && !run.allowed && run.reason === "not_held",
       kind: { kind, label: KIND_WORDS[kind] },
       status: { code: status, label: STATUS_WORDS[status] },
       revision: record.revision,
@@ -2010,10 +2042,11 @@ export function createImportQueries({
       end: mayEnd?.allowed === true ? possibleEnd : undefined,
       endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
       overrides:
-        mapping === null
+        mapping === null || !prepares
           ? []
           : overridesView(mapping, subject.personId, prepared?.mapping),
-      leftOut: mapping === null ? [] : leftOutView(mapping, prepares),
+      leftOut:
+        mapping === null || !prepares ? [] : leftOutView(mapping, prepares),
       notWritten: left.notWritten,
       cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
       prepared,
@@ -2106,10 +2139,20 @@ export function createImportQueries({
         return refuse("changed_elsewhere");
       }
 
-      const file = await openCleanFile(owners, found.file, []);
+      const file = await openCleanFile(
+        owners,
+        found.file,
+        [],
+        undefined,
+        profiles,
+      );
 
       if ("outcome" in file) {
         return file;
+      }
+
+      if (file.stored.stopped === "rows_exceeded") {
+        return tooManyRows(file);
       }
 
       if (!holdsSheets(file)) {

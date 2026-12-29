@@ -8,6 +8,7 @@ import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 export const SCHEMA_WIDE_SUITES = Object.freeze([
+  "tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2251/rls-posture.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts",

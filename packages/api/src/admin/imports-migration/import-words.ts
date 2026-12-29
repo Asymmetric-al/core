@@ -463,6 +463,8 @@ export const FILE_WORDS = {
   formulasNextStep:
     "To import the results, copy the column in Excel and paste it as values.",
   hiddenName: "File name hidden",
+  showFullName: "Show full file name",
+  shortenName: "Shorten file name",
   checking: "We're checking your file. This page will show it soon.",
   nameRow: "Which row names your columns?",
   nameRowNote: "Rows above it are left out. Long numbers are hidden here.",
@@ -787,6 +789,8 @@ export const RESULT_WORDS = {
 } as const;
 
 export const PAGE_WORDS = {
+  followOnly:
+    "You can follow this import. Preparing and confirming need Data Tools Manage access.",
   hiddenName: "Import name hidden",
   hiddenValues: "Values hidden",
   loading: "Loading this import…",
@@ -1036,8 +1040,12 @@ const fileSize = (bytes: number): string => {
 
 export const sizeLimit = (bytes: number): string => `Up to ${fileSize(bytes)}`;
 
-export const sizeLimits = (bytes: number, excelBytes: number): string =>
-  `${sizeLimit(bytes)}. Excel files up to ${fileSize(excelBytes)}.`;
+export const sizeLimits = (
+  bytes: number,
+  excelBytes: number,
+  rows: number,
+): string =>
+  `${sizeLimit(bytes)}. Excel files up to ${fileSize(excelBytes)}. Up to ${whole(rows)} rows below the header row.`;
 
 export const formulasFound = (count: number): string =>
   `${count === 1 ? "1 cell holds" : `${whole(count)} cells hold`} a formula. We import the formula, not its result.`;

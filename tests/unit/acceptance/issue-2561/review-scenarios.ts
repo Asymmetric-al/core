@@ -91,7 +91,13 @@ const nextEvent = ({ planBox }: Stage) => {
 export function describeReview(
   title: string,
   makeWorld: () => Promise<World> | World,
-  { files }: { readonly files: number },
+  {
+    files,
+    verify,
+  }: {
+    readonly files: number;
+    readonly verify?: (id: string) => Promise<void>;
+  },
 ) {
   describe(title, () => {
     let world: World;
@@ -823,6 +829,95 @@ export function describeReview(
           status: { code: "needs_attention" },
           outcomes: { written: 2, notWritten: 0 },
         });
+      });
+
+      it("recounts without a closed email field and keeps the checked total for the next reader", async () => {
+        const s = stage(world);
+        const line = "Ana,Reyes,ana@example.org,";
+
+        const { id } = await toReview(
+          s,
+          ["First name,Last Name,Email,Other", line, line].join("\n"),
+          1,
+        );
+
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+        });
+        s.answers.mayEdit = (field) => field !== "email";
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 2 people",
+        });
+        await verify?.(id);
+        s.answers.mayEdit = undefined;
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+        });
+      });
+
+      it("keeps checked counts equal to the live rows through decisions, edits and a new check", async () => {
+        const { s, id } = await reviewed(["Mailbox", "Fresh", "Bare"]);
+
+        const check = async () => {
+          const record = await readImport(s, id);
+          const revision = record.plan?.revision;
+
+          for (const group of REVIEW_GROUPS) {
+            const rows = await numbersIn(s, id, group, revision);
+            expect(record.plan?.groups[group], group).toBe(rows.length);
+          }
+
+          await verify?.(id);
+
+          return record;
+        };
+
+        await check();
+        saved(
+          await s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
+        );
+        await check();
+        const [left] = await allRows(s, id, { group: "left_out" });
+        saved(
+          await s.commands.decideRow(
+            s.caller(),
+            oneRow(id, 2, "add_as_new", left?.decision?.id),
+          ),
+        );
+        const decided = await check();
+
+        const edit = async (record: typeof decided, changes: JsonObject) => {
+          const request = { ...target(record), planRevision: 1, ...changes };
+          saved(await s.commands.editRows(s.caller(), request));
+
+          return { current: await check(), operation: request.operationId };
+        };
+
+        const excluded = await edit(decided, { action: "exclude", row: 4 });
+
+        const restored = await edit(excluded.current, {
+          action: "restore",
+          row: 4,
+        });
+
+        const fix = {
+          action: "fix",
+          row: 4,
+          column: 2,
+          seen: "",
+          value: "Reyes",
+        };
+
+        const fixed = await edit(restored.current, fix);
+
+        const undone = await edit(fixed.current, {
+          action: "undo",
+          undoOperationId: fixed.operation,
+        });
+
+        const again = await edit(undone.current, fix);
+        await checkRows(s, target(again.current));
+        expect((await check()).plan?.revision).toBe(2);
       });
 
       it("lets a decision be changed until Confirm", async () => {

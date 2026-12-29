@@ -208,6 +208,8 @@ const fileSchema = z.object({
 export type FileAnswer = z.output<typeof fileSchema>;
 
 export const importAnswer = z.object({
+  startedBy: z.string(),
+  followOnly: z.boolean(),
   id: z.guid(),
   hidden: z.boolean(),
   name: z.string().nullable(),
@@ -290,6 +292,7 @@ export const importAnswer = z.object({
     .nullable(),
   prepared: z
     .object({
+      maySeeFileName: z.boolean().optional(),
       file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
       fields: z.array(

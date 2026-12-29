@@ -299,9 +299,12 @@ describe("#2557 import routes", () => {
           text: "Unicode (UTF-8)",
         },
       });
+      const anyText: unknown = expect.any(String);
+      const anyNumber: unknown = expect.any(Number);
+
       expect(answer.prepared?.mapping).toMatchObject({
-        fileId: expect.any(String),
-        version: expect.any(Number),
+        fileId: anyText,
+        version: anyNumber,
       });
       expect(JSON.stringify(answer)).not.toContain(FILE_NAME);
     };

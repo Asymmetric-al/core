@@ -84,6 +84,7 @@ export interface CrmTimelineEntry {
   dateKind?: "started";
   title: string;
   description: string | null;
+  authorName?: string;
   amountCents: number | null;
   currencyCode: string | null;
   /** A gift's payment state; only "completed" is money received. Null otherwise. */

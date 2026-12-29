@@ -57,6 +57,7 @@ import {
 } from "./people";
 import type { KindName } from "./people";
 import { describeReview } from "./review-scenarios";
+import { pendingDataToolsWrappers } from "../shared/data-tools-commands";
 import { withAccents } from "../shared/with-accents";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -135,7 +136,21 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     await Promise.all([db.end(), first.end(), second.end()]);
   });
 
-  describeReview("the shared scenarios", makeWorld, { files: 5 });
+  const verify = async (id: string) => {
+    const { rows } = await db.query(
+      `select c.people = tenant_guard.count_writable_import_people(i, '{}') as same,
+              c.revision = i.revision as current,
+              c.plan_revision = i.plan_revision as checked
+         from public.imports_migration_imports i
+         join public.imports_migration_review_counts c on (c.tenant_id,c.environment,c.import_id) = (i.tenant_id,i.environment,i.id)
+        where i.id = $1`,
+      [id],
+    );
+
+    expect(rows).toEqual([{ same: true, current: true, checked: true }]);
+  };
+
+  describeReview("the shared scenarios", makeWorld, { files: 5, verify });
 
   const attempt = async (sql: string, values: unknown[] = []) => {
     await db.query("begin");
@@ -400,6 +415,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         plan: { groups: { left_out: 1, new: 0 } },
       });
 
+      await verify(id);
       const seen = { p_seen_decision: await lastDecision(id) };
 
       await expect(
@@ -408,6 +424,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
           decide(member, id, seen),
         ),
       ).resolves.toMatchObject([RECORDED, CHANGED]);
+      await verify(id);
     });
 
     it("two people and one reason: the second one takes only what is left", async () => {
@@ -782,7 +799,13 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     for (const schema of ["public", "tenant_guard"]) {
       expect(
         functions.filter((fn) => fn.schema === schema).map((fn) => fn.name),
-      ).toEqual(expected);
+      ).toEqual(
+        schema === "public"
+          ? expected.filter(
+              (name) => !pendingDataToolsWrappers.has(`public.${name}`),
+            )
+          : expected,
+      );
     }
 
     for (const { schema, name, args } of functions) {

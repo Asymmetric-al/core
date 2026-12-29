@@ -22,6 +22,7 @@ import {
   shownImport,
   STAMPED,
   stagedImport,
+  withoutIds,
 } from "./harness";
 import { NEVER_ISSUED_SSN } from "./values";
 
@@ -389,7 +390,7 @@ describe("doubtful columns", () => {
       happened: "Row 3 holds a value that looks like a card number.",
       nextStep: "Leave this column out unless you know it's something else.",
     });
-    expect(JSON.stringify(mapping)).not.toContain("1111");
+    expect(withoutIds(JSON.stringify(mapping))).not.toContain("1111");
     await expect(confirmWith(world, record)).resolves.toMatchObject(
       refusedWith("column_doubtful"),
     );
@@ -428,6 +429,11 @@ describe("doubtful columns", () => {
       at: STAMPED,
       yours: true,
     });
+    world.take("imports.prepare");
+    world.take("imports.run");
+    await expect(
+      world.queries.readImport(world.caller(), id),
+    ).resolves.toMatchObject({ followOnly: true, overrides: [] });
   });
 
   it("keeps the stored reason with its author and time when asked to, and nothing else for it", async () => {

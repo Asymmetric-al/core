@@ -30,6 +30,7 @@ import {
   PERSON,
   preparedOf,
 } from "../unit/acceptance/issue-2560/harness";
+import { VALUES_TAB } from "./fixtures/data-tools-scenario";
 import { openAs } from "./helpers/data-tools";
 import { checkPartCors } from "./helpers/import-part-cors";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
@@ -1316,6 +1317,34 @@ test("waits for the File safety check, and asks about the letters before the col
   expect(imports().failures).toEqual([]);
 });
 
+test("explains how to split a file with too many rows", async ({ page }) => {
+  test.setTimeout(900_000);
+  await startImport(page);
+  await expect(
+    page.getByText(/Up to 100,000 rows below the header row/),
+  ).toBeVisible();
+  const content = `First name,Last name\n${"Ana,Reyes\n".repeat(100_010)}`;
+  await input(page).setInputFiles(csv("people.csv", content));
+  await expect(
+    page.getByText(
+      "This file has more than 100,000 rows below the header row.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "Split the list into smaller files without splitting up households.",
+    ),
+  ).toBeVisible();
+  await expect(step(page, "Columns")).toContainText("Not yet");
+  await expect(button(page, "Choose another file")).toBeVisible();
+  await page.addStyleTag({
+    content:
+      '.tsqd-parent-container, [aria-label^="Open TanStack Devtools"] { display: none !important; }',
+  });
+  await picture(page, "too-many-rows");
+  expect(imports().failures).toEqual([]);
+});
+
 test("keeps a harmful file on the page with one next step, and takes another one", async ({
   page,
 }) => {
@@ -2022,3 +2051,70 @@ for (const width of [1280, 768, 320]) {
     await expect(button(page, "Add 2 people")).toBeVisible();
   });
 }
+
+test("follows an import after a change of access and expands a long file name", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const name = "รายชื่อผู้สนับสนุนเดือนพฤษภาคม-รายชื่อผู้สนับสนุน-2026.csv";
+
+  const line =
+    "You can follow this import. Preparing and confirming need Data Tools Manage access.";
+
+  await startImport(page);
+  await expect(page.getByText(line)).toHaveCount(0);
+  await giveFile(page, name, FILE);
+
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const show = button(page, "Show full file name");
+    await expect(show).toBeVisible();
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+    await show.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await check(page);
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await shot(page, `2566-name-${width}`);
+    await button(page, "Shorten file name").click();
+  }
+
+  await confirmEach(page, "Row 2");
+  await expect(button(page, "Add 3 people")).toBeVisible();
+  await imports().follow();
+  await page.reload();
+  await expect(page.getByText(line)).toBeVisible();
+  await expect(page.getByText("Started by Grace Field")).toBeVisible();
+  await expect(groupCount(page, "New")).toHaveText("New3");
+  await expect(button(page, "Add 3 people")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^New3/ })).toHaveCount(0);
+  expect(await page.content()).not.toMatch(/รายชื่อ|ana@example|Shoe size/);
+
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await check(page);
+    await shot(page, `2566-follow-${width}`);
+  }
+
+  await press(page, button(page, "Request access"));
+  await expect(page.getByText("Your request was sent.").first()).toBeVisible();
+  const importUrl = page.url();
+  await page.goto(tenantPath(TENANTS.demo, VALUES_TAB.href));
+  await expect(
+    page.getByRole("list", { name: "Requests" }).getByRole("listitem"),
+  ).toHaveText(["Request Data Tools Manage access"]);
+
+  await page.goto(importUrl);
+  await expect(page.getByText(line)).toBeVisible();
+  await imports().rightsUnavailable();
+  await press(page, button(page, "Request access"));
+  await expect(
+    page
+      .locator("main")
+      .getByText("We couldn't send your request. Try again in a few minutes."),
+  ).toBeVisible();
+  await imports().grantManage();
+  await press(page, button(page, "Request access"));
+  await expect(button(page, "Add 3 people")).toBeVisible();
+  await expect(page.getByText("Your request was sent.")).toHaveCount(0);
+});

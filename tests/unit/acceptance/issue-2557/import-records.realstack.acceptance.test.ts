@@ -16,6 +16,8 @@ import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { comma, d17Profile, sourceOf } from "../issue-2083/fixtures";
+import { giveImportRights } from "../issue-2543/import-rights";
+import { linkRecord } from "../issue-2562/list-real-world";
 import { readPhase30Contract } from "../issue-2546/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { change } from "../issue-2552/harness";
@@ -468,7 +470,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     expect(rows).toEqual([
       { holder: "anon", callable: 0, exposed: 0, functions: 48 },
-      { holder: "authenticated", callable: 48, exposed: 24, functions: 48 },
+      { holder: "authenticated", callable: 44, exposed: 20, functions: 48 },
       { holder: "service_role", callable: 0, exposed: 0, functions: 48 },
     ]);
   });
@@ -722,7 +724,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       plan_sha256: plan.content_sha256,
       schema_version: 3,
       profile_id: "staff-import",
-      profile_version: "3",
+      profile_version: "4",
       mapped_fields: [
         { column: 1, field: "first_name" },
         { column: 2, field: "last_name" },
@@ -1088,6 +1090,173 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     ).resolves.toBe("23514");
   });
 
+  it("projects only safe details for a follower, even through direct reads", async () => {
+    const { world, id, member: starter } = await confirmed();
+    await expect(addOutcome(id, world.A, 3)).resolves.toBe("");
+    await db.query(
+      "update public.profiles set display_name = 'Grace Field' where user_id = $1",
+      [starter.user],
+    );
+    await world.endAssignment(world.A);
+    const member = await addMember(db, world.A);
+    await giveImportRights(db, member.user, world.A, ["imports.view"]);
+
+    const read = async (name: string, args: Arguments = {}) =>
+      await callAs(db, member, name, {
+        p_tenant_id: world.A,
+        p_import_id: id,
+        ...args,
+      });
+
+    await db.query(
+      `insert into public.imports_migration_left_out_fields
+         (tenant_id, environment, import_id, field_key, reason_code, retention_class)
+       values ($1, 'preview', $2, 'employer', 'confirmer_cannot_edit', 'run_evidence')`,
+      [world.A, id],
+    );
+    const summary = await read("read_data_import");
+
+    const details = z
+      .object({ data: z.object({ import: z.record(z.string(), z.unknown()) }) })
+      .parse(summary);
+
+    expect
+      .soft(Object.keys(details.data.import).sort())
+      .toEqual([
+        "checking_revision",
+        "checking_started_at",
+        "checking_stopped",
+        "confirmed_at",
+        "edited_plan_revision",
+        "fill_in_count",
+        "filled_in_count",
+        "finished_at",
+        "handed_out_to",
+        "held_count",
+        "id",
+        "importing_stopped",
+        "kept_count",
+        "kept_outcome_count",
+        "kept_saved_count",
+        "kind",
+        "left_out_count",
+        "moved_to_kept_count",
+        "name",
+        "needs_decision_count",
+        "needs_fixing_count",
+        "new_count",
+        "no_change_count",
+        "not_filled_in_count",
+        "not_written_count",
+        "part_saved",
+        "plan_revision",
+        "replaced_counts",
+        "revision",
+        "row_count",
+        "status",
+        "tenant_id",
+        "update_count",
+        "updated_at",
+        "written_count",
+      ]);
+    expect.soft(summary).toMatchObject({ data: { left_out_fields: [] } });
+    await expect
+      .soft(
+        read("count_data_import_people", { p_left_out_fields: ["first_name"] }),
+      )
+      .resolves.toMatchObject({ code: "42501" });
+    await expect(
+      read("count_data_import_people", { p_left_out_fields: [] }),
+    ).resolves.toMatchObject({ data: { outcome: "found" } });
+    expect(summary).toMatchObject({
+      data: {
+        outcomes: { no_result: 0, partly_saved: 0 },
+        started_by_name: "Grace Field",
+        mapping: null,
+        import: { row_count: 3 },
+      },
+    });
+    const file = await read("read_data_import_file");
+    expect(file).toMatchObject({
+      data: { file: { state: "clean", row_count: 5 } },
+    });
+    const plan = await read("read_data_import_plan", { p_plan_revision: 1 });
+    expect(plan).toMatchObject({ data: { outcome: "found", content: null } });
+    const page = { p_after_row: 0, p_limit: 10 };
+    const problems = await read("read_data_import_problems", page);
+
+    const outcomes = await read("read_data_import_outcomes", {
+      ...page,
+      p_outcome: "added",
+    });
+
+    expect(outcomes).toEqual({
+      data: { outcome: "found", rows: [{ ordinal: 3, code: null }] },
+    });
+
+    for (const answer of [summary, file, plan, problems, outcomes]) {
+      expect(answer).toMatchObject({ data: { outcome: "found" } });
+      expect(JSON.stringify(answer)).not.toMatch(
+        /people of may|Shoe size|First name|Reyes|ana@example|samples|sourceRef/,
+      );
+    }
+
+    await giveImportRights(db, member.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    const runner = await read("read_data_import");
+    expect.soft(runner).toMatchObject({ data: { left_out_fields: [] } });
+
+    const slim = z.object({
+      data: z.object({
+        mapping: z.strictObject({
+          confirmed: z.literal(true),
+          columns: z
+            .array(z.strictObject({ field: z.string().nullable() }))
+            .min(1),
+        }),
+      }),
+    });
+
+    expect.soft(slim.safeParse(runner).success).toBe(true);
+    await expect
+      .soft(read("read_data_import_plan", { p_plan_revision: 1 }))
+      .resolves.toEqual({ data: { outcome: "found", content: null } });
+    await expect(
+      read("count_data_import_people", { p_left_out_fields: ["first_name"] }),
+    ).resolves.toMatchObject({ data: { outcome: "found" } });
+    await giveImportRights(db, member.user, world.A, ["imports.prepare"]);
+    await expect(read("read_data_import")).resolves.toMatchObject({
+      data: { import: { file_name: null } },
+    });
+    expect(JSON.stringify(await read("read_data_import_file"))).not.toContain(
+      "people of may",
+    );
+    await db.query(
+      "update public.profiles set display_name=null,full_name=null,first_name=null,last_name=null where user_id=$1",
+      [starter.user],
+    );
+    await expect
+      .soft(read("read_data_import"))
+      .resolves.toMatchObject({ data: { started_by_name: null } });
+    await db.query(
+      "update public.profiles set display_name='Grace Field' where user_id=$1",
+      [starter.user],
+    );
+    await linkRecord(db, world.A, starter.user, "restricted");
+    await expect(read("read_data_import")).resolves.toMatchObject({
+      data: { started_by_name: null },
+    });
+    await db.query(
+      "update public.profiles set display_name=null,full_name=null,first_name=null,last_name=null where user_id=$1",
+      [starter.user],
+    );
+    await expect(read("read_data_import")).resolves.toMatchObject({
+      data: { started_by_name: null },
+    });
+  });
+
   it("answers a problem row without the value of a cell", async () => {
     const world = await realWorld(db);
     await turnOn(world);
@@ -1103,6 +1272,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([{ holds: true }]);
+    await giveImportRights(db, world.staffOf(world.A).user, world.A, [
+      "imports.view",
+    ]);
     await expect(
       callAs(db, world.staffOf(world.A), "read_data_import_problems", {
         p_tenant_id: world.A,

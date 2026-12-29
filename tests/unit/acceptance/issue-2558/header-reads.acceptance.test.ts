@@ -111,16 +111,21 @@ describe("#2558 what the background read finds below each possible row of names"
           : "\n".repeat(1_150_000);
 
       const row = kind === "wide" ? 4 : 1_150_001;
+
+      const headerRead: unknown = expect.arrayContaining([
+        expect.objectContaining({ row, rowCount: 1 }),
+      ]);
+
+      const firstRow: unknown = expect.arrayContaining([
+        expect.objectContaining({ row, cells: ["Name", "Email"] }),
+      ]);
+
       const opened = await openFile(`${prefix}Name,Email\nAda,a@example.org\n`);
       await expect(readFacts(opened)).resolves.toMatchObject({
-        headerReads: expect.arrayContaining([
-          expect.objectContaining({ row, rowCount: 1 }),
-        ]),
+        headerReads: headerRead,
       });
       await expect(readFileStart(opened, ",")).resolves.toMatchObject({
-        rows: expect.arrayContaining([
-          expect.objectContaining({ row, cells: ["Name", "Email"] }),
-        ]),
+        rows: firstRow,
       });
       await expect(
         readHeadings(opened, { separator: ",", headerRow: row }, 2),
@@ -164,21 +169,26 @@ describe("#2558 what the background read finds below each possible row of names"
       });
     };
 
+    const fits: unknown = expect.arrayContaining([
+      expect.objectContaining({ row: 1, rowCount: 4 }),
+    ]);
+
+    const nextRowFits: unknown = expect.arrayContaining([
+      { row: 1, code: "rows_exceeded" },
+      expect.objectContaining({ row: 2, rowCount: 4 }),
+    ]);
+
     await expect(readAtLimit(4)).resolves.toMatchObject({
       rowCount: 5,
-      headerReads: expect.arrayContaining([
-        expect.objectContaining({ row: 1, rowCount: 4 }),
-      ]),
+      headerReads: fits,
     });
     await expect(readAtLimit(5)).resolves.toMatchObject({
       rowCount: 6,
-      headerReads: expect.arrayContaining([
-        { row: 1, code: "file_over_limits" },
-        expect.objectContaining({ row: 2, rowCount: 4 }),
-      ]),
+      headerReads: nextRowFits,
     });
-    await expect(readAtLimit(14)).resolves.toMatchObject({
-      code: "file_over_limits",
+    await expect(readAtLimit(14)).resolves.toEqual({
+      outcome: "refused",
+      code: "rows_exceeded",
     });
   });
 
