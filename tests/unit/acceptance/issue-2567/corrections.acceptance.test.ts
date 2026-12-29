@@ -200,15 +200,18 @@ test("Prepare alone can review and fix a known draft but cannot confirm or read 
     prepared: { hasFile: true },
     confirm: undefined,
   });
+
+  const theRowToRepair: unknown = expect.arrayContaining([
+    expect.objectContaining({
+      row: 5,
+      repairs: [
+        { column: 2, label: "Last name", code: "missing_value", value: "" },
+      ],
+    }),
+  ]);
+
   await expect(s.queries.readRows(s.caller(), read)).resolves.toMatchObject({
-    rows: expect.arrayContaining([
-      expect.objectContaining({
-        row: 5,
-        repairs: [
-          { column: 2, label: "Last name", code: "missing_value", value: "" },
-        ],
-      }),
-    ]),
+    rows: theRowToRepair,
   });
 
   for (const caller of [s.caller(s.world.B), s.caller()]) {

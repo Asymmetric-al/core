@@ -936,7 +936,8 @@ function recordRows(
 export const hasCorrections = (plan: Plan) =>
   [...plan.rows.values()].some(
     ({ content }) =>
-      content.correction?.excluded || content.correction?.applied?.length,
+      content.correction?.excluded === true ||
+      (content.correction?.applied?.length ?? 0) > 0,
   );
 
 function sourceOf({ row, mappings, plans }: Reviewed): Json {
