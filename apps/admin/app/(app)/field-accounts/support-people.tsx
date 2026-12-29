@@ -8,7 +8,7 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import { UserPlus } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -210,32 +210,53 @@ function PersonItem({
 }
 
 function usePeople(supportAssignmentId: string) {
+  const client = useQueryClient();
   const items = useRef<HTMLDivElement>(null);
   const [askingForMore, setAskingForMore] = useState(false);
 
   const query = useInfiniteQuery({
     queryKey: supportPeopleQueryKey(supportAssignmentId),
     initialPageParam: FIRST_PAGE,
-    queryFn: ({
+    queryFn: async ({
       pageParam,
       signal,
-    }: QueryFunctionContext<QueryKey, typeof FIRST_PAGE>) =>
-      loadSupportPeople(supportAssignmentId, pageParam, signal),
+    }: QueryFunctionContext<QueryKey, typeof FIRST_PAGE>) => {
+      try {
+        return await loadSupportPeople(supportAssignmentId, pageParam, signal);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          isNoAccess(error) &&
+          (pageParam === FIRST_PAGE ||
+            ("status" in error && error.status === 403))
+        ) {
+          return null;
+        }
+
+        throw error;
+      }
+    },
     getNextPageParam: (page) =>
-      page.hasMore ? page.people.at(-1)?.personId : undefined,
+      page?.hasMore ? page.people.at(-1)?.personId : undefined,
     gcTime: 0,
     retry: false,
   });
 
-  const noAccess = !askingForMore && isNoAccess(query.error);
+  const noAccess =
+    query.data?.pages.includes(null) ||
+    (!askingForMore && isNoAccess(query.error));
 
   const moreDisabled =
     query.isFetching || askingForMore || query.isRefetchError;
 
   const people: ObservedPerson[] = noAccess
     ? []
-    : (query.data?.pages.flatMap(({ people: named, observedAt }) =>
-        named.map((person) => ({ ...person, observedAt })),
+    : (query.data?.pages.flatMap(
+        (page) =>
+          page?.people.map((person) => ({
+            ...person,
+            observedAt: page.observedAt,
+          })) ?? [],
       ) ?? []);
 
   const askForMore = async () => {
@@ -246,13 +267,22 @@ function usePeople(supportAssignmentId: string) {
     setAskingForMore(true);
     const more = await query.fetchNextPage({ cancelRefetch: false });
 
-    if (isNoAccess(more.error)) {
+    const denied = more.data?.pages.at(-1) === null;
+
+    if (denied) {
+      client.setQueryData(supportPeopleQueryKey(supportAssignmentId), {
+        pageParams: [FIRST_PAGE],
+        pages: [null],
+      });
+    }
+
+    if (denied || isNoAccess(more.error)) {
       await query.refetch();
     }
 
     setAskingForMore(false);
 
-    return !more.isFetchNextPageError;
+    return !denied && !more.isFetchNextPageError;
   };
 
   return {
@@ -343,6 +373,11 @@ export function SupportPeople({
     showMore,
   } = usePeople(supportAssignmentId);
 
+  if (noAccess && (form || notice)) {
+    setForm(null);
+    setNotice("");
+  }
+
   const openForm: OpenForm = (event, next) => {
     if (event.currentTarget instanceof HTMLElement) {
       opener.current = event.currentTarget;
@@ -388,7 +423,7 @@ export function SupportPeople({
           Taking part and being able to look are two separate answers. Changing
           one never changes the other.
         </p>
-        <p role="status">{notice}</p>
+        <p role="status">{readable ? notice : null}</p>
       </div>
       <ReadState
         query={query}

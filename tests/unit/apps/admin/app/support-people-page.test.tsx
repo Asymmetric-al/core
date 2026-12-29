@@ -597,6 +597,11 @@ describe("AL-1137: who takes part and who may look", () => {
       participantId: id(9),
       endsAt: new Date(2099, 4, 1, 9).toISOString(),
     });
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "The end of Avery Stone’s association was set to the time you chose.",
+      ),
+    );
   });
 
   it("records an empty end with an unconfirmed start without claiming that the association ran", async () => {
@@ -844,7 +849,7 @@ describe("AL-1137: who takes part and who may look", () => {
     ]);
     expect(
       panel.getByText(
-        "Avery Stone is associated with this support balance. Avery Stone can use the Support Workspace.",
+        "An association was recorded for Avery Stone. Avery Stone was given access to the Support Workspace.",
       ),
     ).toBeTruthy();
     expect(panel.queryByRole("form")).toBeNull();
@@ -916,7 +921,7 @@ describe("AL-1137: who takes part and who may look", () => {
     press(panel, "Save");
     await expect(
       panel.findByText(
-        "Avery Stone is associated with this support balance. This person has no active missionary sign-in here, so access wasn’t given.",
+        "An association was recorded for Avery Stone. Access wasn’t given because this person had no active missionary sign-in here.",
       ),
     ).resolves.toBeTruthy();
     expect(view.container.textContent).not.toMatch(PROHIBITED);
@@ -943,6 +948,9 @@ describe("AL-1137: who takes part and who may look", () => {
     press(panel, "Save");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.startsAt).toBe(new Date(2099, 0, 1, 9).toISOString());
+    await panel.findByText(
+      "The start of Avery Stone’s association was set to the time you chose.",
+    );
   });
 
   it("marks each answer that is missing or wrong at its own control", async () => {
@@ -1206,7 +1214,9 @@ describe("AL-1137: who takes part and who may look", () => {
     people = () => says(peoplePage([person(1, "Avery Stone", takesPart())]));
     fireEvent.click(form.getByRole("button", { name: "Withdraw access" }));
     await expect(
-      panel.findByText("Avery Stone can’t use the Support Workspace any more."),
+      panel.findByText(
+        "Access to the Support Workspace was withdrawn from Avery Stone.",
+      ),
     ).resolves.toBeTruthy();
     expect(sent).toEqual([
       {
@@ -1269,6 +1279,38 @@ describe("AL-1137: who takes part and who may look", () => {
       expect(panel.getByRole("status").textContent).toBe(
         "Your earlier request for Avery Stone was recorded. Check the latest People & access list for current details.",
       );
+    },
+  );
+
+  it.each([
+    {
+      action: "Give access",
+      open: "Give access to Avery Stone",
+      access: "given",
+      grants: {},
+      current: NO_ACCESS,
+      receipt: "Avery Stone was given access to the Support Workspace.",
+    },
+    {
+      action: "Withdraw access",
+      open: "Withdraw access of Avery Stone",
+      access: "withdrawn",
+      grants: mayUse,
+      current: MAY_USE,
+      receipt:
+        "Access to the Support Workspace was withdrawn from Avery Stone.",
+    },
+  ] as const)(
+    "describes the applied $access change when the next read shows the opposite",
+    async ({ action, open, access, grants, current, receipt }) => {
+      people = () => says(peoplePage([person(1, "Avery Stone", grants)]));
+      const panel = await openPeople(show());
+      fireEvent.click(await panel.findByRole("button", { name: open }));
+      save = () => says(saved({ access }));
+      press(panel, action);
+      await waitFor(() => expect(panel.queryByRole("form")).toBeNull());
+      expect(panel.getByRole("status").textContent).toBe(receipt);
+      expect(panel.getByRole("listitem").textContent).toContain(current);
     },
   );
 
@@ -1406,7 +1448,9 @@ describe("AL-1137: who takes part and who may look", () => {
     save = () => says(saved({ access: "given" }));
     fireEvent.click(again);
     await expect(
-      panel.findByText("Avery Stone can use the Support Workspace."),
+      panel.findByText(
+        "Avery Stone was given access to the Support Workspace.",
+      ),
     ).resolves.toBeTruthy();
   });
 
@@ -1538,7 +1582,7 @@ describe("AL-1137: who takes part and who may look", () => {
   });
 
   it.each([
-    ["saved", "Avery Stone can use the Support Workspace."],
+    ["saved", "Avery Stone was given access to the Support Workspace."],
     ["refused", "It wasn’t saved"],
   ])(
     "takes no change while a save is running, so a person is %s under their own name",
@@ -1711,7 +1755,7 @@ describe("AL-1137: who takes part and who may look", () => {
       tick(panel, ASSOCIATED);
       press(panel, "Save");
       await expect(
-        panel.findByText(`${shown} is associated with this support balance.`),
+        panel.findByText(`An association was recorded for ${shown}.`),
       ).resolves.toBeTruthy();
     }
   });
@@ -1749,7 +1793,7 @@ describe("AL-1137: who takes part and who may look", () => {
     people = () => says({ error: "x" }, 503);
     press(panel, "Save");
     await expect(
-      panel.findByText("Avery Stone is associated with this support balance."),
+      panel.findByText("An association was recorded for Avery Stone."),
     ).resolves.toBeTruthy();
     expect(panel.getByText("Couldn’t refresh the people")).toBeTruthy();
     expect(panel.getByRole("listitem").textContent).toContain("Blake Reed");
@@ -1834,7 +1878,9 @@ describe("AL-1137: who takes part and who may look", () => {
     save = () => says(saved({ access: "given" }));
     people = () => says({ error: "x" }, 503);
     press(panel, "Give access");
-    await panel.findByText("Avery Stone can use the Support Workspace.");
+    await panel.findByText(
+      "Avery Stone was given access to the Support Workspace.",
+    );
 
     for (const name of [
       "Add a person",
@@ -1881,6 +1927,78 @@ describe("AL-1137: who takes part and who may look", () => {
     fireEvent.click(view.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(view.queryByText("Avery Stone")).toBeNull());
     expect(panel.getByText("You can’t see these people")).toBeTruthy();
+  });
+
+  it.each(["failed", "cancelled"])(
+    "keeps names and the open form hidden after a denied page and a %s reread",
+    async (outcome) => {
+      people = () => says(peoplePage([person(1, "Avery Stone", mayUse)], true));
+      const view = show();
+      const panel = await openPeople(view);
+      await panel.findByRole("listitem");
+      press(panel, "Withdraw access of Avery Stone");
+      await panel.findByRole("form");
+
+      const recovery = Promise.withResolvers<Response>();
+      people = (query) =>
+        query.has("before") ? says({ error: "x" }, 403) : recovery.promise;
+      press(panel, "Show more people");
+      await panel.findByText("You can’t see these people");
+      expect(panel.queryByRole("listitem")).toBeNull();
+      expect(panel.queryByRole("form")).toBeNull();
+      expect(view.container.textContent).not.toContain("Avery Stone");
+      expect(asked.filter((url) => url.startsWith(PEOPLE))).toHaveLength(3);
+
+      if (outcome === "cancelled") {
+        await act(() => client.cancelQueries());
+      } else {
+        recovery.resolve(Response.json({ error: "x" }, { status: 503 }));
+      }
+
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      people = () => says({ error: "x" }, 503);
+      await act(() => client.refetchQueries());
+      expect(panel.getByText("You can’t see these people")).toBeTruthy();
+      expect(view.container.textContent).not.toContain("Avery Stone");
+      expect(panel.queryByRole("button", { name: "Add a person" })).toBeNull();
+
+      people = () => says(peoplePage([person(2, "Blake Reed")]));
+      fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+      await waitFor(() =>
+        expect(panel.getByRole("listitem").textContent).toContain("Blake Reed"),
+      );
+      expect(panel.queryByRole("form")).toBeNull();
+      expect(view.container.textContent).not.toContain("Avery Stone");
+      expect(panel.getByRole("button", { name: "Add a person" })).toBeTruthy();
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it("drops a named receipt on denial and stays closed across a failed refresh", async () => {
+    people = () => says(peoplePage([person(1, "Avery Stone")]));
+    const view = show();
+    const panel = await openPeople(view);
+    await panel.findByRole("listitem");
+    press(panel, "Give access to Avery Stone");
+    save = () => says(saved({ access: "given" }));
+    press(panel, "Give access");
+    await waitFor(() =>
+      expect(panel.getByRole("status").textContent).toContain("Avery Stone"),
+    );
+    people = () => says({ error: "x" }, 403);
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await panel.findByText("You can’t see these people");
+    expect(view.container.textContent).not.toContain("Avery Stone");
+    people = () => says({ error: "x" }, 503);
+    await act(() => client.refetchQueries());
+    expect(panel.getByText("You can’t see these people")).toBeTruthy();
+    expect(view.container.textContent).not.toContain("Avery Stone");
+    people = () => says(peoplePage([person(2, "Blake Reed")]));
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(panel.getByRole("listitem").textContent).toContain("Blake Reed"),
+    );
+    expect(view.container.textContent).not.toContain("Avery Stone");
   });
 
   it("keeps pagination and changes locked until the full list refresh succeeds", async () => {
