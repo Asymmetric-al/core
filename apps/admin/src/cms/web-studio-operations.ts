@@ -238,6 +238,18 @@ export const WEB_STUDIO_OPERATIONS = [
     "site-presentations",
     "List available Sites",
   ),
+  operation(
+    "GET",
+    "/web-studio/folders",
+    "library-folders",
+    "Show the content folders",
+  ),
+  operation(
+    "POST",
+    "/web-studio/folders",
+    "library-folders",
+    "Change folders and file pages",
+  ),
 ];
 
 const operations = new Set(

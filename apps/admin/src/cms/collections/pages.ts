@@ -7,6 +7,7 @@ import {
 import { siteField } from "./site-field";
 import { pagesGeneratePreviewURL } from "../../cms-ui/web-studio/adapters/preview-url";
 import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-tabs";
+import { pagesBaseFilter } from "../folders/base-filter";
 import { pageEditor } from "../page-editor";
 import {
   coreRichTextDocumentSchema,
@@ -57,6 +58,7 @@ export const Pages: CollectionConfig = tenantScoped(
       beforeDelete: [keepPageChildren],
     },
     admin: {
+      baseFilter: pagesBaseFilter,
       defaultColumns: ["title", "slug", "family", "updatedAt"],
       useAsTitle: "title",
       preview: pagesGeneratePreviewURL,

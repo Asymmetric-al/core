@@ -1426,6 +1426,7 @@ function NativeCollectionEditor({
           ) : null}
 
           <div
+            data-inspector={workspace.inspectorOpen ? "open" : undefined}
             className={cn(
               "flex flex-col gap-6",
               workspace.inspectorOpen && "xl:flex-row xl:items-start",

@@ -35,6 +35,8 @@ const collectionContracts = [
   { slug: "navigation", versioned: false, authored: true },
   { slug: "forms", versioned: false, authored: true },
   { slug: "media", versioned: false, authored: true },
+  { slug: "library-folders", versioned: false, authored: false },
+  { slug: "library-placements", versioned: false, authored: false },
   { slug: "principal-links", versioned: false, authored: false },
 ];
 

@@ -278,6 +278,7 @@ export async function actorUpdate(
     depth: 0,
     draft,
     overrideAccess: false,
+    overrideLock: false,
     req,
     user: req.user,
   });
@@ -302,6 +303,7 @@ export async function actorDelete(
     id,
     collection,
     overrideAccess: false,
+    overrideLock: false,
     req,
     user: req.user,
   });

@@ -64,9 +64,11 @@ describe("Payload PostgreSQL schema", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("includes private save receipts in the generated schema without exposing a collection", () => {
+  it("includes private save receipts and folder audit in the generated schema without exposing collections", () => {
     expect(payload.db.tables.save_receipts).toBeDefined();
     expect(payload.collections).not.toHaveProperty("save_receipts");
+    expect(payload.db.tables.library_folder_audit).toBeDefined();
+    expect(payload.collections).not.toHaveProperty("library_folder_audit");
   });
 
   it("gives every table a key of one column, because Payload's development start cannot read a longer one", async () => {

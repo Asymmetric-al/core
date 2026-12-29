@@ -254,6 +254,53 @@ specific anonymous metadata or card. No public response may expose an original
 filename or source metadata, and no provider submission, crawl, index, rank,
 cache, share, refresh, or removal result is guaranteed by this local proof.
 
+### Content Library folders (D18)
+
+Ordinary **Pages** (`standard`) and **Articles** (`article`) can be organized
+into optional staff-only folders up to five levels deep plus derived
+**Unfiled**. Folders are strictly private to Web Studio: they never change
+`parentPage`, `slug`, navigation, publication status, page versions,
+`updated_at`, releases, release heads, or public output. Missionary and project
+pages stay outside folders.
+
+- **Data model:** Two hidden `cms` tables (`cms.library_folders` and
+  `cms.library_placements`), one append-only privacy-safe audit log
+  (`cms.library_folder_audit`, holding only IDs, counts, and action names—never
+  folder labels), and `cms.save_receipts.result` for idempotent command replay.
+  Payload’s built-in folder feature stays disabled in `4.0.0-beta.9`.
+- **Command boundary:** Every create, rename, folder move, item/bulk move
+  (1–100 items, all-or-none), removal preview, and safe removal runs through
+  `GET`/`POST /web-studio/api/web-studio/folders` inside one serialized
+  PostgreSQL transaction (`pg_advisory_xact_lock` per tenant and site) using
+  `overrideAccess: false` and `overrideLock: false`. Direct REST or Local API
+  writes against `library-folders` or `library-placements` are refused.
+- **Selected website:** Folders show and change the website chosen in Web
+  Studio. A command for another website answers `409` with `site_mismatch`
+  before anything is read. A folder address of another website answers like one
+  that does not exist, and the list shows all pages of the selected website.
+  Switching website loads the page again without the open folder.
+- **Many rows, one statement:** Moving 1–100 pages, and emptying a folder
+  before it is removed (its pages and its subfolders), each take one SQL
+  statement in `service-port.ts`, whatever the number of rows. Only one save
+  runs at a time per server, so one write per page would hold up everybody
+  else’s saves. These statements do not pass through Payload’s access rules.
+  They run after the checks, under the same lock, name the organization and the
+  website, and compare the number of changed rows with the expected one. If it
+  differs, nothing is kept and the person reads that the contents changed.
+- **On screen:** A page counts as **Unfiled** only when the server has said so.
+  Until then, or when the answer fails, the list shows “—” and offers no move.
+  The folder column starts closed while a website has no folder and remembers
+  the person’s choice. The page’s own folder stands beside the text from 1280
+  pixels with the inspector open, and below the text otherwise.
+- **Removal safety:** Removing a folder never deletes, trashes, or unpublishes
+  content. Direct items rehome to the parent folder (or **Unfiled**), immediate
+  subfolders move up one level, and sibling name collisions block removal until
+  resolved.
+- **Migration and rollback:** Applied by
+  `20261229_031500_al1376_content_library_folders` (expand-only, no Core
+  migration). Its guarded `down` migration runs only on a disposable database
+  while all folder tables are empty.
+
 ### Preparing forms in a draft
 
 Open **Forms**, choose the website and save a General inquiry or Resource

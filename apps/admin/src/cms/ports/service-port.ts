@@ -545,7 +545,12 @@ export async function readSitePresentation(
 export async function readReferenceTargets(
   req: PayloadRequest,
   tenant: string,
-  collection: "site-presentations" | "media" | "pages" | "forms",
+  collection:
+    | "site-presentations"
+    | "media"
+    | "pages"
+    | "forms"
+    | "library-folders",
   ids: readonly string[],
 ) {
   if (!isServicePortRequest(req)) {
@@ -563,9 +568,9 @@ export async function readReferenceTargets(
     req,
     overrideAccess: true,
     select:
-      collection === "pages" || collection === "forms"
-        ? { tenant: true, site: true }
-        : { tenant: true },
+      collection === "site-presentations" || collection === "media"
+        ? { tenant: true }
+        : { tenant: true, site: true },
     where: { and: [{ tenant: { equals: tenant } }, { id: { in: [...ids] } }] },
   });
 
@@ -701,9 +706,10 @@ export async function readStarterContracts(payload: BasePayload) {
 
 type WriteSession = {
   db: {
-    execute: (
-      query: ReturnType<typeof sql>,
-    ) => Promise<{ rows: readonly JsonBodyObject[] }>;
+    execute: (query: ReturnType<typeof sql>) => Promise<{
+      rows: readonly JsonBodyObject[];
+      rowCount?: number | null;
+    }>;
   };
 };
 
@@ -871,6 +877,311 @@ export async function insertSaveReceipt(
   if (rows.length !== 1) {
     throw new Error("Could not record the document save.");
   }
+}
+
+export type FolderReceiptCommand = {
+  tenant: string;
+  key: string;
+  actor: string;
+  operation: "create" | "update";
+  collection: "library-folders" | "library-placements";
+  documentId: string;
+  digest: string;
+  savedAt: string;
+  result: JsonBodyObject;
+};
+
+const folderReceiptSchema = z.object({
+  actor: z.string(),
+  digest: z.string(),
+  id: z.string(),
+  savedAt: z.coerce.date().transform((date) => date.toISOString()),
+  result: z.json().nullable(),
+});
+
+export async function lockFolderReceipt(
+  req: PayloadRequest,
+  { tenant, key }: { tenant: string; key: string },
+) {
+  const { db } = await saveTransaction(req);
+
+  const lock = await db.execute(
+    sql`select pg_try_advisory_xact_lock(hashtextextended(${`${tenant}:${key}`}, 0)) as acquired`,
+  );
+
+  if (lock.rows[0]?.acquired !== true) {
+    return "busy" as const;
+  }
+
+  const { rows } = await db.execute(sql`
+    select actor, content_digest as digest, document_id as id, saved_at as "savedAt", result
+      from cms.save_receipts
+     where tenant = ${tenant} and locale = 'en' and save_key = ${key}`);
+
+  return rows.length ? folderReceiptSchema.parse(rows[0]) : null;
+}
+
+export async function insertFolderReceipt(
+  req: PayloadRequest,
+  command: FolderReceiptCommand,
+) {
+  const { db } = await saveTransaction(req);
+
+  const {
+    tenant,
+    key,
+    actor,
+    operation,
+    collection,
+    documentId,
+    digest,
+    savedAt,
+    result,
+  } = command;
+
+  const { rows } = await db.execute(sql`
+    insert into cms.save_receipts (tenant, locale, save_key, actor, operation, collection, document_id, content_digest, saved_at, result)
+    values (${tenant}, 'en', ${key}, ${actor}, ${operation}, ${collection}, ${documentId}, ${digest}, ${savedAt}, ${JSON.stringify(result)}::jsonb)
+    on conflict do nothing returning save_key`);
+
+  if (rows.length !== 1) {
+    throw new Error("Could not record the folder change receipt.");
+  }
+}
+
+export async function lockFolderTree(
+  req: PayloadRequest,
+  scope: { tenant: string; site: string },
+) {
+  const { db } = await saveTransaction(req);
+
+  await db.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended('library_folders:' || ${scope.tenant}::text || ':' || ${scope.site}::text, 0))`,
+  );
+}
+
+export type FolderAuditEntry = {
+  tenant: string;
+  site: string;
+  actor: string;
+  commandKey: string;
+  action: "create" | "rename" | "move_folder" | "move_items" | "remove";
+  folderId: string | null;
+  fromParentId: string | null;
+  toParentId: string | null;
+  itemCount: number;
+  childFolderCount: number;
+  consequenceDigest: string | null;
+  revision: number | null;
+};
+
+export async function insertFolderAudit(
+  req: PayloadRequest,
+  entry: FolderAuditEntry,
+) {
+  const { db } = await saveTransaction(req);
+
+  await db.execute(sql`
+    insert into cms.library_folder_audit (
+      tenant, site_id, locale, actor, command_key, action,
+      folder_id, from_parent_id, to_parent_id,
+      item_count, child_folder_count, consequence_digest, revision
+    ) values (
+      ${entry.tenant}, ${entry.site}, 'en', ${entry.actor}, ${entry.commandKey}, ${entry.action},
+      ${entry.folderId}, ${entry.fromParentId}, ${entry.toParentId},
+      ${entry.itemCount}, ${entry.childFolderCount}, ${entry.consequenceDigest}, ${entry.revision}
+    )`);
+}
+
+type FolderRowsScope = { tenant: string; site: string };
+
+function isForeignKeyViolation(cause: unknown): boolean {
+  return errorText(cause).includes("code:23503");
+}
+
+async function countChangedRows(
+  req: PayloadRequest,
+  statement: ReturnType<typeof sql>,
+): Promise<number> {
+  const { db } = await saveTransaction(req);
+
+  try {
+    const { rowCount } = await db.execute(statement);
+
+    return rowCount ?? 0;
+  } catch (error) {
+    if (isForeignKeyViolation(error)) {
+      return 0;
+    }
+
+    throw error;
+  }
+}
+
+export async function placePages(
+  req: PayloadRequest,
+  {
+    tenant,
+    site,
+    pageIds,
+    folderId,
+  }: FolderRowsScope & {
+    pageIds: readonly string[];
+    folderId: string | null;
+  },
+): Promise<number> {
+  const pages = sql`${sql.param([...pageIds])}::uuid[]`;
+
+  return await countChangedRows(
+    req,
+    folderId === null
+      ? sql`
+        delete from cms.library_placements
+         where tenant = ${tenant} and site_id = ${site} and locale = 'en'
+           and page_id = any(${pages})`
+      : sql`
+        insert into cms.library_placements as placed (tenant, site_id, locale, page_id, folder_id)
+        select ${tenant}, ${site}::uuid, 'en', page_id, ${folderId}::uuid
+          from unnest(${pages}) as page_id
+        on conflict (page_id) do update
+           set folder_id = excluded.folder_id, updated_at = now()
+         where placed.tenant = excluded.tenant
+           and placed.site_id = excluded.site_id
+           and placed.locale = excluded.locale`,
+  );
+}
+
+type FolderContentsMove = FolderRowsScope & {
+  folderId: string;
+  destinationId: string | null;
+};
+
+export async function moveFolderPages(
+  req: PayloadRequest,
+  { tenant, site, folderId, destinationId }: FolderContentsMove,
+): Promise<number> {
+  return await countChangedRows(
+    req,
+    destinationId === null
+      ? sql`
+        delete from cms.library_placements
+         where tenant = ${tenant} and site_id = ${site} and locale = 'en'
+           and folder_id = ${folderId}`
+      : sql`
+        update cms.library_placements
+           set folder_id = ${destinationId}, updated_at = now()
+         where tenant = ${tenant} and site_id = ${site} and locale = 'en'
+           and folder_id = ${folderId}`,
+  );
+}
+
+export async function liftSubfolders(
+  req: PayloadRequest,
+  { tenant, site, folderId, destinationId }: FolderContentsMove,
+): Promise<number> {
+  return await countChangedRows(
+    req,
+    sql`
+      update cms.library_folders
+         set parent_id = ${destinationId}::uuid,
+             revision = revision + 1,
+             updated_at = now()
+       where tenant = ${tenant} and site_id = ${site} and locale = 'en'
+         and parent_id = ${folderId}`,
+  );
+}
+
+const folderLookupRowSchema = z.object({
+  id: z.string(),
+  site_id: z.string(),
+});
+
+const placementPageIdRowSchema = z.object({
+  page_id: z.string(),
+});
+
+export type FolderPlacementFilterLookup =
+  | { kind: "missing" }
+  | { kind: "folder"; siteId: string; pageIds: string[] }
+  | { kind: "unfiled"; siteId: string | null; filedPageIds: string[] };
+
+export async function readFolderPlacementPageIds(
+  req: PayloadRequest,
+  input: {
+    tenant: string;
+    site: string | null;
+    folderId: string;
+  },
+): Promise<FolderPlacementFilterLookup> {
+  const pool = readPayloadPgPool(req.payload);
+
+  if (!pool) {
+    return { kind: "missing" };
+  }
+
+  if (input.site !== null) {
+    const siteCheck = await pool.query(
+      "select id from cms.site_presentations where id = $1 and tenant = $2 limit 1",
+      [input.site, input.tenant],
+    );
+
+    if (siteCheck.rows.length === 0) {
+      return { kind: "missing" };
+    }
+  }
+
+  if (input.folderId === "unfiled") {
+    const result =
+      input.site === null
+        ? await pool.query(
+            "select page_id from cms.library_placements where tenant = $1 and locale = 'en'",
+            [input.tenant],
+          )
+        : await pool.query(
+            "select page_id from cms.library_placements where tenant = $1 and site_id = $2 and locale = 'en'",
+            [input.tenant, input.site],
+          );
+
+    return {
+      kind: "unfiled",
+      siteId: input.site,
+      filedPageIds: result.rows.map(
+        (row) => placementPageIdRowSchema.parse(row).page_id,
+      ),
+    };
+  }
+
+  const folderCheck =
+    input.site === null
+      ? await pool.query(
+          "select id, site_id from cms.library_folders where id = $1 and tenant = $2 and locale = 'en' limit 1",
+          [input.folderId, input.tenant],
+        )
+      : await pool.query(
+          "select id, site_id from cms.library_folders where id = $1 and tenant = $2 and site_id = $3 and locale = 'en' limit 1",
+          [input.folderId, input.tenant, input.site],
+        );
+
+  const folderRow = folderCheck.rows[0];
+
+  if (!folderRow) {
+    return { kind: "missing" };
+  }
+
+  const { site_id: siteId } = folderLookupRowSchema.parse(folderRow);
+
+  const placements = await pool.query(
+    "select page_id from cms.library_placements where tenant = $1 and site_id = $2 and locale = 'en' and folder_id = $3",
+    [input.tenant, siteId, input.folderId],
+  );
+
+  return {
+    kind: "folder",
+    siteId,
+    pageIds: placements.rows.map(
+      (row) => placementPageIdRowSchema.parse(row).page_id,
+    ),
+  };
 }
 
 const placementRows = z.array(

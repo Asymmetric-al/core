@@ -18,7 +18,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { hasUnsavedWork } from "@asym/database/unsaved-work";
@@ -31,6 +40,8 @@ import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { documentCreates } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
+import { createLibraryServer } from "./web-studio-library-server";
+import type { LibraryServer } from "./web-studio-library-server";
 
 const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
 
@@ -120,6 +131,7 @@ function renderFlow(
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
+  library?: LibraryServer,
 ) {
   const create = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => Response.json({ id: "page-9", collectionSlug: "pages" }),
@@ -137,7 +149,13 @@ function renderFlow(
       (init?.method ?? "GET") === "GET" &&
       url === `${fixture.api}/web-studio/sites`
     ) {
-      return Response.json({ sites: [{ id: SITE, label: "Site 1" }] });
+      return Response.json({
+        sites: library?.sites ?? [{ id: SITE, label: "Site 1" }],
+      });
+    }
+
+    if (library && url.startsWith("/api/cms/web-studio/folders?")) {
+      return await library.respond(new URL(url, "http://localhost"), init);
     }
 
     if (
@@ -1775,5 +1793,208 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
         "Publish “Draft section” first before publishing this page.",
       ),
     ).resolves.toBeTruthy();
+  });
+});
+
+describe("New page from an open folder", () => {
+  const CAMPAIGN = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
+  const YOUTH = "22222222-2222-4222-8222-222222222222";
+
+  const bodySchema = z.object({
+    title: z.string(),
+    site: z.string(),
+    folderId: z.string().optional(),
+  });
+
+  async function openFromFolder() {
+    const library = createLibraryServer({
+      sites: [
+        { id: SITE, label: "Main" },
+        { id: YOUTH, label: "Youth" },
+      ],
+      folders: [{ id: CAMPAIGN, name: "Campaign", parentId: null }],
+      pages: [],
+    });
+
+    fixture.search = `template=standard&folder=${CAMPAIGN}&site=${SITE}`;
+
+    const { create, form, client } = renderFlow(undefined, undefined, library);
+    onTestFinished(() => client.clear());
+
+    const sent = () =>
+      create.mock.calls.map(([, init]) =>
+        bodySchema.parse(JSON.parse(z.string().parse(init?.body))),
+      );
+
+    create.mockImplementation(async () => {
+      const wanted = sent().at(-1)?.folderId;
+
+      return wanted === undefined ||
+        library.folders.some(({ id }) => id === wanted)
+        ? Response.json({ id: "page-9", collectionSlug: "pages" })
+        : Response.json(
+            { error: "That folder isn’t available on this website." },
+            { status: 404 },
+          );
+    });
+    await screen.findByText("This page will be in “Campaign”.");
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "Spring Gala" },
+    });
+
+    const submit = async () => {
+      const before = create.mock.calls.length;
+
+      await act(async () => {
+        fireEvent.submit(form());
+      });
+      await waitFor(() =>
+        expect(create.mock.calls.length).toBeGreaterThan(before),
+      );
+    };
+
+    return { create, library, sent, submit };
+  }
+
+  it("sends the same page to the same folder again after sign-in, even when the folder has gone from the list", async () => {
+    const { create, library, submit } = await openFromFolder();
+
+    const deliver = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json({ id: SITE, collectionSlug: "pages" }),
+      );
+
+    create.mockImplementation(rememberedCreate(deliver));
+    await submit();
+    await screen.findByRole("button", { name: "Try again" });
+
+    const choice = screen.getByRole("button", {
+      name: "Don’t use the folder",
+    });
+
+    expect(choice.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(choice);
+    expect(screen.getByText("This page will be in “Campaign”.")).toBeTruthy();
+    library.folders.length = 0;
+    await submit();
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+
+    const [first, again] = deliver.mock.calls.map(([request]) => request);
+    assert(first && again);
+    const original = await first.text();
+
+    expect(JSON.parse(original)).toMatchObject({
+      site: SITE,
+      folderId: CAMPAIGN,
+    });
+    await expect(again.text()).resolves.toBe(original);
+    expect(again.headers.get("x-asym-web-studio-save-key")).toBe(
+      first.headers.get("x-asym-web-studio-save-key"),
+    );
+  });
+
+  it("says that a folder belongs to another website when the selected website is a different one", async () => {
+    const library = createLibraryServer({
+      sites: [{ id: YOUTH, label: "Youth" }],
+      pages: [],
+    });
+
+    fixture.search = `template=standard&folder=${CAMPAIGN}&site=${SITE}`;
+
+    const { create, fetchMock, form, client } = renderFlow(
+      undefined,
+      undefined,
+      library,
+    );
+
+    onTestFinished(() => client.clear());
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          url.startsWith("/api/cms/web-studio/folders?"),
+        ),
+      ).toBe(true),
+    );
+    await screen.findByText(
+      "The folder belongs to another website, so this page won’t be in a folder.",
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "Spring Gala" },
+    });
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(
+      screen.getByText(
+        "The folder belongs to another website, so this page won’t be in a folder.",
+      ),
+    ).toBeTruthy();
+    expect(
+      bodySchema.parse(
+        JSON.parse(z.string().parse(create.mock.calls[0]?.[1]?.body)),
+      ),
+    ).toEqual({ title: "Spring Gala", site: YOUTH });
+  });
+
+  it("names the folder in one line and puts the page there", async () => {
+    const { sent, submit } = await openFromFolder();
+
+    await submit();
+    expect(sent()).toEqual([
+      { title: "Spring Gala", site: SITE, folderId: CAMPAIGN },
+    ]);
+  });
+
+  it("leaves the folder out when somebody asks for that", async () => {
+    const { sent, submit } = await openFromFolder();
+
+    const choice = screen.getByRole("button", {
+      name: "Don’t use the folder",
+    });
+
+    choice.focus();
+    fireEvent.click(choice);
+    expect(screen.getByText("This page won’t be in a folder.")).toBeTruthy();
+    expect(document.activeElement).toBe(choice);
+    expect(choice.textContent).toBe("Use the folder");
+    await submit();
+    expect(sent()).toEqual([{ title: "Spring Gala", site: SITE }]);
+  });
+
+  it("does not send the folder of another website", async () => {
+    const { sent, submit } = await openFromFolder();
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Site" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Youth" }));
+    expect(
+      screen.getByText(
+        "“Campaign” belongs to another website, so this page won’t be in a folder.",
+      ),
+    ).toBeTruthy();
+    await submit();
+    expect(sent()).toEqual([{ title: "Spring Gala", site: YOUTH }]);
+  });
+
+  it("keeps the typed title when the folder is gone, and makes the page without it", async () => {
+    const { library, sent, submit } = await openFromFolder();
+
+    library.folders.length = 0;
+    await submit();
+    await screen.findByText(
+      "The folder is no longer there, so this page won’t be in a folder.",
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>("textbox", { name: "Title" }).value,
+    ).toBe("Spring Gala");
+    expect(fixture.push).not.toHaveBeenCalled();
+    await submit();
+    expect(sent().map(({ folderId }) => folderId)).toEqual([
+      CAMPAIGN,
+      undefined,
+    ]);
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
   });
 });

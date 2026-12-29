@@ -562,7 +562,13 @@ export const LEAVE_LINK = "/web-studio/collections/media";
 
 type PageData = {
   updatedAt?: string;
-  values?: { alt?: string; label?: string; summary?: string; title?: string };
+  values?: {
+    alt?: string;
+    family?: string;
+    label?: string;
+    summary?: string;
+    title?: string;
+  };
 };
 
 type EditorOptions = {

@@ -7,6 +7,8 @@ import { buildConfig } from "payload";
 
 import { webStudioRefusalAfterError } from "./src/cms/auth/web-studio-refusal";
 import { Forms } from "./src/cms/collections/forms";
+import { LibraryFolders } from "./src/cms/collections/library-folders";
+import { LibraryPlacements } from "./src/cms/collections/library-placements";
 import { Media } from "./src/cms/collections/media";
 import { Navigation } from "./src/cms/collections/navigation";
 import { PageOrders } from "./src/cms/collections/page-orders";
@@ -14,6 +16,10 @@ import { Pages } from "./src/cms/collections/pages";
 import { PrincipalLinks } from "./src/cms/collections/principal-links";
 import { SitePresentations } from "./src/cms/collections/site-presentations";
 import { webStudioCreateFromTemplateEndpoint } from "./src/cms/create-from-template-endpoint";
+import {
+  webStudioFoldersCommandEndpoint,
+  webStudioFoldersReadEndpoint,
+} from "./src/cms/folders/endpoints";
 import { keepDocumentLocksInOrganization } from "./src/cms/document-locks";
 import { keepActivityOnWebsite } from "./src/cms/website-preferences";
 import {
@@ -44,7 +50,10 @@ import { pictureEndpoint } from "./src/cms/picture-endpoint";
 import { webStudioMenuPlacementsEndpoint } from "./src/cms/menu-placements-endpoint";
 import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
 import { saveReceiptLoggingLevels } from "./src/cms/tenancy/save-receipt";
-import { addTenantConstraints } from "./src/cms/tenancy/constraints";
+import {
+  addTenantConstraints,
+  configureFolderForeignKeyActions,
+} from "./src/cms/tenancy/constraints";
 import { matchEveryFilterGroup } from "./src/cms/web-studio-list-query";
 
 const filename = fileURLToPath(import.meta.url);
@@ -66,6 +75,7 @@ const postgresDatabaseAdapter = postgresAdapter({
   idType: "uuid",
   allowIDOnCreate: true,
   blocksAsJSON: true,
+  beforeSchemaInit: [configureFolderForeignKeyActions],
   afterSchemaInit: [addTenantConstraints],
   pool: payloadDatabaseConfig.pool,
   disableCreateDatabase: payloadDatabaseConfig.disableCreateDatabase,
@@ -155,6 +165,8 @@ export default buildConfig({
     webStudioPagePublicationEndpoint,
     webStudioSitesEndpoint,
     webStudioMenuPlacementsEndpoint,
+    webStudioFoldersReadEndpoint,
+    webStudioFoldersCommandEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered
@@ -185,6 +197,8 @@ export default buildConfig({
     Navigation,
     Forms,
     Media,
+    LibraryFolders,
+    LibraryPlacements,
   ],
   db: guardedDatabaseAdapter,
   editor: lexicalEditor(),

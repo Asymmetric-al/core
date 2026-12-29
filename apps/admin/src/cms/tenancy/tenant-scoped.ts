@@ -68,6 +68,8 @@ export type TenantScopedOptions = {
   actorDelete: boolean;
   keepsServiceId: boolean;
   rules?: DocumentRule[];
+  actorGate?: (req: PayloadRequest) => boolean;
+  gateRead?: boolean;
 };
 
 const NO_ACTOR = "Web Studio could not tell who is making this change.";
@@ -91,7 +93,14 @@ export const tenantScopedAccess: Access = ({ req }) => {
 };
 
 function belongsToWebsite(slug: string) {
-  return ["pages", "navigation", "forms", "page-orders"].includes(slug);
+  return [
+    "pages",
+    "navigation",
+    "forms",
+    "page-orders",
+    "library-folders",
+    "library-placements",
+  ].includes(slug);
 }
 
 const websiteAccess: Access = ({ req }) => {
@@ -452,14 +461,24 @@ export function tenantScoped(
     ? [guardLiveSiteHeadAfterDelete(docKind)]
     : [];
 
+  const gate = options.actorGate;
+
+  const gatedAccess: Access = gate
+    ? (args) => gate(args.req) && access(args)
+    : access;
+
+  const gatedCreateAccess: Access = gate
+    ? ({ req }) => readEditingActor(req) !== null && gate(req)
+    : actorMayCreate;
+
   return {
     ...config,
     access: {
       ...config.access,
-      read: access,
-      create: options.actorCreate ? actorMayCreate : nobody,
-      update: options.actorUpdate ? access : nobody,
-      delete: options.actorDelete ? access : nobody,
+      read: options.gateRead ? gatedAccess : access,
+      create: options.actorCreate ? gatedCreateAccess : nobody,
+      update: options.actorUpdate ? gatedAccess : nobody,
+      delete: options.actorDelete ? gatedAccess : nobody,
     },
     hooks: {
       ...config.hooks,

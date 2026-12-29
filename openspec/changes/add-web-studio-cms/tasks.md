@@ -175,9 +175,27 @@ generation compiler and head in 2.5 and 2.6 are the later target.
 - [ ] 6.1 Add one optional five-level Content Library folder tree plus Unfiled,
       stable opaque identity, same-scope uniqueness and atomic create/rename/
       move/remove/rehome commands.
+  - [x] #1376 Add private `library-folders` and `library-placements` tables,
+        append-only privacy-safe `cms.library_folder_audit`, serialized
+        `/web-studio/api/web-studio/folders` commands (create, rename,
+        moveFolder, bounded 1–100 all-or-none moveItems, previewRemove,
+        non-cascading remove), server `Pages.admin.baseFilter`, atomic
+        create-in-folder placement, and Web Studio folder navigation, shared
+        picker, dialogs and the folder card of the page editor. Export/import
+        of the folder tree and P23 operational health numbers are not built
+        here.
 - [ ] 6.2 Prove folder facts cannot affect Page hierarchy, URL, Navigation,
       Topics, permission, lifecycle, release, search, cache, safety, retention,
       storage path, RLS scope or public output.
+  - [x] #1376 Real-database proofs (the `library-folder*` suites under
+        `tests/unit/acceptance/issue-2679`) verify byte-for-byte invariance across `cms.pages`, `cms._pages_v`,
+        `cms.navigation`, `public.publish_intents`, `public.site_releases`,
+        `public.site_release_heads`, public serializers and `read_public_release`
+        outputs, plus tenant/site isolation, raw API refusal, five-level depth
+        and cycle enforcement, removal failpoint atomicity, 2,000-page /
+        300-folder indexed queries, and browser accessibility/mobile proofs
+        (`cms-library-folders.spec.ts`). Topics, public search projections and
+        P23 health numbers are not built here and remain open.
 - [ ] 6.3 Add one bounded versioned Site Topic Profile, eight-set/500-Topic/
       three-level/20-assignment limits, stable identities, explicit direct
       nonlocalized assignment snapshots shared by every locale lineage, exact-
