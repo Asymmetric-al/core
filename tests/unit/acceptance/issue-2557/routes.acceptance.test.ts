@@ -465,6 +465,32 @@ describe("#2557 import routes", () => {
     });
   });
 
+  it("keeps the waiting notice but omits the starter's name while values are hidden", async () => {
+    const first = await checked();
+    const second = await checked();
+
+    for (const id of [first, second]) {
+      await answered(confirmImport, confirmation(id), confirmedAnswer);
+    }
+
+    const { notice } = await view(second);
+    expect(notice).toMatch(
+      /^Waiting to start, after Grace Field's People import \(started /u,
+    );
+
+    hidden = true;
+    const response = await ask(readImport, get(`imports/${second}`));
+    const body: unknown = await response.json();
+    expect(JSON.stringify(body)).not.toContain("Grace Field");
+    expect(importAnswer.parse(body)).toMatchObject({
+      hidden: true,
+      notice: notice?.replace("Grace Field", "another person"),
+    });
+
+    hidden = false;
+    expect((await view(second)).notice).toBe(notice);
+  });
+
   it("gives no cell of a data row that was taken as the header row while values are hidden", async () => {
     const { importId: id } = await started();
     const file = "Ana,Reyes,ana@example.org\nBo,Okoro,\n";

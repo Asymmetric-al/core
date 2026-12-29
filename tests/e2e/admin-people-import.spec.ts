@@ -767,12 +767,19 @@ test("lets a second import wait for the first, and starts it by itself", async (
   await press(page, button(page, "Add 1 person"));
 
   const waits = page.getByText(/^Waiting to start, after .* People import/);
+  const hide = page.getByRole("switch", { name: "Hide values" });
 
   await expect(waits).toBeVisible();
+  await expect(waits).toContainText("Grace Field's People import");
   await expect(button(page, "Add 1 person")).toHaveCount(0);
   await checkEachWidth(page, 1280);
+  await hide.click();
+  await expect(waits).toContainText("another person's People import");
   await page.reload();
   await expect(waits).toBeVisible();
+  await expect(waits).toContainText("another person's People import");
+  await hide.click();
+  await expect(waits).toContainText("Grace Field's People import");
 
   await imports().finishPart();
   await imports().finishPart();
