@@ -2,7 +2,11 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { useDonorTasks, useTasks } from "@asym/lib/hooks/use-tasks";
+import {
+  useDonorTasks,
+  useTaskCounts,
+  useTasks,
+} from "@asym/lib/hooks/use-tasks";
 import {
   isTaskCountsRead,
   taskCountsAnswer,
@@ -46,7 +50,7 @@ describe("task fetch result lifecycle", () => {
     expect(result.current.error).toBe("No task access");
   });
 
-  it("keeps the loaded tasks on a transient 500 refresh and exposes refreshError instead of blocking error", async () => {
+  it("hides loaded tasks and exposes blocking error on a transient 500 refresh (REQ28-Q08)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const task = makeTask({ id: "t1", title: "Call Dawn" });
     const server = serveTaskApi([task]);
@@ -64,14 +68,13 @@ describe("task fetch result lifecycle", () => {
       });
     });
 
-    await waitFor(() =>
-      expect(result.current.refreshError ?? null).not.toBeNull(),
-    );
-    expect(result.current.error).toBeNull();
-    expect(result.current.tasks).toHaveLength(1);
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.refreshError).toBeNull();
+    expect(result.current.tasks).toEqual([]);
+    expect(result.current.view).toBeUndefined();
   });
 
-  it("flags a stale count even when the task list is current and clears the notice on recovery", async () => {
+  it("marks counts unavailable when a counts refresh fails and restores them on recovery (REQ28-Q08)", async () => {
     const task = makeTask({ id: "t1", title: "Call Dawn" });
     const server = serveTaskApi([task]);
     const { result } = renderHook(() => useTasks(), { wrapper: QueryProvider });
@@ -85,20 +88,75 @@ describe("task fetch result lifecycle", () => {
     await act(async () => {
       await result.current.refresh();
     });
-    await waitFor(() =>
-      expect(result.current.refreshError).toBe("Counts unavailable"),
-    );
+    await waitFor(() => expect(result.current.counts).toBe("unavailable"));
     expect(result.current.error).toBeNull();
+    expect(result.current.refreshError).toBeNull();
     expect(result.current.tasks).toHaveLength(1);
-    expect(result.current.counts).toEqual(counts);
 
     server.read = undefined;
     await act(async () => {
       await result.current.refresh();
     });
-    await waitFor(() => expect(result.current.refreshError).toBeNull());
-    expect(result.current.counts).toEqual(counts);
+    await waitFor(() => expect(result.current.counts).toEqual(counts));
+    expect(result.current.refreshError).toBeNull();
   });
+
+  it.each([
+    { reader: "useTaskCounts", useCounts: () => useTaskCounts() },
+    { reader: "useTasks", useCounts: () => useTasks().counts },
+  ])(
+    "$reader hides cached counts during a resumed retry and across remount until a fresh answer (REQ28-Q08)",
+    async ({ useCounts }) => {
+      const task = makeTask({ id: "t1" });
+      const server = serveTaskApi([task]);
+      const mount = () => renderHook(useCounts, { wrapper: QueryProvider });
+      const first = mount();
+      await waitFor(() =>
+        expect(first.result.current).toMatchObject({
+          by_status: { not_started: 1 },
+        }),
+      );
+
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+
+      server.read = (path) =>
+        isTaskCountsRead(path)
+          ? Response.json({ error: "Counts unavailable" }, { status: 503 })
+          : taskViewAnswer(path, server.tasks);
+
+      const refresh = getQueryClient().refetchQueries({
+        queryKey: ["missionary", "tasks", "counts"],
+      });
+
+      await waitFor(() => expect(first.result.current).toBe("unavailable"));
+
+      server.read = undefined;
+      server.holdCounts = true;
+      visibility.mockReturnValue("visible");
+      act(() => {
+        window.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => expect(server.heldCounts).toHaveLength(1));
+      first.rerender();
+      expect.soft(["loading", "unavailable"]).toContain(first.result.current);
+
+      first.unmount();
+      await refresh;
+      const next = mount();
+      await waitFor(() => expect(server.heldCounts).toHaveLength(2));
+      expect.soft(["loading", "unavailable"]).toContain(next.result.current);
+
+      server.tasks = [task, makeTask({ id: "t2" })];
+      server.heldCounts[1]?.answer();
+      await waitFor(() =>
+        expect(next.result.current).toMatchObject({
+          by_status: { not_started: 2 },
+        }),
+      );
+    },
+  );
 
   it("withdraws refused counts before a later outage can hide the refusal", async () => {
     const server = serveTaskApi([makeTask({ id: "t1" })]);
@@ -128,7 +186,7 @@ describe("task fetch result lifecycle", () => {
     expect(result.current.tasks).toHaveLength(1);
   });
 
-  it("keeps the task refresh warning through failed and successful pagination", async () => {
+  it("blocks stale tasks on a 500 refresh and restores pagination after recovery (REQ28-Q08)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     const rows = Array.from({ length: 51 }, (_, i) =>
@@ -148,23 +206,18 @@ describe("task fetch result lifecycle", () => {
         : Response.json({ error: "Refresh failed" }, { status: 500 });
 
     await act(() => result.current.refresh());
-    await waitFor(() =>
-      expect(result.current.refreshError).toBe("Refresh failed"),
-    );
-
-    await act(() => result.current.loadMore());
-    await waitFor(() =>
-      expect(result.current.view?.lanes.list?.more).toBe("failed"),
-    );
-    expect(result.current.refreshError).toBe("Refresh failed");
+    await waitFor(() => expect(result.current.error).toBe("Refresh failed"));
+    expect(result.current.refreshError).toBeNull();
+    expect(result.current.tasks).toEqual([]);
+    expect(result.current.view).toBeUndefined();
 
     server.read = undefined;
+    await act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBeNull());
+    expect(result.current.tasks).toHaveLength(50);
+
     await act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.tasks).toHaveLength(51));
-    expect(result.current.refreshError).toBe("Refresh failed");
-
-    await act(() => result.current.refresh());
-    await waitFor(() => expect(result.current.refreshError).toBeNull());
   });
 
   it("clears the tasks and surfaces error on a 403 refusal", async () => {
@@ -221,7 +274,8 @@ describe("task fetch result lifecycle", () => {
     await waitFor(() =>
       expect(result.current.error).toBe("Completed view failed"),
     );
-    expect(result.current.refreshError ?? null).toBeNull();
-    expect(result.current.open?.tasks).toHaveLength(1);
+    expect(result.current.refreshError).toBeNull();
+    expect(result.current.open).toBeUndefined();
+    expect(result.current.completed).toBeUndefined();
   });
 });
