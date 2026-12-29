@@ -522,10 +522,13 @@ describe("duplicate comparison service and routes", () => {
             });
 
       expect(response.status).toBe(500);
-      await expect(response.json()).resolves.toEqual({
-        error: "Internal error",
-        requestId: expect.any(String),
+
+      const errorResponse = z.strictObject({
+        error: z.literal("Internal error"),
+        requestId: z.string().min(1),
       });
+
+      expect(errorResponse.safeParse(await response.json()).success).toBe(true);
     },
   );
 

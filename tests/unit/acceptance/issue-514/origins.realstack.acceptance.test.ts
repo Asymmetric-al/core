@@ -40,7 +40,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 evidence of record creation", () => {
       incomingDonorId: right,
     });
 
-    return read(`select pair #>> '{left,origin}' as a, pair #>> '{right,origin}' as b
+    return await read(`select pair #>> '{left,origin}' as a, pair #>> '{right,origin}' as b
       from (${pairSql(pair)}) compared`);
   }
 
