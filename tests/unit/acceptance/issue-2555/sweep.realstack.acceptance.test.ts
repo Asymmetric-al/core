@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import * as pg from "pg";
 import {
   afterAll,
@@ -641,6 +643,32 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await sweeps.sweep();
 
       await expect(answersOf(db, draft.id)).resolves.toEqual([
+        "would_delete",
+        "no_longer_due",
+      ]);
+    });
+
+    it("says that a draft is no longer due once somebody gives it another name", async () => {
+      const { world, sweeps } = await setup();
+      const s = stage(world);
+      const { id } = await toColumns(s, peopleFile(2), 1);
+      await age(db, id, 15);
+      await sweeps.sweep();
+      s.permissions.grantLevel(world.personOf(world.A), "manage", {
+        tenantId: world.A,
+      });
+      await expect(
+        s.commands.rename(s.caller(), {
+          operationId: randomUUID(),
+          importId: id,
+          expectedVersion: 0,
+          name: "Spring letter",
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+      await sweeps.nextDay();
+      await sweeps.sweep();
+
+      await expect(answersOf(db, id)).resolves.toEqual([
         "would_delete",
         "no_longer_due",
       ]);

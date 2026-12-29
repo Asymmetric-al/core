@@ -913,6 +913,8 @@ const SERVES_NO_WORKER_NAME = {
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "tenant_guard.resume_data_import(uuid,uuid,uuid,integer,jsonb)":
     "Returns the import and its dispatch identifiers. The heavy job check returns no names to the caller.",
+  "tenant_guard.rename_data_import(uuid,uuid,uuid,integer,text)":
+    "the import's own record with the name it was given; it returns nobody's name",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":

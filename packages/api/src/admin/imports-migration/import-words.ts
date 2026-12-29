@@ -7,6 +7,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import type { ColumnLabel, LeftOutReason } from "./column-labels";
+import { NAME_LENGTH } from "./import-name";
 import type {
   DuplicateKind,
   MatchReason,
@@ -838,6 +839,17 @@ export const PAGE_WORDS = {
     "This page now shows the latest version. Look at it before you go on.",
   saved: "Your change is saved. This page will show what comes next.",
   beingPrepared: "Someone in your ministry is preparing this import.",
+} as const;
+
+export const NAME_WORDS = {
+  rename: "Rename import",
+  name: "Import name",
+  save: "Save name",
+  saving: "Saving the name…",
+  cancel: "Cancel",
+  saved: "The new name is saved.",
+  needed: "A name is needed.",
+  tooLong: `A name can have at most ${NAME_LENGTH} characters.`,
 } as const;
 
 export const DATE_FORMAT_WORDS: Readonly<Record<DateFormat, string>> = {

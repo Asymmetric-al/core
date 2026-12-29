@@ -202,17 +202,22 @@ export function createDataToolsAccess(
   return {
     decide,
 
-    maySeeFileName: async (subject: AccessSubject): Promise<boolean> => {
+    decideManage: async (subject: AccessSubject): Promise<AccessDecision> => {
       const found = await liveGrants(subject, "member");
 
-      return (
-        "live" in found &&
-        found.live.some(
-          (grant) =>
-            "level" in grant.gives &&
-            keysOfLevel("manage").every((key) => givesPermission(grant, key)),
-        )
+      if (!("live" in found)) {
+        return found;
+      }
+
+      const held = found.live.filter(
+        (grant) =>
+          "level" in grant.gives &&
+          keysOfLevel("manage").every((key) => givesPermission(grant, key)),
       );
+
+      return held.length === 0
+        ? refuse("not_held")
+        : { allowed: true, endsAt: lastEnd(held) };
     },
 
     async use(

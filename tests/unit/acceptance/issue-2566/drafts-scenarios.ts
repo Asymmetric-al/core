@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { Json } from "@asym/database/types";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
+import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import type { PeopleField } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -127,6 +129,87 @@ export function describeDrafts(
       s = stage(world);
       tom = await s.seat(TOM);
       maria = await s.seat(MARIA);
+    });
+
+    it("keeps the starter, rename and column choices distinct when two people share a draft", async () => {
+      const mapped = await toColumns(s);
+      const first = saved(await saveColumns(s, mapped, [FIRST_NAME]));
+
+      const request = {
+        operationId: randomUUID(),
+        importId: mapped.id,
+        expectedVersion: 0,
+        name: "Autumn letter",
+      };
+
+      const grant = () =>
+        s.permissions.grantLevel(world.personOf(world.A), "manage", {
+          tenantId: world.A,
+        });
+
+      tom();
+      grant();
+      await expect(
+        s.commands.rename(s.caller(), request),
+      ).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+      await expect(
+        s.commands.rename(s.caller(), request),
+      ).resolves.toMatchObject({
+        outcome: "existing",
+      });
+
+      maria();
+      grant();
+      await expect(
+        s.commands.rename(s.caller(), request),
+      ).resolves.toMatchObject(refused("request_refused"));
+      const second = saved(await saveColumns(s, first, [SHOE_SIZE]));
+      expect(second.revision).toBe(first.revision + 1);
+      await expect(shown(s, mapped.id)).resolves.toMatchObject({
+        startedBy: MARIA,
+        name: request.name,
+        renamed: { by: TOM },
+        rename: { version: 1 },
+        prepared: {
+          mapping: {
+            columns: [
+              { column: 1, field: "first_name" },
+              { column: 2, field: null },
+              { column: 3, field: null },
+              { column: 4, reason: "not_needed" },
+            ],
+          },
+        },
+      });
+      await expect(
+        createImportsList(s.ports).read(
+          s.caller(),
+          wantedIn(new URLSearchParams()),
+        ),
+      ).resolves.toMatchObject({
+        imports: [
+          {
+            id: mapped.id,
+            startedBy: MARIA,
+            name: request.name,
+            renamed: { by: TOM },
+          },
+        ],
+      });
+      expect((await doneIn(s, mapped.id)).slice(0, 2)).toEqual([
+        [MARIA, "Chose what the columns hold"],
+        [MARIA, "Confirmed the header row"],
+      ]);
+
+      const hidden = await s.queries.readImport(s.caller(), mapped.id, {
+        hidden: true,
+      });
+
+      expect(hidden).toMatchObject({ outcome: "found", rename: null });
+      expect(JSON.stringify(hidden)).not.toContain(MARIA);
+      expect(JSON.stringify(hidden)).not.toContain(TOM);
     });
 
     it("keeps each finished column choice, for whoever goes on with the draft", async () => {

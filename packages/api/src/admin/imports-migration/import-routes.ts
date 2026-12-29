@@ -218,6 +218,15 @@ export const resume = withImportsOperation(
     }),
 );
 
+export const rename = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().rename({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const end = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().end({

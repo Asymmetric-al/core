@@ -74,6 +74,7 @@
     "./admin/imports-migration/import-list-answer": "./src/admin/imports-migration/import-list-answer.ts",
     "./admin/imports-migration/import-list-route": "./src/admin/imports-migration/import-list-route.ts",
     "./admin/imports-migration/import-list-words": "./src/admin/imports-migration/import-list-words.ts",
+    "./admin/imports-migration/import-name": "./src/admin/imports-migration/import-name.ts",
     "./admin/imports-migration/import-routes": "./src/admin/imports-migration/import-routes.ts",
     "./admin/imports-migration/import-words": "./src/admin/imports-migration/import-words.ts",
     "./admin/imports-migration/legal-hold-routes": "./src/admin/imports-migration/legal-hold-routes.ts",

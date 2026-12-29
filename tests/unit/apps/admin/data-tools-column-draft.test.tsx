@@ -865,16 +865,27 @@ describe("#2559 unsaved choices on the Columns step", () => {
 
 describe("#2559 Hide values while somebody chooses", () => {
   it("finds the same steps on the page after the switch", () => {
-    const source = readFileSync(
+    const route = readFileSync(
       "apps/admin/app/(app)/granted/data-tools/imports/[importId]/page.tsx",
       "utf-8",
     );
 
-    expect(source.match(/<ImportSteps\b/g)).toHaveLength(1);
-    expect(source).toMatch(
-      /<ImportSteps\s+importId=\{found\.id\}\s+hidden=\{hidden\}\s+streamed=\{/,
+    expect(route.match(/<ImportPage\b/g)).toHaveLength(1);
+    expect(route).toMatch(
+      /<ImportPage\s+importId=\{found\.id\}\s+hidden=\{hidden\}\s/,
     );
-    expect(source).not.toContain("key=");
+    expect(route).not.toContain("key=");
+
+    const steps = readFileSync(
+      "apps/admin/features/data-tools/import-page/import-page.tsx",
+      "utf-8",
+    );
+
+    expect(steps.match(/<ImportSteps\b/g)).toHaveLength(1);
+    expect(steps).toMatch(
+      /<ImportSteps\s+importId=\{importId\}\s+hidden=\{hidden\}\s+streamed=\{streamed\}/,
+    );
+    expect(steps).not.toContain("key=");
   });
 
   it("shows no value for even one request, and gives the choices back", async () => {

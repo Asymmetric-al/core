@@ -93,6 +93,12 @@ const requestOf = (
     confirm: { ...edit, planRevision: 1 },
     resume: edit,
     end: { operationId, importId, wish: "cancel" as const },
+    rename: {
+      operationId,
+      importId,
+      expectedVersion: 0,
+      name: "Spring letter",
+    },
   };
 
   return requests[name];

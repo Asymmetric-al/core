@@ -61,6 +61,11 @@ export const OUTCOMES = {
     reason: "The review date has to be a later day than today.",
     nextStep: "Choose a day after today.",
   },
+  name_needed: {
+    status: 400,
+    reason: "A name is needed.",
+    nextStep: "Write a name for this import.",
+  },
   changed_elsewhere: {
     status: 409,
     reason: "Something here changed after you opened this page.",

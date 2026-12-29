@@ -417,6 +417,8 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "resume_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "rename_data_import.operation_id":
+      "public.imports_migration_import_activity:operation_id",
     "place_import_legal_hold.operation_id":
       "public.imports_migration_legal_holds:id",
     "release_import_legal_hold.operation_id":

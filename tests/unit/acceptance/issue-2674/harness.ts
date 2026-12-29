@@ -41,6 +41,7 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357469200_al2580_rename_import.sql",
   "20270357469100_al2576_resume.sql",
   "20270357469050_al2576_suspended_organization.sql",
   "20270357468900_al2566_two_people.sql",

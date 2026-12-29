@@ -15,7 +15,7 @@ import {
   isUploadCommand,
   memoryFiles,
 } from "../issue-2558/memory-files";
-import type { World } from "./harness";
+import type { StoredActivity, World } from "./harness";
 import {
   columnUse,
   countsOf,
@@ -287,6 +287,7 @@ const summaryOf = (stored: Stored) => {
 interface Stored extends Reviewed {
   resumeFirst?: number;
   resumeShift?: number;
+  readonly activity: StoredActivity[];
   failedStartToken?: number;
   filingGivenUp?: boolean;
   filingStopped?: "authority_lost";
@@ -2459,6 +2460,62 @@ export function memoryWorld(
     };
   };
 
+  const lastRenameOf = ({ activity }: Stored) => {
+    const last = activity.at(-1);
+
+    return last === undefined
+      ? null
+      : {
+          version: last.sequence,
+          renamed_at: "2027-05-01T02:00:00Z",
+          renamed_by_name: names.get(last.actor_id) ?? null,
+        };
+  };
+
+  const rename = (
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+    actor: string,
+  ): Json | undefined => {
+    const { activity } = stored;
+    const name = text.parse(args.p_name);
+
+    const known = [...imports.values()]
+      .flatMap((entry) => entry.activity.map((renamed) => ({ entry, renamed })))
+      .find(({ renamed }) => renamed.operation_id === operation);
+
+    if (
+      known !== undefined &&
+      (known.entry !== stored ||
+        known.renamed.actor_id !== actor ||
+        (known.renamed === activity.at(-1) && stored.row.name !== name))
+    ) {
+      return undefined;
+    }
+
+    if (
+      known === undefined &&
+      args.p_expected_name_version !== activity.length
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (known !== undefined || stored.row.name === name) {
+      return answer("existing", stored);
+    }
+
+    stored.row = { ...stored.row, name };
+    activity.push({
+      sequence: activity.length + 1,
+      activity: "renamed",
+      operation_id: operation,
+      actor_id: actor,
+    });
+
+    return answer("recorded", stored);
+  };
+
   const edit = (
     name: string,
     args: Arguments,
@@ -2724,6 +2781,7 @@ export function memoryWorld(
         ...summaryOf(stored),
         started_by_name: names.get(stored.startedBy) ?? null,
         history: historyOf(stored, userOf(row.tenant_id)),
+        last_rename: lastRenameOf(stored),
         shown_status: await shownStatus(stored),
         time_zone: "Asia/Bangkok",
         stopped_for: row.importing_stopped === "authority_lost" ? GRACE : null,
@@ -2802,7 +2860,8 @@ export function memoryWorld(
           kind: entry.row.kind,
           name: entry.row.name,
           status: entry.row.status,
-          started_by_name: null,
+          started_by_name: names.get(entry.startedBy) ?? null,
+          last_rename: lastRenameOf(entry),
           created_at: "2026-11-04T03:42:00Z",
           row_count: entry.row.row_count,
           ...summaryOf(entry),
@@ -2859,6 +2918,7 @@ export function memoryWorld(
         },
         startedBy: userOf(tenant),
         history: [],
+        activity: [],
         mappings: [],
         plans: new Map(),
         edits: [],
@@ -2983,6 +3043,10 @@ export function memoryWorld(
       return undefined;
     }
 
+    if (name === "rename_data_import") {
+      return rename(args, stored, operation, staff.get(tenant)?.userId ?? "");
+    }
+
     if (isUploadCommand(name)) {
       return await files.human(name, args, fileCall);
     }
@@ -3063,6 +3127,12 @@ export function memoryWorld(
           : ((await work(name, given(args))) ??
             (await workflows.rpc(name, args))),
     },
+    activity: async (importId) =>
+      await Promise.resolve(
+        [...imports.values()]
+          .filter(({ row }) => row.id === importId)
+          .flatMap(({ activity }) => activity.map((entry) => ({ ...entry }))),
+      ),
     outcomes: async (importId) =>
       await Promise.resolve(
         [...imports.values()]
@@ -3153,6 +3223,7 @@ export function memoryWorld(
               ({
                 row,
                 history,
+                activity,
                 mappings,
                 plans,
                 decisions,
@@ -3161,6 +3232,7 @@ export function memoryWorld(
               }) => [
                 { ...row },
                 history.map((step) => ({ ...step })),
+                activity.map((entry) => ({ ...entry })),
                 mappings,
                 [...plans.values()].map(({ content, rows, held }) => [
                   content,

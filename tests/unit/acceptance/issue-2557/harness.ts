@@ -122,7 +122,15 @@ export interface StoredDuplicate {
   readonly other_record_id: string | null;
 }
 
+export interface StoredActivity {
+  readonly sequence: number;
+  readonly activity: string;
+  readonly operation_id: string;
+  readonly actor_id: string;
+}
+
 export interface World extends SwitchWorld {
+  readonly activity: (importId: string) => Promise<readonly StoredActivity[]>;
   readonly work: WorkflowWorld;
   readonly receiving: (part: FilePart) => Promise<boolean>;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;

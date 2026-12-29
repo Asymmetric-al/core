@@ -36,7 +36,8 @@ import type {
 } from "./import-commands";
 import { historyView, latestChangeIn, whyBuiltAgain } from "./import-history";
 import type { HistoryEntry, LatestChange } from "./import-history";
-import { LIST_WORDS, resultOf } from "./import-list-words";
+import { LIST_WORDS, renamedOf, resultOf } from "./import-list-words";
+import type { Renamed } from "./import-list-words";
 import { progressOf } from "./import-progress";
 import { createFileRecords } from "./import-file-records";
 import type { FileSheet, StoredFile } from "./import-file-records";
@@ -357,6 +358,10 @@ const unnamed = (found: FoundImport): FoundImport => ({
   ...found,
   started_by_name: null,
   history: found.history.map((step) => ({ ...step, name: null })),
+  last_rename: found.last_rename && {
+    ...found.last_rename,
+    renamed_by_name: null,
+  },
   stopped_for: null,
   waits_for: found.waits_for && { ...found.waits_for, started_by: null },
 });
@@ -438,6 +443,8 @@ export interface ImportView {
   readonly startedBy: string;
   readonly history: readonly HistoryEntry[];
   readonly rebuilt: string | undefined;
+  readonly renamed: Renamed | null;
+  readonly rename: { readonly version: number } | null;
   readonly followOnly: boolean;
   readonly outcome: "found";
   readonly id: string;
@@ -1444,7 +1451,7 @@ export function createImportQueries({
   openReview = openImportReview,
   switchPause = NO_SWITCH_PAUSE,
 }: ImportCommandPorts = {}) {
-  const { decide, maySeeFileName } = createDataToolsAccess(access);
+  const { decide, decideManage } = createDataToolsAccess(access);
 
   const refusedFor = async (
     subject: AccessSubject,
@@ -1841,6 +1848,7 @@ export function createImportQueries({
     subject: AccessSubject,
     { file, confirmed }: ImportRecord,
     mapping: ImportMapping | null,
+    showFileName: boolean,
   ): Promise<
     Omit<NonNullable<ImportView["prepared"]>, "file" | "picked" | "sources">
   > => {
@@ -1853,8 +1861,6 @@ export function createImportQueries({
     const country = isOpen
       ? await owners?.ministryCountry?.(subject)
       : undefined;
-
-    const showFileName = await maySeeFileName(subject);
 
     return {
       maySeeFileName: showFileName,
@@ -2112,9 +2118,11 @@ export function createImportQueries({
       found.time_zone,
     );
 
+    const manage = await decideManage(subject);
+
     const prepared = prepares
       ? {
-          ...(await preparedFor(subject, record, mapping)),
+          ...(await preparedFor(subject, record, mapping, manage.allowed)),
           file:
             file?.file &&
             fileView(
@@ -2151,6 +2159,11 @@ export function createImportQueries({
       startedBy: named.started_by_name ?? LIST_WORDS.noStarterName,
       history: historyView(history, found.time_zone),
       rebuilt: plan && whyBuiltAgain(history),
+      renamed: renamedOf(named.last_rename, found.time_zone),
+      rename:
+        manage.allowed && !hidden
+          ? { version: found.last_rename?.version ?? 0 }
+          : null,
       followOnly: !prepares && !run.allowed && run.reason === "not_held",
       kind: { kind, label: KIND_WORDS[kind] },
       status: statusOf(status),

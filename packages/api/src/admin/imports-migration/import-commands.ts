@@ -19,7 +19,11 @@ import { decidedColumns } from "./column-rules";
 import type { ColumnsNamed, ColumnsRefused } from "./column-rules";
 import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
-import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import type {
+  AccessDecision,
+  AccessPorts,
+  AccessSubject,
+} from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
 import { digestHeading } from "./header-reads";
 import { createFileCommands } from "./import-file-commands";
@@ -41,6 +45,7 @@ import {
   lockedAmong,
   visibleWrites,
 } from "./field-rights";
+import { isTooLong, tidyName } from "./import-name";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
 import {
@@ -362,6 +367,25 @@ const endSchema = z.object({
   wish: z.enum(["cancel", "stop"]),
 });
 
+const renameSchema = z.strictObject({
+  operationId: z.guid(),
+  importId: z.guid(),
+  expectedVersion: z.int32().nonnegative(),
+  name: z
+    .string()
+    .transform(tidyName)
+    .refine((name) => !isTooLong(name)),
+});
+
+const refusedBy = (decision: AccessDecision): Refused | undefined =>
+  decision.allowed
+    ? undefined
+    : refuse(
+        decision.reason === "not_held"
+          ? "access_refused"
+          : "temporarily_unavailable",
+      );
+
 const checkOf = ({ id, check }: ImportRecord): JobSubject | undefined =>
   check && {
     type: "import_plan",
@@ -389,17 +413,8 @@ export function createImportCommands({
   const checkAccess = async (
     subject: AccessSubject,
     key: DataToolsKey,
-  ): Promise<Refused | undefined> => {
-    const decision = await dataTools.use(subject, { key });
-
-    return decision.allowed
-      ? undefined
-      : refuse(
-          decision.reason === "not_held"
-            ? "access_refused"
-            : "temporarily_unavailable",
-        );
-  };
+  ): Promise<Refused | undefined> =>
+    refusedBy(await dataTools.use(subject, { key }));
 
   const admit = async <Request>(
     { subject, client }: ImportCaller,
@@ -1474,6 +1489,31 @@ export function createImportCommands({
       const resumed = await records.resume(request, checked?.fields ?? []);
 
       return resumed.outcome === "refused" ? resumed : withNextJob(resumed);
+    },
+
+    async rename(caller: ImportCaller, given: Json): Promise<CommandResult> {
+      const denied = refusedBy(await dataTools.decideManage(caller.subject));
+
+      if (denied !== undefined) {
+        return denied;
+      }
+
+      const opened = await open(caller, "imports.prepare", renameSchema, given);
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { operationId, importId, expectedVersion, name } = opened.request;
+
+      return name === ""
+        ? refuse("name_needed")
+        : await opened.records.rename(
+            operationId,
+            importId,
+            expectedVersion,
+            name,
+          );
     },
 
     async end(caller: ImportCaller, given: Json): Promise<JobResult> {

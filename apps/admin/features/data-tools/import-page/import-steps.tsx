@@ -993,6 +993,7 @@ interface ImportProps {
   importId: string;
   hidden: boolean;
   streamed?: ReactNode;
+  onShown?: (view: ImportAnswer | undefined) => void;
 }
 
 function clearImport(
@@ -1024,6 +1025,7 @@ function CurrentImport({
   importId,
   hidden,
   streamed,
+  onShown,
   onAnswered,
   sayPhase,
   onRowAccess,
@@ -1086,6 +1088,7 @@ function CurrentImport({
 
   const kept = useKeptStep(found.data?.view);
   const refused = isWithdrawn(found.error);
+  const shown = refused ? undefined : latest;
   const withdrawn = refused && found.data !== undefined;
   const correction = useCorrectionDraft(found.data?.view, refused);
 
@@ -1094,6 +1097,10 @@ function CurrentImport({
       onRowAccess(false);
     }
   }, [onRowAccess, withdrawn]);
+
+  useEffect(() => {
+    onShown?.(shown);
+  }, [onShown, shown]);
 
   if (found.isPending) {
     return (
@@ -1201,7 +1208,12 @@ function CurrentImport({
   );
 }
 
-export function ImportSteps({ importId, hidden, streamed }: ImportProps) {
+export function ImportSteps({
+  importId,
+  hidden,
+  streamed,
+  onShown,
+}: ImportProps) {
   const client = useQueryClient();
   const sayPhase = useSayPhase();
   const [answered, setAnswered] = useState(false);
@@ -1261,6 +1273,7 @@ export function ImportSteps({ importId, hidden, streamed }: ImportProps) {
       importId={importId}
       hidden={hidden}
       streamed={answered ? null : streamed}
+      onShown={onShown}
       onAnswered={onAnswered}
       sayPhase={sayPhase}
       onRowAccess={onRowAccess}

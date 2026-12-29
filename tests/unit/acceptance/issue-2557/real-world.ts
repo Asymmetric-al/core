@@ -28,6 +28,7 @@ export const RECORDS = [
   "imports",
   "uploads",
   "import_steps",
+  "import_activity",
   "mapping_versions",
   "plan_revisions",
   "staged_rows",
@@ -343,6 +344,15 @@ const duplicatesSchema = z.array(
   }),
 );
 
+const activitySchema = z.array(
+  z.object({
+    sequence: z.number(),
+    activity: z.string(),
+    operation_id: z.string(),
+    actor_id: z.string(),
+  }),
+);
+
 const outcomesSchema = z.array(
   z.object({
     row_number: z.number(),
@@ -516,6 +526,16 @@ export async function realWorld(
       );
 
       return outcomesSchema.parse(rows);
+    },
+    activity: async (importId) => {
+      const { rows } = await db.query(
+        `select sequence, activity, operation_id, actor_id
+           from public.imports_migration_import_activity
+          where import_id = $1 order by sequence`,
+        [importId],
+      );
+
+      return activitySchema.parse(rows);
     },
     staffOf,
     receiving: async ({ tenantId, importId, fileId, from }) => {

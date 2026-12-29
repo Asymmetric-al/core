@@ -217,9 +217,6 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
   it("lets a runner without Prepare resume from field keys alone and keeps both replies reduced", async () => {
     const { world, one } = await running();
     const s = stage(world);
-    await s.handToColleague();
-    s.take("imports.prepare");
-    const member = world.staffOf(world.A);
 
     const stopped = await db.query(
       `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1 returning revision`,
@@ -229,6 +226,23 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     const { revision } = z
       .object({ revision: z.number() })
       .parse(stopped.rows[0]);
+
+    const name = "Autumn letter";
+    s.permissions.grantLevel(world.personOf(world.A), "manage", {
+      tenantId: world.A,
+    });
+    await expect(
+      s.commands.rename(s.caller(), {
+        operationId: randomUUID(),
+        importId: one,
+        expectedVersion: 0,
+        name,
+      }),
+    ).resolves.toMatchObject({ outcome: "recorded" });
+
+    await s.handToColleague();
+    s.take("imports.prepare");
+    const member = world.staffOf(world.A);
 
     const who = { staffOf: world.A };
     const ids = { p_tenant_id: world.A, p_import_id: one };
@@ -289,6 +303,11 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       throw new Error(after.code);
     }
 
+    expect(after).toMatchObject({
+      name,
+      rename: null,
+      status: { code: "importing" },
+    });
     expect(after.history).toContainEqual(
       expect.objectContaining({ did: "Continued the import" }),
     );
