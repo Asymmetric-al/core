@@ -730,6 +730,7 @@ const VALUES = new Map<string, Json>(
     "resolve_parked_provider_work.action": "adopt",
     "resume_recurring_gift.ends_on": TODAY,
     "restrict_worker_publication.alias_is_pseudonym": false,
+    "confirm_import_addresses.action": "confirm",
     "reverse_import.action": "reverse",
     "review_profile_revision.decision": "approve",
     "save_contribution_approval_policy.mode": "separation_of_duties",

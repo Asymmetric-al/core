@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
+import { readRowId } from "../../fixtures/pg-results";
 import { isLocalHostname } from "../playwright-shared";
 
 const createdUserSchema = z.object({ id: z.string() });
@@ -173,6 +174,56 @@ export async function seedDonorPortalFixture(
       "insert into public.account_links (tenant_id,user_id,party_id,linked_via) values ($1,$2,$2,'profile_backfill')",
       [AUTH_MAIL_TENANT_ID, id],
     );
+  });
+}
+
+export async function seedGiverDonor(
+  dbUrl: string,
+  email: string,
+): Promise<string> {
+  let donorId = "";
+
+  await donorFixtureTransaction(dbUrl, async (db) => {
+    await db.query("select set_config('app.current_tenant_id', $1, true)", [
+      AUTH_MAIL_TENANT_ID,
+    ]);
+
+    const { rows } = await db.query(
+      `select private.insert_giver_donor(
+                $1::uuid, public.donor_party_for_insert($1::uuid, null, 'Auth Mail Giver', $2), 'Auth Mail Giver', $2, null) as id`,
+      [AUTH_MAIL_TENANT_ID, email],
+    );
+
+    donorId = readRowId(rows[0]);
+  });
+
+  return donorId;
+}
+
+export async function removeGiverDonor(dbUrl: string, donorId: string) {
+  await donorFixtureTransaction(dbUrl, async (db) => {
+    const { rows } = await db.query(
+      "select party_id as id from public.donors where tenant_id=$1 and id=$2",
+      [AUTH_MAIL_TENANT_ID, donorId],
+    );
+
+    const partyId = readRowId(rows[0]);
+    await db.query(
+      "delete from public.account_claim_requests where tenant_id=$1 and donor_id=$2",
+      [AUTH_MAIL_TENANT_ID, donorId],
+    );
+    await db.query(
+      "delete from public.account_links where tenant_id=$1 and party_id=$2",
+      [AUTH_MAIL_TENANT_ID, partyId],
+    );
+    await db.query("delete from public.donors where tenant_id=$1 and id=$2", [
+      AUTH_MAIL_TENANT_ID,
+      donorId,
+    ]);
+    await db.query("delete from public.parties where tenant_id=$1 and id=$2", [
+      AUTH_MAIL_TENANT_ID,
+      partyId,
+    ]);
   });
 }
 
