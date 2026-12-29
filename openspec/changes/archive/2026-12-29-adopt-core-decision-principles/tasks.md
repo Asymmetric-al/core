@@ -15,6 +15,11 @@
 - [x] 3.2 Compare fresh agent decisions with the baseline and record limitations.
 - [x] 3.3 Verify the active change, deltas and affected repository checks.
 
-## Workflow follow-up
+## Acceptance on 29 December 2026
 
-- Obtain independent whole-change review. Confirm merge and acceptance before syncing the three owners, updating the guide links and archiving.
+[PR #4178](https://github.com/Asymmetric-al/core/pull/4178) merged `99ecdea319`
+into `develop` as `e35a015b62`. Independent review and recheck covered all six
+tasks, twelve requirements and nineteen scenarios. All three warnings were
+resolved. Strict validation and the compatibility check passed before sync.
+This acceptance covers the decision guidance and [trials](../../../../docs/ai/decision-skill-trials.md).
+It makes no claim of product activation.
