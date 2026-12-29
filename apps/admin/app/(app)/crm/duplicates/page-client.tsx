@@ -36,7 +36,7 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import { AlertCircle, ArrowRight, Search, Users } from "lucide-react";
 import { parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { CRM_DUPLICATES_PAGE_META } from "@/components/table-page-meta";
 import { runDetached } from "../../_lib/route-guards";
@@ -241,8 +241,16 @@ export default function CrmDuplicatesPageClient() {
 
   const scan = useRunCrmDuplicateScan();
 
+  const confidencePressed = useRef(false);
+
   useEffect(() => {
-    if (!probingInitialConfidence || list.isLoading || list.loadError) {
+    if (!probingInitialConfidence) {
+      confidencePressed.current = false;
+
+      return;
+    }
+
+    if (confidencePressed.current || list.isLoading || list.loadError) {
       return;
     }
 
@@ -269,6 +277,7 @@ export default function CrmDuplicatesPageClient() {
       selected === "possible" ||
       selected === "low"
     ) {
+      confidencePressed.current = true;
       runDetached(setParams({ confidence: selected }, { history: "push" }));
     }
   };

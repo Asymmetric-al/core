@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { navigation } from "@asym/config/navigation";
-import { ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY } from "@asym/database/hooks";
+import {
+  ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY,
+  useCrmDuplicatePairs,
+} from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import type {
   DuplicatePairDetail,
@@ -20,6 +23,7 @@ import {
   PathnameContext,
   PathParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { useEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import { DuplicatePairComparison } from "../../../../../apps/admin/app/(app)/crm/duplicates/duplicate-pair-comparison";
@@ -903,7 +907,61 @@ describe("DuplicatePairComparison shared component", () => {
   });
 });
 
+function PressAtFirstList() {
+  const { isLoading } = useCrmDuplicatePairs({
+    confidence: ["high"],
+    kinds: null,
+  });
+
+  const pressed = useRef(false);
+
+  useEffect(() => {
+    if (!isLoading && !pressed.current) {
+      pressed.current = true;
+      screen.getByRole("button", { name: "Possible" }).click();
+    }
+  }, [isLoading]);
+
+  return null;
+}
+
 describe("CrmDuplicatesPageClient list page", () => {
+  it("keeps a filter pressed at the moment of the automatic choice", async () => {
+    const updates: string[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          rows: [],
+          hasMore: false,
+          nextCursor: null,
+          limit: 25,
+        } satisfies DuplicatePairsPage),
+      ),
+    );
+
+    wrap(
+      <>
+        <PressAtFirstList />
+        <CrmDuplicatesPageClient />
+      </>,
+      "",
+      (event) => {
+        updates.push(`${event.options.history} ${event.queryString}`);
+      },
+    );
+
+    await waitFor(() => expect(updates.length).toBeGreaterThan(0));
+    expect(updates).toEqual(["push ?confidence=possible"]);
+    await screen.findByText("No pairs match these filters.");
+    expect(
+      screen
+        .getByRole("button", { name: "Possible" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
   it("opens on High when a high-confidence pair exists, writes ?confidence=high, and lets staff press All", async () => {
     const queryStrings: string[] = [];
 
