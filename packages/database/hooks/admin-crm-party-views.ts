@@ -278,6 +278,7 @@ export function useCrmPartyViews(tableId: PartyViewTableId) {
   });
 
   const mutation = useMutation({
+    networkMode: "always",
     mutationFn: async (edit: PartyViewEdit) => await save(tableId, edit),
     onSuccess: (saved, edit) => {
       client.setQueryData<PartyViewsResponse>(queryKey, (current) =>

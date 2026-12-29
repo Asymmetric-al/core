@@ -239,6 +239,46 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it("reports an offline save, allows Cancel and sends nothing on reconnect", async () => {
+    let attempts = 0;
+    mountList({
+      preferences: async (_path, init) => {
+        if (init?.method === "POST") {
+          attempts += 1;
+          throw new TypeError("offline");
+        }
+
+        return Response.json(baseChoices);
+      },
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: /List views/ }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Save as new" }),
+    );
+    fireEvent.change(
+      await screen.findByRole("textbox", { name: "View name" }),
+      { target: { value: "Offline" } },
+    );
+    const dialog = screen.getByRole("dialog");
+
+    try {
+      fireEvent(window, new Event("offline"));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+      await within(dialog).findByText("Couldn't save your changes. Try again.");
+      expect(attempts).toBe(1);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    } finally {
+      await act(async () => {
+        fireEvent(window, new Event("online"));
+        await getQueryClient().resumePausedMutations();
+      });
+    }
+
+    expect(attempts).toBe(1);
+  });
+
   it.each([false, true])(
     "keeps focus through Retry views while typing is %s",
     async (typing) => {
