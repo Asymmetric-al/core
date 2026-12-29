@@ -15,10 +15,10 @@ import {
 import { expectRealstackStep } from "../shared/realstack-step";
 import { checked, columnsStage, named, preparedOf, TEMPLATE } from "./harness";
 
-const NAME = "20270357460300_al2560_columns_step.sql";
+const NAME = "20270357366640_al2560_columns_step.sql";
 
-const HEAVY_JOB = "20270357460200_al2571_one_heavy_job.sql";
-const CONFIRM = "20270357460100_al2571_confirm_what_was_seen.sql";
+const HEAVY_JOB = "20270357366639_al2571_one_heavy_job.sql";
+const CONFIRM = "20270357366638_al2571_confirm_what_was_seen.sql";
 const ADD_ONLY = "20270357366525_al2568_add_only.sql";
 
 const functionIn = (text: string, name: string) =>

@@ -1,5 +1,5 @@
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { OpeningPage } from "@/features/data-tools/components/opening-page";
 
 export default function DataToolsLoading() {
-  return <Skeleton className="h-40 w-full" />;
+  return <OpeningPage />;
 }

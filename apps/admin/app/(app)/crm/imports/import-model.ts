@@ -112,6 +112,15 @@ export function canReverse(status: Status, now: number): boolean {
   return Number.isFinite(until) && now < until;
 }
 
+export function canConfirmAddresses(status: Status): boolean {
+  return (
+    (status.expected?.counts.donor ?? 0) > 0 &&
+    (status.state === "committed" ||
+      (status.phase === "apply" &&
+        (status.state === "committing" || status.state === "paused")))
+  );
+}
+
 export function importNotFound(status: number | undefined): boolean {
   return status === 403 || status === 404;
 }

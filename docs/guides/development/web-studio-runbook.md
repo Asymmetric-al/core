@@ -368,6 +368,27 @@ Route files under `apps/admin/app/api/**/*.ts` must be **thin re-exports** to `@
 | `verify:data-boundary` fails                              | Direct `@asym/database` import in `app/api`                                                                                                       |
 | Nested `<html>` / hydration warning                       | `(payload)/layout.tsx` must embed public `RootProviders` with `getRootLayoutData`; do not use Payload `RootLayout` under the admin root layout    |
 
+### Did my page get saved?
+
+If Web Studio could not confirm a new page or menu, keep the same form open
+in the same organization. Check the connection and choose **Try again**.
+Web Studio checks the original request first. It opens the draft if it was
+created. If the form has closed, look in Pages or Menus for the title and
+check the latest saved time before starting again. A later edit or deletion
+can explain why the original change is no longer visible.
+
+A save receipt records that one request committed for that editor and
+organization. It holds a fingerprint of the request, the document ID and
+the saved time, never the text. A receipt confirms a save, not publication.
+New saves clear up to 50 expired receipts at a time. Creates expire after
+30 days and updates and restores after two days. A missing receipt alone
+cannot tell you whether a save failed. Older tabs and ordinary edits can
+still submit without a key.
+
+**28 December 2026 · #1347.** Receipt keys include the language (English,
+`en`, only). The general page kind called `general_page` in the issue is
+stored as `standard`. The page address is its slug.
+
 ### Phase 22 D17 certification note
 
 Do not treat a project page's `fundId`, a fund-backed New page result, copied source
