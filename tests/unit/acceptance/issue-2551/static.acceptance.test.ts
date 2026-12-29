@@ -3,12 +3,18 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportProfile } from "@asym/lib/import/profiles";
 
+import { migrationSources } from "../issue-2546/source-rules";
 import { DOMAIN, repositorySources } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
 import { selfImportVersion, withSetting } from "./fixtures";
 import type { SettingTree } from "./fixtures";
 import { profileProblems } from "./profile-rules";
-import { callerProblems, libraryProblems, limitProblems } from "./reader-rules";
+import {
+  callerProblems,
+  libraryProblems,
+  limitProblems,
+  selfImportTableProblems,
+} from "./reader-rules";
 
 const staff = importProfiles.exact("staff-import", "1");
 const everyVersion = [...importProfiles.versions, selfImportVersion];
@@ -102,6 +108,37 @@ describe("#2551 profile record", () => {
       ),
     ).toContain(problem);
   });
+
+  it.each([
+    [
+      "no reason for zipFileBytes",
+      { "change.valueReasons.zipFileBytes": "" },
+      "has no reason for zipFileBytes",
+    ],
+    [
+      "no reason for archive.maxExpandedBytes",
+      { "change.valueReasons.archive.maxExpandedBytes": "" },
+      "has no reason for archive.maxExpandedBytes",
+    ],
+    [
+      "no reason for switchTotals.maxTotalBytes",
+      { "change.valueReasons.switchTotals.maxTotalBytes": "" },
+      "has no reason for switchTotals.maxTotalBytes",
+    ],
+    [
+      "no reason for switchTotals.maxTotalRows",
+      { "change.valueReasons.switchTotals.maxTotalRows": "" },
+      "has no reason for switchTotals.maxTotalRows",
+    ],
+  ])("refuses a switch-import version with %s", (_name, changes, problem) => {
+    let broken = importProfiles.exact("switch-import", "1");
+
+    for (const [setting, value] of Object.entries(changes)) {
+      broken = withSetting(broken, setting, value);
+    }
+
+    expect(profileProblems([broken])).toContain(`switch-import 1 ${problem}`);
+  });
 });
 
 describe("#2551 reader code", () => {
@@ -132,8 +169,15 @@ describe("#2551 reader code", () => {
     [reader, "const limit = 2 * 1000 ** 3;"],
     [reader, "const limit = 98301;"],
     [workbookReader, "const limit = 50_000_000;"],
+    [workbookReader, "const limit = 1_000_000_000;"],
+    [workbookReader, "const limit = 100_000_000;"],
+    [workbookReader, "const limit = 4096;"],
     [phase30, "export const limit = 16_384;"],
     [phase30, "export const limit = 50 * 1_000_000;"],
+    [phase30, "export const limit = 1_000_000_000;"],
+    [phase30, "export const limit = 10_000_000_000;"],
+    [phase30, "export const limit = 20_000_000;"],
+    [phase30, "export const limit = 100_000;"],
     [phase30, "export const limit = 10_000;"],
     [phase30, "export const limit = 1024 * 1024;"],
     [phase30, "export const limit = 20 * 524_288;"],
@@ -169,12 +213,15 @@ describe("#2551 reader code", () => {
   ) => `import * as text from "@asym/lib/import/text";
 import { proposeSeparator, proposeSeparatorInParts as propose, readFirstRows, readText, readText as read, readTextInParts, readTextInParts as readParts } from "@asym/lib/import/text";
 import { readFirstWorkbookRows, readWorkbookInParts, readWorkbookSheets, readWorkbookSheets as sheetsOf } from "@asym/lib/import/xlsx";
-import { checkImportFile, createImportProfiles, importProfiles } from "@asym/lib/import/profiles";
-import type { ImportFileAccepted } from "@asym/lib/import/profiles";
+import { checkImportArchiveEntry, checkImportFile, createImportProfiles, importProfiles } from "@asym/lib/import/profiles";
+import type { ImportArchiveEntryAccepted, ImportFileAccepted } from "@asym/lib/import/profiles";
 ${body}`;
 
   const checked =
     'const check = checkImportFile(importProfiles.current("staff-import"), file, fields);';
+
+  const checkedEntry =
+    'const entry = checkImportArchiveEntry(importProfiles.current("switch-import"), member, fields);';
 
   it("finds no caller that goes past the check", () => {
     expect(callerProblems(sources)).toEqual([]);
@@ -238,6 +285,9 @@ ${body}`;
     `${checked} if (check.ok) { readWorkbookSheets(source, check.target); }`,
     `${checked} if (check.ok) { readFirstWorkbookRows(source, sheet, check.target); }`,
     `${checked} if (check.ok) { readWorkbookInParts(source, options, check.target); }`,
+    `${checkedEntry} if (entry.ok) { readText(source, options, entry.target); }`,
+    `${checkedEntry} if (entry.ok) { readWorkbookInParts(source, options, entry.target); }`,
+    "const runEntry = (accepted: ImportArchiveEntryAccepted) => readText(source, options, accepted.target);",
     `${checked} if (check.ok) { propose(source, { fileType: check.type }); }`,
     'const shown = { limit: importProfiles.current("staff-import").maxFileBytes.csv };',
     "const { bounds, maxFileBytes } = profile;",
@@ -293,6 +343,11 @@ ${body}`;
     ['const loose = { ["maxCellBytes"]: 9e9 };', "sets maxCellBytes"],
     ["const loose = { maxColumns: 1_000_000 };", "sets maxColumns"],
     ["const loose = { maxRowBytes: 9e9 };", "sets maxRowBytes"],
+    ["const loose = { archive: { ...archive } };", "sets archive"],
+    ["const loose = { entryMaxBytes: { csv: 1 } };", "sets entryMaxBytes"],
+    ["const loose = { switchTotals: { ...totals } };", "sets switchTotals"],
+    ["const loose = { maxTotalBytes: 9e9 };", "sets maxTotalBytes"],
+    ["const loose = { maxTotalRows: 9e9 };", "sets maxTotalRows"],
     ["createImportProfiles([loose]);", "makes its own list of profiles"],
   ])("refuses a caller that goes past the check: %s", (body, problem) => {
     for (const file of [phase30, outside]) {
@@ -305,6 +360,60 @@ ${body}`;
   it("leaves a file that uses neither the reader nor the profiles", () => {
     expect(
       callerProblems(withLine(outside, "export const map = { bounds: 1 };")),
+    ).toEqual([]);
+  });
+});
+
+describe("#2551 Phase 30 migrations", () => {
+  it("add no self-import-named custody, plan, run or source table", () => {
+    expect(selfImportTableProblems(migrationSources())).toEqual([]);
+  });
+
+  it.each([
+    [
+      "public.self_import_custody",
+      "-- Phase 30\nCREATE TABLE public.self_import_custody (id uuid);",
+    ],
+    [
+      "public.imports_migration_self_import_plans",
+      "-- P30-F11\nCREATE TABLE public.imports_migration_self_import_plans (id uuid);",
+    ],
+    [
+      "public.missionary_self_import_runs",
+      "-- Phase 30\nCREATE TABLE IF NOT EXISTS public.missionary_self_import_runs (id uuid);",
+    ],
+    [
+      "public.self_import_sources",
+      "-- imports_migration_\nCREATE TABLE public.self_import_sources (id uuid);",
+    ],
+    [
+      "public.preparation_contacts_runs",
+      "-- Phase 30\nCREATE TABLE public.preparation_contacts_runs (id uuid);",
+    ],
+    [
+      "public.self_import_plans",
+      "-- Phase 30\nALTER TABLE public.imports_migration_imports RENAME TO self_import_plans;",
+    ],
+  ])("refuses a Phase 30 migration adding %s", (table, sql) => {
+    expect(selfImportTableProblems(new Map([["x.sql", sql]]))).toEqual([
+      `x.sql: creates self-import table ${table}`,
+    ]);
+  });
+
+  it("ignores non-Phase-30 migrations and normal Phase 30 tables", () => {
+    expect(
+      selfImportTableProblems(
+        new Map([
+          [
+            "p28.sql",
+            "-- Phase 28\nCREATE TABLE public.missionary_self_import_runs (id uuid);",
+          ],
+          [
+            "p30.sql",
+            "-- Phase 30\nCREATE TABLE public.imports_migration_uploads (id uuid);",
+          ],
+        ]),
+      ),
     ).toEqual([]);
   });
 });
