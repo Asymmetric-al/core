@@ -61,7 +61,7 @@
 -- Recovery. A second run stops at ADD COLUMN started_at (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.running_heavy_job(uuid)') IS NOT NULL;
--- Down: rollback_20270357366636_al2571_one_heavy_job.sql, only while no import has been
+-- Down: rollback_20270357366639_al2571_one_heavy_job.sql, only while no import has been
 -- confirmed and no check runs.
 
 BEGIN;

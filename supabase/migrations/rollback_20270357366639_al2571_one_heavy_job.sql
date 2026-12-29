@@ -1,8 +1,8 @@
--- Rollback of 20270357366636_al2571_one_heavy_job.sql.
+-- Rollback of 20270357366639_al2571_one_heavy_job.sql.
 -- A confirmed import would prevent a later upgrade, so this file refuses with 55000
 -- even if the import ended. It also refuses while rows are being checked. Roll the
 -- application back first, and run this before the rollback of
--- 20270357366635_al2571_confirm_what_was_seen.sql.
+-- 20270357366638_al2571_confirm_what_was_seen.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
