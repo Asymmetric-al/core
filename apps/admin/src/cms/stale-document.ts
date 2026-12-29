@@ -26,6 +26,7 @@ const staleDocumentSchema = z.object({
   id: z.string(),
   loadedAt: z.string().nullable(),
   savedAt: z.string(),
+  acknowledgedAt: z.string().optional(),
 });
 
 export type StaleDocument = z.infer<typeof staleDocumentSchema>;
