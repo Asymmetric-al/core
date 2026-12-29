@@ -58,6 +58,7 @@ import {
   checkResume,
   remainingIn,
   isWriteWithheld,
+  optionFieldFor,
   lockedAmong,
   visibleFits,
   visibleWrites,
@@ -169,6 +170,11 @@ const PAGE_ROWS = 100;
 const problemsSchema = z.strictObject({
   importId: z.guid(),
   afterRow: z.int32().nonnegative().default(0),
+});
+
+const valuesSchema = problemsSchema.extend({
+  column: z.int32().positive(),
+  search: z.string().trim().max(200).optional(),
 });
 
 const outcomesSchema = problemsSchema.extend({
@@ -2477,6 +2483,93 @@ export function createImportQueries({
           })),
         })),
         nextAfterRow: nextAfter(found.rows),
+      };
+    },
+
+    async readValues(
+      caller: ReviewCaller,
+      given: Json,
+      { hidden = false }: { readonly hidden?: boolean } = {},
+    ) {
+      const { subject, assignment } = caller;
+      const denied = await refusedFor(subject, "imports.prepare");
+
+      if (denied !== undefined || hidden) {
+        return denied ?? refuse("access_refused");
+      }
+
+      const request = valuesSchema.safeParse(given).data;
+
+      if (request === undefined) {
+        return refuse("request_refused");
+      }
+
+      if (owners === undefined) {
+        return refuse("people_import_not_ready");
+      }
+
+      const found = await openImport(caller, request.importId);
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      const field = await optionFieldFor(
+        owners,
+        subject,
+        found.mapping,
+        request.column,
+      );
+
+      if (field.outcome === "refused") {
+        return field;
+      }
+
+      const pageSize = 50;
+
+      const review = createReviewRecords(
+        openReview(assignment),
+        subject.tenantId,
+      );
+
+      const page = await review.readValues(request, pageSize + 1);
+
+      if (page.outcome === "refused") {
+        return page;
+      }
+
+      if (
+        page.revision !== found.import.revision ||
+        page.values.some((value) => value.field !== field.key)
+      ) {
+        return refuse("changed_elsewhere");
+      }
+
+      const available = new Set(field.options.map((option) => option.id));
+
+      const values = page.values
+        .slice(0, pageSize)
+        .map(({ row, rows, source, optionId, decided }) => {
+          const current =
+            decided && (optionId === null || available.has(optionId));
+
+          return {
+            row,
+            rows,
+            source,
+            decided: current,
+            optionId: current ? optionId : null,
+          };
+        });
+
+      return {
+        outcome: "found" as const,
+        revision: page.revision,
+        label: field.label,
+        options: field.options,
+        values,
+        nextAfterRow:
+          page.values.length > pageSize ? values.at(-1)?.row : undefined,
       };
     },
 

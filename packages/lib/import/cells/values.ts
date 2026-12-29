@@ -12,8 +12,12 @@ export interface OptionColumn {
   readonly choices: readonly OptionChoice[];
 }
 
-function variant(value: string): string {
-  const compact = value.normalize("NFC").toLowerCase().replaceAll(/\s/gu, "");
+export function optionVariant(value: string): string {
+  const compact = value
+    .normalize("NFC")
+    .toLowerCase()
+    .replaceAll("ς", "σ")
+    .replaceAll(/\s/gu, "");
 
   return compact.replaceAll(/\p{P}/gu, "") || compact;
 }
@@ -30,7 +34,7 @@ export function countOptionValues(
       continue;
     }
 
-    const key = variant(source);
+    const key = optionVariant(source);
     const known = groups.get(key);
 
     if (known) {
@@ -48,7 +52,7 @@ export function createOptionReader({ optionIds, choices }: OptionColumn) {
   const byValue = new Map<string, string | null | undefined>();
 
   for (const { source, optionId } of choices) {
-    const key = variant(source);
+    const key = optionVariant(source);
     const conflict = byValue.has(key) && byValue.get(key) !== optionId;
 
     byValue.set(
@@ -59,5 +63,5 @@ export function createOptionReader({ optionIds, choices }: OptionColumn) {
     );
   }
 
-  return (source: string) => byValue.get(variant(source));
+  return (source: string) => byValue.get(optionVariant(source));
 }

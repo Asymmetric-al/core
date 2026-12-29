@@ -1309,7 +1309,7 @@ describe("the version of the rules", () => {
     ).toEqual({
       version: "8",
       digest:
-        "755b3b7c2a532f2beb157ad13bd239d0feeb20e6d81c42c6048caceaab3603c7",
+        "8188289f8a3cec07054789d14add530465f264c0b342687d6f34c3d89cbbe2cd",
     });
   });
 });

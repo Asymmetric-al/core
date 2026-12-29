@@ -232,6 +232,7 @@ type ReviewArgs<
   Name extends
     | "edit_import_problem_rows"
     | "decide_import_review_rows"
+    | "read_import_option_values"
     | "read_import_duplicates"
     | "read_import_review_records"
     | "read_import_review_rows",
@@ -244,6 +245,15 @@ export function openImportReview(
   const person = { p_membership_id: assignmentId, p_actor_user_id: userId };
 
   return {
+    readValues: async (args: ReviewArgs<"read_import_option_values">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "read_import_option_values",
+        rpcArgs("read_import_option_values", { ...args, ...person }),
+      );
+    },
+
     readRows: async (args: ReviewArgs<"read_import_review_rows">) => {
       const database: RpcClient = client ?? requireAdminClient();
 

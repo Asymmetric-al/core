@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { optionVariant } from "@asym/lib/import/cells";
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportPlanRow } from "@asym/lib/import/text";
 import { NonRetriableError } from "inngest";
@@ -605,11 +606,23 @@ async function stageFile(
     return effects.find(({ field }) => keys.has(field))?.value.trim();
   };
 
+  const optionFields = new Set(
+    use.fields.flatMap(({ key, kind }) => (kind === "option" ? [key] : [])),
+  );
+
   const fileRow = (content: ImportPlanRow): FileRow => {
     const householdId = idIn(content, "household_id");
 
+    const groups = (content.file_cells ?? content.cells ?? []).flatMap(
+      ({ column, field, value }) =>
+        field !== null && optionFields.has(field)
+          ? [[column, digestOf(optionVariant(value))] as const]
+          : [],
+    );
+
     return {
       content,
+      ...(groups.length > 0 && { optionGroups: Object.fromEntries(groups) }),
       contentKey: contentKey(content, use),
       fromAddressService: bringsServiceAddress(use, content.effects),
       restrictions: restrictionsOf(use, content.effects),

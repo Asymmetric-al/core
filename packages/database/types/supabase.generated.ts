@@ -8956,6 +8956,7 @@ export type Database = {
           sheet_name: string | null;
           tenant_id: string;
           text_encoding: string | null;
+          value_choice: Json | null;
           version: number;
         };
         ComputedFields: never;
@@ -8972,6 +8973,7 @@ export type Database = {
           sheet_name?: string | null;
           tenant_id: string;
           text_encoding?: string | null;
+          value_choice?: Json | null;
           version: number;
         };
         Update: {
@@ -8987,6 +8989,7 @@ export type Database = {
           sheet_name?: string | null;
           tenant_id?: string;
           text_encoding?: string | null;
+          value_choice?: Json | null;
           version?: number;
         };
         Relationships: [
@@ -24672,6 +24675,18 @@ export type Database = {
         Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
+      read_import_option_values: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_after_row: number | null;
+          p_column: number | null;
+          p_import_id: string | null;
+          p_limit: number | null;
+          p_membership_id: string | null;
+          p_search: string | null;
+        };
+        Returns: Json;
+      };
       read_import_plan_chunk: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -24992,6 +25007,18 @@ export type Database = {
           p_received_bytes: number | null;
           p_tenant_id: string;
           p_upload_id: string | null;
+        };
+        Returns: Json;
+      };
+      record_data_import_value: {
+        Args: {
+          p_column: number | null;
+          p_expected_revision: number | null;
+          p_import_id: string | null;
+          p_operation_id: string | null;
+          p_option_id: string | null;
+          p_row: number | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

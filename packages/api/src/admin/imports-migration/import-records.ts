@@ -697,6 +697,31 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         ),
       ),
 
+    chooseValue: async (
+      request: EditTarget & {
+        readonly column: number;
+        readonly row: number;
+        readonly optionId: string | null;
+      },
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "record_data_import_value",
+            rpcArgs("record_data_import_value", {
+              p_tenant_id: tenantId,
+              p_operation_id: request.operationId,
+              p_import_id: request.importId,
+              p_expected_revision: request.expectedRevision,
+              p_column: request.column,
+              p_row: request.row,
+              p_option_id: request.optionId,
+            }),
+          ),
+        ),
+      ),
+
     discard: async (
       operationId: string,
       importId: string,

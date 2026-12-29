@@ -64,6 +64,22 @@ const reviewRowSchema = matchSchema.extend({
 
 export type ReviewRow = z.output<typeof reviewRowSchema>;
 
+const optionPage = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  revision: z.int().positive(),
+  values: z.array(
+    z.object({
+      row: z.int().positive(),
+      field: z.string(),
+      source: z.string(),
+      rows: z.int().positive(),
+      decided: z.boolean(),
+      optionId: z.string().nullable(),
+    }),
+  ),
+});
+
 const reviewRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -168,6 +184,28 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
       : answer;
 
   return {
+    readValues: async (
+      wanted: {
+        readonly importId: string;
+        readonly column: number;
+        readonly afterRow: number;
+        readonly search?: string | undefined;
+      },
+      limit: number,
+    ) =>
+      own(
+        answered(
+          optionPage,
+          await review.readValues({
+            p_import_id: wanted.importId,
+            p_column: wanted.column,
+            p_after_row: wanted.afterRow,
+            p_limit: limit,
+            p_search: wanted.search ?? null,
+          }),
+        ),
+      ),
+
     readRows: async (wanted: RowsWanted) =>
       own(
         answered(

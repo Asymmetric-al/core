@@ -121,6 +121,7 @@ export type ChunkRow = PlanChunk["rows"][number];
 export type PlanSource = PlanChunk["source"];
 
 export interface FileRow {
+  readonly optionGroups?: Readonly<Record<string, string>>;
   readonly content: ImportPlanRow;
   readonly sourceId: string | undefined;
   readonly contentKey: string;
@@ -305,6 +306,9 @@ export function openPlanChunk(
               rows.map((staged) => ({
                 content: {
                   ...staged.content,
+                  ...(staged.optionGroups !== undefined && {
+                    option_groups: staged.optionGroups,
+                  }),
                   restrictions: staged.restrictions,
                   ...(staged.fromAddressService && {
                     address_from_service: true,

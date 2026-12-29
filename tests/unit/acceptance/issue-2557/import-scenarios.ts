@@ -92,6 +92,7 @@ const requestOf = (
       seenRevision: 1,
     },
     confirm: { ...edit, planRevision: 1 },
+    chooseValue: { ...edit, row: 2, column: 2, optionId: "freq_m" },
     discard: edit,
     resume: edit,
     end: { operationId, importId, wish: "cancel" as const },

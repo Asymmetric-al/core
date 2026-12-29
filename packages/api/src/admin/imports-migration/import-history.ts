@@ -13,6 +13,7 @@ const HISTORY_KINDS = [
   "header_confirmed",
   "columns_saved",
   "columns_confirmed",
+  "value_saved",
   "check_asked",
   "plan_built",
   "rows_decided",
@@ -36,6 +37,7 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   letters_confirmed: "Confirmed the letters",
   header_confirmed: "Confirmed the header row",
   columns_saved: "Chose what the columns hold",
+  value_saved: "Matched a value or left it out",
   columns_confirmed: "Confirmed the columns",
   check_asked: "Asked for a check of the rows",
   plan_built: "Checked the rows",
@@ -58,6 +60,7 @@ export const REBUILT_WORDS = {
   file_read_again: builtAgain("the file was read in another way"),
   header_confirmed: builtAgain("another header row was chosen"),
   columns_saved: COLUMNS_CHANGED,
+  value_saved: builtAgain("a value choice changed"),
   columns_confirmed: COLUMNS_CHANGED,
   rows_corrected: builtAgain("cells were corrected"),
 } as const satisfies Partial<Record<HistoryKind, string>>;
@@ -68,6 +71,7 @@ const CAUSES = [
   "header_confirmed",
   "columns_saved",
   "columns_confirmed",
+  "value_saved",
   "rows_corrected",
 ] as const satisfies readonly (keyof typeof REBUILT_WORDS)[];
 

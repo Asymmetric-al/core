@@ -913,6 +913,8 @@ const SERVES_NO_WORKER_NAME = {
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "tenant_guard.resume_data_import(uuid,uuid,uuid,integer,jsonb)":
     "Returns the import and its dispatch identifiers. The heavy job check returns no names to the caller.",
+  "tenant_guard.record_data_import_value(uuid,uuid,uuid,integer,integer,integer,text)":
+    "Returns the current import summary without any name of a staff member.",
   "tenant_guard.discard_data_import(uuid,uuid,uuid,integer)":
     "Returns the discarded import summary without a staff name.",
   "tenant_guard.rename_data_import(uuid,uuid,uuid,integer,text)":

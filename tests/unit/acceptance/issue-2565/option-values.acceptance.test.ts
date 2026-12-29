@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { countOptionValues } from "@asym/lib/import/cells";
+import { countOptionValues, createOptionReader } from "@asym/lib/import/cells";
 import type { OptionColumn } from "@asym/lib/import/cells";
 import { planInParts, readTextInParts } from "@asym/lib/import/text";
 import type { ImportTargetProfile, ImportPlanRow } from "@asym/lib/import/text";
@@ -116,6 +116,36 @@ describe("#2565 values of a code column", () => {
       { source: "ete", rows: 1 },
       { source: "?", rows: 1 },
       { source: "-", rows: 1 },
+    ]);
+  });
+
+  it.each([
+    ["ΝΕΟΣ ΜΗΝΑΣ", "ΝΕΟΣ-ΜΗΝΑΣ", "ΝΕΟΣΜΗΝΑΣ", "νεος μηνας", "νεοσμηνας"],
+    ["ΚΟΣΜΟΣ", "ΚΟΣ-ΜΟΣ", "κοσμος", "κοσμοσ"],
+  ])(
+    "groups and looks up %s across word boundaries and both lowercase sigmas",
+    (source, ...variants) => {
+      const values = [source, ...variants];
+
+      const read = createOptionReader({
+        ...frequency,
+        choices: [{ source, optionId: "freq_m" }],
+      });
+
+      expect
+        .soft(countOptionValues(values))
+        .toEqual([{ source, rows: values.length }]);
+      expect(values.map(read)).toEqual(values.map(() => "freq_m"));
+    },
+  );
+
+  it("keeps accents and dotted and dotless i distinct", () => {
+    expect(countOptionValues(["οι", "οί", "I", "i", "İ", "ı"])).toEqual([
+      { source: "οι", rows: 1 },
+      { source: "οί", rows: 1 },
+      { source: "I", rows: 2 },
+      { source: "İ", rows: 1 },
+      { source: "ı", rows: 1 },
     ]);
   });
 

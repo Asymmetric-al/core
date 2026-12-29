@@ -159,6 +159,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
     "create_crm_person.operation_id": null,
+    "record_data_import_value.option_id": null,
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
@@ -238,6 +239,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "admit_donor_avatar_finalize.asset_id": "donor photo",
     "read_data_import_header.import_id": "import with a read file",
     "read_data_import_header.upload_id": "read import file",
+    "record_data_import_value.import_id": "import with a read file",
     "read_data_import_first_rows.import_id": "import with a read file",
     "read_data_import_first_rows.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
@@ -414,6 +416,8 @@ const NEW_ROW_ID = new Map(
     "confirm_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "end_data_import.operation_id":
+      "public.imports_migration_import_steps:operation_id",
+    "record_data_import_value.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "discard_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
@@ -728,6 +732,10 @@ const VALUES = new Map<string, Json>(
     "read_data_imports.needs_attention": false,
     "read_data_imports.status": null,
     "read_data_imports.to": null,
+    "record_data_import_value.option_id": "freq_m",
+    "record_data_import_value.expected_revision": 1,
+    "record_data_import_value.column": 2,
+    "record_data_import_value.row": 2,
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",

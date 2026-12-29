@@ -14347,6 +14347,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "value_choice": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "care",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_plan_edits": {

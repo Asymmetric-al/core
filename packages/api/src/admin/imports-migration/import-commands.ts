@@ -42,6 +42,7 @@ import type { JobResult, JobSubject } from "./import-job-request";
 import {
   checkResume,
   editableAmong,
+  optionFieldFor,
   lockedAmong,
   visibleWrites,
 } from "./field-rights";
@@ -365,6 +366,13 @@ const endSchema = z.object({
   operationId: z.guid(),
   importId: z.guid(),
   wish: z.enum(["cancel", "stop"]),
+});
+
+const optionChoiceSchema = z.strictObject({
+  ...edit,
+  column: z.int32().positive(),
+  row: z.int32().positive(),
+  optionId: z.string().min(1).max(256).nullable(),
 });
 
 const discardSchema = z.strictObject(edit);
@@ -1491,6 +1499,49 @@ export function createImportCommands({
       const resumed = await records.resume(request, checked?.fields ?? []);
 
       return resumed.outcome === "refused" ? resumed : withNextJob(resumed);
+    },
+
+    async chooseValue(
+      caller: ImportCaller,
+      given: Json,
+      hidden = false,
+    ): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        optionChoiceSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      if (hidden) {
+        return refuse("access_refused");
+      }
+
+      const { request, found } = opened;
+
+      const field = await optionFieldFor(
+        opened.owners,
+        caller.subject,
+        found.mapping,
+        request.column,
+      );
+
+      if (field.outcome === "refused") {
+        return field;
+      }
+
+      if (
+        request.optionId !== null &&
+        !field.options.some((choice) => choice.id === request.optionId)
+      ) {
+        return refuse("request_refused");
+      }
+
+      return await opened.records.chooseValue(request);
     },
 
     async discard(caller: ImportCaller, given: Json): Promise<CommandResult> {
