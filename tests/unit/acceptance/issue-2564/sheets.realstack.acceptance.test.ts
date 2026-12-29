@@ -46,7 +46,7 @@ const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
 const UPLOADS = "public.imports_migration_uploads";
 const MAPPINGS = "public.imports_migration_mapping_versions";
-const FORWARD = "20270357460500_al2564_xlsx_files.sql";
+const FORWARD = "20270357366645_al2564_xlsx_files.sql";
 
 const migration = (name: string) =>
   readFileSync(
