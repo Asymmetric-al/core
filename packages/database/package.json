@@ -80,6 +80,7 @@
       "types": "./app-base-path.ts",
       "default": "./app-base-path.ts"
     },
+    "./cms-video": "./cms-video.ts",
     "./media-address": {
       "types": "./media-address.ts",
       "default": "./media-address.ts"
@@ -151,6 +152,10 @@
     "./types": {
       "types": "./types/index.ts",
       "default": "./types/index.ts"
+    },
+    "./cms-text": {
+      "types": "./cms-text.ts",
+      "default": "./cms-text.ts"
     },
     "./sealed-care": {
       "types": "./sealed-care.ts",

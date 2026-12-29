@@ -1,3 +1,5 @@
+import { pageVideo, prose } from "../../../fixtures/existing-page-text";
+import { serializePageForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
@@ -535,6 +537,19 @@ describe.skipIf(!ADMIN_URL)(
       buttonHref: href,
     });
 
+    const cardTo = (href: string) => ({
+      blockType: "cards",
+      schemaVersion: 1,
+      items: [
+        {
+          title: "Library",
+          text: "Our reading list",
+          buttonLabel: "Read",
+          buttonHref: href,
+        },
+      ],
+    });
+
     const linkTo = (url: string) => ({
       type: "paragraph",
       version: 1,
@@ -724,6 +739,87 @@ describe.skipIf(!ADMIN_URL)(
         await db.end().catch(() => undefined);
       }
     }, 60_000);
+
+    it("screens the visible title of a video before the page goes live", async () => {
+      const site = await newSite("video");
+      const slug = "video";
+      await newWorker({ name: "Maple Ridge", level: "restricted" });
+
+      const submit = async (title: string) => {
+        const { body } = serializePageForPublish(
+          {
+            title: "A visit",
+            slug,
+            layout: [
+              {
+                blockType: "rich-text",
+                body: prose(pageVideo(title)),
+              },
+            ],
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        );
+
+        return await publish({ site, page: { slug, body } });
+      };
+
+      const blocked = await submit("Interview with Maple Ridge");
+      expect(blocked.result.ok).toBe(false);
+      expect(blocked.result.code).toBe("42501");
+      expect(blocked.result.message).not.toMatch(/Maple|Ridge/i);
+      const accepted = await submit("A visit to the library");
+      expect(accepted.result.ok, accepted.result.message).toBe(true);
+    });
+
+    it("refuses a protected name anywhere in a card and a closed fund even without client reference hints", async () => {
+      const site = await newSite("cards");
+      const slug = "cards";
+      const fund = randomUUID();
+      await newWorker({ name: "Briar Raven", level: "restricted" });
+      await db.query(
+        "insert into public.funds (id, tenant_id, legal_entity_id, name, is_active) values ($1, $2, $2, 'Reading', false)",
+        [fund, id.TA],
+      );
+
+      const submit = async (item: JsonBodyObject) => {
+        const { body } = serializePageForPublish(
+          {
+            title: "Library",
+            slug,
+            layout: [
+              {
+                blockType: "cards",
+                items: [{ title: "Books", text: "Our library", ...item }],
+              },
+            ],
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        );
+
+        return await publish({ site, page: { slug, body } });
+      };
+
+      for (const item of [
+        { title: "Briar Raven" },
+        { text: "By Briar Raven" },
+        { buttonLabel: "Visit Briar Raven", buttonHref: "https://example.org" },
+      ]) {
+        const { result } = await submit(item);
+        expect(result.ok).toBe(false);
+        expect(result.code).toBe("42501");
+        expect(result.message).not.toMatch(/Briar|Raven/i);
+      }
+
+      const closed = await submit({
+        buttonLabel: "Support",
+        buttonHref: `/checkout?fund_id=${fund}`,
+      });
+
+      expect(closed.result.ok).toBe(false);
+      expect(closed.result.message).toMatch(/fund/i);
+      const safe = await submit({});
+      expect(safe.result.ok, safe.result.message).toBe(true);
+    });
 
     describe("the fold: vertical tab, form feed and next line delimit words (Unicode White_Space)", () => {
       it.each([
@@ -2173,6 +2269,16 @@ describe.skipIf(!ADMIN_URL)(
             field: /link address/,
             page: [cta(`/people/${encodeURIComponent(`${c} ${d}`)}`)],
           },
+          {
+            label: "a card that links to a file",
+            field: /link address/,
+            page: [cardTo(`https://files.example/${a}%20${b}.pdf`)],
+          },
+          {
+            label: "a card that links to a name written in UTF-8 escapes",
+            field: /link address/,
+            page: [cardTo(`/people/${encodeURIComponent(`${c} ${d}`)}`)],
+          },
         ];
       };
 
@@ -2218,6 +2324,10 @@ describe.skipIf(!ADMIN_URL)(
             page: [cta(`/search?q=${a}%2520${b}`)],
           },
           { label: "a lone lead byte", page: [cta(`/search?q=${a}%C3`)] },
+          {
+            label: "a card with one of the two words",
+            page: [cardTo(`/search?q=${a}%20books`)],
+          },
           { label: "an escape of no hex", menu: `/${a.toLowerCase()}%zz` },
           {
             label: "a lead byte with no continuation",

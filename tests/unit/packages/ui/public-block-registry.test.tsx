@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { pageVideo, prose } from "../../../fixtures/existing-page-text";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { isObjectValue } from "../../../../packages/ui/lib/guards";
@@ -10,6 +12,7 @@ import {
   isPublicBlockType,
   publicBlockRegistry,
   renderPublicBlocks,
+  renderPageProse,
 } from "../../../../packages/ui/components/public/blocks";
 import type { PublicBlockSurface } from "../../../../packages/ui/components/public/blocks";
 
@@ -77,6 +80,21 @@ const EXAMPLE_BLOCKS = {
     buttonHref: "https://example.org/more",
     openInNewTab: true,
   },
+  cards: {
+    blockType: "cards",
+    heading: "Projects",
+    introduction: "How to help",
+    items: [
+      {
+        title: "Water",
+        text: "A well",
+        buttonLabel: "Get involved",
+        buttonHref: "/join",
+        openInNewTab: true,
+      },
+      { title: "Books", text: "A library" },
+    ],
+  },
   faq: {
     blockType: "faq",
     heading: "Questions",
@@ -101,12 +119,130 @@ const EXPECTED_TEXT: Record<keyof typeof EXAMPLE_BLOCKS, string[]> = {
   "rich-text": ["Rich text heading", "Rich text body"],
   "media-feature": ["Feature title", "Feature body", "Feature caption"],
   "call-to-action": ["Call headline", "Call copy", "Read more"],
+  cards: [
+    "Projects",
+    "How to help",
+    "Water",
+    "A well",
+    "Get involved",
+    "Books",
+    "A library",
+  ],
   faq: ["Questions", "Where do gifts go?", "To the field."],
   "impact-stats": ["Our impact", "40", "Countries", "Served"],
   testimonial: ["“They changed our town.”", "A. Partner", "Pastor"],
 };
 
 describe("public block registry", () => {
+  it.each(["youtube", "vimeo"])(
+    "loads %s only on request, retains the fallback and focuses the frame",
+    (provider) => {
+      const name = provider === "youtube" ? "YouTube" : "Vimeo";
+
+      const video = pageVideo("A library visit", provider, 12);
+
+      const body = prose(video, { ...video, url: "https://example.org" });
+
+      const { container } = render(
+        <div>
+          {renderPublicBlocks([{ blockType: "rich-text", body }], {
+            keyPrefix: "page",
+            surface,
+          })}
+        </div>,
+      );
+
+      expect(container.querySelector("iframe,img,video,source")).toBeNull();
+      expect(screen.getByText("A library visit")).toBeTruthy();
+      expect(screen.getByText(new RegExp(`${name}.*data`))).toBeTruthy();
+
+      const link = screen.getByRole("link", {
+        name: `Watch on ${name}: A library visit`,
+      });
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Play video: A library visit" }),
+      );
+      const frame = screen.getByTitle("A library visit");
+
+      expect(frame.getAttribute("src")).toBe(
+        provider === "youtube"
+          ? "https://www.youtube-nocookie.com/embed/Qx9_rBdf-H0?start=12"
+          : "https://player.vimeo.com/video/123456789?dnt=1#t=12s",
+      );
+      expect(frame.getAttribute("sandbox")).toBe(
+        "allow-scripts allow-same-origin allow-presentation",
+      );
+      expect(frame.getAttribute("referrerpolicy")).toBe("origin");
+      expect(document.activeElement).toBe(frame);
+      expect(
+        screen.getByRole("link", { name: `Watch on ${name}: A library visit` }),
+      ).toBe(link);
+    },
+  );
+
+  it.each([
+    {
+      change: "provider",
+      original: { ...pageVideo("Visit"), videoId: "12345678901" },
+      replacement: { ...pageVideo("Visit", "vimeo"), videoId: "12345678901" },
+    },
+    {
+      change: "video ID",
+      original: pageVideo("Visit"),
+      replacement: { ...pageVideo("Visit"), videoId: "Qx9_rBdf-H1" },
+    },
+    {
+      change: "Vimeo share address",
+      original: { ...pageVideo("Visit", "vimeo"), hash: "aabbcc1234" },
+      replacement: { ...pageVideo("Visit", "vimeo"), hash: "aabbcc5678" },
+    },
+  ])(
+    "requires a new click when a release changes the $change",
+    ({ original, replacement }) => {
+      const release = (video: typeof original) => (
+        <main>{renderPageProse(prose(video), "release-content")}</main>
+      );
+
+      const play = () =>
+        screen.getByRole("button", { name: "Play video: Visit" });
+
+      const { container, rerender } = render(release(original));
+
+      fireEvent.click(play());
+      const current = screen.getByTitle("Visit");
+      rerender(release({ ...original }));
+      expect(screen.getByTitle("Visit")).toBe(current);
+
+      const observer = new MutationObserver(() => undefined);
+      observer.observe(container, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ["src"],
+      });
+      rerender(release(replacement));
+      const changes = observer.takeRecords();
+      observer.disconnect();
+
+      expect(
+        changes.filter(
+          (record) =>
+            record.target instanceof HTMLIFrameElement ||
+            [...record.addedNodes].some(
+              (node) => node instanceof HTMLIFrameElement,
+            ),
+        ),
+      ).toEqual([]);
+      expect(container.querySelector("iframe")).toBeNull();
+      fireEvent.click(play());
+      expect(screen.getByTitle("Visit").getAttribute("src")).not.toBe(
+        current.getAttribute("src"),
+      );
+      rerender(release(original));
+      expect(play()).toBeTruthy();
+    },
+  );
+
   it("declares each block type once, as a registry key", () => {
     expect([...PUBLIC_BLOCK_TYPES].sort()).toEqual(
       Object.keys(EXAMPLE_BLOCKS).sort(),
@@ -132,6 +268,89 @@ describe("public block registry", () => {
       }
     },
   );
+
+  it("uses a list, nested headings and safe links in cards", () => {
+    render(
+      <>
+        {renderPublicBlocks(
+          [
+            EXAMPLE_BLOCKS.cards,
+            {
+              blockType: "cards",
+              items: [
+                {
+                  title: "No heading",
+                  text: "安全",
+                  buttonLabel: "Unsafe",
+                  buttonHref: "data:text/html,hello",
+                },
+              ],
+            },
+          ],
+          { keyPrefix: "page", surface },
+        )}
+      </>,
+    );
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(
+      screen.getByRole("heading", { name: "Water", level: 3 }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "No heading", level: 2 }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Get involved" })
+        .getAttribute("data-new-tab"),
+    ).toBe("yes");
+    expect(screen.queryByText("Unsafe")).toBeNull();
+  });
+
+  it("retains the original FAQ HTML and gives new questions native keyboard controls", () => {
+    const original = {
+      blockType: "faq",
+      items: [{ question: "When?", answer: "Today." }],
+    };
+
+    const { container } = render(
+      <>
+        {renderPublicBlocks([original, { ...original, schemaVersion: 1 }], {
+          keyPrefix: "page",
+          surface,
+        })}
+      </>,
+    );
+
+    expect(container.firstElementChild?.outerHTML).toBe(
+      '<section class="rounded-lg border border-border bg-card p-6"><div class="space-y-4"><div class="space-y-1"><h3 class="font-semibold">When?</h3><p class="text-muted-foreground">Today.</p></div></div></section>',
+    );
+    expect(container.querySelector("details summary")?.textContent).toBe(
+      "When?",
+    );
+    expect(container.querySelector("details p")?.textContent).toBe("Today.");
+  });
+
+  it("opens and closes a question from static markup without hydrating the page", () => {
+    const faq = {
+      blockType: "faq",
+      schemaVersion: 1,
+      items: [{ question: "When?", answer: "Today." }],
+    };
+
+    const article = document.createElement("article");
+
+    article.innerHTML = renderToStaticMarkup(
+      <>{renderPublicBlocks([faq], { keyPrefix: "page", surface })}</>,
+    );
+
+    const details = article.querySelector("details");
+    const summary = article.querySelector("summary");
+    expect(details?.open).toBe(false);
+    summary?.click();
+    expect(details?.open).toBe(true);
+    summary?.click();
+    expect(details?.open).toBe(false);
+  });
 
   it("passes published hero and feature asset IDs and their alt text to the surface", () => {
     const assetId = "00000000-0000-4000-8000-0000000000af";
