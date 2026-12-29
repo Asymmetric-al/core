@@ -218,6 +218,52 @@ test("replaces loaded tasks with Try again on a transient 500 refresh and keeps 
   );
 });
 
+test("does not restore withheld stale tasks when changing a filter during an outage (REQ28-Q08)", async () => {
+  const filtered = Promise.withResolvers<TaskAnswer>();
+  let answer: TaskAnswer | Promise<TaskAnswer> = taskList([task]);
+  const read = vi.fn(() => answer);
+  serveTasks(read);
+
+  const { getQueryClient } = await import("@asym/database/providers");
+
+  await renderLoaded(<TasksPage />);
+  await screen.findByText("Call partner");
+
+  answer = failure("Server error");
+
+  await act(async () => {
+    await getQueryClient().refetchQueries({
+      queryKey: ["missionary", "tasks"],
+      type: "active",
+    });
+  });
+
+  await screen.findByText("We couldn’t load your tasks");
+  expect(screen.queryByText("Call partner")).toBeNull();
+
+  answer = filtered.promise;
+  const callsBeforeFilter = read.mock.calls.length;
+
+  fireEvent.change(
+    screen.getByPlaceholderText<HTMLInputElement>("Search tasks…"),
+    { target: { value: "fresh" } },
+  );
+
+  await waitFor(() =>
+    expect(read).toHaveBeenCalledTimes(callsBeforeFilter + 1),
+  );
+  expect(screen.queryByText("Call partner")).toBeNull();
+
+  await act(async () =>
+    filtered.resolve(
+      taskList([{ ...task, id: "task-2", title: "Fresh match" }]),
+    ),
+  );
+
+  await screen.findByText("Fresh match");
+  expect(screen.queryByText("Call partner")).toBeNull();
+});
+
 test("keeps the loaded empty board during the first manual refresh", async () => {
   const pending = Promise.withResolvers<TaskAnswer>();
 

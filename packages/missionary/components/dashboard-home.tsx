@@ -229,27 +229,12 @@ function DashboardHomeContent({
   const metrics = useHomeMetrics(missionaryId, sessionLoading, retrySession);
   const localeFormat = useLocaleFormat();
   const portalPaused = portalQuery.fetchStatus === "paused";
-  const portalRefreshPaused = portalQuery.data !== undefined && portalPaused;
 
   const portalFailure =
     portalQuery.error ??
-    (portalRefreshPaused ? new Error("Home refresh paused") : null);
+    (portalQuery.isRefreshPaused ? new Error("Home refresh paused") : null);
 
-  const [portalWithheld, setPortalWithheld] = React.useState(false);
-
-  if (!portalWithheld && portalFailure !== null) {
-    setPortalWithheld(true);
-  } else if (
-    portalWithheld &&
-    portalFailure === null &&
-    !portalQuery.isFetching &&
-    portalQuery.isSuccess
-  ) {
-    setPortalWithheld(false);
-  }
-
-  const snapshot =
-    portalFailure || portalWithheld ? undefined : portalQuery.data;
+  const snapshot = portalQuery.data;
 
   const name = firstName(snapshot?.profile?.displayName);
   const title = name ? `Welcome back, ${name}` : "Welcome back";
@@ -261,7 +246,7 @@ function DashboardHomeContent({
     portalQuery.isLoading || (portalQuery.isPending && portalPaused);
 
   const showPortalLoading =
-    portalLoading || (portalWithheld && portalQuery.isFetching);
+    portalLoading || (portalQuery.isWithheld && portalQuery.isFetching);
 
   const notSetUp =
     isWorkerRecordNotSetUpError(portalQuery.error) ||
@@ -365,10 +350,9 @@ function DashboardHomeContent({
   const needsYou = buildNeedsYou({
     snapshot,
     tasks,
-    followRequestCount:
-      followRequests.error || followRequests.fetchStatus === "paused"
-        ? null
-        : (followRequests.data ?? 0),
+    followRequestCount: followRequests.isWithheld
+      ? null
+      : (followRequests.data ?? 0),
     formatDay,
   });
 

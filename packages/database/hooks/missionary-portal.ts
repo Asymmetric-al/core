@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
@@ -291,8 +292,45 @@ function lacksShownPart(snapshot: MissionaryPortalSnapshot) {
   );
 }
 
+function useWithheldOnFailure<
+  TData,
+  TQuery extends {
+    data: TData | undefined;
+    error: Error | null;
+    fetchStatus: "fetching" | "paused" | "idle";
+    isFetching: boolean;
+    isSuccess: boolean;
+  },
+>(query: TQuery) {
+  const isRefreshPaused =
+    query.data !== undefined && query.fetchStatus === "paused";
+
+  const failedOrPaused = query.error !== null || isRefreshPaused;
+  const [withheld, setWithheld] = useState(false);
+
+  if (!withheld && failedOrPaused) {
+    setWithheld(true);
+  } else if (
+    withheld &&
+    !failedOrPaused &&
+    !query.isFetching &&
+    query.isSuccess
+  ) {
+    setWithheld(false);
+  }
+
+  const isWithheld = failedOrPaused || withheld;
+
+  return {
+    ...query,
+    data: isWithheld ? undefined : query.data,
+    isRefreshPaused,
+    isWithheld,
+  };
+}
+
 export function useMissionaryPortalSnapshot() {
-  return useQuery({
+  const query = useQuery({
     queryKey: MISSIONARY_PORTAL_QUERY_KEY,
     queryFn: fetchMissionaryPortalSnapshot,
     ...useListLoadOptions(MISSIONARY_PORTAL_QUERY_KEY),
@@ -304,6 +342,8 @@ export function useMissionaryPortalSnapshot() {
         ? 1000 * 2 ** (state.dataUpdateCount - 1)
         : false,
   });
+
+  return useWithheldOnFailure(query);
 }
 
 /** Shared with the Updates page so a resolved request updates the count. */
@@ -317,7 +357,7 @@ export const PENDING_FOLLOW_REQUESTS_QUERY_KEY = [
 export function usePendingFollowRequestCount({
   enabled = true,
 }: { enabled?: boolean } = {}) {
-  return useQuery({
+  const query = useQuery({
     ...useListLoadOptions(PENDING_FOLLOW_REQUESTS_QUERY_KEY),
     enabled,
     queryKey: PENDING_FOLLOW_REQUESTS_QUERY_KEY,
@@ -339,6 +379,8 @@ export function usePendingFollowRequestCount({
       return payload.requests?.length ?? 0;
     },
   });
+
+  return useWithheldOnFailure(query);
 }
 
 /** Call after accepting or declining a request so every count updates. */

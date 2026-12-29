@@ -61,14 +61,8 @@ export function AppSidebar({
   const groups = getNavGroups(role, { resources });
   const taskCounts = knownCounts(useTaskCounts({ enabled: isMissionary }));
 
-  const followRequestsQuery = usePendingFollowRequestCount({
-    enabled: isMissionary,
-  });
-
   const followRequests =
-    followRequestsQuery.error || followRequestsQuery.fetchStatus === "paused"
-      ? 0
-      : (followRequestsQuery.data ?? 0);
+    usePendingFollowRequestCount({ enabled: isMissionary }).data ?? 0;
 
   // Counts are always in words: a bare "4" beside Updates would read as four
   // updates. The spoken name says it in full and contains the visible words.

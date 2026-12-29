@@ -193,15 +193,47 @@ test("keeps Try again busy while the retry waits offline, then lands on the page
   });
 });
 
-test("hides loaded Home data when a refresh waits for a lost connection, then recovers online (REQ28-Q08)", async () => {
-  const state = { failing: false };
-  serve(state);
+test("hides loaded Home data when a refresh waits for a lost connection and keeps it hidden during reconnect until fresh data arrives (REQ28-Q08)", async () => {
+  const reconnect = Promise.withResolvers<Response>();
+  let holdPortal = false;
+  let portalCalls = 0;
+
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (request === `GET ${metricsPath("explicit-fixture")}`) {
+      return Response.json({ currency: "USD", donations: [] });
+    }
+
+    if (isTaskCountsRead(path, init?.method)) {
+      return taskCountsAnswer(path, []);
+    }
+
+    if (request === "GET /api/missionary/portal") {
+      portalCalls += 1;
+
+      if (holdPortal) {
+        return await reconnect.promise;
+      }
+
+      return Response.json({ portal: snapshot }, { status: 200 });
+    }
+
+    if (request === "GET /api/follower-requests?status=pending") {
+      return Response.json({ requests: [] }, { status: 200 });
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
+  });
+
   render(home());
   await screen.findByRole("heading", {
     level: 1,
     name: "Welcome back, Jordan",
   });
 
+  holdPortal = true;
   setOnline(false);
   act(() => {
     getQueryClient()
@@ -220,7 +252,17 @@ test("hides loaded Home data when a refresh waits for a lost connection, then re
   await settle();
   expect(retry.getAttribute("aria-disabled")).toBe("true");
 
+  const callsBeforeOnline = portalCalls;
   setOnline(true);
+  await waitFor(() => expect(portalCalls).toBe(callsBeforeOnline + 1));
+  expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Monthly support" })).toBeNull();
+
+  await act(async () => {
+    reconnect.resolve(Response.json({ portal: snapshot }, { status: 200 }));
+    await reconnect.promise;
+  });
+
   await waitFor(() => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Welcome back, Jordan" }),
@@ -229,4 +271,70 @@ test("hides loaded Home data when a refresh waits for a lost connection, then re
       screen.getByRole("heading", { level: 1, name: "Welcome back, Jordan" }),
     );
   });
+});
+
+test("keeps stale follow-request count hidden on Home across offline pause and pending reconnect (REQ28-Q08)", async () => {
+  const reconnect = Promise.withResolvers<Response>();
+  let holdRequests = false;
+  let requestCalls = 0;
+
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (request === `GET ${metricsPath("explicit-fixture")}`) {
+      return Response.json({ currency: "USD", donations: [] });
+    }
+
+    if (isTaskCountsRead(path, init?.method)) {
+      return taskCountsAnswer(path, []);
+    }
+
+    if (request === "GET /api/missionary/portal") {
+      return Response.json({ portal: snapshot }, { status: 200 });
+    }
+
+    if (request === "GET /api/follower-requests?status=pending") {
+      requestCalls += 1;
+
+      if (holdRequests) {
+        return await reconnect.promise;
+      }
+
+      return Response.json({
+        requests: [{ id: "r1" }, { id: "r2" }],
+      });
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
+  });
+
+  render(home());
+  await screen.findByText("2 people want to follow your updates");
+
+  holdRequests = true;
+  setOnline(false);
+  act(() => {
+    getQueryClient()
+      .invalidateQueries({
+        queryKey: ["missionary", "follower-requests", "pending"],
+      })
+      .catch(() => undefined);
+  });
+  await settle();
+
+  expect(screen.queryByText("2 people want to follow your updates")).toBeNull();
+  expect(screen.getByText("Couldn’t check follow requests")).toBeTruthy();
+
+  const callsBeforeOnline = requestCalls;
+  setOnline(true);
+  await waitFor(() => expect(requestCalls).toBe(callsBeforeOnline + 1));
+  expect(screen.queryByText("2 people want to follow your updates")).toBeNull();
+
+  await act(async () => {
+    reconnect.resolve(Response.json({ requests: [{ id: "r1" }] }));
+    await reconnect.promise;
+  });
+
+  await screen.findByText("1 person wants to follow your updates");
 });

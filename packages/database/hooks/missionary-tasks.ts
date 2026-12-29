@@ -234,8 +234,18 @@ export function useMissionaryTaskView(request: TaskViewRequest | null) {
 
   const placeholderData = useSyncExternalStore(
     subscribe,
-    () =>
-      previous && queryClient.getQueryData<LoadedTaskView>(viewKey(previous)),
+    () => {
+      const state = previous
+        ? queryClient.getQueryState<LoadedTaskView>(viewKey(previous))
+        : undefined;
+
+      return !state ||
+        state.error ||
+        state.fetchStatus === "paused" ||
+        state.data?.refreshError
+        ? undefined
+        : state.data;
+    },
     () => undefined,
   );
 
