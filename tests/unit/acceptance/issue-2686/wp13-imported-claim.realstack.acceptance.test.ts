@@ -18,7 +18,13 @@ import {
   readRowId,
   readText,
 } from "../../../fixtures/pg-results";
-import { backendPid, waitsOn } from "../issue-2678/harness";
+import { migrationBody } from "../issue-2674/harness";
+import {
+  backendPid,
+  migration,
+  waitsOn,
+  waitsOrSettles,
+} from "../issue-2678/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -113,31 +119,6 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       return row;
-    }
-
-    async function waitsOnOther(call: Promise<unknown>) {
-      const observer = new Client({ connectionString: ADMIN_URL });
-      await observer.connect();
-      call.catch(() => undefined);
-
-      try {
-        const holder = await backendPid(db);
-
-        const waiter = Number(
-          readColumn(
-            (
-              await observer.query(
-                "SELECT pid FROM pg_catalog.pg_stat_activity WHERE query LIKE '%redeem_account_claim%' AND state = 'active' AND pid <> pg_backend_pid() AND datname = current_database()",
-              )
-            ).rows[0],
-            "pid",
-          ),
-        );
-
-        await waitsOn(observer, waiter, holder);
-      } finally {
-        await observer.end();
-      }
     }
 
     const fund = (): FileRow => ({
@@ -521,6 +502,71 @@ describe.skipIf(!ADMIN_URL)(
         await expect(press(user, A, readText(token))).resolves.toBe("linked");
         await expect(linkedOrganizations(user)).resolves.toEqual([A.tenant]);
       });
+    });
+
+    async function expectRollbackRefused(suffix: string, message: string) {
+      const expectedMessage: unknown = expect.stringContaining(message);
+      const rollback = migration(suffix).replace(/([^/]+)$/, "rollback_$1");
+
+      await resetRole(db);
+      await db.query("BEGIN");
+
+      try {
+        await expect(db.query(migrationBody(rollback))).rejects.toMatchObject({
+          code: "23514",
+          message: expectedMessage,
+        });
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    }
+
+    it("refuses to roll back the purpose of a registration link even after it was opened", async () => {
+      const { A } = await world();
+      const email = newEmail("link-purpose");
+      const user = await login(email);
+
+      await withDonorHost(async (host) => {
+        await tokenAfterRegistration(A, user, email, host);
+        await expectRollbackRefused(
+          "al2671_registration_link_claims_record",
+          "Registration links",
+        );
+
+        const { rows } = await db.query(
+          "SELECT names_giving_history FROM public.protected_action_links WHERE tenant_id = $1 AND recipient_user_id = $2",
+          [A.tenant, user],
+        );
+
+        expect(rows).toEqual([{ names_giving_history: true }]);
+      });
+    });
+
+    it("refuses to roll back withdrawn confirmations and keeps the audit and claimed history", async () => {
+      const { A } = await world();
+      const email = newEmail("kept");
+      const batch = await importFile(A, [donor("kept", email)]);
+      const user = await login(email);
+
+      await confirm(A, batch);
+      await expect(ask(user, A)).resolves.toBe("claim_opened");
+      await expect(press(user, A, await mailToken(user))).resolves.toBe(
+        "linked",
+      );
+      await expect(change(A.admin, batch, "withdraw")).resolves.toMatchObject({
+        addresses: { withdrawn_at: SOME_TEXT },
+      });
+      await expectRollbackRefused(
+        "al2671_imported_donor_claim",
+        "Import address confirmations",
+      );
+      await expect(
+        auditCount(batch, "import.addresses_confirmed"),
+      ).resolves.toBe(1);
+      await expect(
+        auditCount(batch, "import.addresses_withdrawn"),
+      ).resolves.toBe(1);
+      await expect(linkedOrganizations(user)).resolves.toEqual([A.tenant]);
     });
 
     it("refuses while nobody has confirmed the import, and leaves no claim", async () => {
@@ -1171,9 +1217,18 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await openAs(second, user, A.tenant);
+      const holder = await backendPid(db);
+      const waiter = await backendPid(second);
       const redeeming = second.query(REDEEM, [A.tenant, token]);
-      await waitsOnOther(redeeming);
-      await db.query("COMMIT");
+
+      try {
+        await expect(
+          waitsOrSettles(db, redeeming, waiter, holder),
+        ).resolves.toBe("waiting");
+      } finally {
+        await db.query("COMMIT");
+      }
+
       expect(answerOf((await redeeming).rows)).toBe("refused");
       await second.query("COMMIT");
       await expect(lastReason(user)).resolves.toBe("email_unproven");

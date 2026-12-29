@@ -1,13 +1,25 @@
 -- Down for 20270357366603_al2671_imported_donor_claim.sql. Restores the prior
 -- definitions of private.account_claim_donor, private.account_claim_donor_by_id
 -- and tenant_guard.import_batch_status first, then drops the command, its public
--- wrapper, the three helpers and the table. Links that donors already made stay
--- valid. The confirmations are lost; their audit rows stay. Roll the app back
--- first, because it calls the command.
+-- wrapper, the three helpers and the empty table. Roll the app back first.
+-- Even a withdrawn confirmation records who confirmed the import and when.
+-- If any remain, keep the evidence, audit entries and claimed histories in place
+-- and repair forward.
 -- Run this file before the rollback of 20270357366594, whose functions it uses.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+SET LOCAL row_security = off;
+
+-- Stop writers between the check and the drop. A filtered read must fail.
+LOCK TABLE private.import_address_confirmations IN SHARE ROW EXCLUSIVE MODE;
+DO $refuse$
+BEGIN
+  IF EXISTS (SELECT 1 FROM private.import_address_confirmations) THEN
+    RAISE EXCEPTION 'Import address confirmations exist. Keep their history and repair forward instead.'
+      USING ERRCODE = '23514';
+  END IF;
+END $refuse$;
 
 DO $patch$
 DECLARE
