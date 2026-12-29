@@ -218,7 +218,7 @@ token step holds, records `claim_already_open` and opens nothing.
 
 ## Since a donor can claim an imported record (AL-2671 FR-114)
 
-`20270357366621_al2671_imported_donor_claim.sql` lets an administrator confirm,
+`20270357366622_al2671_imported_donor_claim.sql` lets an administrator confirm,
 for a whole import, that its addresses came from the donors.
 
 - `private.import_address_confirmations` holds one row for each import: the
@@ -259,7 +259,7 @@ for a whole import, that its addresses came from the donors.
   confirming the import again does not revive a link sent before. Claims of
   donors from another import stay as they are.
 
-`20270357366622_al2671_registration_link_claims_record.sql` lets the link that
+`20270357366623_al2671_registration_link_claims_record.sql` lets the link that
 finishes a new account prove the claim as well, for any donor record the claim
 rules allow.
 
