@@ -36,11 +36,10 @@ function show(
   t: EngagementTransport,
   canComment: boolean,
   retainOnRefreshFailure?: boolean,
-) {
-  const client = new QueryClient({
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
-
+  }),
+) {
   const view = render(
     <QueryClientProvider client={client}>
       <CommentsDialog
@@ -138,7 +137,7 @@ describe("comments that can only be read", () => {
     expect(screen.queryByText("Avery Lopez")).toBeNull();
   });
 
-  it("keeps stale comments hidden across offline pause and pending reconnect when retainOnRefreshFailure is false (REQ28-Q08)", async () => {
+  async function resumePausedComments() {
     const initial = [
       {
         id: "c1",
@@ -172,48 +171,72 @@ describe("comments that can only be read", () => {
     const listComments = vi
       .fn<EngagementTransport["listComments"]>()
       .mockResolvedValueOnce(initial)
-      .mockReturnValueOnce(reconnect.promise);
+      .mockReturnValue(reconnect.promise);
 
-    const { client } = show(
-      {
-        listComments,
-        addComment: vi.fn(),
-        setReaction: vi.fn().mockResolvedValue({ applied: true }),
-      },
-      false,
-      false,
-    );
+    const source = { ...transport(), listComments };
+    const { client, view } = show(source, false, false);
 
     await screen.findByText("Praying for the new classroom");
 
-    act(() => {
+    await act(async () => {
       onlineManager.setOnline(false);
-      client
-        .invalidateQueries({
-          queryKey: ["ministry-update-comments", "update-1"],
-        })
-        .catch(() => undefined);
+      await client.invalidateQueries({
+        queryKey: ["ministry-update-comments", "update-1"],
+      });
     });
 
     await screen.findByText("Couldn't load comments. Please try again.");
     expect(screen.queryByText("Praying for the new classroom")).toBeNull();
     expect(screen.queryByText("Avery Lopez")).toBeNull();
 
+    const retry = screen.getByRole("button", { name: "Try again" });
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
     act(() => {
       onlineManager.setOnline(true);
     });
 
     await waitFor(() => expect(listComments).toHaveBeenCalledTimes(2));
+    await screen.findByRole("status", { name: "Loading" });
     expect(screen.queryByText("Praying for the new classroom")).toBeNull();
     expect(screen.queryByText("Avery Lopez")).toBeNull();
     expect(screen.queryByText("No comments yet.")).toBeNull();
 
-    await act(async () => {
-      reconnect.resolve(fresh);
-      await reconnect.promise;
-    });
+    async function finishReconnect() {
+      await act(async () => {
+        reconnect.resolve(fresh);
+        await reconnect.promise;
+      });
 
-    await screen.findByText("Fresh reply after reconnect");
+      await screen.findByText("Fresh reply after reconnect");
+      expect(screen.queryByText("Praying for the new classroom")).toBeNull();
+      expect(screen.queryByText("Avery Lopez")).toBeNull();
+    }
+
+    return { client, view, source, finishReconnect };
+  }
+
+  it("keeps private comments hidden and moves focus from Try again to the heading on automatic reconnect (REQ28-Q08)", async () => {
+    const { finishReconnect } = await resumePausedComments();
+    const heading = screen.getByRole("heading", { name: "Comments" });
+    expect(document.activeElement).toBe(heading);
+    await finishReconnect();
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("withholds private comments on remount with the same client until reconnect succeeds (REQ28-Q08)", async () => {
+    const { client, view, source, finishReconnect } =
+      await resumePausedComments();
+
+    view.unmount();
+    show(source, false, false, client);
+
+    await screen.findByRole("dialog", { name: "Comments" });
     expect(screen.queryByText("Praying for the new classroom")).toBeNull();
+    expect(screen.queryByText("Avery Lopez")).toBeNull();
+    expect(screen.queryByText("No comments yet.")).toBeNull();
+    expect(screen.getByRole("status", { name: "Loading" })).toBeTruthy();
+    await finishReconnect();
   });
 });

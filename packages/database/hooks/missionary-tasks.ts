@@ -10,6 +10,7 @@ import { parseJsonResponse } from "../http/parse-json-response";
 import {
   isTransientLoadFailure,
   readRefusalKind,
+  useInterruptedRefresh,
   useListLoadOptions,
   withdrawFailedRead,
 } from "../load-failure";
@@ -33,7 +34,7 @@ import type {
   TaskLane,
   TaskViewRequest,
 } from "../missionary-task-views";
-import type { Task } from "../missionary-tasks";
+import type { Task, TaskCounts } from "../missionary-tasks";
 import type { QueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 
@@ -277,9 +278,13 @@ export function useMissionaryTaskCounts({
   donorId?: string;
   enabled?: boolean;
 }) {
+  const queryKey = [...COUNTS_KEY, { day, donorId }] as const;
+  const interrupted = useInterruptedRefresh(queryKey);
+
   return useQuery({
     ...useListLoadOptions(COUNTS_KEY, 1),
-    queryKey: [...COUNTS_KEY, { day, donorId }],
+    queryKey,
+    select: (counts: TaskCounts) => (interrupted ? undefined : counts),
     enabled,
     queryFn: day
       ? async ({ signal }) => {

@@ -707,7 +707,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           ? ++publishedRequestSequenceRef.current
           : beginDraftRead();
 
-      if (status === "published") {
+      if (status === "published" && feedErrorRef.current !== null) {
+        setIsLoading(true);
         setFeedError(null);
       }
 

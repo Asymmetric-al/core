@@ -99,9 +99,10 @@ function countsState({
   error,
   fetchStatus,
   isError,
+  isFetched,
   isFetching,
 }: ReturnType<typeof useMissionaryTaskCounts>): TaskCountsState {
-  const pausedRefresh = data !== undefined && fetchStatus === "paused";
+  const pausedRefresh = isFetched && fetchStatus === "paused";
 
   if (!isError && !pausedRefresh) {
     return data ?? "loading";

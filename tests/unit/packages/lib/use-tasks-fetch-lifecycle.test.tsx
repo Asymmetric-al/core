@@ -2,7 +2,11 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { useDonorTasks, useTasks } from "@asym/lib/hooks/use-tasks";
+import {
+  useDonorTasks,
+  useTaskCounts,
+  useTasks,
+} from "@asym/lib/hooks/use-tasks";
 import {
   isTaskCountsRead,
   taskCountsAnswer,
@@ -96,6 +100,63 @@ describe("task fetch result lifecycle", () => {
     await waitFor(() => expect(result.current.counts).toEqual(counts));
     expect(result.current.refreshError).toBeNull();
   });
+
+  it.each([
+    { reader: "useTaskCounts", useCounts: () => useTaskCounts() },
+    { reader: "useTasks", useCounts: () => useTasks().counts },
+  ])(
+    "$reader hides cached counts during a resumed retry and across remount until a fresh answer (REQ28-Q08)",
+    async ({ useCounts }) => {
+      const task = makeTask({ id: "t1" });
+      const server = serveTaskApi([task]);
+      const mount = () => renderHook(useCounts, { wrapper: QueryProvider });
+      const first = mount();
+      await waitFor(() =>
+        expect(first.result.current).toMatchObject({
+          by_status: { not_started: 1 },
+        }),
+      );
+
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden");
+
+      server.read = (path) =>
+        isTaskCountsRead(path)
+          ? Response.json({ error: "Counts unavailable" }, { status: 503 })
+          : taskViewAnswer(path, server.tasks);
+
+      const refresh = getQueryClient().refetchQueries({
+        queryKey: ["missionary", "tasks", "counts"],
+      });
+
+      await waitFor(() => expect(first.result.current).toBe("unavailable"));
+
+      server.read = undefined;
+      server.holdCounts = true;
+      visibility.mockReturnValue("visible");
+      act(() => {
+        window.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() => expect(server.heldCounts).toHaveLength(1));
+      first.rerender();
+      expect.soft(["loading", "unavailable"]).toContain(first.result.current);
+
+      first.unmount();
+      await refresh;
+      const next = mount();
+      await waitFor(() => expect(server.heldCounts).toHaveLength(2));
+      expect.soft(["loading", "unavailable"]).toContain(next.result.current);
+
+      server.tasks = [task, makeTask({ id: "t2" })];
+      server.heldCounts[1]?.answer();
+      await waitFor(() =>
+        expect(next.result.current).toMatchObject({
+          by_status: { not_started: 2 },
+        }),
+      );
+    },
+  );
 
   it("withdraws refused counts before a later outage can hide the refusal", async () => {
     const server = serveTaskApi([makeTask({ id: "t1" })]);

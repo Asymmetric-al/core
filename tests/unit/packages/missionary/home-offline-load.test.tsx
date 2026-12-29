@@ -5,12 +5,14 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from "@testing-library/react";
 import React from "react";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
+import { useMissionaryPortalSnapshot } from "../../../../packages/database/hooks/missionary-portal";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 import { DashboardHome } from "../../../../packages/missionary/components/dashboard-home";
@@ -271,6 +273,104 @@ test("hides loaded Home data when a refresh waits for a lost connection and keep
       screen.getByRole("heading", { level: 1, name: "Welcome back, Jordan" }),
     );
   });
+});
+
+test.each([
+  { original: "stays mounted", unmount: false },
+  { original: "unmounts", unmount: true },
+])(
+  "withholds Home from a new consumer during reconnect when the original $original, then accepts an identical snapshot (REQ28-Q08)",
+  async ({ unmount }) => {
+    const read = serve({ failing: false });
+
+    const first = renderHook(useMissionaryPortalSnapshot, {
+      wrapper: QueryProvider,
+    });
+
+    await waitFor(() => expect(first.result.current.data).toEqual(snapshot));
+
+    const reconnect = Promise.withResolvers<typeof snapshot>();
+
+    read.mockImplementation(async () =>
+      Response.json({ portal: await reconnect.promise }),
+    );
+    setOnline(false);
+    await act(() =>
+      getQueryClient().invalidateQueries({
+        queryKey: ["missionary", "portal"],
+      }),
+    );
+    await waitFor(() =>
+      expect(first.result.current.fetchStatus).toBe("paused"),
+    );
+    expect(first.result.current.data).toBeUndefined();
+    expect(read).toHaveBeenCalledOnce();
+
+    setOnline(true);
+    await waitFor(() => {
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(first.result.current.fetchStatus).toBe("fetching");
+    });
+    expect(first.result.current.data).toBeUndefined();
+
+    if (unmount) {
+      first.unmount();
+    }
+
+    const next = renderHook(useMissionaryPortalSnapshot, {
+      wrapper: QueryProvider,
+    });
+
+    expect(next.result.current.fetchStatus).toBe("fetching");
+    expect.soft(next.result.current.data).toBeUndefined();
+
+    await act(async () => {
+      reconnect.resolve(snapshot);
+      await reconnect.promise;
+    });
+    await waitFor(() => {
+      expect(next.result.current.fetchStatus).toBe("idle");
+      expect(next.result.current.data).toEqual(snapshot);
+    });
+  },
+);
+
+test("withholds Home during an online retry after a failed refresh, including on remount (REQ28-Q08)", async ({
+  onTestFinished,
+}) => {
+  const client = getQueryClient();
+  const queryKey = ["missionary", "portal"];
+  const defaults = client.getQueryDefaults(queryKey);
+  onTestFinished(() => client.setQueryDefaults(queryKey, defaults));
+  client.setQueryDefaults(queryKey, { retry: true, retryDelay: 0 });
+  const read = serve({ failing: false });
+
+  const mount = () =>
+    renderHook(useMissionaryPortalSnapshot, { wrapper: QueryProvider });
+
+  const first = mount();
+  await waitFor(() => expect(first.result.current.data).toEqual(snapshot));
+
+  const retry = Promise.withResolvers<typeof snapshot>();
+  read
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockImplementation(async () =>
+      Response.json({ portal: await retry.promise }),
+    );
+
+  const refresh = client.invalidateQueries({ queryKey });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+  expect(first.result.current.fetchStatus).toBe("fetching");
+  expect.soft(first.result.current.data).toBeUndefined();
+  first.unmount();
+  const next = mount();
+  expect.soft(next.result.current.data).toBeUndefined();
+
+  await act(async () => {
+    retry.resolve(snapshot);
+    await refresh;
+  });
+  await waitFor(() => expect(next.result.current.data).toEqual(snapshot));
 });
 
 test("keeps stale follow-request count hidden on Home across offline pause and pending reconnect (REQ28-Q08)", async () => {

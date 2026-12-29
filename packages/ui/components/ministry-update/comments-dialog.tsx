@@ -3,6 +3,7 @@
 import {
   isTransientLoadFailure,
   readLoadFailure,
+  useInterruptedRefresh,
   useListLoadOptions,
 } from "@asym/database/load-failure";
 import { custodyImageSource } from "@asym/database/media-address";
@@ -143,8 +144,11 @@ export function CommentsDialog({
     focusOn(retryRef.current ?? titleRef.current),
   );
 
+  const blockingNotice = useFocusHandoff(() => focusOn(titleRef.current));
+
   const queryClient = useQueryClient();
   const queryKey = commentsQueryKey(updateId);
+  const interrupted = useInterruptedRefresh(queryKey, !retainOnRefreshFailure);
 
   const [refused, setRefused] = React.useState(false);
   const [forUpdate, setForUpdate] = React.useState(updateId);
@@ -183,7 +187,7 @@ export function CommentsDialog({
       }
     },
     enabled: open,
-    staleTime: 30_000,
+    staleTime: interrupted ? 0 : 30_000,
   });
 
   const pausedRefresh =
@@ -192,7 +196,7 @@ export function CommentsDialog({
   const effectiveError =
     error ?? (pausedRefresh ? new Error("Comments refresh paused") : null);
 
-  if (refused && isSuccess && !pausedRefresh && !isFetching) {
+  if (refused && isSuccess && !pausedRefresh && !interrupted && !isFetching) {
     setRefused(false);
   }
 
@@ -204,10 +208,9 @@ export function CommentsDialog({
     setRefused(true);
   }
 
-  const comments =
-    refused || commentsFailure.blocking !== null ? [] : (data ?? []);
-
   const isError = commentsFailure.blocking !== null;
+  const withheld = refused || interrupted || isError;
+  const comments = withheld ? [] : (data ?? []);
 
   // A retry removes the focused Try again (at once when nothing is cached):
   // focus waits on the heading and returns to a new Try again if it fails.
@@ -340,15 +343,19 @@ export function CommentsDialog({
 
   let commentsBody: React.ReactNode;
 
-  if (isPending || (refused && isFetching && !isError)) {
+  if (isPending || (withheld && isFetching && !isError)) {
     commentsBody = (
       <div className="flex justify-center py-8">
         <Spinner />
       </div>
     );
-  } else if (isError) {
+  } else if (withheld) {
     commentsBody = (
-      <div className="flex flex-col items-center gap-3 py-8 text-center">
+      <div
+        key="comments-error"
+        ref={blockingNotice}
+        className="flex flex-col items-center gap-3 py-8 text-center"
+      >
         <p role="alert" className="text-sm text-foreground">
           Couldn&apos;t load comments. Please try again.
         </p>

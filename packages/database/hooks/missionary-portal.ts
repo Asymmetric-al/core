@@ -1,13 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { parseJsonResponse } from "../http/parse-json-response";
-import { useListLoadOptions } from "../load-failure";
+import { useInterruptedRefresh, useListLoadOptions } from "../load-failure";
 import { getQueryClient } from "../providers/query-client";
 import { jsonObjectSchema } from "../types/json";
 import type { JsonObject } from "../types/json";
@@ -292,34 +291,18 @@ function lacksShownPart(snapshot: MissionaryPortalSnapshot) {
   );
 }
 
-function useWithheldOnFailure<
+function withholdOnFailure<
   TData,
   TQuery extends {
     data: TData | undefined;
     error: Error | null;
     fetchStatus: "fetching" | "paused" | "idle";
-    isFetching: boolean;
-    isSuccess: boolean;
   },
->(query: TQuery) {
+>(query: TQuery, interrupted: boolean) {
   const isRefreshPaused =
     query.data !== undefined && query.fetchStatus === "paused";
 
-  const failedOrPaused = query.error !== null || isRefreshPaused;
-  const [withheld, setWithheld] = useState(false);
-
-  if (!withheld && failedOrPaused) {
-    setWithheld(true);
-  } else if (
-    withheld &&
-    !failedOrPaused &&
-    !query.isFetching &&
-    query.isSuccess
-  ) {
-    setWithheld(false);
-  }
-
-  const isWithheld = failedOrPaused || withheld;
+  const isWithheld = query.error !== null || isRefreshPaused || interrupted;
 
   return {
     ...query,
@@ -330,10 +313,13 @@ function useWithheldOnFailure<
 }
 
 export function useMissionaryPortalSnapshot() {
+  const interrupted = useInterruptedRefresh(MISSIONARY_PORTAL_QUERY_KEY);
+
   const query = useQuery({
     queryKey: MISSIONARY_PORTAL_QUERY_KEY,
     queryFn: fetchMissionaryPortalSnapshot,
     ...useListLoadOptions(MISSIONARY_PORTAL_QUERY_KEY),
+    refetchOnMount: interrupted ? "always" : true,
     refetchInterval: ({ state }) =>
       state.status === "success" &&
       state.data &&
@@ -343,7 +329,7 @@ export function useMissionaryPortalSnapshot() {
         : false,
   });
 
-  return useWithheldOnFailure(query);
+  return withholdOnFailure(query, interrupted);
 }
 
 /** Shared with the Updates page so a resolved request updates the count. */
@@ -357,8 +343,11 @@ export const PENDING_FOLLOW_REQUESTS_QUERY_KEY = [
 export function usePendingFollowRequestCount({
   enabled = true,
 }: { enabled?: boolean } = {}) {
+  const interrupted = useInterruptedRefresh(PENDING_FOLLOW_REQUESTS_QUERY_KEY);
+
   const query = useQuery({
     ...useListLoadOptions(PENDING_FOLLOW_REQUESTS_QUERY_KEY),
+    refetchOnMount: interrupted ? "always" : true,
     enabled,
     queryKey: PENDING_FOLLOW_REQUESTS_QUERY_KEY,
     queryFn: async () => {
@@ -380,7 +369,7 @@ export function usePendingFollowRequestCount({
     },
   });
 
-  return useWithheldOnFailure(query);
+  return withholdOnFailure(query, interrupted);
 }
 
 /** Call after accepting or declining a request so every count updates. */

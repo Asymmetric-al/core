@@ -1523,6 +1523,66 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
     expect(result.current.posts[0]?.review_state).toBe("withdrawn");
   });
 
+  it("shows loading when overlapping withdrawals refresh a failed published feed (REQ28-Q08)", async () => {
+    const posts = [published, { ...published, id: "post-2" }];
+    const firstRefresh = Promise.withResolvers<Response>();
+    const secondWithdrawal = Promise.withResolvers<Response>();
+    const recovery = Promise.withResolvers<Response>();
+    feed(() => jsonResponse(200, { success: true }));
+    const base = currentHandler();
+    let publishedRead = Promise.resolve(jsonResponse(200, { posts }));
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === "/api/posts/post-2/withdraw") {
+        return await secondWithdrawal.promise;
+      }
+
+      if (url.startsWith("/api/posts?status=published")) {
+        return await publishedRead;
+      }
+
+      return await base(url, init);
+    });
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.posts).toHaveLength(2));
+
+    publishedRead = firstRefresh.promise;
+    let first: Promise<void>;
+    let second: Promise<void>;
+    await act(async () => {
+      first = result.current.withdrawPost("post-1");
+      second = result.current.withdrawPost("post-2");
+    });
+    expect(result.current.posts[0]?.review_state).toBe("withdrawn");
+    expect(result.current.isLoading).toBe(false);
+
+    await act(async () => {
+      firstRefresh.resolve(jsonResponse(500, { error: "unavailable" }));
+      await first;
+    });
+    expect(result.current.posts).toEqual([]);
+    expect(result.current.feedError).not.toBeNull();
+
+    publishedRead = recovery.promise;
+    await act(async () => {
+      secondWithdrawal.resolve(jsonResponse(200, { success: true }));
+    });
+    expect(result.current.posts).toEqual([]);
+    expect(result.current.feedError).toBeNull();
+    expect(result.current.isLoading).toBe(true);
+
+    const withdrawn = posts.map((post) => ({
+      ...post,
+      review_state: "withdrawn",
+    }));
+
+    await act(async () => {
+      recovery.resolve(jsonResponse(200, { posts: withdrawn }));
+      await second;
+    });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.posts).toEqual(withdrawn);
+  });
+
   it("starts a newer read of the published list on a withdrawal, so a Retry still in flight cannot show the update published again (WP7 1b, item 13)", async () => {
     const stored = { ...published };
     const retry = Promise.withResolvers<Response>();
@@ -3878,6 +3938,39 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           await waitFor(() => expect(view.result.current.notSetUp).toBe(false));
           expect(publishedCalls).toBe(2);
           expect(view.result.current.feedError).toBeNull();
+        });
+
+        it("shows loading after a failed refresh until Published recovers, without restoring stale posts (REQ28-Q08)", async () => {
+          const control = probeServer();
+          control.setMode("repaired");
+          control.srv.otherTab("draft-1", { status: "published" });
+          const { view } = watched();
+          const { result } = view;
+          await waitFor(() => expect(result.current.posts).toHaveLength(1));
+
+          control.failPublished(true);
+          await act(() => result.current.reloadPosts());
+          expect(result.current.feedError).not.toBeNull();
+          expect(result.current.posts).toEqual([]);
+          control.setMode("refused");
+          await act(() => result.current.reloadRequests());
+          expect(result.current.notSetUp).toBe(true);
+
+          control.setMode("repaired");
+          control.failPublished(false);
+          control.srv.remove("draft-1");
+          control.srv.deferNextRead("published");
+          await probe();
+          expect(result.current.notSetUp).toBe(false);
+          expect(result.current.isLoading).toBe(true);
+          expect(result.current.posts).toEqual([]);
+
+          await act(async () =>
+            requiredItem(control.srv.deferred, 0).release(),
+          );
+          expect(result.current.isLoading).toBe(false);
+          expect(result.current.feedError).toBeNull();
+          expect(result.current.posts).toEqual([]);
         });
 
         it("R1: a published read that answers before the refused ones never lifts the notice, not even for a moment", async () => {
