@@ -42,6 +42,8 @@ const ROLLBACK =
 
 const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 
+const CASE_FILES = "20270357516000_al2899_case_files.sql";
+
 const PEOPLE = {
   AGENT: ["TA", "development", false, "Ada Agent"],
   COLLEAGUE: ["TA", "finance", false, "Col Colleague"],
@@ -2874,6 +2876,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const forward = await definitions();
         await db.query(
+          migrationBody(`supabase/migrations/rollback_${CASE_FILES}`),
+        );
+        await db.query(
           migrationBody(`supabase/migrations/rollback_${REPLY_PLANS}`),
         );
         await db.query(
@@ -2897,6 +2902,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(JSON.stringify(earlier)).not.toContain("handover");
         await db.query(migrationBody(MIGRATION));
         await db.query(migrationBody(`supabase/migrations/${REPLY_PLANS}`));
+        await db.query(migrationBody(`supabase/migrations/${CASE_FILES}`));
         await expect(definitions()).resolves.toEqual(forward);
       } finally {
         await db.query("rollback");

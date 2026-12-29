@@ -2,6 +2,7 @@ import { withRequestStore } from "../../../../packages/api/tests/unit/next-reque
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
+import { serverEnv } from "@asym/env";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import type { Database, JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
@@ -22,6 +23,12 @@ import { GET as getRecords } from "../../../../packages/api/src/admin/crm";
 import { GET as getRecord } from "../../../../packages/api/src/admin/crm/detail";
 import { GET as getNotes } from "../../../../packages/api/src/admin/crm/notes";
 import { GET as getRelationships } from "../../../../packages/api/src/admin/crm/relationships";
+import {
+  GET_FILE as getFile,
+  GET_OF_CASE as getFiles,
+  POST_START as startFile,
+  POST_TO_CASE as addFile,
+} from "../../../../packages/api/src/admin/member-care/case-files";
 import { GET as exportCrmReport } from "../../../../packages/api/src/admin/crm/reports/export";
 import { GET as getDashboard } from "../../../../packages/api/src/admin/member-care/dashboard";
 import { GET as getDirectory } from "../../../../packages/api/src/admin/member-care/directory";
@@ -53,9 +60,15 @@ import {
   GET_RECORD as getWorker,
 } from "../../../../packages/api/src/admin/workers/read";
 import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
-import { readRow, readRowId, readRows } from "../../../fixtures/pg-results";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 vi.hoisted(() => {
+  vi.stubEnv("UNSCANNED_FILE_UPLOADS_ENABLED", "true");
   const key = process.env.MEMBER_CARE_IT_ANON_KEY;
 
   vi.stubEnv(
@@ -74,8 +87,16 @@ const url = process.env.MEMBER_CARE_IT_SUPABASE_URL;
 const REASON = "She called in tears and nobody on the team can be reached.";
 const PURPOSE = "Lantern-purpose";
 const NOTE = "Lantern-note";
-const EXPORT_AUDIT = "/rest/v1/rpc/record_export_audit";
+const FILE_NAME = "Lantern-letter from Zoë.pdf";
+const BYTES = new TextEncoder().encode("%PDF-1.7\nLantern-bytes\n%%EOF\n");
 const EXPORT_ACTIONS = ["crm_export_created", "support_report_exported"];
+
+const PLACES_OF_THE_SERVICE_KEY = [
+  "/rest/v1/rpc/record_export_audit",
+  "/rest/v1/rpc/record_checked_file",
+  "/rest/v1/rpc/discard_file",
+  "/storage/v1/",
+];
 
 const PEOPLE = {
   lead: ["member_care", false],
@@ -131,7 +152,12 @@ beforeEach(() => {
       sent.headers.get("apikey") === key ||
       sent.headers.get("authorization") === `Bearer ${key}`;
 
-    if (carriesServiceKey && new URL(sent.url).pathname !== EXPORT_AUDIT) {
+    const { pathname } = new URL(sent.url);
+
+    if (
+      carriesServiceKey &&
+      !PLACES_OF_THE_SERVICE_KEY.some((place) => pathname.startsWith(place))
+    ) {
       return privileged();
     }
 
@@ -218,11 +244,11 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       });
     }
 
-    async function ask(name: Name, handler: Handler, options: Ask = {}) {
+    async function respond(name: Name, handler: Handler, options: Ask = {}) {
       const caller = actor(name);
       const { id = worker, method = "GET", search = "", body } = options;
 
-      const response = await handler(
+      return await handler(
         new NextRequest(new URL(`/api/admin/x${search}`, url), {
           method,
           headers: {
@@ -237,6 +263,10 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { params: Promise.resolve({ id, assignmentId: id }) },
       );
+    }
+
+    async function ask(name: Name, handler: Handler, options: Ask = {}) {
+      const response = await respond(name, handler, options);
 
       const received: unknown = response.headers
         .get("content-type")
@@ -484,8 +514,30 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     afterAll(async () => {
       vi.unstubAllEnvs();
 
+      const stored = await db.query(
+        "select name from storage.objects where bucket_id = 'private-files' and name like $1::text || '/%'",
+        [tenant],
+      );
+
+      for (const row of readRows(stored.rows)) {
+        await fetch(
+          `${url}/storage/v1/object/private-files/${readText(row.name)}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${serviceKey}` },
+          },
+        );
+      }
+
+      await db.query(
+        "alter table private.stored_files disable trigger stored_file_is_kept",
+      );
+
       for (const table of [
         "private.sealed_care_log",
+        "private.sealed_care_files",
+        "private.stored_files",
+        "private.file_removals",
         "private.sealed_care_emergency_reviews",
         "private.sealed_care_emergencies",
         "private.sealed_care_entries",
@@ -508,6 +560,10 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       ]) {
         await db.query(`delete from ${table} where tenant_id = $1`, [tenant]);
       }
+
+      await db.query(
+        "alter table private.stored_files enable always trigger stored_file_is_kept",
+      );
 
       for (const { userId } of actors.values()) {
         const removed = await fetch(`${url}/auth/v1/admin/users/${userId}`, {
@@ -662,6 +718,138 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(sealed).toEqual(unknown);
         expect(sealed.status).toBe(status);
       }
+    }, 60_000);
+
+    it("carries a file from one participant to another through Core, and answers everybody else as for no file", async () => {
+      const { rows } = await db.query(
+        "select id from private.sealed_care_cases where tenant_id = $1",
+        [tenant],
+      );
+
+      const caseId = readRowId(rows[0]);
+      const shared = await sharedRows();
+
+      async function upload(name: Name, bytes = BYTES) {
+        const { fileId, uploadUrl } = await ok(name, startFile, {
+          method: "POST",
+          body: { contentType: "application/pdf", byteSize: bytes.byteLength },
+        });
+
+        const sent = await fetch(readText(uploadUrl), {
+          method: "PUT",
+          headers: { "content-type": "application/pdf" },
+          body: bytes,
+        });
+
+        expect(sent.status).toBe(200);
+
+        return readText(fileId);
+      }
+
+      const add = (fileId: string) => ({
+        id: caseId,
+        method: "POST",
+        body: { fileId, fileName: FILE_NAME },
+      });
+
+      const fileId = await upload("lead");
+      await expect(
+        ask("counselor", addFile, add(fileId)),
+      ).resolves.toMatchObject({ status: 404 });
+
+      for (let times = 0; times < 2; times += 1) {
+        await expect(ask("lead", addFile, add(fileId))).resolves.toMatchObject({
+          status: 201,
+          answer: { file_id: fileId },
+        });
+      }
+
+      const list = await ok("counselor", getFiles, { id: caseId });
+      expect(list.filesCanBeAdded).toBe(true);
+      expect(items(list.items)).toMatchObject([
+        {
+          id: fileId,
+          file_name: FILE_NAME,
+          byte_size: BYTES.byteLength,
+          added_by_name: "lead Fixture",
+        },
+      ]);
+
+      const closed = vi
+        .spyOn(serverEnv, "UNSCANNED_FILE_UPLOADS_ENABLED", "get")
+        .mockReturnValue(false);
+
+      try {
+        await expect(
+          ok("counselor", getFiles, { id: caseId }),
+        ).resolves.toEqual({ ...list, filesCanBeAdded: false });
+
+        for (const response of [
+          await ask("lead", startFile, {
+            method: "POST",
+            body: {
+              contentType: "application/pdf",
+              byteSize: BYTES.byteLength,
+            },
+          }),
+          await ask("lead", addFile, add(fileId)),
+        ]) {
+          expect(response.status).toBe(409);
+          expect(response.answer.code).toBe("file_uploads_closed");
+        }
+
+        const kept = await respond("counselor", getFile, { id: fileId });
+        expect(new Uint8Array(await kept.arrayBuffer())).toEqual(BYTES);
+      } finally {
+        closed.mockRestore();
+      }
+
+      const opened = await respond("counselor", getFile, { id: fileId });
+      expect(new Uint8Array(await opened.arrayBuffer())).toEqual(BYTES);
+      expect(opened.headers.get("cache-control")).toBe("private, no-store");
+      expect(opened.headers.get("content-type")).toBe("application/pdf");
+      expect(opened.headers.get("content-disposition")).toContain(
+        "filename*=UTF-8''Lantern-letter%20from%20Zo%C3%AB.pdf",
+      );
+
+      const log = await ok("lead", getLog, { id: caseId });
+      expect(items(log.items).slice(0, 3)).toMatchObject([
+        { action: "file_opened", file_name: FILE_NAME },
+        { action: "file_opened", file_name: FILE_NAME },
+        { action: "file_added", file_name: FILE_NAME },
+      ]);
+
+      const own = await upload("outsider");
+
+      for (const [handler, there, nowhere] of [
+        [getFile, { id: fileId }, { id: randomUUID() }],
+        [getFiles, { id: caseId }, { id: randomUUID() }],
+        [addFile, add(own), { ...add(own), id: randomUUID() }],
+      ] as const) {
+        const sealed = await ask("outsider", handler, there);
+        expect(sealed.status).toBe(404);
+        await expect(ask("outsider", handler, nowhere)).resolves.toEqual(
+          sealed,
+        );
+        await expect(
+          ask("administrator", handler, there),
+        ).resolves.toMatchObject({ status: 403 });
+      }
+
+      const disguised = await upload(
+        "lead",
+        new TextEncoder().encode("<html>not a letter</html>"),
+      );
+
+      await expect(ask("lead", addFile, add(disguised))).resolves.toMatchObject(
+        {
+          status: 422,
+        },
+      );
+      const after = await ok("lead", getFiles, { id: caseId });
+      expect(items(after.items)).toHaveLength(1);
+      await expect(sharedRows()).resolves.toEqual(shared);
+      expect(privileged).not.toHaveBeenCalled();
     }, 60_000);
 
     it("opens the case in an emergency only after a fresh sign-in, tells its people, and leaves the shared numbers and audit log alone", async () => {

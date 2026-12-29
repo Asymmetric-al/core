@@ -17,7 +17,7 @@ export const FILE_MESSAGES = {
   hold_reason_not_allowed: "Enter a reason of 1 to 500 characters.",
 } as const;
 
-function isKnownRefusal(
+export function isKnownRefusal(
   message: string | undefined,
 ): message is keyof typeof FILE_MESSAGES {
   return message !== undefined && Object.hasOwn(FILE_MESSAGES, message);
