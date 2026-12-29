@@ -8049,7 +8049,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/routes.acceptance.test.ts",
     "scope": "test",
-    "line": 382,
+    "line": 384,
     "column": 55,
     "kind": "call",
     "name": "caller",

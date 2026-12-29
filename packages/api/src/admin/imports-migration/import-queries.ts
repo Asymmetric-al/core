@@ -322,6 +322,7 @@ function endedNotice(
 
 const unnamed = (found: FoundImport): FoundImport => ({
   ...found,
+  stopped_for: null,
   waits_for: found.waits_for && { ...found.waits_for, started_by: null },
 });
 
