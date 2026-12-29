@@ -500,6 +500,13 @@ describe.skipIf(!ADMIN_URL)("AL-625 CRM commitment names", () => {
       );
       await db.query("set local session_replication_role=origin");
 
+      await expect(
+        read(
+          `select donor_id, giver_withheld from public.staff_pledge_givers() where pledge_id='${pledges.open}'`,
+          "finance",
+        ),
+      ).resolves.toEqual([{ donor_id: null, giver_withheld: true }]);
+
       const careDoc = await queryPage(null, "care", "{pledges}");
       const financeDoc = await queryPage(null, "finance", "{pledges}");
 
