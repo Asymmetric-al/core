@@ -786,7 +786,7 @@ export const RESULT_WORDS = {
   othersWithUpdates: "Rows this import didn't add or change",
   showEach: "Show each row",
   hideEach: "Hide the rows",
-  everyRow: "Every row is finished.",
+  nothingLeft: "Nothing needs your attention.",
   someRows: "Some rows weren't added or changed. See the results below.",
   seeResults: "See the results below.",
   lookAgain: "Look again",

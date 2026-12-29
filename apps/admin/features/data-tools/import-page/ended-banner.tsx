@@ -35,7 +35,7 @@ function nextOf({ status, notice, rowsUnsure }: ImportAnswer): string | null {
   }
 
   return status.code === "done"
-    ? RESULT_WORDS.everyRow
+    ? RESULT_WORDS.nothingLeft
     : RESULT_WORDS.seeResults;
 }
 

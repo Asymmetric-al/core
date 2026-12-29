@@ -660,6 +660,24 @@ function OpenImport({
     );
   }
 
+  const showsResults = shown === "results" && plan !== null;
+
+  const problem = (
+    <Problem
+      error={
+        keepsChoices || readRefreshed || confirmedSince ? null : currentError
+      }
+      otherwise={changeProblem(currentError)}
+      nextStep={
+        outOfDate && prepared === null
+          ? REVIEW_WORDS.askToCheck
+          : latestShown(currentError, isRefreshed)
+      }
+    >
+      <RefusedNames error={currentError} mapping={prepared?.mapping} />
+    </Problem>
+  );
+
   const wasStopped = sending !== undefined && sending.at !== view.revision;
   const shownNews = news ?? (wasStopped ? SENDING_STOPPED : undefined);
 
@@ -790,8 +808,9 @@ function OpenImport({
             onRowAccess={onRowAccess}
           />
         ) : null}
-        {shown === "results" && plan !== null ? (
+        {showsResults ? (
           <>
+            {problem}
             <Results
               {...step}
               busy={step.busy || behind}
@@ -800,21 +819,7 @@ function OpenImport({
             <FieldsNotWritten fields={view.notWritten} />
           </>
         ) : null}
-        <Problem
-          error={
-            keepsChoices || readRefreshed || confirmedSince
-              ? null
-              : currentError
-          }
-          otherwise={changeProblem(currentError)}
-          nextStep={
-            outOfDate && prepared === null
-              ? REVIEW_WORDS.askToCheck
-              : latestShown(currentError, isRefreshed)
-          }
-        >
-          <RefusedNames error={currentError} mapping={prepared?.mapping} />
-        </Problem>
+        {showsResults ? null : problem}
       </Section>
     </>
   );

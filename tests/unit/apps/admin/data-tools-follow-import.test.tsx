@@ -10,6 +10,7 @@ import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dis
 import type { ImportAnswer } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import {
   FILING_WORDS,
+  PAGE_WORDS,
   RESULT_WORDS,
   STATUS_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
@@ -203,6 +204,21 @@ describe("#2580 when the page reads again by itself", () => {
     expect(document.activeElement).not.toBe(document.body);
     await expect(readsWithin(60_000)).resolves.toBe(0);
   });
+
+  it("says so when it cannot look again, and keeps the end and the button", async () => {
+    server.shows(at("done", 12_000, { filing: true, notice: FILING_WORDS }));
+    await openReview(server);
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    await press(button(RESULT_WORDS.lookAgain));
+    await pass(1500);
+
+    expect(server.spoken.at(-1)).toBe(PAGE_WORDS.notRefreshed);
+    expect(
+      screen.getByText(PAGE_WORDS.notRefreshed, { selector: "p" }),
+    ).toBeDefined();
+    expect(banner("This import is finished.")).toBeDefined();
+    expect(button(RESULT_WORDS.lookAgain)).toBeDefined();
+  });
 });
 
 describe("#2580 the phase", () => {
@@ -307,7 +323,7 @@ describe("#2580 the banner at the end", () => {
       await openReview(server);
 
       expect(banner(title).textContent).toContain(
-        RESULT_WORDS[code === "done" ? "everyRow" : "seeResults"],
+        RESULT_WORDS[code === "done" ? "nothingLeft" : "seeResults"],
       );
     },
   );
@@ -351,7 +367,11 @@ describe("#2580 a press that comes too late", () => {
     post.resolve(refuse("import_ended"));
     await pass();
 
-    expect(screen.getByText("This import is already over.")).toBeDefined();
+    const refused = screen.getByText("This import is already over.");
+
+    expect(
+      refused.compareDocumentPosition(screen.getByLabelText("Results")),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByText(LATEST)).toBeDefined();
     expect(banner("This import is finished.")).toBeDefined();
     expect(server.askedFor("POST end")).toHaveLength(1);
