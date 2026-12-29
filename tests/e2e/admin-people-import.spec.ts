@@ -2014,3 +2014,51 @@ for (const width of [1280, 768, 320]) {
     await expect(button(page, "Add 2 people")).toBeVisible();
   });
 }
+
+test("follows an import after a change of access and expands a long file name", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  const name = "รายชื่อผู้สนับสนุนเดือนพฤษภาคม-รายชื่อผู้สนับสนุน-2026.csv";
+
+  const line =
+    "You can follow this import. Preparing and confirming need Data Tools Manage access.";
+
+  await startImport(page);
+  await expect(page.getByText(line)).toHaveCount(0);
+  await giveFile(page, name, FILE);
+
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const show = button(page, "Show full file name");
+    await expect(show).toBeVisible();
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+    await show.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await check(page);
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await shot(page, `2566-name-${width}`);
+    await button(page, "Shorten file name").click();
+  }
+
+  await confirmEach(page, "Row 2");
+  await expect(button(page, "Add 3 people")).toBeVisible();
+  await imports().follow();
+  await page.reload();
+  await expect(page.getByText(line)).toBeVisible();
+  await expect(page.getByText("Started by Grace Field")).toBeVisible();
+  await expect(groupCount(page, "New")).toHaveText("New3");
+  await expect(button(page, "Add 3 people")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^New3/ })).toHaveCount(0);
+  expect(await page.content()).not.toMatch(/รายชื่อ|ana@example|Shoe size/);
+
+  for (const width of [1280, 768, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await check(page);
+    await shot(page, `2566-follow-${width}`);
+  }
+
+  await press(page, button(page, "Request access"));
+  await expect(page.getByText("Your request was sent.").first()).toBeVisible();
+});

@@ -294,6 +294,8 @@ export async function serveImports(
   const usual = globalThis.fetch;
   globalThis.fetch = answerFrom(s.world.backend);
 
+  let startedImport: { id: string; name: string } | null = null;
+
   const nameOf = async (request: NextRequest, id: string) => {
     const response = await ask(
       readImport,
@@ -394,12 +396,11 @@ export async function serveImports(
     if (name === "POST imports" && response.ok) {
       const saved = savedAnswer.parse(await response.clone().json());
 
-      await setScenario(page, baseURL, persona, {
-        startedImport: {
-          id: saved.importId,
-          name: await nameOf(request, saved.importId),
-        },
-      });
+      startedImport = {
+        id: saved.importId,
+        name: await nameOf(request, saved.importId),
+      };
+      await setScenario(page, baseURL, persona, { startedImport });
     }
 
     if (isLost) {
@@ -454,6 +455,11 @@ export async function serveImports(
     ...s,
     limit,
     seedList: listed.seed,
+    follow: async () => {
+      role?.revoke();
+      s.permissions.grantLevel(PROFILE, "view", terms);
+      await setScenario(page, baseURL, "view", { startedImport });
+    },
     asked,
     parts,
     failures,
