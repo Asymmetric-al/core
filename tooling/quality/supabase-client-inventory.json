@@ -6732,7 +6732,7 @@
   {
     "file": "tests/unit/acceptance/issue-2543/import-rights.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 379,
+    "line": 411,
     "column": 32,
     "kind": "call",
     "name": "caller",
@@ -6741,7 +6741,7 @@
   {
     "file": "tests/unit/acceptance/issue-2543/import-rights.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 380,
+    "line": 412,
     "column": 36,
     "kind": "call",
     "name": "caller",
@@ -6750,7 +6750,7 @@
   {
     "file": "tests/unit/acceptance/issue-2543/import-rights.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 390,
+    "line": 422,
     "column": 32,
     "kind": "call",
     "name": "caller",
@@ -6759,7 +6759,7 @@
   {
     "file": "tests/unit/acceptance/issue-2543/import-rights.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 391,
+    "line": 423,
     "column": 36,
     "kind": "call",
     "name": "caller",
@@ -12549,7 +12549,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 586,
+    "line": 634,
     "column": 47,
     "kind": "call",
     "name": "caller",
@@ -12558,7 +12558,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 861,
+    "line": 909,
     "column": 26,
     "kind": "call",
     "name": "clientOf",
@@ -12567,7 +12567,7 @@
   {
     "file": "tests/unit/acceptance/issue-2571/one-heavy-job.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 876,
+    "line": 924,
     "column": 34,
     "kind": "call",
     "name": "clientOf",
