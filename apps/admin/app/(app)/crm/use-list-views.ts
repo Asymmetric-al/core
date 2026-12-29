@@ -136,7 +136,10 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
 
   const columnOverrides = readColumnOverrides(current.columns) ?? viewOverrides;
   const columns = columnsFromOverrides(widest, columnOverrides);
-  const keepVisible = columns.filter((id) => columnOverrides[id]);
+
+  const keepVisible = columns.filter(
+    (id) => columnOverrides[id] && widest[id] !== false,
+  );
 
   const definition: PartyDefinition = {
     version: 1,

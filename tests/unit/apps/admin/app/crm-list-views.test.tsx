@@ -168,7 +168,7 @@ function mountList({
     </AppRouterContext.Provider>
   );
 
-  const rendered = render(tree(searchParams));
+  const rendered = render(tree(new URLSearchParams(searchParams).toString()));
 
   async function travel(direction: "back" | "forward") {
     await act(async () => {
@@ -176,7 +176,7 @@ function mountList({
         window.addEventListener("popstate", () => resolve(), { once: true });
         window.history[direction]();
       });
-      rendered.rerender(tree(location.search));
+      rendered.rerender(tree(location.search || "?"));
     });
   }
 
@@ -239,6 +239,96 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it("sends one inline save for two clicks before the next render", async () => {
+    const pending = Promise.withResolvers<Response>();
+
+    const { fetchMock } = mountList({
+      preferences: async (_path, init) =>
+        init?.method === "PUT"
+          ? await pending.promise
+          : Response.json(baseChoices),
+    });
+
+    await screen.findByRole("button", { name: /List views/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    const save = await screen.findByRole("button", { name: "Save" });
+    await act(async () => {
+      save.click();
+      save.click();
+    });
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT"),
+    ).toHaveLength(1);
+    pending.resolve(Response.json({}, { status: 500 }));
+    await screen.findByRole("alert");
+  });
+
+  it("treats a conflict with the same fresh definition as saved", async () => {
+    let current = ownChurches;
+    mountList({
+      preferences: async (_path, init) => {
+        if (init?.method === "PUT") {
+          const { definition } = z
+            .object({ definition: partyDefinitionSchema })
+            .parse(JSON.parse(z.string().parse(init.body)));
+
+          current = {
+            ...current,
+            definition,
+            updatedAt: "2026-04-02T01:00:00.000000Z",
+          };
+
+          return Response.json({ code: "view_changed" }, { status: 409 });
+        }
+
+        return Response.json({
+          ...baseChoices,
+          views: [activeChurches, current],
+        });
+      },
+    });
+
+    await screen.findByRole("button", { name: /List views/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    const save = await screen.findByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+    await screen.findByText("View saved.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+    expect(new URLSearchParams(location.search).has("edited")).toBe(false);
+  });
+
+  it("focuses the menu when Back removes a focused Save while saving", async () => {
+    const pending = Promise.withResolvers<Response>();
+
+    const { travel } = mountList({
+      preferences: async (_path, init) =>
+        init?.method === "PUT"
+          ? await pending.promise
+          : Response.json(baseChoices),
+    });
+
+    await screen.findByRole("button", { name: /List views/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    const save = await screen.findByRole("button", { name: "Save" });
+    save.focus();
+    fireEvent.click(save);
+    await travel("back");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(trigger());
+    pending.resolve(Response.json({}, { status: 500 }));
+    await screen.findByRole("alert");
+  });
+
   it.each([
     ["?sort=createdAt:desc", "Active churches"],
     ["?view=abc&columns=-email", "Active churches"],

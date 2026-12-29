@@ -160,7 +160,8 @@ export function ListViews({ model }: { model: ListViewsState }) {
 
   const [lastKey, setLastKey] = useState(stateKey);
   const trigger = useRef<HTMLButtonElement>(null);
-  const saveButton = useRef<HTMLButtonElement>(null);
+  const saving = useRef(false);
+  const saveFocused = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const focusTriggerOnLoad = useRef(false);
@@ -168,6 +169,18 @@ export function ListViews({ model }: { model: ListViewsState }) {
   const nameId = useId();
   const { data } = query;
   const busy = mutation.isPending;
+  const canEditOwn = Boolean(chosen && !chosen.isSystem && chosen.definition);
+  const showSave = changed && canEditOwn;
+
+  useEffect(() => {
+    if (!showSave && saveFocused.current) {
+      saveFocused.current = false;
+
+      if (document.activeElement === document.body) {
+        trigger.current?.focus();
+      }
+    }
+  }, [showSave]);
 
   useEffect(() => {
     latest.current = { search: state.search, definition };
@@ -216,7 +229,6 @@ export function ListViews({ model }: { model: ListViewsState }) {
     );
   }
 
-  const canEditOwn = Boolean(chosen && !chosen.isSystem && chosen.definition);
   const canDeleteOwn = Boolean(chosen && !chosen.isSystem);
   const defaultTarget = chosen && !chosen.definition ? null : (chosen ?? shown);
 
@@ -359,12 +371,28 @@ export function ListViews({ model }: { model: ListViewsState }) {
   }
 
   function saveInline() {
-    if (!chosen?.definition || busy) {
+    if (!chosen?.definition || busy || saving.current) {
       return;
     }
 
     const targetId = chosen.id;
+    saving.current = true;
     setStatus(null);
+
+    function savedIfCurrent(view: PartyView | null | undefined) {
+      if (
+        !view?.definition ||
+        !samePartyDefinition(latest.current.definition, view.definition)
+      ) {
+        return false;
+      }
+
+      clearEdited();
+      setStatus({ text: "View saved.", pending: false });
+
+      return true;
+    }
+
     mutation.mutate(
       {
         action: "update",
@@ -373,27 +401,20 @@ export function ListViews({ model }: { model: ListViewsState }) {
         definition,
       },
       {
-        onSuccess: (saved) => {
-          if (
-            saved?.definition &&
-            samePartyDefinition(latest.current.definition, saved.definition)
-          ) {
-            clearEdited();
-            setStatus({ text: "View saved.", pending: false });
+        onSuccess: savedIfCurrent,
+        onError: (error) => {
+          if (error instanceof PartyViewError && error.conflict) {
+            const current = readCached()?.views.find((view) =>
+              sameId(view.id, targetId),
+            );
 
-            if (document.activeElement === saveButton.current) {
-              trigger.current?.focus();
+            if (gone(error, targetId) || savedIfCurrent(current)) {
+              mutation.reset();
             }
           }
         },
-        onError: (error) => {
-          if (gone(error, targetId)) {
-            mutation.reset();
-
-            if (document.activeElement === saveButton.current) {
-              trigger.current?.focus();
-            }
-          }
+        onSettled: () => {
+          saving.current = false;
         },
       },
     );
@@ -514,9 +535,14 @@ export function ListViews({ model }: { model: ListViewsState }) {
           {chosen?.name} now.
         </span>
       ) : null}
-      {changed && canEditOwn ? (
+      {showSave ? (
         <Button
-          ref={saveButton}
+          onFocus={() => {
+            saveFocused.current = true;
+          }}
+          onBlur={() => {
+            saveFocused.current = false;
+          }}
           size="sm"
           disabled={busy}
           focusableWhenDisabled
