@@ -387,6 +387,8 @@ test("takes a person who may only prepare to Review with the keyboard, and says 
   expect(await controls(page)).toEqual([
     ...AROUND_IT,
     "New1",
+    "Fill empty only",
+    "Ignore",
     "Choose another file",
     "Discard draft",
     "Earlier steps",
