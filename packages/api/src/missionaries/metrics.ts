@@ -630,7 +630,7 @@ async function giftHistoryAnswer(
 ) {
   const months = historyMonthsParam(request);
   const windowStart = new Date();
-  windowStart.setMonth(windowStart.getMonth() - months);
+  windowStart.setUTCMonth(windowStart.getUTCMonth() - months);
 
   const summaryMonth = useStaffReader ? null : summaryMonthParam(request);
 
