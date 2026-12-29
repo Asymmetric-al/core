@@ -260,18 +260,10 @@ async function main() {
     );
   }
 
-  if (strict) {
-    requireStrictSettings(process.env);
-    await verifyStrictServers();
-  }
+  requireStrictSettings(process.env, {}, { requirePlaywrightUrls: strict });
 
-  if (
-    !isLocalCmsVerificationTarget(
-      process.env.CMS_BASE_URL,
-      process.env.PAYLOAD_DATABASE_URI,
-    )
-  ) {
-    throw new Error("CMS_BASE_URL must be on this machine.");
+  if (strict) {
+    await verifyStrictServers();
   }
 
   const databaseUrl = process.env.PAYLOAD_DATABASE_URI;

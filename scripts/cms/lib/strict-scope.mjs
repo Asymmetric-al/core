@@ -8,7 +8,11 @@ import { CMS_SCOPE } from "./local-data.mjs";
 import { adminAppDir, repoRoot } from "./paths.mjs";
 import { queryJson } from "./postgres.mjs";
 
-export function requireStrictSettings(env, defaults = {}) {
+export function requireStrictSettings(
+  env,
+  defaults = {},
+  { requirePlaywrightUrls = true } = {},
+) {
   const database = env.PAYLOAD_DATABASE_URI;
 
   if (!database || database !== env.SUPABASE_DB_URL) {
@@ -17,23 +21,33 @@ export function requireStrictSettings(env, defaults = {}) {
     );
   }
 
-  for (const key of [
+  const requiredUrls = [
     "NEXT_PUBLIC_SUPABASE_URL",
     "CMS_BASE_URL",
-    "PLAYWRIGHT_BASE_URL",
-    "PLAYWRIGHT_MISSIONARY_BASE_URL",
-  ]) {
+    ...(requirePlaywrightUrls
+      ? ["PLAYWRIGHT_BASE_URL", "PLAYWRIGHT_MISSIONARY_BASE_URL"]
+      : []),
+  ];
+
+  for (const key of requiredUrls) {
     if (!isLocalCmsVerificationTarget(env[key] ?? defaults[key], database)) {
       throw new Error(`${key} must be an HTTP origin on this machine.`);
     }
   }
 
-  for (const key of [
+  const optionalUrls = [
+    ...(requirePlaywrightUrls
+      ? []
+      : ["PLAYWRIGHT_BASE_URL", "PLAYWRIGHT_MISSIONARY_BASE_URL"]),
     "PLAYWRIGHT_ADMIN_BASE_URL",
+    "PLAYWRIGHT_ADMIN_URL",
     "PLAYWRIGHT_DONOR_BASE_URL",
+    "PLAYWRIGHT_DONOR_URL",
     "NEXT_PUBLIC_DONOR_URL",
     "DONOR_APP_URL",
-  ]) {
+  ];
+
+  for (const key of optionalUrls) {
     if (env[key] && !isLocalCmsVerificationTarget(env[key], database)) {
       throw new Error(`${key} must be an HTTP origin on this machine.`);
     }

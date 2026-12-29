@@ -1,4 +1,6 @@
+import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -39,6 +41,13 @@ afterEach(() => {
   }
 });
 
+function makeTempDir() {
+  const folder = mkdtempSync(path.join(tmpdir(), "strict-cms-unit-"));
+  tempFolders.push(folder);
+
+  return folder;
+}
+
 const settings = {
   PAYLOAD_DATABASE_URI: db,
   SUPABASE_DB_URL: db,
@@ -65,12 +74,94 @@ test("requires live sign-in and the same local database before probing anything"
     ["E2E_AUTH_BYPASS", "true"],
     ["E2E_SUPABASE_STUB_URL", "http://localhost:9000"],
     ["PLAYWRIGHT_ADMIN_BASE_URL", "https://example.org"],
+    ["PLAYWRIGHT_ADMIN_URL", "https://example.org"],
+    ["PLAYWRIGHT_DONOR_BASE_URL", "https://example.org"],
+    ["PLAYWRIGHT_DONOR_URL", "https://example.org"],
     ["DEMO_PASSWORD", " "],
     ["DEMO_ADMIN_EMAIL", undefined],
   ] as const) {
     expect(() => requireStrictSettings({ ...settings, [key]: value })).toThrow(
       key,
     );
+  }
+});
+
+test("verify-local enforces non-server strict checks even without CMS_LOCAL_STRICT", () => {
+  const folder = makeTempDir();
+  const markerFile = path.join(folder, "psql-called.log");
+  const driverPath = path.join(folder, "fake-psql.mjs");
+
+  writeFileSync(
+    driverPath,
+    [
+      'import { writeFileSync } from "node:fs";',
+      `writeFileSync(${JSON.stringify(markerFile)}, "called");`,
+      "process.exit(1);",
+    ].join("\n"),
+  );
+
+  const binPath = path.join(folder, "fake-psql.sh");
+
+  writeFileSync(
+    binPath,
+    `#!/usr/bin/env sh\nexec "${process.execPath}" "${driverPath}" "$@"\n`,
+    { mode: 0o755 },
+  );
+
+  const baseEnv = {
+    PATH: process.env.PATH ?? "",
+    HOME: process.env.HOME ?? "",
+    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "local-anon",
+    SUPABASE_SERVICE_ROLE_KEY: "local-service",
+    SUPABASE_DB_URL: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    PAYLOAD_DATABASE_URI:
+      "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
+    PAYLOAD_SECRET: "local-secret",
+    CMS_BASE_URL: "http://127.0.0.1:3030",
+    NEXT_PUBLIC_DONOR_URL: "http://127.0.0.1:3000",
+    DONOR_APP_URL: "http://127.0.0.1:3000",
+    ALLOW_DEMO_ACCOUNTS: "true",
+    DEMO_ADMIN_EMAIL: CMS_SCOPE.people.staffB.email,
+    DEMO_PASSWORD: "demo-password",
+    E2E_AUTH_BYPASS: "false",
+    CMS_LOCAL_DEFAULT_TENANT_SLUG: "give-hope-demo",
+    PSQL_BIN: binPath,
+  };
+
+  for (const [override, expected] of [
+    [
+      { E2E_SUPABASE_STUB_URL: "http://127.0.0.1:54399" },
+      "E2E_SUPABASE_STUB_URL",
+    ],
+    [{ E2E_AUTH_BYPASS: "true" }, "E2E_AUTH_BYPASS"],
+    [
+      {
+        SUPABASE_DB_URL:
+          "postgresql://postgres:postgres@127.0.0.1:54329/postgres",
+      },
+      "SUPABASE_DB_URL",
+    ],
+    [{ DEMO_ADMIN_EMAIL: "other@example.test" }, "DEMO_ADMIN_EMAIL"],
+    [{ DEMO_PASSWORD: "   " }, "DEMO_PASSWORD"],
+    [{ PLAYWRIGHT_ADMIN_URL: "https://example.org" }, "PLAYWRIGHT_ADMIN_URL"],
+    [{ PLAYWRIGHT_DONOR_URL: "https://example.org" }, "PLAYWRIGHT_DONOR_URL"],
+    [{ NEXT_PUBLIC_DONOR_URL: "https://example.org" }, "NEXT_PUBLIC_DONOR_URL"],
+  ] as const) {
+    const result = spawnSync(
+      process.execPath,
+      [path.resolve("scripts/cms/verify-local.mjs")],
+      {
+        cwd: process.cwd(),
+        encoding: "utf-8",
+        env: { ...baseEnv, ...override },
+      },
+    );
+
+    expect(result.status, expected).not.toBe(0);
+    expect(result.stderr, expected).toContain(expected);
+    expect(existsSync(markerFile), expected).toBe(false);
   }
 });
 
@@ -295,13 +386,6 @@ test("requiredCases matches every test title declared in both strict CMS spec fi
     expect(matches, `${entry.file} — ${entry.name}`).toHaveLength(1);
   }
 });
-
-function makeTempDir() {
-  const folder = mkdtempSync(path.join(tmpdir(), "strict-cms-unit-"));
-  tempFolders.push(folder);
-
-  return folder;
-}
 
 type ReportedCase = {
   file: string;
