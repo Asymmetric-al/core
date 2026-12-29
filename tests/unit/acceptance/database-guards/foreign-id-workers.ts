@@ -2823,6 +2823,18 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "tenant_guard.record_mail_suppression_audit":
       setupRecordMailSuppressionAudit,
     "tenant_guard.reduce_deferred_dispute": setupReduceDeferredDispute,
+    "tenant_guard.return_blocked_attempt": async (db, organizations) => {
+      for (const organization of [organizations.north, organizations.south]) {
+        await db.query(
+          `UPDATE public.stripe_connect_events
+              SET process_attempts = 1,
+                  processing_status = 'deferred',
+                  processing_outcome = '{"outcome":"refund_claimed"}'::jsonb
+            WHERE id = $1`,
+          [idOf(organization, "public.stripe_connect_events")],
+        );
+      }
+    },
     "tenant_guard.reverse_import_chunk": setupReverseImportChunk,
   }),
 );
