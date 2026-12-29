@@ -34,8 +34,8 @@ keeps the original answer when checking a retry.
 `missionary_partner_kinds` returns the kind and organization profile only for
 partners the caller can see by name. The workspace shows “Kind not known”
 when the party has no kind. First-name matching skips organizations and
-households. For a party still awaiting a kind, a historical church, foundation
-or organization type also rules out a first-name match.
+households. For a party still awaiting a kind, creation-time church, foundation
+or organization donor evidence also rules out a first-name match.
 
 Donor writers supply the party ID on insert. For example,
 `public.donor_party_for_insert` finds an existing party or creates one.
