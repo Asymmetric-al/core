@@ -12,6 +12,9 @@ import type { ListWorld } from "./list-world";
 
 const names = ({ imports }: ListAnswer) => imports.map(({ name }) => name);
 
+const byName = (first: string | null, second: string | null) =>
+  (first ?? "").localeCompare(second ?? "");
+
 export function describeImportsList(open: () => Promise<ListWorld>) {
   const opened = async (held?: readonly DataToolsKey[]) => {
     const list = await open();
@@ -371,18 +374,18 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
           { name: "failed", status: "failed", rows: 1 },
         );
 
-        expect(names(await show()).toSorted()).toEqual(
+        expect(names(await show()).toSorted(byName)).toEqual(
           Object.keys(STATUS_NEEDS_ATTENTION)
             .filter(
               (status) =>
                 status !== (active === "importing" ? "stopping" : "importing"),
             )
-            .toSorted(),
+            .toSorted(byName),
         );
-        expect(names(await show("attention=yes")).toSorted()).toEqual(
+        expect(names(await show("attention=yes")).toSorted(byName)).toEqual(
           Object.entries(STATUS_NEEDS_ATTENTION)
             .flatMap(([status, needs]) => (needs ? [status] : []))
-            .toSorted(),
+            .toSorted(byName),
         );
       },
     );
