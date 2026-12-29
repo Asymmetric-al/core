@@ -3295,7 +3295,7 @@
   {
     "file": "packages/api/src/upload/editor-image.ts",
     "scope": "production",
-    "line": 31,
+    "line": 32,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -3304,7 +3304,7 @@
   {
     "file": "packages/api/src/upload/editor-image.ts",
     "scope": "production",
-    "line": 53,
+    "line": 54,
     "column": 27,
     "kind": "call",
     "name": "commandClient",
@@ -3313,7 +3313,7 @@
   {
     "file": "packages/api/src/upload/image.ts",
     "scope": "production",
-    "line": 169,
+    "line": 170,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -3322,7 +3322,7 @@
   {
     "file": "packages/api/src/upload/image.ts",
     "scope": "production",
-    "line": 171,
+    "line": 172,
     "column": 23,
     "kind": "call",
     "name": "commandClient",
@@ -21607,7 +21607,7 @@
   {
     "file": "tests/unit/packages/api/media/donor-avatar-custody.test.ts",
     "scope": "test",
-    "line": 555,
+    "line": 646,
     "column": 20,
     "kind": "call",
     "name": "checkedClient",
@@ -21616,7 +21616,7 @@
   {
     "file": "tests/unit/packages/api/media/donor-avatar-custody.test.ts",
     "scope": "test",
-    "line": 1260,
+    "line": 1351,
     "column": 26,
     "kind": "wrapper",
     "name": "avatarClient",
@@ -21625,7 +21625,7 @@
   {
     "file": "tests/unit/packages/api/media/donor-avatar-custody.test.ts",
     "scope": "test",
-    "line": 1261,
+    "line": 1352,
     "column": 7,
     "kind": "call",
     "name": "checkedClient",
@@ -21634,7 +21634,7 @@
   {
     "file": "tests/unit/packages/api/media/donor-avatar-custody.test.ts",
     "scope": "test",
-    "line": 1271,
+    "line": 1362,
     "column": 54,
     "kind": "call",
     "name": "avatarClient",
@@ -21643,7 +21643,7 @@
   {
     "file": "tests/unit/packages/api/media/donor-avatar-custody.test.ts",
     "scope": "test",
-    "line": 1277,
+    "line": 1368,
     "column": 54,
     "kind": "call",
     "name": "avatarClient",

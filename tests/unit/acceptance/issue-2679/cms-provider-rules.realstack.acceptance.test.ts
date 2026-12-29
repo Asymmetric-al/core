@@ -420,6 +420,28 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("copies and saves", () => {
+      it("nobody can copy even their own person record", async () => {
+        const people = async () => {
+          const result = await s.admin.query(
+            "select id from cms.principal_links order by id",
+          );
+
+          return readRows(result.rows);
+        };
+
+        const before = await people();
+
+        const copy = await s.restAs(
+          ana,
+          "POST",
+          `${API}/principal-links/${ana.id}/duplicate`,
+          {},
+        );
+
+        expect(copy.status).toBe(404);
+        await expect(people()).resolves.toEqual(before);
+      });
+
       it("a copy is made only inside the organization, as a draft of the person who copies", async () => {
         const foreign = await s.restAs(
           ana,
