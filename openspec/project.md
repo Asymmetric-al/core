@@ -45,6 +45,28 @@ requirement. See [binding contract sections](contracts/README.md).
 Architecture trees and route tables stay in
 `docs/guides/architecture/overview.md`.
 
+## Decision guide
+
+Read the relevant additions below alongside their durable owners. The founder
+ratified these twelve decisions on 29 December 2026. The change is active.
+Approval sets direction and grants no new execution permissions.
+
+- [Platform principles](changes/adopt-core-decision-principles/specs/platform-principles/spec.md)
+  cover defaults, customer requests, complete delivery, reuse, future work,
+  attention and relationships. Keep the [existing priority ladder](specs/platform-principles/spec.md).
+- [Product intent](changes/adopt-core-decision-principles/specs/platform-product-intent/spec.md)
+  covers when AI should prepare work and how to evaluate the whole task.
+  Apply the domain rules and [authority boundaries](specs/platform-boundaries/spec.md).
+- [Agent instructions](changes/adopt-core-decision-principles/specs/agent-instruction-system/spec.md)
+  cover urgent repairs, automatic independent fixes and the separate offer
+  for improvements that survive a challenge. Respect explicit task limits.
+
+For fixes and features, use the [roadmap](../docs/prds/sitestacker-parity/roadmap.md)
+to locate the owning spec, dependencies and later uses. For a material choice,
+explain the trade-off in the existing proposal or design. Make the expected
+outcome observable in a scenario and check it during verification. A fix that
+restores agreed behavior can use the existing contract and a regression test.
+
 ## Monorepo boundaries
 
 - `apps/admin` — Mission Control (port 3030)
