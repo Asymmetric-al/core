@@ -47,8 +47,8 @@ export function matchEveryFilterGroup(
     collection.hooks = {
       ...collection.hooks,
       beforeOperation: [
-        applyEveryFilterGroup,
         ...(collection.hooks?.beforeOperation ?? []),
+        applyEveryFilterGroup,
       ],
     };
   }

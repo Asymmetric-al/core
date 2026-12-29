@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import {
+  assertPreferenceWriteAllowed,
+  isInsufficientPrivilegeError,
+} from "./errors";
+import {
   CRM_ROW_ACTION_SCHEMA_VERSION,
   normalizeCrmPinnedActionId,
 } from "./row-action";
@@ -73,12 +77,6 @@ function parsePreferenceRpcRow(
   }
 
   return parsed.data;
-}
-
-function isInsufficientPrivilegeError(
-  error: { code?: string } | null,
-): boolean {
-  return error?.code === "42501";
 }
 
 function isNoDataFoundError(error: { code?: string } | null): boolean {
@@ -191,6 +189,8 @@ export async function saveCrmUserTablePreference(
       p_settings_patch: toJson(input.settingsPatch ?? {}),
     }),
   );
+
+  assertPreferenceWriteAllowed(error);
 
   if (isNoDataFoundError(error)) {
     throw new ApiHttpError(
