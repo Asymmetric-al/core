@@ -9,21 +9,28 @@ export interface HeldFile {
   readonly fileId: string;
 }
 
-export interface FileUpload {
-  readonly tenantId: string;
+export interface FilePart extends HeldFile {
   readonly importId: string;
-  readonly operationId: string;
-  readonly body: AsyncIterable<Uint8Array>;
+  readonly from: number;
+  readonly byteLength: number;
+}
+
+export type FilePlace =
+  | { readonly state: "open"; readonly address: string }
+  | { readonly state: "arrived" }
+  | { readonly state: "closed" };
+
+export interface SealedFile {
+  readonly sizeBytes: number;
+  readonly digest: string;
+  readonly generation: string;
 }
 
 export type CustodyVerdict =
   | { readonly state: "checking" }
   | { readonly state: "refused" }
-  | {
-      readonly state: "clean";
-      readonly sizeBytes: number;
-      readonly digest: string;
-    };
+  | { readonly state: "infected" }
+  | ({ readonly state: "clean" } & SealedFile);
 
 export const PEOPLE_FIELD_KINDS = [
   "text",
@@ -355,10 +362,11 @@ export type DuplicateLink =
 
 export interface ImportOwners {
   readonly custody: {
-    readonly store: (upload: FileUpload) => Promise<{
-      readonly fileId: string;
-      readonly sizeBytes: number;
+    readonly take: (file: HeldFile) => Promise<{
+      readonly receivedBytes: number;
     }>;
+    readonly place: (part: FilePart) => Promise<FilePlace>;
+    readonly finish: (file: HeldFile) => Promise<SealedFile>;
     readonly verdict: (file: HeldFile) => Promise<CustodyVerdict>;
     readonly read: (file: HeldFile) => AsyncIterable<Uint8Array>;
   };

@@ -38,6 +38,7 @@ function OutcomeList({
       count,
       view.filing === true,
     ],
+    hidden: view.hidden,
     read: async (afterRow, signal) =>
       await readOutcomes(view.id, outcome, afterRow, signal),
   });

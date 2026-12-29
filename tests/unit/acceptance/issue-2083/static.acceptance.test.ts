@@ -41,6 +41,7 @@ describe("B5 purity", () => {
     expect(Object.keys(reader).toSorted()).toEqual([
       "assertPlanCurrent",
       "buildPlan",
+      "headedColumns",
       "planInParts",
       "proposeSeparator",
       "proposeSeparatorInParts",

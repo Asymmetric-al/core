@@ -568,6 +568,17 @@ Donors and missionaries read the same rows through `public.donor_own_*` and `pub
 
 The donor portal reads its own profile fields through `public.donor_own_record()`, and the missionary workspace reads pledge rows through `public.missionary_own_pledge_rows(...)`. `tests/unit/acceptance/issue-2678/own-record-readers.realstack.acceptance.test.ts` checks the rows each policy admits for callers in two organizations.
 
+## Amendment: AL-2671, donors and pledges read directly by staff alone
+
+The migration that closes the last direct reads (`*_al2671_close_direct_reads.sql`) removes the two own-row branches that remained on the giving tables. The policies keep their names, tenant term and staff branch; the tables above show the branches as they were.
+
+| Table           | Policy                              | Branches now |
+| --------------- | ----------------------------------- | ------------ |
+| `donors`        | donors owner or staff select        | staff        |
+| `donor_pledges` | donor pledges owner or staff select | staff        |
+
+Donors and missionaries read the same rows through `public.donor_own_record()`, `public.donor_own_pledges(...)`, `public.missionary_own_partners(...)` and `public.missionary_own_pledge_rows(...)`. `docs/security/tenant-read-floor.md` lists who reads each giving table and which columns, and `tests/unit/acceptance/issue-2678/direct-table-reads.realstack.acceptance.test.ts` checks both.
+
 ## Amendment: AL-3534 (people who gave read partners-only updates), the partners-only branch of `posts`
 
 `supabase/migrations/20270357366576_al3534_givers_read_partner_updates.sql` repoints the partners-only branch of `"posts tenant read"` to `authz.caller_partner_assignments()`. Under a donor assignment it admits an update of a ministry assignment that helper returns: one the caller follows with approval, as before, or one the caller gave to and something of the gift is kept. A follow the missionary marked `removed` ends both. The policy keeps its name, role, command and every other condition, and it drops no row that it admitted before, because no row had the status `removed` before this migration.

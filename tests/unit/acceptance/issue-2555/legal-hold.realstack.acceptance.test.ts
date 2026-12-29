@@ -159,7 +159,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       ]);
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         {},
-        { state: "finished", due_count: 0, kept_count: 1, deleted_count: 0 },
+        { state: "finished", due_count: 0, kept_count: 2, deleted_count: 0 },
       ]);
 
       await holds.release(holdId);
@@ -270,7 +270,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
                      private.imports_deletion_date('reversal_prior_values',
                        '{"reversal_window_ends_at": "2026-01-01T00:00:00Z", "reversal_running": false}'), null::text
                 from public.imports_migration_imports i
-               where i.tenant_id = p_tenant_id and p_after is null and (p_only is null or i.id = p_only) $$;`);
+               where p_source = 'imports' and i.tenant_id = p_tenant_id and p_after is null and (p_only is null or i.id = p_only) $$;`);
       await sweeps.sweep();
 
       const { rows } = await db.query(
@@ -795,9 +795,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
           "wanted",
           "applied",
         ]);
-        expect(double.storage.applyHold).toHaveBeenCalledOnce();
+        expect(double.storage.applyHold).toHaveBeenCalledTimes(
+          isFirstHeld ? 1 : 2,
+        );
         await expect(holds.list()).resolves.toMatchObject([
-          { files: 1, filesPending: 0 },
+          { files: isFirstHeld ? 1 : 2, filesPending: 0 },
         ]);
       }
     });
@@ -808,11 +810,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       await shareFile(first, await due(world));
       const file = await fileOf(first);
       const placed = await holds.place();
-      expect(holdOf(placed)).toMatchObject({ files: 1, filesPending: 1 });
+      expect(holdOf(placed)).toMatchObject({ files: 2, filesPending: 2 });
       await holds.work(placed);
       expect(double.holdsOf(file)).toHaveLength(1);
       await expect(holds.list()).resolves.toMatchObject([
-        { files: 1, filesPending: 0 },
+        { files: 2, filesPending: 0 },
       ]);
 
       await holds.work(await holds.release(holdOf(placed).id));
@@ -934,6 +936,8 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       await addSource("imports_migration_imports");
       await expect(withoutTheirFiles()).resolves.toEqual([]);
       await addSource("imports_migration_uploads");
+      await expect(withoutTheirFiles()).resolves.toEqual([]);
+      await addSource("imports_migration_unlisted_files");
       await expect(withoutTheirFiles()).resolves.toEqual(["uploads"]);
     });
   });

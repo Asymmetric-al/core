@@ -159,6 +159,7 @@ const jobSchema = z.strictObject({
   subject: z.strictObject({
     type: z.enum([
       "import",
+      "import_file",
       "import_legal_hold",
       "import_plan",
       "import_reversal",
