@@ -181,6 +181,9 @@ BEGIN
   IF p_organization_id IS NULL OR v_patch IS NULL THEN
     RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
   END IF;
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Organization updates require read committed' USING ERRCODE = '25001';
+  END IF;
   PERFORM tenant_guard.lock_crm_parties(p_tenant_id,ARRAY[p_organization_id]);
   v_code := tenant_guard.party_problem(p_tenant_id,p_organization_id,'org');
   IF v_code IS NOT NULL THEN RETURN jsonb_build_object('outcome','refused','code',v_code); END IF;

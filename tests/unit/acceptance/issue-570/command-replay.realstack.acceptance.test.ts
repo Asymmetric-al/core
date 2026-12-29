@@ -671,4 +671,72 @@ describe.skipIf(!ADMIN_URL)("AL-570 concurrent commands and rollback", () => {
       (await db.query("select type from donors where party_id=$1", [id])).rows,
     ).toEqual([{ type: "organization" }]);
   });
+
+  it("refuses repeatable-read organization updates so a concurrent donor insert cannot miss the mirror", async () => {
+    const id = await party(db, "org");
+    await db.query(
+      "insert into org_profiles(tenant_id,id,org_type) values ($1,$2,'foundation')",
+      [A, id],
+    );
+
+    for (const isolation of ["repeatable read", "serializable"]) {
+      await late.query(`begin isolation level ${isolation}`);
+      await late.query("select id from parties where id=$1", [id]);
+
+      if (isolation === "repeatable read") {
+        await first.query("begin");
+        await first.query(
+          "insert into donors(tenant_id,party_id,name,type) values ($1,$2,'Original','foundation')",
+          [A, id],
+        );
+        await first.query("commit");
+      }
+
+      await expect(
+        callAs(late, second, "update_crm_organization", {
+          p_tenant_id: A,
+          p_organization_id: id,
+          p_values: {
+            name: "Renamed",
+            org_type: "church",
+            legal_name: "Renamed Church",
+          },
+        }),
+      ).resolves.toMatchObject({ code: "25001" });
+      await late.query("rollback");
+    }
+
+    expect(
+      (
+        await db.query(
+          "select name,type,organization from donors where party_id=$1",
+          [id],
+        )
+      ).rows,
+    ).toEqual([{ name: "Original", type: "foundation", organization: null }]);
+
+    await late.query("begin");
+    await expect(
+      callAs(late, second, "update_crm_organization", {
+        p_tenant_id: A,
+        p_organization_id: id,
+        p_values: {
+          name: "Renamed",
+          org_type: "church",
+          legal_name: "Renamed Church",
+        },
+      }),
+    ).resolves.toEqual({ data: { outcome: "changed" } });
+    await late.query("commit");
+    expect(
+      (
+        await db.query(
+          "select name,type,organization from donors where party_id=$1",
+          [id],
+        )
+      ).rows,
+    ).toEqual([
+      { name: "Renamed", type: "church", organization: "Renamed Church" },
+    ]);
+  });
 });
