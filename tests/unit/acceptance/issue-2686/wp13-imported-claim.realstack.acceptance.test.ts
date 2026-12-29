@@ -770,6 +770,78 @@ describe.skipIf(!ADMIN_URL)(
       await expect(ask(lateLogin, A)).resolves.toBe("claim_opened");
     });
 
+    it("leaves out both people whose addresses differ only by a hidden character, in every script and place, and nobody else", async () => {
+      const { A } = await world();
+
+      const pairs = [
+        ...[
+          `ann-${randomUUID().slice(0, 8)}@\u0E42\u0E23\u0E07.example.test`,
+          `\u0E42\u0E23\u0E07${randomUUID().slice(0, 8)}@school.example.test`,
+        ].map((clean) => ({
+          clean,
+          twin: clean.replace("\u0E42", "\u0E42\u200B"),
+        })),
+        ...[
+          "\u115F",
+          "\u2800",
+          "\u3164",
+          "\u2065",
+          "\uFFF0",
+          "\u{13441}",
+          "\u{1D159}",
+        ].map((hidden, n) => {
+          const clean = newEmail(`latin${n}`);
+
+          return { clean, twin: clean.replace("@", `${hidden}@`) };
+        }),
+      ];
+
+      const single = [
+        `\u0E42\u0E23${randomUUID().slice(0, 8)}@school.example.test`,
+        `jos\u00E9-${randomUUID().slice(0, 8)}@school.example.test`,
+        newEmail("single"),
+      ];
+
+      const batch = await importFile(A, [
+        ...pairs.flatMap(({ clean, twin }, n) => [
+          donor(`clean-${n}`, clean),
+          donor(`twin-${n}`, twin),
+        ]),
+        ...single.map((email, n) => donor(`single-${n}`, email)),
+      ]);
+
+      await confirm(A, batch);
+      await resetRole(db);
+
+      const { rows } = await db.query<{ email: string; eligible: boolean }>(
+        `SELECT email, private.import_address_confirmed(tenant_id, id) AS eligible
+           FROM public.donors WHERE tenant_id = $1 AND import_batch_id = $2`,
+        [A.tenant, batch],
+      );
+
+      expect(rows).toHaveLength(pairs.length * 2 + single.length);
+      expect(
+        rows
+          .filter(({ eligible }) => eligible)
+          .map(({ email }) => email)
+          .toSorted(),
+      ).toEqual(single.toSorted());
+    });
+
+    it("needs no second look at an address of plain characters, because each of them is its own key", async () => {
+      const { rows } = await db.query(
+        `SELECT count(*)::int AS characters,
+                count(*) FILTER (
+                  WHERE private.crm_email_key(stored) IS DISTINCT FROM stored
+                     OR stored ~ '[^\\u0021-\\u007E]'
+                )::int AS changed
+           FROM generate_series(33, 126) AS code,
+                public.normalize_email('a' || chr(code) || 'b@school.example.test') AS stored`,
+      );
+
+      expect(rows).toEqual([{ characters: 94, changed: 0 }]);
+    });
+
     it("stops unused links when it is withdrawn, keeps the links already made, and can be confirmed again", async () => {
       const { A } = await world();
       const early = newEmail("early");

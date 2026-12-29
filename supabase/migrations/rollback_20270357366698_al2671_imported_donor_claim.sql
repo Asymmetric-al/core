@@ -4,6 +4,7 @@
 -- wrapper, the three helpers and the table. Links that donors already made stay
 -- valid. The confirmations are lost; their audit rows stay. Roll the app back
 -- first, because it calls the command.
+-- Run this file before the rollback of 20270357366594, whose functions it uses.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
