@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 const HEAD = "8501fe53e1a7c0de8501fe53e1a7c0de8501fe53";
 const OLD = "714d548846a7c0de714d548846a7c0de714d5488";
@@ -33,11 +34,16 @@ done
 exec jq -r "$filter" "$file.json"
 `;
 
-const codexRow = (status: string, commit: string) =>
-  `<!-- codex-pull-request-review-summary -->\n| Review | Status | Commit | Review trigger |\n| --- | --- | --- | --- |\n| 📝 **Code Review** | ${status} <relative-time datetime="2026-12-28T09:29:13Z">2026-12-28T09:29:13Z</relative-time> | \`${commit.slice(0, 7)}\` | New commits |\n| 🔒 **Security Review** | ✅ **Completed** | \`${HEAD.slice(0, 7)}\` | PR opened |`;
+const codexState = (status: string, commit = HEAD) =>
+  `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(
+    {
+      code_review: { commit_sha: commit, has_any_findings: false, status },
+      security_review: { commit_sha: HEAD, status: "completed" },
+    },
+  )} --> <!-- codex-other:v1 {} -->\n| Review | Status | Commit | Review trigger |`;
 
-const completed = codexRow("✅ **Completed**", HEAD);
-const failed = codexRow("❌ **Failed**", HEAD);
+const completed = codexState("completed");
+const failed = codexState("failed");
 
 type Pull = {
   codex?: string;
@@ -124,13 +130,23 @@ function gate(pull: Pull, args = ["42"], extra: Record<string, string> = {}) {
 }
 
 describe("review gate", () => {
+  it("is a step of the job that ci-gate needs first", () => {
+    const plan = loadWorkflowJobs(".github/workflows/ci.yml")[
+      "compilation-plan"
+    ];
+
+    expect(plan?.steps?.map(({ run }) => run)).toContain(
+      "node scripts/verify/review-gate.mjs",
+    );
+  });
+
   it.each<[string, Pull]>([
     ["Codex finished on the head", {}],
     [
       "another agent's review of the head is in the description",
       {
         codex: failed,
-        description: `Summary\r\n\r\nReviewed: ${HEAD}\r\nBy: a second agent. Approved.`,
+        description: `Summary\r\n\r\nReviewed: ${OLD}\r\nReviewed: ${HEAD}\r\nBy: a second agent. Approved.`,
       },
     ],
     [
@@ -150,20 +166,27 @@ describe("review gate", () => {
 
   it.each<[string, Pull, string]>([
     ["Codex failed", { codex: failed }, NO_REVIEW],
-    [
-      "Codex is still running",
-      { codex: codexRow("⏳ **Running**", HEAD) },
-      NO_REVIEW,
-    ],
+    ["Codex is still running", { codex: codexState("running") }, NO_REVIEW],
     [
       "Codex finished on an older commit",
-      { codex: codexRow("✅ **Completed**", OLD) },
+      { codex: codexState("completed", OLD) },
       NO_REVIEW,
     ],
-    ["somebody else posts the Codex table", { login: "stranger" }, NO_REVIEW],
+    [
+      "Codex finished on another commit that starts the same",
+      { codex: codexState("completed", HEAD.slice(0, 7).padEnd(40, "1")) },
+      NO_REVIEW,
+    ],
+    ["Codex leaves no status", { codex: "Codex Review: done" }, NO_REVIEW],
+    ["somebody else posts the Codex status", { login: "stranger" }, NO_REVIEW],
     [
       "the description names an older commit",
       { codex: failed, description: `Reviewed: ${OLD}` },
+      NO_REVIEW,
+    ],
+    [
+      "the description says the review is not done",
+      { codex: failed, description: `Reviewed: ${HEAD} (pending)` },
       NO_REVIEW,
     ],
     [

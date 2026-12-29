@@ -118,8 +118,9 @@ findings, and they are not a review either.
    `node scripts/verify/review-gate.mjs <number>` names what is missing, and
    CI runs it again in the merge queue. It needs Codex's finished code review of
    the exact head. If Codex failed or skipped it, comment `@codex review`. If
-   that fails too, have another agent review the head, and put the line
-   `Reviewed: <full commit>` in the description with the reviewer and the result.
+   that fails too, have another agent review the head. Put
+   `Reviewed: <full commit>` on a line of its own in the description, with the
+   reviewer and the result below it. A pull request from a fork needs Codex.
 6. **If a finding arrives in the merge queue,** check it at once. Take the pull
    request out unless you can disprove the finding, reply and resolve before it
    merges.

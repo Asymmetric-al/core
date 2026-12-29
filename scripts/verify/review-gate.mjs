@@ -3,8 +3,7 @@ import { execFileSync } from "node:child_process";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const REPO = process.env.GH_REPO || "Asymmetric-al/core";
-const CODEX_ROW = /\*\*Code Review\*\*.*\*\*Completed\*\*.*`([\da-f]{7,40})`/u;
-const REVIEWED = /^Reviewed: ([\da-f]{40})\b/mu;
+const CODEX_STATE = /<!-- codex-review-state:v1 (\{.*?\}) -->/u;
 
 const THREADS = `query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
@@ -68,19 +67,23 @@ function readPullRequest(number) {
   };
 }
 
-function problems({ head, description, codex, threads }) {
-  const commits = [
-    REVIEWED.exec(description)?.[1],
-    ...codex.map((body) => CODEX_ROW.exec(body)?.[1]),
-  ];
+function codexFinished(comment, head) {
+  const state = CODEX_STATE.exec(comment)?.[1];
+  const review = state && JSON.parse(state).code_review;
 
-  const reviewed = commits.some((commit) => commit && head.startsWith(commit));
+  return review?.commit_sha === head && review.status === "completed";
+}
+
+function problems({ head, description, codex, threads }) {
+  const reviewed =
+    description.split(/\r?\n/u).includes(`Reviewed: ${head}`) ||
+    codex.some((comment) => codexFinished(comment, head));
 
   return [
     ...(reviewed
       ? []
       : [
-          `No finished AI review of ${head}. Comment "@codex review" and wait, or have another agent review this commit and put the line "Reviewed: ${head}" in the pull request description, with who reviewed it and the result.`,
+          `No finished AI review of ${head}. Comment "@codex review" and wait, or have another agent review this commit and put "Reviewed: ${head}" on a line of its own in the pull request description, with who reviewed it and the result below it.`,
         ]),
     ...threads
       .filter(({ resolved }) => !resolved)
