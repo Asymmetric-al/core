@@ -2,12 +2,11 @@ import { z } from "zod";
 
 import { RESEND_LIMITS } from "../constants";
 import { extractResendErrorDetails } from "./errors";
-import { asString } from "./json";
 import { createResendClientInstance } from "./sdk";
 import { buildTags, formatAddress } from "./send";
 
 import type { EmailRecipient } from "../types";
-import type { ErrorResponse } from "resend";
+import type { EmailApiOptions, ErrorResponse } from "resend";
 
 const CONTROL_CHARACTERS = /\p{Cc}/u;
 
@@ -40,6 +39,17 @@ const oneLine = z
   );
 
 const mailbox = z.string().regex(ONE_MAILBOX, "Expected one mailbox.");
+
+const asciiWord = z.string().regex(/^[!-~]+$/);
+const submissionKey = asciiWord.max(256);
+
+const answerBody = z.object({
+  id: z.unknown().optional(),
+  error: z.unknown().optional(),
+  name: z.string().nullish(),
+  message: z.string().nullable().catch(null),
+  statusCode: z.number().nullish(),
+});
 
 export const preparedEmailSchema: z.ZodType<PreparedEmail> = z.strictObject({
   from: mailbox,
@@ -146,35 +156,72 @@ const SEND_ERRORS: ReadonlyMap<string, ExactError | null> = new Map(
   } satisfies Record<ErrorResponse["name"], ExactError | null>),
 );
 
-function classify(
-  error: ErrorResponse,
-  headers: Record<string, string> | null,
-): UnacceptedAnswer {
-  const { message, name } = extractResendErrorDetails(error);
+function bodyFor(email: PreparedEmail): string {
+  return JSON.stringify({
+    from: email.from,
+    headers: email.headers,
+    html: email.html,
+    reply_to: email.replyTo,
+    subject: email.subject,
+    tags: email.tags,
+    text: email.text,
+    to: email.to,
+  } satisfies EmailApiOptions);
+}
 
-  if (!headers) {
-    return { answer: "no_answer", code: "network_or_timeout", message };
+function readBody(text: string): z.infer<typeof answerBody> | null {
+  try {
+    return answerBody.parse(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
+
+function classify(
+  { ok, status }: Response,
+  body: z.infer<typeof answerBody> | null,
+): PreparedSendAnswer {
+  const unclear = (code: string): UnacceptedAnswer => ({
+    answer: "unclear",
+    code,
+    message: [`HTTP ${status}`, body?.name, body?.message]
+      .filter(Boolean)
+      .join(": "),
+  });
+
+  if (!body) {
+    return unclear("malformed_or_missing_provider_code");
   }
 
-  const isMadeByLibrary =
-    name === "application_error" && !headers["content-type"]?.includes("json");
+  const { error, id, message, name, statusCode } = body;
+  const isOtherStatus = (statusCode ?? status) !== status;
+  const hasError = Boolean(error) || Boolean(name);
+  const hasBothOutcomes = ok ? hasError : Boolean(id);
 
-  if (!name || isMadeByLibrary) {
-    return {
-      answer: "unclear",
-      code: "malformed_or_missing_provider_code",
-      message,
-    };
+  if (isOtherStatus || hasBothOutcomes) {
+    return unclear("contradictory_provider_evidence");
+  }
+
+  if (ok) {
+    const messageId = asciiWord.safeParse(id);
+
+    return messageId.success
+      ? { answer: "accepted", messageId: messageId.data }
+      : unclear("malformed_or_missing_provider_code");
+  }
+
+  if (!name) {
+    return unclear("malformed_or_missing_provider_code");
   }
 
   const exact = SEND_ERRORS.get(name);
 
   if (exact === undefined) {
-    return { answer: "unclear", code: "unknown_provider_code", message };
+    return unclear("unknown_provider_code");
   }
 
-  if (exact === null || exact.statusCode !== error.statusCode) {
-    return { answer: "unclear", code: "provider_contract_drift", message };
+  if (exact?.statusCode !== status || statusCode !== status) {
+    return unclear("provider_contract_drift");
   }
 
   return { answer: exact.answer, code: exact.code ?? name, message };
@@ -186,26 +233,40 @@ export async function sendPreparedEmail(
   idempotencyKey: string,
 ): Promise<PreparedSendAnswer> {
   const signal = AbortSignal.timeout(RESEND_LIMITS.requestTimeoutMs);
+  const providerKey = apiKey.trim();
+
+  if (!asciiWord.safeParse(providerKey).success) {
+    return { answer: "refused", code: "provider_key_unusable", message: null };
+  }
+
+  if (!submissionKey.safeParse(idempotencyKey).success) {
+    return {
+      answer: "refused",
+      code: "submission_key_unusable",
+      message: null,
+    };
+  }
+
+  let response: Response;
+  let text: string;
 
   try {
-    const response = await createResendClientInstance(apiKey).emails.send(
-      email,
-      { idempotencyKey, signal },
-    );
+    const { baseUrl, userAgent } = createResendClientInstance(providerKey);
 
-    if (response.error) {
-      return classify(response.error, response.headers);
-    }
+    response = await fetch(`${baseUrl}/emails`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${providerKey}`,
+        "User-Agent": userAgent,
+        "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: bodyFor(email),
+      redirect: "manual",
+      signal,
+    });
 
-    const messageId = asString(response.data?.id);
-
-    return messageId?.trim()
-      ? { answer: "accepted", messageId }
-      : {
-          answer: "unclear",
-          code: "malformed_or_missing_provider_code",
-          message: null,
-        };
+    text = await response.text();
   } catch (error) {
     return {
       answer: "no_answer",
@@ -213,4 +274,6 @@ export async function sendPreparedEmail(
       message: extractResendErrorDetails(error).message,
     };
   }
+
+  return classify(response, readBody(text));
 }

@@ -28,8 +28,21 @@ const requests =
 const answer = (status: number, body: unknown) =>
   Response.json(body, { status });
 
-const refusal = (statusCode: number, name: string) =>
-  answer(statusCode, { statusCode, name, message: "The provider said no." });
+const refusal = (statusCode: number, name: string, status = statusCode) =>
+  answer(status, { statusCode, name, message: "The provider said no." });
+
+const page = (status: number, body: string | null, type: string) =>
+  new Response(body, { status, headers: { "Content-Type": type } });
+
+const brokenOff = (status: number) =>
+  new Response(
+    new ReadableStream({
+      pull: (controller) => {
+        controller.error(new TypeError("terminated"));
+      },
+    }),
+    { status },
+  );
 
 const send = () => sendPreparedEmail("re_fixture", email(), KEY);
 
@@ -66,19 +79,35 @@ const STATUSES = [
   400, 401, 403, 404, 405, 409, 413, 422, 429, 451, 500, 502, 503,
 ];
 
-const DRIFT = {
-  answer: "unclear",
-  code: "provider_contract_drift",
-  message: "The provider said no.",
-};
+const unclear =
+  (code: string) =>
+  (status: number, said = "") => ({
+    answer: "unclear",
+    code,
+    message: `HTTP ${status}${said}`,
+  });
 
-const answersAt = async (statuses: number[], name: string) => {
-  for (const status of statuses) {
-    requests.mockResolvedValueOnce(refusal(status, name));
+const contradictory = unclear("contradictory_provider_evidence");
+const drift = unclear("provider_contract_drift");
+const malformed = unclear("malformed_or_missing_provider_code");
+const unknown = unclear("unknown_provider_code");
+
+const typed = (name: string) => `: ${name}: The provider said no.`;
+
+const answersTo = async (replies: Response[]) => {
+  for (const reply of replies) {
+    requests.mockResolvedValueOnce(reply);
   }
 
-  return await Promise.all(statuses.map(async () => await send()));
+  const answers = await Promise.all(replies.map(async () => await send()));
+
+  expect(requests).toHaveBeenCalledTimes(replies.length);
+
+  return answers;
 };
+
+const answersAt = async (statuses: number[], name: string) =>
+  await answersTo(statuses.map((status) => refusal(status, name)));
 
 beforeEach(() => {
   requests.mockReset();
@@ -86,6 +115,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -189,7 +219,30 @@ describe("one counted call", () => {
       const others = STATUSES.filter((status) => status !== exact);
       const answers = await answersAt(others, name);
 
-      expect(answers).toStrictEqual(others.map(() => DRIFT));
+      expect(answers).toStrictEqual(
+        others.map((status) => drift(status, typed(name))),
+      );
+    },
+  );
+
+  it.each(EXACT_ANSWERS)(
+    "does not believe %i %s when the HTTP status and the answer disagree",
+    async (exact, name) => {
+      const others = [200, ...STATUSES].filter((status) => status !== exact);
+
+      const answers = await answersTo(
+        others.flatMap((other) => [
+          refusal(exact, name, other),
+          refusal(other, name, exact),
+        ]),
+      );
+
+      expect(answers).toStrictEqual(
+        others.flatMap((other) => [
+          contradictory(other, typed(name)),
+          contradictory(exact, typed(name)),
+        ]),
+      );
     },
   );
 
@@ -202,7 +255,9 @@ describe("one counted call", () => {
   ])("does not take %s for a refusal at any status", async (name) => {
     const answers = await answersAt(STATUSES, name);
 
-    expect(answers).toStrictEqual(STATUSES.map(() => DRIFT));
+    expect(answers).toStrictEqual(
+      STATUSES.map((status) => drift(status, typed(name))),
+    );
   });
 
   it.each(["something_new", "constructor"])(
@@ -211,13 +266,13 @@ describe("one counted call", () => {
       const answers = await answersAt(STATUSES, name);
 
       expect(answers).toStrictEqual(
-        STATUSES.map(() => ({ ...DRIFT, code: "unknown_provider_code" })),
+        STATUSES.map((status) => unknown(status, typed(name))),
       );
     },
   );
 
   it.each([
-    ["no type", { statusCode: 422, message: "The provider said no." }],
+    ["no type", { statusCode: 422 }],
     ["an empty type", { statusCode: 422, name: "" }],
     ["a type that is not text", { statusCode: 422, name: 422 }],
     ["a list", [{ statusCode: 422, name: "missing_required_field" }]],
@@ -225,10 +280,7 @@ describe("one counted call", () => {
   ])("does not believe an error that holds %s", async (_case, body) => {
     requests.mockResolvedValueOnce(answer(422, body));
 
-    await expect(send()).resolves.toMatchObject({
-      answer: "unclear",
-      code: "malformed_or_missing_provider_code",
-    });
+    await expect(send()).resolves.toStrictEqual(malformed(422));
   });
 
   it("does not believe a status that is written as text", async () => {
@@ -240,52 +292,142 @@ describe("one counted call", () => {
       }),
     );
 
-    await expect(send()).resolves.toStrictEqual(DRIFT);
+    await expect(send()).resolves.toStrictEqual(malformed(422));
   });
 
-  it("does not take an error without a status for a broken connection", async () => {
-    requests.mockResolvedValueOnce(
-      answer(422, {
-        name: "application_error",
-        message: "The provider said no.",
-      }),
-    );
-
-    await expect(send()).resolves.toStrictEqual(DRIFT);
-  });
-
-  it("reads a typed error that does not say it is JSON", async () => {
-    requests.mockResolvedValueOnce(
-      Response.json(
-        {
-          statusCode: 429,
-          name: "rate_limit_exceeded",
-          message: "The provider said no.",
-        },
-        { status: 429, headers: { "Content-Type": "text/plain" } },
-      ),
-    );
-
-    await expect(send()).resolves.toStrictEqual({
-      answer: "held_back",
-      code: "rate_limited",
-      message: "The provider said no.",
-    });
-  });
-
-  it.each([500, 502])(
-    "does not repeat after a %i page that is not the provider's own answer",
-    async (status) => {
+  it.each([
+    ["missing", undefined],
+    ["null", null],
+    ["not text", { text: "The provider said no." }],
+  ])(
+    "believes an exact refusal whose explanation is %s",
+    async (_case, message) => {
       requests.mockResolvedValueOnce(
-        new Response("<h1>Server error</h1>", {
-          status,
-          headers: { "Content-Type": "text/html" },
+        answer(422, {
+          statusCode: 422,
+          name: "missing_required_field",
+          message,
         }),
       );
 
+      await expect(send()).resolves.toStrictEqual({
+        answer: "refused",
+        code: "missing_required_field",
+        message: null,
+      });
+    },
+  );
+
+  it.each([
+    [422, "missing_required_field"],
+    [429, "rate_limit_exceeded"],
+    [500, "application_error"],
+  ])(
+    "does not believe a %i %s that gives no status of its own",
+    async (status, name) => {
+      const message = "The provider said no.";
+
+      const bodies = [
+        { name, message },
+        { statusCode: null, name, message },
+      ];
+
+      await expect(
+        answersTo(bodies.map((body) => answer(status, body))),
+      ).resolves.toStrictEqual(bodies.map(() => drift(status, typed(name))));
+    },
+  );
+
+  it.each([
+    "application/json; charset=utf-8",
+    "APPLICATION/JSON",
+    "text/plain",
+    null,
+  ])("reads a typed error under the content type %s", async (type) => {
+    const replies = [
+      refusal(422, "missing_required_field"),
+      refusal(429, "rate_limit_exceeded"),
+      refusal(500, "application_error"),
+    ];
+
+    for (const { headers } of replies) {
+      headers.delete("Content-Type");
+
+      if (type) {
+        headers.set("Content-Type", type);
+      }
+    }
+
+    await expect(answersTo(replies)).resolves.toMatchObject([
+      { answer: "refused", code: "missing_required_field" },
+      { answer: "held_back", code: "rate_limited" },
+      { answer: "no_answer", code: "provider_5xx" },
+    ]);
+  });
+
+  it.each([200, 422, 500, 502])(
+    "does not repeat or believe a %i answer that is not JSON, whatever it says it is",
+    async (status) => {
+      const replies = ["application/json", "text/html"].flatMap((type) =>
+        [
+          "<h1>Server error</h1>",
+          "",
+          '{"id":"msg_1","statusCode":500,"name":"application_error"',
+        ].map((body) => page(status, body, type)),
+      );
+
+      await expect(answersTo(replies)).resolves.toStrictEqual(
+        replies.map(() => malformed(status)),
+      );
+    },
+  );
+
+  it("does not repeat after a success without content", async () => {
+    requests.mockResolvedValueOnce(page(204, null, "application/json"));
+
+    await expect(send()).resolves.toStrictEqual(malformed(204));
+  });
+
+  it.each([200, 422, 500])(
+    "reads a %i answer that breaks off as a lost connection",
+    async (status) => {
+      requests.mockResolvedValueOnce(brokenOff(status));
+
+      await expect(send()).resolves.toStrictEqual({
+        answer: "no_answer",
+        code: "network_or_timeout",
+        message: "terminated",
+      });
+    },
+  );
+
+  it.each([
+    [200, "an error", { id: "msg_1", error: { name: "validation_error" } }],
+    [200, "an error type", { id: "msg_1", name: "validation_error" }],
+    [200, "the status of an error", { id: "msg_1", statusCode: 422 }],
+    [
+      422,
+      "a refusal",
+      { id: "msg_1", statusCode: 422, name: "missing_required_field" },
+    ],
+    [
+      429,
+      "a rate limit",
+      { id: "msg_1", statusCode: 429, name: "rate_limit_exceeded" },
+    ],
+    [
+      500,
+      "a server error",
+      { id: "msg_1", statusCode: 500, name: "application_error" },
+    ],
+  ])(
+    "does not choose when a %i answer holds a message id and %s",
+    async (status, _case, body) => {
+      requests.mockResolvedValueOnce(answer(status, body));
+
       await expect(send()).resolves.toMatchObject({
         answer: "unclear",
-        code: "malformed_or_missing_provider_code",
+        code: "contradictory_provider_evidence",
       });
     },
   );
@@ -318,14 +460,91 @@ describe("one counted call", () => {
     ["no message id", {}],
     ["a blank message id", { id: " " }],
     ["a message id that is not text", { id: 7 }],
+    ["a message id between blanks", { id: "  msg_1  " }],
+    ["a message id of two lines", { id: "msg_1\nmsg_2" }],
+    ["a list", [{ id: "msg_1" }]],
+    ["only text", "msg_1"],
     ["nothing", null],
+    ["a message id and a status as text", { id: "msg_1", statusCode: "422" }],
+    ["a message id and a number as its type", { id: "msg_1", name: 422 }],
+    ["a message id and an object as its type", { id: "msg_1", name: {} }],
   ])("does not call an answer with %s accepted", async (_case, body) => {
     requests.mockResolvedValueOnce(answer(200, body));
 
+    await expect(send()).resolves.toStrictEqual(malformed(200));
+  });
+
+  it("accepts a message id beside empty and unknown fields", async () => {
+    const body = { id: "msg_1", error: null, name: null, object: "email" };
+    requests.mockResolvedValueOnce(answer(201, body));
+
     await expect(send()).resolves.toStrictEqual({
-      answer: "unclear",
-      code: "malformed_or_missing_provider_code",
-      message: null,
+      answer: "accepted",
+      messageId: "msg_1",
     });
+  });
+
+  it("prints nothing of what the provider said", async () => {
+    const printed = vi.spyOn(console, "error").mockReturnValue(undefined);
+    requests.mockResolvedValueOnce(refusal(422, "missing_required_field"));
+
+    await expect(send()).resolves.toMatchObject({ answer: "refused" });
+    expect(printed).not.toHaveBeenCalled();
+  });
+});
+
+describe("the two keys of a call", () => {
+  it.each([
+    ["an empty provider key", "", KEY, "provider_key_unusable"],
+    ["a blank provider key", " \n", KEY, "provider_key_unusable"],
+    ["a provider key of two lines", "re_1\nre_2", KEY, "provider_key_unusable"],
+    [
+      "a provider key that is not ASCII",
+      "re_clé",
+      KEY,
+      "provider_key_unusable",
+    ],
+    ["an empty submission key", "re_1", "", "submission_key_unusable"],
+    ["a blank submission key", "re_1", " ", "submission_key_unusable"],
+    [
+      "a submission key that a header would shorten",
+      "re_1",
+      `${KEY} `,
+      "submission_key_unusable",
+    ],
+    [
+      "a submission key of two lines",
+      "re_1",
+      `${KEY}\n2`,
+      "submission_key_unusable",
+    ],
+    [
+      "a submission key of 257 characters",
+      "re_1",
+      "k".repeat(257),
+      "submission_key_unusable",
+    ],
+  ])("calls nobody with %s", async (_case, apiKey, key, code) => {
+    vi.stubEnv("RESEND_API_KEY", "re_of_the_platform");
+    requests.mockImplementation(async () => answer(200, { id: "msg_1" }));
+
+    await expect(
+      sendPreparedEmail(apiKey, email(), key),
+    ).resolves.toStrictEqual({ answer: "refused", code, message: null });
+    expect(requests).not.toHaveBeenCalled();
+  });
+
+  it("go out as they are, up to 256 characters and without the blanks around a stored key", async () => {
+    const longest = "k".repeat(256);
+    requests.mockResolvedValueOnce(answer(200, { id: "msg_1" }));
+
+    await expect(
+      sendPreparedEmail(" re_1\n", email(), longest),
+    ).resolves.toMatchObject({ answer: "accepted" });
+
+    const headers = new Headers(requests.mock.lastCall?.[1].headers);
+
+    expect(headers.get("Authorization")).toBe("Bearer re_1");
+    expect(headers.get("Idempotency-Key")).toBe(longest);
   });
 });
