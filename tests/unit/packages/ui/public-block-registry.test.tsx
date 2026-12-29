@@ -12,6 +12,7 @@ import {
   isPublicBlockType,
   publicBlockRegistry,
   renderPublicBlocks,
+  renderPageProse,
 } from "../../../../packages/ui/components/public/blocks";
 import type { PublicBlockSurface } from "../../../../packages/ui/components/public/blocks";
 
@@ -177,6 +178,68 @@ describe("public block registry", () => {
       expect(
         screen.getByRole("link", { name: `Watch on ${name}: A library visit` }),
       ).toBe(link);
+    },
+  );
+
+  it.each([
+    {
+      change: "provider",
+      original: { ...pageVideo("Visit"), videoId: "12345678901" },
+      replacement: { ...pageVideo("Visit", "vimeo"), videoId: "12345678901" },
+    },
+    {
+      change: "video ID",
+      original: pageVideo("Visit"),
+      replacement: { ...pageVideo("Visit"), videoId: "Qx9_rBdf-H1" },
+    },
+    {
+      change: "Vimeo share address",
+      original: { ...pageVideo("Visit", "vimeo"), hash: "aabbcc1234" },
+      replacement: { ...pageVideo("Visit", "vimeo"), hash: "aabbcc5678" },
+    },
+  ])(
+    "requires a new click when a release changes the $change",
+    ({ original, replacement }) => {
+      const release = (video: typeof original) => (
+        <main>{renderPageProse(prose(video), "release-content")}</main>
+      );
+
+      const play = () =>
+        screen.getByRole("button", { name: "Play video: Visit" });
+
+      const { container, rerender } = render(release(original));
+
+      fireEvent.click(play());
+      const current = screen.getByTitle("Visit");
+      rerender(release({ ...original }));
+      expect(screen.getByTitle("Visit")).toBe(current);
+
+      const observer = new MutationObserver(() => undefined);
+      observer.observe(container, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ["src"],
+      });
+      rerender(release(replacement));
+      const changes = observer.takeRecords();
+      observer.disconnect();
+
+      expect(
+        changes.filter(
+          (record) =>
+            record.target instanceof HTMLIFrameElement ||
+            [...record.addedNodes].some(
+              (node) => node instanceof HTMLIFrameElement,
+            ),
+        ),
+      ).toEqual([]);
+      expect(container.querySelector("iframe")).toBeNull();
+      fireEvent.click(play());
+      expect(screen.getByTitle("Visit").getAttribute("src")).not.toBe(
+        current.getAttribute("src"),
+      );
+      rerender(release(original));
+      expect(play()).toBeTruthy();
     },
   );
 
