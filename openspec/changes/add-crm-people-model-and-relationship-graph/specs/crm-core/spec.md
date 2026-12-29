@@ -122,11 +122,11 @@ Stored relationships MUST use one time-bound row per edge in `crm_relationships`
 
 #### Scenario: Derived edges and derived display roles never grant permissions
 
-- GIVEN a party appears in `household_members`, `org_contacts`, `crm_relationships`, or the derived-roles view `(party_id, role_key, since, until, provenance)`
+- GIVEN a party appears in `household_members`, `org_contacts`, `crm_relationships`, `public.crm_relationship_list`, or `public.crm_derived_roles` with frozen columns `(tenant_id, party_id, role_key, since, until, provenance)`
 - WHEN authorization evaluates portal, staff, or data access for a membership-backed request
 - THEN the decision uses the selected active assignment and the existing capability, tenant, Legal Entity, subject, purpose, and projection checks
 - AND no CRM relationship or derived display role grants access or widens an existing grant
-- AND `packages/auth` has zero import dependency on the derived-roles view
+- AND `packages/auth`, `packages/api/src/auth`, and `packages/api/src/principal` have zero import dependency on derived-role or relationship-graph readers, and SQL policies and authorization functions do not call them
 
 #### Scenario: Household memberships stay grandfathered and future groups wait for Phase 37
 

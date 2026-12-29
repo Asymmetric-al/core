@@ -179,7 +179,7 @@ topology rulings.
   `church_relations`, and `mobilizer`). Asks and gift-level facts (such as DAF
   gift recommendations) are never party edges.
 
-### 4. Derived edges and derived roles are read-only views and never grant permissions (PRD A6–A7, section D)
+### 4. Derived edges and derived roles are read-only functions and never grant permissions (PRD A6–A7, section D)
 
 - **Derived edges.** Checked read-only functions (`public.crm_relationship_list`)
   derive supports, open household memberships from `household_members`, and open
@@ -202,22 +202,26 @@ topology rulings.
 - **FINANCE visibility and anonymity.** Giving-derived edges inherit FINANCE
   visibility and respect donor anonymity. Both are enforced by permanent
   negative tests.
-- **Derived display roles.** Roles (`donor`, `missionary`, `board`,
-  `volunteer`, `staff`, `partner`, `reference`) are derived display roles read
-  from a view over ledger facts, records, `account_links` plus
-  `authz.memberships`, and edges. Stored `party_roles` tables and role-instance
+- **Derived display roles.** Roles (`donor`, `missionary`, `board_member`,
+  `volunteer`, `reference`, `staff`, `partner`) are derived display roles read
+  from the checked read-only function `public.crm_derived_roles` in place of a
+  SQL view for the same catalog-gate reason (amended 29 December 2026,
+  [#609](https://github.com/Asymmetric-al/core/issues/609)), over ledger facts,
+  records, `account_links` plus active `authz.memberships`, edges, and the
+  `partner` tag on organizations. Stored `party_roles` tables and role-instance
   edges are rejected.
-- **Frozen view contract.** The derived-roles view output shape
-  `(party_id, role_key, since, until, provenance)` is a frozen contract verified
-  by a schema-shape unit test.
+- **Frozen function contract.** The `public.crm_derived_roles` output shape
+  `(tenant_id, party_id, role_key, since, until, provenance)` is a frozen
+  six-column contract verified by catalog and API tests.
 - **Authorization boundary.** `authz.memberships` remains the source of a
   person's roles in a tenant. A membership-backed request uses the selected
   active assignment and the existing capability, tenant, Legal Entity, subject,
   purpose, and projection checks. Public, service, and operator requests keep
-  their own admission rules. **CRM relationships and derived display roles never grant
-  access and never widen an existing grant.** A CI dependency gate prevents
-  `packages/auth` from importing the derived-roles view, paired with a runtime
-  negative test.
+  their own admission rules. **CRM relationships and derived display roles never
+  grant access and never widen an existing grant.** An Oxlint import gate
+  prevents `packages/auth`, `packages/api/src/auth`, and
+  `packages/api/src/principal` from importing derived-role or relationship-graph
+  readers, paired with SQL policy checks and runtime negative tests.
 - `applicant` is a reserved mobilization domain table, not a role row.
 
 ### 5. Groups guardrail: `household_members` grandfathered once; future group kinds wait for Phase 37 (PRD A8)
