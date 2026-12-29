@@ -657,7 +657,11 @@ async function takePageCopies(page: Page) {
   });
 }
 
-async function switchRecordingResponses(page: Page, tenant: string) {
+async function switchRecordingResponses(
+  page: Page,
+  tenant: string,
+  scope: "all" | "studio",
+) {
   await page.addInitScript(copyFetchBodies);
   await page.goto(`${base}/web-studio/organization?next=%2Fweb-studio`);
   const origin = new URL(base).origin;
@@ -667,6 +671,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
 
     return (
       url.origin === origin &&
+      (scope === "all" || url.pathname.startsWith("/web-studio")) &&
       !url.pathname.startsWith("/_next/") &&
       !url.pathname.startsWith("/__nextjs_font/") &&
       !url.pathname.startsWith("/web-studio/organization")
@@ -692,7 +697,10 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     }
   };
 
-  await page.route(icon, captureIcon);
+  if (scope === "all") {
+    await page.route(icon, captureIcon);
+  }
+
   const inFlight = new Set<Request>();
   const documents = trackOpenDocument<Request>();
   const reads: Promise<ReceivedBody>[] = [];
@@ -849,7 +857,10 @@ async function switchRecordingResponses(page: Page, tenant: string) {
       page.off("requestfailed", onEnded);
       page.off("response", onResponse);
       page.off("framenavigated", onNavigated);
-      await page.unroute(icon, captureIcon);
+
+      if (scope === "all") {
+        await page.unroute(icon, captureIcon);
+      }
 
       return bodies;
     },
@@ -1300,7 +1311,7 @@ test("@cms a person in two organizations sees each one's pages, documents and me
       const ownTitle = `${own} ${stamp}`;
       const otherTitle = `${other} ${stamp}`;
       const where = (place: string) => `${place}, ${own}'s organization`;
-      const received = await switchRecordingResponses(page, tenant);
+      const received = await switchRecordingResponses(page, tenant, "all");
       expect(await restTitles(page, base, "pages", stamp)).toEqual([ownTitle]);
       expect(await restTitles(page, base, "media", stamp)).toEqual([
         `${own.toLowerCase()} ${stamp}`,
@@ -2330,7 +2341,7 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
       [DEMO, "Alpha", "Bravo"],
     ] as const) {
       // The chooser lands on the overview, as it does for the person.
-      await switchOrganization(page, base, tenant);
+      const received = await switchRecordingResponses(page, tenant, "studio");
       const card = page.getByRole("region", { name: "Your documents" });
       await expect(
         card
@@ -2350,6 +2361,33 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
         viewed.getByRole("link", { name: new RegExp(`^${other} ${stamp}`) }),
       ).toHaveCount(0);
       await expect(card.getByRole("alert")).toHaveCount(0);
+
+      const titles = await page.evaluate(async (marker) => {
+        const response = await fetch(
+          `/web-studio/api/pages?draft=true&depth=0&where[title][like]=${encodeURIComponent(marker)}`,
+        );
+
+        return { status: response.status, body: await response.text() };
+      }, stamp);
+
+      expect(titles.status).toBe(200);
+      expect(titles.body).toContain(`${own} ${stamp}`);
+      const bodies = await received.stop();
+
+      expect(
+        bodies.some(
+          (body) =>
+            body.url.startsWith("GET /web-studio/api/pages?") &&
+            "text" in body &&
+            body.text.includes(`${own} ${stamp}`),
+        ),
+      ).toBe(true);
+      auditReceived(
+        bodies,
+        `${other} ${stamp}`,
+        (place) =>
+          `${place}, ${own}'s organization with the HTTP cache enabled`,
+      );
     }
   } finally {
     await cleanUpCreatedPagesByTenant(page, created);
