@@ -21,6 +21,7 @@ const groups = ["needs_fixing", "left_out", "held"] as const;
 
 const LONGEST_CELL = 32_767;
 const COLUMNS_BESIDE_REASON = 16_383;
+const LONGEST_HEADING_IN_REASON = 255;
 
 const fitsCell = (value: string) =>
   value.length <= LONGEST_CELL && !/\p{Surrogate}/u.test(value);
@@ -30,8 +31,13 @@ function reasonFor(
   headings: ReadonlyMap<number, string>,
   missing: readonly number[],
 ) {
-  const headingOf = (column: number) =>
-    headings.get(column) ?? columnName(column);
+  const headingOf = (column: number) => {
+    const heading = headings.get(column);
+
+    return heading === undefined || heading.length > LONGEST_HEADING_IN_REASON
+      ? columnName(column)
+      : heading;
+  };
 
   const reasons = new Set(
     missing.map((column) => leftOutOfDownload(headingOf(column))),

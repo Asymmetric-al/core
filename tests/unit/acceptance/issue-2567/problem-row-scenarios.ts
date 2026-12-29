@@ -529,6 +529,28 @@ export function problemRowScenarios(open: () => Promise<World>) {
     expect(cells.get("XFD3")?.value).not.toContain("doesn't fit");
   }, 60_000);
 
+  test("a very long heading doesn't crowd out what else is missing from its row", async () => {
+    const s = await setup();
+    const heading = "H".repeat(32_767);
+
+    const record = await toReview(
+      s,
+      [
+        `${heading},Last name,Email,Employer`,
+        `${"a".repeat(32_768)},Lee,a@file,x${",x".repeat(16_379)},last`,
+        "Bea,,b@file,",
+      ].join("\n"),
+      1,
+    );
+
+    const cells = await downloaded(s, record.id);
+    const reason = cells.get("XFD2")?.value;
+
+    expect(cells.get("A1")?.value).toBe(heading);
+    expect(reason).toContain("Column 1: This value doesn't fit");
+    expect(reason).toContain("Column 16,384: This value doesn't fit");
+  }, 60_000);
+
   test("a value too long for a spreadsheet cell stays out of the download, and its row says so", async () => {
     const s = await setup();
     const long = "x".repeat(32_768);
