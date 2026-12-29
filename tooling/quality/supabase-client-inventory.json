@@ -17294,7 +17294,25 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 216,
+    "line": 202,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "refusingClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
+    "scope": "test",
+    "line": 203,
+    "column": 10,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
+    "scope": "test",
+    "line": 225,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17303,7 +17321,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 242,
+    "line": 251,
     "column": 41,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17312,7 +17330,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 280,
+    "line": 289,
     "column": 47,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17321,7 +17339,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 311,
+    "line": 320,
     "column": 41,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17330,7 +17348,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 325,
+    "line": 334,
     "column": 41,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17339,7 +17357,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 342,
+    "line": 351,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17348,7 +17366,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 366,
+    "line": 375,
     "column": 47,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17357,7 +17375,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 403,
+    "line": 412,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17366,7 +17384,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 419,
+    "line": 428,
     "column": 31,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17375,7 +17393,16 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 452,
+    "line": 484,
+    "column": 26,
+    "kind": "call",
+    "name": "refusingClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
+    "scope": "test",
+    "line": 492,
     "column": 37,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17384,7 +17411,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 483,
+    "line": 523,
     "column": 37,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17393,16 +17420,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 510,
-    "column": 37,
-    "kind": "call",
-    "name": "createSupabaseStub",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
-    "scope": "test",
-    "line": 541,
+    "line": 550,
     "column": 37,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17420,7 +17438,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 618,
+    "line": 621,
     "column": 37,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17429,7 +17447,16 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 648,
+    "line": 658,
+    "column": 37,
+    "kind": "call",
+    "name": "createSupabaseStub",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
+    "scope": "test",
+    "line": 688,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17438,7 +17465,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-named-views.test.ts",
     "scope": "test",
-    "line": 687,
+    "line": 727,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17547,6 +17574,15 @@
     "file": "tests/unit/packages/api/admin/crm-table-preferences-service.test.ts",
     "scope": "test",
     "line": 488,
+    "column": 27,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-table-preferences-service.test.ts",
+    "scope": "test",
+    "line": 512,
     "column": 54,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17555,7 +17591,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-table-preferences-service.test.ts",
     "scope": "test",
-    "line": 524,
+    "line": 548,
     "column": 54,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17564,7 +17600,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-table-preferences-service.test.ts",
     "scope": "test",
-    "line": 562,
+    "line": 586,
     "column": 44,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17573,7 +17609,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-table-preferences-service.test.ts",
     "scope": "test",
-    "line": 590,
+    "line": 614,
     "column": 44,
     "kind": "call",
     "name": "createSupabaseStub",
@@ -17582,7 +17618,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-table-preferences-service.test.ts",
     "scope": "test",
-    "line": 621,
+    "line": 645,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17591,7 +17627,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-table-preferences-service.test.ts",
     "scope": "test",
-    "line": 646,
+    "line": 670,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17600,7 +17636,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-table-preferences-service.test.ts",
     "scope": "test",
-    "line": 662,
+    "line": 686,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
