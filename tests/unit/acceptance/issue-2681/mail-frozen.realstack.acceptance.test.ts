@@ -86,11 +86,24 @@ const md5 = (value: string) => createHash("md5").update(value).digest("hex");
 
 const accepted = (id = `msg_${randomUUID()}`) => Response.json({ id });
 
-const problem = (statusCode: number, name: string) =>
+const problem = (statusCode: number, name: string, status = statusCode) =>
   Response.json(
     { statusCode, name, message: "The provider said no." },
-    { status: statusCode },
+    { status },
   );
+
+const saysJson = (status: number, body: BodyInit | null) =>
+  new Response(body, {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+const brokenOff = () =>
+  new ReadableStream({
+    pull: (controller) => {
+      controller.error(new TypeError("terminated"));
+    },
+  });
 
 const noAnswer = () => new Error("socket hang up");
 
@@ -409,6 +422,7 @@ describe.skipIf(!ADMIN_URL)(
         randomBytes(32).toString("base64url"),
       );
       vi.stubEnv("RESEND_ENCRYPTION_KEY_PREVIOUS", "");
+      vi.stubEnv("RESEND_API_KEY", "re_of_the_platform");
       await db.connect();
       await holdMailPart(db);
 
@@ -768,6 +782,61 @@ describe.skipIf(!ADMIN_URL)(
         await expect(deliver(a, id)).resolves.toMatchObject({ called: true });
       });
 
+      it("waits with a blank provider key, and never uses the platform's", async () => {
+        await db.query(
+          "UPDATE public.tenant_email_settings SET resend_api_key_encrypted = $2 WHERE tenant_id = $1",
+          [a.tenant, encryptResendApiKey(" ")],
+        );
+        const id = await opened(a);
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "pending",
+          errorCode: "key_not_held",
+          called: false,
+        });
+
+        expect(calls).toStrictEqual([]);
+        await expect(frozenOf(id)).resolves.toMatchObject({
+          calls: 0,
+          last_answer: null,
+          live: true,
+        });
+      });
+
+      it("ends as failed under a key that cannot name the message, without a request", async () => {
+        const id = await opened(a, {
+          submissionKey: `${PURPOSE}/${randomUUID()}\n2`,
+        });
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "failed",
+          errorCode: "submission_key_unusable",
+        });
+
+        expect(calls).toStrictEqual([]);
+        await expect(frozenOf(id)).resolves.toMatchObject({
+          last_answer: "submission_key_unusable",
+          unanswered: 0,
+          live: false,
+        });
+      });
+
+      it("records the HTTP status beside an answer that contradicts it", async () => {
+        const id = await opened(a);
+        steps.push(problem(422, "missing_required_field", 500));
+        await deliver(a, id);
+
+        await expect(
+          rowOf(
+            "SELECT error_message FROM public.email_send_logs WHERE id = $1",
+            [id],
+          ),
+        ).resolves.toStrictEqual({
+          error_message:
+            "HTTP 500: missing_required_field: The provider said no.",
+        });
+      });
+
       it("never sends to an address other than the one it checked", async () => {
         const id = await opened(a, {
           email: prepareEmail({
@@ -864,6 +933,33 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it.each([200, 422])(
+        "asks again for a %i answer that broke off, with the same bytes and key, and learns the message id",
+        async (status) => {
+          const id = await opened(a);
+          const messageId = `msg_${randomUUID()}`;
+          steps.push(saysJson(status, brokenOff()), accepted(messageId));
+
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "submitting",
+            errorCode: "network_or_timeout",
+          });
+          await expect(frozenOf(id)).resolves.toMatchObject({
+            calls: 1,
+            unanswered: 1,
+            live: true,
+          });
+          await takeUpAgain(id);
+
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "sent",
+            messageId,
+          });
+          expect(calls).toHaveLength(2);
+          expect(calls[1]).toStrictEqual(calls[0]);
+        },
+      );
+
       it("does not count what the provider held back, and believes a later refusal", async () => {
         const id = await opened(a);
 
@@ -884,17 +980,17 @@ describe.skipIf(!ADMIN_URL)(
           unanswered: 0,
           live: true,
         });
-        steps.push(problem(422, "validation_error"));
+        steps.push(problem(422, "missing_required_field"));
         await expect(deliver(a, id)).resolves.toMatchObject({
           status: "failed",
-          errorCode: "validation_error",
+          errorCode: "missing_required_field",
         });
         expect(calls).toHaveLength(5);
       });
 
       it("does not believe a refusal after a call without an answer", async () => {
         const id = await opened(a);
-        steps.push(noAnswer(), problem(422, "validation_error"));
+        steps.push(noAnswer(), problem(422, "missing_required_field"));
         await deliver(a, id);
         await takeUpAgain(id);
 
@@ -903,21 +999,164 @@ describe.skipIf(!ADMIN_URL)(
           errorCode: "refused_after_unanswered",
         });
         await expect(frozenOf(id)).resolves.toMatchObject({
-          last_answer: "validation_error",
+          last_answer: "missing_required_field",
           live: false,
         });
       });
 
-      it("ends as unknown on an answer nobody can read", async () => {
-        const id = await opened(a);
-        steps.push(problem(409, "invalid_idempotent_request"));
+      it.each<[string, () => Response, string]>([
+        [
+          "a reused error type",
+          () => problem(403, "validation_error"),
+          "provider_contract_drift",
+        ],
+        [
+          "an error type that does not belong to a send",
+          () => problem(401, "restricted_api_key"),
+          "provider_contract_drift",
+        ],
+        [
+          "a known error type at another status",
+          () => problem(400, "missing_required_field"),
+          "provider_contract_drift",
+        ],
+        [
+          "an unknown error type",
+          () => problem(422, "something_new"),
+          "unknown_provider_code",
+        ],
+        [
+          "other bytes under its key",
+          () => problem(409, "invalid_idempotent_request"),
+          "idempotency_payload_conflict",
+        ],
+        [
+          "a page that is not the provider's own answer",
+          () =>
+            new Response("<h1>Server error</h1>", {
+              status: 500,
+              headers: { "Content-Type": "text/html" },
+            }),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "an acceptance without a message id",
+          () => Response.json({}),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "an acceptance whose message id has blanks around it",
+          () => accepted(" msg_1 "),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "an acceptance that is a page",
+          () => saysJson(200, "<h1>OK</h1>"),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "an acceptance without content",
+          () => saysJson(204, null),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "an empty server error that says it is JSON",
+          () => saysJson(500, ""),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "an acceptance that gives two message ids",
+          () => saysJson(200, '{"id":"msg_A","id":"msg_B"}'),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "a refusal that gives two statuses",
+          () =>
+            saysJson(
+              422,
+              '{"statusCode":500,"statusCode":422,"name":"missing_required_field"}',
+            ),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "an exact refusal under a server error",
+          () => problem(422, "missing_required_field", 500),
+          "contradictory_provider_evidence",
+        ],
+        [
+          "an exact refusal under a success",
+          () => problem(403, "invalid_api_key", 200),
+          "contradictory_provider_evidence",
+        ],
+        [
+          "a rate limit under a server error",
+          () => problem(429, "rate_limit_exceeded", 500),
+          "contradictory_provider_evidence",
+        ],
+        [
+          "a server error under a refused request",
+          () => problem(500, "application_error", 422),
+          "contradictory_provider_evidence",
+        ],
+        [
+          "an acceptance that also holds an error",
+          () =>
+            Response.json({ id: "msg_1", error: { name: "validation_error" } }),
+          "contradictory_provider_evidence",
+        ],
+        [
+          "a request still running that also holds an idempotency conflict",
+          () =>
+            saysJson(
+              409,
+              '{"statusCode":409,"name":"concurrent_idempotent_requests","error":{"statusCode":409,"name":"invalid_idempotent_request"}}',
+            ),
+          "contradictory_provider_evidence",
+        ],
+      ])(
+        "ends as unknown after %s, and never calls again",
+        async (_case, reply, code) => {
+          const mail = await freeze(a);
+          const id = readRowId(await open(a.tenant, mail));
+          steps.push(reply());
 
-        await expect(deliver(a, id)).resolves.toMatchObject({
-          status: "unknown",
-        });
-        await expect(deliver(a, id)).resolves.toMatchObject({ called: false });
-        expect(calls).toHaveLength(1);
-      });
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "unknown",
+            errorCode: code,
+            called: true,
+          });
+          await takeUpAgain(id);
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "unknown",
+            errorCode: code,
+            called: false,
+          });
+
+          await expect(frozenOf(id)).resolves.toMatchObject({
+            calls: 1,
+            answered: 1,
+            unanswered: 0,
+            last_answer: code,
+            live: false,
+            purged: true,
+          });
+          await expect(open(a.tenant, mail)).resolves.toMatchObject({
+            id,
+            created: false,
+            status: "unknown",
+          });
+
+          const submissionKey = readText(mail.request.submission_key);
+
+          await expect(
+            open(a.tenant, await freeze(a, { submissionKey, text: "Changed" })),
+          ).rejects.toMatchObject({
+            code: "23505",
+            message: "mail_request_conflict",
+          });
+          expect(calls).toHaveLength(1);
+        },
+      );
 
       it("counts an answer once and only for the open call", async () => {
         const id = await opened(a);
@@ -945,7 +1184,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await settle(a, id, 1, "no_answer", "network_or_timeout");
         await settle(a, id, 1, "no_answer", "network_or_timeout");
-        await settle(a, id, 1, "refused", "validation_error");
+        await settle(a, id, 1, "refused", "missing_required_field");
         await expect(frozenOf(id)).resolves.toMatchObject({
           answered: 1,
           unanswered: 1,

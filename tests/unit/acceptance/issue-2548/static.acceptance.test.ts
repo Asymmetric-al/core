@@ -115,12 +115,35 @@ const ROLE_READS = new Set([
   "staff_role",
 ]);
 
-const isAriaRole = (node: ts.Node) =>
-  ts.isJsxAttribute(node.parent) &&
-  node.parent.name === node &&
-  node.parent.initializer !== undefined &&
-  ts.isStringLiteral(node.parent.initializer) &&
-  /^[a-z]/.test(node.parent.parent.parent.tagName.getText());
+const isSharedPart = (tag: ts.JsxTagNameExpression) =>
+  tag
+    .getSourceFile()
+    .statements.some(
+      (statement) =>
+        ts.isImportDeclaration(statement) &&
+        ts.isStringLiteral(statement.moduleSpecifier) &&
+        statement.moduleSpecifier.text.startsWith("@asym/ui/") &&
+        statement.importClause?.namedBindings !== undefined &&
+        ts.isNamedImports(statement.importClause.namedBindings) &&
+        statement.importClause.namedBindings.elements.some(
+          ({ name }) => name.text === tag.getText(),
+        ),
+    );
+
+function isAriaRole(node: ts.Node): boolean {
+  if (
+    !ts.isJsxAttribute(node.parent) ||
+    node.parent.name !== node ||
+    node.parent.initializer === undefined ||
+    !ts.isStringLiteral(node.parent.initializer)
+  ) {
+    return false;
+  }
+
+  const { tagName } = node.parent.parent.parent;
+
+  return /^[a-z]/.test(tagName.getText()) || isSharedPart(tagName);
+}
 
 function roleProblems(file: string, text: string): string[] {
   const problems: string[] = [];
@@ -341,6 +364,32 @@ describe("#2548 names never decide", () => {
       `${file} names the role admin`,
     ]);
     expect(problems("<div role={person} />")).toEqual([`${file} reads role`]);
+  });
+
+  it("takes the ARIA role of a part from the shared UI package the same way", () => {
+    const file = "apps/admin/features/data-tools/import-page/page.tsx";
+
+    const problems = (from: string, element: string) =>
+      roleProblems(
+        file,
+        `import { Alert } from "${from}";\nexport const page = ${element};`,
+      );
+
+    const shared = "@asym/ui/components/shadcn/alert";
+
+    expect(problems(shared, '<Alert role="group" />')).toEqual([]);
+    expect(problems(shared, '<Alert role="admin" />')).toEqual([
+      `${file} names the role admin`,
+    ]);
+    expect(problems(shared, "<Alert role={person} />")).toEqual([
+      `${file} reads role`,
+    ]);
+    expect(problems(shared, '<Page role="group" />')).toEqual([
+      `${file} reads role`,
+    ]);
+    expect(problems("./alert", '<Alert role="group" />')).toEqual([
+      `${file} reads role`,
+    ]);
   });
 
   it("would find a role in a route that reaches Phase 30 through another file", () => {

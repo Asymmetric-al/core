@@ -210,7 +210,7 @@ describe("refreshing a loaded Home", () => {
     ["a network error", () => Promise.reject(new TypeError("Offline"))],
     ["an unexpected response", () => Response.json({ portal: false })],
   ] as const)(
-    "keeps the last Home through %s until Retry replaces it",
+    "replaces a loaded Home with the unavailable state on %s until Try again succeeds (REQ28-Q08)",
     async (_reason, failure) => {
       let read: () => Response | Promise<Response> = () => answer({});
       await home(() => read());
@@ -218,19 +218,20 @@ describe("refreshing a loaded Home", () => {
       expect(gifts.textContent).toContain("Taylor Nguyen");
       read = failure;
       await refresh();
-      await screen.findByRole("alert");
-      expect(screen.getByRole("region", { name: "Recent gifts" })).toBe(gifts);
-      expect(gifts.textContent).toContain("$50.00");
-      expect(screen.getByRole("alert").textContent).toContain(
-        "may be out of date",
-      );
-      expect(screen.queryByText("We couldn’t load your home page.")).toBeNull();
+      await screen.findByText("We couldn’t load your home page.");
+      expect(screen.queryByRole("region", { name: "Recent gifts" })).toBeNull();
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
+      expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
 
-      const retry = screen.getByRole("button", { name: "Retry" });
+      const retry = screen.getByRole("button", { name: "Try again" });
       read = () => Response.json({ portal: { ...everyPart, recentGifts: [] } });
       retry.focus();
       fireEvent.click(retry);
-      await within(gifts).findByText("Gifts will show up here as they arrive.");
+      const recovered = await card("Recent gifts");
+      await within(recovered).findByText(
+        "Gifts will show up here as they arrive.",
+      );
       expect(screen.queryByText("Taylor Nguyen")).toBeNull();
       expect(screen.queryByRole("alert")).toBeNull();
       await waitFor(() =>
@@ -249,15 +250,21 @@ describe("refreshing a loaded Home", () => {
       await screen.findByText("Taylor Nguyen");
       read = () => new Response(null, { status: 500 });
       await refresh();
-      const refreshRetry = await screen.findByRole("button", { name: "Retry" });
-      expect(screen.getByText("Taylor Nguyen")).toBeTruthy();
+
+      const firstRetry = await screen.findByRole("button", {
+        name: "Try again",
+      });
+
+      expect(screen.queryByText("Taylor Nguyen")).toBeNull();
 
       read = () => new Response(null, { status });
-      fireEvent.click(refreshRetry);
+      fireEvent.click(firstRetry);
+      await waitFor(() =>
+        expect(getQueryClient().getQueryData(portalKey)).toBeUndefined(),
+      );
       await screen.findByText("We couldn’t load your home page.");
       expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
       expect(screen.queryByText("Taylor Nguyen")).toBeNull();
-      expect(getQueryClient().getQueryData(portalKey)).toBeUndefined();
 
       const retry = screen.getByRole("button", { name: "Try again" });
       read = () => new Response(null, { status: 503 });
@@ -281,7 +288,7 @@ describe("refreshing a loaded Home", () => {
     await screen.findByText("Taylor Nguyen");
     read = () => new Response(null, { status: 503 });
     await refresh();
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    const retry = await screen.findByRole("button", { name: "Try again" });
 
     const responses = vi
       .fn(read)

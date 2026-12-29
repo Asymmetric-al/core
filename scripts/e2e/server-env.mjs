@@ -159,6 +159,10 @@ export function localStackKeys(ambient = process.env) {
     : {};
 }
 
+export function localStackStorageKey(ambient = process.env) {
+  return localStackKeys(ambient).SUPABASE_SERVICE_ROLE_KEY;
+}
+
 /**
  * @param {Readonly<Record<string, string | undefined>>} [values] What the server is given by name.
  * @param {Readonly<Record<string, string | undefined>>} [ambient] The environment to take the runtime's names from.

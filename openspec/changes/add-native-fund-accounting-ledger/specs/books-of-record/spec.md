@@ -125,7 +125,7 @@ Native books MUST read the terms a donor accepted from the Accepted Source Purpo
 
 ### Requirement: One Release Serves Both Destinations
 
-External and Native books MUST use the same kind of accounting release: Core's fixed statement of one source fact. An External release MUST be delivered in one way only: directly, or as an import package that staff load. Each destination derives its own balanced effect from the same fact. A release MUST NOT change afterwards and MUST NOT fall back to another destination.
+External and Native books MUST use the same kind of accounting release: Core's fixed statement of a source fact. A Native release MAY hold several facts confirmed together, each with its own intent, effect and entry, all posted or none. An External release MUST be delivered in one way only: directly, or as an import package that staff load. Each destination derives its own balanced effect from the same fact. A release MUST NOT change afterwards and MUST NOT fall back to another destination.
 
 #### Scenario: The same gift in both kinds of books
 

@@ -35,6 +35,7 @@ import { VALUES_TAB } from "./fixtures/data-tools-scenario";
 import { openAs } from "./helpers/data-tools";
 import { checkPartCors } from "./helpers/import-part-cors";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
+import { waitForMotionToEnd } from "./helpers/overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
 import type { ServedImports } from "./helpers/people-import";
 import { TENANTS, tenantPath } from "./helpers/tenant-address";
@@ -170,6 +171,8 @@ async function check(page: Page) {
         document.documentElement.clientWidth,
     ),
   ).toBeLessThanOrEqual(0);
+
+  await waitForMotionToEnd(page.locator("main"));
 
   const { violations } = await new AxeBuilder({ page })
     .include("main")
@@ -1389,12 +1392,19 @@ test("lets a second import wait for the first, and starts it by itself", async (
   await press(page, button(page, "Add 1 person"));
 
   const waits = page.getByText(/^Waiting to start, after .* People import/);
+  const hide = page.getByRole("switch", { name: "Hide values" });
 
   await expect(waits).toBeVisible();
+  await expect(waits).toContainText("Grace Field's People import");
   await expect(button(page, "Add 1 person")).toHaveCount(0);
   await checkEachWidth(page, 1280);
+  await hide.click();
+  await expect(waits).toContainText("another person's People import");
   await page.reload();
   await expect(waits).toBeVisible();
+  await expect(waits).toContainText("another person's People import");
+  await hide.click();
+  await expect(waits).toContainText("Grace Field's People import");
 
   await imports().finishPart();
   await imports().finishPart();

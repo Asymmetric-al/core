@@ -699,7 +699,7 @@ export function describeFileStep(
         await expect(confirmHeader(s, sent.import, 1)).resolves.toEqual({
           outcome: "refused",
           code: "rows_exceeded",
-          maxRows: 4,
+          rowLimit: 4,
         });
         expect(
           (await viewOf(s, sent.import.id)).prepared?.mapping,
