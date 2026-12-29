@@ -239,6 +239,47 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it("keeps typing when just the search changes during Save", async () => {
+    const pending = Promise.withResolvers<Response>();
+
+    const saved: PartyView = {
+      ...ownChurches,
+      definition: { ...ownChurches.definition, filters: { and: [] } },
+    };
+
+    let current = ownChurches;
+    mountList({
+      preferences: async (_path, init) => {
+        if (init?.method === "PUT") {
+          return await pending.promise;
+        }
+
+        return Response.json({
+          ...baseChoices,
+          views: [activeChurches, current],
+        });
+      },
+    });
+
+    await screen.findByRole("button", { name: /List views/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "smith" } });
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).get("q")).toBe("smith"),
+    );
+    onUrlUpdate.mockClear();
+    current = saved;
+    pending.resolve(Response.json({ view: saved }));
+    await screen.findByText("View saved.");
+    expect(input).toHaveProperty("value", "smith");
+    expect(new URLSearchParams(location.search).get("q")).toBe("smith");
+    expect(onUrlUpdate).not.toHaveBeenCalled();
+  });
+
   it("clears a failed Save on the next edit or Back and keeps a pending save locked", async () => {
     const pending = Promise.withResolvers<Response>();
 

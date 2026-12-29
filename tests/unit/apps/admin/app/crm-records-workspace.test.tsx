@@ -8,6 +8,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   within,
   waitFor,
@@ -1697,6 +1698,59 @@ async function clickEarlier() {
   await waitFor(() => expect(button).toHaveProperty("disabled", false));
   fireEvent.click(button);
 }
+
+test("scrolling behind a dead link does not publish a cursor", async () => {
+  const pages = fullWindowPages(0);
+  getQueryClient().setQueryData(
+    ["admin", "crm", "records", "listing", activePartyQuery],
+    {
+      pages,
+      pageParams: pages.map((_, i) => ({
+        after: i === 0 ? null : cursor(i),
+        earlier: [],
+      })),
+    },
+  );
+
+  vi.stubGlobal("fetch", async (path: string) =>
+    path.includes("/table-preferences")
+      ? Response.json({ ...choices, tableId: "crm.records" })
+      : Response.json({
+          tags: [],
+          lifecycleStatuses: [],
+          kinds: [],
+          orgTypes: [],
+        }),
+  );
+
+  const { result } = renderHook(() => usePartyList("all"), {
+    wrapper: ({ children }) => (
+      <QueryProvider>
+        <NuqsTestingAdapter
+          hasMemory
+          searchParams="?view=11111111-2222-4333-8444-555555555555"
+          onUrlUpdate={changed}
+        >
+          {children}
+        </NuqsTestingAdapter>
+      </QueryProvider>
+    ),
+  });
+
+  await waitFor(() => expect(result.current.views.fallback).toBe(true));
+  expect(result.current.grid.cursorFor(1)).toBe(cursor(1));
+  vi.useFakeTimers();
+
+  try {
+    await act(async () => {
+      result.current.scroll(1);
+      await vi.runOnlyPendingTimersAsync();
+    });
+    expect(changed).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 test.each(["a deleted link", "an unusable default"])(
   "opens the next window behind %s",

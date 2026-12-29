@@ -317,6 +317,43 @@ describe("partyViewErrorMessage", () => {
 });
 
 describe("useCrmPartyViews hook", () => {
+  it("refreshes the list after a successful view write without waiting for the response", async () => {
+    const pending = Promise.withResolvers<Response>();
+    let reads = 0;
+    vi.stubGlobal("fetch", async (_path: string, init?: RequestInit) => {
+      if (init?.method === "PUT") {
+        return Response.json({ ok: true });
+      }
+
+      reads += 1;
+
+      return reads === 1 ? Response.json(baseResponse) : await pending.promise;
+    });
+
+    const { result } = renderHook(() => useCrmPartyViews("crm.churches"), {
+      wrapper,
+    });
+
+    await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+    act(() =>
+      result.current.mutation.mutate({
+        action: "personal",
+        activeViewId: null,
+      }),
+    );
+    await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true));
+    expect(reads).toBe(2);
+    expect(result.current.query.isFetching).toBe(true);
+    pending.resolve(
+      Response.json({
+        ...baseResponse,
+        userDefaultViewId: null,
+        defaultViewId: recentView.id,
+      }),
+    );
+    await waitFor(() => expect(result.current.query.isFetching).toBe(false));
+  });
+
   it("rejects a response belonging to another list", async () => {
     vi.stubGlobal(
       "fetch",
