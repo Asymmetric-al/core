@@ -1,0 +1,12 @@
+{
+  "reasons": [
+    "AL-2898 (20270357366630): an administrator allows, refuses and ends a program that acts as an agent. private.lock_own_agent_request locks the caller's own request in the caller's own session, private.agent_request_is_open and private.agent_code_is_open say whether a request or a code still counts, private.usable_agent_rights gives the rights a program may get as one agent now, and private.first_agent_connection_end tells a person when a connection first ended and why. All five are postgres-owned SECURITY INVOKER functions with an empty search path that act under the guard's own row policies, and only the guard may execute them. The guard gains no privilege on a table."
+  ],
+  "entries": [
+    "private.agent_code_is_open(authz.agent_authorization_requests) EXECUTE",
+    "private.agent_request_is_open(authz.agent_authorization_requests) EXECUTE",
+    "private.first_agent_connection_end(authz.agent_connections) EXECUTE",
+    "private.lock_own_agent_request(tenant_guard.command_context,uuid) EXECUTE",
+    "private.usable_agent_rights(uuid,uuid,uuid,text[]) EXECUTE"
+  ]
+}

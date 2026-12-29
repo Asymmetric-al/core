@@ -39,6 +39,7 @@ import {
   otherOrganization,
   refusedWith,
   request,
+  switchOffAddressTriggers,
 } from "./agent-proof-harness";
 import {
   exchangesBackward,
@@ -216,6 +217,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
     "ends the entire grant before any other refusal on %s reuse",
     (step) =>
       run(async (w) => {
+        await switchOffAddressTriggers(db);
         await exchange(db, w);
         await rotate(db, w);
 
@@ -320,6 +322,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       const lose =
         "UPDATE public.sites SET primary_domain=NULL WHERE tenant_id=$1";
 
+      await switchOffAddressTriggers(db);
       await db.query("SAVEPOINT fresh");
       await db.query(suspend, [w.tenant]);
       await expect(exchange(db, w)).resolves.toEqual(paused);

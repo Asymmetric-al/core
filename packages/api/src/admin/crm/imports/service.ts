@@ -51,6 +51,13 @@ const methodSchema: z.ZodType<ImportPostRequest> = z.discriminatedUnion(
       method: z.literal("resume_import"),
       args: z.strictObject({ ...reason, p_phase: importActivePhaseSchema }),
     }),
+    z.strictObject({
+      method: z.literal("confirm_import_addresses"),
+      args: z.strictObject({
+        ...reason,
+        p_action: z.enum(["confirm", "withdraw"]),
+      }),
+    }),
   ],
 );
 
@@ -106,6 +113,10 @@ async function runCommand(
       return await db.resume_import(command.args);
     }
 
+    case "confirm_import_addresses": {
+      return await db.confirm_import_addresses(command.args);
+    }
+
     default: {
       throw new SyntaxError("Invalid import request.");
     }
@@ -121,7 +132,7 @@ export async function changeImport(
   const command = methodSchema.parse(input);
   const answer = await runCommand(db, sign, command);
 
-  if ("state" in answer) {
+  if ("state" in answer && command.method !== "confirm_import_addresses") {
     onStarted?.(command.method, answer);
   }
 

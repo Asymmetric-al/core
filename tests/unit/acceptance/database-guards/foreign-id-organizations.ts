@@ -380,11 +380,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       redirect_uri: "https://client.example/callback",
       client_id: "https://client.example/metadata",
     }),
-    "authz.agent_connections": ({ staff: maker, marker }) => ({
+    "authz.agent_connections": ({ rows, staff: maker, marker }) => ({
       allowed_by_assignment_id: maker.assignment,
       capabilities: ["accounting.view"],
+      client_id: `https://client-${marker.toLowerCase()}.example/metadata`,
+      credential_epoch: rows.get("authz.service_accounts")?.credential_epoch,
+      expires_at: "2100-01-01",
       issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
     }),
+    "authz.agent_tokens": () => ({ refresh_expires_at: "2100-01-01" }),
     "authz.service_account_capability_grants": () => ({
       capability: "accounting.view",
     }),

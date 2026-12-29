@@ -1,3 +1,4 @@
+import { readOrganizationName } from "@asym/api/auth/organization-name";
 import { readEntrySite } from "@asym/api/auth/website-hand-off";
 import { requireAnonymousVisitor } from "@asym/auth/auth-screen";
 import { serverEnv } from "@asym/env";
@@ -15,6 +16,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 const START_FROM_WEBSITE =
   "To create an account, start from your organization’s website: follow its Donor Portal link, then choose Register.";
+
+const TRY_AGAIN =
+  "We can’t start a registration right now. Try again in a few minutes.";
 
 type RegisterPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -34,15 +38,24 @@ export default async function RegisterPage({
     new Request("http://localhost/register", { headers: await headers() }),
   );
 
-  const enabled = !closed && entry !== null;
+  const name =
+    closed || entry === null
+      ? null
+      : await readOrganizationName(entry.tenantId);
+
+  const note = entry === null ? START_FROM_WEBSITE : TRY_AGAIN;
 
   return (
     <RegisterScreen
       appId="donor"
-      enabled={enabled}
-      disabledNote={closed ? undefined : START_FROM_WEBSITE}
+      enabled={name !== null}
+      disabledNote={closed ? undefined : note}
       title={closed ? "Registration unavailable" : "Create donor account"}
-      subtitle={enabled ? "Request a link by email to set your password." : ""}
+      subtitle={
+        name === null
+          ? ""
+          : `Request a link by email to set your password. Finishing it creates your account with ${name} and adds any giving history ${name} can match to you by that address.`
+      }
       loginHref={hrefWithNext("/login", nextPath)}
       nextPath={nextPath}
     />

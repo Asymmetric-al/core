@@ -9,6 +9,7 @@ import { ownApiFetch } from "../own-api";
 import type {
   ActiveImport,
   CommitImportArgs,
+  ConfirmImportAddressesArgs,
   ImportApi,
   ImportBatchState,
   ImportPostRequest,
@@ -118,6 +119,13 @@ const statusSchema: z.ZodType<Status> = z.object({
     })
     .nullable()
     .default(null),
+  addresses: z
+    .object({
+      confirmed_at: z.string(),
+      withdrawn_at: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 
 const signedUploadSchema: z.ZodType<SignedUpload> = z.object({
@@ -205,6 +213,8 @@ export const importApi: ImportApi = {
     post({ method: "reverse_import", args }, statusSchema),
   resume_import: (args: ResumeImportArgs) =>
     post({ method: "resume_import", args }, statusSchema),
+  confirm_import_addresses: (args: ConfirmImportAddressesArgs) =>
+    post({ method: "confirm_import_addresses", args }, statusSchema),
 };
 
 function isImportUploadAddress(address: string): boolean {

@@ -11,10 +11,12 @@ import { newTenant, one } from "./nhi-harness";
 export const BEGIN_AGENT_COMMAND =
   "tenant_guard.begin_agent_command(uuid,bytea,text,text)";
 
+export const TAKE_REQUEST = "tenant_guard.take_agent_request(uuid,bytea,text)";
+
 export const AGENT_ENTRIES = [
   "tenant_guard.agent_read_accounting_report(uuid,bytea,text,date,date)",
   "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)",
-  "tenant_guard.take_agent_request(uuid,bytea,text)",
+  TAKE_REQUEST,
 ];
 
 const BEGIN = "SELECT * FROM tenant_guard.begin_agent_command($1, $2, $3, $4)";
@@ -99,6 +101,18 @@ export async function websiteOf(db: pg.Client, tenant: string, host: string) {
   ]);
 
   return { site, host, generation };
+}
+
+export async function switchOffAddressTriggers(db: pg.Client) {
+  await role(db, null);
+  await db.query(
+    `SET CONSTRAINTS public.sites_primary_domain_fk, public.donor_portal_hosts_primary_domain_fk IMMEDIATE;
+     SET CONSTRAINTS public.sites_primary_domain_fk, public.donor_portal_hosts_primary_domain_fk DEFERRED;
+     ALTER TABLE public.site_domains
+       DISABLE TRIGGER site_domains_end_agent_connections,
+       DISABLE TRIGGER site_domains_removed_end_agent_connections;
+     ALTER TABLE public.sites DISABLE TRIGGER sites_end_agent_connections`,
+  );
 }
 
 export async function renameWebsite(
