@@ -268,23 +268,113 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate visibility and policy", () => {
       expect((await run(pairSql(pairId), "administrator")).code).toBe("42501");
     }));
 
-  it("keeps the existing record-drawer duplicate warning cut identical with a hidden pair at the boundary", () =>
-    setup(async () => {
-      const anchor = await createDonor(db, { name: "Drawer Anchor" });
-
-      const queryDrawerWarnings = async () =>
-        await read(
-          `select id, existing_donor_id, incoming_donor_id
+  const queryDrawerWarnings = (donorId: string) =>
+    read(
+      `select id, existing_donor_id, incoming_donor_id
              from public.donor_merge_candidates
             where tenant_id = ${literal(tenant)}::uuid
               and status = 'open'
               and incoming_donor_id is not null
-              and (existing_donor_id = ${literal(anchor.donorId)}::uuid
-                or incoming_donor_id = ${literal(anchor.donorId)}::uuid)
+              and (existing_donor_id = ${literal(donorId)}::uuid
+                or incoming_donor_id = ${literal(donorId)}::uuid)
             order by id
             limit 11`,
-          "administrator",
+      "administrator",
+    );
+
+  it.each([
+    ["archived", false],
+    ["withdrawn", false],
+    ["archived donor", false],
+    ["merged", false],
+    ["missing", false],
+    ["inactive", true],
+    ["deceased", true],
+  ] as const)(
+    "checks the survivor on either side through a change to %s and back",
+    (state, visible) =>
+      setup(async () => {
+        const old = await createDonor(db);
+        const survivor = await createDonor(db);
+        const first = await createDonor(db);
+        const second = await createDonor(db);
+
+        await db.query(
+          "insert into public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id) values ($1,$2,$3)",
+          [tenant, old.donorId, survivor.donorId],
         );
+
+        const left = await createPair(db, {
+          existingDonorId: old.donorId,
+          incomingDonorId: first.donorId,
+        });
+
+        const right = await createPair(db, {
+          existingDonorId: second.donorId,
+          incomingDonorId: old.donorId,
+        });
+
+        const snapshot = async () => ({
+          left: await observeEverySurface(left),
+          right: await observeEverySurface(right),
+          drawer: await queryDrawerWarnings(old.donorId),
+        });
+
+        const before = await snapshot();
+        expect(before.drawer).toHaveLength(2);
+        expect(before.left.visible).toBe(true);
+        expect(before.right.visible).toBe(true);
+        await db.query("savepoint original_pair");
+
+        if (state === "withdrawn") {
+          await db.query(
+            "update public.parties set import_archived_at=now() where id=$1",
+            [survivor.partyId],
+          );
+        } else if (state === "archived donor") {
+          await db.query(
+            "update public.donors set status='archived' where id=$1",
+            [survivor.donorId],
+          );
+        } else if (state === "merged") {
+          const destination = await createDonor(db);
+
+          await db.query(
+            "update public.parties set merged_into_party_id=$2 where id=$1",
+            [survivor.partyId, destination.partyId],
+          );
+        } else if (state === "missing") {
+          await db.query("set local session_replication_role=replica");
+          await db.query("delete from public.donors where id=$1", [
+            survivor.donorId,
+          ]);
+          await db.query("set local session_replication_role=origin");
+        } else {
+          await db.query(
+            "update public.parties set lifecycle_status=$2 where id=$1",
+            [survivor.partyId, state],
+          );
+        }
+
+        const during = await snapshot();
+
+        expect(during.drawer).toHaveLength(visible ? 2 : 0);
+
+        for (const result of [during.left, during.right]) {
+          expect(result.visible).toBe(visible);
+          expect(result.single !== null).toBe(visible);
+          expect(result.inList).toHaveLength(visible ? 1 : 0);
+          expect(result.tableRows).toHaveLength(visible ? 1 : 0);
+        }
+
+        await db.query("rollback to savepoint original_pair");
+        await expect(snapshot()).resolves.toEqual(before);
+      }),
+  );
+
+  it("keeps the existing record-drawer duplicate warning cut identical with a hidden pair at the boundary", () =>
+    setup(async () => {
+      const anchor = await createDonor(db, { name: "Drawer Anchor" });
 
       const ids = Array.from(
         { length: 12 },
@@ -301,7 +391,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate visibility and policy", () => {
         });
       }
 
-      const exactlyTenBefore = await queryDrawerWarnings();
+      const exactlyTenBefore = await queryDrawerWarnings(anchor.donorId);
       expect(exactlyTenBefore).toHaveLength(10);
 
       const hiddenDonor = await createDonor(db, {
@@ -315,7 +405,9 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate visibility and policy", () => {
         incomingDonorId: hiddenDonor.donorId,
       });
 
-      await expect(queryDrawerWarnings()).resolves.toEqual(exactlyTenBefore);
+      await expect(queryDrawerWarnings(anchor.donorId)).resolves.toEqual(
+        exactlyTenBefore,
+      );
 
       const eleventh = await createDonor(db, { name: "Visible 11" });
       await createPair(db, {
@@ -324,7 +416,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate visibility and policy", () => {
         incomingDonorId: eleventh.donorId,
       });
 
-      const truncatedWithHidden = await queryDrawerWarnings();
+      const truncatedWithHidden = await queryDrawerWarnings(anchor.donorId);
       expect(truncatedWithHidden).toHaveLength(11);
       expect(truncatedWithHidden.map((row) => row.id)).not.toContain(ids[9]);
 
@@ -332,6 +424,8 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate visibility and policy", () => {
         "delete from public.donor_merge_candidates where id = $1",
         [ids[9]],
       );
-      await expect(queryDrawerWarnings()).resolves.toEqual(truncatedWithHidden);
+      await expect(queryDrawerWarnings(anchor.donorId)).resolves.toEqual(
+        truncatedWithHidden,
+      );
     }));
 });

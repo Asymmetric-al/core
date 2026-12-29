@@ -18,7 +18,8 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 -- A pair is visible only when it is open, the caller can read both original and
--- both surviving donors, none of them is protected, and the survivors are distinct.
+-- both surviving donors, none of them is protected, and the survivors are distinct
+-- and still in use by the duplicate search.
 CREATE FUNCTION private.crm_visible_duplicate_pair(
   p_tenant_id uuid,
   p_status text,
@@ -33,14 +34,14 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql STABLE SECURITY INVOKER
 SET search_path = ''
+-- Scope the scan's tenant setting to this call, including direct table reads.
+SET app.current_tenant_id = ''
 AS $$
 DECLARE
   v_donor uuid;
   v_party uuid;
   v_next uuid;
   v_seen uuid[];
-  v_final_left uuid;
-  v_final_right uuid;
 BEGIN
   IF p_tenant_id IS NULL
      OR p_status IS DISTINCT FROM 'open'
@@ -77,23 +78,6 @@ BEGIN
   left_donor_id := v_donor;
   left_party_id := v_party;
 
-  v_final_left := left_party_id;
-  v_seen := ARRAY[]::uuid[];
-  LOOP
-    SELECT p.merged_into_party_id INTO v_next
-      FROM public.parties AS p
-     WHERE p.tenant_id = p_tenant_id AND p.id = v_final_left;
-    IF NOT FOUND THEN
-      RETURN;
-    END IF;
-    EXIT WHEN v_next IS NULL;
-    v_seen := pg_catalog.array_append(v_seen, v_final_left);
-    IF v_next = ANY(v_seen) THEN
-      RETURN;
-    END IF;
-    v_final_left := v_next;
-  END LOOP;
-
   v_donor := p_incoming_donor_id;
   v_seen := ARRAY[]::uuid[];
   LOOP
@@ -119,24 +103,20 @@ BEGIN
   right_donor_id := v_donor;
   right_party_id := v_party;
 
-  v_final_right := right_party_id;
-  v_seen := ARRAY[]::uuid[];
-  LOOP
-    SELECT p.merged_into_party_id INTO v_next
-      FROM public.parties AS p
-     WHERE p.tenant_id = p_tenant_id AND p.id = v_final_right;
-    IF NOT FOUND THEN
-      RETURN;
-    END IF;
-    EXIT WHEN v_next IS NULL;
-    v_seen := pg_catalog.array_append(v_seen, v_final_right);
-    IF v_next = ANY(v_seen) THEN
-      RETURN;
-    END IF;
-    v_final_right := v_next;
-  END LOOP;
+  IF left_donor_id = right_donor_id OR left_party_id = right_party_id THEN
+    RETURN;
+  END IF;
 
-  IF left_donor_id = right_donor_id OR v_final_left = v_final_right THEN
+  -- The selected staff assignment was checked above. Use the scan's
+  -- person-state reader for the two survivors after following redirects.
+  PERFORM tenant_guard.enter(p_tenant_id);
+  IF 2 <> (
+    SELECT pg_catalog.count(*)
+      FROM public.parties AS p
+     WHERE p.tenant_id = p_tenant_id AND p.id IN (left_party_id, right_party_id)
+       AND p.merged_into_party_id IS NULL AND p.lifecycle_status <> 'archived'
+       AND private.crm_person_state(p_tenant_id, p.id) = 'present'
+  ) THEN
     RETURN;
   END IF;
 
@@ -696,11 +676,7 @@ BEGIN
         'party_kind', v_side_party.party_kind,
         'kind_unknown', v_side_party.party_kind IS NULL,
         'org_type', v_org_type,
-        'lifecycle_status', CASE
-          WHEN v_side_party.merged_into_party_id IS NOT NULL THEN 'merged'
-          WHEN v_side_party.import_archived_at IS NOT NULL THEN 'archived'
-          ELSE v_side_party.lifecycle_status
-        END,
+        'lifecycle_status', v_side_party.lifecycle_status,
         'email', NULLIF(pg_catalog.btrim(v_side_donor.email), ''),
         'phone', NULLIF(pg_catalog.btrim(v_side_donor.phone), ''),
         'mobile', NULLIF(pg_catalog.btrim(v_side_donor.mobile), ''),
