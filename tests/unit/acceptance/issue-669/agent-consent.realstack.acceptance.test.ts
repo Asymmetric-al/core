@@ -20,6 +20,7 @@ import {
   role,
   staff,
 } from "../issue-2681/wp8a-rest1-harness";
+import { endAssignment } from "../issue-3581/assignment-legal-entities-harness";
 import {
   LENDABLE,
   administrators,
@@ -70,6 +71,7 @@ import {
 import {
   claimName,
   entityOf,
+  refusals,
   refusedWith,
   request as readAsAgent,
   websiteOf,
@@ -116,6 +118,12 @@ const passOver = (db: Client, id: string) =>
     "UPDATE authz.agent_authorization_requests SET expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
     [id],
   );
+
+const serve = (db: Client, w: Asking, host: string | null) =>
+  change(db, "UPDATE public.sites SET primary_domain = $2 WHERE id = $1", [
+    w.website.site,
+    host,
+  ]);
 
 describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
   const db = new Client({ connectionString: ADMIN_URL });
@@ -786,6 +794,28 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         ).resolves.toMatchObject({ ok: true });
       }));
 
+    it("counts only the codes for the web address the organization has now", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const next = `n-${randomUUID()}.example`;
+        await role(db, null);
+        await claimName(db, { tenant: w.tenant, site: w.website.site }, next);
+
+        for (let n = 0; n < 5; n += 1) {
+          await permitted(db, w);
+        }
+
+        await serve(db, w, next);
+        const moved = { ...w, website: { ...w.website, host: next } };
+        await expect(
+          allow(db, w, w.person, { request: await named(db, moved) }),
+        ).resolves.toMatchObject({ ok: true });
+        await serve(db, w, w.website.host);
+        await expect(
+          allow(db, w, w.person, { request: await named(db, w) }),
+        ).resolves.toMatchObject(hint("55000", "AGENT_CONNECTION_LIMIT"));
+      }));
+
     it("counts no code from before the agent's credentials ended", () =>
       inTx(db, async () => {
         const w = await asking(db);
@@ -976,6 +1006,68 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         });
       }));
 
+    it.each<[string, string, (w: Asking) => Promise<void>]>([
+      [
+        "somebody stopped its agent",
+        "inactive",
+        async (w) => {
+          answerOf(await stopAgent(db, w.ben, w.agent.id));
+        },
+      ],
+      [
+        "the agent's owner has left",
+        "owner_revoked",
+        async (w) => {
+          await endAssignment(db, w.ben, w.anna.assignment);
+        },
+      ],
+    ])(
+      "leaves a code alone that nobody can use because %s",
+      (_name, cause, over) =>
+        inTx(db, async () => {
+          const w = await asking(db);
+          const code = await permitted(db, w);
+          await over(w);
+          const before = await requestRow(db, code.request);
+          expect(answerOf(await endProgram(db, w.ben))).toEqual({
+            connections: 0,
+            codes: 0,
+          });
+          await expect(requestRow(db, code.request)).resolves.toEqual(before);
+          await expect(
+            auditsOf(db, w.tenant, "agent_program_ended"),
+          ).resolves.toEqual([]);
+          await expect(redeem(db, w, code)).resolves.toEqual(credential);
+          await expect(refusals(db, w.tenant)).resolves.toMatchObject([
+            { details: { connection_id: code.request, cause } },
+          ]);
+        }),
+    );
+
+    it("ends a code for good while the organization's web address is away, and doesn't count it", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const code = await permitted(db, w);
+        const kept = await permitted(db, w, { client: OTHER_CLIENT });
+        await serve(db, w, null);
+
+        for (let n = 0; n < 2; n += 1) {
+          expect(answerOf(await endProgram(db, w.ben))).toEqual({
+            connections: 0,
+            codes: 0,
+          });
+        }
+
+        await expect(
+          auditsOf(db, w.tenant, "agent_program_ended"),
+        ).resolves.toMatchObject([
+          { details: { connections: 0, codes: 0, codes_of_lost_address: 1 } },
+        ]);
+        await serve(db, w, w.website.host);
+        await expect(redeem(db, w, code)).resolves.toEqual(credential);
+        await expect(redeem(db, w, kept)).resolves.toMatchObject(issued);
+      }));
+
     it("stops every agent of the organization and lets administrators begin again", () =>
       inTx(db, async () => {
         const w = await asking(db);
@@ -1019,6 +1111,36 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         await expect(made(db, w.anna)).resolves.toMatchObject({
           changed: true,
         });
+      }));
+
+    it("holds the reason for stopping every agent to 500 characters, also when there is none to stop", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const kim = await staff(db, { tenant: w.tenant }, "finance");
+        const most = "x".repeat(500);
+
+        const tooLong = {
+          ok: false,
+          code: "22023",
+          message: "The reason is too long",
+        };
+
+        for (const stopped of [1, 0]) {
+          await expect(stopAll(db, w.ben, `${most}x`)).resolves.toMatchObject(
+            tooLong,
+          );
+          await expect(stopAll(db, kim, `${most}x`)).resolves.toMatchObject({
+            ok: false,
+            code: "42501",
+          });
+          expect(answerOf(await stopAll(db, w.ben, ` ${most}\n`))).toEqual({
+            stopped,
+          });
+        }
+
+        await expect(
+          auditsOf(db, w.tenant, "agent_stopped"),
+        ).resolves.toMatchObject([{ details: { reason: most } }]);
       }));
 
     it("needs an administrator and no fresh proof", () =>

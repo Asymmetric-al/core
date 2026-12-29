@@ -75,6 +75,8 @@ $$;
 COMMENT ON FUNCTION private.agent_request_is_open(authz.agent_authorization_requests) IS
   'True while nobody has answered a program''s request and its 15 minutes run (AL-2898). EXECUTE for tenant_guard only.';
 
+-- A stop of the agent is final and raises its epoch, so its codes are over. A web address can come
+-- back within the minute with the same generation, so the callers compare that themselves.
 CREATE FUNCTION private.agent_code_is_open(p_request authz.agent_authorization_requests)
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -86,11 +88,19 @@ AS $$
      AND p_request.code_expires_at > pg_catalog.clock_timestamp()
      AND NOT EXISTS (
        SELECT 1 FROM authz.agent_connections AS connection WHERE connection.id = p_request.id
+     )
+     AND EXISTS (
+       SELECT 1
+         FROM authz.service_accounts AS agent
+        WHERE agent.tenant_id = p_request.tenant_id
+          AND agent.id = p_request.service_account_id
+          AND agent.is_active
+          AND agent.credential_epoch = p_request.credential_epoch
      );
 $$;
 
 COMMENT ON FUNCTION private.agent_code_is_open(authz.agent_authorization_requests) IS
-  'True while the code of an allowed request can still be exchanged: a connection takes the id of its request (AL-2898). EXECUTE for tenant_guard only.';
+  'True while the minute of an allowed request''s code runs, nobody has exchanged it (a connection takes the id of its request) and its agent lives at the same epoch (AL-2898). It counts only while private.agent_home_address is the address it was made for, which the caller compares. EXECUTE for tenant_guard only.';
 
 CREATE FUNCTION private.usable_agent_rights(
   p_tenant_id UUID,
@@ -493,7 +503,8 @@ BEGIN
       FROM authz.agent_authorization_requests AS other
      WHERE other.tenant_id = v_ctx.tenant_id
        AND other.service_account_id = p_agent_id
-       AND other.credential_epoch = v_agent.credential_epoch
+       AND other.issued_for_host = v_home.host
+       AND other.host_generation = v_home.generation
        AND private.agent_code_is_open(other)
   ) >= 5 THEN
     RAISE EXCEPTION 'This agent already has 5 connections; end one first'
@@ -682,12 +693,16 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
+  v_home RECORD;
+  v_code RECORD;
   v_id UUID;
   v_codes INTEGER;
+  v_codes_of_lost_address INTEGER;
   v_connections INTEGER;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
   v_codes := 0;
+  v_codes_of_lost_address := 0;
   v_connections := 0;
 
   IF p_client_id IS NULL THEN
@@ -706,10 +721,18 @@ BEGIN
   PERFORM private.hold_agent_work(v_ctx.tenant_id);
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'people.manage_members');
 
+  SELECT home.host, home.generation
+    INTO v_home
+    FROM private.agent_home_address(v_ctx.tenant_id) AS home;
+
   -- Look again: somebody may have allowed this program while this command waited. An exchange that
   -- holds the row now waits for the queue, so waiting for it would never end: 55P03, try again.
-  FOR v_id IN
-    SELECT request.id
+  -- A code for an address that is away ends too, because the address may come back. Nobody can use
+  -- it now, so it isn't counted as open.
+  FOR v_code IN
+    SELECT request.id,
+           (request.issued_for_host = v_home.host
+            AND request.host_generation = v_home.generation) IS TRUE AS counts
       FROM authz.agent_authorization_requests AS request
      WHERE request.tenant_id = v_ctx.tenant_id
        AND request.client_id = p_client_id
@@ -720,8 +743,12 @@ BEGIN
     UPDATE authz.agent_authorization_requests AS request
        SET code_expires_at = pg_catalog.clock_timestamp()
      WHERE request.tenant_id = v_ctx.tenant_id
-       AND request.id = v_id;
-    v_codes := v_codes + 1;
+       AND request.id = v_code.id;
+    IF v_code.counts THEN
+      v_codes := v_codes + 1;
+    ELSE
+      v_codes_of_lost_address := v_codes_of_lost_address + 1;
+    END IF;
   END LOOP;
 
   FOR v_id IN
@@ -736,7 +763,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF v_codes + v_connections > 0 THEN
+  IF v_codes + v_codes_of_lost_address + v_connections > 0 THEN
     INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
     VALUES (
       v_ctx.tenant_id,
@@ -748,7 +775,8 @@ BEGIN
         'assignment_id', v_ctx.assignment_id,
         'client_id', p_client_id,
         'connections', v_connections,
-        'codes', v_codes
+        'codes', v_codes,
+        'codes_of_lost_address', v_codes_of_lost_address
       )
     );
   END IF;
@@ -758,7 +786,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.end_program_connections(UUID, TEXT) IS
-  'Human command (ADR-0240, AL-2898): ends every live connection of one program in the organization and every code it has not exchanged yet, by any administrator. Needs people.manage_members and no fresh proof. 55P03 when a code of the program is being exchanged at that instant: call again.';
+  'Human command (ADR-0240, AL-2898): ends every live connection of one program in the organization and every code it could still exchange, by any administrator, and answers how many of each were open. Needs people.manage_members and no fresh proof. 55P03 when a code of the program is being exchanged at that instant: call again.';
 
 CREATE FUNCTION tenant_guard.stop_all_agents(p_tenant_id UUID, p_reason TEXT)
 RETURNS JSONB
@@ -769,11 +797,21 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
+  v_reason TEXT;
   v_id UUID;
   v_stopped INTEGER;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'people.manage_members');
   v_stopped := 0;
+
+  -- As in stop_agent, before the queue and also when no agent is live.
+  v_reason := NULLIF(
+    pg_catalog.regexp_replace(COALESCE(p_reason, ''), '^[[:space:]]+|[[:space:]]+$', '', 'g'),
+    ''
+  );
+  IF pg_catalog.char_length(v_reason) > 500 THEN
+    RAISE EXCEPTION 'The reason is too long' USING ERRCODE = '22023';
+  END IF;
 
   PERFORM private.hold_agent_work(v_ctx.tenant_id);
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'people.manage_members');
@@ -785,7 +823,7 @@ BEGIN
        AND agent.is_active
      ORDER BY agent.id
   LOOP
-    IF (tenant_guard.stop_agent(p_tenant_id, v_id, p_reason) ->> 'changed')::BOOLEAN THEN
+    IF (tenant_guard.stop_agent(p_tenant_id, v_id, v_reason) ->> 'changed')::BOOLEAN THEN
       v_stopped := v_stopped + 1;
     END IF;
   END LOOP;
