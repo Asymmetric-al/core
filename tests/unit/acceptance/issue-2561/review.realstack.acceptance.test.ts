@@ -682,7 +682,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     const before = await world.recorded();
 
     const { rows } = await db.query(
-      `select p.proname as name,
+      `select n.nspname as schema, p.proname as name,
               array(select a from unnest(p.proargnames[1:p.pronargs]) as a) as args
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'tenant_guard') and p.proname ~ 'import'
@@ -691,11 +691,17 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
                  where o.nspname = 'tenant_guard' and g.proname = p.proname
                    and g.prosrc ~ 'imports_migration_(imports|staged_rows|plan_)'))
           and has_function_privilege('authenticated', p.oid, 'execute')
-        order by 1`,
+        order by n.nspname, p.proname`,
     );
 
     const functions = z
-      .array(z.object({ name: z.string(), args: z.array(z.string()) }))
+      .array(
+        z.object({
+          schema: z.enum(["public", "tenant_guard"]),
+          name: z.string(),
+          args: z.array(z.string()),
+        }),
+      )
       .parse(rows);
 
     const { revision } = await readImport(stage(world), id);
@@ -746,7 +752,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       }),
     );
 
-    expect(functions.map(({ name }) => name)).toEqual([
+    const expected = [
       "cancel_data_import_upload",
       "confirm_data_import",
       "confirm_data_import_file_encoding",
@@ -771,9 +777,15 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "stage_data_import_rows",
       "start_data_import",
       "start_data_import_upload",
-    ]);
+    ];
 
-    for (const { name, args } of functions) {
+    for (const schema of ["public", "tenant_guard"]) {
+      expect(
+        functions.filter((fn) => fn.schema === schema).map((fn) => fn.name),
+      ).toEqual(expected);
+    }
+
+    for (const { schema, name, args } of functions) {
       for (const outcome of name === "read_data_import_outcomes"
         ? ["added", "not_added"]
         : [""]) {
@@ -796,6 +808,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
               return [arg, value];
             }),
           ),
+          schema,
         );
 
         const { rows: changed } = await db.query(

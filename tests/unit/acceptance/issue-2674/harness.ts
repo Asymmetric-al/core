@@ -41,6 +41,7 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357460700_al2543_import_rights.sql",
   "20270357460600_al2567_plan_edits.sql",
   "20270357460500_al2564_xlsx_files.sql",
   "20270357460400_al2576_every_end.sql",

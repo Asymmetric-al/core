@@ -46,18 +46,6 @@ export const call = async (
 
   const schema = dataToolsTestSchema(name);
 
-  if (schema === "tenant_guard" && name === "edit_import_problem_rows") {
-    list.unshift(
-      `p_tenant_id => (select tenant_id from authz.memberships where id = $${names.indexOf("p_membership_id") + 1})`,
-    );
-  }
-
-  if (schema === "tenant_guard" && name === "read_import_cell_edits") {
-    list.unshift(
-      `p_tenant_id => (select tenant_id from public.workflow_dispatch_requests where id = $${names.indexOf("p_dispatch_request_id") + 1})`,
-    );
-  }
-
   const result = await client.query(
     `select ${schema}.${name}(${list.join(", ")}) as answer`,
     values,

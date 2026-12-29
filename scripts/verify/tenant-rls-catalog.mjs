@@ -3011,7 +3011,12 @@ export function evaluateTenantRlsCatalog(
       !c.authenticated &&
       (!c.definer ||
         c.owner !== COMMAND_OWNER ||
-        !protectedEntry(c, entryStatement(c.body), outerBlockHasHandler))
+        !protectedEntry(
+          c,
+          entryStatement(c.body),
+          outerBlockHasHandler,
+          commands,
+        ))
     ) {
       failFn(
         "COMMAND_HELPER_EXPOSED",
@@ -3038,7 +3043,12 @@ export function evaluateTenantRlsCatalog(
         !preMembership.allowed.has(c.function) &&
         !ownMinistry.allowed.has(c.function) &&
         !isAssignmentReader(c) &&
-        !protectedEntry(c, entryStatement(c.body), outerBlockHasHandler)
+        !protectedEntry(
+          c,
+          entryStatement(c.body),
+          outerBlockHasHandler,
+          commands,
+        )
       ) {
         failFn(
           "COMMAND_CAPABILITY",

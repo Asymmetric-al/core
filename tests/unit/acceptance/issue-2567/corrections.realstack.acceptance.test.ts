@@ -98,8 +98,9 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
   identifyingCells(async () => await realWorld(db));
   remappingScenarios(async () => await realWorld(db));
 
-  it("keeps both public commands closed through rollback and replay", async () => {
+  it("opens both public commands to the server alone, and only with the import rights", async () => {
     const file = "20270357460600_al2567_plan_edits.sql";
+    const rights = "20270357460700_al2543_import_rights.sql";
 
     const batch = (name: string) =>
       readFileSync(`supabase/migrations/${name}`, "utf-8")
@@ -109,24 +110,29 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
     const wrappers = async () =>
       (
         await db.query(
-          `select p.proname, not exists (
-        select from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) acl
-        where acl.grantee <> p.proowner and acl.privilege_type='EXECUTE'
-      ) as closed from pg_proc p where p.pronamespace='public'::regnamespace
+          `select p.proname, array(
+        select acl.grantee::regrole::text
+          from aclexplode(coalesce(p.proacl, acldefault('f',p.proowner))) acl
+         where acl.grantee <> p.proowner and acl.privilege_type='EXECUTE'
+      ) as callers from pg_proc p where p.pronamespace='public'::regnamespace
          and p.proname in ('edit_import_problem_rows','read_import_cell_edits') order by 1`,
         )
       ).rows;
 
-    const closed = [
-      { proname: "edit_import_problem_rows", closed: true },
-      { proname: "read_import_cell_edits", closed: true },
+    const openTo = (...callers: string[]) => [
+      { proname: "edit_import_problem_rows", callers },
+      { proname: "read_import_cell_edits", callers },
     ];
 
-    await expect(wrappers()).resolves.toEqual(closed);
+    await expect(wrappers()).resolves.toEqual(openTo("service_role"));
+    await db.query(batch(`rollback_${rights}`));
+    await expect(wrappers()).resolves.toEqual(openTo());
     await db.query(batch(`rollback_${file}`));
     await expect(wrappers()).resolves.toEqual([]);
     await db.query(batch(file));
-    await expect(wrappers()).resolves.toEqual(closed);
+    await expect(wrappers()).resolves.toEqual(openTo());
+    await db.query(batch(rights));
+    await expect(wrappers()).resolves.toEqual(openTo("service_role"));
   });
 
   const setup = async (file = FILE) => {

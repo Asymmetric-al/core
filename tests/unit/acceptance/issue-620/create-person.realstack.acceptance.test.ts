@@ -39,7 +39,6 @@ import {
   createAsStaff,
   createImported,
   DONORS,
-  grantImportsRun,
   IMPORTS,
   OUTCOMES,
   PARTIES,
@@ -1264,8 +1263,8 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
     ["one operation", true],
   ])("with %s they make one person", async (_, same) => {
     const members = [
-      await addMember(db, tenant, { admin: true }),
-      await addMember(db, tenant, { admin: true }),
+      await addMember(db, tenant, { admin: true, dataTools: false }),
+      await addMember(db, tenant, { admin: true, dataTools: false }),
     ];
 
     const [one, two] = members;
@@ -1306,7 +1305,11 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
   });
 
   it("a member whose assignment ends first adds nobody", async () => {
-    const member = await addMember(db, tenant, { admin: true });
+    const member = await addMember(db, tenant, {
+      admin: true,
+      dataTools: false,
+    });
+
     users.push(member.user);
     const before = await countsOf(db, tenant);
     const isBlocked = await blocked(other);
@@ -1425,7 +1428,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const isWaiting = await waitsFor(recorder);
 
     await late.query("begin");
-    await grantImportsRun(late);
     personOf(await createImported(late, running));
 
     const recording = recordNotAdded(running);
@@ -1440,7 +1442,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const isWaiting = await waitsFor(late);
 
     await late.query("begin");
-    await grantImportsRun(late);
     await expect(recordNotAdded(running)).resolves.toMatchObject(ENDED);
 
     const creating = createImported(late, running);
@@ -1459,7 +1460,6 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     const running = await claimed();
 
     await late.query("begin isolation level repeatable read");
-    await grantImportsRun(late);
     await expect(createImported(late, running)).resolves.toEqual({
       code: "25001",
       message: "read_committed_required",

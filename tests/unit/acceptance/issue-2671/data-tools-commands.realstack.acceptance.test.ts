@@ -38,7 +38,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2671: the new import commands wait for their permissions",
+  "AL-2671: Data Tools keeps the unaudited hold list closed",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
@@ -195,7 +195,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(signatures).toContain("import_api.may_import(text[])");
     });
 
-    it("reserves imports.commit for WP13, apart from workers and the closed Phase 30 wrappers", async () => {
+    it("reserves imports.commit for WP13 and its workers", async () => {
       const commands = await importCommands();
 
       expect(
@@ -212,7 +212,7 @@ describe.skipIf(!ADMIN_URL)(
           .filter((c) => !c.worker && !c.member)
           .map((c) => c.signature)
           .sort(),
-      ).toEqual(pendingDataTools);
+      ).toEqual([]);
     });
   },
 );
