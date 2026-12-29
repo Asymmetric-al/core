@@ -284,15 +284,25 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
         await db.query(statement, [workerId]);
       }
 
-      await db.query(
-        "alter table private.stored_files disable trigger stored_file_is_kept",
-      );
-      await db.query("delete from private.stored_files where id = any($1)", [
-        stored,
-      ]);
-      await db.query(
-        "alter table private.stored_files enable always trigger stored_file_is_kept",
-      );
+      await db.query("begin");
+
+      try {
+        await db.query(
+          "alter table private.stored_files disable trigger stored_file_is_kept",
+        );
+        await db.query("delete from private.stored_files where id = any($1)", [
+          stored,
+        ]);
+        await db.query(
+          "alter table private.stored_files enable always trigger stored_file_is_kept",
+        );
+        await db.query("commit");
+      } catch (error) {
+        await db.query("rollback");
+
+        throw error;
+      }
+
       await db.query(
         "delete from private.file_removals where file_id = any($1)",
         [stored],
