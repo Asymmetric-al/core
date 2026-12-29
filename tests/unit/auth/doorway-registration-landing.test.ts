@@ -1364,7 +1364,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     });
     const { message } = await producer().landing(context(newLandingId()));
     expect(message).toBe(
-      "Choose the password you’ll use to sign in. This creates your account with Harbor Mission and adds any giving history Harbor Mission holds for this address.",
+      "Choose the password you’ll use to sign in. This creates your account with Harbor Mission and adds any giving history Harbor Mission can match to you by this address.",
     );
   });
 

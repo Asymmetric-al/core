@@ -21,6 +21,9 @@ import { useImportCommand } from "./use-import-command";
 
 import type { Status } from "@asym/database/types";
 
+const LEFT_OUT =
+  "Left out: churches and other organizations, shared addresses such as info@, addresses that somebody else in your records also uses, restricted people, and addresses changed since the import.";
+
 function ConfirmAddresses({
   batchId,
   headingRef,
@@ -117,10 +120,7 @@ function ConfirmAddresses({
       </Field>
       <p className="text-sm text-muted-foreground">
         A donor must still open a one-time link sent to their address. Core
-        doesn&apos;t email anyone now. Left out: churches and other
-        organizations, shared addresses such as info@, addresses that somebody
-        else in your records also uses, restricted people, and addresses changed
-        since the import.
+        doesn&apos;t email anyone now. {LEFT_OUT}
       </p>
       <Button type="submit" className="self-start" disabled={busy}>
         Let these donors claim their records
@@ -152,8 +152,9 @@ export function ImportAddressConfirmation({ status }: { status: Status }) {
       {confirmed ? (
         <>
           <p role="status" className="text-sm">
-            {`Donors from this import can claim their records, unless somebody else in your records uses the same address. Confirmed on ${formatImportDay(addresses.confirmed_at)}.`}
+            {`Donors from this import can claim their records. Confirmed on ${formatImportDay(addresses.confirmed_at)}.`}
           </p>
+          <p className="text-sm text-muted-foreground">{LEFT_OUT}</p>
           <ImportConfirmDialog
             batchId={batchId}
             trigger="Stop new claims"

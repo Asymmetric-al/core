@@ -125,7 +125,7 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
     const mail = registrationMail("Give <Hope> & Co", url);
     expect(mail.subject).toBe("Finish creating your account");
     expect(mail.text).toContain(
-      "Someone asked to create an account with Give <Hope> & Co for this address. Finishing it also adds any giving history Give <Hope> & Co holds for this address.",
+      "Someone asked to create an account with Give <Hope> & Co for this address. Finishing it also adds any giving history Give <Hope> & Co can match to you by this address.",
     );
     expect(mail.text).toContain(
       "without it no account is finished and no giving history is added.",
@@ -133,7 +133,7 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
     expect(mail.text.split(url)).toHaveLength(2);
     expect(mail.html.split(`href="${url}"`)).toHaveLength(2);
     expect(mail.html).toContain(
-      "any giving history Give &lt;Hope&gt; &amp; Co holds for this address",
+      "any giving history Give &lt;Hope&gt; &amp; Co can match to you by this address",
     );
     expect(mail.html).not.toContain("<Hope>");
   });

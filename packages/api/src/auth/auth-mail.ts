@@ -111,14 +111,14 @@ export function registrationMail(name: string, url: string): AuthMail {
   const subject = "Finish creating your account";
 
   const text = [
-    `Someone asked to create an account with ${name} for this address. Finishing it also adds any giving history ${name} holds for this address.`,
+    `Someone asked to create an account with ${name} for this address. Finishing it also adds any giving history ${name} can match to you by this address.`,
     "",
     `To choose your password and finish, open this link: ${url}`,
     "",
     "The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: without it no account is finished and no giving history is added.",
   ].join("\n");
 
-  const html = `<p>Someone asked to create an account with ${escape(name)} for this address. Finishing it also adds any giving history ${escape(name)} holds for this address.</p><p><a href="${escape(url)}">Choose your password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: without it no account is finished and no giving history is added.</p>`;
+  const html = `<p>Someone asked to create an account with ${escape(name)} for this address. Finishing it also adds any giving history ${escape(name)} can match to you by this address.</p><p><a href="${escape(url)}">Choose your password</a></p><p>The link works once, in one browser, and expires in 30 minutes. If you didn’t ask, ignore this email: without it no account is finished and no giving history is added.</p>`;
 
   return { subject, text, html };
 }

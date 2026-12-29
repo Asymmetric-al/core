@@ -846,7 +846,7 @@ describe.skipIf(!READY)(
         const pressed = await press(owner, link);
         expect(pressed.status).toBe(200);
         await expect(pressed.text()).resolves.toContain(
-          "adds any giving history D4 Organization holds for this address",
+          "adds any giving history D4 Organization can match to you by this address",
         );
         const landed = await land(owner, link, phrase());
         answers.push(

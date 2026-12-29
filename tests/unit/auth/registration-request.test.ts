@@ -567,7 +567,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       await settle();
       const [, mail] = h.send.mock.calls[0] ?? [];
       expect(mail?.text).toContain(
-        `create an account with ${shown} for this address. Finishing it also adds any giving history ${shown} holds`,
+        `create an account with ${shown} for this address. Finishing it also adds any giving history ${shown} can match to you by this address.`,
       );
     },
   );

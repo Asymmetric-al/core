@@ -54,7 +54,7 @@ export default async function RegisterPage({
       subtitle={
         name === null
           ? ""
-          : `Request a link by email to set your password. Finishing it creates your account with ${name} and adds any giving history ${name} holds for your address.`
+          : `Request a link by email to set your password. Finishing it creates your account with ${name} and adds any giving history ${name} can match to you by that address.`
       }
       loginHref={hrefWithNext("/login", nextPath)}
       nextPath={nextPath}

@@ -1417,6 +1417,9 @@ const CONFIRM_BUTTON = "Let these donors claim their records";
 const accounts = () =>
   screen.queryByRole("region", { name: "Online accounts for these donors" });
 
+const LEFT_OUT =
+  /Left out: churches and other organizations, shared addresses such as info@, addresses that somebody else in your records also uses, restricted people, and addresses changed since the import\./u;
+
 describe("AL-2671 confirming where an import's addresses came from", () => {
   const show = (overrides: Partial<Status>) =>
     render(
@@ -1480,6 +1483,7 @@ describe("AL-2671 confirming where an import's addresses came from", () => {
       ),
     ).toBeTruthy();
 
+    expect(screen.getByText(LEFT_OUT)).toBeTruthy();
     fireEvent.click(tick);
     fireEvent.click(screen.getByRole("button", { name: CONFIRM_BUTTON }));
     expect(
@@ -1494,7 +1498,7 @@ describe("AL-2671 confirming where an import's addresses came from", () => {
 
     await expect(
       screen.findByText(
-        "Donors from this import can claim their records, unless somebody else in your records uses the same address. Confirmed on December 28, 2026.",
+        "Donors from this import can claim their records. Confirmed on December 28, 2026.",
       ),
     ).resolves.toBeTruthy();
     expect(calls.filter(({ method }) => method === "POST")).toEqual([
@@ -1510,6 +1514,7 @@ describe("AL-2671 confirming where an import's addresses came from", () => {
         },
       },
     ]);
+    expect(screen.getByText(LEFT_OUT)).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: STATEMENT })).toBeNull();
   });
 

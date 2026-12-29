@@ -49,7 +49,7 @@ describe("registering starts from the organization's website (FR-96)", () => {
       enabled: true,
       title: "Create donor account",
       subtitle:
-        "Request a link by email to set your password. Finishing it creates your account with Harbor Trust and adds any giving history Harbor Trust holds for your address.",
+        "Request a link by email to set your password. Finishing it creates your account with Harbor Trust and adds any giving history Harbor Trust can match to you by that address.",
     });
   });
 

@@ -242,7 +242,9 @@ test("AL-2671 FR-114: a giver without an account finishes it with one mailed lin
     const sent = await mail.link(email);
     expect(await pressCoreLink(page, sent.link, sent.path)).toBe(200);
     await expect(
-      page.getByText(/adds any giving history .+ holds for this address/),
+      page.getByText(
+        /adds any giving history .+ can match to you by this address/,
+      ),
     ).toBeVisible();
     await page.getByLabel("Password").fill("one link is enough");
     await page.getByRole("button", { name: "Create account" }).click();

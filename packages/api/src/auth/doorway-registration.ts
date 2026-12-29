@@ -36,7 +36,7 @@ export const registrationProducer = passwordLandingProducer({
     const account = `Choose the password you’ll use to sign in. This creates your account with ${name}`;
 
     return both
-      ? `${account} and adds any giving history ${name} holds for this address.`
+      ? `${account} and adds any giving history ${name} can match to you by this address.`
       : `${account}.`;
   },
   button: "Create account",
