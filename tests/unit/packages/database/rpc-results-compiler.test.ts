@@ -33,6 +33,7 @@ import type {
 import { rpcArgs } from "@asym/database/types";
 
 declare class ProtectedLinksUnavailableError extends Error {}
+declare function linksClient(): ServerSupabaseClient;
 declare class SignInLimitsUnavailableError extends Error {}
 type SignInLimitRpcName =
   | "reserve_sign_in_attempt"

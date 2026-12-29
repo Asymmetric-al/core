@@ -161,6 +161,7 @@ Current workflow semantics:
 
 - `ci.yml` is the always-on correctness gate for all PRs, including automation-created stacked PRs. `compilation-plan` selects affected apps only for dependency/build-configuration changes on PRs to `develop`; ordinary source/docs changes skip compilation. Missing diff context, production PRs/pushes, other PR bases, and explicit manual CI request full compilation.
 - `compilation-plan` and `ci-gate` check out only the policy script's directories (`scripts/verify`, `scripts/lib` and `packages/env/src`) and the files Git includes above them. Planning still fetches full history. Its name-only diff reads the trees of both commits, including paths outside the sparse checkout. If the policy gains an import elsewhere, update both checkouts and the isolated policy test.
+- In the merge queue, `compilation-plan` first runs `scripts/verify/review-gate.mjs`. It fails, and so does `ci-gate`, when no AI review finished on the exact head, a review thread is open, or a review bot's thread has no reply. On every other event the step does nothing. The rule and the way past a failed Codex review are in `docs/ai/rules/review-bots.md`.
 - A push to `develop` does not run `ci.yml`, compiles nothing and triggers no Vercel deployment. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
 - `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner, with no `needs`. It is skipped only on a pull request that leaves the long tests to the merge queue; on every other event `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
@@ -205,6 +206,28 @@ migration heads, then stages, health-checks and promotes each affected app; see
 [Release workflow](#release-workflow-releaseyml).
 
 The exact live required-check sets are recorded only in § Branch protection.
+
+### A stalled checkout
+
+`actions/checkout` tries a failed fetch three times, but it waits without
+end for one that is only slow. A checkout with the full history normally takes
+under a minute. Between 25 and 29 December 2026 some took 19 to 50 minutes,
+until the job reached its time limit: seven runs on `develop` and in the merge
+queue, and one pull request (AL-3618). The log shows `git fetch` running with
+no output, so it does not show whether the server or the download was slow.
+
+Each job that fetches the full history therefore sets
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`. Git ends a transfer
+that stays below 1 MB/s for two minutes, and the action tries again on a new
+connection. When all three attempts are that slow, the job fails within about
+seven minutes, or at its own time limit, and the log names the reason.
+
+The `migrate` jobs do not set them and can still stall, because
+`tests/unit/helpers/workflow-yaml.ts` pins the names their environment may
+hold. Neither does `affected-database`, which must prepare its database with
+the same steps. `release.yml` does not set them either.
+`tests/unit/workflows/stalled-checkout.test.ts` finds the jobs by their
+checkout and fails when another one leaves the limits out.
 
 ### Bun toolchain
 

@@ -2,6 +2,12 @@
 
 Last updated: 2026-12-29
 
+## Founder decisions in OpenSpec — 2026-12-29
+
+Routed the three decision skills through the [decision guide](../../openspec/project.md#decision-guide).
+Updated the examples for complete delivery, whole-task AI evaluation and
+challenging improvements. Skill inventory and invocation settings are unchanged.
+
 ## Core decision skills — 2026-12-29
 
 Added `design-principles`, `project-goals` and `empirical-research` as

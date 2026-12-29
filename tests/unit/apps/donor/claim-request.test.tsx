@@ -43,7 +43,22 @@ test("announces a pending claim, blocks a second press and announces receipt", a
 
   await act(async () => request.resolve(new Response(null, { status: 200 })));
   expect(status.textContent).toBe(
-    "Request received. Check your inbox and spam folder.",
+    "Request received. If we can send a link, it arrives within a few minutes. Check your spam folder too.",
   );
   expect(button).toHaveProperty("disabled", true);
+});
+
+test("promises a link only if there is a match, and says whom to ask if none arrives", () => {
+  render(<ClaimRequest />);
+
+  expect(
+    screen.getByText(
+      "If this organization can match your account’s email address to its giving records, we’ll send a one-time link there. Open it in this browser within one hour while signed in to this account.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "No email? Ask the organization to check the email on your record. They can also tell you if your giving is under another address.",
+    ),
+  ).toBeTruthy();
 });

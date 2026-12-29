@@ -100,6 +100,11 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | /usr/bin/docker login ghcr.io --username "$REGISTRY_USER" --password-stdin
           /usr/bin/docker pull "$POSTGREST_IMAGE"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # Git ends a download that stays below 1 MB/s for two minutes, and the
+        # checkout tries again (docs/ci.md, "A stalled checkout").
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "120"
         with:
           # Full history, as the migrate job: the field-policy census in
           # "Apply migrations" reads a pinned base commit with git show.

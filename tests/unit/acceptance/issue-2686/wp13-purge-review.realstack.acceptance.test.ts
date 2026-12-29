@@ -279,6 +279,7 @@ describe.skipIf(!ADMIN_URL)(
         commit_import: vi.fn(),
         reverse_import: vi.fn(),
         resume_import: vi.fn(),
+        confirm_import_addresses: vi.fn(),
       };
     }
 
