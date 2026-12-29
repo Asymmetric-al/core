@@ -16,3 +16,5 @@ Both surviving records must still be in use. The rule applies the same condition
 Both `public.crm_duplicate_pairs` and `public.crm_duplicate_pair` require an active staff assignment with `admin.crm.manage` in the selected organization (`42501` otherwise) and return no trace of any hidden pair. `public.crm_duplicate_pair` counts current relationships through `public.crm_relationship_list` with the caller's rights (capped at `100+`) and reads giving figures through `public.staff_crm_person_record` only when the caller holds `contributions.view_detail`.
 
 An authenticated-only `RESTRICTIVE` policy (`crm_duplicate_pairs_visible_only`) on `public.donor_merge_candidates` calls `public.crm_duplicate_pair_visible` so direct signed-in table reads and record-drawer duplicate warnings enforce the same rule while leaving `tenant_guard` writes and reads unchanged.
+
+Migration `20270357475171_al514_partner_create_index.sql` indexes `crm_command_logs` by organization and donor for `missionary.partner.create` receipts. The comparison checks the same evidence for “Made by” and no grants change.

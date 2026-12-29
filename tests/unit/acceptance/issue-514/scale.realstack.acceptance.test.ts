@@ -1,7 +1,14 @@
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
-import { duplicatesWorld, otherTenant, tenant } from "./harness";
+import {
+  createDonor,
+  createPair,
+  duplicatesWorld,
+  otherTenant,
+  pairSql,
+  tenant,
+} from "./harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
   expect(ADMIN_URL).not.toBe(""),
@@ -22,6 +29,49 @@ const planJsonSchema = z.object({
 
 describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
   const { db, read, setup } = duplicatesWorld();
+
+  it("looks up creation receipts without scanning 100,000 unrelated commands", async () => {
+    try {
+      await setup(async () => {
+        const left = await createDonor(db);
+        const right = await createDonor(db);
+
+        const pair = await createPair(db, {
+          existingDonorId: left.donorId,
+          incomingDonorId: right.donorId,
+        });
+
+        const blocksRead = async () => {
+          const [row] = await read(
+            `explain (analyze, buffers, format json) ${pairSql(pair)}`,
+          );
+
+          const [result] = planJsonSchema.parse(row)["QUERY PLAN"];
+          assert.isDefined(result);
+
+          return (
+            (result.Plan["Shared Hit Blocks"] ?? 0) +
+            (result.Plan["Shared Read Blocks"] ?? 0)
+          );
+        };
+
+        await blocksRead();
+        const before = await blocksRead();
+        await db.query(
+          `insert into public.crm_command_logs (tenant_id, actor_user_id, action, resource_type, resource_id, status)
+           select $1, gen_random_uuid(), case when g % 10 = 0 then 'missionary.partner.create' else 'donor.update' end,
+                  'donor', gen_random_uuid()::text, 'succeeded'
+             from generate_series(1, 100000) g`,
+          [tenant],
+        );
+        await db.query("analyze public.crm_command_logs");
+        const after = await blocksRead();
+        expect(after).toBeLessThan(before + 1000);
+      });
+    } finally {
+      await db.query("vacuum analyze public.crm_command_logs");
+    }
+  }, 30_000);
 
   it("bounds dense pages, absent kinds and single reads at 20,000 open pairs and 100,000 people across two organizations", async () => {
     try {
