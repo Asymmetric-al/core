@@ -782,6 +782,89 @@ describe("CRM saved view repairs", () => {
     },
   );
 
+  it("shares the personal default after Back to a search made before views loaded", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const active = { ...activeChurches, name: "Active people" };
+    const personal = { ...ownChurches, definition: recentChurches.definition };
+
+    const choices = {
+      ...baseChoices,
+      tableId: "crm.people",
+      views: [active, personal],
+      tenantDefaultViewId: active.id,
+    };
+
+    const direct = "?q=smith&sort=name:asc";
+    window.history.replaceState({ __NA: true }, "", `/crm${direct}`);
+    window.history.pushState({ __NA: true }, "", "/crm");
+
+    const sender = mountList({
+      scope: "people",
+      preferences: async () => await pending.promise,
+    });
+
+    await screen.findByText("Loading views…");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "smith" },
+    });
+    await waitForParameter("q", "smith");
+    expect(location.search).toBe("?q=smith");
+    fireEvent.click(
+      within(screen.getByRole("columnheader", { name: /Name/ })).getByRole(
+        "button",
+      ),
+    );
+    await waitForParameter("sort", "name:desc");
+    pending.resolve(Response.json(choices));
+    await waitForParameter("view", active.id);
+    const sorted = location.search;
+    await sender.travel("back");
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    expect(screen.queryByText("Changed")).toBeNull();
+    await waitForParameter("view", personal.id);
+    const link = location.search;
+    expect(Object.fromEntries(new URLSearchParams(link))).toEqual({
+      q: "smith",
+      view: personal.id,
+      filter: '{"and":[]}',
+      sort: "lastTouchAt:desc",
+    });
+    await sender.travel("back");
+    await screen.findByRole("button", { name: /List views.*Active people/ });
+    expect(location.search).toBe(direct);
+    await sender.travel("forward");
+    expect(location.search).toBe(link);
+    await sender.travel("forward");
+    expect(location.search).toBe(sorted);
+    sender.unmount();
+    getQueryClient().clear();
+
+    mountList({
+      scope: "people",
+      searchParams: link,
+      preferences: async () =>
+        Response.json({
+          ...choices,
+          views: [active],
+          defaultViewId: active.id,
+          userDefaultViewId: null,
+        }),
+    });
+
+    await screen.findByRole("button", { name: "List views: Active people" });
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "smith");
+    expect(
+      screen.queryByRole("button", { name: /Remove Status: Active/ }),
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole("columnheader", { name: /Updated/ })
+        .getAttribute("aria-sort"),
+    ).toBe("descending");
+    expect(screen.getByText(/This view is private/)).toBeTruthy();
+    expect(screen.queryByText(/My district/)).toBeNull();
+  });
+
   it("leaves the next address alone when a plain search is waiting for its default", async () => {
     const pending = Promise.withResolvers<Response>();
     mountList({ preferences: async () => await pending.promise });

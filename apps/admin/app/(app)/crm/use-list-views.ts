@@ -32,6 +32,8 @@ import type { PartyListState, UsablePartyView } from "./list-address";
 import { runDetached } from "../_lib/route-guards";
 import { useLatestCallback } from "../_lib/use-latest-callback";
 
+const searchEntry = z.object({ crmPendingSearch: z.string() });
+
 function filteredColumns(filter: PartyFilter): string[] {
   if ("field" in filter) {
     return [filter.field];
@@ -101,12 +103,25 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     setCorrection({ source: raw, patch: { ...pending, ...patch } });
   });
 
+  const [pendingSearch, setPendingSearch] = useState<string | null>(null);
+
   function write(
     next: Partial<typeof raw>,
     options?: Parameters<typeof update>[1],
   ) {
     if (linkId && ("view" in next || "filter" in next || "columns" in next)) {
       setLinkId(null);
+    }
+
+    if (
+      pendingSearch &&
+      options?.history !== "replace" &&
+      matchesAddress(params)
+    ) {
+      window.history.replaceState(
+        { ...window.history.state, crmPendingSearch: pendingSearch },
+        "",
+      );
     }
 
     return update({ ...pending, ...next }, options);
@@ -370,14 +385,20 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     };
   }
 
-  const [pendingSearch, setPendingSearch] = useState<string | null>(null);
-
   if (pendingSearch && (linked || params.q !== pendingSearch)) {
     setPendingSearch(null);
   }
 
   useEffect(() => {
-    if (pendingSearch && shown && matchesAddress(params)) {
+    if (!shown || linked || !params.q) {
+      return;
+    }
+
+    const search =
+      pendingSearch ??
+      searchEntry.safeParse(window.history.state).data?.crmPendingSearch;
+
+    if (search === params.q && matchesAddress(params)) {
       runDetached(
         update(
           { ...partyViewAddress(shown, state), edited: null },
@@ -385,7 +406,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
         ),
       );
     }
-  }, [pendingSearch, shown, params, state, update]);
+  }, [pendingSearch, linked, shown, params, state, update]);
 
   async function updateSearch(value: string) {
     const q = value.trim() || null;
