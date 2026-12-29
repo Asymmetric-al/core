@@ -1047,6 +1047,33 @@ describe("CRM saved view repairs", () => {
     },
   );
 
+  it("keeps a built-in link's filter and order when picking a column during load", async () => {
+    const pending = Promise.withResolvers<Response>();
+    const filter = JSON.stringify(activeChurches.definition.filters);
+
+    mountList({
+      searchParams: `?view=${recentChurches.id}&filter=${encodeURIComponent(filter)}&sort=name:desc`,
+      preferences: async () => await pending.promise,
+    });
+
+    await screen.findByText("Loading views…");
+    await toggleColumn("Phone");
+    await waitForParameter("columns", "phone");
+    pending.resolve(Response.json(baseChoices));
+    await screen.findByRole("button", { name: /List views.*Recently changed/ });
+    expect(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("columnheader", { name: /Name/ })
+        .getAttribute("aria-sort"),
+    ).toBe("descending");
+    expect(screen.getByRole("columnheader", { name: /Phone/ })).toBeTruthy();
+    await waitForParameter("sort", "name:desc");
+    await waitForParameter("filter", filter);
+  });
+
   it.each([false, true])(
     "keeps hidden columns when picking Phone before a private view arrives (retry %s)",
     async (retry) => {

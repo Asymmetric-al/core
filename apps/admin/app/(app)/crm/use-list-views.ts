@@ -131,29 +131,32 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   );
 
   const [picks, setPicks] = useState<{
-    view: string | null;
-    columns: string | null;
-    defaults: Pick<typeof raw, "filter" | "sort"> | null;
+    address: Pick<typeof raw, "view" | "columns" | "filter" | "sort">;
+    original: Pick<typeof raw, "filter" | "sort"> | null;
   } | null>(null);
 
   const pendingPicks =
     picks &&
     !pending &&
-    picks.view === params.view &&
-    picks.columns === params.columns
+    picks.address.view === params.view &&
+    picks.address.columns === params.columns
       ? picks
       : null;
 
-  const columnsOnly =
-    pendingPicks?.defaults &&
-    pendingPicks.defaults.filter === params.filter &&
-    pendingPicks.defaults.sort === params.sort;
+  const original =
+    pendingPicks?.address.filter === params.filter &&
+    pendingPicks.address.sort === params.sort
+      ? pendingPicks.original
+      : null;
 
   const mergePicks = Boolean(
     pendingPicks && chosen?.definition && params.edited === "1",
   );
 
-  if (picks && (picks.view !== params.view || (query.data && !mergePicks))) {
+  if (
+    picks &&
+    (picks.address.view !== params.view || (query.data && !mergePicks))
+  ) {
     setPicks(null);
   }
 
@@ -165,11 +168,11 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   );
 
   const current =
-    fallback || ignoreCopy || (mergePicks && columnsOnly)
+    fallback || ignoreCopy || (mergePicks && original)
       ? {
           ...params,
-          filter: null,
-          sort: null,
+          filter: chosen?.isSystem ? (original?.filter ?? null) : null,
+          sort: chosen?.isSystem ? (original?.sort ?? null) : null,
           columns: null,
           after: fallback ? null : params.after,
         }
@@ -236,24 +239,16 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
 
   useEffect(() => {
     if (mergePicks && shown) {
-      const { filters, sort } = shown.definition;
+      const { filter, sort } = partyViewAddress(shown, state);
 
       correct({
-        filter: columnsOnly ? JSON.stringify(filters) : params.filter,
-        sort: columnsOnly ? `${sort[0].field}:${sort[0].dir}` : params.sort,
+        filter,
+        sort,
         columns: resolvedColumns,
         edited: changed && !shown.isSystem ? "1" : null,
       });
     }
-  }, [
-    shown,
-    mergePicks,
-    correct,
-    changed,
-    columnsOnly,
-    params,
-    resolvedColumns,
-  ]);
+  }, [shown, mergePicks, correct, changed, state, resolvedColumns]);
 
   const stateKey = [
     chosen?.id ?? "",
@@ -383,12 +378,11 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
 
       if (params.columns === null || pendingPicks) {
         setPicks({
-          view: params.view,
-          columns: selection,
-          defaults:
-            params.edited !== "1" || columnsOnly
-              ? { filter: address.filter, sort: address.sort }
-              : null,
+          address: { ...address, view: params.view, columns: selection },
+          original:
+            params.edited === "1"
+              ? original
+              : { filter: params.filter, sort: params.sort },
         });
       }
 
