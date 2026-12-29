@@ -1199,6 +1199,37 @@ describe("#2558 a file that is there", () => {
     },
   );
 
+  it("shows a stopped file as a draft that waits for another file, and asks no more", async () => {
+    const { reason: happened, nextStep } = OUTCOMES.rows_exceeded;
+    view = withFile(WAITING);
+    await open();
+    const status = () => document.querySelector("[data-status]")?.textContent;
+    expect(status()).toBe("Checking file");
+    await pass(5000);
+    expect(requests("GET")).toHaveLength(2);
+
+    view = withFile(
+      { ...WAITING, state: "stopped", advice: { happened, nextStep } },
+      { status: { code: "draft", label: "Draft" } },
+    );
+    await pass(5000);
+    expect(status()).toBe("Draft");
+    expect(screen.getByText(happened)).toBeDefined();
+    expect(screen.getByText(nextStep)).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeDefined();
+    expect(
+      within(
+        screen.getByRole("navigation", { name: "Steps of this import" }),
+      ).getAllByRole("listitem")[0]?.textContent,
+    ).toContain("Needs fixing");
+
+    const { length } = requests("GET");
+    await pass(60_000);
+    expect(requests("GET")).toHaveLength(length);
+  });
+
   it("shows what was read as soon as it is, and says so once", async () => {
     view = withFile(WAITING);
     await open();
