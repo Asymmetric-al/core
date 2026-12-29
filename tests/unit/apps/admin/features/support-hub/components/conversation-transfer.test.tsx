@@ -552,10 +552,9 @@ describe("a transfer whose answer was lost", () => {
     );
   });
 
-  it("does not accept a reopened conversation’s unfinished read from before the lost answer", async () => {
-    const { result, rerender, fetchSupport, detail, loseAnswer } =
-      openConversation();
-
+  async function reopenWithPendingRead(answer: Response) {
+    const view = openConversation();
+    const { result, rerender, fetchSupport, loseAnswer } = view;
     const old = pendingSupportResponse();
 
     act(() => result.current.transfer.mutate(input));
@@ -565,14 +564,34 @@ describe("a transfer whose answer was lost", () => {
     rerender(true);
     await waitFor(() => expect(fetchSupport.mock.calls.at(-1)?.[0]).toBe(base));
     await loseAnswer();
-    await act(async () =>
-      old.resolve(Response.json({ conversation: supportConversation })),
-    );
+    await act(async () => old.resolve(answer));
     await waitFor(() =>
       expect(
         fetchSupport.mock.calls.filter(([path]) => path === base),
       ).toHaveLength(2),
     );
+
+    return view;
+  }
+
+  it("holds a reopened conversation when a read started before the lost answer refuses access", async () => {
+    const { client, result, detail } = await reopenWithPendingRead(denied());
+
+    expect(client.getQueryData(detailRead.queryKey)).toBeUndefined();
+    expect(result.current.transfer.heldFor(input)).toBe(true);
+
+    await act(async () => detail.resolve(denied()));
+    await waitFor(() =>
+      expect(result.current.transfer.heldFor(input)).toBe(false),
+    );
+    expect(client.getQueryData(detailRead.queryKey)).toBeUndefined();
+  });
+
+  it("does not accept a reopened conversation’s unfinished read from before the lost answer", async () => {
+    const { result, detail } = await reopenWithPendingRead(
+      Response.json({ conversation: supportConversation }),
+    );
+
     expect(result.current.transfer.heldFor(input)).toBe(true);
 
     const updated = { ...supportConversation, subject: "Still in Support" };

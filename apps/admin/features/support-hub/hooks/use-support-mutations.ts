@@ -175,6 +175,7 @@ type SupportHolds = ReturnType<
 >;
 
 const watchedClients = new WeakSet<QueryClient>();
+const refusalStarted = new WeakMap<Query, number>();
 
 function inboxView(cache: QueryCache) {
   return cache.find({
@@ -183,7 +184,7 @@ function inboxView(cache: QueryCache) {
   });
 }
 
-function shownViews(cache: QueryCache, read: SupportRead): Query[] {
+function shownViews(cache: QueryCache, { read, since }: HeldRead): Query[] {
   return read.shownBy.flatMap((queryKey) => {
     const query = cache.find({ queryKey, exact: true });
 
@@ -192,7 +193,8 @@ function shownViews(cache: QueryCache, read: SupportRead): Query[] {
       query &&
       query !== inboxView(cache) &&
       query.state.data === undefined &&
-      readRefusalKind(query.state.error)
+      readRefusalKind(query.state.error) &&
+      (refusalStarted.get(query) ?? 0) > since
     ) {
       return [];
     }
@@ -225,7 +227,7 @@ function watchShownReads(
   const shown = new WeakMap<Query, number>();
 
   const readSince = (held: HeldRead) => {
-    const views = shownViews(cache, held.read);
+    const views = shownViews(cache, held);
 
     return (
       views.length > 0 &&
@@ -291,18 +293,28 @@ function watchShownReads(
     }
 
     if (action.type === "error") {
+      const ticket = started.get(query);
       started.delete(query);
 
-      if (readRefusalKind(query.state.error)) {
+      if (ticket !== undefined && readRefusalKind(query.state.error)) {
+        refusalStarted.set(query, ticket);
         releaseRead(
           (held) => Boolean(held.read.requireInbox) && concernsView(held),
         );
+      } else {
+        refusalStarted.delete(query);
       }
 
       return;
     }
 
-    if (action.type !== "success" || action.manual) {
+    if (action.type !== "success") {
+      return;
+    }
+
+    refusalStarted.delete(query);
+
+    if (action.manual) {
       return;
     }
 
@@ -315,7 +327,7 @@ function watchShownReads(
 
     shown.set(query, ticket);
     releaseRead((held) =>
-      shownViews(cache, held.read).some((view) => view === query),
+      shownViews(cache, held).some((view) => view === query),
     );
   });
 }
@@ -414,8 +426,9 @@ async function readHeld(
   const refetches = new Map<Query, Promise<boolean>>();
   const directReads = new Map<string, Promise<boolean>>();
 
-  const readOf = async (read: SupportRead): Promise<boolean> => {
-    const shown = shownViews(cache, read);
+  const readOf = async (held: HeldRead): Promise<boolean> => {
+    const { read } = held;
+    const shown = shownViews(cache, held);
 
     const views = shown.map((query) => {
       const refetch = refetches.get(query) ?? refetchShown(queryClient, query);
@@ -452,7 +465,7 @@ async function readHeld(
 
   const reads = Array.from(
     heldReads,
-    ([thing, held]) => [thing, held.read, readOf(held.read)] as const,
+    ([thing, held]) => [thing, held, readOf(held)] as const,
   );
 
   const answered = new Set<string>();
@@ -467,19 +480,19 @@ async function readHeld(
     notifyManager.schedule(resolve);
   });
 
-  for (const [thing, read] of reads) {
+  for (const [thing, held] of reads) {
     if (!answered.has(thing)) {
       continue;
     }
 
     const views = await Promise.all(
-      shownViews(cache, read).map(
+      shownViews(cache, held).map(
         (view) => refetches.get(view) ?? Promise.resolve(false),
       ),
     );
 
     if (views.every(Boolean)) {
-      dropClosedViews(cache, read);
+      dropClosedViews(cache, held.read);
     } else {
       answered.delete(thing);
     }
