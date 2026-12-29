@@ -33,18 +33,30 @@ function mapButtonAddresses(
     return layout;
   }
 
-  return layout.map((block: JsonBodyValue) => {
-    if (!isJsonBodyRecord(block)) {
-      return block;
+  function mapItem(item: JsonBodyValue): JsonBodyValue {
+    if (!isJsonBodyRecord(item)) {
+      return item;
     }
 
     const changed = BUTTON_ADDRESSES.flatMap((field) => {
-      const href = block[field];
+      const href = item[field];
 
       return isString(href) ? [[field, change(href)] as const] : [];
     });
 
-    return { ...block, ...Object.fromEntries(changed) };
+    return { ...item, ...Object.fromEntries(changed) };
+  }
+
+  return layout.map((block: JsonBodyValue) => {
+    if (
+      isJsonBodyRecord(block) &&
+      block.blockType === "cards" &&
+      isJsonBodyArray(block.items)
+    ) {
+      return { ...block, items: block.items.map(mapItem) };
+    }
+
+    return mapItem(block);
   });
 }
 

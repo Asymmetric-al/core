@@ -111,6 +111,18 @@ describe.skipIf(!ADMIN_URL)(
                 buttonLabel: "Give",
                 buttonHref: `/checkout?fund_id=${id.funds.open}`,
               },
+              {
+                blockType: "cards",
+                items: [
+                  {
+                    title: "More wells",
+                    text: "By the school",
+                    buttonLabel: "Help",
+                    buttonHref: `/checkout?fund_id=${id.funds.open}`,
+                  },
+                  { title: "News", text: "This week", buttonHref: "/wells" },
+                ],
+              },
             ],
           };
 
@@ -150,6 +162,21 @@ describe.skipIf(!ADMIN_URL)(
                 blocks: [
                   { buttonHref: "/wells" },
                   { buttonLabel: "Give", buttonHref: "" },
+                  {
+                    items: [
+                      {
+                        title: "More wells",
+                        text: "By the school",
+                        buttonLabel: "Help",
+                        buttonHref: "",
+                      },
+                      {
+                        title: "News",
+                        text: "This week",
+                        buttonHref: "/wells",
+                      },
+                    ],
+                  },
                 ],
               },
             },
