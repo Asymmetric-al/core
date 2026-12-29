@@ -564,72 +564,84 @@ describe("emergency review refresh (AL-3339)", () => {
     },
   );
 
-  it("keeps an open review dialog readable and submittable during a routine poll, then blocks if the reviewer returns to the tab", async () => {
+  async function returnDuringPoll(
+    event: "focus" | "reconnect" | "reconnect and focus",
+  ) {
     vi.useFakeTimers();
     answer(read, { reviews: [takenOver] });
     show(<EmergencyReviews />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    await advanceClock(1);
 
     press("Review access by Ode Outsider");
     const dialog = screen.getByRole("dialog");
     write("What did you find or do?", "I spoke with Ode.");
 
-    let polls = 0;
+    const submit = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Mark as reviewed",
+    });
+
     const poll = Promise.withResolvers<Response>();
-    answers.set(read, () => {
-      polls += 1;
-
-      return poll.promise;
-    });
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_001);
-    });
-
-    expect(polls).toBe(1);
-    expect(
-      within(dialog).queryByText("Checking for updated reviews…"),
-    ).toBeNull();
+    const pending = vi.fn(() => poll.promise);
+    answers.set(read, pending);
+    await advanceClock(60_001);
+    expect(pending).toHaveBeenCalledOnce();
     expect(dialog.textContent).toContain(
       "Review emergency access by Ode Outsider",
     );
     expect(dialog.textContent).toContain("They also took over this case");
-    expect(
-      within(dialog).getByRole<HTMLButtonElement>("button", {
-        name: "Mark as reviewed",
-      }).disabled,
-    ).toBe(false);
+    expect(screen.getByText(REASON)).toBeTruthy();
+    expect(submit.disabled).toBe(false);
 
-    comeBack();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    const refreshed = Promise.withResolvers<Response>();
+    const request = vi.fn(() => refreshed.promise);
+    answers.set(read, request);
 
-    expect(
-      within(dialog).getByText("Checking for updated reviews…"),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByRole<HTMLButtonElement>("button", {
-        name: "Mark as reviewed",
-      }).disabled,
-    ).toBe(true);
+    if (event === "focus") {
+      comeBack();
+    } else {
+      fireEvent(window, new Event("offline"));
+      fireEvent(window, new Event("online"));
+
+      if (event === "reconnect and focus") {
+        comeBack();
+      }
+    }
+
+    await advanceClock(1);
+    expect(dialog.textContent).toContain("Checking for updated reviews…");
+    expect(submit.disabled).toBe(true);
 
     poll.resolve(Response.json({ reviews: [takenOver] }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
+    await advanceClock(1);
+    expect.soft(request).toHaveBeenCalledOnce();
+    expect.soft(dialog.textContent).toContain("Checking for updated reviews…");
+    expect.soft(screen.queryByText(REASON)).toBeNull();
+    expect.soft(submit.disabled).toBe(true);
 
-    expect(
-      within(dialog).queryByText("Checking for updated reviews…"),
-    ).toBeNull();
-    expect(
-      within(dialog).getByRole<HTMLButtonElement>("button", {
-        name: "Mark as reviewed",
-      }).disabled,
-    ).toBe(false);
+    return { refreshed, dialog, submit };
+  }
+
+  it("keeps an open review dialog readable and submittable during a routine poll, then blocks if the reviewer returns to the tab", async () => {
+    const { refreshed, dialog, submit } = await returnDuringPoll("focus");
+    refreshed.resolve(Response.json({ reviews: [takenOver] }));
+    await advanceClock(1);
+    expect(getQueryClient().isFetching()).toBe(0);
+    expect(dialog.textContent).not.toContain("Checking for updated reviews…");
+    expect(screen.getByDisplayValue("I spoke with Ode.")).toBeTruthy();
+    expect(submit.disabled).toBe(false);
   });
+
+  it.each(["reconnect", "reconnect and focus"] as const)(
+    "requires one fresh read on %s before dismissing a withdrawn review",
+    async (event) => {
+      const { refreshed } = await returnDuringPoll(event);
+      refreshed.resolve(Response.json({ reviews: [] }));
+      await advanceClock(1);
+      expect(getQueryClient().isFetching()).toBe(0);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByText(REASON)).toBeNull();
+    },
+  );
 
   it("keeps the dialog Retry alert mounted and focused during a routine poll, then switches to checking when Retry is clicked", async () => {
     vi.useFakeTimers();

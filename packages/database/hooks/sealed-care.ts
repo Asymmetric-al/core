@@ -244,6 +244,12 @@ async function readReviews(signal: AbortSignal) {
   }
 }
 
+const ACTIVE_REVIEWS = {
+  queryKey: REVIEWS_KEY,
+  exact: true,
+  type: "active",
+} as const;
+
 const reviewReturns = new WeakMap<QueryClient, Set<() => void>>();
 
 function beginReturnRead(queryClient: QueryClient) {
@@ -253,15 +259,13 @@ function beginReturnRead(queryClient: QueryClient) {
 }
 
 function resumeReviewRead(queryClient: QueryClient) {
-  const reviews = {
-    queryKey: REVIEWS_KEY,
-    exact: true,
-    type: "active",
-  } as const;
-
-  runDetached(queryClient.cancelQueries({ ...reviews, fetchStatus: "paused" }));
+  runDetached(
+    queryClient.cancelQueries({ ...ACTIVE_REVIEWS, fetchStatus: "paused" }),
+  );
   beginReturnRead(queryClient);
-  runDetached(queryClient.refetchQueries(reviews, { cancelRefetch: false }));
+  runDetached(
+    queryClient.refetchQueries(ACTIVE_REVIEWS, { cancelRefetch: false }),
+  );
 }
 
 export function useEmergencyReviews({ polled }: { polled: boolean }) {
@@ -293,11 +297,17 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
     let deadline: ReturnType<typeof setTimeout> | undefined;
 
     const checkOnReturn = (active: boolean) => {
-      if (!active || deadline !== undefined) {
+      if (!active) {
         return;
       }
 
       setWaitingForReturn(true);
+      runDetached(queryClient.cancelQueries(ACTIVE_REVIEWS));
+
+      if (deadline !== undefined) {
+        return;
+      }
+
       deadline = setTimeout(() => {
         deadline = undefined;
 
