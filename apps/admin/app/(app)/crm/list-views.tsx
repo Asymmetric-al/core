@@ -508,6 +508,12 @@ export function ListViews({ model }: { model: ListViewsState }) {
           Changed
         </span>
       ) : null}
+      {model.linkEdits && canEditOwn ? (
+        <span role="status" className="text-sm text-muted-foreground">
+          Showing unsaved changes from the link. Save replaces what&apos;s in{" "}
+          {chosen?.name} now.
+        </span>
+      ) : null}
       {changed && canEditOwn ? (
         <Button
           ref={saveButton}

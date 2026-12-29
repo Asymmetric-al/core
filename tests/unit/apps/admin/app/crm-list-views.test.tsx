@@ -239,6 +239,51 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it.each([
+    ["?sort=createdAt:desc", "Active churches"],
+    ["?view=abc&columns=-email", "Active churches"],
+    ["?filter=broken", "Active churches"],
+    ["?email=ada@example.org", "My district"],
+    ["?q=Ada", "My district"],
+  ])(
+    "opens %s on %s without offering to overwrite a default",
+    async (searchParams, expected) => {
+      mountList({
+        searchParams,
+        preferences: async () => Response.json(baseChoices),
+      });
+      await screen.findByRole("button", { name: `List views: ${expected}` });
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      fireEvent.click(trigger());
+
+      const chosen = await screen.findByRole("menuitemradio", {
+        name: new RegExp(expected),
+      });
+
+      expect(chosen.getAttribute("aria-checked")).toBe("true");
+    },
+  );
+
+  it("warns before overwriting a saved view from a link until the first edit", async () => {
+    const warning =
+      "Showing unsaved changes from the link. Save replaces what's in My district now.";
+
+    const { travel } = mountList({
+      searchParams: `?view=${ownChurches.id}&edited=1&sort=name:asc`,
+      preferences: async () => Response.json(baseChoices),
+    });
+
+    await screen.findByText("Changed");
+    expect(screen.getByText(warning)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+    expect(screen.getByText("Changed")).toBeTruthy();
+    await travel("back");
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+
   it("clears the saved address and follows a newer version through edits, Back and Forward", async () => {
     const later = Promise.withResolvers<Response>();
     let wrote = false;
@@ -1342,7 +1387,7 @@ describe("CRM saved view repairs", () => {
       preferences: async () => Response.json(baseChoices),
     });
 
-    await screen.findByRole("button", { name: /List views.*My district/ });
+    await screen.findByRole("button", { name: /List views.*Active churches/ });
     await screen.findByText("Changed");
     expect(
       screen.queryByRole("button", { name: /Remove Status: Active/ }),

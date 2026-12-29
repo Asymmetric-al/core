@@ -234,6 +234,8 @@ export function resolvePartyView(
   data: PartyViewsResponse | undefined,
   requested: string | null,
   filterParam: string | null,
+  sortParam: string | null = null,
+  columnsParam: string | null = null,
 ) {
   const first = data?.views.find(
     (view): view is UsablePartyView =>
@@ -252,7 +254,11 @@ export function resolvePartyView(
   }
 
   const requestedId = z.guid().safeParse(requested).data;
-  const targetId = requestedId ?? data.defaultViewId;
+
+  const explicit =
+    filterParam !== null || sortParam !== null || columnsParam !== null;
+
+  const targetId = requestedId ?? (explicit ? first.id : data.defaultViewId);
   const found = data.views.find((view) => sameId(view.id, targetId));
   const filter = readFilterStatus(filterParam);
 

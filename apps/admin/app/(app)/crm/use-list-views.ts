@@ -51,6 +51,12 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   const { query, mutation, readCached } = useCrmPartyViews(tableId);
   const [raw, update] = useQueryStates(listParsers, { history: "push" });
 
+  const [linkId, setLinkId] = useState(raw.edited === "1" ? raw.view : null);
+
+  if (linkId && !sameId(raw.view, linkId)) {
+    setLinkId(null);
+  }
+
   const [correction, setCorrection] = useState<{
     source: typeof raw;
     patch: Partial<typeof raw>;
@@ -72,6 +78,10 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     next: Partial<typeof raw>,
     options?: Parameters<typeof update>[1],
   ) {
+    if (linkId && ("view" in next || "filter" in next || "columns" in next)) {
+      setLinkId(null);
+    }
+
     return update({ ...pending, ...next }, options);
   }
 
@@ -89,6 +99,8 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     query.data,
     params.view,
     params.filter,
+    params.sort,
+    params.columns,
   );
 
   const ignoreCopy = Boolean(
@@ -181,6 +193,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
 
   function clearEdited() {
     if (mounted.current && (params.edited === "1" || params.columns !== null)) {
+      setLinkId(null);
       correct({ edited: null, columns: null });
     }
   }
@@ -306,6 +319,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     readCached,
     state,
     changed,
+    linkEdits: changed && sameId(chosen?.id, linkId),
     definition,
     stateKey,
     notice,
