@@ -140,6 +140,16 @@ describe("FR-88: what a retry leaves behind", () => {
     expect(versions()).toEqual(["2"]);
   });
 
+  it("tells the bar of a published page that a draft is newer now", async () => {
+    await openStudioEditor({ isPublished: true });
+    network.answers.push(failed(503));
+    await typeUntilSaved(network, "One");
+    expect(screen.queryByText("Revert unavailable")).toBeNull();
+    await pass(5100);
+    expect(titles()).toEqual(["One", "One"]);
+    expect(screen.getByText("Revert unavailable")).toBeTruthy();
+  });
+
   it.each([
     ["waits for an invalid field the person can see", true, 1],
     ["goes on past an invalid field a condition hides", false, 2],
