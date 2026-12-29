@@ -1,6 +1,6 @@
 import { rememberCrmRecord } from "@asym/database/hooks";
 import type { MouseEvent } from "react";
-import { workersHref } from "@/features/mission-control/workers/worker-view";
+import { workersHref } from "../../../features/mission-control/workers/worker-view";
 
 export type CrmRecordTarget = {
   id: string;

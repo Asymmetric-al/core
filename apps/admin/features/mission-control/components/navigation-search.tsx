@@ -40,7 +40,7 @@ import {
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { crmRecordHref } from "@/app/(app)/crm/record-destination";
+import { crmRecordHref } from "../../../app/(app)/crm/record-destination";
 import {
   ALL_TIME_PERIOD,
   RESTRICTION_CLASS_LABELS,
