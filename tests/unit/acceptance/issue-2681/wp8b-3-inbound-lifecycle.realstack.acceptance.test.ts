@@ -3376,7 +3376,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function sharedRoute() {
       const { mail, router } = await routable(active);
-      const { session } = await routingAgent(mail.id);
+      const { session, context } = await routingAgent(mail.id);
       const first = `inbox-${active}`;
       const second = `second-${active}`;
       await db.query(
@@ -3407,7 +3407,101 @@ describe.skipIf(!ADMIN_URL)(
         return readRow(saved.data);
       };
 
-      return { mail, router, first, second, save };
+      return { mail, router, first, second, save, context };
+    }
+
+    const waitingBehind = async (waiting: number) => {
+      await vi.waitFor(
+        async () => {
+          const blocked = await db.query(
+            `WITH RECURSIVE blocked(pid) AS (
+               SELECT pg_backend_pid()
+               UNION
+               SELECT l.pid FROM pg_catalog.pg_locks AS l
+               JOIN blocked b ON b.pid = ANY(pg_catalog.pg_blocking_pids(l.pid))
+               WHERE NOT l.granted
+             )
+             SELECT count(*)::int AS waiting FROM blocked WHERE pid <> pg_backend_pid()`,
+          );
+
+          expect(blocked.rows).toEqual([{ waiting }]);
+        },
+        { timeout: 10_000 },
+      );
+    };
+
+    const deliveredInboxes = async () =>
+      (
+        await db.query(
+          "SELECT inbox_id FROM public.support_conversations WHERE tenant_id = $1",
+          [active],
+        )
+      ).rows;
+
+    async function domainDefaultDelivery(path: "new" | "re-enabled") {
+      const { mail, router, first, second, save, context } =
+        await sharedRoute();
+
+      await db.query(
+        "UPDATE public.support_inboxes SET inbound_address = $3 WHERE tenant_id = $1 AND id = $2",
+        [active, first, `direct@${active}.example`],
+      );
+      await webhook(mail);
+      await pendingReviewFor(requiredFixture(sent()[0]));
+      const original = await save(first, mail.id, "domain_default");
+      await scan();
+
+      const delivery = requiredFixture(
+        sent().find(
+          (event) =>
+            event.dispatchRequestId === readRowId(original.primary_request),
+        ),
+      );
+
+      const other = await store(active);
+
+      const disabled = await db.query(
+        "INSERT INTO public.support_inbound_routes(tenant_id, scope, match_value, inbox_id, is_active, disabled_at) VALUES ($1, 'recipient', $2, $3, false, now()) RETURNING id",
+        [active, mail.recipient, second],
+      );
+
+      const admin = await humanContext(db, await caller(db, active, "admin"));
+
+      const change = (on: Client) =>
+        path === "new"
+          ? asHumanInTx(
+              on,
+              context,
+              "SELECT public.support_save_inbound_route_and_resume($1, $2, $3, 'recipient', $4)",
+              [active, other.id, second, mail.recipient],
+            )
+          : asHumanInTx(
+              on,
+              admin,
+              "SELECT public.support_update_inbound_route($1, $2, NULL, true)",
+              [active, readRowId(disabled.rows[0])],
+            );
+
+      const restore = async () => {
+        await clearSupport(active);
+        await db.query(
+          "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
+          [active],
+        );
+        await db.query(
+          "UPDATE public.support_inboxes SET inbound_address = $3 WHERE tenant_id = $1 AND id = $2",
+          [active, first, mail.recipient],
+        );
+      };
+
+      wire.route.mockImplementation(router.routeInboundToSupportHub);
+      wire.decide.mockResolvedValueOnce({
+        kind: "inbox",
+        inboxId: first,
+        source: "domain_default",
+      });
+
+      return { first, second, delivery, change, restore };
     }
 
     async function saveBeforeAdminRedirect(
@@ -3646,6 +3740,85 @@ describe.skipIf(!ADMIN_URL)(
       }),
     );
 
+    it.each(["new", "re-enabled"] as const)(
+      "a %s recipient route waits for a delivery that has already checked the routes",
+      tracked(async (path) => {
+        const { first, delivery, change, restore } =
+          await domainDefaultDelivery(path);
+
+        const editor = new Client({ connectionString: replay.url });
+        await editor.connect();
+        await db.query("BEGIN");
+        await db.query("LOCK TABLE public.support_messages IN SHARE MODE");
+        const delivering = work(delivery);
+        let changing: Promise<unknown> = Promise.resolve();
+
+        try {
+          await waitingBehind(1);
+          await editor.query("BEGIN");
+          changing = change(editor);
+          await waitingBehind(2);
+          await db.query("COMMIT");
+          expect((await delivering).result).toMatchObject({
+            routing: { status: "routed" },
+          });
+          await changing;
+          await editor.query("COMMIT");
+          await expect(deliveredInboxes()).resolves.toEqual([
+            { inbox_id: first },
+          ]);
+        } finally {
+          await db.query("ROLLBACK");
+          await Promise.allSettled([delivering, changing]);
+          await editor.end();
+          await restore();
+        }
+      }),
+    );
+
+    it.each(["new", "re-enabled"] as const)(
+      "a delivery waits for a %s recipient route and then reaches its inbox",
+      tracked(async (path) => {
+        const { second, delivery, change, restore } =
+          await domainDefaultDelivery(path);
+
+        await db.query("BEGIN");
+        await change(db);
+        const delivering = work(delivery);
+
+        try {
+          await waitingBehind(1);
+          await db.query("COMMIT");
+          expect((await delivering).error).toMatchObject({
+            message: "inbound_routing_failed",
+          });
+          expect(transportFailures.splice(0)).toMatchObject([
+            { code: "40001", message: "inbound_saved_route_changed" },
+          ]);
+          await expect(supportRows(active)).resolves.toEqual({
+            messages: 0,
+            conversations: 0,
+          });
+
+          wire.decide.mockResolvedValueOnce({
+            kind: "inbox",
+            inboxId: second,
+            source: "saved_route",
+          });
+          expect((await work(delivery)).result).toMatchObject({
+            routing: { status: "routed" },
+          });
+          await expect(deliveredInboxes()).resolves.toEqual([
+            { inbox_id: second },
+          ]);
+        } finally {
+          await db.query("ROLLBACK");
+          await Promise.allSettled([delivering]);
+          await restore();
+        }
+      }),
+    );
+
     it(
       "the same inbox keeps a stopped dispatch after another message moves the route away and back",
       tracked(async () => {
@@ -3745,23 +3918,7 @@ describe.skipIf(!ADMIN_URL)(
         const saves = Promise.all([save(left, mail.id), save(right, other.id)]);
 
         try {
-          await vi.waitFor(
-            async () => {
-              const waiting = await db.query(
-                `WITH RECURSIVE blocked(pid) AS (
-                   SELECT pg_backend_pid()
-                   UNION
-                   SELECT l.pid FROM pg_catalog.pg_locks AS l
-                   JOIN blocked b ON b.pid = ANY(pg_catalog.pg_blocking_pids(l.pid))
-                   WHERE NOT l.granted
-                 )
-                 SELECT count(*)::int AS waiting FROM blocked WHERE pid <> pg_backend_pid()`,
-              );
-
-              expect(waiting.rows).toEqual([{ waiting: 2 }]);
-            },
-            { timeout: 10_000 },
-          );
+          await waitingBehind(2);
           await db.query("COMMIT");
           const results = await saves;
           expect(results.map((result) => result.error)).toEqual([null, null]);

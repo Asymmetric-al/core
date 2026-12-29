@@ -72,6 +72,16 @@ BEGIN
   FOR target, needle, replacement IN
     VALUES
       ('tenant_guard.support_update_inbound_route(uuid,uuid,text,boolean)'::regprocedure,
+       $before$  -- Wait for deliveries that have already checked the active routes.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('support.inbound-route-save/' || v_ctx.tenant_id::text, 0)
+  );
+
+  v_now := pg_catalog.now();
+  UPDATE public.support_inbound_routes AS r$before$,
+       $after$  v_now := pg_catalog.now();
+  UPDATE public.support_inbound_routes AS r$after$),
+      ('tenant_guard.support_update_inbound_route(uuid,uuid,text,boolean)'::regprocedure,
        $before$  INSERT INTO public.support_audit_log (tenant_id, actor_profile_id, created_at, verb, body, metadata)
   VALUES (
     v_ctx.tenant_id,
