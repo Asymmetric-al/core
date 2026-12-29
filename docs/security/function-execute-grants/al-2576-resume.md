@@ -3,6 +3,7 @@
 | Function                                                                                                                | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.guard_imports_migration_import()`                                                                              | INVOKER  | `postgres` (owner)                      |
+| `private.imports_deletion_rule_version()`                                                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `public.resume_data_import(uuid, uuid, uuid, integer, jsonb)`                                                           | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[])`                                         | DEFINER  | `tenant_guard` (owner)                  |
 | `tenant_guard.give_up_import(uuid, uuid, bigint)`                                                                       | DEFINER  | `tenant_guard` (owner), `service_role`  |

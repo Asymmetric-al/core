@@ -2,6 +2,8 @@
 -- delivery and an attributed step for each staff resume. Lock the ministry
 -- and assignment, the import, then its heavy-job slot. A sweep rechecks the
 -- same import under its row lock. Worker request and lease locks stay first.
+-- The open duplicate filing check now follows the resumed request. Rule version 9
+-- puts affected retention classes back into report-only mode until reviewed.
 -- EXPAND-EXCEPTION: extend the import step CHECK and replace the status transition trigger in this transaction. The existing guard still enforces every old transition. Default grants on the two new functions are cleared before granting the human role. issue=AL-2576
 -- Recovery. A second run stops at ADD COLUMN resumed_by (42701) and rolls back.
 -- The following read-only check is true after commit:
@@ -1779,5 +1781,14 @@ ALTER FUNCTION public.resume_data_import(uuid, uuid, uuid, integer, jsonb) OWNER
 REVOKE ALL ON FUNCTION public.resume_data_import(uuid, uuid, uuid, integer, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.resume_data_import(uuid, uuid, uuid, integer, jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+ RETURNS integer
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  SELECT 9;
+$function$;
 
 COMMIT;

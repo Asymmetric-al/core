@@ -1529,4 +1529,13 @@ ALTER TABLE public.imports_migration_imports
   DROP COLUMN resume_first_chunk,
   DROP COLUMN resumed_by;
 
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+ RETURNS integer
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  SELECT 8;
+$function$;
+
 COMMIT;
