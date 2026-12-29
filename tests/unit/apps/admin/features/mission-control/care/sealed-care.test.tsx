@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { invalidateAdminSurfaceQuery } from "@asym/database/query-keys";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   act,
@@ -1217,46 +1218,68 @@ describe("emergency access to review (AL-2899)", () => {
     },
   );
 
-  it("blocks submit while refocus rereads, then keeps confirming only the version the dialog showed", async () => {
-    answer(read, { reviews: [participant] });
-    answer(send, CHANGED, 409);
-    show(<EmergencyReviews caseId={CASE} />);
-    await screen.findByText(REASON);
-    press("Review access by Ode Outsider");
-    const dialog = await screen.findByRole("dialog");
-    write("What did you find or do?", "I spoke with Ode.");
+  it.each(["refocus", "invalidation"])(
+    "blocks submit while %s rereads, then keeps confirming only the version the dialog showed",
+    async (trigger) => {
+      answer(read, { reviews: [participant] });
+      answer(send, CHANGED, 409);
+      show(<EmergencyReviews caseId={CASE} />);
+      await screen.findByText(REASON);
+      press("Review access by Ode Outsider");
+      const dialog = await screen.findByRole("dialog");
+      write("What did you find or do?", "I spoke with Ode.");
 
-    const reread = Promise.withResolvers<Response>();
-    answers.set(read, () => reread.promise);
-    comeBack();
+      const reread = Promise.withResolvers<Response>();
+      answers.set(read, () => reread.promise);
 
-    const submit = screen.getByRole<HTMLButtonElement>("button", {
-      name: "Mark as reviewed",
-    });
+      const submit = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Mark as reviewed",
+      });
 
-    await waitFor(() => expect(submit.disabled).toBe(true));
-    assert.isNotNull(submit.form);
-    fireEvent.submit(submit.form);
-    expect(sent).not.toHaveBeenCalled();
+      const { form } = submit;
+      assert.isNotNull(form);
 
-    reread.resolve(Response.json({ reviews: [takenOver] }));
-    await screen.findByText(/They also took over this case/);
-    expect(dialog.textContent).not.toContain("took over this case");
-    expect(submit.disabled).toBe(false);
+      let refresh = Promise.resolve();
 
-    answer(read, { reviews: [takenOver] });
-    press("Mark as reviewed");
-    await within(dialog).findByText("This changed. Read it again.");
-    expect(dialog.textContent).toContain("They also took over this case");
-    answer(send, { changed: true });
-    answer(read, { reviews: [] });
-    press("Mark as reviewed");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(sent.mock.calls).toEqual([
-      [send, { note: "I spoke with Ode.", sawTakeOver: false }],
-      [send, { note: "I spoke with Ode.", sawTakeOver: true }],
-    ]);
-  });
+      if (trigger === "invalidation") {
+        act(() => {
+          refresh = invalidateAdminSurfaceQuery(getQueryClient(), "sealedCare");
+        });
+      } else {
+        comeBack();
+        await within(dialog).findByText("Checking for updated reviews…");
+      }
+
+      expect.soft(submit.disabled).toBe(true);
+      expect.soft(document.body.textContent).not.toContain(REASON);
+      expect.soft(document.body.textContent).not.toMatch(/Ode Outsider|Loss/);
+      await act(async () => {
+        fireEvent.submit(form);
+      });
+      expect(sent).not.toHaveBeenCalled();
+
+      await act(async () => {
+        reread.resolve(Response.json({ reviews: [takenOver] }));
+        await refresh;
+      });
+      await screen.findByText(/They also took over this case/);
+      expect(dialog.textContent).not.toContain("took over this case");
+      expect(submit.disabled).toBe(false);
+
+      answer(read, { reviews: [takenOver] });
+      press("Mark as reviewed");
+      await within(dialog).findByText("This changed. Read it again.");
+      expect(dialog.textContent).toContain("They also took over this case");
+      answer(send, { changed: true });
+      answer(read, { reviews: [] });
+      press("Mark as reviewed");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(sent.mock.calls).toEqual([
+        [send, { note: "I spoke with Ode.", sawTakeOver: false }],
+        [send, { note: "I spoke with Ode.", sawTakeOver: true }],
+      ]);
+    },
+  );
 
   it("keeps the note and shows the take-over when the use changed since a participant read it", async () => {
     const dialog = await openReviewBeforeConflict();
@@ -1500,47 +1523,82 @@ describe("emergency access to review (AL-2899)", () => {
     await waitFor(() => expect(document.activeElement).toBe(refusedTryAgain));
   });
 
-  it("keeps waiting reviews readable and case-link focus intact during a routine 60-second poll", async () => {
-    vi.useFakeTimers();
+  it("hides earlier reviews immediately when sealed care is invalidated until the refresh finishes", async () => {
     answer(read, { reviews: [takenOver] });
     show(<EmergencyReviews />);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
+    await screen.findByText(REASON);
+
+    const reread = Promise.withResolvers<Response>();
+    answers.set(read, () => reread.promise);
+    let refresh = Promise.resolve();
+    act(() => {
+      refresh = invalidateAdminSurfaceQuery(getQueryClient(), "sealedCare");
     });
 
-    const link = screen.getByRole("link", { name: "Loss" });
-    link.focus();
-
-    let polls = 0;
-    const poll = Promise.withResolvers<Response>();
-    answers.set(read, () => {
-      polls += 1;
-
-      return poll.promise;
-    });
+    expect(screen.queryByText(REASON)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Loss" })).toBeNull();
+    expect(screen.getByText("Checking for updated reviews…")).toBeTruthy();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_001);
+      const updated = { ...review, reason: "New reason" };
+      reread.resolve(Response.json({ reviews: [updated] }));
+      await refresh;
     });
-
-    expect(polls).toBe(1);
+    await screen.findByText("New reason");
+    expect(screen.queryByText(REASON)).toBeNull();
     expect(screen.queryByText("Checking for updated reviews…")).toBeNull();
-    expect(screen.getByText(REASON)).toBeTruthy();
-    expect(screen.getByText(/They also took over this case/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Loss" })).toBe(link);
-    expect(
-      screen.getByRole<HTMLButtonElement>("button", {
-        name: "Review access by Ode Outsider",
-      }).disabled,
-    ).toBe(false);
-    expect(document.activeElement).toBe(link);
-
-    poll.resolve(Response.json({ reviews: [takenOver] }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(document.activeElement).toBe(link);
   });
+
+  it.each(["initial load", "instant refresh"])(
+    "keeps waiting reviews readable and case-link focus intact during a routine 60-second poll after %s",
+    async (after) => {
+      vi.useFakeTimers();
+      answer(read, { reviews: [takenOver] });
+      show(<EmergencyReviews />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      if (after === "instant refresh") {
+        await act(async () => {
+          await invalidateAdminSurfaceQuery(getQueryClient(), "sealedCare");
+        });
+      }
+
+      const link = screen.getByRole("link", { name: "Loss" });
+      link.focus();
+
+      let polls = 0;
+      const poll = Promise.withResolvers<Response>();
+      answers.set(read, () => {
+        polls += 1;
+
+        return poll.promise;
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_001);
+      });
+
+      expect(polls).toBe(1);
+      expect(screen.queryByText("Checking for updated reviews…")).toBeNull();
+      expect(screen.getByText(REASON)).toBeTruthy();
+      expect(screen.getByText(/They also took over this case/)).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Loss" })).toBe(link);
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: "Review access by Ode Outsider",
+        }).disabled,
+      ).toBe(false);
+      expect(document.activeElement).toBe(link);
+
+      poll.resolve(Response.json({ reviews: [takenOver] }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(document.activeElement).toBe(link);
+    },
+  );
 
   it("keeps an open review dialog readable and submittable during a routine poll, then blocks if the reviewer returns to the tab", async () => {
     vi.useFakeTimers();

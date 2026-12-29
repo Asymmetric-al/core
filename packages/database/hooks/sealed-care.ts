@@ -2,7 +2,6 @@
 
 import {
   focusManager,
-  hashKey,
   onlineManager,
   useInfiniteQuery,
   useMutation,
@@ -214,7 +213,6 @@ export function useSealedCarePeople(caseId: string) {
 }
 
 const REVIEWS_KEY = sealedKey("reviews");
-const REVIEWS_HASH = hashKey(REVIEWS_KEY);
 const REVIEWS_INTERVAL_MS = 60_000;
 const REVIEWS_TIMEOUT_MS = 10_000;
 
@@ -245,10 +243,7 @@ async function readReviews(signal: AbortSignal) {
 export function useEmergencyReviews({ polled }: { polled: boolean }) {
   const queryClient = useQueryClient();
 
-  const [checkState, setCheckState] = useState({
-    checking: true,
-    seenFetching: false,
-  });
+  const [checking, setChecking] = useState(true);
 
   const query = useQuery({
     ...useSealedCareRead(REVIEWS_KEY),
@@ -259,62 +254,49 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
 
   const isFetching = query.fetchStatus !== "idle";
 
-  if (isFetching && !checkState.seenFetching) {
-    setCheckState((previous) => ({ ...previous, seenFetching: true }));
-  } else if (!isFetching && checkState.seenFetching) {
-    setCheckState({ checking: false, seenFetching: false });
-  }
-
-  const markChecking = useCallback(() => {
-    const active =
-      queryClient.getQueryState(REVIEWS_KEY)?.fetchStatus !== "idle";
-
-    setCheckState({ checking: true, seenFetching: active });
-  }, [queryClient]);
-
   useEffect(() => {
-    const stops: (() => void)[] = [];
+    const checkOnReturn = (active: boolean) => {
+      if (active) {
+        setChecking(true);
+      }
+    };
 
-    if (polled) {
-      stops.push(
-        focusManager.subscribe((focused) => {
-          if (focused) {
-            markChecking();
-          }
-        }),
-        onlineManager.subscribe((online) => {
-          if (online) {
-            markChecking();
-          }
-        }),
-        queryClient.getQueryCache().subscribe((event) => {
-          if (
-            event.type === "updated" &&
-            event.action.type === "invalidate" &&
-            event.query.queryHash === REVIEWS_HASH
-          ) {
-            markChecking();
-          }
-        }),
-      );
-    }
+    const stops = [
+      focusManager.subscribe(checkOnReturn),
+      onlineManager.subscribe(checkOnReturn),
+      queryClient.getQueryCache().subscribe((event) => {
+        if (
+          event.type !== "updated" ||
+          event.query.queryHash !==
+            queryClient.defaultQueryOptions({ queryKey: REVIEWS_KEY }).queryHash
+        ) {
+          return;
+        }
+
+        if (event.action.type === "invalidate") {
+          setChecking(true);
+        } else if (event.query.state.fetchStatus === "idle") {
+          setChecking(false);
+        }
+      }),
+    ];
 
     return () => {
       for (const stop of stops) {
         stop();
       }
     };
-  }, [markChecking, polled, queryClient]);
+  }, [queryClient]);
 
   const { refetch: refetchQuery } = query;
 
   const refetch: typeof query.refetch = useCallback(
     (options) => {
-      markChecking();
+      setChecking(true);
 
       return refetchQuery(options);
     },
-    [markChecking, refetchQuery],
+    [refetchQuery],
   );
 
   return {
@@ -323,7 +305,7 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
     isFetching: query.isFetching,
     isPending: query.isPending,
     refetch,
-    isChecking: isFetching && (!polled || checkState.checking),
+    isChecking: isFetching && (!polled || checking),
   };
 }
 
