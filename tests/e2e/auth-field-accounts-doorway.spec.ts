@@ -24,6 +24,10 @@ const PEOPLE = `${API}/people`;
 const OWN_SUPPORT = "/api/missionary/support";
 const missionaryURL = `http://localhost:${authMailPorts().missionary}`;
 const OWN_NOT_STARTED = "Your support account hasn’t started yet";
+
+const UNCHANGED =
+  "Responsibilities and notification preferences stay the same.";
+
 const SUPPORT_SOURCES = `${API}/support-sources`;
 
 const TABLES = [
@@ -679,6 +683,7 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
     await mayUse.focus();
     await page.keyboard.press("Space");
     await expect(mayUse).toBeChecked();
+    await expect(form.getByText(UNCHANGED)).toBeVisible();
     await expect(
       form.getByText("No balance moves. No closed history changes."),
     ).toBeVisible();
@@ -764,6 +769,7 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
     await expect(
       panel.getByText("Ending this doesn’t change what they can see."),
     ).toBeVisible();
+    await expect(panel.getByText(UNCHANGED)).toBeVisible();
     await expectFitsAndAccessible(page);
     await capture(page, "people-end-320");
     await panel
@@ -774,6 +780,7 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
       .getByRole("form")
       .getByRole("button", { name: "Withdraw access", exact: true });
 
+    await expect(panel.getByRole("form").getByText(UNCHANGED)).toBeVisible();
     await withdraw.click();
     await confirmIdentity(page, finance);
     await withdraw.click();

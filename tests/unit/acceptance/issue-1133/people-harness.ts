@@ -139,11 +139,13 @@ export const ending = (
 export const withdrawing = (
   supportAssignmentId: string,
   membershipId: string,
+  grantVersion: string,
   changes: JsonObject = {},
 ) => ({
   action: "withdraw_access",
   supportAssignmentId,
   membershipId,
+  grantVersion,
   commandId: randomUUID(),
   ...changes,
 });

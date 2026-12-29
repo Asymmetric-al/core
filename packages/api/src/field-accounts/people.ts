@@ -26,6 +26,8 @@ const CONFLICTS: Record<SupportPersonConflict, string> = {
     "This person already has an association in that time. End it first, or start the new one after it ends.",
   already_ended:
     "This association already ends by then. An end can only be moved to an earlier time. Nothing changed.",
+  grant_changed:
+    "Access changed. Cancel and review the latest access before trying again.",
 };
 
 const NOT_FOUND =

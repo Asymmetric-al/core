@@ -125,7 +125,7 @@ export type SupportPersonChange = { supportAssignmentId: string } & (
       reason: SupportAssociationEndReason;
       endsAt?: string | undefined;
     }
-  | { action: "withdraw_access"; membershipId: string }
+  | { action: "withdraw_access"; membershipId: string; grantVersion: string }
 );
 
 export function saveSupportPerson(

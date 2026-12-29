@@ -135,6 +135,25 @@ const peopleOf = async (
 const ownOf = async (db: Database, who: FieldAccountCaller) =>
   await fieldAccountsFor(db, who).service.listOwnSupportAccounts();
 
+async function reviewedGrant(
+  db: Database,
+  finance: FieldAccountCaller,
+  support: string,
+  membership: string,
+) {
+  const page = await peopleOf(db, finance, support);
+
+  const grant = page.people
+    .flatMap((listed) => listed.access)
+    .find((entry) => entry.membershipId === membership);
+
+  if (!grant) {
+    throw new Error("Expected a visible grant");
+  }
+
+  return grant.grantVersion;
+}
+
 const committed = async <T>(db: Database, run: () => Promise<T>) => {
   await db.query("BEGIN");
 
@@ -346,6 +365,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const grant = (who: { assignment: string }) => ({
           membershipId: who.assignment,
+          grantVersion: ANY_ID,
           grantedAt: ANY_TIME,
         });
 
@@ -538,6 +558,136 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("refuses a stale withdrawal when finance replaces the reviewed grant", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const who = await missionary(db, org);
+        await save(db, org.finance, adding(org.x, who.worker));
+
+        const version = await reviewedGrant(
+          db,
+          org.finance,
+          org.x,
+          who.assignment,
+        );
+
+        const old = withdrawing(org.x, who.assignment, version);
+        const colleague = await staff(db, org, "finance");
+        await grantAllEntities(db, colleague);
+        const first = withdrawing(org.x, who.assignment, version);
+        await expect(save(db, colleague, first)).resolves.toMatchObject({
+          outcome: "applied",
+          access: "withdrawn",
+        });
+        await expect(
+          save(db, colleague, adding(org.x, who.worker, { associate: false })),
+        ).resolves.toMatchObject({ access: "given" });
+
+        const replacement = await reviewedGrant(
+          db,
+          org.finance,
+          org.x,
+          who.assignment,
+        );
+
+        expect(replacement).not.toBe(version);
+        const before = await effectsOf(db, [org.tenant]);
+        signIn(org.finance);
+        const stale = await send(old);
+        expect(stale.status).toBe(409);
+        await expect(stale.json()).resolves.toMatchObject({
+          code: "grant_changed",
+          error:
+            "Access changed. Cancel and review the latest access before trying again.",
+        });
+        await expect(save(db, colleague, first)).resolves.toMatchObject({
+          outcome: "exact_replay",
+          access: "withdrawn",
+        });
+        await expect(
+          save(db, colleague, { ...first, grantVersion: replacement }),
+        ).resolves.toEqual({
+          outcome: "semantic_conflict",
+          reason: "command_reused",
+        });
+
+        for (const grantVersion of [null, "wrong", 1]) {
+          await expect(
+            save(db, org.finance, { ...old, grantVersion }),
+          ).resolves.toEqual({
+            outcome: "invalid",
+          });
+        }
+
+        await expect(
+          save(db, org.finance, {
+            action: "withdraw_access",
+            supportAssignmentId: org.x,
+            membershipId: who.assignment,
+            commandId: randomUUID(),
+          }),
+        ).resolves.toEqual({ outcome: "invalid" });
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(before);
+        await expect(ownOf(db, who)).resolves.toMatchObject({
+          outcome: "found",
+        });
+        await expect(
+          save(
+            db,
+            org.finance,
+            withdrawing(org.x, who.assignment, replacement),
+          ),
+        ).resolves.toMatchObject({ access: "withdrawn" });
+        await expect(ownOf(db, who)).resolves.toEqual(NOT_FOUND);
+      });
+    });
+
+    it("limits the view to one live account without identifying several accounts in the same currency", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const who = await missionary(db, org);
+        await save(db, org.finance, adding(org.x, who.worker));
+
+        const visible = {
+          outcome: "found",
+          answer: {
+            state: "found",
+            accounts: [{ legalEntityName: "Quiet Org Inc.", currency: "usd" }],
+          },
+        };
+
+        await expect(ownOf(db, who)).resolves.toMatchObject(visible);
+        await save(db, org.finance, adding(org.y, who.worker));
+        await expect(
+          asCaller(db, who, OWN_READ, [org.tenant]),
+        ).resolves.toMatchObject({
+          rows: [{ r: { outcome: "multiple" } }],
+        });
+        await expect(ownOf(db, who)).resolves.toEqual({
+          outcome: "found",
+          answer: { state: "multiple" },
+        });
+        signInMissionary(who);
+        const response = await readOwn();
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        await expect(response.json()).resolves.toEqual({ state: "multiple" });
+
+        const version = await reviewedGrant(
+          db,
+          org.finance,
+          org.y,
+          who.assignment,
+        );
+
+        await save(
+          db,
+          org.finance,
+          withdrawing(org.y, who.assignment, version),
+        );
+        await expect(ownOf(db, who)).resolves.toMatchObject(visible);
+      });
+    });
+
     it("keeps access when an association ends, and an association when access is withdrawn", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
@@ -570,7 +720,15 @@ describe.skipIf(!ADMIN_URL)(
           adding(org.x, who.worker, { giveAccess: false }),
         );
         await expect(
-          save(db, org.finance, withdrawing(org.x, who.assignment)),
+          save(
+            db,
+            org.finance,
+            withdrawing(
+              org.x,
+              who.assignment,
+              listed?.access[0]?.grantVersion ?? "",
+            ),
+          ),
         ).resolves.toEqual({
           outcome: "applied",
           association: "unchanged",
@@ -1203,7 +1361,7 @@ describe.skipIf(!ADMIN_URL)(
           save(
             db,
             org.finance,
-            withdrawing(org.x, who.assignment, {
+            withdrawing(org.x, who.assignment, randomUUID(), {
               commandId: command.commandId,
             }),
           ),
@@ -1312,9 +1470,9 @@ describe.skipIf(!ADMIN_URL)(
           ending(org.x, participant),
           ending(foreign.x, participant),
           ending(org.x, randomUUID()),
-          withdrawing(org.x, stranger.assignment),
-          withdrawing(foreign.x, stranger.assignment),
-          withdrawing(org.x, who.assignment),
+          withdrawing(org.x, stranger.assignment, randomUUID()),
+          withdrawing(foreign.x, stranger.assignment, randomUUID()),
+          withdrawing(org.x, who.assignment, randomUUID()),
           { ...adding(org.x, who.worker), tenantId: foreign.tenant },
           { ...adding(org.x, who.worker), legalEntityId: foreign.entity },
           { ...adding(org.x, who.worker), action: "remove" },
@@ -1425,6 +1583,18 @@ describe.skipIf(!ADMIN_URL)(
             action: "withdraw_access",
             support_assignment_id: org.x,
             membership_id: null,
+            grant_version: randomUUID(),
+          },
+          {
+            action: "withdraw_access",
+            support_assignment_id: org.x,
+            membership_id: id,
+          },
+          {
+            action: "withdraw_access",
+            support_assignment_id: org.x,
+            membership_id: id,
+            grant_version: "invalid",
           },
         ]) {
           await expect(
@@ -1515,7 +1685,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const body of [
           adding(org.x, who.worker),
           adding(org.x, who.worker, { associate: false }),
-          withdrawing(org.x, who.assignment),
+          withdrawing(org.x, who.assignment, randomUUID()),
         ]) {
           await expect(save(db, org.finance, body)).resolves.toMatchObject({
             outcome: "unavailable",
@@ -1963,6 +2133,8 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         await s1.query("BEGIN");
 
+        const version = await reviewedGrant(s1, org.finance, x, who.assignment);
+
         const reading = asCaller(
           s2,
           who,
@@ -1978,6 +2150,7 @@ describe.skipIf(!ADMIN_URL)(
             action: "withdraw_access",
             support_assignment_id: x,
             membership_id: who.assignment,
+            grant_version: version,
           }),
         );
         await s1.query("COMMIT");

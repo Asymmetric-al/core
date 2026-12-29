@@ -161,14 +161,19 @@ function PersonActions({
           }
         />
       ) : null}
-      {access.map(({ membershipId }) => (
+      {access.map(({ membershipId, grantVersion }) => (
         <RowAction
           key={membershipId}
           text="Withdraw access"
           name={`of ${name}`}
           disabled={disabled}
           onClick={(event) =>
-            onOpen(event, { kind: "withdraw", name, membershipId })
+            onOpen(event, {
+              kind: "withdraw",
+              name,
+              membershipId,
+              grantVersion,
+            })
           }
         />
       ))}

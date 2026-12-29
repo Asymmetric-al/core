@@ -18,6 +18,10 @@ Migration `20270357366600_al1137_people_and_access.sql` adds three guarded human
 
 Staff act only on the support assignments of the Legal Entities their assignment holds. A support assignment, worker, association or membership of another organization, one that does not exist and one out of reach get the same answer. The audit rows carry IDs and times, never a name.
 
+Each new grant has its own version. A withdrawal must match the live version that staff reviewed, even if access was withdrawn and granted again to the same membership. An exact retry returns the original result. A stale review asks staff to start again and leaves the replacement grant intact.
+
+The missionary read checks live grants before deciding what to show. It returns the account details for a single account, a notice without account data for several, and the ordinary missing result for none. The assignment labels that staff use stay private. The accessible selector and names approved for missionaries belong to #1138.
+
 No request role reads or writes the three tables, the service role included. Triggers that stay on in replica mode refuse every change of an association or its end for every role, and refuse two overlapping associations of one person with one support assignment, whoever writes them.
 
 An end that lies ahead can be moved to an earlier time by recording a further one; both rows stay. `private.field_support_effective_end(uuid)` answers which end counts, the earliest, and every reader and check asks it. It reads one table under the caller's own row security and writes nothing.

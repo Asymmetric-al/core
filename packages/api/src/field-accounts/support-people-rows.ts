@@ -27,7 +27,11 @@ export const supportPeopleRow = z
           }),
         ),
         access: z.array(
-          z.object({ membership_id: z.string(), granted_at: z.string() }),
+          z.object({
+            membership_id: z.string(),
+            grant_version: z.guid(),
+            granted_at: z.string(),
+          }),
         ),
       }),
     ),
@@ -47,6 +51,7 @@ export const supportPeopleRow = z
       })),
       access: person.access.map((grant) => ({
         membershipId: grant.membership_id,
+        grantVersion: grant.grant_version,
         grantedAt: grant.granted_at,
       })),
     })),
@@ -82,7 +87,7 @@ export const supportPersonRow = z.union([
   }),
 ]);
 
-export const ownSupportAccountsRow = z
+const singleAccountRow = z
   .object({
     outcome: z.literal("found"),
     accounts: z.array(
@@ -106,3 +111,10 @@ export const ownSupportAccountsRow = z
     observedAt: row.observed_at,
   }))
   .pipe(ownSupportAccountsSchema);
+
+export const ownSupportAccountsRow = z.union([
+  singleAccountRow,
+  z
+    .object({ outcome: z.literal("multiple") })
+    .transform(({ outcome }) => ({ state: outcome })),
+]);

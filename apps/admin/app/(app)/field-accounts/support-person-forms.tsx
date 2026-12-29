@@ -58,7 +58,12 @@ import type {
 
 type KnownWorker = { workerId: string; name: string };
 
-type WithdrawForm = { kind: "withdraw"; name: string; membershipId: string };
+type WithdrawForm = {
+  kind: "withdraw";
+  name: string;
+  membershipId: string;
+  grantVersion: string;
+};
 
 export type PersonForm =
   | { kind: "add" }
@@ -249,6 +254,7 @@ function FormShell<Name extends string>({
         onChoose={onChoose}
       />
       {children(problemOf)}
+      <p>Responsibilities and notification preferences stay the same.</p>
       <p className="font-medium">{LAST_LINE}</p>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -745,7 +751,7 @@ function EndForm({
             </p>
             <p>Ending this doesn’t change what they can see.</p>
             {person.access.length === 0 ? <p>{NO_ACCESS}</p> : null}
-            {person.access.map(({ membershipId }) => (
+            {person.access.map(({ membershipId, grantVersion }) => (
               <div
                 key={membershipId}
                 className="flex flex-wrap items-center justify-between gap-2"
@@ -761,6 +767,7 @@ function EndForm({
                       kind: "withdraw",
                       name: person.name,
                       membershipId,
+                      grantVersion,
                     })
                   }
                 >
@@ -822,10 +829,11 @@ function EndForm({
 function WithdrawAccessForm({
   name,
   membershipId,
+  grantVersion,
   supportAssignmentId,
   onSaved,
   onCancel,
-}: FormProps & { name: string; membershipId: string }) {
+}: FormProps & Omit<WithdrawForm, "kind">) {
   const save = useSave({ supportAssignmentId, onSaved }, name);
 
   return (
@@ -836,7 +844,12 @@ function WithdrawAccessForm({
       save={save}
       onCancel={onCancel}
       onChoose={onCancel}
-      change={{ action: "withdraw_access", supportAssignmentId, membershipId }}
+      change={{
+        action: "withdraw_access",
+        supportAssignmentId,
+        membershipId,
+        grantVersion,
+      }}
     >
       {() => (
         <>
@@ -884,6 +897,7 @@ export function SupportPersonForm({
       {...props}
       name={form.name}
       membershipId={form.membershipId}
+      grantVersion={form.grantVersion}
     />
   );
 }

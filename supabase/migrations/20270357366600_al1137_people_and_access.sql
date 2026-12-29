@@ -275,6 +275,7 @@ CREATE TABLE authz.assignment_support_grants (
   membership_id UUID NOT NULL,
   legal_entity_id UUID NOT NULL,
   support_assignment_id UUID NOT NULL,
+  grant_version UUID NOT NULL DEFAULT pg_catalog.gen_random_uuid(),
   granted_at TIMESTAMPTZ NOT NULL,
   granted_by UUID NOT NULL,
   withdrawn_at TIMESTAMPTZ,
@@ -301,7 +302,7 @@ GRANT SELECT ON TABLE authz.assignment_support_grants TO tenant_guard;
 GRANT INSERT (
   tenant_id, membership_id, legal_entity_id, support_assignment_id, granted_at, granted_by
 ) ON TABLE authz.assignment_support_grants TO tenant_guard;
-GRANT UPDATE (granted_at, granted_by, withdrawn_at, withdrawn_by)
+GRANT UPDATE (grant_version, granted_at, granted_by, withdrawn_at, withdrawn_by)
   ON TABLE authz.assignment_support_grants TO tenant_guard;
 
 CREATE POLICY tenant_guard_isolation ON authz.assignment_support_grants
@@ -489,6 +490,7 @@ BEGIN
                           pg_catalog.jsonb_agg(
                             pg_catalog.jsonb_build_object(
                               'membership_id', g.membership_id,
+                              'grant_version', g.grant_version,
                               'granted_at', g.granted_at
                             )
                             ORDER BY g.granted_at DESC, g.membership_id
@@ -570,7 +572,6 @@ DECLARE
   v_membership_id UUID;
   v_blocked TEXT;
   v_participant RECORD;
-  v_grant RECORD;
   v_starts_at TIMESTAMPTZ;
   v_ends_at TIMESTAMPTZ;
   v_now TIMESTAMPTZ;
@@ -605,9 +606,10 @@ BEGIN
              AND pg_catalog.pg_input_is_valid(p_request ->> 'participant_id', 'uuid')
              AND p_request ->> 'reason' IN ('no_longer_takes_part', 'recorded_in_error')
            WHEN 'withdraw_access' THEN
-             p_request ?& ARRAY['support_assignment_id', 'membership_id']
-             AND p_request - ARRAY['action', 'support_assignment_id', 'membership_id'] = '{}'
+             p_request ?& ARRAY['support_assignment_id', 'membership_id', 'grant_version']
+             AND p_request - ARRAY['action', 'support_assignment_id', 'membership_id', 'grant_version'] = '{}'
              AND pg_catalog.pg_input_is_valid(p_request ->> 'membership_id', 'uuid')
+             AND pg_catalog.pg_input_is_valid(p_request ->> 'grant_version', 'uuid')
          END) IS NOT TRUE
      OR pg_catalog.pg_input_is_valid(p_request ->> 'support_assignment_id', 'uuid') IS NOT TRUE
      OR pg_catalog.pg_input_is_valid(p_request ->> 'starts_at', 'timestamptz') IS FALSE
@@ -838,7 +840,8 @@ BEGIN
       v_ctx.tenant_id, v_membership_id, v_entity_id, v_support_id, v_now, v_ctx.actor_id
     )
     ON CONFLICT (tenant_id, membership_id, support_assignment_id) DO UPDATE
-      SET granted_at = EXCLUDED.granted_at,
+      SET grant_version = EXCLUDED.grant_version,
+          granted_at = EXCLUDED.granted_at,
           granted_by = EXCLUDED.granted_by,
           withdrawn_at = NULL,
           withdrawn_by = NULL
@@ -850,8 +853,7 @@ BEGIN
   ELSIF v_action = 'withdraw_access' THEN
     v_membership_id := (p_request ->> 'membership_id')::UUID;
 
-    SELECT g.withdrawn_at
-      INTO v_grant
+    PERFORM 1
       FROM authz.assignment_support_grants AS g
      WHERE g.tenant_id = v_ctx.tenant_id
        AND g.support_assignment_id = v_support_id
@@ -867,11 +869,14 @@ BEGIN
      WHERE g.tenant_id = v_ctx.tenant_id
        AND g.support_assignment_id = v_support_id
        AND g.membership_id = v_membership_id
+       AND g.grant_version = (p_request ->> 'grant_version')::UUID
        AND g.withdrawn_at IS NULL;
 
-    IF FOUND THEN
-      v_access := 'withdrawn';
+    IF NOT FOUND THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'semantic_conflict', 'reason', 'grant_changed');
     END IF;
+    v_access := 'withdrawn';
   END IF;
 
   IF v_access IN ('given', 'withdrawn') THEN
@@ -927,25 +932,29 @@ BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'field_accounts.view_own');
   v_allowed := authz.assignment_support_assignments(v_ctx.assignment_id);
 
-  SELECT pg_catalog.jsonb_agg(
-           pg_catalog.jsonb_build_object(
-             'field_account_id', a.id,
-             'legal_entity_name', COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name),
-             'currency', a.currency,
-             'status', 'not_started'
-           )
-           ORDER BY COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name), a.currency COLLATE "C", a.id
-         )
+  -- Only one authorized account can be shown until safe assignment labels exist.
+  SELECT pg_catalog.jsonb_agg(visible.account)
     INTO v_accounts
-    FROM private.field_accounts AS a
-    JOIN public.legal_entities AS le
-      ON le.tenant_id = a.tenant_id
-     AND le.id = a.legal_entity_id
-   WHERE a.tenant_id = v_ctx.tenant_id
-     AND a.support_assignment_id = ANY (v_allowed);
+    FROM (
+      SELECT pg_catalog.jsonb_build_object(
+               'field_account_id', a.id,
+               'legal_entity_name', COALESCE(NULLIF(pg_catalog.btrim(le.legal_name), ''), le.name),
+               'currency', a.currency,
+               'status', 'not_started'
+             ) AS account
+        FROM private.field_accounts AS a
+        JOIN public.legal_entities AS le
+          ON le.tenant_id = a.tenant_id
+         AND le.id = a.legal_entity_id
+       WHERE a.tenant_id = v_ctx.tenant_id
+         AND a.support_assignment_id = ANY (v_allowed)
+       LIMIT 2
+    ) AS visible;
 
   IF v_accounts IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  ELSIF pg_catalog.jsonb_array_length(v_accounts) > 1 THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'multiple');
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(

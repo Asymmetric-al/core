@@ -51,6 +51,9 @@ const NO_ACCESS = "No workspace access";
 const BETWEEN = "2026-12-23T10:10:00Z";
 const LAST_LINE = "No balance moves. No closed history changes.";
 
+const UNCHANGED =
+  "Responsibilities and notification preferences stay the same.";
+
 const PROHIBITED =
   /\b(available|wallet|paid|payable|ready|synced|exported|reconciled|guaranteed|your money|phase|zero|0\.00|invit\w*)\b|\$|field_accounts|not_started|no_login/iu;
 
@@ -96,7 +99,13 @@ const takesPart = (more: Partial<Association> = {}) => ({
 });
 
 const mayUse = {
-  access: [{ membershipId: id(8), grantedAt: "2026-12-22T09:00:00Z" }],
+  access: [
+    {
+      membershipId: id(8),
+      grantVersion: id(7),
+      grantedAt: "2026-12-22T09:00:00Z",
+    },
+  ],
 };
 
 const peoplePage = (people: object[] = [], hasMore = false) => ({
@@ -616,6 +625,7 @@ describe("AL-1137: who takes part and who may look", () => {
     tick(panel, ASSOCIATED);
     tick(panel, MAY_USE);
     expect(panel.getByText(LAST_LINE)).toBeTruthy();
+    expect(panel.getByText(UNCHANGED)).toBeTruthy();
     expect(view.container.textContent).not.toMatch(PROHIBITED);
     save = () => says(saved({ association: "started", access: "given" }));
     people = () =>
@@ -811,6 +821,7 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(form.getByText(MAY_USE)).toBeTruthy();
     expect(form.getByRole("button", { name: "Withdraw access" })).toBeTruthy();
     expect(form.getByText(LAST_LINE)).toBeTruthy();
+    expect(form.getByText(UNCHANGED)).toBeTruthy();
     fireEvent.click(form.getByRole("button", { name: "End association" }));
     await expect(
       form.findByRole("link", { name: "Choose a reason." }),
@@ -850,6 +861,7 @@ describe("AL-1137: who takes part and who may look", () => {
       form.getByText("Withdrawing access doesn’t end their association."),
     ).toBeTruthy();
     expect(form.getByText(LAST_LINE)).toBeTruthy();
+    expect(form.getByText(UNCHANGED)).toBeTruthy();
     save = () => says(saved({ access: "withdrawn" }));
     people = () => says(peoplePage([person(1, "Avery Stone", takesPart())]));
     fireEvent.click(form.getByRole("button", { name: "Withdraw access" }));
@@ -861,9 +873,50 @@ describe("AL-1137: who takes part and who may look", () => {
         action: "withdraw_access",
         supportAssignmentId: EAST,
         membershipId: id(8),
+        grantVersion: id(7),
         commandId: z.string().parse(sent[0]?.commandId),
       },
     ]);
+  });
+
+  it("keeps the reviewed grant on the form when the list refreshes", async () => {
+    people = () => says(peoplePage([person(1, "Avery Stone", mayUse)]));
+    const view = show();
+    const panel = await openPeople(view);
+    fireEvent.click(
+      await panel.findByRole("button", {
+        name: "Withdraw access of Avery Stone",
+      }),
+    );
+
+    const form = within(
+      await panel.findByRole("form", {
+        name: "Withdraw access of Avery Stone",
+      }),
+    );
+
+    const reason =
+      "Access changed. Cancel and review the latest access before trying again.";
+
+    save = () => says({ code: "grant_changed", error: reason }, 409);
+    people = () =>
+      says(
+        peoplePage([
+          person(1, "Avery Stone", {
+            access: mayUse.access.map((grant) => ({
+              ...grant,
+              grantVersion: id(6),
+            })),
+          }),
+        ]),
+      );
+    press(form, "Withdraw access");
+    await form.findByText(reason);
+    expect(sent[0]).toMatchObject({ grantVersion: id(7) });
+    press(form, "Cancel");
+    press(panel, "Withdraw access of Avery Stone");
+    press(panel, "Withdraw access");
+    await waitFor(() => expect(sent[1]).toMatchObject({ grantVersion: id(6) }));
   });
 
   it("gives access to a person on the list without touching the association", async () => {
@@ -872,6 +925,7 @@ describe("AL-1137: who takes part and who may look", () => {
     const panel = await openPeople(view);
     await panel.findByText("Avery Stone");
     press(panel, "Give access to Avery Stone");
+    expect(panel.getByText(UNCHANGED)).toBeTruthy();
     save = () => says(saved({ access: "given" }));
     fireEvent.click(panel.getByRole("button", { name: "Give access" }));
     await waitFor(() => expect(sent).toHaveLength(1));

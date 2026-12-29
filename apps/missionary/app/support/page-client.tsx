@@ -142,7 +142,14 @@ export default function SupportPage() {
       {own.data ? (
         <>
           <TabTitle />
-          <Accounts {...own.data} />
+          {own.data.state === "multiple" ? (
+            <p role="status" className="max-w-prose">
+              This page can’t show your support accounts separately yet. Contact
+              the finance team at your organization for details.
+            </p>
+          ) : (
+            <Accounts {...own.data} />
+          )}
         </>
       ) : null}
       {own.isPending ? (
