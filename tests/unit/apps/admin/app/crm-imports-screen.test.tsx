@@ -1494,7 +1494,7 @@ describe("AL-2671 confirming where an import's addresses came from", () => {
 
     await expect(
       screen.findByText(
-        "Donors from this import can claim their records. Confirmed on December 28, 2026.",
+        "Donors from this import can claim their records, unless somebody else in your records uses the same address. Confirmed on December 28, 2026.",
       ),
     ).resolves.toBeTruthy();
     expect(calls.filter(({ method }) => method === "POST")).toEqual([
