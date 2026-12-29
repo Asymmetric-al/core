@@ -3,7 +3,7 @@ import type { AuthContext } from "@asym/auth/context";
 import { createDuplicatePairsGet } from "../../../../../packages/api/src/admin/crm/duplicates/index";
 import { createDuplicatePairGet } from "../../../../../packages/api/src/admin/crm/duplicates/pair";
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import {
   createFakeSupabaseClient,
   parsePostgrestJsonBody,
@@ -132,15 +132,21 @@ const detailPayload = {
   },
 };
 
-let pairResponse: typeof detailPayload | null = detailPayload;
+let pairResponse: Response;
+let listResponse: Response;
+
+beforeEach(() => {
+  pairResponse = Response.json(detailPayload);
+  listResponse = Response.json([listRow]);
+});
 
 const staff = staffRequests("duplicates-routes", async (url) => {
   if (url.pathname === "/rest/v1/rpc/crm_duplicate_pair") {
-    return Response.json(pairResponse);
+    return pairResponse.clone();
   }
 
   if (url.pathname === "/rest/v1/rpc/crm_duplicate_pairs") {
-    return Response.json([listRow]);
+    return listResponse.clone();
   }
 
   return Response.json([], { status: 404 });
@@ -473,8 +479,71 @@ describe("duplicate comparison service and routes", () => {
     expect(pair.status).toBe(403);
   });
 
+  it.each([
+    ["list", "missing name", [{ ...listRow, left_display_name: undefined }]],
+    ["list", "malformed row", [null]],
+    ["list", "malformed page", {}],
+    ["list", "unknown confidence", [{ ...listRow, confidence: "new" }]],
+    ["list", "unknown kind", [{ ...listRow, right_party_kind: "new" }]],
+    ["list", "invalid rank", [{ ...listRow, confidence_rank: 7 }]],
+    ["detail", "missing side", { ...detailPayload, left: null }],
+    [
+      "detail",
+      "missing name",
+      {
+        ...detailPayload,
+        left: { ...detailPayload.left, display_name: undefined },
+      },
+    ],
+    ["detail", "unknown confidence", { ...detailPayload, confidence: "new" }],
+    [
+      "detail",
+      "unknown kind",
+      {
+        ...detailPayload,
+        right: { ...detailPayload.right, party_kind: "new" },
+      },
+    ],
+    ["detail", "invalid rank", { ...detailPayload, confidence_rank: 7 }],
+  ] as const)(
+    "returns a generic 500 for the %s response with %s",
+    async (route, _problem, payload) => {
+      staff.select(administrator);
+      const path = "https://admin.example.test/api/admin/crm/duplicates";
+      const headers = staff.headers();
+      listResponse = Response.json(payload);
+      pairResponse = Response.json(payload);
+
+      const response =
+        route === "list"
+          ? await listRoute(new NextRequest(path, { headers }))
+          : await pairRoute(new NextRequest(`${path}/${PAIR_A}`, { headers }), {
+              params: Promise.resolve({ pairId: PAIR_A }),
+            });
+
+      expect(response.status).toBe(500);
+      await expect(response.json()).resolves.toEqual({
+        error: "Internal error",
+        requestId: expect.any(String),
+      });
+    },
+  );
+
+  it("keeps malformed duplicate filters a client error", async () => {
+    staff.select(administrator);
+
+    const response = await listRoute(
+      new NextRequest(
+        "https://admin.example.test/api/admin/crm/duplicates?confidence=new",
+        { headers: staff.headers() },
+      ),
+    );
+
+    expect(response.status).toBe(400);
+  });
+
   it("returns byte-for-byte identical 404 responses for unknown, hidden, and malformed pair ids", async () => {
-    pairResponse = null;
+    pairResponse = Response.json(null);
     staff.select(administrator);
 
     const hiddenRes = await pairRoute(
@@ -524,7 +593,7 @@ describe("duplicate comparison service and routes", () => {
   });
 
   it("serves the list and detail routes to staff and refuses non-staff with 403", async () => {
-    pairResponse = detailPayload;
+    pairResponse = Response.json(detailPayload);
     staff.select(administrator);
 
     const okRes = await listRoute(

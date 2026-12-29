@@ -9,7 +9,6 @@ import {
   partyOrgTypeSchema,
 } from "@asym/database/types";
 import type {
-  Database,
   DuplicateAddress,
   DuplicatePairDetail,
   DuplicatePairSummary,
@@ -96,19 +95,42 @@ const rawSideSchema = z.object({
   giving: rawGivingSchema,
 });
 
-const rawPairDetailSchema = z.object({
+const rawPairSchema = z.object({
   pair_id: z.string(),
   confidence: duplicateConfidenceSchema,
   confidence_rank: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   signals: z.json(),
   found_at: z.string(),
+});
+
+const rawListRowSchema = rawPairSchema.extend({
+  left_donor_id: z.string(),
+  left_party_id: z.string(),
+  left_display_name: z.string(),
+  left_party_kind: partyKindSchema,
+  left_org_type: partyOrgTypeSchema.nullable(),
+  right_donor_id: z.string(),
+  right_party_id: z.string(),
+  right_display_name: z.string(),
+  right_party_kind: partyKindSchema,
+  right_org_type: partyOrgTypeSchema.nullable(),
+});
+
+const rawListSchema = z.array(rawListRowSchema);
+
+const rawPairDetailSchema = rawPairSchema.extend({
   can_read_giving: z.boolean(),
   left: rawSideSchema,
   right: rawSideSchema,
 });
 
-type RawListRow =
-  Database["public"]["Functions"]["crm_duplicate_pairs"]["Returns"][number];
+function databaseAnswer<T>(result: z.ZodSafeParseResult<T>): T {
+  if (!result.success) {
+    throw new ApiHttpError(500, "Internal error");
+  }
+
+  return result.data;
+}
 
 function mapAddress(raw: z.infer<typeof rawAddressSchema>): DuplicateAddress {
   if (!raw) {
@@ -138,34 +160,28 @@ function mapAddress(raw: z.infer<typeof rawAddressSchema>): DuplicateAddress {
   return duplicateAddressSchema.parse(mapped);
 }
 
-function toConfidenceRank(rank: number): 1 | 2 | 3 {
-  if (rank === 1 || rank === 2 || rank === 3) {
-    return rank;
-  }
-
-  throw new ApiHttpError(500, "Unexpected duplicate confidence rank.");
-}
-
-function toPairSummary(row: RawListRow): DuplicatePairSummary {
+function toPairSummary(
+  row: z.infer<typeof rawListRowSchema>,
+): DuplicatePairSummary {
   return {
     pairId: row.pair_id,
-    confidence: duplicateConfidenceSchema.parse(row.confidence),
-    confidenceRank: toConfidenceRank(row.confidence_rank),
+    confidence: row.confidence,
+    confidenceRank: row.confidence_rank,
     reasons: translateDuplicateSignals(row.signals),
     foundAt: row.found_at,
     left: {
       donorId: row.left_donor_id,
       partyId: row.left_party_id,
       displayName: row.left_display_name,
-      kind: partyKindSchema.parse(row.left_party_kind),
-      orgType: partyOrgTypeSchema.nullable().parse(row.left_org_type),
+      kind: row.left_party_kind,
+      orgType: row.left_org_type,
     },
     right: {
       donorId: row.right_donor_id,
       partyId: row.right_party_id,
       displayName: row.right_display_name,
-      kind: partyKindSchema.parse(row.right_party_kind),
-      orgType: partyOrgTypeSchema.nullable().parse(row.right_org_type),
+      kind: row.right_party_kind,
+      orgType: row.right_org_type,
     },
   };
 }
@@ -233,7 +249,7 @@ export async function listDuplicatePairs(
     throw error;
   }
 
-  const rows = data ?? [];
+  const rows = databaseAnswer(rawListSchema.safeParse(data));
   const hasMore = rows.length > params.limit;
   const pageRows = rows.slice(0, params.limit).map(toPairSummary);
   const last = pageRows.at(-1);
@@ -284,7 +300,7 @@ export async function getDuplicatePair(
     throw new ApiHttpError(404, DUPLICATE_PAIR_NOT_FOUND_MESSAGE);
   }
 
-  const parsed = rawPairDetailSchema.parse(data);
+  const parsed = databaseAnswer(rawPairDetailSchema.safeParse(data));
 
   return duplicatePairDetailSchema.parse({
     pairId: parsed.pair_id,
