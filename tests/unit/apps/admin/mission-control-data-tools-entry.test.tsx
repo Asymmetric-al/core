@@ -24,6 +24,7 @@ import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.share
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
+import { OpeningPage } from "../../../../apps/admin/features/data-tools/components/opening-page";
 import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
 import { createAdminAccess } from "../../../../apps/admin/lib/admin-access";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
@@ -133,6 +134,14 @@ const names = (root: HTMLElement) =>
     .map((link) => link.textContent);
 
 describe("#2556 the entry in Mission Control", () => {
+  it("announces Data Tools while the page is opening, before an import is known", () => {
+    render(<OpeningPage />);
+
+    expect(
+      screen.getByRole("status", { name: "Loading Data Tools…" }),
+    ).toBeTruthy();
+  });
+
   it("puts one entry right after Admin in System, with no pages under it", () => {
     mountShell([DATA_TOOLS_DESTINATION]);
 
