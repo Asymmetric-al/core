@@ -203,6 +203,8 @@ export const LEFT_OUT = {
     posted_gift_entries_tenant_id_fkey: ORGANIZATION,
     posted_gift_entries_pkey: IDENTIFIER,
     posted_gift_entries_donor_giving: BOOKKEEPING,
+    return_refused_messages_correction:
+      "without it a refused refund or dispute message waits for a person, and the entry stays as it is",
   },
   posted_gift_successors: {
     posted_gift_successors_action_check: CORRECTED,

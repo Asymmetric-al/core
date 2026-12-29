@@ -696,6 +696,8 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       status: "decision_pending",
     }),
     "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      id: randomUUID(),
+      changed_fields: ["first_name"],
       actor_profile_id: actor.user,
       actor_kind: "human",
       operation: "person.create",
@@ -703,10 +705,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       resource_id: rows.get("public.parties")?.id,
       source_surface: "crm_record",
     }),
+    "private.crm_audit_values": ({ rows, marker }) => ({
+      event_id: rows.get("public.crm_audit_events")?.id,
+      after_snapshot: JSON.stringify({ first_name: marker }),
+    }),
     "public.crm_person_receipts": ({ rows }) => ({
       identity: `crm/${randomUUID()}`,
       values_digest: "a".repeat(64),
       party_id: rows.get("public.parties")?.id,
+    }),
+    "public.crm_shared_mailboxes": ({ marker, rows }) => ({
+      party_id: rows.get("public.parties")?.id,
+      email_normalized: `${marker.toLowerCase()}-home@example.test`,
+      identity: `crm/${randomUUID()}`,
     }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),
