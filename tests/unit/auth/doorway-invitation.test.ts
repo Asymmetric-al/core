@@ -84,7 +84,9 @@ const h = vi.hoisted(() => ({
   >(),
   clear: vi.fn(),
   order: new Array<string>(),
+  endOthers: vi.fn(),
   verified: {
+    getSession: vi.fn(),
     setSession: vi.fn(),
     getUser: vi.fn(),
     updateUser: vi.fn(),
@@ -185,7 +187,10 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
         ? sdk.createClient<Database>(url, key, {
             auth: { autoRefreshToken: false, persistSession: false },
           })
-        : { auth: h.verified, rpc: invitationRpc },
+        : {
+            auth: { ...h.verified, admin: { signOut: h.endOthers } },
+            rpc: invitationRpc,
+          },
   };
 });
 
@@ -423,6 +428,7 @@ beforeEach(() => {
     h.redeem,
     h.accept,
     h.clear,
+    h.endOthers,
     ...Object.values(h.auth),
     ...Object.values(h.verified),
   ]) {
@@ -439,15 +445,16 @@ beforeEach(() => {
       return { data: { user: { id: USER.id } }, error: null };
     },
   );
-  h.verified.signOut.mockImplementation(
-    async ({ scope }: { scope: string }) => {
-      if (scope === "others") {
-        h.order.push("others");
-      }
+  h.verified.signOut.mockResolvedValue({ error: null });
+  h.verified.getSession.mockResolvedValue({
+    data: { session: { access_token: "access" } },
+    error: null,
+  });
+  h.endOthers.mockImplementation(async () => {
+    h.order.push("others");
 
-      return { error: null };
-    },
-  );
+    return { error: null };
+  });
   h.verified.signInWithPassword.mockImplementation(
     async ({ password }: { password: string }) => {
       h.order.push("sign-in");
@@ -602,6 +609,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
       INVITATION.verifier,
       TENANT,
     );
+    expect(h.endOthers).toHaveBeenCalledWith("access", "others");
     expect(h.order).toEqual([
       "reset",
       "save:a long new phrase",
@@ -616,6 +624,26 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/admin");
+  });
+
+  it("leaves an invitation open when the verified session has no access token", async () => {
+    h.open.mockResolvedValue(opening(true));
+    h.verified.getSession.mockResolvedValue({
+      data: { session: null },
+      error: null,
+    });
+
+    const response = await producer().act(
+      context(),
+      form({ step: "password", password: "a long new phrase" }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(h.endOthers).not.toHaveBeenCalled();
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(h.confirm).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+    expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
   });
 
   it("for a new person, a password the provider refuses accepts nothing and confirms nothing, signs no one in, and has already replaced any earlier password (fix round F1)", async () => {

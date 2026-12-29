@@ -1,73 +1,36 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-
+import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
-
-import type {
-  FileRow,
-  ImportDonorFileRow,
-  ImportDonorType,
-  Parsed,
-  Status,
-} from "@asym/database/types";
-
-import { importStatusSchema } from "../../../../packages/api/src/admin/crm/imports/contract";
 import {
   readColumn,
   readRequiredRow,
   readRowId,
   readText,
 } from "../../../fixtures/pg-results";
-import { migrationBody } from "../issue-2674/harness";
-import {
-  backendPid,
-  migration,
-  waitsOn,
-  waitsOrSettles,
-} from "../issue-2678/harness";
+import { backendPid, waitsOrSettles } from "../issue-2678/harness";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   callAsActor,
-  callAsService,
-  commitImportRpc,
-  connectImportSuite,
-  deactivateTestBatches,
   issueImportUploadRpc,
   readImportBatchRpc,
   resetRole,
   reverseImportChunkRpc,
   reverseImportRpc,
-  seedImportWorld,
-  sha256Hex,
-  stageImportChunkRpc,
-  startImportDryRunRpc,
 } from "./wp13-0-harness";
-import type {
-  ImportActor,
-  ImportTenantFixture,
-  ImportWorld,
-} from "./wp13-0-harness";
+import type { ImportTenantFixture } from "./wp13-0-harness";
 import {
   annualActivity,
   applyUntilSettled,
   claimFor,
   ok,
 } from "./wp13-3-harness";
-
-const SOME_TEXT: unknown = expect.any(String);
-
-const SOURCE = "legacy_crm";
-const REASON = "The donors gave us these addresses";
-
-const CONFIRM =
-  "SELECT public.confirm_import_addresses(p_batch_id => $1, p_action => $2, p_reason => $3) AS r";
-
-const newEmail = (label: string) =>
-  `wp13-claim-${label}-${randomUUID().slice(0, 8)}@example.test`;
-
-const digest = (token: string) =>
-  createHash("sha256").update(token, "utf-8").digest();
+import {
+  SOME_TEXT,
+  SOURCE,
+  newEmail,
+  importedClaimFixtures,
+} from "./wp13-imported-claim-harness";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
   expect(ADMIN_URL).toBeTruthy();
@@ -76,304 +39,43 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2686 WP13: a donor from a confirmed import claims their record",
   () => {
-    const db = new Client({ connectionString: ADMIN_URL });
-    const second = new Client({ connectionString: ADMIN_URL });
-    const createdTenants: string[] = [];
+    const {
+      db,
+      second,
+      setup,
+      teardown,
+      world,
+      donor,
+      fund,
+      gift,
+      dryRun,
+      startImport,
+      importFile,
+      change,
+      confirm,
+      login,
+      lastReason,
+      ask,
+      openClaims,
+      mailToken,
+      press,
+      linkedOrganizations,
+      auditCount,
+      donorOf,
+      withDonorHost,
+      registrationLink,
+      busyRegistration,
+      expectRollbackRefused,
+      isolateLink,
+      isolateConfirmation,
+      openAs,
+      raceWorld,
+      rollBackOnFailure,
+    } = importedClaimFixtures();
 
-    beforeAll(async () => {
-      await connectImportSuite(db);
-      await second.connect();
-    });
+    beforeAll(setup);
 
-    afterAll(async () => {
-      try {
-        await deactivateTestBatches(db, createdTenants);
-      } finally {
-        await second.end();
-        await db.end();
-      }
-    });
-
-    async function world(): Promise<ImportWorld> {
-      const w = await seedImportWorld(db);
-      createdTenants.push(w.A.tenant, w.B.tenant);
-
-      return w;
-    }
-
-    function donor(
-      externalId: string,
-      email: string | null,
-      type?: ImportDonorType,
-    ): FileRow {
-      const row: ImportDonorFileRow = {
-        kind: "donor",
-        source: SOURCE,
-        external_id: externalId,
-        name: `Donor ${externalId}`,
-        email,
-      };
-
-      if (type) {
-        row.type = type;
-      }
-
-      return row;
-    }
-
-    const fund = (): FileRow => ({
-      kind: "fund",
-      source: SOURCE,
-      external_id: "f-1",
-      name: "General fund",
-      restriction_class: "unrestricted",
-    });
-
-    const gift = (donorId: string): FileRow => ({
-      kind: "gift",
-      source: SOURCE,
-      external_id: `g-${donorId}`,
-      donor_ref: `ext:${donorId}`,
-      gift_date: "2024-03-15",
-      currency: "usd",
-      amount: "2500",
-      is_anonymous: false,
-      lines: [{ kind: "fund", target_ref: "ext:f-1", amount: "2500" }],
-    });
-
-    async function dryRun(side: ImportTenantFixture, rows: FileRow[]) {
-      const { batch_id } = ok(
-        await issueImportUploadRpc(db, side.admin, {
-          p_source: SOURCE,
-          p_request_id: randomUUID(),
-        }),
-      );
-
-      ok(await startImportDryRunRpc(db, side.admin, { p_batch_id: batch_id }));
-      const claim = await claimFor(db, "validate", batch_id);
-      const lines = rows.map((row) => JSON.stringify(row));
-
-      const parsed: Parsed[] = rows.map((row, index) => ({
-        row_no: index + 1,
-        raw_hash: sha256Hex(lines[index] ?? ""),
-        row,
-        code: null,
-      }));
-
-      ok(
-        await stageImportChunkRpc(db, {
-          p_batch_id: batch_id,
-          p_attempt: claim.attempt,
-          p_offset: 0,
-          p_next: Buffer.byteLength(`${lines.join("\n")}\n`),
-          p_rows: parsed,
-          p_eof: true,
-        }),
-      );
-
-      return ok(
-        await readImportBatchRpc(db, side.admin, {
-          p_batch_id: batch_id,
-          p_after: 0,
-        }),
-      );
-    }
-
-    async function startImport(
-      side: ImportTenantFixture,
-      rows: FileRow[],
-    ): Promise<string> {
-      const status = await dryRun(side, rows);
-      const { batch_id } = status;
-      expect(status).toMatchObject({ state: "ready", rejected: 0 });
-      ok(
-        await commitImportRpc(db, side.admin, {
-          p_batch_id: batch_id,
-          p_digest: status.digest,
-          p_expected: status.expected,
-          p_reason: "Reviewed the dry run totals",
-        }),
-      );
-
-      return batch_id;
-    }
-
-    async function importFile(
-      side: ImportTenantFixture,
-      rows: FileRow[],
-    ): Promise<string> {
-      const batchId = await startImport(side, rows);
-      const run = await applyUntilSettled(db, batchId);
-      expect(
-        run.ticks.map((t) => (t.ok ? t.value.state : t.message)).at(-1),
-      ).toBe("committed");
-
-      return batchId;
-    }
-
-    async function change(
-      actor: ImportActor,
-      batchId: string,
-      action: "confirm" | "withdraw",
-      options: {
-        reason?: string;
-        headers?: Record<string, string>;
-      } = {},
-    ): Promise<Status | string> {
-      const result = await callAsActor<{ r: unknown }>(
-        db,
-        actor,
-        CONFIRM,
-        [batchId, action, options.reason ?? REASON],
-        options.headers,
-      );
-
-      return result.ok
-        ? importStatusSchema.parse(result.rows[0]?.r)
-        : (result.code ?? result.message);
-    }
-
-    async function confirm(side: ImportTenantFixture, batchId: string) {
-      await expect(
-        change(side.admin, batchId, "confirm"),
-      ).resolves.toMatchObject({
-        batch_id: batchId,
-        addresses: { confirmed_at: SOME_TEXT, withdrawn_at: null },
-      });
-    }
-
-    async function login(email: string): Promise<string> {
-      await resetRole(db);
-      const user = randomUUID();
-      await db.query(
-        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
-        [user, email],
-      );
-      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
-        user,
-      ]);
-
-      return user;
-    }
-
-    const visitor = (user: string, side: ImportTenantFixture): ImportActor => ({
-      user,
-      tenant: side.tenant,
-      assignment: "",
-      email: "",
-    });
-
-    const inOrganization = (side: ImportTenantFixture) => ({
-      "x-asym-tenant": side.tenant,
-    });
-
-    async function lastReason(user: string): Promise<string | null> {
-      await resetRole(db);
-
-      const { rows } = await db.query<{ reason: string | null }>(
-        `SELECT COALESCE(details->>'reason', details->>'outcome', action) AS reason
-           FROM public.audit_logs
-          WHERE user_id = $1 AND action LIKE 'account_claim%'
-          ORDER BY created_at DESC LIMIT 1`,
-        [user],
-      );
-
-      return rows[0]?.reason ?? null;
-    }
-
-    async function ask(user: string, side: ImportTenantFixture) {
-      const started = await callAsActor<{ r: unknown }>(
-        db,
-        visitor(user, side),
-        "SELECT public.start_account_claim($1) AS r",
-        [side.tenant],
-        inOrganization(side),
-      );
-
-      expect(started).toEqual({
-        ok: true,
-        rows: [{ r: { status: "received" } }],
-      });
-
-      return await lastReason(user);
-    }
-
-    async function openClaims(user: string): Promise<string[]> {
-      await resetRole(db);
-
-      return (
-        await db.query<{ id: string }>(
-          "SELECT id FROM public.account_claim_requests WHERE requested_by = $1 AND status = 'pending' ORDER BY created_at",
-          [user],
-        )
-      ).rows.map((row) => row.id);
-    }
-
-    async function mailToken(user: string): Promise<string> {
-      const [claim] = await openClaims(user);
-      const token = randomBytes(32).toString("base64url");
-
-      const issued = await callAsService(
-        db,
-        "SELECT (public.issue_account_claim_token($1, $2)->>'issued')::boolean AS issued",
-        [claim, digest(token)],
-      );
-
-      expect(issued).toEqual({ ok: true, rows: [{ issued: true }] });
-
-      return token;
-    }
-
-    async function press(
-      user: string,
-      side: ImportTenantFixture,
-      token: string,
-    ) {
-      const answer = await callAsActor<{ r: unknown }>(
-        db,
-        visitor(user, side),
-        "SELECT public.redeem_account_claim($1, $2)->>'status' AS r",
-        [side.tenant, token],
-        inOrganization(side),
-      );
-
-      return answer.ok ? answer.rows[0]?.r : answer.code;
-    }
-
-    async function linkedOrganizations(user: string): Promise<string[]> {
-      await resetRole(db);
-
-      return (
-        await db.query<{ tenant_id: string }>(
-          "SELECT tenant_id FROM public.account_links WHERE user_id = $1",
-          [user],
-        )
-      ).rows.map((row) => row.tenant_id);
-    }
-
-    async function auditCount(batchId: string, action: string) {
-      await resetRole(db);
-
-      return (
-        await db.query(
-          "SELECT id FROM public.audit_logs WHERE resource_type = 'import_batch' AND resource_id = $1 AND action = $2",
-          [batchId, action],
-        )
-      ).rows.length;
-    }
-
-    async function donorOf(side: ImportTenantFixture, email: string) {
-      await resetRole(db);
-
-      return readRequiredRow(
-        (
-          await db.query<{ id: string; party_id: string }>(
-            "SELECT id, party_id FROM public.donors WHERE tenant_id = $1 AND email_normalized = public.normalize_email($2)",
-            [side.tenant, email],
-          )
-        ).rows[0],
-      );
-    }
+    afterAll(teardown);
 
     it("links the donor to their record and shows its gifts as recorded in the previous system", async () => {
       const { A } = await world();
@@ -413,77 +115,6 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject([{ source: "previous_system" }]);
     });
 
-    async function withDonorHost(run: (host: string) => Promise<void>) {
-      await resetRole(db);
-
-      const added = await db.query(
-        "INSERT INTO private.core_surface_hosts (surface, host) VALUES ('donor_account', 'donor.imported-claim.example.test') ON CONFLICT (surface) DO NOTHING",
-      );
-
-      try {
-        const { rows } = await db.query(
-          "SELECT host FROM private.core_surface_hosts WHERE surface = 'donor_account'",
-        );
-
-        await run(readText(readColumn(rows[0], "host")));
-      } finally {
-        await resetRole(db);
-
-        if (added.rowCount === 1) {
-          await db.query(
-            "DELETE FROM private.core_surface_hosts WHERE surface = 'donor_account'",
-          );
-        }
-      }
-    }
-
-    async function tokenAfterRegistration(
-      side: ImportTenantFixture,
-      user: string,
-      email: string,
-      host: string,
-    ) {
-      await resetRole(db);
-      const selector = randomBytes(32).toString("base64url");
-      const landing = randomBytes(32);
-      const token = randomBytes(32).toString("base64url");
-      await db.query(
-        "UPDATE public.protected_action_links SET status = 'replaced', sealed_credential = NULL, seal_version = NULL WHERE tenant_id = $1 AND recipient_user_id = $2",
-        [side.tenant, user],
-      );
-      await db.query(
-        `INSERT INTO public.protected_action_links
-           (tenant_id, kind, surface, host, name_generation, recipient_user_id, recipient_email_normalized,
-            recipient_epoch, selector, verifier_digest_version, verifier_digest, seal_version, sealed_credential,
-            landing_digest, landing_expires_at, expires_at, status, redeemed_at, names_giving_history)
-         VALUES ($1, 'registration', 'donor_account', $2, 0, $3, public.normalize_email($4),
-                 private.login_link_epoch($3), $5, 1, $6, 3, $7,
-                 $8, now() + interval '10 minutes', now() + interval '30 minutes', 'redeemed', now(), true)`,
-        [
-          side.tenant,
-          host,
-          user,
-          email,
-          selector,
-          randomBytes(32),
-          randomBytes(64),
-          landing,
-        ],
-      );
-
-      const answer = await callAsService<{ issued: boolean }>(
-        db,
-        "SELECT (public.issue_account_claim_after_link($1, $2, 0, $3, $4)->>'issued')::boolean AS issued",
-        [selector, landing, user, digest(token)],
-      );
-
-      if (!answer.ok) {
-        throw new Error(answer.message);
-      }
-
-      return answer.rows[0]?.issued ? token : null;
-    }
-
     it("adds the record with the link that finishes a new account, only while the import is confirmed", async () => {
       const { A } = await world();
       const email = newEmail("new-account");
@@ -491,55 +122,133 @@ describe.skipIf(!ADMIN_URL)(
       const user = await login(email);
 
       await withDonorHost(async (host) => {
+        const link = await registrationLink(A, user, email, host);
         await expect(ask(user, A)).resolves.toBe("email_unproven");
-        await expect(
-          tokenAfterRegistration(A, user, email, host),
-        ).resolves.toBeNull();
+        await expect(link.issue()).resolves.toEqual({
+          token: null,
+          retry: false,
+        });
 
         await confirm(A, batch);
         await expect(ask(user, A)).resolves.toBe("claim_opened");
-        const token = await tokenAfterRegistration(A, user, email, host);
+        const { token } = await link.issue();
         await expect(press(user, A, readText(token))).resolves.toBe("linked");
         await expect(linkedOrganizations(user)).resolves.toEqual([A.tenant]);
+        await expect(link.issue()).resolves.toEqual({
+          token: null,
+          retry: false,
+        });
       });
     });
 
-    async function expectRollbackRefused(suffix: string, message: string) {
-      const expectedMessage: unknown = expect.stringContaining(message);
-      const rollback = migration(suffix).replace(/([^/]+)$/, "rollback_$1");
+    it.each(["party", "login", "pending claim"] as const)(
+      "keeps the registration link useful when the %s is busy",
+      async (lock) => {
+        await busyRegistration(lock, async (A, _batch, user, link) => {
+          await expect(ask(user, A)).resolves.toBe("claim_opened");
 
-      await resetRole(db);
-      await db.query("BEGIN");
-
-      try {
-        await expect(db.query(migrationBody(rollback))).rejects.toMatchObject({
-          code: "23514",
-          message: expectedMessage,
+          const { token } = await link.issue();
+          await expect(press(user, A, readText(token))).resolves.toBe("linked");
+          await expect(linkedOrganizations(user)).resolves.toEqual([A.tenant]);
         });
-      } finally {
-        await db.query("ROLLBACK");
-      }
-    }
+      },
+    );
 
-    it("refuses to roll back the purpose of a registration link even after it was opened", async () => {
+    it("refuses a claim when confirmation was withdrawn while waiting to retry", async () => {
+      await busyRegistration("login", async (A, batch, user, link) => {
+        await expect(change(A.admin, batch, "withdraw")).resolves.toMatchObject(
+          {
+            addresses: { withdrawn_at: SOME_TEXT },
+          },
+        );
+        await expect(ask(user, A)).resolves.toBe("email_unproven");
+        await expect(link.issue()).resolves.toEqual({
+          token: null,
+          retry: false,
+        });
+        await expect(linkedOrganizations(user)).resolves.toEqual([]);
+      });
+    });
+
+    it("refuses to roll back when the only marked registration link has been replaced", async () => {
       const { A } = await world();
       const email = newEmail("link-purpose");
       const user = await login(email);
 
       await withDonorHost(async (host) => {
-        await tokenAfterRegistration(A, user, email, host);
+        const { selector } = await registrationLink(A, user, email, host);
+        await db.query(
+          `UPDATE public.protected_action_links
+              SET status = 'replaced', sealed_credential = NULL, seal_version = NULL
+            WHERE selector = $1`,
+          [selector],
+        );
         await expectRollbackRefused(
           "al2671_registration_link_claims_record",
           "Registration links",
+          () => isolateLink(selector),
         );
 
         const { rows } = await db.query(
-          "SELECT names_giving_history FROM public.protected_action_links WHERE tenant_id = $1 AND recipient_user_id = $2",
-          [A.tenant, user],
+          "SELECT names_giving_history FROM public.protected_action_links WHERE selector = $1",
+          [selector],
         );
 
         expect(rows).toEqual([{ names_giving_history: true }]);
       });
+    });
+
+    it("waits for the first marked link to commit before refusing rollback", async () => {
+      const { A } = await world();
+      const email = newEmail("writing-link");
+      const user = await login(email);
+
+      await withDonorHost(async (host) => {
+        await expectRollbackRefused(
+          "al2671_registration_link_claims_record",
+          "Registration links",
+          isolateLink,
+          async () => {
+            await registrationLink(A, user, email, host, second);
+          },
+        );
+
+        const result = await db.query(
+          "SELECT names_giving_history FROM public.protected_action_links WHERE recipient_user_id = $1",
+          [user],
+        );
+
+        expect(result.rows).toEqual([{ names_giving_history: true }]);
+      });
+    });
+
+    it("waits for the first confirmation to commit before refusing rollback", async () => {
+      const { A } = await world();
+
+      const batch = await importFile(A, [
+        donor("writing", newEmail("writing")),
+      ]);
+
+      await expectRollbackRefused(
+        "al2671_imported_donor_claim",
+        "Import address confirmations",
+        isolateConfirmation,
+        async () => {
+          await second.query(
+            `INSERT INTO private.import_address_confirmations
+               (tenant_id, batch_id, statement, confirmed_by, confirmed_assignment_id, confirmed_at)
+             VALUES ($1, $2, 'donor_addresses_v1', $3, $4, now())`,
+            [A.tenant, batch, A.admin.user, A.admin.assignment],
+          );
+        },
+      );
+
+      const result = await db.query(
+        "SELECT batch_id FROM private.import_address_confirmations WHERE batch_id = $1",
+        [batch],
+      );
+
+      expect(result.rows).toEqual([{ batch_id: batch }]);
     });
 
     it("refuses to roll back withdrawn confirmations and keeps the audit and claimed history", async () => {
@@ -559,6 +268,7 @@ describe.skipIf(!ADMIN_URL)(
       await expectRollbackRefused(
         "al2671_imported_donor_claim",
         "Import address confirmations",
+        () => isolateConfirmation(batch),
       );
       await expect(
         auditCount(batch, "import.addresses_confirmed"),
@@ -1161,44 +871,6 @@ describe.skipIf(!ADMIN_URL)(
       await expect(lastReason(user)).resolves.toBe("already_redeemed");
     });
 
-    async function openAs(client: Client, user: string, tenant: string) {
-      await client.query("BEGIN");
-      await client.query(
-        `SELECT set_config('request.jwt.claims', $1, true),
-                set_config('request.headers', $2, true),
-                set_config('app.current_tenant_id', '', true)`,
-        [
-          JSON.stringify({ sub: user, role: "authenticated" }),
-          JSON.stringify({ "x-asym-tenant": tenant }),
-        ],
-      );
-      await client.query("SET LOCAL ROLE authenticated");
-    }
-
-    async function raceWorld(label: string) {
-      const { A } = await world();
-      const email = newEmail(label);
-      const batch = await importFile(A, [donor(label, email)]);
-      await confirm(A, batch);
-      const user = await login(email);
-      await ask(user, A);
-      const token = await mailToken(user);
-      ok(
-        await reverseImportRpc(db, A.admin, {
-          p_batch_id: batch,
-          p_action: "reverse",
-          p_reason: "Wrong file",
-        }),
-      );
-      await resetRole(db);
-      await db.query(
-        "UPDATE private.import_batches SET reverse_started_at = NULL WHERE id = $1",
-        [batch],
-      );
-
-      return { A, batch, user, token };
-    }
-
     const ARCHIVE =
       "SELECT tenant_guard.archive_import_person($1, $2, 1)->>'result' AS r";
 
@@ -1208,56 +880,56 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses cleanly when the person is archived while the claim waits for them", async () => {
       const { A, batch, user, token } = await raceWorld("archive-first");
-      await db.query("BEGIN");
-      await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
-        A.tenant,
-      ]);
-      expect(answerOf((await db.query(ARCHIVE, [A.tenant, batch])).rows)).toBe(
-        "archived",
-      );
+      await rollBackOnFailure([db, second], async () => {
+        await db.query("BEGIN");
+        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+          A.tenant,
+        ]);
+        expect(
+          answerOf((await db.query(ARCHIVE, [A.tenant, batch])).rows),
+        ).toBe("archived");
 
-      await openAs(second, user, A.tenant);
-      const holder = await backendPid(db);
-      const waiter = await backendPid(second);
-      const redeeming = second.query(REDEEM, [A.tenant, token]);
-
-      try {
+        await openAs(second, user, A.tenant);
+        const holder = await backendPid(db);
+        const waiter = await backendPid(second);
+        const redeeming = second.query(REDEEM, [A.tenant, token]);
         await expect(
           waitsOrSettles(db, redeeming, waiter, holder),
         ).resolves.toBe("waiting");
-      } finally {
         await db.query("COMMIT");
-      }
-
-      expect(answerOf((await redeeming).rows)).toBe("refused");
-      await second.query("COMMIT");
+        expect(answerOf((await redeeming).rows)).toBe("refused");
+        await second.query("COMMIT");
+      });
       await expect(lastReason(user)).resolves.toBe("email_unproven");
       await expect(linkedOrganizations(user)).resolves.toEqual([]);
     });
 
     it("keeps the person when their claim is redeemed first", async () => {
       const { A, batch, user, token } = await raceWorld("claim-first");
-      await openAs(second, user, A.tenant);
-      expect(
-        answerOf((await second.query(REDEEM, [A.tenant, token])).rows),
-      ).toBe("linked");
-
       const third = new Client({ connectionString: ADMIN_URL });
       await third.connect();
 
       try {
-        await third.query("BEGIN");
-        await third.query(
-          "SELECT set_config('app.current_tenant_id', $1, true)",
-          [A.tenant],
-        );
-        const waiter = await backendPid(third);
-        const holder = await backendPid(second);
-        const archiving = third.query(ARCHIVE, [A.tenant, batch]);
-        await waitsOn(db, waiter, holder);
-        await second.query("COMMIT");
-        expect(answerOf((await archiving).rows)).toBe("skipped");
-        await third.query("COMMIT");
+        await rollBackOnFailure([second, third], async () => {
+          await openAs(second, user, A.tenant);
+          expect(
+            answerOf((await second.query(REDEEM, [A.tenant, token])).rows),
+          ).toBe("linked");
+          await third.query("BEGIN");
+          await third.query(
+            "SELECT set_config('app.current_tenant_id', $1, true)",
+            [A.tenant],
+          );
+          const waiter = await backendPid(third);
+          const holder = await backendPid(second);
+          const archiving = third.query(ARCHIVE, [A.tenant, batch]);
+          await expect(
+            waitsOrSettles(db, archiving, waiter, holder),
+          ).resolves.toBe("waiting");
+          await second.query("COMMIT");
+          expect(answerOf((await archiving).rows)).toBe("skipped");
+          await third.query("COMMIT");
+        });
       } finally {
         await third.end();
       }
@@ -1283,18 +955,20 @@ describe.skipIf(!ADMIN_URL)(
       const firstToken = await mailToken(firstLogin);
       const nextToken = await mailToken(nextLogin);
 
-      await openAs(second, firstLogin, A.tenant);
-      expect(
-        answerOf((await second.query(REDEEM, [A.tenant, firstToken])).rows),
-      ).toBe("linked");
-      ok(
-        await reverseImportRpc(db, A.admin, {
-          p_batch_id: batch,
-          p_action: "reverse",
-          p_reason: "Wrong file",
-        }),
-      );
-      await second.query("COMMIT");
+      await rollBackOnFailure([second], async () => {
+        await openAs(second, firstLogin, A.tenant);
+        expect(
+          answerOf((await second.query(REDEEM, [A.tenant, firstToken])).rows),
+        ).toBe("linked");
+        ok(
+          await reverseImportRpc(db, A.admin, {
+            p_batch_id: batch,
+            p_action: "reverse",
+            p_reason: "Wrong file",
+          }),
+        );
+        await second.query("COMMIT");
+      });
       await expect(linkedOrganizations(firstLogin)).resolves.toEqual([
         A.tenant,
       ]);

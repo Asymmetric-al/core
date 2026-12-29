@@ -677,21 +677,63 @@ describe.skipIf(!ADMIN_URL)(
 
         const { rows } = await db.query(
           `select format('%s.%s(%s)', p.pronamespace::regnamespace, p.proname, oidvectortypes(p.proargtypes)) as fn,
+                  p.proowner::regrole::text as owner, p.prosecdef as definer,
                   array_agg(a.grantee::regrole::text order by a.grantee::regrole::text) as executes
              from pg_proc p, lateral aclexplode(p.proacl) a
-            where p.proname = $1 and a.privilege_type = 'EXECUTE'
+            where p.proname = any($1::name[]) and a.privilege_type = 'EXECUTE'
             group by p.oid order by 1`,
-          [FUNCTION],
+          [
+            [
+              FUNCTION,
+              "issue_registration_link",
+              "link_names_giving_history",
+              "reserve_login_finish",
+              RESET,
+            ],
+          ],
         );
+
+        const ownedByPostgres = {
+          owner: "postgres",
+          executes: ["postgres", "service_role"],
+        };
+
+        const ownedByGuard = {
+          owner: "tenant_guard",
+          executes: ["service_role", "tenant_guard"],
+        };
 
         expect(rows).toEqual([
           {
             fn: `public.${FUNCTION}(text, bytea, bigint, uuid, bytea)`,
-            executes: ["postgres", "service_role"],
+            definer: false,
+            ...ownedByPostgres,
           },
           {
+            fn: "public.issue_registration_link(uuid, uuid, text, text, bytea, bytea, integer)",
+            definer: false,
+            ...ownedByPostgres,
+          },
+          {
+            fn: "public.link_names_giving_history(text)",
+            definer: true,
+            ...ownedByPostgres,
+          },
+          {
+            fn: "public.reserve_login_finish(uuid)",
+            definer: true,
+            ...ownedByPostgres,
+          },
+          { fn: `public.${RESET}(uuid)`, definer: true, ...ownedByPostgres },
+          {
             fn: `tenant_guard.${FUNCTION}(uuid, text, bytea, bigint, uuid, bytea)`,
-            executes: ["service_role", "tenant_guard"],
+            definer: true,
+            ...ownedByGuard,
+          },
+          {
+            fn: "tenant_guard.issue_registration_link(uuid, bigint, uuid, text, text, bytea, bytea, integer)",
+            definer: true,
+            ...ownedByGuard,
           },
         ]);
       }));

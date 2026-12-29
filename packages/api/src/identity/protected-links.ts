@@ -305,7 +305,14 @@ export async function issueAccountClaimAfterLink(
     p_token_sha256: bytea(link.tokenSha256),
   });
 
-  return answer.issued === true;
+  if (
+    !isBoolean(answer.issued) ||
+    (answer.retry !== undefined && answer.retry !== false)
+  ) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return answer.issued;
 }
 
 export async function issueRecurringProofLink(link: {

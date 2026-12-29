@@ -344,9 +344,35 @@ describe.skipIf(!ADMIN_URL)(
           [first, who.user],
         );
         await confirm(link, mine, CORE, recipient);
-        await expect(consume(link, mine, CORE, recipient)).resolves.toEqual({
-          status: "landed",
-        });
+        const firstBrowser = await session();
+        const secondBrowser = await session();
+        const holder = await pidOf(firstBrowser);
+        const waiter = await pidOf(secondBrowser);
+
+        const finish = (client: Client) =>
+          settled(
+            client.query(
+              "select public.consume_protected_landing($1, $2, $3, $4, $5, $6) as r",
+              [link.selector, link.surface, mine, CORE, ...recipient],
+            ),
+          );
+
+        await firstBrowser.query("begin");
+
+        try {
+          await expect(finish(firstBrowser)).resolves.toEqual({
+            answer: { status: "landed" },
+          });
+          const overlapping = finish(secondBrowser);
+
+          await expect(waitsFor(waiter, holder)).resolves.toBe(true);
+          await firstBrowser.query("commit");
+          await expect(overlapping).resolves.toEqual({ answer: refused });
+        } catch (error) {
+          await firstBrowser.query("rollback");
+          throw error;
+        }
+
         const next = await f.invitation(who.email, "staff");
         const later = await f.issueInvitation(who, next);
         await expect(consume(link, mine, CORE, recipient)).resolves.toEqual(

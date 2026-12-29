@@ -228,7 +228,14 @@ export async function endOtherSessions(
 ): Promise<boolean> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     try {
-      const { error } = await client.auth.signOut({ scope: "others" });
+      const current = await client.auth.getSession();
+      const token = current.data.session?.access_token;
+
+      if (current.error || !token) {
+        continue;
+      }
+
+      const { error } = await client.auth.admin.signOut(token, "others");
 
       if (!error) {
         return true;
@@ -489,17 +496,17 @@ export function passwordLandingProducer(
     }
 
     if (landed === "retry-claim") {
-      if (!open) {
-        return await unfinished();
+      if (open) {
+        await session.end();
       }
 
-      await session.end();
-
-      return await again(
+      const retry = await again(
         context,
         "Your password was saved. Try again with the same password in a moment.",
         503,
       );
+
+      return open ? retry : await settle(retry);
     }
 
     let used = false;

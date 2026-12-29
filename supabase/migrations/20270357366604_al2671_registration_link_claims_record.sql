@@ -18,7 +18,9 @@
 -- address must still be the login's confirmed address and the claim's address. It
 -- writes nothing on the link and reads it without a lock, because a claim's writers
 -- lock the claim before a link. The token itself comes from
--- tenant_guard.issue_account_claim_token.
+-- tenant_guard.issue_account_claim_token. If a writer held the record and the
+-- login still qualifies, only the server learns to retry the ordinary commands.
+-- It gets no token or access from that check.
 --
 -- public.issue_account_claim_after_link reads the organization from the stored link,
 -- never from the caller.
@@ -135,6 +137,7 @@ AS $$
 DECLARE
   v_link public.protected_action_links;
   v_claim UUID;
+  v_issued BOOLEAN;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   SELECT l.* INTO v_link
@@ -169,12 +172,35 @@ BEGIN
    ORDER BY c.created_at DESC, c.id DESC
    LIMIT 1;
 
+  v_issued := (tenant_guard.issue_account_claim_token(p_tenant_id, v_claim, p_token_sha256) ->> 'issued')
+                IS NOT DISTINCT FROM 'true';
+
+  -- start_account_claim says "received" even when a lock kept it from opening
+  -- a claim. Keep the landing for a fresh attempt only if a match still qualifies.
+  IF NOT v_issued
+     AND pg_catalog.octet_length(p_token_sha256) = 32
+     AND private.share_lock_tenant(p_tenant_id) = 'active'
+     AND NOT private.is_platform_operator(v_link.recipient_user_id)
+     AND NOT EXISTS (
+       SELECT 1 FROM public.account_links AS al
+        WHERE al.tenant_id = p_tenant_id AND al.user_id = v_link.recipient_user_id
+     )
+     AND EXISTS (
+       SELECT 1 FROM private.account_claim_donor(
+         p_tenant_id, v_link.recipient_email_normalized, v_link.recipient_user_id
+       ) AS d
+        WHERE NOT d.linked
+          AND d.email_source IN ('giver', 'staff')
+          AND NOT private.account_claim_other_giver(
+            p_tenant_id, d.donor_id, d.email_normalized, v_link.recipient_user_id
+          )
+     ) THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'issued', false, 'retry', true, 'tenant_id', tenant_guard.current_tenant_id());
+  END IF;
+
   RETURN pg_catalog.jsonb_build_object(
-    'issued',
-    (tenant_guard.issue_account_claim_token(p_tenant_id, v_claim, p_token_sha256) ->> 'issued')
-      IS NOT DISTINCT FROM 'true',
-    'tenant_id', tenant_guard.current_tenant_id()
-  );
+    'issued', v_issued, 'tenant_id', tenant_guard.current_tenant_id());
 END;
 $$;
 

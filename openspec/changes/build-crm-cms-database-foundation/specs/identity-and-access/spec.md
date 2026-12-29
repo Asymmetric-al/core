@@ -63,11 +63,11 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-fff227477a6c
 
 ### Requirement: An Imported Donor Claims Their Record Only After An Administrator Confirmed The Import's Addresses
 
-A donor whose record an import wrote MUST be able to claim it with a one-time link to the imported address while an administrator's confirmation of that import's addresses is in force, and MUST NOT be able to claim it without one.
+A donor with an eligible imported record MUST be able to claim it by proving control of the imported mailbox with a one-time link while an administrator's confirmation of the import's addresses is in force. Without that confirmation, or if the address or record fails the claim rules, the system MUST refuse the claim. Confirmation alone MUST NOT link a login.
 
 #### Scenario: An imported donor claims their record
 
-- **GIVEN** an administrator confirmed the addresses of a committed import
+- **GIVEN** an administrator confirmed the addresses of a committed import and the donor's record and address qualify for a claim
 - **WHEN** a person signed in with a donor's imported address asks for their giving history and opens the link sent to that address
 - **THEN** their login is linked to the imported record and they see its gifts, marked as recorded outside Asym
 - **AND** no message left Core before they asked
@@ -88,7 +88,7 @@ A donor whose record an import wrote MUST be able to claim it with a one-time li
 
 ### Requirement: The Link That Finishes A New Donor Account Also Adds The Giving History
 
-The one-time link that finishes a new donor account MUST also claim the donor record its address may claim, under every rule of a claim with its own link, and MUST NOT need a second message. The message and the page MUST name the organization and both purposes, and MUST NOT say whether a record exists.
+New registration messages and their pages MUST name the organization and both purposes, finishing the account and adding eligible giving history. They MUST NOT say whether a record exists. A one-time registration link whose message named both purposes MUST also claim any eligible donor record under the same rules as a separate claim link, without a second message. An older link whose message named the account alone MUST finish only the account. Its page MUST NOT offer or imply a claim.
 
 #### Scenario: The person who confirms the address decides what the account holds
 
@@ -98,7 +98,7 @@ The one-time link that finishes a new donor account MUST also claim the donor re
 
 #### Scenario: A new donor finishes their account
 
-- **GIVEN** a donor without a login whose record can be claimed with their address
+- **GIVEN** a donor without a login whose record can be claimed with their address and a registration message naming both purposes
 - **WHEN** they open the registration link and choose a password
 - **THEN** their account is finished and linked to that record
 - **AND** they received one message

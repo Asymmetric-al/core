@@ -1,16 +1,18 @@
 ## AL-2671 FR114: the registration link adds the giving history
 
-| Function                                                                                      | Security | EXECUTE grantees (exact)           |
-| --------------------------------------------------------------------------------------------- | -------- | ---------------------------------- |
-| `public.issue_account_claim_after_link(text, bytea, bigint, uuid, bytea)`                     | INVOKER  | `postgres` (owner), `service_role` |
-| `tenant_guard.issue_account_claim_after_link(uuid, text, bytea, bigint, uuid, bytea)`         | DEFINER  | `service_role`                     |
-| `public.issue_registration_link(uuid, uuid, text, text, bytea, bytea, integer)`               | INVOKER  | `postgres` (owner), `service_role` |
-| `tenant_guard.issue_registration_link(uuid, bigint, uuid, text, text, bytea, bytea, integer)` | DEFINER  | `service_role`                     |
-| `public.link_names_giving_history(text)`                                                      | DEFINER  | `postgres` (owner), `service_role` |
-| `public.reset_unconfirmed_login(uuid)`                                                        | DEFINER  | `postgres` (owner), `service_role` |
-| `public.reserve_login_finish(uuid)`                                                           | DEFINER  | `postgres` (owner), `service_role` |
+| Function                                                                                      | Security | EXECUTE grantees (exact)               |
+| --------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `public.issue_account_claim_after_link(text, bytea, bigint, uuid, bytea)`                     | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.issue_account_claim_after_link(uuid, text, bytea, bigint, uuid, bytea)`         | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.issue_registration_link(uuid, uuid, text, text, bytea, bytea, integer)`               | INVOKER  | `postgres` (owner), `service_role`     |
+| `tenant_guard.issue_registration_link(uuid, bigint, uuid, text, text, bytea, bytea, integer)` | DEFINER  | `tenant_guard` (owner), `service_role` |
+| `public.link_names_giving_history(text)`                                                      | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.reset_unconfirmed_login(uuid)`                                                        | DEFINER  | `postgres` (owner), `service_role`     |
+| `public.reserve_login_finish(uuid)`                                                           | DEFINER  | `postgres` (owner), `service_role`     |
 
-Migration `20270357366604_al2671_registration_link_claims_record.sql` adds all seven. The server calls `public.issue_account_claim_after_link` with the service key after the registration landing has saved the password. The command issues a claim token only for the link that landing opened: its kind, organization, surface, host, generation, recipient, confirmed address and login epoch must all match, and the link must record that its mail named the giving history. It answers whether a token was issued and nothing else, and the login itself redeems the token through `public.redeem_account_claim`.
+Migration `20270357366604_al2671_registration_link_claims_record.sql` adds all seven. The server calls `public.issue_account_claim_after_link` with the service key after the registration landing has saved the password. The command checks the open link’s kind, organization, surface, host, generation, recipient, confirmed address and login epoch. The email must have named giving history. A token can be issued only for an eligible pending claim. The login itself redeems it through `public.redeem_account_claim`.
+
+The service receives the organization ID and whether the token was issued. If no token was issued and a match still qualifies, the service also receives `retry: true` so it can keep the landing open. This check grants no access. Each retry runs the claim checks again. The signed-in command `start_account_claim` still gives the same receipt whether or not it opened a claim.
 
 `issue_registration_link` stores a registration link the way `issue_site_protected_link` does and sets `protected_action_links.names_giving_history`; no other function sets it, and `link_names_giving_history` reads it for the page, as a definer, so the service key still reads two columns of the table. `issue_site_protected_link` keeps its signature, its answer and its grants, and a link it stores finishes an account alone.
 

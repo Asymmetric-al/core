@@ -177,14 +177,20 @@ person meets changes: the provider's mail, the browser's sign-up,
    sender's, or else the organization's own; while neither can be read no mail
    goes out and the page offers to try again. The link records that its mail
    named both purposes. A link without that record finishes the account alone,
-   and its page says only that. After the password is saved and the other
-   sessions have ended, the step opens a claim as the new login, gets its token
+   and its page says only that. The server must accept the request to end
+   other sessions before the landing proceeds. A refusal leaves the link
+   available for another try and gives the browser no session.
+   After saving the password and ending those sessions, the step opens a
+   claim as the new login, gets its token
    against the still open landing (`public.issue_account_claim_after_link`) and
    redeems it, so no second mail goes out. A record that can't be claimed
    changes nothing in the answer: the account is finished and the claim page
    takes over. A donor who came from a gift returns to it, with or without a
-   record. A retry on a page that an earlier try has opened finishes with the
-   password chosen then.
+   record. If a writer holds a matching record and it still qualifies, the
+   server keeps the link open and offers the password form again. It does the
+   same when the claim service and landing confirmation are both unavailable.
+   A retry requires the password chosen earlier and checks eligibility again.
+   Withdrawing confirmation before the retry prevents the claim.
 
 9. **Invitations.** With the switch on, inviting a member or a worker first
    needs the organization's ready sender and a home name ready for the invited
