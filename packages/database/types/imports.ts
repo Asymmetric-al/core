@@ -116,6 +116,11 @@ export interface ImportReversal {
   funds_stay: number | null;
 }
 
+export interface ImportAddressConfirmation {
+  confirmed_at: string;
+  withdrawn_at: string | null;
+}
+
 export interface Status {
   batch_id: string;
   state: ImportBatchState;
@@ -135,6 +140,7 @@ export interface Status {
   created_at: string | null;
   legal_entities: Record<string, string>;
   reversal: ImportReversal | null;
+  addresses: ImportAddressConfirmation | null;
 }
 
 export interface ActiveImport {
@@ -215,6 +221,12 @@ export interface ReverseImportArgs {
   p_reason: string;
 }
 
+export interface ConfirmImportAddressesArgs {
+  p_batch_id: string;
+  p_action: "confirm" | "withdraw";
+  p_reason: string;
+}
+
 export interface ResumeImportArgs {
   p_batch_id: string;
   p_phase: ImportActivePhase;
@@ -258,6 +270,9 @@ export interface ImportApi {
   commit_import: (args: CommitImportArgs) => Promise<Status>;
   reverse_import: (args: ReverseImportArgs) => Promise<Status>;
   resume_import: (args: ResumeImportArgs) => Promise<Status>;
+  confirm_import_addresses: (
+    args: ConfirmImportAddressesArgs,
+  ) => Promise<Status>;
 }
 
 export type ImportMethod = keyof ImportApi;
@@ -267,4 +282,5 @@ export type ImportPostRequest =
   | { method: "start_import_dry_run"; args: StartImportDryRunArgs }
   | { method: "commit_import"; args: CommitImportArgs }
   | { method: "reverse_import"; args: ReverseImportArgs }
-  | { method: "resume_import"; args: ResumeImportArgs };
+  | { method: "resume_import"; args: ResumeImportArgs }
+  | { method: "confirm_import_addresses"; args: ConfirmImportAddressesArgs };

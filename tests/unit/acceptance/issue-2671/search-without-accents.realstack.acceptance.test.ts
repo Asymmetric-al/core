@@ -276,8 +276,14 @@ describe.skipIf(!ADMIN_URL)(
         const search = donorSearches(TA, "drew").search_donor_ids;
 
         await expect(
+          read(
+            DONOR,
+            "select count(*)::text as shown from authz.caller_donor_ids()",
+          ),
+        ).resolves.toEqual(["1"]);
+        await expect(
           read(DONOR, "select name as shown from public.donors"),
-        ).resolves.toEqual(["Drew Donor"]);
+        ).resolves.toEqual([]);
         await expect(read(STAFF, search)).resolves.toEqual(["Drew Donor"]);
         await expect(
           read(

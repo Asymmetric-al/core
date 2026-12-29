@@ -840,7 +840,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     await session.settle();
 
     if (!user && carriesSession && providerDidNotAnswer(userError)) {
-      return sessionUnavailable();
+      return sessionUnavailable(request);
     }
 
     const confirmedEnd =

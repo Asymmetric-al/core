@@ -305,14 +305,24 @@ generation compiler and head in 2.5 and 2.6 are the later target.
 - [ ] 9.4 At implementation start and release freeze, inspect official current
       Payload v4 npm, GitHub release/tag/source/security/issue and migration
       evidence and select one coherent supported stable cohort when available.
+  - [x] 9.4.1 At implementation start, check the official sources and record
+        the public v4 releases and the absence of stable v4 (AL-1341).
 - [ ] 9.5 If no stable cohort qualifies, record and qualify one exact coherent
       prerelease with accountable residual-risk owner, expiry, upgrade and
       retirement plan; reject floating/mixed/forced-peer/v3/stock-Admin/dual-
       authority alternatives.
+  - [x] 9.5.1 At implementation start, check one exact public prerelease,
+        record its risk owner and review date, and reject ranges, tags,
+        mixed pins, overrides and unreviewed patches (AL-1341).
 - [ ] 9.6 Produce one immutable Payload cohort qualification record covering
       lockstep packages/plugins, lockfile, generated artifacts, runtime,
       migrations, Tenant/access/editor/public/a11y/capacity/backup/recovery
       proof and requalification triggers.
+  - [x] 9.6.1 At implementation start, bind the packages, lock entries, patch,
+        runtime, import map, types digest, migrations and local qualification
+        result in
+        `docs/cms/payload-cohort-qualification.json` (AL-1341). Release-freeze
+        evidence and production approval remain open under #1362.
 - [ ] 9.7 Prove exact nonproduction/disposable scope and perform the D35 read-
       only repository plus hosted row/object census with discard, transform,
       regenerate and unresolved/block classifications.

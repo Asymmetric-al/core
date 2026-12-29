@@ -18,6 +18,8 @@ context: |
   Resolve intent by domain ownership and explicit ratified supersession, not
   timestamps or directory alone. docs/ai/document-authority.md identifies
   authoring sources; generated OpenSpec views remain synchronized projections.
+  For trade-offs and implementation discoveries, follow the relevant owner
+  via openspec/project.md#decision-guide.
 
   AGENTS.md is the always-on coding-agent router. Canonical skills live under
   docs/ai/skills and are mirrored by the repository skill workflow.
@@ -43,6 +45,8 @@ rules:
       accessibility, and failure behavior when relevant.
 
   design:
+    - For a material choice, explain which principle and outcome decide it,
+      the alternative rejected and what evidence would change the decision.
     - Identify affected apps, packages, APIs, jobs, stores, providers, and routes.
     - Record data ownership, security boundaries, compatibility, migration,
       validation, and rollback.

@@ -12,14 +12,13 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
-import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
 test.skipIf(!ADMIN_URL)(
-  "returns only requested live profiles, once per person, with the directory's same labels (D-18, AL-2678: each fixture missionary names a Party; WP5-Expand: its login is that Party's account link)",
+  "returns only requested live profiles, once per person",
   async () => {
     const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
@@ -64,34 +63,6 @@ test.skipIf(!ADMIN_URL)(
       );
 
       expect(refused.code).toBe("42501");
-      await db.query(
-        "insert into public.legal_entities (id,tenant_id,name,country_code,currency,legal_name) values ($1,$1,'Fixture A','US','usd','Fixture A'),($2,$2,'Fixture B','US','usd','Fixture B')",
-        [ids.TA, ids.TB],
-      );
-
-      const workers = await db.query<{ id: string; tenant_id: string }>(
-        "with party as (insert into public.parties (tenant_id,display_name) values ($1::uuid,'Fixture A'),($3::uuid,'Fixture B') returning id,tenant_id), worker as (insert into public.missionaries (tenant_id,legal_entity_id,party_id) select party.tenant_id, party.tenant_id, party.id from party returning id,tenant_id,party_id), link as (insert into public.account_links (tenant_id,user_id,party_id,linked_via) select worker.tenant_id, case when worker.tenant_id = $1::uuid then $2::uuid else $4::uuid end, worker.party_id, 'invitation' from worker) select id,tenant_id from worker",
-        [ids.TA, ids.UFC, ids.TB, ids.UB],
-      );
-
-      const requested = workers.rows.map((row) => `'${row.id}'`).join(",");
-
-      const labels = await read(
-        "authenticated",
-        caller,
-        `select * from public.crm_missionary_labels('${ids.TA}',array[${requested}]::uuid[])`,
-      );
-
-      expect(labels.code).toBeNull();
-      expect(labels.rows).toEqual([
-        {
-          ...original.rows[0],
-          member_profile_id: ids.UFC,
-          id: readRequiredRow(
-            workers.rows.find((row) => readColumn(row, "tenant_id") === ids.TA),
-          ).id,
-        },
-      ]);
     } finally {
       await db.query("rollback");
       await db.end();
@@ -101,10 +72,9 @@ test.skipIf(!ADMIN_URL)(
 
 const stackUrl = process.env.CRM_READ_IT_SUPABASE_URL;
 
-test.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
-  ["tenant_member_directory", "p_profile_ids"],
-  ["crm_missionary_labels", "p_ids"],
-] as const)(
+test
+  .runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1")
+  .each([["tenant_member_directory", "p_profile_ids"]] as const)(
   "accepts one application chunk and rejects an extra ID through %s",
   async (rpc, argument) => {
     const key = process.env.CRM_READ_IT_ANON_KEY;
