@@ -558,6 +558,9 @@ test("runStrictCases prints second loads on success and fails closed on missing,
   expect(logSpy).toHaveBeenCalledWith(
     `[ok] ${requiredCases.length} required CMS cases passed once (1 second loads).`,
   );
+  expect(logSpy).toHaveBeenCalledWith(
+    "Each second load followed a page script failing with net::ERR_NETWORK_CHANGED on an unhydrated editor.",
+  );
 
   expect(() =>
     runStrictCases(settings, [], {
@@ -715,25 +718,67 @@ test("auth-mail Playwright config leaves browser channel unset", async () => {
   expect(config.use?.channel).toBeUndefined();
 });
 
-test("classifyEditorStall reloads once only when unhydrated and fails at once with diagnostics when hydrated", () => {
-  const unhydrated = classifyEditorStall({
+test("classifyEditorStall reloads once only after a script net::ERR_NETWORK_CHANGED on an unhydrated editor", () => {
+  const scriptInterrupted = classifyEditorStall({
     url: "http://localhost:21065/web-studio/collections/pages/1",
     marker: "HarborJuniper",
     hydrated: false,
     disabled: true,
     loadingVisible: true,
     lockDialogVisible: false,
-    failedRequests: [],
+    failedRequests: [
+      "GET /_next/static/chunks/app.js [script] (net::ERR_NETWORK_CHANGED)",
+    ],
     consoleErrors: [],
-    networkLog: ["GET /web-studio/collections/pages/1 -> 200"],
+    networkLog: [
+      "GET /web-studio/collections/pages/1 [document] -> 200",
+      "FAILED GET /_next/static/chunks/app.js [script] (net::ERR_NETWORK_CHANGED)",
+    ],
     consoleLog: [],
   });
 
-  expect(unhydrated.action).toBe("reload");
-  expect(unhydrated.diagnostic).toContain("Unhydrated HarborJuniper editor");
-  expect(unhydrated.diagnostic).toContain(
-    "GET /web-studio/collections/pages/1 -> 200",
+  expect(scriptInterrupted.action).toBe("reload");
+  expect(scriptInterrupted.diagnostic).toContain(
+    "Reloading unhydrated HarborJuniper editor at http://localhost:21065/web-studio/collections/pages/1 because a page script failed with net::ERR_NETWORK_CHANGED.",
   );
+  expect(scriptInterrupted.diagnostic).toContain(
+    "GET /_next/static/chunks/app.js [script] (net::ERR_NETWORK_CHANGED)",
+  );
+
+  for (const [label, failedRequests] of [
+    ["no network error", []],
+    [
+      "picture only",
+      ["GET /api/media/hero.png [image] (net::ERR_NETWORK_CHANGED)"],
+    ],
+    [
+      "font only",
+      ["GET /_next/static/media/inter.woff2 [font] (net::ERR_NETWORK_CHANGED)"],
+    ],
+    [
+      "script 500 without network change",
+      ["GET /_next/static/chunks/app.js [script] -> 500"],
+    ],
+  ] as const) {
+    expect(
+      () =>
+        classifyEditorStall({
+          url: "http://localhost:21065/web-studio/collections/pages/1",
+          marker: "HarborJuniper",
+          hydrated: false,
+          disabled: true,
+          loadingVisible: true,
+          lockDialogVisible: false,
+          failedRequests: [...failedRequests],
+          consoleErrors: ["chunk failed"],
+          networkLog: [],
+          consoleLog: [],
+        }),
+      label,
+    ).toThrow(
+      /pages\/1.*hydrated=false.*disabled=true.*scriptNetworkChanged=false.*loading=true.*lockDialog=false.*chunk failed/,
+    );
+  }
 
   expect(() =>
     classifyEditorStall({
@@ -743,7 +788,10 @@ test("classifyEditorStall reloads once only when unhydrated and fails at once wi
       disabled: true,
       loadingVisible: true,
       lockDialogVisible: true,
-      failedRequests: ["POST /web-studio/api/pages/2 -> 500"],
+      failedRequests: [
+        "GET /_next/static/chunks/app.js [script] (net::ERR_NETWORK_CHANGED)",
+        "POST /web-studio/api/pages/2 [fetch] -> 500",
+      ],
       consoleErrors: ["hydration error"],
       networkLog: [],
       consoleLog: [],

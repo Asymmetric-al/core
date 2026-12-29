@@ -11,6 +11,9 @@ export type EditorStallSnapshot = {
   consoleLog?: string[];
 };
 
+const SCRIPT_NETWORK_CHANGE =
+  /\[script\] \([^)]*net::ERR_NETWORK_CHANGED[^)]*\)/;
+
 export function classifyEditorStall({
   url,
   marker,
@@ -23,11 +26,15 @@ export function classifyEditorStall({
   networkLog,
   consoleLog,
 }: EditorStallSnapshot) {
-  if (!hydrated && disabled) {
+  const scriptNetworkChanged = failedRequests.some((entry) =>
+    SCRIPT_NETWORK_CHANGE.test(entry),
+  );
+
+  if (!hydrated && disabled && scriptNetworkChanged) {
     return {
       action: "reload",
       diagnostic: [
-        `Unhydrated ${marker} editor at ${url}`,
+        `Reloading unhydrated ${marker} editor at ${url} because a page script failed with net::ERR_NETWORK_CHANGED.`,
         `loading=${loadingVisible}`,
         `lockDialog=${lockDialogVisible}`,
         `failedRequests=${JSON.stringify(failedRequests)}`,
@@ -39,6 +46,6 @@ export function classifyEditorStall({
   }
 
   throw new Error(
-    `Editor stayed unusable at ${url} (hydrated=${hydrated}, disabled=${disabled}, loading=${loadingVisible}, lockDialog=${lockDialogVisible}, failedRequests=${JSON.stringify(failedRequests)}, consoleErrors=${JSON.stringify(consoleErrors)})`,
+    `Editor stayed unusable at ${url} (hydrated=${hydrated}, disabled=${disabled}, scriptNetworkChanged=${scriptNetworkChanged}, loading=${loadingVisible}, lockDialog=${lockDialogVisible}, failedRequests=${JSON.stringify(failedRequests)}, consoleErrors=${JSON.stringify(consoleErrors)})`,
   );
 }

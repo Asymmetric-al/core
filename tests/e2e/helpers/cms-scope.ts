@@ -191,14 +191,14 @@ export async function openEditor(page: Page, site: Site) {
   const consoleLog: string[] = [];
 
   const onRequestFailed = (request: Request) => {
-    const entry = `${request.method()} ${safePathname(request.url())} (${request.failure()?.errorText ?? "failed"})`;
+    const entry = `${request.method()} ${safePathname(request.url())} [${request.resourceType()}] (${request.failure()?.errorText ?? "failed"})`;
     failedRequests.push(entry);
     networkLog.push(`FAILED ${entry}`);
   };
 
   const onResponse = (response: Response) => {
     const request = response.request();
-    const entry = `${request.method()} ${safePathname(response.url())} -> ${response.status()}`;
+    const entry = `${request.method()} ${safePathname(response.url())} [${request.resourceType()}] -> ${response.status()}`;
     networkLog.push(entry);
 
     if (response.status() >= 400) {

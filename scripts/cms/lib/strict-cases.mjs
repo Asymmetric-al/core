@@ -176,6 +176,12 @@ export function runStrictCases(env, args, { run = runPlaywrightCommand } = {}) {
       `[ok] ${summary.passed} required CMS cases passed once (${summary.reloads} second loads).`,
     );
 
+    if (summary.reloads > 0) {
+      console.log(
+        "Each second load followed a page script failing with net::ERR_NETWORK_CHANGED on an unhydrated editor.",
+      );
+    }
+
     return summary;
   } finally {
     rmSync(folder, { recursive: true, force: true });
