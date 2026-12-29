@@ -31,6 +31,7 @@ import {
   removeLeftWorlds,
   signInOnCore,
   stubStripeAtTheNetwork,
+  withImportWorld,
 } from "./helpers/guest-giving";
 import type { GivingAccounts, GivingWorld } from "./helpers/guest-giving";
 import { importConfirmedDonor } from "./helpers/imported-donor";
@@ -2428,59 +2429,66 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
         loginId,
       ]);
-      const kept = await createGivingWorld(db, journeyAccounts());
-      await connectSender(kept.tenants.A);
-      await importConfirmedDonor(db, kept.tenants.A, email, kept.funds.A1);
-      const claimPage = `${core()}/auth/hand-off?site=${kept.sites.siteA}&to=claim`;
-      const elsewhere = await browser.newContext();
-
-      try {
-        const other = await elsewhere.newPage();
-        await other.goto(claimPage);
-        await signInOnCore(other, email, password, "/auth/claim");
-
-        await page.goto(claimPage);
-        await signInOnCore(page, email, password, "/auth/claim");
-        await page.getByRole("button", { name: "Email me a link" }).click();
-        await expect(
-          page.getByRole("status").filter({ hasText: "Request received." }),
-        ).toBeVisible();
-        await expect
-          .poll(() => mailTo(email).length, { timeout: 120_000 })
-          .toBe(1);
-
-        const link =
-          /open this link: (\S+)/.exec(
-            mailTo(email)[0]?.body.text ?? "",
-          )?.[1] ?? "";
-
-        expect(await pressCoreLink(page, link, new URL(link).pathname)).toBe(
-          200,
+      await withImportWorld(db, async (kept, adminId) => {
+        await connectSender(kept.tenants.A);
+        await importConfirmedDonor(
+          db,
+          kept.tenants.A,
+          email,
+          kept.funds.A1,
+          adminId,
         );
-        await page
-          .getByRole("button", { name: "Add your giving history" })
-          .click();
-        await expect(page).toHaveURL(`${core()}/donor-dashboard`, {
-          timeout: 120_000,
-        });
+        const claimPage = `${core()}/auth/hand-off?site=${kept.sites.siteA}&to=claim`;
+        const elsewhere = await browser.newContext();
 
-        await page.goto(`${core()}/donor-dashboard/history`);
-        await page.getByRole("combobox", { name: "Year" }).click();
-        await page.getByRole("option", { name: "2024" }).click();
-        await expect(
-          page
-            .getByText("Recorded outside Asym")
-            .filter({ visible: true })
-            .first(),
-        ).toBeVisible();
+        try {
+          const other = await elsewhere.newPage();
+          await other.goto(claimPage);
+          await signInOnCore(other, email, password, "/auth/claim");
 
-        await other.goto(`${core()}/donor-dashboard`);
-        await expect(other).toHaveURL(
-          (url) => url.origin === core() && url.pathname === "/login",
-        );
-      } finally {
-        await elsewhere.close();
-      }
+          await page.goto(claimPage);
+          await signInOnCore(page, email, password, "/auth/claim");
+          await page.getByRole("button", { name: "Email me a link" }).click();
+          await expect(
+            page.getByRole("status").filter({ hasText: "Request received." }),
+          ).toBeVisible();
+          await expect
+            .poll(() => mailTo(email).length, { timeout: 120_000 })
+            .toBe(1);
+
+          const link =
+            /open this link: (\S+)/.exec(
+              mailTo(email)[0]?.body.text ?? "",
+            )?.[1] ?? "";
+
+          expect(await pressCoreLink(page, link, new URL(link).pathname)).toBe(
+            200,
+          );
+          await page
+            .getByRole("button", { name: "Add your giving history" })
+            .click();
+          await expect(page).toHaveURL(`${core()}/donor-dashboard`, {
+            timeout: 120_000,
+          });
+
+          await page.goto(`${core()}/donor-dashboard/history`);
+          await page.getByRole("combobox", { name: "Year" }).click();
+          await page.getByRole("option", { name: "2024" }).click();
+          await expect(
+            page
+              .getByText("Recorded outside Asym")
+              .filter({ visible: true })
+              .first(),
+          ).toBeVisible();
+
+          await other.goto(`${core()}/donor-dashboard`);
+          await expect(other).toHaveURL(
+            (url) => url.origin === core() && url.pathname === "/login",
+          );
+        } finally {
+          await elsewhere.close();
+        }
+      });
     });
   });
 });

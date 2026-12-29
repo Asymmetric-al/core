@@ -35,8 +35,8 @@ function answered<T>(result: Answered<T>): T {
 async function importAdmin(
   db: pg.Client,
   tenant: string,
+  user: string,
 ): Promise<ImportActor> {
-  const user = randomUUID();
   const email = `import-admin-${user}@example.test`;
   await db.query(
     "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
@@ -102,8 +102,9 @@ export async function importConfirmedDonor(
   tenant: string,
   email: string,
   fund: string,
+  adminId: string,
 ): Promise<void> {
-  const admin = await importAdmin(db, tenant);
+  const admin = await importAdmin(db, tenant, adminId);
   const rows = donorWithOneGift(email, fund);
   const lines = rows.map((row) => JSON.stringify(row));
 
