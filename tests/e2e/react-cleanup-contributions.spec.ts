@@ -153,19 +153,6 @@ async function closeRemainingDialog(page: Page) {
   }
 }
 
-async function verifyReducedMotionTransform(page: Page, mode: Mode) {
-  if (mode.motion !== "reduce") {
-    return;
-  }
-
-  const transform = await page
-    .locator(".payload-admin-wrapper")
-    .first()
-    .evaluate((e) => getComputedStyle(e).transform);
-
-  expect(transform).toBe("none");
-}
-
 test.beforeAll(async () => {
   bundleState.temporaryDirectory = mkdtempSync(
     path.join(tmpdir(), "core-react-cleanup-gifts-"),
@@ -435,7 +422,6 @@ for (const surface of ["Hub", "CRM"]) {
         );
 
         expect(overflow).toBe(false);
-        await verifyReducedMotionTransform(page, mode);
       } finally {
         rereadAfterFailure.resolve();
         await testInfo.attach("synthetic-operation-evidence", {

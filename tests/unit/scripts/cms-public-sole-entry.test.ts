@@ -31,7 +31,7 @@ describe("public code path scoping", () => {
     // Synthetic path: an ungrouped file directly under (public)/. This case
     // stays covered because the shape is still legal input to isPublicCodePath.
     expect(isPublicCodePath("apps/donor/app/(public)/page.tsx")).toBe(true);
-    expect(isPublicCodePath("apps/donor/lib/cms/client.ts")).toBe(true);
+    expect(isPublicCodePath("apps/donor/lib/cms/example.ts")).toBe(true);
     // Nested route groups under (public) must stay inside the choke point.
     expect(
       isPublicCodePath("apps/donor/app/(public)/(solid)/privacy/page.tsx"),
@@ -279,7 +279,7 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
     "apps/donor/app/(public)/(solid)/[[...cmsSlug]]/page.tsx";
 
   const HELPER_FILE = "apps/donor/lib/public-release-request.ts";
-  const RETIRED_CLIENT_FILE = "apps/donor/lib/cms/client.ts";
+  const UNUSED_HELPER_FILE = "apps/donor/lib/cms/example.ts";
 
   it.each([
     [
@@ -333,12 +333,15 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
     expect(violations[0]).toContain("[cms-http-call]");
   });
 
-  it("leaves the retired client alone while no public route imports it", () => {
+  it("ignores HTTP calls in a helper no public route imports", () => {
     const violations = collectCmsPublicSoleEntryViolationsFromSources(
-      [PUBLIC_PAGE_FILE, RETIRED_CLIENT_FILE],
+      [PUBLIC_PAGE_FILE, UNUSED_HELPER_FILE],
       new Map([
         [PUBLIC_PAGE_FILE, "export default function Page() {}\n"],
-        [RETIRED_CLIENT_FILE, repoFile(RETIRED_CLIENT_FILE)],
+        [
+          UNUSED_HELPER_FILE,
+          'export const read = () => fetch("/api/cms/public/pages");\n',
+        ],
       ]),
     );
 
@@ -371,6 +374,15 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
 
     expect(fetched).toHaveLength(1);
     expect(fetched[0]).toContain(`${PUBLIC_PAGE_FILE}:2`);
+  });
+
+  it("keeps the public catch-all free of raw Payload reads", () => {
+    expect(
+      collectCmsPublicSoleEntryViolationsFromSource(
+        PUBLIC_PAGE_FILE,
+        repoFile(PUBLIC_PAGE_FILE),
+      ),
+    ).toEqual([]);
   });
 
   it("does not flag an ordinary fetch or another schema", () => {
@@ -409,14 +421,4 @@ describe("retired allowlist paths fail the gate after WP6 part 2a removes them",
       expect(overrideViolations[0]).toContain("[override-access-true]");
     },
   );
-
-  it("keeps the donor empty-reader client free of raw Payload reads", () => {
-    const clientFile = "apps/donor/lib/cms/client.ts";
-    expect(
-      collectCmsPublicSoleEntryViolationsFromSource(
-        clientFile,
-        repoFile(clientFile),
-      ),
-    ).toEqual([]);
-  });
 });

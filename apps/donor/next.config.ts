@@ -1,6 +1,5 @@
 import { withSentryConfig } from "@sentry/nextjs/config";
 
-import { buildPublicCmsImageRemotePatterns } from "../../scripts/cms/public-media-remote-pattern.mjs";
 import { copyMaplibreWorkerAssetsForApp } from "../../scripts/copy-maplibre-worker-assets.mjs";
 import { loadWorkspaceEnvironment } from "../../scripts/load-workspace-env.mjs";
 import { migrationHeadsBuildEnv } from "../../scripts/release/migration-heads.mjs";
@@ -94,10 +93,6 @@ const nextConfig: NextConfig & {
   },
   images: {
     remotePatterns: [
-      // Public CMS media origins: CMS_BASE_URL (admin-relative uploads) plus
-      // `**.public.blob.vercel-storage.com` for hosted Vercel Blob media
-      // (Phase 5 ruling A12; issue #529).
-      ...buildPublicCmsImageRemotePatterns(process.env.CMS_BASE_URL),
       {
         protocol: "https",
         hostname: "images.unsplash.com",

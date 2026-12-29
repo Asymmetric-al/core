@@ -13,7 +13,6 @@ import {
   writeLocalEnv,
 } from "../../../scripts/cms/lib/env.mjs";
 import {
-  DEMO_PUBLIC_TENANT_SLUG,
   LOCAL_DATABASE_URL,
   createLexicalRichText,
   createLocalPageLayout,
@@ -150,7 +149,8 @@ describe("local CMS setup scripts", () => {
     expect(values.NEXT_PUBLIC_SUPABASE_ANON_KEY).toBe("local-anon");
     expect(values.SUPABASE_SERVICE_ROLE_KEY).toBe("local-service");
     expect(values.PAYLOAD_DATABASE_URI).toBe(LOCAL_DATABASE_URL);
-    expect(values.CMS_LOCAL_DEFAULT_TENANT_SLUG).toBe(DEMO_PUBLIC_TENANT_SLUG);
+    expect(values).not.toHaveProperty("CMS_LOCAL_DEFAULT_TENANT_SLUG");
+    expect(values).not.toHaveProperty("CMS_BASE_URL");
   });
 
   it("repairs placeholders without overwriting non-empty local values", () => {
@@ -205,6 +205,15 @@ describe("local CMS setup scripts", () => {
     expect(layout[0]).toMatchObject({
       blockType: "hero",
       backgroundImage: "media_1",
+    });
+    expect(layout[3]).toMatchObject({
+      items: expect.arrayContaining([
+        {
+          label: "Page starters",
+          value: "3",
+          description: "Standard, missionary giving, and project.",
+        },
+      ]) as unknown,
     });
   });
 
@@ -332,14 +341,12 @@ describe("local CMS script loopback target refusal (WP6 part 2a, W6-R11)", () =>
             "postgresql://postgres:secret@db.example.invalid:5432/postgres?sslmode=verify-full",
           PAYLOAD_DISABLE_SCHEMA_PUSH: "1",
           PAYLOAD_SECRET: "local-secret",
-          CMS_BASE_URL: "http://127.0.0.1:3030",
           NEXT_PUBLIC_DONOR_URL: "http://127.0.0.1:3000",
           DONOR_APP_URL: "http://127.0.0.1:3000",
           ALLOW_DEMO_ACCOUNTS: "true",
           DEMO_ADMIN_EMAIL: "demo@example.test",
           DEMO_PASSWORD: "demo-password",
           E2E_AUTH_BYPASS: "false",
-          CMS_LOCAL_DEFAULT_TENANT_SLUG: "give-hope-demo",
           PSQL_BIN: psqlBin,
         },
       },
