@@ -5,6 +5,7 @@ import { importPorts } from "./import-bindings";
 import { createImportsList } from "./import-list";
 import { wantedIn } from "./import-list-answer";
 import type { ListAnswer } from "./import-list-answer";
+import { LIST_WORDS } from "./import-list-words";
 import { refusal } from "./outcome-codes";
 import { withImportsOperation } from "./with-imports-operation";
 
@@ -13,9 +14,11 @@ export const list = withImportsOperation(
     const { hidesValues, ...ports } = importPorts();
     const subject = accessSubject(auth);
 
+    const wanted = wantedIn(request.nextUrl.searchParams);
+
     const answer = await createImportsList(ports).read(
       { subject, client: sessionClient },
-      wantedIn(request.nextUrl.searchParams),
+      wanted,
     );
 
     if ("outcome" in answer) {
@@ -25,7 +28,19 @@ export const list = withImportsOperation(
     const shown: ListAnswer = (await hidesValues(request, subject))
       ? {
           ...answer,
-          imports: answer.imports.map((each) => ({ ...each, name: null })),
+          imports: answer.imports.map((each) => ({
+            ...each,
+            name: null,
+            startedBy: LIST_WORDS.noStarterName,
+          })),
+          filters: {
+            ...answer.filters,
+            people: answer.filters.people.flatMap(({ value }) =>
+              value === wanted.person
+                ? [{ value, label: LIST_WORDS.noStarterName }]
+                : [],
+            ),
+          },
         }
       : answer;
 

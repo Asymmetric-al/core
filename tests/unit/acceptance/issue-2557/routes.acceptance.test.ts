@@ -16,6 +16,7 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import type { ImportHandlerPorts } from "../../../../packages/api/src/admin/imports-migration/import-handlers";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import {
   assignmentId,
   callerHeaders,
@@ -39,7 +40,7 @@ import { POST as startImport } from "../../../../apps/admin/app/api/admin/data-t
 import { GET as readKinds } from "../../../../apps/admin/app/api/admin/data-tools/import-kinds/route";
 import { recordedTelemetry, refusalBody } from "../issue-2545/harness";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
-import { answerRpc } from "../issue-2552/harness";
+import { answerRpc, REGISTRY } from "../issue-2552/harness";
 import { drain } from "../issue-2547/harness";
 import { FILE, MATCHES, stage, start, turnOn } from "./harness";
 import type { Stage } from "./harness";
@@ -163,7 +164,7 @@ describe("#2557 import routes", () => {
     );
   });
 
-  const jobEnds = async (job: Stage["planJob"]) => {
+  const jobEnds = async (job: Parameters<typeof drain>[1]) => {
     dispatch.mockImplementation(
       async (event) => await s.planBox.dispatcher(event),
     );
@@ -300,8 +301,8 @@ describe("#2557 import routes", () => {
         },
       });
       expect(answer.prepared?.mapping).toMatchObject({
-        fileId: expect.any(String),
-        version: expect.any(Number),
+        fileId: expect.any(String) as unknown,
+        version: expect.any(Number) as unknown,
       });
       expect(JSON.stringify(answer)).not.toContain(FILE_NAME);
     };
@@ -485,6 +486,52 @@ describe("#2557 import routes", () => {
 
     expect(s.calls).toEqual([]);
     await expect(s.world.recorded()).resolves.toEqual(before);
+  });
+
+  it("doesn't name who started another import, or who lost the right, while values are hidden", async () => {
+    const first = await checked();
+    const second = await checked();
+
+    for (const id of [first, second]) {
+      await answered(confirmImport, confirmation(id), confirmedAnswer);
+    }
+
+    const noticeOf = async (id: string) => {
+      hidden = false;
+      const { notice: open } = await view(id);
+      hidden = true;
+      const answer = await view(id);
+      expect(JSON.stringify(answer)).not.toContain("Grace Field");
+
+      return { open, unnamed: answer.notice };
+    };
+
+    const waiting = await noticeOf(second);
+
+    expect(waiting.open).toMatch(
+      /^Waiting to start, after Grace Field's People import \(started /u,
+    );
+    expect(waiting.unnamed).toBe(
+      waiting.open?.replace("Grace Field", "another person"),
+    );
+
+    s.take("imports.run");
+    await jobEnds(
+      createPeopleImportJob({
+        owners: s.owners,
+        access: s.ports.access,
+        registry: REGISTRY,
+      }),
+    );
+
+    const stopped = await noticeOf(first);
+
+    expect(stopped.open).toMatch(
+      /^Stopped: Grace Field no longer has permission/u,
+    );
+    expect(stopped.unnamed).toBe(
+      stopped.open?.replace("Grace Field", "the person who started it"),
+    );
   });
 
   it("gives no cell value and no name while values are hidden", async () => {

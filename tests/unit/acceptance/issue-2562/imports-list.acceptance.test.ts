@@ -21,7 +21,8 @@ import { stage } from "../issue-2557/harness";
 
 import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
 import { describeImportsList } from "./list-scenarios";
-import { listMemoryWorld } from "./list-world";
+import { listMemoryWorld, NAMES } from "./list-world";
+import type { ListWorld } from "./list-world";
 
 describe("#2562 the Imports list", () => {
   describeImportsList(async () => await Promise.resolve(listMemoryWorld()));
@@ -179,19 +180,18 @@ describe("#2562 the Imports list", () => {
   });
 
   describe("its route", () => {
-    const ask = async (
+    const seededList = () =>
+      listMemoryWorld(tenantId, "00000000-0000-4000-8000-000000000011", {
+        assignmentId,
+        userId,
+      });
+
+    const askOf = async (
+      list: ListWorld,
       address: string,
       held?: Parameters<typeof stage>[1],
       hidden = false,
     ) => {
-      const list = listMemoryWorld(
-        tenantId,
-        "00000000-0000-4000-8000-000000000011",
-        { assignmentId, userId },
-      );
-
-      await list.seed({ name: "Ours" }, { name: "Theirs", tenant: "B" });
-
       offlineCaller(
         async (_url, request) =>
           await answerRpc(list.world.backend, { staffOf: tenantId }, request),
@@ -215,6 +215,17 @@ describe("#2562 the Imports list", () => {
       );
     };
 
+    const ask = async (
+      address: string,
+      held?: Parameters<typeof stage>[1],
+      hidden = false,
+    ) => {
+      const list = seededList();
+      await list.seed({ name: "Ours" }, { name: "Theirs", tenant: "B" });
+
+      return await askOf(list, address, held, hidden);
+    };
+
     it("answers with this ministry's list, and is never kept", async () => {
       const response = await ask("?size=10");
 
@@ -226,14 +237,50 @@ describe("#2562 the Imports list", () => {
       });
     });
 
-    it("keeps the names of imports out of the answer while values are hidden", async () => {
+    it("names no import and no starter while values are hidden, and keeps the counts", async () => {
+      const open = await (await ask("")).text();
+      expect(open).toContain(NAMES.staff);
+      const starter = listAnswer.parse(JSON.parse(open)).filters.people[0];
       const response = await ask("", undefined, true);
       const body = await response.text();
 
-      expect(body).not.toContain("Ours");
+      expect(starter?.label).toBe(NAMES.staff);
+
+      for (const name of ["Ours", ...Object.values(NAMES)]) {
+        expect(body).not.toContain(name);
+      }
+
       expect(listAnswer.parse(JSON.parse(body))).toMatchObject({
         total: 1,
-        imports: [{ name: null, status: { code: "draft" } }],
+        imports: [
+          {
+            name: null,
+            startedBy: "Name not available",
+            status: { code: "draft" },
+          },
+        ],
+        filters: { people: [] },
+      });
+    });
+
+    it("keeps the chosen person in the filter without a name while values are hidden", async () => {
+      const list = seededList();
+      await list.seed({ by: "staff" }, { by: "colleague" });
+
+      const response = await askOf(
+        list,
+        `?person=${list.starter("colleague")}`,
+        undefined,
+        true,
+      );
+
+      expect(listAnswer.parse(await response.json())).toMatchObject({
+        total: 1,
+        filters: {
+          people: [
+            { value: list.starter("colleague"), label: "Name not available" },
+          ],
+        },
       });
     });
 
