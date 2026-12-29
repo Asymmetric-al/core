@@ -652,7 +652,10 @@ describe("CrmDuplicatesPageClient list page", () => {
       ).toBeTruthy();
     });
 
-    scanResponse = Response.json({ error: "off" }, { status: 503 });
+    scanResponse = Response.json(
+      { error: "duplicate_scan_unavailable" },
+      { status: 503 },
+    );
     fireEvent.click(searchBtn);
     await waitFor(() => {
       expect(
@@ -660,7 +663,42 @@ describe("CrmDuplicatesPageClient list page", () => {
       ).toBeTruthy();
     });
 
-    expect(scanMethods).toEqual(["POST", "POST", "POST", "POST"]);
+    scanResponse = new Response(null, { status: 503 });
+    fireEvent.click(searchBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText("Couldn't run duplicate search. Try again."),
+      ).toBeTruthy();
+    });
+    expect(
+      screen.queryByText("Duplicate search is currently turned off."),
+    ).toBeNull();
+
+    scanResponse = Response.json({ error: "proxy_error" }, { status: 503 });
+    fireEvent.click(searchBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText("Couldn't run duplicate search. Try again."),
+      ).toBeTruthy();
+    });
+
+    scanResponse = Response.json({ error: "Internal error" }, { status: 500 });
+    fireEvent.click(searchBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText("Couldn't run duplicate search. Try again."),
+      ).toBeTruthy();
+    });
+
+    expect(scanMethods).toEqual([
+      "POST",
+      "POST",
+      "POST",
+      "POST",
+      "POST",
+      "POST",
+      "POST",
+    ]);
   });
 });
 

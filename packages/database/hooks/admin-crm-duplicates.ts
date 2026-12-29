@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { ownApiFetch } from "@asym/database/own-api";
+import { z } from "zod";
 import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
 import {
@@ -268,6 +269,10 @@ function toScanOutcome(parsed: DuplicateScanResponse): DuplicateScanOutcome {
   };
 }
 
+const scanUnavailableBodySchema = z.object({
+  error: z.literal("duplicate_scan_unavailable"),
+});
+
 export function useRunCrmDuplicateScan() {
   const queryClient = useQueryClient();
 
@@ -281,7 +286,16 @@ export function useRunCrmDuplicateScan() {
       });
 
       if (response.status === 503) {
-        return { status: "unavailable" };
+        const parsed = scanUnavailableBodySchema.safeParse(
+          await response
+            .clone()
+            .json()
+            .catch(() => null),
+        );
+
+        if (parsed.success) {
+          return { status: "unavailable" };
+        }
       }
 
       if (!response.ok) {
