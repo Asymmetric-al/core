@@ -72,10 +72,8 @@ BEGIN
   FOR target, needle, replacement IN
     VALUES
       ('tenant_guard.support_update_inbound_route(uuid,uuid,text,boolean)'::regprocedure,
-       $before$  -- Wait for deliveries that have already checked the active routes.
-  PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended('support.inbound-route-save/' || v_ctx.tenant_id::text, 0)
-  );
+       $before$  -- Wait for a delivery that has already checked the active routes.
+  PERFORM tenant_guard.lock_support_handover(v_ctx.tenant_id, FALSE);
 
   v_now := pg_catalog.now();
   UPDATE public.support_inbound_routes AS r$before$,
@@ -170,7 +168,10 @@ BEGIN
        $after$       SET body_retrieval_status = 'pending',
            body_retrieval_error = NULL$after$),
       ('tenant_guard.support_save_inbound_route_and_resume(uuid,uuid,text,text,text,boolean)'::regprocedure,
-       $before$  -- Two matching reviews may each be the other save's primary. Order the
+       $before$  -- Wait for a delivery that has already checked the active routes, and
+  -- for a handover, which locks several of the same messages.
+  PERFORM tenant_guard.lock_support_handover(v_ctx.tenant_id, FALSE);
+  -- Two matching reviews may each be the other save's primary. Order the
   -- saves before the first message lock, including saves of different scopes.
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('support.inbound-route-save/' || v_ctx.tenant_id::text, 0)
