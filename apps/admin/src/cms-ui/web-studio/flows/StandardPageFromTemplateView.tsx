@@ -282,6 +282,7 @@ function StandardPageFromTemplateViewContent() {
   const missionaryParam = searchParams.get("missionaryId") ?? "";
   const retry = Boolean(useCreateRetry());
   const submitButton = useRef<HTMLButtonElement>(null);
+  const submission = useRef("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
   const [chosenSite, setChosenSite] = useState("");
@@ -390,6 +391,58 @@ function StandardPageFromTemplateViewContent() {
     [routes.api],
   );
 
+  const standard = family === "standard";
+
+  const newSubmission = (value: z.input<typeof formSchema>) => {
+    const parsed = formSchema.safeParse(value);
+
+    const titleIssue = parsed.success
+      ? undefined
+      : parsed.error.issues.find((issue) => issue.path[0] === "title")?.message;
+
+    const slugIssue = parsed.success
+      ? undefined
+      : parsed.error.issues.find((issue) => issue.path[0] === "slug")?.message;
+
+    let referenceError: string | undefined;
+
+    if (!standard && !activeReference) {
+      referenceError =
+        family === "missionary" ? "Choose a missionary." : "Choose a fund.";
+    }
+
+    const valid = fieldErrors.report({
+      template: template ? undefined : "Choose a template to start from.",
+      site: siteId ? undefined : "Choose a Site for this page.",
+      reference: referenceError,
+      title: standard ? titleIssue : undefined,
+      slug: standard ? slugIssue : undefined,
+    });
+
+    if (!valid || !template || (standard && !parsed.success)) {
+      return null;
+    }
+
+    let targetPayload:
+      | { title: string; slug: string }
+      | { missionaryId: string }
+      | { fundId: string };
+
+    if (standard) {
+      targetPayload = { title: value.title, slug: value.slug };
+    } else if (family === "missionary") {
+      targetPayload = { missionaryId: activeReference };
+    } else {
+      targetPayload = { fundId: activeReference };
+    }
+
+    return JSON.stringify({
+      starterKey: template.templateKey,
+      site: siteId,
+      ...targetPayload,
+    });
+  };
+
   const form = useForm({
     defaultValues: {
       title: "",
@@ -397,60 +450,19 @@ function StandardPageFromTemplateViewContent() {
     },
     onSubmit: async ({ value }) => {
       setSubmitError(null);
-      const parsed = formSchema.safeParse(value);
-      const standard = family === "standard";
+      const sent = retry ? submission.current : newSubmission(value);
 
-      const titleIssue = parsed.success
-        ? undefined
-        : parsed.error.issues.find((issue) => issue.path[0] === "title")
-            ?.message;
-
-      const slugIssue = parsed.success
-        ? undefined
-        : parsed.error.issues.find((issue) => issue.path[0] === "slug")
-            ?.message;
-
-      let referenceError: string | undefined;
-
-      if (!standard && !activeReference) {
-        referenceError =
-          family === "missionary" ? "Choose a missionary." : "Choose a fund.";
-      }
-
-      const valid = fieldErrors.report({
-        template: template ? undefined : "Choose a template to start from.",
-        site: siteId ? undefined : "Choose a Site for this page.",
-        reference: referenceError,
-        title: standard ? titleIssue : undefined,
-        slug: standard ? slugIssue : undefined,
-      });
-
-      if (!valid || !template || (standard && !parsed.success)) {
+      if (sent === null) {
         return;
       }
 
-      let targetPayload:
-        | { title: string; slug: string }
-        | { missionaryId: string }
-        | { fundId: string };
-
-      if (standard) {
-        targetPayload = { title: value.title, slug: value.slug };
-      } else if (family === "missionary") {
-        targetPayload = { missionaryId: activeReference };
-      } else {
-        targetPayload = { fundId: activeReference };
-      }
+      submission.current = sent;
 
       const res = await fetch(createUrl, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          starterKey: template.templateKey,
-          site: siteId,
-          ...targetPayload,
-        }),
+        body: sent,
       }).catch(() => null);
 
       if (!res) {
@@ -553,16 +565,21 @@ function StandardPageFromTemplateViewContent() {
       submitLabel={retry ? "Try again" : "Create draft"}
       isSubmitting={isSubmitting || isCreated}
       canSubmit={
-        Boolean(template) &&
-        !noSite &&
-        !sites.isPending &&
-        sitesData !== undefined &&
-        referenceReady
+        retry ||
+        (Boolean(template) &&
+          !noSite &&
+          !sites.isPending &&
+          sitesData !== undefined &&
+          referenceReady)
       }
       onSubmit={(e) => {
         e.preventDefault();
 
-        if (isCreated || form.state.isSubmitting || !referenceReady) {
+        if (
+          isCreated ||
+          form.state.isSubmitting ||
+          (!retry && !referenceReady)
+        ) {
           return;
         }
 
