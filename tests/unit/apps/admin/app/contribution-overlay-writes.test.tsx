@@ -1350,7 +1350,7 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
         donorStatus: result.current.other.status,
         gridAborted: grid.signals.map((signal) => signal.aborted),
         gridError: Boolean(
-          result.current.grid.tableError || result.current.grid.refreshError,
+          result.current.grid.tableError ?? result.current.grid.refreshError,
         ),
       }).toEqual({
         donorAborted: [false],

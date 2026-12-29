@@ -14,6 +14,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import CrmLoading from "../../../../../apps/admin/app/(app)/crm/loading";
 import {
@@ -27,7 +28,7 @@ import {
 } from "../../../../../apps/admin/app/(app)/crm/party-grid";
 
 const open = vi.fn<(id: string) => void>();
-const changed = vi.fn();
+const changed = vi.fn<OnUrlUpdateFunction>();
 
 const router = {
   push: vi.fn(),
@@ -158,7 +159,9 @@ test("uses party ids, opens by donor id and never renders a board or enriches th
     screen.queryByText(/giving|last gift/i, { selector: "th" }),
   ).toBeNull();
   expect(
-    request.mock.calls.map(([path]) => path.split("?")[0]).toSorted(),
+    request.mock.calls
+      .map(([path]) => path.split("?")[0] ?? "")
+      .toSorted((a, b) => a.localeCompare(b)),
   ).toEqual(["/api/admin/crm/parties", "/api/admin/crm/parties/facets"]);
   fireEvent.click(record);
   expect(open).toHaveBeenCalledExactlyOnceWith("donor-1");
@@ -391,11 +394,7 @@ test("keeps search literal, debounces replacement and cancels pending text when 
   expect(request.mock.calls.some(([path]) => path.includes("wrong"))).toBe(
     false,
   );
-  expect(changed).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      options: expect.objectContaining({ history: "replace" }),
-    }),
-  );
+  expect(changed.mock.lastCall?.[0].options.history).toBe("replace");
 });
 
 test("keeps a note typed while waiting for the record without guessing its giving or owner", async () => {
@@ -437,11 +436,7 @@ test("toggles a descending header back to ascending and keeps both clicks in his
   await waitFor(() =>
     expect(header().getAttribute("aria-sort")).toBe("ascending"),
   );
-  expect(changed).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      options: expect.objectContaining({ history: "push" }),
-    }),
-  );
+  expect(changed.mock.lastCall?.[0].options.history).toBe("push");
 });
 
 test("the shared loading screen never calls another list All records", () => {
@@ -665,7 +660,13 @@ test("sends a protected row, name and actions to its safe destination on a table
           throw new Error("Missing table row");
         }
 
-        fireEvent.click(within(row).getAllByRole("cell")[1] as HTMLElement);
+        const cell = within(row).getAllByRole("cell")[1];
+
+        if (!cell) {
+          throw new Error("Missing table cell");
+        }
+
+        fireEvent.click(cell);
       }
 
       expect(router.push.mock.lastCall?.[0]).toBe(

@@ -1311,7 +1311,7 @@ describe("DataGridSearch", () => {
     vi.useFakeTimers();
 
     try {
-      const onValueChange = vi.fn();
+      const onValueChange = vi.fn<(value: string) => void>();
 
       const search = (value: string) => (
         <DataGridSearch
@@ -1396,7 +1396,7 @@ describe("DataGridSearch", () => {
     vi.useFakeTimers();
 
     try {
-      const onValueChange = vi.fn();
+      const onValueChange = vi.fn<(value: string) => void>();
 
       render(
         <DataGridSearch
@@ -1426,7 +1426,7 @@ describe("DataGridSearch", () => {
 });
 
 test("reports the first visible card for a shareable page cursor", () => {
-  const visible = vi.fn();
+  const visible = vi.fn<(index: number) => void>();
 
   const respond =
     vi.fn<(items: { target: Element; isIntersecting: boolean }[]) => void>();
