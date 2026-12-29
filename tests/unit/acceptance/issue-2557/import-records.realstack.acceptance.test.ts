@@ -722,7 +722,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       plan_sha256: plan.content_sha256,
       schema_version: 3,
       profile_id: "staff-import",
-      profile_version: "3",
+      profile_version: "4",
       mapped_fields: [
         { column: 1, field: "first_name" },
         { column: 2, field: "last_name" },
