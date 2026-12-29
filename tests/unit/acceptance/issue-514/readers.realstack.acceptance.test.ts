@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 import { z } from "zod";
+import { foldSearchText } from "../../../../apps/admin/app/(app)/crm/duplicates/compare-values";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import {
   createDonor,
@@ -21,6 +22,42 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
 
 describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
   const { db, read, run, setup } = duplicatesWorld();
+
+  it("folds invisible characters and adjacent text exactly as the duplicate search does", async () => {
+    const inputs = [
+      "\u070F",
+      "\u2800",
+      "\u115F",
+      "\u0007",
+      "\u180B",
+      "\uFE0F",
+      "\u3164",
+      "\uFFA0",
+      "\u070FΣ",
+      "b\u2800",
+      "Z\u115F",
+      "\uFEFF\u180B",
+      "\uFE0F½",
+      " \u180B",
+      "Ａna\u1160\u0085  Reyes",
+      "e\u034F\u0301",
+      "A\u{13430}\u{1BCA0}\u{1D173}\u{E0FFF}B",
+      ...Array.from(
+        { length: 159 },
+        (_, index) => `A${String.fromCodePoint(index + 1)}B`,
+      ),
+    ];
+
+    const { rows } = await db.query<{ source: string; folded: string }>(
+      "select source, coalesce(private.crm_folded_text(source), '') as folded from unnest($1::text[]) as source",
+      [inputs],
+    );
+
+    expect(rows).toHaveLength(inputs.length);
+    expect(
+      rows.filter(({ source, folded }) => foldSearchText(source) !== folded),
+    ).toEqual([]);
+  });
 
   it("orders by confidence rank (high, possible, low), newest first, then id, and pages stably across tied timestamps", () =>
     setup(async () => {

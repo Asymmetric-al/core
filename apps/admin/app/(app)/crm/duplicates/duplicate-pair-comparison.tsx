@@ -29,6 +29,7 @@ import {
   compareWebsites,
   comparisonStatusLabel,
   isDifferenceStatus,
+  matchExplanation,
 } from "./compare-values";
 import type { FieldComparisonStatus, PhoneEntry } from "./compare-values";
 import {
@@ -551,6 +552,16 @@ export function DuplicatePairComparison({
   const renderRowBadge = (row: ComparisonFieldRow): ReactNode => {
     if (row.notice) {
       return <Badge variant="warning">Attention</Badge>;
+    }
+
+    const explanation = matchExplanation(pair, row.key, row.status);
+
+    if (explanation) {
+      return (
+        <span className="text-xs font-normal text-muted-foreground">
+          {explanation}
+        </span>
+      );
     }
 
     if (row.status === "differs") {

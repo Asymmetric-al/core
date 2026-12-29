@@ -334,6 +334,115 @@ describe("DuplicatePairComparison shared component", () => {
     expect(screen.getByText("3")).toBeTruthy();
   });
 
+  it.each([null, "work@example.test"])(
+    "explains a shared mailbox when the other email is %s",
+    (email) => {
+      const pair = makePairDetail();
+      const common = { displayName: "Mia Boxwood", phone: null, mobile: null };
+
+      wrap(
+        <DuplicatePairComparison
+          pair={{
+            ...pair,
+            confidence: "high",
+            reasons: ["Same email", "Same name"],
+            left: { ...pair.left, ...common, email: "mia@example.test" },
+            right: { ...pair.right, ...common, email },
+          }}
+        />,
+      );
+
+      const row = within(getComparisonRow(/^Email/));
+      expect(
+        row.getByText(
+          "The same email was given for both records. Only one record can hold it.",
+        ),
+      ).toBeTruthy();
+      expect(row.getByText("mia@example.test")).toBeTruthy();
+
+      expect(row.getAllByRole("gridcell")[1]?.textContent).toContain(
+        email ?? "Not set",
+      );
+    },
+  );
+
+  it("shows the parts of a matching address that agree even when the country differs", () => {
+    const pair = makePairDetail();
+    const common = { displayName: "Ada Whitfield", phone: null, mobile: null };
+
+    const address = {
+      street: "15 Main St",
+      street2: null,
+      city: "Dallas",
+      state: "TX",
+      zip: "75201",
+      country: null,
+    };
+
+    const detail: DuplicatePairDetail = {
+      ...pair,
+      confidence: "low",
+      reasons: ["Same address", "Same name"],
+      left: { ...pair.left, ...common, address: { ...address, country: "US" } },
+      right: {
+        ...pair.right,
+        ...common,
+        address: { ...address, street: "15 MAIN  ST" },
+      },
+    };
+
+    const view = wrap(<DuplicatePairComparison pair={detail} />);
+    const row = within(getComparisonRow(/^Postal address/));
+    expect(row.getByText("Same street and postal code")).toBeTruthy();
+    expect(row.getByText("US")).toBeTruthy();
+    view.unmount();
+
+    wrap(
+      <DuplicatePairComparison
+        pair={{
+          ...detail,
+          right: { ...detail.right, address: { ...address, zip: "75202" } },
+        }}
+      />,
+    );
+    expect(
+      within(getComparisonRow(/^Postal address/)).getByText("Differs"),
+    ).toBeTruthy();
+  });
+
+  it("explains a legal name match while showing both different organization names", () => {
+    const pair = makePairDetail();
+    const common = { kind: "org", orgType: "church", mobile: null } as const;
+
+    wrap(
+      <DuplicatePairComparison
+        pair={{
+          ...pair,
+          reasons: ["Same phone", "Same name"],
+          left: {
+            ...pair.left,
+            ...common,
+            displayName: "Grace Chapel",
+            phone: "555-300-0040",
+          },
+          right: {
+            ...pair.right,
+            ...common,
+            displayName: "Grace Fellowship",
+            phone: "5553000040",
+          },
+        }}
+      />,
+    );
+
+    const row = within(getComparisonRow(/^Name/));
+    expect(
+      row.getByText("Matched on a legal name or another name on file."),
+    ).toBeTruthy();
+    expect(row.getByRole("link", { name: "Grace Chapel" })).toBeTruthy();
+    expect(row.getByRole("link", { name: "Grace Fellowship" })).toBeTruthy();
+  });
+
   it("renders the unknown-kind row for left only, right only, and both sides from server kindUnknown", () => {
     const base = makePairDetail();
 

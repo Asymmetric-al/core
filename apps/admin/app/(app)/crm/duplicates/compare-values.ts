@@ -1,4 +1,8 @@
-import type { DuplicateAddress } from "@asym/database/types";
+import type {
+  DuplicateAddress,
+  DuplicatePairDetail,
+} from "@asym/database/types";
+import { normalizeSafetyText } from "@asym/lib/search-text";
 import { formatDuplicateAddressLines } from "./duplicates-shared";
 
 export interface CurrencyTotalInput {
@@ -30,23 +34,44 @@ export interface PhoneComparison {
   sharedCount: number;
 }
 
-const INVISIBLE_FORMAT_CHARS =
-  /\u034F|[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/gu;
-
-const WHITESPACE_RUNS = /[\s\u0085]+/g;
-
 export function foldSearchText(value: string | null | undefined): string {
-  if (!value) {
-    return "";
-  }
-
-  return value
-    .replaceAll(INVISIBLE_FORMAT_CHARS, "")
-    .normalize("NFC")
-    .replaceAll(WHITESPACE_RUNS, " ")
-    .trim()
+  return normalizeSafetyText(value ?? "")
     .normalize("NFKC")
     .toLowerCase();
+}
+
+export function matchExplanation(
+  pair: DuplicatePairDetail,
+  field: string,
+  status: FieldComparisonStatus,
+): string | null {
+  if (status !== "differs" && status !== "one_sided") {
+    return null;
+  }
+
+  if (field === "email" && pair.reasons.includes("Same email")) {
+    return "The same email was given for both records. Only one record can hold it.";
+  }
+
+  if (field === "name" && pair.reasons.includes("Same name")) {
+    return "Matched on a legal name or another name on file.";
+  }
+
+  if (field === "address" && pair.reasons.includes("Same address")) {
+    const street = foldSearchText(pair.left.address?.street);
+    const zip = foldSearchText(pair.left.address?.zip);
+
+    if (
+      street &&
+      zip &&
+      street === foldSearchText(pair.right.address?.street) &&
+      zip === foldSearchText(pair.right.address?.zip)
+    ) {
+      return "Same street and postal code";
+    }
+  }
+
+  return null;
 }
 
 export function normalizeWebsite(value: string | null | undefined): string {
