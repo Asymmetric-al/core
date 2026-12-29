@@ -15,6 +15,7 @@ import {
   switchesWith,
 } from "./helpers/data-tools";
 import type { Persona } from "./helpers/data-tools";
+import { watchAssistant } from "./helpers/data-tools-looks";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { TENANTS, tenantPath } from "./helpers/tenant-address";
 
@@ -579,17 +580,7 @@ test.describe("Hide values", () => {
 test.describe("On every Data Tools address", () => {
   test("asks no assistant and offers none", async ({ page }) => {
     await openAs(page, baseURL(), "admin");
-    const asked: string[] = [];
-
-    page.on("request", (request) => {
-      if (
-        /\/eve\b|\/api\/(?:ai|chat|assistant)|gateway\.ai|anthropic|openai/i.test(
-          request.url(),
-        )
-      ) {
-        asked.push(request.url());
-      }
-    });
+    const { asked, offered } = watchAssistant(page);
 
     for (const address of ADDRESSES) {
       await page.goto(address);
@@ -599,9 +590,7 @@ test.describe("On every Data Tools address", () => {
         ),
       );
       await expect(sections(page)).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: /\bEve\b|assistant/i }),
-      ).toHaveCount(0);
+      await expect(offered).toHaveCount(0);
     }
 
     expect(asked).toEqual([]);
