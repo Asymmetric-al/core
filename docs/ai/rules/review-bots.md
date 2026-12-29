@@ -108,9 +108,9 @@ findings, and they are not a review either.
    request, and on the source pull request right before you start a production
    release. No thread is open, and every finding is fixed or disproved, also in
    comments the bot has edited. Each bot that reviews this repository has
-   finished on that head: its check or its status comment says so. One that
-   does not review a later push by itself, as Codex does not, has finished when
-   the last review it started has. If a bot shows neither yet, or stands still,
+   finished on that head: its check or its status comment says so. A review
+   that runs only when a pull request opens, such as Codex's security review,
+   has finished when that run has. If a bot shows neither yet, or stands still,
    find out why. Go on without it only when it skipped the head, failed or
    reached its limit, or when it has been silent or made no progress for 30
    minutes after both the required checks finished and its last update. Record
