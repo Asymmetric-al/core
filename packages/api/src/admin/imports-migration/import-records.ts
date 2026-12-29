@@ -277,6 +277,7 @@ export const PROBLEM_CODES = [
   "shifted_row",
   "spreadsheet_error",
   "totals_row",
+  "unknown_option",
   "unusable_id",
   "value_not_accepted",
 ] as const;

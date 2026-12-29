@@ -557,7 +557,7 @@ async function stageFile(
   const planned = await planFile(
     file,
     source.mapping,
-    reviewOf(source.mapping, catalog),
+    reviewOf(source.mapping, catalog, source.option_choices),
     original ? () => readEdits(work, records, keep) : undefined,
     replacement,
   );

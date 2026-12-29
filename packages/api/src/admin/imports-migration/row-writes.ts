@@ -322,6 +322,7 @@ export function personAdditions(
         break;
       }
 
+      case "option":
       case "text":
       case "date":
       case "yes_no": {

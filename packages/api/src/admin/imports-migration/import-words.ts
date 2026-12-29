@@ -146,6 +146,10 @@ export const PROBLEM_WORDS: Readonly<
     happened: "This row looks like a total, not a person.",
     nextStep: "Remove this row from your file.",
   },
+  unknown_option: {
+    happened: "This value has no matching option.",
+    nextStep: "Choose an existing option in Values or leave this value out.",
+  },
   unusable_id: {
     happened:
       "This ID is longer than 200 characters or has a hidden character in it.",

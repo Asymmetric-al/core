@@ -36,6 +36,20 @@ const sourceSchema = z.object({
   file_type: z.enum(FILE_TYPES),
   edit_source: z.string().nullable(),
   decisions_from: row.nullable(),
+  option_choices: z
+    .array(
+      z.object({
+        column: row,
+        field: z.string().min(1),
+        choices: z.array(
+          z.object({
+            source: z.string(),
+            optionId: z.string().min(1).nullable(),
+          }),
+        ),
+      }),
+    )
+    .optional(),
   mapping: mappingSchema,
 });
 

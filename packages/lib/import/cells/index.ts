@@ -21,6 +21,10 @@ export type {
   ColumnWait,
 } from "./column";
 
+export { countOptionValues, createOptionReader } from "./values";
+
+export type { OptionChoice, OptionColumn } from "./values";
+
 export { COUNTRIES, isCountry } from "./countries";
 
 export {

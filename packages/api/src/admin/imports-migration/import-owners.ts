@@ -35,6 +35,7 @@ export type CustodyVerdict =
 export const PEOPLE_FIELD_KINDS = [
   "text",
   "date",
+  "option",
   "yes_no",
   "source_id",
   "email",
@@ -57,6 +58,13 @@ export interface PeopleField extends ImportTargetField {
   readonly kind: PeopleFieldKind;
   readonly label: string;
   readonly required: boolean;
+  readonly options?: {
+    readonly allowsOpenValues: boolean;
+    readonly choices: readonly {
+      readonly id: string;
+      readonly label: string;
+    }[];
+  };
   readonly partOf?: string | undefined;
 }
 
