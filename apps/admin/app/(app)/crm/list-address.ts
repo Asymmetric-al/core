@@ -184,6 +184,7 @@ export function columnsFromOverrides(
 export function overridesFromColumns(
   widest: Record<string, boolean>,
   columns: readonly string[],
+  keepVisible: readonly string[] = [],
 ) {
   const selected = new Set(columns);
   const overrides: Record<string, boolean> = {};
@@ -196,7 +197,7 @@ export function overridesFromColumns(
     const inView = selected.has(field);
     const inWidest = widest[field] !== false;
 
-    if (inView !== inWidest) {
+    if (inView !== inWidest || (inView && keepVisible.includes(field))) {
       overrides[field] = inView;
     }
   }
@@ -211,6 +212,10 @@ export function sameColumns(a: readonly string[], b: readonly string[]) {
 export function samePartyDefinition(a: PartyDefinition, b: PartyDefinition) {
   return (
     sameColumns(a.columns, b.columns) &&
+    sameColumns(
+      a.keepVisible?.filter((id) => a.columns.includes(id)) ?? [],
+      b.keepVisible?.filter((id) => b.columns.includes(id)) ?? [],
+    ) &&
     JSON.stringify(a.filters) === JSON.stringify(b.filters) &&
     a.sort[0].field === b.sort[0].field &&
     a.sort[0].dir === b.sort[0].dir

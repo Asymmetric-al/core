@@ -21,7 +21,7 @@ import {
   partyViewAddress,
   readColumnOverrides,
   resolvePartyView,
-  sameColumns,
+  sameColumnOverrides,
   sameId,
   viewsLoadErrorMessage,
   writeColumnOverrides,
@@ -75,12 +75,16 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
 
   const viewOverrides =
     shown && !shown.isSystem
-      ? overridesFromColumns(widest, shown.definition.columns)
+      ? overridesFromColumns(
+          widest,
+          shown.definition.columns,
+          shown.definition.keepVisible,
+        )
       : {};
 
   const columnOverrides = readColumnOverrides(current.columns) ?? viewOverrides;
   const columns = columnsFromOverrides(widest, columnOverrides);
-  const viewColumns = columnsFromOverrides(widest, viewOverrides);
+  const keepVisible = columns.filter((id) => columnOverrides[id]);
 
   const definition: PartyDefinition = {
     version: 1,
@@ -90,21 +94,25 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     columns,
   };
 
+  if (keepVisible.length) {
+    definition.keepVisible = keepVisible;
+  }
+
   function isEdited(
     filters: PartyDefinition["filters"],
     sort: PartyDefinition["sort"][0],
-    nextColumns: readonly string[],
+    overrides: Record<string, boolean>,
   ) {
     return (
       !!shown &&
-      (!sameColumns(nextColumns, viewColumns) ||
+      (!sameColumnOverrides(overrides, viewOverrides) ||
         JSON.stringify(filters) !== JSON.stringify(shown.definition.filters) ||
         sort.field !== shown.definition.sort[0].field ||
         sort.dir !== shown.definition.sort[0].dir)
     );
   }
 
-  const changed = isEdited(state.filters, state.sort, columns);
+  const changed = isEdited(state.filters, state.sort, columnOverrides);
   const loadError = viewsLoadErrorMessage(params.view, params.filter);
 
   const stateKey = [
@@ -187,7 +195,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     }
 
     const nextEdited =
-      !shown.isSystem && isEdited(next.filters, next.sort, columns);
+      !shown.isSystem && isEdited(next.filters, next.sort, columnOverrides);
 
     return {
       ...partyViewAddress(shown, next),
@@ -200,14 +208,12 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
       return;
     }
 
-    const nextCols = columnsFromOverrides(widest, nextOverrides);
-
     const next = {
       columns: writeColumnOverrides(nextOverrides, viewOverrides),
       edited:
         shown &&
         !shown.isSystem &&
-        isEdited(state.filters, state.sort, nextCols)
+        isEdited(state.filters, state.sort, nextOverrides)
           ? "1"
           : null,
     };

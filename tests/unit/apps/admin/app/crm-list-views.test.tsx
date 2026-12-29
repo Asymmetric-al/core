@@ -221,6 +221,125 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it.each(["new", "own"])(
+    "keeps a Tags tick through save and reload for %s views",
+    async (kind) => {
+      panelWidth = 1440 - 320;
+
+      const wide: PartyView = {
+        ...ownChurches,
+        definition: {
+          ...activeChurches.definition,
+          columns: [
+            "name",
+            "contactCount",
+            "location",
+            "lifecycleStatus",
+            "lastTouchAt",
+            "email",
+            "tags",
+          ],
+        },
+      };
+
+      let stored = wide.definition;
+
+      const preferences = async (_path: string, init?: RequestInit) => {
+        if (init?.method === "POST" || init?.method === "PUT") {
+          stored = z
+            .object({ definition: partyDefinitionSchema })
+            .parse(JSON.parse(z.string().parse(init.body))).definition;
+
+          return Response.json({ view: { ...wide, definition: stored } });
+        }
+
+        return Response.json({
+          ...baseChoices,
+          views: [activeChurches, { ...wide, definition: stored }],
+        });
+      };
+
+      const first = mountList({
+        searchParams: `?view=${kind === "own" ? wide.id : activeChurches.id}`,
+        preferences,
+      });
+
+      await screen.findByRole("button", { name: /List views/ });
+      expect(screen.queryByRole("columnheader", { name: /Tags/ })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+      fireEvent.click(
+        await screen.findByRole("menuitemcheckbox", { name: "Tags" }),
+      );
+      await screen.findByText("Changed");
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: "Escape",
+      });
+      await screen.findByRole("columnheader", { name: /Tags/ });
+
+      if (kind === "new") {
+        fireEvent.click(screen.getByRole("button", { name: "Save as new" }));
+        fireEvent.change(
+          await screen.findByRole("textbox", { name: "View name" }),
+          { target: { value: wide.name } },
+        );
+      }
+
+      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("edited")).toBe(
+        kind === "own" ? "1" : null,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText("View saved.");
+      expect(stored.keepVisible).toEqual(["tags"]);
+      expect(screen.queryByText("Changed")).toBeNull();
+      first.unmount();
+      getQueryClient().clear();
+      mountList({ searchParams: `?view=${wide.id}`, preferences });
+      await screen.findByRole("button", { name: /List views.*My district/ });
+
+      const resize = () => {
+        for (const notify of resizeListeners) {
+          notify([]);
+        }
+      };
+
+      for (const width of [1440, 1920, 1280]) {
+        panelWidth = width - 320;
+        act(resize);
+        await screen.findByRole("columnheader", { name: /Tags/ });
+      }
+
+      fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+      fireEvent.click(
+        await screen.findByRole("menuitemcheckbox", { name: "Tags" }),
+      );
+      await screen.findByText("Changed");
+      expect(screen.queryByRole("columnheader", { name: /Tags/ })).toBeNull();
+    },
+  );
+
+  it("lets the owner hide Created while ordered by Created", async () => {
+    const view: PartyView = {
+      ...ownChurches,
+      definition: {
+        ...ownChurches.definition,
+        sort: [{ field: "createdAt", dir: "asc" }],
+      },
+    };
+
+    mountList({
+      preferences: async () =>
+        Response.json({ ...baseChoices, views: [activeChurches, view] }),
+    });
+    await screen.findByRole("columnheader", { name: /Created/ });
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+    fireEvent.click(
+      await screen.findByRole("menuitemcheckbox", { name: "Created" }),
+    );
+    await screen.findByText("Changed");
+    expect(screen.queryByRole("columnheader", { name: /Created/ })).toBeNull();
+    expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("edited")).toBe("1");
+  });
+
   it("inline save keeps typing and filter edits made while the request is in flight and never writes the address", async () => {
     const pendingPut = Promise.withResolvers<Response>();
     let current = ownChurches;
