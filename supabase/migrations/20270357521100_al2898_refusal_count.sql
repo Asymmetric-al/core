@@ -8,16 +8,20 @@
 -- Pre-existing rows are checked fail-closed while the ALTER TABLE ACCESS
 -- EXCLUSIVE locks are held: any authorization request with tries > 0 (other
 -- than a cleanly exchanged allowed code with tries = 1 and its matching
--- authz.agent_connections row, which provably has zero prior refusals) or any
--- token with tries > 0 whose 1-hour try window has not elapsed by at least one
--- minute (exceeding the 8s statement_timeout of the public exchange and revoke
--- wrappers) aborts the migration with SQLSTATE 55000. Exact historical refusal
--- counts cannot be reconstructed in general (tries > 21 and idempotent allowed
--- revokes write no audit row, mixed histories already emitted an early 21st
--- marker, and rotated token rows share unindexed audit logs with different
--- clocks), so zeroing active rows would reopen the 21-refusal bound. Rows that
--- pass the check provably have zero in-scope prior refusals and receive
--- refused_tries = 0 (and refused_tries_since = NULL on authz.agent_tokens).
+-- post-decision authz.agent_connections row, proving the connection came from
+-- this decision with zero prior refusals rather than predating it after trim
+-- and ID reuse) or any token with tries > 0 whose legacy try window started
+-- within the last 2 hours 1 minute (covering the full 1-hour legacy try window,
+-- a full 1-hour refusal window for a refusal near that window's end, plus a
+-- 1-minute safety margin beyond the 8s statement_timeout of the public exchange
+-- and revoke wrappers) aborts the migration with SQLSTATE 55000. Exact
+-- historical refusal counts cannot be reconstructed in general (tries > 21 and
+-- idempotent allowed revokes write no audit row, mixed histories already
+-- emitted an early 21st marker, and rotated token rows share unindexed audit
+-- logs with different clocks), so zeroing active rows would reopen the
+-- 21-refusal bound. Rows that pass the check provably have zero in-scope prior
+-- refusals and receive refused_tries = 0 (and refused_tries_since = NULL on
+-- authz.agent_tokens).
 --
 -- The four CHECK constraints are added NOT VALID (metadata-only, enforced
 -- immediately on every new or updated row without scanning under lock); a later
@@ -88,6 +92,19 @@ BEGIN
              FROM authz.agent_connections AS c
             WHERE c.tenant_id = r.tenant_id
               AND c.id = r.id
+              AND c.created_at >= r.created_at
+              AND c.created_at >= r.decided_at
+              AND c.created_at < r.code_expires_at
+              AND c.expires_at = c.created_at + INTERVAL '90 days'
+              AND c.service_account_id = r.service_account_id
+              AND c.credential_epoch = r.credential_epoch
+              AND c.legal_entity_id = r.legal_entity_id
+              AND c.capabilities = r.capabilities
+              AND c.issued_for_host = r.issued_for_host
+              AND c.host_generation = r.host_generation
+              AND c.client_id = r.client_id
+              AND c.client_name = r.client_name
+              AND c.allowed_by_assignment_id = r.assignment_id
          )
        )
   ) THEN
@@ -100,10 +117,10 @@ BEGIN
     SELECT 1
       FROM authz.agent_tokens AS t
      WHERE t.tries > 0
-       AND t.tries_since > pg_catalog.now() - INTERVAL '1 hour 1 minute'
+       AND t.tries_since > pg_catalog.now() - INTERVAL '2 hours 1 minute'
   ) THEN
     RAISE EXCEPTION
-      'Existing agent tokens with active try windows cannot be upgraded without losing refusal counts'
+      'Existing agent tokens with recent try windows cannot be upgraded without risking refusal count reset'
       USING ERRCODE = '55000';
   END IF;
 END;

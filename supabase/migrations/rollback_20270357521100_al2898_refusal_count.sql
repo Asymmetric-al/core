@@ -1,10 +1,12 @@
 -- Rollback of 20270357521100_al2898_refusal_count.sql. Operator use only; the
 -- migration runner never applies it. Locks authz.agent_authorization_requests
 -- and authz.agent_tokens in ACCESS EXCLUSIVE MODE and refuses with SQLSTATE
--- 55000 if any authorization request holds refusal counts (or non-clean tries)
--- or if any token holds an active refusal or try window within 1 hour 1 minute
--- of now(), so rollback neither discards active refusal state nor leaves rows
--- that would break the 21-refusal bound or block forward replay. Otherwise
+-- 55000 if any authorization request holds refusal counts (or non-clean tries
+-- without a matching post-decision connection) or if any token holds an active
+-- refusal window within 1 hour 1 minute of now() or a recent try window within
+-- 2 hours 1 minute of now(), aligning rollback eligibility with immediate
+-- forward replay. Keep exchanges and revocations idle while rolled back because
+-- the restored 20270357366450 functions count all tries together. Otherwise
 -- restores the 20270357366450 exchange and revocation functions, drops the two
 -- new private overloads, and drops the separate refused_tries and
 -- refused_tries_since columns while keeping all rows intact.
@@ -38,6 +40,19 @@ BEGIN
                 FROM authz.agent_connections AS c
                WHERE c.tenant_id = r.tenant_id
                  AND c.id = r.id
+                 AND c.created_at >= r.created_at
+                 AND c.created_at >= r.decided_at
+                 AND c.created_at < r.code_expires_at
+                 AND c.expires_at = c.created_at + INTERVAL '90 days'
+                 AND c.service_account_id = r.service_account_id
+                 AND c.credential_epoch = r.credential_epoch
+                 AND c.legal_entity_id = r.legal_entity_id
+                 AND c.capabilities = r.capabilities
+                 AND c.issued_for_host = r.issued_for_host
+                 AND c.host_generation = r.host_generation
+                 AND c.client_id = r.client_id
+                 AND c.client_name = r.client_name
+                 AND c.allowed_by_assignment_id = r.assignment_id
             )
           )
         )
@@ -59,11 +74,11 @@ BEGIN
      )
         OR (
           t.tries > 0
-          AND t.tries_since > pg_catalog.now() - INTERVAL '1 hour 1 minute'
+          AND t.tries_since > pg_catalog.now() - INTERVAL '2 hours 1 minute'
         )
   ) THEN
     RAISE EXCEPTION
-      'Active agent token refusal or try windows exist; wait for them to expire or fix forward'
+      'Active or recent agent token refusal or try windows exist; wait for them to clear or fix forward'
       USING ERRCODE = '55000';
   END IF;
 END;

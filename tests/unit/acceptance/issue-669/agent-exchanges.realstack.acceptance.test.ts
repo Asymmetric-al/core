@@ -1228,7 +1228,21 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       );
     }));
 
-  it("refuses upgrade when populated codes have prior refusals or tokens have active try windows", () =>
+  const trim = async (limit: number) => {
+    await enterAs(db, "service_role", "");
+
+    const { removed } = await one(
+      db,
+      "SELECT public.trim_agent_credentials($1) AS removed",
+      [limit],
+    );
+
+    await role(db, null);
+
+    return removed;
+  };
+
+  it("refuses upgrade when populated codes have prior refusals or tokens have recent try windows", () =>
     inTx(db, async () => {
       await db.query(refusalCountBackward());
 
@@ -1262,6 +1276,37 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         },
         async (w: Allowed) => {
           await expect(exchange(db, w)).resolves.toMatchObject(issued);
+          await db.query(
+            "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '200 days' WHERE id=$1",
+            [w.id],
+          );
+          await db.query(
+            "UPDATE authz.agent_connections SET created_at=now()-interval '181 days', expires_at=now()-interval '91 days' WHERE id=$1",
+            [w.id],
+          );
+          await expect(trim(100)).resolves.toBe(2);
+          const reusedCode = randomBytes(32);
+
+          await addRow(db, "authz.agent_authorization_requests", {
+            ...w.row,
+            id: w.id,
+            code_digest: reusedCode,
+            decided_at: new Date(),
+            code_expires_at: inMinutes(1),
+          });
+          await expect(
+            exchange(db, w, { digest: reusedCode }),
+          ).resolves.toEqual(credential);
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
+          await db.query(
+            "UPDATE authz.agent_connections SET created_at=created_at-interval '2 minutes', expires_at=expires_at-interval '2 minutes' WHERE id=$1",
+            [w.id],
+          );
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
           await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
             credential,
           );
@@ -1278,11 +1323,25 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         },
         async (w: Allowed) => {
           await expect(exchange(db, w)).resolves.toMatchObject(issued);
+
+          for (let i = 0; i < 20; i += 1) {
+            await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
+              credential,
+            );
+          }
+
+          await db.query(
+            "UPDATE authz.agent_tokens SET tries_since=now()-interval '62 minutes' WHERE connection_id=$1",
+            [w.id],
+          );
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
           await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
             credential,
           );
           await db.query(
-            "UPDATE authz.agent_tokens SET tries_since=now()-interval '60 minutes 30 seconds' WHERE connection_id=$1",
+            "UPDATE authz.agent_tokens SET tries_since=now()-interval '120 minutes 30 seconds' WHERE connection_id=$1",
             [w.id],
           );
         },
@@ -1290,7 +1349,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
           await expect(exchange(db, w)).resolves.toMatchObject(issued);
           await expect(rotate(db, w)).resolves.toMatchObject(issued);
           await db.query(
-            "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours' WHERE connection_id=$1",
+            "UPDATE authz.agent_tokens SET tries_since=now()-interval '3 hours' WHERE connection_id=$1",
             [w.id],
           );
           await expect(rotate(db, w)).resolves.toEqual(credential);
@@ -1315,7 +1374,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       }
     }));
 
-  it("refuses rollback while populated codes or active token refusal or try windows exist", () =>
+  it("refuses rollback while populated codes or active or recent token windows exist", () =>
     run(async (w) => {
       await db.query("SAVEPOINT code_refusal");
       await expect(
@@ -1343,6 +1402,22 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         ok: false,
         code: "55000",
       });
+      await db.query(
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '62 minutes' WHERE connection_id=$1",
+        [w.id],
+      );
+      await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      await db.query(
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '120 minutes 30 seconds' WHERE connection_id=$1",
+        [w.id],
+      );
+      await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
       await db.query("ROLLBACK TO SAVEPOINT allowed_rotation");
 
       await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
@@ -1353,7 +1428,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         code: "55000",
       });
       await db.query(
-        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours' WHERE connection_id=$1",
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '3 hours' WHERE connection_id=$1",
         [w.id],
       );
       await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
@@ -1416,7 +1491,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       }
 
       await db.query(
-        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours' WHERE connection_id=$1",
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours 2 minutes' WHERE connection_id=$1",
         [expiredHour.id],
       );
       await db.query(refusalCountForward());
@@ -1475,7 +1550,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       }
 
       await db.query(
-        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours', refused_tries_since=now()-interval '2 hours' WHERE connection_id=$1",
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours 2 minutes', refused_tries_since=now()-interval '2 hours 2 minutes' WHERE connection_id=$1",
         [expiredHour.id],
       );
       await db.query(refusalCountBackward());
@@ -1497,6 +1572,52 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       });
       await db.query("ROLLBACK TO SAVEPOINT rolled_back_refusal");
 
+      await db.query("SAVEPOINT rolled_back_62m_window");
+
+      for (let i = 0; i < 20; i += 1) {
+        await expect(
+          rotate(db, expiredHour, { client: "other" }),
+        ).resolves.toEqual(credential);
+      }
+
+      await db.query(
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '62 minutes' WHERE connection_id=$1",
+        [expiredHour.id],
+      );
+      await expect(attempt(db, refusalCountForward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT rolled_back_62m_window");
+
+      await db.query("SAVEPOINT rolled_back_reused_id");
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '200 days' WHERE id=$1",
+        [clean.id],
+      );
+      await db.query(
+        "UPDATE authz.agent_connections SET created_at=now()-interval '181 days', expires_at=now()-interval '91 days' WHERE id=$1",
+        [clean.id],
+      );
+      await expect(trim(100)).resolves.toBe(2);
+      const replayReusedCode = randomBytes(32);
+
+      await addRow(db, "authz.agent_authorization_requests", {
+        ...clean.row,
+        id: clean.id,
+        code_digest: replayReusedCode,
+        decided_at: new Date(),
+        code_expires_at: inMinutes(1),
+      });
+      await expect(
+        exchange(db, clean, { digest: replayReusedCode }),
+      ).resolves.toEqual(credential);
+      await expect(attempt(db, refusalCountForward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT rolled_back_reused_id");
+
       await db.query(refusalCountForward());
       await expect(exchange(db, freshCode)).resolves.toMatchObject(issued);
 
@@ -1511,6 +1632,158 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         ...Array.from({ length: 20 }, () => "agent_request_refused"),
         ...Array.from({ length: 20 }, () => "agent_request_refused"),
         "agent_refresh_limit_reached",
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
+        "agent_refresh_limit_reached",
+      ]);
+    }));
+
+  it("reaches safe upgrade on an idle installation after ordinary trimming without rewriting prior evidence", () =>
+    inTx(db, async () => {
+      await db.query(refusalCountBackward());
+      const unconnectedRefused = await allowed(db);
+      const reusedId = await allowed(db);
+      const connectedRefused = await allowed(db);
+      const clean = await allowed(db);
+      const recentToken = await allowed(db);
+
+      for (let i = 0; i < 20; i += 1) {
+        await expect(
+          exchange(db, unconnectedRefused, { challenge: "B".repeat(43) }),
+        ).resolves.toEqual(credential);
+      }
+
+      await expect(exchange(db, reusedId)).resolves.toMatchObject(issued);
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '200 days' WHERE id=$1",
+        [reusedId.id],
+      );
+      await db.query(
+        "UPDATE authz.agent_connections SET created_at=now()-interval '181 days', expires_at=now()-interval '91 days' WHERE id=$1",
+        [reusedId.id],
+      );
+      await expect(trim(100)).resolves.toBe(2);
+      const reusedCode = randomBytes(32);
+
+      await addRow(db, "authz.agent_authorization_requests", {
+        ...reusedId.row,
+        id: reusedId.id,
+        code_digest: reusedCode,
+        decided_at: new Date(),
+        code_expires_at: inMinutes(1),
+      });
+      await expect(
+        exchange(db, reusedId, { digest: reusedCode }),
+      ).resolves.toEqual(credential);
+
+      await expect(exchange(db, connectedRefused)).resolves.toMatchObject(
+        issued,
+      );
+      await expect(
+        exchange(db, connectedRefused, { challenge: "B".repeat(43) }),
+      ).resolves.toEqual(credential);
+
+      await expect(exchange(db, clean)).resolves.toMatchObject(issued);
+      await expect(exchange(db, recentToken)).resolves.toMatchObject(issued);
+
+      for (let i = 0; i < 20; i += 1) {
+        await expect(
+          rotate(db, recentToken, { client: "other" }),
+        ).resolves.toEqual(credential);
+      }
+
+      await db.query(
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '62 minutes' WHERE connection_id=$1",
+        [recentToken.id],
+      );
+
+      await expect(attempt(db, refusalCountForward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+
+      const priorAuditCount = async (w: Allowed) => (await audit(w)).length;
+      const priorUnconnected = await priorAuditCount(unconnectedRefused);
+      const priorReused = await priorAuditCount(reusedId);
+      const priorConnected = await priorAuditCount(connectedRefused);
+
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '25 hours' WHERE id=$1",
+        [unconnectedRefused.id],
+      );
+      await expect(trim(100)).resolves.toBe(1);
+      await expect(attempt(db, refusalCountForward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '200 days' WHERE id=$1",
+        [connectedRefused.id],
+      );
+      await db.query(
+        "UPDATE authz.agent_connections SET created_at=now()-interval '181 days', expires_at=now()-interval '91 days' WHERE id=$1",
+        [connectedRefused.id],
+      );
+      await expect(trim(100)).resolves.toBe(2);
+      await expect(attempt(db, refusalCountForward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '25 hours' WHERE id=$1",
+        [reusedId.id],
+      );
+      await expect(trim(100)).resolves.toBe(1);
+      await expect(attempt(db, refusalCountForward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+
+      await db.query(
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours 2 minutes' WHERE connection_id=$1",
+        [recentToken.id],
+      );
+      await expect(trim(100)).resolves.toBe(0);
+
+      await db.query(refusalCountForward());
+
+      await expect(
+        one(
+          db,
+          "SELECT count(*)::int AS retained FROM authz.agent_connections WHERE id IN ($1,$2)",
+          [reusedId.id, connectedRefused.id],
+        ),
+      ).resolves.toEqual({ retained: 2 });
+      await expect(priorAuditCount(unconnectedRefused)).resolves.toBe(
+        priorUnconnected,
+      );
+      await expect(priorAuditCount(reusedId)).resolves.toBe(priorReused);
+      await expect(priorAuditCount(connectedRefused)).resolves.toBe(
+        priorConnected,
+      );
+
+      for (let i = 0; i < 22; i += 1) {
+        await expect(
+          exchange(db, clean, { challenge: "B".repeat(43) }),
+        ).resolves.toEqual(credential);
+      }
+
+      expect((await audit(clean)).map(({ action }) => action)).toEqual([
+        "agent_connected",
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
+        "agent_refresh_limit_reached",
+      ]);
+
+      for (let i = 0; i < 22; i += 1) {
+        await expect(
+          rotate(db, recentToken, { client: "other" }),
+        ).resolves.toEqual(credential);
+      }
+
+      expect((await audit(recentToken)).map(({ action }) => action)).toEqual([
+        "agent_connected",
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
         ...Array.from({ length: 20 }, () => "agent_request_refused"),
         "agent_refresh_limit_reached",
       ]);
