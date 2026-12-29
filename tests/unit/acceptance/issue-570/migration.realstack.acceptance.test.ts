@@ -47,9 +47,11 @@ const down = files.toReversed().map((f) => `rollback_${f}`);
 const fill = "select * from private.fill_party_kinds($1,$2)";
 
 const disable = `alter table public.donors disable trigger donors_record_party_kind;
+  alter table private.import_bindings disable trigger import_bindings_record_party_kind;
   alter table public.missionaries disable trigger missionaries_record_party_kind`;
 
 const enable = `alter table public.donors enable trigger donors_record_party_kind;
+  alter table private.import_bindings enable trigger import_bindings_record_party_kind;
   alter table public.missionaries enable trigger missionaries_record_party_kind`;
 
 describe.skipIf(!ADMIN_URL)(
@@ -112,7 +114,8 @@ describe.skipIf(!ADMIN_URL)(
       union all select pg_get_indexdef(indexrelid) from tables join pg_index on indrelid=oid
       union all select pg_get_triggerdef(g.oid) from tables t join pg_trigger g on tgrelid=t.oid where not tgisinternal
       union all select p::text from pg_policies p join tables t on tablename=t.relname where schemaname='public'
-      union all select concat(pg_get_functiondef(p.oid),proacl) from pg_proc p where proname like '%party_kind%' or proname='household_members_no_overlap'
+      union all select concat(pg_get_functiondef(p.oid),proacl) from pg_proc p where proname like '%party_kind%' or proname in ('household_members_no_overlap','import_states_individual')
+      union all select pg_get_triggerdef(oid) from pg_trigger where tgrelid='private.import_bindings'::regclass and not tgisinternal
       union all select concat(record_type,field_key,surface,visible,editable,exportable,sensitivity_category) from field_policies where record_type in(select relname from tables)
       union all select typname from pg_type where typtype='e'
     ) entries order by entry collate "C"`)
@@ -718,6 +721,105 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    it.each(["insert", "touched", "archived"])(
+      "keeps the original WP13 donor default unknown on %s",
+      async (step) => {
+        const { A } = await seedImportWorld(db);
+
+        const { batch_id } = ok(
+          await issueImportUploadRpc(db, A.admin, {
+            p_source: "legacy-crm",
+            p_request_id: randomUUID(),
+          }),
+        );
+
+        await tx(db, async () => {
+          const id = randomUUID();
+          const target = randomUUID();
+          await db.query(
+            "update private.import_batches set state='validating',phase='validate' where id=$1",
+            [batch_id],
+          );
+          await db.query(
+            `insert into private.import_rows(tenant_id,batch_id,row_no,kind,external_id,payload,row_hash)
+              values ($1,$2,1,'donor','original',$3,repeat('a',64))`,
+            [
+              A.tenant,
+              batch_id,
+              {
+                kind: "donor",
+                source: "legacy-crm",
+                external_id: "original",
+                id: target,
+                name: "Test",
+              },
+            ],
+          );
+          await db.query(
+            `insert into public.parties(id,tenant_id,display_name,import_batch_id,created_at,updated_at)
+              values ($1,$2,'Test',$3,now(),now())`,
+            [id, A.tenant, batch_id],
+          );
+
+          if (step !== "insert") {
+            await db.query(disable);
+          }
+
+          const stored = await db.query(
+            `insert into public.donors(id,tenant_id,party_id,ministry_assignment_id,name,email,status,import_batch_id,created_at,updated_at)
+              values ($1,$2,$3,null,'Test',null,'active',$4,now(),now()) returning type`,
+            [target, A.tenant, id, batch_id],
+          );
+
+          expect(stored.rows).toEqual([{ type: "individual" }]);
+          await db.query(
+            `insert into public.external_identifiers(tenant_id,source,external_id,target_type,target_id,donor_id,import_batch_id)
+              values ($1,'legacy-crm','original','donor',$2,$2,$3)`,
+            [A.tenant, target, batch_id],
+          );
+          await db.query(
+            `insert into private.import_bindings(tenant_id,source,external_id,kind,row_hash,batch_id,row_no,target_id,party_id)
+              values ($1,'legacy-crm','original','donor',repeat('a',64),$2,1,$3,$4)`,
+            [A.tenant, batch_id, target, id],
+          );
+          await db.query(enable);
+          const unknown = [{ party_kind: null, party_kind_source: null }];
+          await expect(kindOf(db, id)).resolves.toMatchObject(unknown);
+          expect((await db.query(fill, [null, 1000])).rows).toMatchObject([
+            { filled: 0, skipped: 1 },
+          ]);
+
+          if (step === "insert") {
+            return;
+          }
+
+          if (step === "touched") {
+            await db.query(
+              "update public.donors set status=status where id=$1",
+              [target],
+            );
+          } else {
+            await db.query(
+              "update private.import_bindings set archived_at=now() where target_id=$1",
+              [target],
+            );
+            await db.query(
+              "update public.parties set import_archived_at=now() where id=$1",
+              [id],
+            );
+            await db.query(
+              "update public.donors set status='archived' where id=$1",
+              [target],
+            );
+          }
+
+          const result = await db.query(fill, [null, 1000]);
+          await expect(kindOf(db, id)).resolves.toMatchObject(unknown);
+          expect(result.rows).toMatchObject([{ filled: 0, skipped: 0 }]);
+        });
+      },
+    );
+
     it.each([false, true])(
       "reverses a whole import without touching a binding, including before the triggers existed %s",
       async (legacy) => {
@@ -826,6 +928,46 @@ describe.skipIf(!ADMIN_URL)(
         );
         const result = (await db.query(fill, [null, 1000])).rows;
         expect(result).toMatchObject([{ filled: 0, skipped: legacy ? 6 : 1 }]);
+        await tx(db, async () => {
+          const other = await party(db, null, A.tenant);
+
+          const moved = await db.query(
+            "update public.donors set party_id=$2 where import_batch_id=$1 and type='individual'",
+            [batch_id, other],
+          );
+
+          expect(moved.rowCount).toBe(1);
+          await db.query(fill, [null, 1000]);
+          await expect(kindOf(db, other)).resolves.toMatchObject([
+            { party_kind: null, party_kind_source: null },
+          ]);
+        });
+        await tx(db, async () => {
+          await db.query(
+            "update private.import_batches set purge_at=now()-interval '1 day' where id=$1",
+            [batch_id],
+          );
+
+          const removed = await db.query(
+            "delete from private.import_rows where batch_id=$1 and external_id='individual'",
+            [batch_id],
+          );
+
+          expect(removed.rowCount).toBe(1);
+          await db.query(
+            "update public.donors set status=status where import_batch_id=$1 and type='individual'",
+            [batch_id],
+          );
+          expect((await db.query(fill, [null, 1000])).rows).toMatchObject([
+            { filled: 0, skipped: legacy ? 5 : 1 },
+          ]);
+          expect(
+            (await facts()).find((row) => row.external_id === "individual"),
+          ).toMatchObject({
+            party_kind: legacy ? null : "person",
+            party_kind_source: legacy ? null : "import",
+          });
+        });
         await tx(db, async () => {
           const receipt = await db.query(
             `insert into public.crm_person_receipts(tenant_id,identity,values_digest,party_id)

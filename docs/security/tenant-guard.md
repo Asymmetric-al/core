@@ -463,16 +463,19 @@ prevents deleting a documented kind.
   foreign keys to the party.
 - `missionaries_record_party_kind` and `donors_record_party_kind` call
   `private.record_worker_party_kind` and `private.record_donor_party_kind` on
-  insert and on a change of party. Only these trigger functions need owner
-  rights to call `private.record_party_kind` on the referenced row.
-  `private.fill_party_kinds` uses the same function for existing rows.
+  insert and on a change of party.
+- `import_bindings_record_party_kind` calls `private.record_import_party_kind`
+  before inserting a donor binding. It and `private.fill_party_kinds` use
+  `private.import_states_individual` to verify the sealed row against the
+  donor and binding. The three writer triggers use owner rights to call
+  `private.record_party_kind`. The owner runs the fill for existing rows.
 - `household_members_no_overlap` calls `private.household_members_no_overlap`
   and locks the tenant and member through the transaction before checking
   for overlaps. The `import_person_touch_*` triggers reuse
   `private.import_person_touch` for the subtype keys, head, member and both
   contact references. Editing a profile also marks it used.
 
-See [the six private functions and their grants](function-execute-grants/al-570-party-kinds.md).
+See [the private functions and their grants](function-execute-grants/al-570-party-kinds.md).
 
 ## Paths that must use the guard later
 

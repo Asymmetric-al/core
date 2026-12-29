@@ -277,10 +277,43 @@ BEGIN
       CASE WHEN NEW.import_batch_id IS NULL THEN 'donor_type' ELSE 'import' END,
       NULLIF(v_type, 'organization'), NEW.organization
     );
-  ELSIF v_type = 'individual' AND NEW.import_batch_id IS NOT NULL THEN
-    PERFORM private.record_party_kind(NEW.tenant_id, NEW.party_id, 'person', 'import', NULL, NULL);
   END IF;
   RETURN NULL;
+END;
+$$;
+
+-- WP13 originally omitted donors.type. Only the exact sealed row can
+-- distinguish an imported individual from that default, even after use.
+CREATE FUNCTION private.import_states_individual(p_binding private.import_bindings)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT FROM private.import_rows r
+      JOIN public.donors d ON (d.tenant_id, d.import_batch_id) = (r.tenant_id, r.batch_id)
+     WHERE (r.tenant_id, r.batch_id, r.row_no) =
+           ((p_binding).tenant_id, (p_binding).batch_id, (p_binding).row_no)
+       AND (d.id, d.party_id) = ((p_binding).target_id, (p_binding).party_id)
+       AND r.kind = 'donor' AND r.code IS NULL
+       AND r.external_id = (p_binding).external_id AND r.row_hash = (p_binding).row_hash
+       AND r.payload ->> 'source' = (p_binding).source
+       AND r.payload ->> 'id' = d.id::text
+       AND r.payload ->> 'type' = 'individual'
+  );
+$$;
+
+CREATE FUNCTION private.record_import_party_kind()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  -- Record the fact before the binding exists so the write cannot mark it used.
+  IF private.import_states_individual(NEW) THEN
+    PERFORM private.record_party_kind(NEW.tenant_id, NEW.party_id, 'person', 'import', NULL, NULL);
+  END IF;
+  RETURN NEW;
 END;
 $$;
 
@@ -290,6 +323,9 @@ CREATE TRIGGER missionaries_record_party_kind
 CREATE TRIGGER donors_record_party_kind
   AFTER INSERT OR UPDATE OF party_id ON public.donors
   FOR EACH ROW EXECUTE FUNCTION private.record_donor_party_kind();
+CREATE TRIGGER import_bindings_record_party_kind
+  BEFORE INSERT ON private.import_bindings
+  FOR EACH ROW WHEN (NEW.kind = 'donor') EXECUTE FUNCTION private.record_import_party_kind();
 
 CREATE FUNCTION private.fill_party_kinds(p_after uuid, p_limit integer)
 RETURNS TABLE(last_id uuid, rows_read integer, filled integer, skipped integer, refused integer)
@@ -344,7 +380,11 @@ BEGIN
     ELSIF r.donor_type IN ('church', 'foundation', 'organization') THEN
       v_kind := 'org';
       v_source := CASE WHEN r.import_batch_id IS NULL THEN 'donor_type' ELSE 'import' END;
-    ELSIF r.donor_type = 'individual' AND r.import_batch_id IS NOT NULL THEN
+    ELSIF r.donor_type = 'individual' AND EXISTS (
+      SELECT FROM private.import_bindings b
+       WHERE (b.tenant_id, b.party_id, b.batch_id) = (r.tenant_id, r.id, r.import_batch_id)
+         AND b.kind = 'donor' AND private.import_states_individual(b)
+    ) THEN
       v_kind := 'person';
       v_source := 'import';
     ELSE
@@ -371,6 +411,8 @@ REVOKE ALL ON FUNCTION
   private.record_party_kind(uuid, uuid, text, text, text, text),
   private.record_worker_party_kind(),
   private.record_donor_party_kind(),
+  private.import_states_individual(private.import_bindings),
+  private.record_import_party_kind(),
   private.fill_party_kinds(uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 

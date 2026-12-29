@@ -3,8 +3,9 @@
 -- facts. The last step removes the kinds and sources. Apply all three migrations
 -- again and run the fill to rebuild from the remaining facts. A kind can be lost
 -- if the donor type changed, the donor moved to another party, or the donor,
--- worker or creation receipt is gone. The legal name comes from today's text in
--- donors.organization. Profile edits that left updated_at unchanged can be lost.
+-- worker, creation receipt or sealed import row is gone. The legal name comes
+-- from today's text in donors.organization. Profile edits that left updated_at
+-- unchanged can be lost.
 -- An untouched import stays "not known" until it is used or undone and the fill
 -- runs again.
 BEGIN;
@@ -46,7 +47,10 @@ $$;
 
 DROP TRIGGER missionaries_record_party_kind ON public.missionaries;
 DROP TRIGGER donors_record_party_kind ON public.donors;
+DROP TRIGGER import_bindings_record_party_kind ON private.import_bindings;
 DROP FUNCTION private.fill_party_kinds(uuid, integer);
+DROP FUNCTION private.record_import_party_kind();
+DROP FUNCTION private.import_states_individual(private.import_bindings);
 DROP FUNCTION private.record_donor_party_kind();
 DROP FUNCTION private.record_worker_party_kind();
 DROP FUNCTION private.record_party_kind(uuid, uuid, text, text, text, text);

@@ -223,6 +223,8 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
       "record_party_kind",
       "record_worker_party_kind",
       "record_donor_party_kind",
+      "import_states_individual",
+      "record_import_party_kind",
       "household_members_no_overlap",
       "fill_party_kinds",
     ];
@@ -240,6 +242,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
         prosecdef: [
           "record_worker_party_kind",
           "record_donor_party_kind",
+          "record_import_party_kind",
         ].includes(proname),
         proconfig: ['search_path=""'],
         proacl: "{postgres=X/postgres}",

@@ -33,13 +33,21 @@ organization only, the profile takes
 `donors.organization` once as its legal name, trimmed with blanks mapped to
 NULL. Editing donor text or moving a donor never reclassifies a party.
 
-The [fill](../ops/release-job.md#fill-existing-party-kinds) uses the
-stored donor type as historical evidence. A ministry assignment takes
-precedence over a creation receipt, and both take precedence over a donor
-type. The job skips reversible imports because updating the party would mark
-it used.
-A new import records its facts before the binding exists, so the whole import
-can still be reversed. A subsequent relationship or profile edit counts as use.
+The original importer omitted `donors.type`, so even a donor with an import
+batch ID can have the `individual` default. For a person, the import must
+explicitly say `individual` on the sealed donor row. The row must match the
+binding's tenant, batch, row number, hash, source, external ID and donor ID.
+The donor must still belong to that party and batch. A new import records
+this fact just before inserting the binding so it can still be reversed.
+
+The [fill](../ops/release-job.md#fill-existing-party-kinds) gives ministry
+assignments precedence over creation receipts and both precedence over donor
+types. It skips untouched reversible imports because updating the party
+would mark it used. After use or reversal, it applies the same evidence
+check to an imported individual. If the sealed row has expired and been
+removed, the default supplies no evidence. Removing the row never changes
+a kind already recorded. A subsequent relationship or profile edit counts
+as use.
 
 ## Boundaries
 
