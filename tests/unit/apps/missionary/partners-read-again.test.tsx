@@ -340,8 +340,8 @@ describe("Partners when reading its list again fails", () => {
   });
 
   it.each([
-    ["answers 503 four times", 6, () => refused(503)],
-    ["loses the connection", 3, loseConnection],
+    ["answers 503 four times", 5, () => refused(503)],
+    ["loses the connection", 2, loseConnection],
   ])(
     "shows nobody once page one hid a name and page two %s, and brings the place back with the next good list",
     async (_what, calls, fail) => {
@@ -367,7 +367,7 @@ describe("Partners when reading its list again fails", () => {
       second = fail;
       await readAgain();
       await screen.findByText(NOT_READ);
-      expect(read).toHaveBeenCalledTimes(calls === 6 ? 5 : 2);
+      expect(read).toHaveBeenCalledTimes(calls);
       expectNobodyShown();
       expect(search().value).toBe(SEARCHED);
 
