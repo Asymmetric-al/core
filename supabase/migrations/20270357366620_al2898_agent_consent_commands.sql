@@ -24,7 +24,7 @@
 -- Recovery. One transaction. After commit a second run stops with 42723 at CREATE FUNCTION and
 -- changes nothing. This read-only check is true only after commit:
 --   SELECT to_regprocedure('public.stop_all_agents(uuid,text)') IS NOT NULL;
--- Down: rollback_20270357366582_al2898_agent_consent_commands.sql.
+-- Down: rollback_20270357366620_al2898_agent_consent_commands.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
