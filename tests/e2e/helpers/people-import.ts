@@ -561,6 +561,9 @@ export async function serveImports(
     failImportPage: async (fails: boolean) => {
       await showAs({ failImportRead: fails });
     },
+    streamStatus: async (streamedStatus: Scenario["streamedStatus"]) => {
+      await showAs({ streamedStatus });
+    },
     asked,
     parts,
     failures,

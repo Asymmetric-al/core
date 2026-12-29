@@ -1045,7 +1045,7 @@ describe("#2561 the results of a finished import", () => {
     );
     await openReview(server);
 
-    expect(screen.getByText("1 of 2 rows finished")).toBeDefined();
+    expect(screen.getByText("Saving 1 of 2 rows")).toBeDefined();
     expect(
       screen.queryByRole("region", { name: "Rows this import didn't add" }),
     ).toBeNull();

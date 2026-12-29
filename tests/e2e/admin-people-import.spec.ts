@@ -394,7 +394,7 @@ for (const width of [1280, 320]) {
 
     await expect(page.getByText("You can leave this page.")).toBeVisible();
     await expect(
-      page.getByText("0 of 3 rows finished", { exact: true }),
+      page.getByText("Saving 0 of 3 rows", { exact: true }),
     ).toBeVisible();
     await expect(button(page, "Add 3 people")).toHaveCount(0);
     await expect(heading(page, "Review and import")).toBeFocused();
@@ -944,15 +944,187 @@ test("repeats a Confirm whose answer was lost, and shows each finished part", as
 
   await imports().finishPart();
   await expect(
-    page.getByText("100 of 150 rows finished", { exact: true }),
+    page.getByText("Saving 100 of 150 rows", { exact: true }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByText("100 of 150 rows finished", { exact: true }),
+    page.getByText("Saving 100 of 150 rows", { exact: true }),
   ).toBeVisible();
   await imports().finish();
   await expect(counted(page, "Added")).toHaveText("150");
   expect(imports().people.size).toBe(150);
+});
+
+const ending = (page: Page, name: string) =>
+  page.getByRole("group", { name, exact: true });
+
+const importReads = () =>
+  imports().asked.filter((name) => name === "GET import").length;
+
+const turnTab = async (page: Page, state: DocumentVisibilityState) => {
+  await page.evaluate((next) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => next,
+    });
+
+    return document.dispatchEvent(
+      new Event("visibilitychange", { bubbles: true }),
+    );
+  }, state);
+};
+
+const listen = async (page: Page) => {
+  await page.evaluate(() => {
+    const { dataset } = document.documentElement;
+    let last = "";
+
+    new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        const region =
+          target instanceof Element
+            ? target.closest('[aria-live="polite"]')
+            : null;
+
+        const text = region?.textContent ?? "";
+
+        if (text !== "" && text !== last) {
+          last = text;
+          dataset.heard = `${dataset.heard ?? ""}${text}\n`;
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+};
+
+const heardOn = async (page: Page) => {
+  const heard = await page.locator("html").getAttribute("data-heard");
+
+  return (heard ?? "").split("\n").filter((words) => words !== "");
+};
+
+for (const width of [1280, 768, 390]) {
+  test(`follows a running import to its end, and keeps the end, at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await giveFile(page, "people.csv", manyPeople(150));
+    await confirmEach(page);
+    await listen(page);
+    await press(page, button(page, "Add 150 people"));
+    await expect(
+      page.getByText("Saving 0 of 150 rows", { exact: true }),
+    ).toBeVisible();
+
+    await imports().finishPart();
+    await expect(
+      page.getByText("Saving 100 of 150 rows", { exact: true }),
+    ).toBeVisible();
+
+    const stop = button(page, "Stop after this batch");
+    await tabTo(page, stop);
+    await check(page);
+    await turnTab(page, "hidden");
+    await imports().finish();
+    await expect(
+      page.getByText("Saving 100 of 150 rows", { exact: true }),
+    ).toBeVisible();
+
+    const release = imports().holdNext("GET import");
+    const before = importReads();
+    await turnTab(page, "visible");
+    await expect.poll(importReads).toBe(before + 1);
+    await expect(stop).toBeFocused();
+    release();
+
+    const banner = ending(page, "This import is finished.");
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText("Nothing needs your attention.");
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect
+      .poll(async () => (await heardOn(page)).at(-1))
+      .toBe("Done. 150 of 150 rows finished.");
+
+    const heard = await heardOn(page);
+    expect(
+      heard.filter((words) => words.startsWith("Importing.")),
+    ).toHaveLength(1);
+    expect(heard.filter((words) => words.startsWith("Done."))).toHaveLength(1);
+
+    await picture(page, `finished-from-${width}`);
+    await page.setViewportSize({ width, height: 800 });
+    await page.reload();
+    await expect(banner).toBeVisible();
+
+    await page
+      .getByRole("navigation", { name: "Data Tools" })
+      .getByRole("link", { name: "Imports", exact: true })
+      .click();
+    await expect(banner).toBeHidden();
+    await page.goBack();
+    await expect(banner).toBeVisible();
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("answers a Stop that comes too late, and says what needs attention", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "people.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await expect(page.getByText("Saving 0 of 150 rows")).toBeVisible();
+  await imports().finishPart();
+
+  const stop = button(page, "Stop after this batch");
+  await expect(stop).toBeVisible();
+  await turnTab(page, "hidden");
+  imports().refuseNext("value_not_accepted");
+  await imports().finish();
+  await press(page, stop);
+
+  await expect(page.getByText("This import is already over.")).toBeVisible();
+  await expect(
+    page.getByText(
+      "This page now shows the latest version. Look at it before you go on.",
+    ),
+  ).toBeVisible();
+  await expect(ending(page, "This import needs attention.")).toContainText(
+    "Some rows weren't added or changed. See the results below.",
+  );
+  await expect(counted(page, "Added")).toHaveText("149");
+  await expect(counted(page, "Not added")).toHaveText(FLAGGED_ONE);
+  expect(imports().people.size).toBe(149);
+  await picture(page, "needs-attention");
+});
+
+test("shows the status that came with the page until the first read", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "people.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await imports().finishPart();
+  await expect(page.getByText("Saving 100 of 150 rows")).toBeVisible();
+
+  await imports().streamStatus({
+    status: { code: "importing", label: "Importing" },
+    progress: "Saving 90 of 150 rows",
+  });
+  const release = imports().holdNext("GET import");
+  await page.reload();
+
+  await expect(page.getByText("Saving 90 of 150 rows")).toBeVisible();
+  await expect(page.locator('[data-status="importing"]')).toBeVisible();
+  await expect(page.getByRole("status", { name: /^Loading/ })).toBeVisible();
+  await picture(page, "status-with-the-page");
+  release();
+  await expect(page.getByText("Saving 100 of 150 rows")).toBeVisible();
+  await expect(page.getByText("Saving 90 of 150 rows")).toHaveCount(0);
 });
 
 for (const width of [1280, 320]) {

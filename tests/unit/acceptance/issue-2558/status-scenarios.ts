@@ -65,6 +65,11 @@ export function describeFileStatus(
 
       const { status, prepared } = view;
       expect(status.label).toBe(STATUS_WORDS[status.code]);
+      await expect(
+        s.queries.readStatus(s.caller(), importId),
+      ).resolves.toMatchObject({
+        status,
+      });
 
       if (lists) {
         await expect(listed(s, importId, status.code)).resolves.toEqual(status);

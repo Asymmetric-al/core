@@ -37,6 +37,7 @@ import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words"
 import { RequestAccess } from "../components/request-access";
 import { GroupCounts } from "./group-counts";
 import { DownloadRows } from "./download-rows";
+import { EndedBanner } from "./ended-banner";
 import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
 import { ColumnsNotice } from "./columns-notice";
@@ -51,7 +52,12 @@ import { nextTurn, readInTurn } from "./import-turns";
 import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
-import { askForImportAgain, isWithdrawn, pollEvery } from "./polling";
+import {
+  askForImportAgain,
+  isWithdrawn,
+  pollEvery,
+  readOnReturn,
+} from "./polling";
 import { FieldsNotWritten } from "./not-taken";
 import { RefusedNames } from "./refused-names";
 import { Results } from "./results";
@@ -59,6 +65,7 @@ import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
 import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
+import { useSayPhase } from "./use-say-phase";
 import type { Prepared, StepAnswer, StepProps } from "./step-props";
 import { changeProblem, useImportChange } from "./use-import-change";
 
@@ -653,6 +660,24 @@ function OpenImport({
     );
   }
 
+  const showsResults = shown === "results" && plan !== null;
+
+  const problem = (
+    <Problem
+      error={
+        keepsChoices || readRefreshed || confirmedSince ? null : currentError
+      }
+      otherwise={changeProblem(currentError)}
+      nextStep={
+        outOfDate && prepared === null
+          ? REVIEW_WORDS.askToCheck
+          : latestShown(currentError, isRefreshed)
+      }
+    >
+      <RefusedNames error={currentError} mapping={prepared?.mapping} />
+    </Problem>
+  );
+
   const wasStopped = sending !== undefined && sending.at !== view.revision;
   const shownNews = news ?? (wasStopped ? SENDING_STOPPED : undefined);
 
@@ -783,8 +808,9 @@ function OpenImport({
             onRowAccess={onRowAccess}
           />
         ) : null}
-        {shown === "results" && plan !== null ? (
+        {showsResults ? (
           <>
+            {problem}
             <Results
               {...step}
               busy={step.busy || behind}
@@ -793,21 +819,7 @@ function OpenImport({
             <FieldsNotWritten fields={view.notWritten} />
           </>
         ) : null}
-        <Problem
-          error={
-            keepsChoices || readRefreshed || confirmedSince
-              ? null
-              : currentError
-          }
-          otherwise={changeProblem(currentError)}
-          nextStep={
-            outOfDate && prepared === null
-              ? REVIEW_WORDS.askToCheck
-              : latestShown(currentError, isRefreshed)
-          }
-        >
-          <RefusedNames error={currentError} mapping={prepared?.mapping} />
-        </Problem>
+        {showsResults ? null : problem}
       </Section>
     </>
   );
@@ -816,6 +828,7 @@ function OpenImport({
 interface ImportProps {
   importId: string;
   hidden: boolean;
+  streamed?: ReactNode;
 }
 
 function clearImport(
@@ -846,8 +859,15 @@ function clearImport(
 function CurrentImport({
   importId,
   hidden,
+  streamed,
+  onAnswered,
+  sayPhase,
   onRowAccess,
-}: ImportProps & { onRowAccess: (current: boolean) => void }) {
+}: ImportProps & {
+  onAnswered: () => void;
+  sayPhase: (view: ImportAnswer) => void;
+  onRowAccess: (current: boolean) => void;
+}) {
   const client = useQueryClient();
   const [needed, setNeeded] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -862,6 +882,8 @@ function CurrentImport({
     retry: askForImportAgain,
     gcTime: 0,
     refetchInterval: ({ state }) => pollEvery(state.data?.view, state.error),
+    refetchOnWindowFocus: ({ state }) =>
+      readOnReturn(state.data?.view, state.error),
   });
 
   const isLoaded = found.data !== undefined && found.error === null;
@@ -883,6 +905,21 @@ function CurrentImport({
     }
   }, [isLoaded]);
 
+  const answered = !found.isPending;
+  const latest = found.data?.view;
+
+  useEffect(() => {
+    if (answered) {
+      onAnswered();
+    }
+  }, [answered, onAnswered]);
+
+  useEffect(() => {
+    if (latest !== undefined) {
+      sayPhase(latest);
+    }
+  }, [latest, sayPhase]);
+
   const kept = useKeptStep(found.data?.view);
   const refused = isWithdrawn(found.error);
   const withdrawn = refused && found.data !== undefined;
@@ -895,7 +932,12 @@ function CurrentImport({
   }, [onRowAccess, withdrawn]);
 
   if (found.isPending) {
-    return <LoadingImport />;
+    return (
+      <div className="flex flex-col gap-6">
+        {streamed}
+        <LoadingImport />
+      </div>
+    );
   }
 
   if (found.data === undefined || kept === null || refused) {
@@ -912,6 +954,11 @@ function CurrentImport({
     await client.invalidateQueries({ queryKey: importScope(importId) });
   };
 
+  const readKept = () =>
+    client.getQueryState<Awaited<ReturnType<typeof readInTurn>>>(
+      importKey(importId, hidden),
+    );
+
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-2">
@@ -921,6 +968,15 @@ function CurrentImport({
           {LIST_WORDS.startedBy} <bdi>{view.startedBy}</bdi>
         </p>
       </div>
+      <EndedBanner
+        view={view}
+        lookAgain={async () => {
+          await refresh();
+          const state = readKept();
+
+          return state?.error === null ? state.data?.view : undefined;
+        }}
+      />
       {view.followOnly ? (
         <div className="flex max-w-2xl flex-col items-start gap-3 text-sm">
           <p>{PAGE_WORDS.followOnly}</p>
@@ -968,11 +1024,7 @@ function CurrentImport({
         messageAfterRefresh={async () => {
           await refresh();
 
-          const current = client.getQueryData<
-            Awaited<ReturnType<typeof readInTurn>>
-          >(importKey(importId, hidden));
-
-          return messageAt(current ?? { view, turn });
+          return messageAt(readKept()?.data ?? { view, turn });
         }}
         countAgain={async () => {
           setNeeded(nextTurn());
@@ -984,8 +1036,15 @@ function CurrentImport({
   );
 }
 
-export function ImportSteps({ importId, hidden }: ImportProps) {
+export function ImportSteps({ importId, hidden, streamed }: ImportProps) {
   const client = useQueryClient();
+  const sayPhase = useSayPhase();
+  const [answered, setAnswered] = useState(false);
+
+  const onAnswered = useCallback(() => {
+    setAnswered(true);
+  }, []);
+
   const [attempt, setAttempt] = useState<number | null>(0);
   const refreshing = useRef(false);
 
@@ -1036,6 +1095,9 @@ export function ImportSteps({ importId, hidden }: ImportProps) {
       key={`${importId}/${attempt}`}
       importId={importId}
       hidden={hidden}
+      streamed={answered ? null : streamed}
+      onAnswered={onAnswered}
+      sayPhase={sayPhase}
       onRowAccess={onRowAccess}
     />
   );

@@ -1,33 +1,24 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import { progressOf } from "@asym/api/admin/imports-migration/import-progress";
 import {
   GROUP_WORDS,
   RESULT_WORDS,
   REVIEW_WORDS,
-  rowsFinished,
   reversalUntil,
 } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink } from "@asym/auth/tenant-navigation";
-import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { Counts } from "./counts";
+import { isEnded } from "./ended-banner";
 import { EndImport } from "./end-import";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { TryAgain } from "./parts";
 import { RowList, useRowPages } from "./row-list";
 import type { StepProps } from "./step-props";
-
-const SPOKEN_PARTS = 4;
-
-const ENDED: ReadonlySet<ImportAnswer["status"]["code"]> = new Set([
-  "done",
-  "needs_attention",
-  "stopped",
-  "failed",
-]);
 
 function OutcomeList({
   view,
@@ -182,11 +173,10 @@ export function Results({
   change,
   readImportAgain,
 }: StepProps & { readImportAgain: () => Promise<object> }) {
-  const announce = useStatusAnnouncer();
   const { outcomes, plan, status, notice, end } = view;
   const updates = plan?.updates ?? 0;
-  const rows = (plan?.new ?? 0) + updates;
-
+  const ended = isEnded(status.code);
+  const { done, rows, words } = progressOf(view);
   const summary = view.summary ?? [];
 
   const others = summary.filter(
@@ -205,35 +195,9 @@ export function Results({
       code === "no_result",
   );
 
-  const finished =
-    outcomes.written +
-    outcomes.notWritten +
-    outcomes.filledIn +
-    outcomes.notFilledIn +
-    outcomes.kept;
-
-  const progress = rowsFinished(finished, rows);
-
-  const part = rows === 0 ? 0 : Math.floor((finished / rows) * SPOKEN_PARTS);
-  const stage = `${status.code}/${part}`;
-  const endedEarly = ENDED.has(status.code) && finished < rows;
-
-  const spoken = endedEarly
-    ? `${status.label}. ${notice ?? ""}`.trim()
-    : `${status.label}. ${progress}.`;
-
-  const announced = useRef("");
-
-  useEffect(() => {
-    if (announced.current !== stage) {
-      announced.current = stage;
-      announce(spoken);
-    }
-  }, [announce, spoken, stage]);
-
   return (
     <div className="flex max-w-2xl flex-col gap-6">
-      {notice === null ? null : <p>{notice}</p>}
+      {notice === null || ended ? null : <p>{notice}</p>}
       {view.reversalDeadline ? (
         <p>{reversalUntil(view.reversalDeadline)}</p>
       ) : null}
@@ -252,13 +216,13 @@ export function Results({
           change={change}
         />
       )}
-      {endedEarly && finished === 0 ? null : (
+      {words === undefined || (ended && done === 0) ? null : (
         <div className="flex flex-col gap-2">
           <Progress
             aria-label={RESULT_WORDS.progress}
-            value={rows === 0 ? 0 : (finished / rows) * 100}
+            value={(done / rows) * 100}
           />
-          <p className="text-sm">{progress}</p>
+          <p className="text-sm">{words}</p>
         </div>
       )}
       <Counts

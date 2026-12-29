@@ -329,12 +329,12 @@ describe("#2557 an import that can no longer be read", () => {
     async (code) => {
       shows(importing(100));
       await open();
-      expect(screen.getByText("100 of 150 rows finished")).toBeDefined();
+      expect(screen.getByText("Saving 100 of 150 rows")).toBeDefined();
 
       replies.set("GET", () => refuse(code));
       await pass(2000);
 
-      expect(screen.queryByText("100 of 150 rows finished")).toBeNull();
+      expect(screen.queryByText("Saving 100 of 150 rows")).toBeNull();
       expect(screen.getByText(OUTCOMES[code].reason)).toBeDefined();
 
       const before = timesAsked("GET");
@@ -359,7 +359,7 @@ describe("#2557 an import that can no longer be read", () => {
       replies.set("GET", fail);
       await pass(10_000);
 
-      expect(screen.getByText("100 of 150 rows finished")).toBeDefined();
+      expect(screen.getByText("Saving 100 of 150 rows")).toBeDefined();
       expect(
         screen.getByText("We can't refresh this import right now."),
       ).toBeDefined();
@@ -368,7 +368,7 @@ describe("#2557 an import that can no longer be read", () => {
       shows(importing(150));
       await pass(10_000);
 
-      expect(screen.getByText("150 of 150 rows finished")).toBeDefined();
+      expect(screen.getByText("Saving 150 of 150 rows")).toBeDefined();
       expect(
         screen.queryByText("We can't refresh this import right now."),
       ).toBeNull();
@@ -660,9 +660,7 @@ describe("#2568 the results of an import that updates people", () => {
     });
     await open();
 
-    expect(screen.getAllByText(/2 of 4 rows finished/).length).toBeGreaterThan(
-      0,
-    );
+    expect(screen.getAllByText(/Saving 2 of 4 rows/).length).toBeGreaterThan(0);
   });
 });
 
@@ -806,7 +804,7 @@ describe("#2557 the status of an import", () => {
     },
   );
 
-  it("speaks the real count, once for each quarter", async () => {
+  it("speaks a phase once, with its real count, and no later count", async () => {
     shows(importing(100));
     await open();
     spoken = [];
@@ -816,9 +814,15 @@ describe("#2557 the status of an import", () => {
     shows(importing(120));
     await pass(4000);
 
+    shows({
+      ...importing(120),
+      status: { code: "stopping", label: "Stopping" },
+    });
+    await pass(4000);
+
     expect(spoken).toEqual([
-      "Importing. 100 of 150 rows finished.",
-      "Importing. 120 of 150 rows finished.",
+      "Importing. Saving 100 of 150 rows.",
+      "Stopping. 120 of 150 rows finished.",
     ]);
   });
 
@@ -840,7 +844,7 @@ describe("#2571 an import that waits for its turn", () => {
     await pass(5000);
 
     expect(screen.queryByText(AFTER_ANOTHER)).toBeNull();
-    expect(screen.getByText("100 of 150 rows finished")).toBeDefined();
+    expect(screen.getByText("Saving 100 of 150 rows")).toBeDefined();
     expect(screen.getByText("You can leave this page.")).toBeDefined();
   });
 
