@@ -532,6 +532,9 @@ const endedAs = (
 
   return (
     wanted === null ||
+    (wanted === "awaiting_resume" &&
+      ended === undefined &&
+      (staged.planned === "new" || writesToMatch(staged))) ||
     ended === wanted ||
     (wanted === "kept" && staged.planned === "kept" && !writesToMatch(staged))
   );

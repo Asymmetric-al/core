@@ -1071,6 +1071,45 @@ for (const width of [1280, 320]) {
   });
 }
 
+test("a colleague can go on with a stopped import using the keyboard", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "people.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finishPart();
+  await press(page, button(page, "Stop after this batch"));
+  await expect(counted(page, "Added")).toHaveText("100");
+  const address = page.url();
+  const first = imports().caller().subject.personId;
+  await imports().asColleague();
+  expect(imports().caller().subject.personId).not.toBe(first);
+  await page.reload();
+
+  const resume = page.getByRole("button", {
+    name: "Go on with this import",
+    description: "50 rows left. You’ll import them under your name.",
+  });
+
+  await expect(resume).toBeVisible();
+  await picture(page, "staff-resume");
+  await press(page, resume);
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await imports().finish();
+  await expect(counted(page, "Added")).toHaveText("150");
+  await expect(resume).toHaveCount(0);
+  await expect(page).toHaveURL(address);
+  expect(imports().people.size).toBe(150);
+  expect(imports().asked.filter((name) => name === "POST resume")).toHaveLength(
+    1,
+  );
+  expect(imports().failures).toEqual([]);
+  await check(page);
+});
+
 test("says who lost the right to import, and keeps what was saved", async ({
   page,
 }) => {
@@ -1085,7 +1124,7 @@ test("says who lost the right to import, and keeps what was saved", async ({
 
   await expect(
     page.getByText(
-      /^Stopped: .+ no longer has permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
+      /^This import stopped because .+ no longer had permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
     ),
   ).toBeVisible();
   await expect(counted(page, "Added")).toHaveText("100");

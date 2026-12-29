@@ -12,7 +12,7 @@ import { Progress } from "@asym/ui/components/shadcn/progress";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { Counts } from "./counts";
-import { EndImport } from "./end-import";
+import { RunAction } from "./end-import";
 import { importKey, readOutcomes } from "./import-api";
 import type { RowOutcome } from "./import-api";
 import { TryAgain } from "./parts";
@@ -214,7 +214,7 @@ export function Results({
   const unsure = view.rowsUnsure === true;
   const leftAtEnd = unsure ? RESULT_WORDS.noResult : RESULT_WORDS.notReached;
 
-  if (endedEarly && finished === 0 && !unsure) {
+  if (endedEarly && finished === 0 && !unsure && !view.resume) {
     return <p className="max-w-2xl">{notice}</p>;
   }
 
@@ -227,15 +227,12 @@ export function Results({
           <TryAgain query={{ refetch: readImportAgain }} />
         </div>
       ) : null}
-      {end === null ? null : (
-        <EndImport
-          key={end.wish}
-          importId={view.id}
-          end={end}
-          busy={busy}
-          change={change}
-        />
-      )}
+      <RunAction
+        key={end?.wish ?? "resume"}
+        view={view}
+        busy={busy}
+        change={change}
+      />
       <div className="flex flex-col gap-2">
         <Progress
           aria-label={RESULT_WORDS.progress}

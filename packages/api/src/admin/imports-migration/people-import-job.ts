@@ -1089,6 +1089,7 @@ export function createPeopleImportJob({
       const { personId: actorId } = actingPerson;
       const facts = factsOf(work, actingPerson);
       let ended: readonly string[] = [];
+      let checkedReceipts = false;
 
       for (;;) {
         const chunk = await usable(
@@ -1110,6 +1111,49 @@ export function createPeopleImportJob({
 
         if (ended.some((field) => !chunk.left_out_fields.includes(field))) {
           throw new Error("unexpected_failure");
+        }
+
+        if (chunk.resuming && chunk.is_replay && !checkedReceipts) {
+          const prior = await runImportsStep(
+            facts,
+            async () => {
+              if (!owners) {
+                throw new Error("unexpected_failure");
+              }
+
+              return await lookUpRows(
+                owners,
+                actingPerson,
+                facts.importId,
+                chunk,
+              );
+            },
+            telemetry,
+          );
+
+          if (!prior.isSure || prior.wrotePart) {
+            return await stopNow(
+              ...acting,
+              "write_not_confirmed",
+              prior.outcomes,
+            );
+          }
+
+          checkedReceipts = true;
+
+          if (prior.outcomes.length > 0) {
+            const saved = await recordRows(...acting, prior.outcomes);
+
+            if (isClosed(saved)) {
+              return { stopped: closedReason(saved), actorId };
+            }
+
+            if (ENDED_BY_ROWS.has(saved.status)) {
+              return await finish(...acting, saved.chunk_counts);
+            }
+
+            continue;
+          }
         }
 
         const rows = await readSourcesOf(...acting, chunk);
@@ -1157,7 +1201,7 @@ export function createPeopleImportJob({
           recorded.status !== "importing"
         ) {
           return recorded.status === "importing" &&
-            work.offset + work.chunkSize < chunk.row_count
+            (chunk.row_offset ?? work.offset) + work.chunkSize < chunk.row_count
             ? { result: resultOf(recorded.chunk_counts), hasNext: true }
             : await finish(...acting, recorded.chunk_counts);
         }

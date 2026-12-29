@@ -213,6 +213,65 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     return { world, member, one, two };
   };
 
+  it("lets only one staff resume win and keeps both people in the history", async () => {
+    const { world, member, one } = await running();
+    const colleague = await world.addColleague(world.A);
+
+    const stopped = await db.query(
+      `update ${IMPORTS} set status='needs_attention', finished_at=now(), importing_stopped='authority_lost' where id=$1 returning revision`,
+      [one],
+    );
+
+    const { revision } = z
+      .object({ revision: z.number() })
+      .parse(stopped.rows[0]);
+
+    const takeOver =
+      (who: Member): Step =>
+      async (client) =>
+        await callAs(client, who, "resume_data_import", {
+          p_tenant_id: world.A,
+          p_operation_id: randomUUID(),
+          p_import_id: one,
+          p_expected_revision: revision,
+          p_left_out_fields: [],
+        });
+
+    await expect(
+      inTurn(
+        true,
+        takeOver({
+          ...member,
+          user: colleague.userId,
+          assignment: colleague.assignmentId,
+        }),
+        takeOver(member),
+      ),
+    ).resolves.toMatchObject([
+      recorded("importing"),
+      answered("already_running"),
+    ]);
+
+    const { rows } = await db.query(
+      `select i.confirmed_by, i.resumed_by, i.acting_assignment_id, s.step, s.actor_id
+        from ${IMPORTS} i join public.imports_migration_import_steps s on s.import_id=i.id
+        where i.id=$1 and s.step in ('import_confirmed','import_resumed') order by s.revision`,
+      [one],
+    );
+
+    expect(rows).toMatchObject([
+      { step: "import_confirmed", actor_id: member.user },
+      {
+        step: "import_resumed",
+        actor_id: colleague.userId,
+        confirmed_by: member.user,
+        resumed_by: colleague.userId,
+        acting_assignment_id: colleague.assignmentId,
+      },
+    ]);
+    await expect(requestsOf(one)).resolves.toHaveLength(2);
+  });
+
   describe("a suspended ministry", () => {
     const suspend = async (world: RealWorld, suspended: boolean) => {
       await db.query("update public.tenants set status = $2 where id = $1", [
@@ -1633,7 +1692,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     const SERVER = { ...NOBODY, service_role: true };
     const PERSON = { ...NOBODY, authenticated: true };
 
-    it("opens End and its guard to signed-in people, the look-up to the server's own work, and the helpers to nobody", async () => {
+    it("opens End, Resume and their guards to signed-in people, the look-up to the server's own work, and the helpers to nobody", async () => {
       const { rows } = await db.query(
         `select n.nspname || '.' || p.proname as name,
                 has_function_privilege('anon', p.oid, 'execute') as anon,
@@ -1651,6 +1710,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
             "import_person_name",
             "paused_import_still_writes",
             "request_import_look_up",
+            "resume_data_import",
             "settle_import_stop",
             "stop_import",
             "stop_claimed_import",
@@ -1662,6 +1722,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       expect(rows).toEqual([
         { name: "public.end_data_import", ...PERSON },
         { name: "public.give_up_import", ...SERVER },
+        { name: "public.resume_data_import", ...PERSON },
         { name: "public.settle_import_stop", ...SERVER },
         { name: "public.stop_claimed_import", ...SERVER },
         { name: "tenant_guard.ask_import_to_stop", ...NOBODY },
@@ -1672,6 +1733,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         { name: "tenant_guard.hold_import_write", ...NOBODY },
         { name: "tenant_guard.import_person_name", ...NOBODY },
         { name: "tenant_guard.request_import_look_up", ...NOBODY },
+        { name: "tenant_guard.resume_data_import", ...PERSON },
         { name: "tenant_guard.settle_import_stop", ...SERVER },
         { name: "tenant_guard.stop_claimed_import", ...SERVER },
       ]);

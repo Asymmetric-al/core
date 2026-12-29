@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows } from "./import-job-records";
 import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
-import type { ImportRecord } from "./import-records";
+import type { FoundImport, ImportRecord } from "./import-records";
 import {
   readGroupSight,
   readSights,
@@ -218,6 +218,96 @@ export const isWriteWithheld = (
   row: ReviewRow,
   fitting: ReadonlyMap<number, number>,
 ) => isDecidedWrite(row) && !fitting.has(row.row);
+
+export function remainingIn(record: ImportRecord): number {
+  const { plan } = record;
+
+  if (
+    record.status !== "needs_attention" ||
+    record.stopped === undefined ||
+    plan === undefined
+  ) {
+    return 0;
+  }
+
+  return (
+    plan.new +
+    plan.updates -
+    record.written -
+    record.notWritten -
+    record.filledIn -
+    record.notFilledIn -
+    record.keptOutcomes
+  );
+}
+
+export async function checkResume(
+  review: Review,
+  owners: ImportOwners,
+  subject: AccessSubject,
+  { import: record, mapping }: Pick<FoundImport, "mapping" | "import">,
+): Promise<
+  Refused | { outcome: "allowed"; fields: string[]; remaining: number }
+> {
+  const remaining = remainingIn(record);
+
+  if (remaining <= 0 || !record.plan) {
+    return refuse("import_ended");
+  }
+
+  const { fields } = await owners.peopleFields(subject);
+  const mapped = new Set(mapping?.columns.map(({ field }) => field));
+  const used = fields.filter(({ key }) => mapped.has(key));
+  const locked = await lockedAmong(owners, subject, used);
+
+  if (
+    locked.some(({ required }) => required) ||
+    locked.length === used.length
+  ) {
+    return refuse("access_refused");
+  }
+
+  const wanted = { importId: record.id, planRevision: record.plan.revision };
+  let checked = 0;
+
+  for await (const page of reviewPages(review, owners, subject, {
+    ...wanted,
+    outcome: "awaiting_resume",
+    afterRow: 0,
+  })) {
+    if (page.outcome === "refused") {
+      return page;
+    }
+
+    const fits = await visibleFits(
+      review,
+      owners,
+      subject,
+      wanted,
+      page.rows.filter(isDecidedWrite).map(({ row }) => row),
+    );
+
+    if ("outcome" in fits) {
+      return fits;
+    }
+
+    for (const row of page.rows) {
+      if (
+        !seesMatch(row, page.sights) ||
+        isWriteWithheld(row, fits) ||
+        row.match_options?.some((option) => !seesMatch(option, page.sights))
+      ) {
+        return refuse("access_refused");
+      }
+
+      checked += 1;
+    }
+  }
+
+  return checked === remaining
+    ? { outcome: "allowed", remaining, fields: locked.map(({ key }) => key) }
+    : refuse("rows_no_longer_kept");
+}
 
 export async function visibleWrites(
   review: Review,

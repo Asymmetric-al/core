@@ -131,6 +131,8 @@ const chunkSchema = z.object({
   tenant_id: z.guid(),
   row_count: count,
   is_replay: z.boolean(),
+  resuming: z.boolean().optional(),
+  row_offset: count.optional(),
   is_filing: z.boolean(),
   is_stopping: z.boolean(),
   plan_revision: row,

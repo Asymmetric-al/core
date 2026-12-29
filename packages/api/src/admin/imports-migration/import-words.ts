@@ -304,9 +304,13 @@ export const END_WORDS = {
   },
 } as const;
 
+export const resumeNote = (remaining: number): string =>
+  `${remaining === 1 ? "1 row" : `${whole(remaining)} rows`} left. You’ll import ${remaining === 1 ? "it" : "them"} under your name.`;
+
 export const END_BUSY = {
   cancel: "Canceling…",
   stop: "Stopping…",
+  resume: "Continuing…",
 } as const;
 
 export const ENDED_WORDS = {
@@ -783,6 +787,7 @@ export const FILING_WORDS =
 export const RESULT_WORDS = {
   progress: "Progress",
   results: "Results",
+  resume: "Go on with this import",
   added: "Added",
   notAdded: "Not added",
   filledIn: "Filled in",
@@ -1196,7 +1201,7 @@ export const rowsNotWritten = (count: number): string =>
 export const wasNotWritten = (field: string, firstRow?: number): string =>
   firstRow === undefined
     ? `Not written: ${field}. The person who confirmed this import can't edit it.`
-    : `Not written from row ${whole(firstRow)} on: ${field}. The person who confirmed this import can't edit it any more.`;
+    : `Not written from row ${whole(firstRow)} on: ${field}. The person importing these rows couldn't edit this field.`;
 
 export const columnSentence = (
   names: readonly string[],
@@ -1332,7 +1337,7 @@ export const permissionLost = (
   endedAt: Date | undefined,
   timeZone: string,
 ): string => {
-  const said = `Stopped: ${person ?? "the person who started it"} no longer has permission`;
+  const said = `This import stopped because ${person ?? "the person running it"} no longer had permission`;
 
   return endedAt === undefined
     ? `${said}.`

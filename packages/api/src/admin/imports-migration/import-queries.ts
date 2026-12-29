@@ -45,6 +45,8 @@ import {
 import type { FileStart } from "./import-files";
 import {
   blockingFields,
+  checkResume,
+  remainingIn,
   isWriteWithheld,
   lockedAmong,
   visibleFits,
@@ -435,6 +437,7 @@ export interface ImportView {
   readonly confirm: string | undefined;
   readonly accessEnds: string | undefined;
   readonly confirmUnchecked: boolean;
+  readonly resume?: { readonly remaining: number } | undefined;
   readonly end: OfferedEnd | undefined;
   readonly endUnchecked: boolean;
   readonly notice: string | undefined;
@@ -1901,6 +1904,41 @@ export function createImportQueries({
     } as const;
   };
 
+  const resumeFor = async (caller: ReviewCaller, found: FoundImport) => {
+    if (owners === undefined || remainingIn(found.import) <= 0) {
+      return null;
+    }
+
+    const { subject, assignment, client } = caller;
+    const right = await decide(subject, { key: "imports.run" });
+
+    if (!right.allowed) {
+      return null;
+    }
+
+    const target = await checkTarget(
+      staffSwitchReader(client),
+      subject.tenantId,
+      found.import.kind,
+      registry,
+    );
+
+    if (!target.on) {
+      return null;
+    }
+
+    const checked = await checkResume(
+      createReviewRecords(openReview(assignment), subject.tenantId),
+      owners,
+      subject,
+      found,
+    );
+
+    return checked.outcome === "allowed"
+      ? { remaining: checked.remaining }
+      : null;
+  };
+
   const snapshot = async (
     caller: ReviewCaller,
     importId: string,
@@ -2068,6 +2106,7 @@ export function createImportQueries({
       }),
       filing: filing === true,
       rowsUnsure: mayHaveSavedMore(record) && !isEveryRowDecided(record),
+      resume: (await resumeFor(caller, found)) ?? undefined,
       end: mayEnd?.allowed === true ? possibleEnd : undefined,
       endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
       overrides:

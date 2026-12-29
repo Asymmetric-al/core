@@ -74,6 +74,7 @@ const commands = {
   edit_import_problem_rows: prepare,
   confirm_data_import: run,
   end_data_import: run,
+  resume_data_import: run,
   read_data_import: read,
   read_data_import_file: read,
   read_data_import_plan: read,

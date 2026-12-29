@@ -396,6 +396,16 @@ export const OUTCOMES = {
     reason: "Another import is running for your ministry.",
     nextStep: "Try again when it has finished.",
   },
+  already_running: {
+    status: 409,
+    reason: "Someone has already continued this import.",
+    nextStep: "Refresh the page to follow its progress.",
+  },
+  rows_no_longer_kept: {
+    status: 409,
+    reason: "The rows left in this import are no longer available.",
+    nextStep: "Start a new import with the rows that are still missing.",
+  },
   import_ended: {
     status: 409,
     reason: "This import is already over.",

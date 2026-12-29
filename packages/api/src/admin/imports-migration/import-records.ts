@@ -298,6 +298,8 @@ const REFUSALS = {
   source_not_found: "source_not_named",
   has_started_saving: "import_has_started_saving",
   already_ended: "import_ended",
+  already_running: "already_running",
+  rows_no_longer_kept: "rows_no_longer_kept",
   column_closed: "access_refused",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
@@ -315,6 +317,8 @@ const refusedSchema = z.object({
     "source_not_found",
     "has_started_saving",
     "already_ended",
+    "already_running",
+    "rows_no_longer_kept",
     "column_closed",
   ]),
 });
@@ -536,6 +540,20 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_may_wait: mayWait,
               p_left_out_fields: [...leftOutFields],
               p_omitted_rows: [...omittedRows],
+            }),
+          ),
+        ),
+      ),
+
+    resume: async (target: EditTarget, leftOut: readonly string[]) =>
+      own(
+        answered(
+          endedSchema,
+          await client.rpc(
+            "resume_data_import",
+            rpcArgs("resume_data_import", {
+              ...edit(target),
+              p_left_out_fields: [...leftOut],
             }),
           ),
         ),

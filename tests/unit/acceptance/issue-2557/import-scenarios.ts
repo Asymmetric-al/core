@@ -47,7 +47,7 @@ const PREPARE: readonly CommandName[] = [
   "decideReason",
 ];
 
-const COMMANDS: readonly CommandName[] = [...PREPARE, "confirm"];
+const COMMANDS: readonly CommandName[] = [...PREPARE, "confirm", "resume"];
 
 const requestOf = (
   name: CommandName,
@@ -87,6 +87,7 @@ const requestOf = (
       seenRevision: 1,
     },
     confirm: { ...edit, planRevision: 1 },
+    resume: edit,
     end: { operationId, importId, wish: "cancel" as const },
   };
 
@@ -238,7 +239,11 @@ export function describeImports(
         const s = stage(world);
         const ready = await toReview(s);
 
-        s.take(name === "confirm" ? "imports.run" : "imports.prepare");
+        s.take(
+          name === "confirm" || name === "resume"
+            ? "imports.run"
+            : "imports.prepare",
+        );
         const before = await world.recorded();
         s.calls.length = 0;
 

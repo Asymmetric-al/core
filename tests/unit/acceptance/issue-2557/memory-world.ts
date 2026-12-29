@@ -210,6 +210,8 @@ interface Row extends PlannedImport {
 }
 
 interface Stored extends Reviewed {
+  resumeFirst?: number;
+  resumeShift?: number;
   failedStartToken?: number;
   filingGivenUp?: boolean;
   filingStopped?: "authority_lost";
@@ -331,6 +333,7 @@ export function memoryWorld(
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
   const namespaces = new Map<string, Arguments & { readonly id: string }>();
+  const resumptions = new Map<string, { actorId: string; revision: number }>();
   const confirmations = new Set<string>();
   const firstImporter = new Set<string>();
   const turns: Stored[] = [];
@@ -411,6 +414,10 @@ export function memoryWorld(
   const isBusy = (tenant: string) =>
     runningImport(tenant) !== undefined || firstImporter.has(tenant);
 
+  const isCurrent = (stored: Stored, request: RequestRow) =>
+    stored.resumeFirst === undefined ||
+    whole.parse(request.context.chunk) >= stored.resumeFirst;
+
   const stillFiling = async (tenant: string, id?: string) => {
     const requests = await workflows.requests();
 
@@ -426,6 +433,7 @@ export function memoryWorld(
         request.tenant_id === tenant &&
         request.subject_type === "import" &&
         request.context.planRevision === stored.row.plan_revision &&
+        isCurrent(stored, request) &&
         request.status !== "dead_letter" &&
         request.lease_expires_at !== null &&
         unfiledOf(stored).length > 0
@@ -433,7 +441,8 @@ export function memoryWorld(
     });
   };
 
-  const hasOpenRequest = async (importId: string, besides?: string) => {
+  const hasOpenRequest = async (stored: Stored, besides?: string) => {
+    const importId = stored.row.id;
     const requests = await workflows.requests();
     const leases = await workflows.leases();
 
@@ -453,6 +462,7 @@ export function memoryWorld(
         each.id !== besides &&
         each.subject_id === importId &&
         each.subject_type === "import" &&
+        isCurrent(stored, each) &&
         (["pending", "processing", "failed"].includes(each.status) ||
           (each.status === "dispatched" && each.lease_expires_at !== null)),
     );
@@ -473,12 +483,14 @@ export function memoryWorld(
     return leases.find(({ chunk_size: size }) => size !== null)?.chunk_size;
   };
 
-  const isBeingWritten = async (importId: string) => {
-    const leases = await leasesOf(importId);
+  const isBeingWritten = async (stored: Stored) => {
+    const leases = await leasesOf(stored.row.id);
 
     return leases.some(
-      ({ status, lease_expires_at: ends }) =>
-        status === "leased" && Date.parse(ends ?? "") > Date.now(),
+      ({ status, lease_expires_at: ends, chunk_key: chunk }) =>
+        chunk >= (stored.resumeFirst ?? 1) &&
+        status === "leased" &&
+        Date.parse(ends ?? "") > Date.now(),
     );
   };
 
@@ -537,15 +549,16 @@ export function memoryWorld(
   const requestNext = async (
     tenant: string,
   ): Promise<RequestRow | undefined> => {
-    const next = oldestWaiting(tenant)?.row;
+    const waiting = oldestWaiting(tenant);
 
-    if (next === undefined || runningImport(tenant) !== undefined) {
+    if (waiting === undefined || runningImport(tenant) !== undefined) {
       return undefined;
     }
 
     const requests = await workflows.requests();
 
-    const isAsked = await hasOpenRequest(next.id);
+    const next = waiting.row;
+    const isAsked = await hasOpenRequest(waiting);
 
     if (isAsked) {
       return undefined;
@@ -576,12 +589,16 @@ export function memoryWorld(
   ): Promise<RequestRow | undefined> => {
     const { row } = stored;
 
-    if (await hasOpenRequest(row.id)) {
+    if (await hasOpenRequest(stored)) {
       return undefined;
     }
 
     const size = (await chunkSizeOf(row.id)) ?? 1;
-    const chunk = Math.max(Math.ceil(row.handed_out_to / size), 1);
+
+    const chunk =
+      Math.max(Math.ceil(row.handed_out_to / size), 1) +
+      (stored.resumeShift ?? 0);
+
     stored.row = { ...row, look_up_requested: true };
 
     return await workflows.create({
@@ -724,7 +741,7 @@ export function memoryWorld(
       return undefined;
     }
 
-    const isWritten = row.handed_out_to > 0 && (await isBeingWritten(row.id));
+    const isWritten = row.handed_out_to > 0 && (await isBeingWritten(stored));
 
     if (!isWritten && !(await hasUnknownRows(stored))) {
       return await endImport(stored, code);
@@ -752,8 +769,8 @@ export function memoryWorld(
 
     if (
       !RUNNING.has(row.status) ||
-      (await hasOpenRequest(row.id)) ||
-      (await isBeingWritten(row.id))
+      (await hasOpenRequest(stored)) ||
+      (await isBeingWritten(stored))
     ) {
       return undefined;
     }
@@ -805,6 +822,7 @@ export function memoryWorld(
     );
 
     if (
+      !isCurrent(stored, call) ||
       call.status === "processing" ||
       (call.status !== "dead_letter" &&
         (!isNewest || own?.status === "completed")) ||
@@ -812,7 +830,7 @@ export function memoryWorld(
         row.status !== "waiting_to_start" &&
         !(ENDED.has(row.status) && call.status === "dead_letter")) ||
       isAtWork ||
-      (await hasOpenRequest(row.id, call.id))
+      (await hasOpenRequest(stored, call.id))
     ) {
       return false;
     }
@@ -1136,6 +1154,132 @@ export function memoryWorld(
     return saved("recorded", decided);
   };
 
+  const resume = async (
+    tenant: string,
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+  ): Promise<Json> => {
+    const { row, outcomes } = stored;
+    const actorId = people.get(tenant) ?? "";
+    const previous = resumptions.get(operation);
+
+    if (steps.has(operation)) {
+      return steps.get(operation) === row.id &&
+        previous?.actorId === actorId &&
+        previous?.revision === args.p_expected_revision
+        ? { outcome: "existing", import: { ...stored.row }, request: null }
+        : { outcome: "changed_elsewhere" };
+    }
+
+    if (row.status === "importing") {
+      return { outcome: "already_running" };
+    }
+
+    if (
+      row.status !== "needs_attention" ||
+      row.importing_stopped === null ||
+      row.plan_revision === null ||
+      row.finished_at === null
+    ) {
+      return { outcome: "already_ended" };
+    }
+
+    if (row.revision !== args.p_expected_revision) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    const plan = stored.plans.get(row.plan_revision);
+
+    const pending = [...(plan?.rows.values() ?? [])]
+      .filter(
+        (staged) => isToWrite(staged) && !outcomes.has(staged.content.ordinal),
+      )
+      .sort((a, b) => a.position - b.position);
+
+    const [first] = pending;
+
+    if (plan?.rows.size !== row.row_count || first === undefined) {
+      return { outcome: "rows_no_longer_kept" };
+    }
+
+    const size = await chunkSizeOf(row.id);
+    const attempts = await workflows.requests();
+
+    let chunk = 2;
+
+    for (const attempt of attempts) {
+      if (
+        attempt.subject_type === "import" &&
+        attempt.subject_id === row.id &&
+        attempt.context.planRevision === row.plan_revision
+      ) {
+        chunk = Math.max(chunk, whole.parse(attempt.context.chunk) + 2);
+      }
+    }
+
+    const filing = await stillFiling(tenant);
+
+    if (stored.row !== row) {
+      return { outcome: "already_running" };
+    }
+
+    if (isBusy(tenant) || oldestWaiting(tenant) !== undefined || filing) {
+      return { outcome: "other_import_running" };
+    }
+
+    for (const key of z.array(text).parse(args.p_left_out_fields)) {
+      const from = firstRowWith(
+        pending.map(({ content }) => content),
+        key,
+      );
+
+      if (from !== undefined && !stored.leftOut.has(key)) {
+        stored.leftOut.set(key, {
+          field_key: key,
+          reason_code: "right_ended",
+          first_row: from,
+        });
+      }
+    }
+
+    stored.resumeFirst = chunk;
+    stored.resumeShift =
+      chunk - Math.ceil(first.position / (size ?? first.position));
+    stored.filingGivenUp = false;
+    delete stored.filingStopped;
+    resumptions.set(operation, { actorId, revision: row.revision });
+    change(stored, operation, {
+      status: "importing",
+      finished_at: null,
+      importing_stopped: null,
+      acting_profile_id: actorId,
+      acting_assignment_id: staff.get(tenant)?.assignmentId ?? null,
+      look_up_requested: false,
+      part_saved: false,
+    });
+    const context = { planRevision: row.plan_revision, chunk, actorId };
+
+    const added = await workflows.create({
+      tenantId: tenant,
+      productArea: "imports-migration",
+      workflowName: "workflows/chunk.requested",
+      subject: { type: "import", id: row.id },
+      idempotencyKey: `workflow-chunk/import/${row.id}/${row.plan_revision}/${chunk}/${operation}`,
+      context,
+    });
+
+    if (!added) {
+      throw new Error("The resume request was not recorded");
+    }
+
+    return {
+      outcome: "recorded",
+      import: { ...stored.row },
+      request: { id: added.id, import_id: row.id, context },
+    };
+  };
+
   const confirm = async (
     tenant: string,
     args: Arguments,
@@ -1320,6 +1464,7 @@ export function memoryWorld(
     const { row } = stored;
 
     if (
+      !isCurrent(stored, call) ||
       call.context.actorId !== row.acting_profile_id ||
       (row.status === "waiting_to_start" &&
         (needsLease || call.status === "dead_letter"))
@@ -1761,7 +1906,7 @@ export function memoryWorld(
     }
 
     const size = lease.chunk_size ?? 0;
-    const from = (lease.chunk_key - 1) * size;
+    const from = (lease.chunk_key - 1 - (stored.resumeShift ?? 0)) * size;
 
     const plan = plans.get(row.plan_revision ?? 0);
 
@@ -1902,6 +2047,8 @@ export function memoryWorld(
           row_count: row.row_count,
           is_stopping: isStopping,
           is_filing: ENDED.has(stored.row.status),
+          row_offset: from,
+          resuming: stored.resumeFirst !== undefined,
           is_replay: row.handed_out_to >= from + size,
           plan_revision: row.plan_revision,
           confirmed_on: row.confirmed_at?.slice(0, 10) ?? null,
@@ -2478,6 +2625,10 @@ export function memoryWorld(
 
     if (isUploadCommand(name)) {
       return await files.human(name, args, fileCall);
+    }
+
+    if (name === "resume_data_import") {
+      return await resume(tenant, args, stored, operation);
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {

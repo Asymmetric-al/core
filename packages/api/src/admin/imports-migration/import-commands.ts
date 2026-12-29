@@ -35,7 +35,12 @@ import {
 import type { CleanFile } from "./import-files";
 import { withJob, withNextJob } from "./import-job-request";
 import type { JobResult, JobSubject } from "./import-job-request";
-import { editableAmong, lockedAmong, visibleWrites } from "./field-rights";
+import {
+  checkResume,
+  editableAmong,
+  lockedAmong,
+  visibleWrites,
+} from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
 import {
@@ -1279,6 +1284,47 @@ export function createImportCommands({
       return now.outcome === "found" && now.import.confirmed
         ? await recordConfirm(admitted, request.notWritten)
         : answer;
+    },
+
+    async resume(caller: ReviewCaller, given: Json): Promise<JobResult> {
+      const opened = await openImport(
+        caller,
+        "imports.run",
+        z.strictObject(edit),
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { found, owners: ports, records, request } = opened;
+
+      if (request.expectedRevision > found.import.revision) {
+        return refuse("changed_elsewhere");
+      }
+
+      const current = found.import.revision === request.expectedRevision;
+
+      const checked = current
+        ? await checkResume(
+            createReviewRecords(
+              openReview(caller.assignment),
+              caller.subject.tenantId,
+            ),
+            ports,
+            caller.subject,
+            found,
+          )
+        : undefined;
+
+      if (checked?.outcome === "refused") {
+        return checked;
+      }
+
+      const resumed = await records.resume(request, checked?.fields ?? []);
+
+      return resumed.outcome === "refused" ? resumed : withNextJob(resumed);
     },
 
     async end(caller: ImportCaller, given: Json): Promise<JobResult> {

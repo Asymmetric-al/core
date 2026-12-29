@@ -123,7 +123,7 @@ export interface RowsWanted {
   readonly reason?: string | undefined;
   readonly problem?: ProblemCode | undefined;
   readonly search?: string | undefined;
-  readonly outcome?: RowOutcome | undefined;
+  readonly outcome?: RowOutcome | "awaiting_resume" | undefined;
   readonly afterRow: number;
   readonly limit: number;
 }

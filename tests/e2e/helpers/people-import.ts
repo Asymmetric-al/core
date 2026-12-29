@@ -9,6 +9,7 @@ import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/i
 import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
+import { POST as resumeImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/resume/route";
 import { POST as confirmLetters } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
 import { POST as readFileAgain } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
 import {
@@ -84,6 +85,7 @@ const ROUTES = {
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
+  "POST resume": resumeImport,
   "GET outcomes": readOutcomes,
 } satisfies Readonly<Record<string, Route>>;
 
@@ -111,6 +113,7 @@ const routeName = z.enum([
   "GET problems",
   "POST confirm",
   "POST end",
+  "POST resume",
   "GET outcomes",
 ]);
 
@@ -132,7 +135,10 @@ const datasource = () =>
 
 type Backend = Parameters<typeof answerRpc>[0];
 
-function answerFrom(backend: Backend): typeof fetch {
+function answerFrom(
+  backend: Backend,
+  member: () => ReturnType<ReturnType<typeof stage>["caller"]>,
+): typeof fetch {
   const outside = globalThis.fetch;
 
   return async (input, init) => {
@@ -143,20 +149,22 @@ function answerFrom(backend: Backend): typeof fetch {
       return await outside(input, init);
     }
 
+    const { assignment, subject } = member();
+
     switch (pathname) {
       case "/auth/v1/user": {
-        return Response.json({ id: USER });
+        return Response.json({ id: assignment.userId });
       }
 
       case "/rest/v1/profiles": {
-        return Response.json({ id: PROFILE });
+        return Response.json({ id: subject.personId });
       }
 
       case "/rest/v1/rpc/current_user_assignments": {
         return Response.json([
           {
-            id: ASSIGNMENT,
-            user_id: USER,
+            id: assignment.assignmentId,
+            user_id: assignment.userId,
             tenant_id: TENANTS.demo,
             role: "staff",
             staff_role: "finance",
@@ -292,7 +300,7 @@ export async function serveImports(
 
   const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
-  globalThis.fetch = answerFrom(s.world.backend);
+  globalThis.fetch = answerFrom(s.world.backend, s.caller);
 
   const nameOf = async (request: NextRequest, id: string) => {
     const response = await ask(
@@ -453,6 +461,18 @@ export async function serveImports(
   return {
     ...s,
     limit,
+    asColleague: async () => {
+      await s.handToColleague();
+      const { personId } = s.caller().subject;
+
+      if (level) {
+        s.permissions.grantLevel(personId, level, terms);
+      }
+
+      for (const permission of permissions) {
+        s.permissions.grant(personId, permission, terms);
+      }
+    },
     seedList: listed.seed,
     asked,
     parts,

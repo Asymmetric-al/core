@@ -848,7 +848,7 @@ export function describeRights(
               {
                 field: "legacy_id",
                 happened:
-                  "Not written from row 102 on: Legacy ID. The person who confirmed this import can't edit it any more.",
+                  "Not written from row 102 on: Legacy ID. The person importing these rows couldn't edit this field.",
               },
             ],
           });
@@ -1515,7 +1515,7 @@ export function describeRights(
               {
                 field: "employer",
                 happened:
-                  "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
+                  "Not written from row 4 on: Employer. The person importing these rows couldn't edit this field.",
               },
             ],
           });
@@ -1552,7 +1552,7 @@ export function describeRights(
             {
               field: "employer",
               happened:
-                "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
+                "Not written from row 4 on: Employer. The person importing these rows couldn't edit this field.",
             },
           ];
 
@@ -1701,7 +1701,7 @@ export function describeRights(
           notWritten: [
             {
               happened:
-                "Not written from row 5 on: First name. The person who confirmed this import can't edit it any more.",
+                "Not written from row 5 on: First name. The person importing these rows couldn't edit this field.",
             },
           ],
         });
@@ -1763,7 +1763,7 @@ export function describeRights(
               {
                 field: "employer",
                 happened:
-                  "Not written from row 2 on: Employer. The person who confirmed this import can't edit it any more.",
+                  "Not written from row 2 on: Employer. The person importing these rows couldn't edit this field.",
               },
             ],
           });

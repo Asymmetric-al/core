@@ -8542,6 +8542,9 @@ export type Database = {
           profile_id: string | null;
           profile_version: string | null;
           replaced_counts: Json | null;
+          resume_chunk_shift: number | null;
+          resume_first_chunk: number | null;
+          resumed_by: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision: number | null;
           revision: number;
@@ -8615,6 +8618,9 @@ export type Database = {
           profile_id?: string | null;
           profile_version?: string | null;
           replaced_counts?: Json | null;
+          resume_chunk_shift?: number | null;
+          resume_first_chunk?: number | null;
+          resumed_by?: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
           revision?: number;
@@ -8687,6 +8693,9 @@ export type Database = {
           profile_id?: string | null;
           profile_version?: string | null;
           replaced_counts?: Json | null;
+          resume_chunk_shift?: number | null;
+          resume_first_chunk?: number | null;
+          resumed_by?: string | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
           revision?: number;
@@ -25692,6 +25701,16 @@ export type Database = {
             };
             Returns: Json;
           };
+      resume_data_import: {
+        Args: {
+          p_expected_revision: number | null;
+          p_import_id: string | null;
+          p_left_out_fields: Json | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       resume_import: {
         Args: {
           p_batch_id: string | null;

@@ -190,6 +190,16 @@ export const confirm = withImportsOperation(
     }),
 );
 
+export const resume = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().resume({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const end = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().end({

@@ -276,6 +276,7 @@ export const importAnswer = z.object({
   filing: z.boolean().optional(),
   rowsUnsure: z.boolean().optional(),
   endUnchecked: z.boolean().optional(),
+  resume: z.object({ remaining: row }).nullish(),
   end: z
     .object({
       wish: z.enum(["cancel", "stop"]),
