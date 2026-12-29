@@ -92,6 +92,7 @@ const restartTermsArgsSchema = z.object({
 });
 
 const checkoutPaymentArgsSchema = z.object({
+  p_account_organization: z.string().nullable(),
   p_fund_id: z.string().nullable(),
   p_host: z.string(),
   p_intake_id: z.string(),

@@ -129,7 +129,7 @@ describe.skipIf(!ADMIN_URL)(
             await role(db, "service_role");
 
             const result = await db.query(
-              "SELECT public.checkout_payment_state($1,$2,$3,NULL,false,$4,NULL) AS state",
+              "SELECT public.checkout_payment_state($1,$2,$3,NULL,false,$4,NULL,NULL) AS state",
               [host, attempt, id, fund],
             );
 
@@ -225,6 +225,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const assignment = await donorAssignment(db, w.A.tenant, login.user);
+        await donorAssignment(db, w.B.tenant, login.user);
         const other = await person(db, w.A);
         await donorAssignment(db, w.A.tenant, other.user);
 
@@ -257,12 +258,13 @@ describe.skipIf(!ADMIN_URL)(
           actor = login.user,
           fund = w.A.fund,
           id = g.donation_id,
+          accountOrganization: string | null = null,
         ) => {
           await role(db, "service_role");
 
           const state = await db.query(
-            "SELECT public.checkout_payment_state($1,$2,$3,$4,false,$5,NULL) AS state",
-            [r.host, attempt, id, actor, fund],
+            "SELECT public.checkout_payment_state($1,$2,$3,$4,false,$5,NULL,$6) AS state",
+            [r.host, attempt, id, actor, fund, accountOrganization],
           );
 
           await role(db, null);
@@ -277,6 +279,12 @@ describe.skipIf(!ADMIN_URL)(
           read(key, login.user, w.A.fund, randomUUID()),
         ).resolves.toBe("pending");
         await expect(read()).resolves.toBe("paid");
+        await expect(
+          read(key, login.user, w.A.fund, g.donation_id, w.A.tenant),
+        ).resolves.toBe("paid");
+        await expect(
+          read(key, login.user, w.A.fund, g.donation_id, w.B.tenant),
+        ).resolves.toBe("pending");
 
         const after = await identityRows(db, w.A.tenant);
         expect(after.links).toEqual(before.links);

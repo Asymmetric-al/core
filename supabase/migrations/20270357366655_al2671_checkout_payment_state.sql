@@ -1,13 +1,14 @@
 -- AL-2671. Read collection for the checkout's original payment.
+-- p_account_organization limits signed-in reads to the donor address's organization and is null on the shared address.
 -- Recovery. A second run fails at CREATE FUNCTION because the signature exists.
--- Check SELECT to_regprocedure('public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid)');
+-- Check SELECT to_regprocedure('public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid)');
 -- a non-null signature means the transaction committed.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE FUNCTION public.checkout_payment_state(
   p_host text, p_key text, p_intake_id uuid, p_user_id uuid, p_monthly boolean,
-  p_fund_id uuid, p_missionary_id uuid
+  p_fund_id uuid, p_missionary_id uuid, p_account_organization uuid
 ) RETURNS text
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
 AS $$
@@ -37,6 +38,9 @@ BEGIN
       SELECT tenant_id INTO v_tenant FROM public.funds WHERE id = p_fund_id;
     ELSE
       SELECT tenant_id INTO v_tenant FROM public.missionaries WHERE id = p_missionary_id;
+    END IF;
+    IF p_account_organization IS NOT NULL AND p_account_organization IS DISTINCT FROM v_tenant THEN
+      RETURN 'pending';
     END IF;
     IF NOT EXISTS (
       SELECT FROM authz.memberships m WHERE m.tenant_id = v_tenant AND m.user_id = p_user_id
@@ -103,7 +107,7 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid) TO service_role;
+ALTER FUNCTION public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.checkout_payment_state(text,text,uuid,uuid,boolean,uuid,uuid,uuid) TO service_role;
 COMMIT;

@@ -19798,6 +19798,7 @@ export type Database = {
       };
       checkout_payment_state: {
         Args: {
+          p_account_organization: string | null;
           p_fund_id: string | null;
           p_host: string | null;
           p_intake_id: string | null;

@@ -290,16 +290,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         checkoutKey = key,
         id = group,
         designation = worker,
+        accountOrganization = null,
       }: {
         actor?: string | null;
         site?: string;
         checkoutKey?: string;
         id?: string;
         designation?: string;
+        accountOrganization?: string | null;
       } = {}) => {
         const reading = await tryService(
-          "SELECT public.checkout_payment_state($1,$2,$3,$4,true,NULL,$5) AS state",
-          [site, checkoutKey, id, actor, designation],
+          "SELECT public.checkout_payment_state($1,$2,$3,$4,true,NULL,$5,$6) AS state",
+          [site, checkoutKey, id, actor, designation, accountOrganization],
         );
 
         expect(reading.ok, reading.message).toBe(true);
@@ -853,12 +855,13 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     "the monthly checkout read follows the first collection for its original giver and designation (%s)",
     (mode) =>
       inTx(db, async () => {
-        const { A, workerA, siteA } = await world(db);
+        const { A, B, workerA, siteA } = await world(db);
         const otherSite = await website(db, A, false);
         const other = await person(db, A, { worker: true });
         await donorAssignment(db, A.tenant, other.user);
         const owner = await person(db, A, { link: true });
         const assignment = await donorAssignment(db, A.tenant, owner.user);
+        await donorAssignment(db, B.tenant, owner.user);
         const guest = mode === "guest";
 
         const { gift, paymentState } = await checkout(
@@ -872,6 +875,12 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         await expect(paymentState()).resolves.toBe("pending");
         await invoicePaid(A, gift, 0, 2500);
         await expect(paymentState()).resolves.toBe("paid");
+        await expect(
+          paymentState({ accountOrganization: A.tenant }),
+        ).resolves.toBe("paid");
+        await expect(
+          paymentState({ accountOrganization: B.tenant }),
+        ).resolves.toBe(guest ? "paid" : "pending");
         await expect(paymentState({ checkoutKey: randomUUID() })).resolves.toBe(
           "pending",
         );

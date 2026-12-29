@@ -88,6 +88,7 @@ export function createPaymentStateHandler(deps: {
       const fund = target.kind === "fund";
 
       const result = await rpc("checkout_payment_state", {
+        p_account_organization: null,
         p_host: host,
         p_key: key,
         p_intake_id: intakeId,
