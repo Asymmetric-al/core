@@ -4571,6 +4571,47 @@ of the run. Its reading stops with the next page. A page that was read before th
 disconnection and is being saved at that moment is still kept. `complete_until` in
 `private.settlement_accounts` says up to when its balance is known.
 
+### Fill existing party kinds
+
+Apply all three AL-570 migrations, run the fill as the database owner, then
+enable commands that let staff set kinds. The release job does not run the
+fill. Gifts, new donors and new ministry workers work without it. Older
+workers and organizations whose kind is still **not known** cannot be
+household members or organization contacts. Older organizations have no
+organization profile until their kind is documented.
+
+Use [the job connection](#connecting-as-the-job-does) on the session pooler
+(port 5432). Set `BACKFILL_DATABASE_URL` and `BACKFILL_SUPABASE_PROJECT_REF`
+as for the donor giving backfill below. Keep the password in `PGPASSWORD`.
+
+```sh
+node scripts/db/fill-party-kinds.mjs --lock-timeout 2000
+```
+
+The job commits one record per transaction in party ID order across tenants.
+On a busy test machine this took about 60 ms per record, or ten minutes for
+10,000 records, while batches of 200 took five seconds for the same 10,000.
+Use a larger `--batch-size` only during a quiet hour to reduce contention
+with settlements. The lock timeout is in milliseconds. After repeated lock
+or transaction failures the job reports the SQLSTATE and last committed ID.
+
+`through` is the last ID in the batch. `read` counts parties whose kind is
+not known, `filled` counts new decisions and `skipped` counts untouched
+imports still eligible for reversal. `refused` counts records that an existing
+check refuses. The remainder lack
+[a documented fact](../security/party-spine.md#which-facts-count).
+The last line gives totals. If a record was refused, the job finishes the
+other records and exits with code 1. With the default batch size, `through`
+on each `refused=1` line identifies the record to repair.
+
+Run the same command again after a repair, an interruption or when skipped
+imports have been used or undone. Run it again if `create_person` added
+people without kinds since the last pass. Every run reads all records without
+a kind again. It leaves documented kinds alone and changes nothing when there
+is nothing to fill. Stop it before rollback.
+Repair forward if staff recorded relationships or kinds, including kinds
+the fill recorded from staff creation receipts.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check

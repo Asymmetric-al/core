@@ -9993,7 +9993,7 @@
   {
     "file": "tests/unit/acceptance/issue-2569/live-matching.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1371,
+    "line": 1398,
     "column": 41,
     "kind": "call",
     "name": "caller",
