@@ -41,6 +41,7 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357468700_al620_shared_mailbox_import.sql",
   "20270357468600_al2543_long_files.sql",
   "20270357468200_al2569_review_and_filing.sql",
   "20270357460700_al2543_import_rights.sql",

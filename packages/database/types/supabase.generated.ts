@@ -28053,6 +28053,19 @@ export type Database = {
           withdrawn_at: string;
         }[];
       };
+      write_imported_person: {
+        Args: {
+          p_acting_profile_id: string | null;
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_import_id: string | null;
+          p_plan_revision: number | null;
+          p_row_number: number | null;
+          p_separate_from: string[] | null;
+          p_values: Json | null;
+        };
+        Returns: Json;
+      };
       write_missionary_task: {
         Args: {
           p_operation: string | null;
