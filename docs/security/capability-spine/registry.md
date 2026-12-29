@@ -204,7 +204,7 @@ neither asks for a fresh sign-in proof.
 AL-1137 added `field_accounts.manage_people` (record who takes part in a
 support assignment, and give or withdraw a missionary's access to it) and
 `field_accounts.view_own` (open the support accounts of your own grants), with
-`20270357366634_al1137_people_and_access.sql`. Finance staff hold the first and
+`20270357366635_al1137_people_and_access.sql`. Finance staff hold the first and
 missionaries the second. Taking part and having access are two facts: neither
 is read from the other. The right opens the missionary's page and a live grant
 opens the account; both are needed. Giving and withdrawing access ask for a
