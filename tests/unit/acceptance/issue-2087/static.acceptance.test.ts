@@ -134,7 +134,7 @@ describe("#2087 S1 the module", () => {
       importProfiles.versions.flatMap((profile) =>
         "workbook" in profile ? [`${profile.id} ${profile.version}`] : [],
       ),
-    ).toEqual(["staff-import 3", "staff-import 4"]);
+    ).toEqual(["staff-import 3", "staff-import 4", "switch-import 1"]);
   });
 
   it("gives three functions and nothing else", () => {

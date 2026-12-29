@@ -28,6 +28,7 @@ const once = (bytes: Uint8Array) => {
 const staff: ImportTargetProfile = {
   ...importProfiles.exact("staff-import", "2"),
   workbook: undefined,
+  archive: undefined,
   fields: [],
 };
 
@@ -88,6 +89,7 @@ describe("#2558 the limit of one row", () => {
       const profile: ImportTargetProfile = {
         ...importProfiles.current(name),
         workbook: undefined,
+        archive: undefined,
         fields: [],
       };
 
