@@ -2,6 +2,8 @@
 
 | Function                                                                                      | Security | EXECUTE grantees (exact)               |
 | --------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
+| `private.expire_frozen_mail(timestamp with time zone)`                                        | INVOKER  | `postgres` (owner)                     |
+| `private.frozen_mail_state(uuid, text, uuid, uuid)`                                           | INVOKER  | `tenant_guard`, `postgres` (owner)     |
 | `private.frozen_mail_expiry(private.mail_frozen_messages)`                                    | INVOKER  | `tenant_guard`, `postgres` (owner)     |
 | `public.mail_frozen_due(integer, text, text, text, text[])`                                   | DEFINER  | `service_role`, `postgres` (owner)     |
 | `public.mail_frozen_settle_after(uuid, uuid, integer, text, text, text, text, integer)`       | INVOKER  | `service_role`, `postgres` (owner)     |

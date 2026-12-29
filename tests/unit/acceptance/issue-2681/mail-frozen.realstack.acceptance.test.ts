@@ -1061,23 +1061,26 @@ describe.skipIf(!ADMIN_URL)(
         expect(calls).toHaveLength(0);
       });
 
-      it("never makes a fourth call on a pre-existing envelope", async () => {
-        const id = await opened(a);
-        await claim(a, id);
-        await db.query(
-          `UPDATE private.mail_frozen_messages
-              SET calls = 3, answered = 3, unanswered = 1, last_answer = 'provider_5xx'
-            WHERE send_log_id = $1`,
-          [id],
-        );
-        await takeUpAgain(id);
+      it.each([1, 3])(
+        "never makes a fourth call with %i unanswered on a pre-existing envelope",
+        async (unanswered) => {
+          const id = await opened(a);
+          await claim(a, id);
+          await db.query(
+            `UPDATE private.mail_frozen_messages
+                SET calls = 3, answered = 3, unanswered = $2, last_answer = 'provider_5xx'
+              WHERE send_log_id = $1`,
+            [id, unanswered],
+          );
+          await takeUpAgain(id);
 
-        await expect(deliver(a, id)).resolves.toMatchObject({
-          status: "unknown",
-          called: false,
-        });
-        expect(calls).toHaveLength(0);
-      });
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "unknown",
+            called: false,
+          });
+          expect(calls).toHaveLength(0);
+        },
+      );
 
       it.each([
         [1, 0, "daily_quota_exceeded", "failed", "daily_quota_exceeded"],
