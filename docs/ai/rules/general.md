@@ -135,11 +135,16 @@ Size the review of a pull request by what its diff touches: the changed
 paths, never the branch name or the title (owner's decision, 2 December
 2026).
 
-| Class    | The diff touches                                                                                                                                                                            | Review                                                                                                                                                                                                 |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| High     | A high-risk area: the list below                                                                                                                                                            | An independent review and an adversarial read, both on the first head; one fix round; a confirmation that checks each named fix and attacks the fix round's new code; every review-bot comment triaged |
-| Standard | Anything else that changes behaviour                                                                                                                                                        | One independent review, one fix round, one confirmation                                                                                                                                                |
-| Light    | Documents only (never `docs/security/**`, never this rulebook or the OpenSpec requirement “Review Depth Follows What The Diff Touches”); CI scripts and workflow files in no high-risk area | One independent review; whoever merges reads the fix diff; of a review bot's comments, only those it labels major or critical                                                                          |
+| Class    | The diff touches                                                                                                                                                                            | Review                                                                                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| High     | A high-risk area: the list below                                                                                                                                                            | An independent review and an adversarial read, both on the first head; one fix round; a confirmation that checks each named fix and attacks the fix round's new code |
+| Standard | Anything else that changes behaviour                                                                                                                                                        | One independent review, one fix round, one confirmation                                                                                                              |
+| Light    | Documents only (never `docs/security/**`, never this rulebook or the OpenSpec requirement “Review Depth Follows What The Diff Touches”); CI scripts and workflow files in no high-risk area | One independent review; whoever merges reads the fix diff                                                                                                            |
+
+In every class, each finding of a review bot is checked, then fixed if it is
+true or answered with proof if it is not, and its thread is resolved before the
+merge (owner's decision, 29 December 2026; `docs/ai/rules/review-bots.md`,
+"Answering a review bot's findings").
 
 A path is high-risk by what it can do, so a new file of the same kind is High
 without being listed here. The paths named are today's examples:
@@ -171,8 +176,8 @@ without being listed here. The paths named are today's examples:
 
 "Tests only" is not a class, and neither is "a helper": a change to the tests
 or the test helpers that guard a high-risk area is High. No class skips the
-independent review, and after a named last round only a blocking finding
-holds a merge.
+independent review. After a named last round only a blocking finding holds a
+merge, but a review bot's finding is still answered first.
 
 For same-repository pull requests into `develop`, CI compares GitHub’s test merge with its first parent, the `develop` commit for that run’s event. Re-running an older run repeats its answer even if `develop` has advanced. Since 19 December 2026 `develop` merges through the merge queue and no longer makes a branch catch up, so use the class printed on the head you add to the queue, and update the branch first when `develop` has since changed a file the pull request touches (the class reads each changed file whole), the classifier, the protected paths or the scripts it reads. Nothing reads the class again after a pull request joined the queue: when an entry ahead of it changes one of those, take it out of the queue, wait until that entry has merged or left the queue, update the branch and classify it again. That parent supplies the
 classifier, [protected paths and terms](review-risk.json), and workflow and package
