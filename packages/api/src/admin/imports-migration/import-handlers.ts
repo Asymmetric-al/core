@@ -479,12 +479,12 @@ export function createImportHandlers({
     },
 
     async view(asked: ReviewRequest): Promise<NextResponse> {
-      const view = await queries.readImport(asked, foundImport(asked.request));
+      const importId = foundImport(asked.request);
+      const hidden = await hidesValues(asked.request, asked.subject);
+      const view = await queries.readImport(asked, importId, { hidden });
       requireAccepted(view);
 
-      return answerWith(
-        shownImport(view, await hidesValues(asked.request, asked.subject)),
-      );
+      return answerWith(shownImport(view, hidden));
     },
 
     async startUpload(asked: ImportRequest): Promise<NextResponse> {

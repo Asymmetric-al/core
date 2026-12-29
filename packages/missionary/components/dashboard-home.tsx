@@ -7,7 +7,6 @@ import {
   useMissionaryPortalSnapshot,
   usePendingFollowRequestCount,
 } from "@asym/database/hooks";
-import { readKeptLoad } from "@asym/database/load-failure";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import {
   useAuth,
@@ -15,7 +14,6 @@ import {
   useLocaleFormat,
   useTaskCounts,
 } from "@asym/lib/hooks";
-import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -230,7 +228,14 @@ function DashboardHomeContent({
   const tasks = useTaskCounts();
   const metrics = useHomeMetrics(missionaryId, sessionLoading, retrySession);
   const localeFormat = useLocaleFormat();
-  const { data: snapshot, loadError, refreshError } = readKeptLoad(portalQuery);
+  const portalPaused = portalQuery.fetchStatus === "paused";
+
+  const portalFailure =
+    portalQuery.error ??
+    (portalQuery.isRefreshPaused ? new Error("Home refresh paused") : null);
+
+  const snapshot = portalQuery.data;
+
   const name = firstName(snapshot?.profile?.displayName);
   const title = name ? `Welcome back, ${name}` : "Welcome back";
   const description = "Here’s what needs you and how your support is doing.";
@@ -238,7 +243,10 @@ function DashboardHomeContent({
   // Offline, a load with nothing cached waits for the connection: pending
   // and paused, not `isLoading`. It has not answered, so it still loads.
   const portalLoading =
-    portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
+    portalQuery.isLoading || (portalQuery.isPending && portalPaused);
+
+  const showPortalLoading =
+    portalLoading || (portalQuery.isWithheld && portalQuery.isFetching);
 
   const notSetUp =
     isWorkerRecordNotSetUpError(portalQuery.error) ||
@@ -251,22 +259,15 @@ function DashboardHomeContent({
 
   const { failureView, ...portalRetry } = useLoadRetry({
     retryRef: portalRetryButton,
-    error: loadError,
-    loading: portalLoading,
-    onRetry: retryPortal,
-    landing: pageHeading,
-  });
-
-  const { failureView: refreshView, ...refreshRetry } = useLoadRetry({
-    error: refreshError,
-    loading: portalQuery.isFetching || portalQuery.isPaused,
+    error: portalFailure,
+    loading: portalLoading || portalQuery.isFetching,
     onRetry: retryPortal,
     landing: pageHeading,
   });
 
   const [inUse, setInUse] = React.useState(false);
 
-  if (!inUse && !notSetUp && (!portalLoading || portalRetry.retrying)) {
+  if (!inUse && !notSetUp && (!showPortalLoading || portalRetry.retrying)) {
     setInUse(true);
   }
 
@@ -281,7 +282,7 @@ function DashboardHomeContent({
     );
   }
 
-  if (portalLoading && !portalRetry.retrying) {
+  if (showPortalLoading && !portalRetry.retrying) {
     return (
       <HomeFrame title={title} description={description} notSetUp={false}>
         <div className="section-gap">
@@ -349,7 +350,7 @@ function DashboardHomeContent({
   const needsYou = buildNeedsYou({
     snapshot,
     tasks,
-    followRequestCount: followRequests.error
+    followRequestCount: followRequests.isWithheld
       ? null
       : (followRequests.data ?? 0),
     formatDay,
@@ -375,19 +376,6 @@ function DashboardHomeContent({
     <HomeFrame title={title} description={description} notSetUp={false}>
       <div className="section-gap">
         {belowHeaderSlot}
-        {refreshError ? (
-          <div ref={refreshView}>
-            <DataGridRefreshNotice
-              className="px-0"
-              error={{
-                title: "We couldn’t refresh your home page.",
-                message: "The information shown here may be out of date.",
-                onRetry: refreshRetry.retry,
-                retryLabel: refreshRetry.retrying ? "Trying again…" : "Retry",
-              }}
-            />
-          </div>
-        ) : null}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* On phones, urgent work is read before the totals. Wide screens
               place each card explicitly, so source order only sets reading

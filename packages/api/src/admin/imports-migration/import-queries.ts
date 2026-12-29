@@ -331,6 +331,12 @@ function endedNotice(
   return [why, ...part, ...stays].join(" ");
 }
 
+const unnamed = (found: FoundImport): FoundImport => ({
+  ...found,
+  stopped_for: null,
+  waits_for: found.waits_for && { ...found.waits_for, started_by: null },
+});
+
 function noticeOf(
   record: ImportRecord,
   mayPrepare: boolean,
@@ -1763,6 +1769,7 @@ export function createImportQueries({
   const snapshot = async (
     caller: ReviewCaller,
     importId: string,
+    { hidden = false }: { readonly hidden?: boolean },
   ): Promise<ImportView | Refused | undefined> => {
     const { subject, client } = caller;
     const refused = await refusedOneImport(subject);
@@ -1915,7 +1922,7 @@ export function createImportQueries({
           : undefined,
       confirmUnchecked:
         mayRun?.allowed === false && mayRun.reason !== "not_held",
-      notice: await noticeFor(caller, found, {
+      notice: await noticeFor(caller, hidden ? unnamed(found) : found, {
         filing,
         mayPrepare: prepares,
       }),
@@ -1968,9 +1975,10 @@ export function createImportQueries({
     async readImport(
       caller: ReviewCaller,
       importId: string,
+      shown: { readonly hidden?: boolean } = {},
     ): Promise<ImportView | Refused> {
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const view = await snapshot(caller, importId);
+        const view = await snapshot(caller, importId, shown);
 
         if (view !== undefined) {
           return view;

@@ -302,17 +302,44 @@ code that sends it.
   sender again and counts the call before it answers the sealed message. Anything
   that changed since the message was stored stops it. The mail record keeps the
   restrictions as they were at the open and at the last claim.
-- A worker of another `VERCEL_ENV`, or one that does not hold the encryption key or
-  cannot read the stored provider key, leaves a message that may still go as it is.
-  It gets the code `other_environment` or `key_not_held`, and the message waits for
-  a worker that can send it. It does end a message that may no longer go, because
-  the deadline, the source, the recipient, the restrictions and the sender are
-  checked first.
-- A call without an answer may be repeated twice, with the same bytes and the same
-  key, ten minutes apart. A rate limit or a used-up quota means the provider did not
-  take the message: it is tried again until its deadline and not counted. A worker
-  that vanished, a refusal after a call without an answer, and an answer nobody can
-  read all end as `unknown`, and are never sent again.
+- A worker of another `VERCEL_ENV`, or one that does not hold the encryption key,
+  cannot read the stored provider key or finds it blank, leaves a message that may
+  still go as it is. It gets the code `other_environment` or `key_not_held`, and the
+  message waits for a worker that can send it. It does end a message that may no
+  longer go, because the deadline, the source, the recipient, the restrictions and
+  the sender are checked first.
+- `sendPreparedEmail` in [`prepared.ts`](../../../packages/email/resend/prepared.ts)
+  makes the request itself, byte for byte as the Resend library would. The library
+  hides the HTTP status, and it reports an answer it cannot read as a lost
+  connection. One call is one request: a redirect is not followed.
+- A provider key or a submission key that a header cannot carry unchanged ends the
+  message as `failed` before any request, with the code `provider_key_unusable` or
+  `submission_key_unusable`.
+- An error from the provider counts only when the HTTP status, the status in the
+  answer and the type are together one entry of `SEND_ERRORS`, which says what that
+  error means for one message. No other error ends a message as `failed`.
+- Three causes leave the outcome open and allow the same call again: a connection
+  that is lost or times out before the whole answer has arrived, the provider's own
+  typed 500, and another request still running under the same key. It may be repeated
+  twice, with the same bytes and the same key, ten minutes apart. The provider answers
+  a repeat as it answered the first call, so the message id of a lost acceptance is
+  found again. A rate limit or a used-up quota means the provider did not take the
+  message: it is tried again until its deadline and not counted.
+- A worker that vanished, a refusal after a call without an answer, and any other
+  answer end as `unknown`, and are never sent again. The code says why an answer
+  does not count. For the first four, `error_message` on the mail record starts with
+  the HTTP status:
+  - `contradictory_provider_evidence`: the HTTP status and the answer disagree, or
+    the answer holds a message id and an error, or a second error under `error`.
+  - `malformed_or_missing_provider_code`: the answer is not a JSON object, uses a name
+    twice in one object, gives its type or status in another form, or has no error type
+    and no usable message id. `JSON.parse` keeps only the last of two equal names, so
+    the adapter counts the names in the text itself.
+  - `provider_contract_drift`: a known type at another status, or a type that does not
+    say by itself what became of the message, such as `validation_error`.
+  - `unknown_provider_code`: a type the list does not have.
+  - `idempotency_payload_conflict`: the key was used for other bytes. The provider says
+    so itself, with 409 `invalid_idempotent_request`.
 - A message lives at most 23 hours. Its sealed text is cleared when its record
   ends; digests, versions and call counts stay.
 - A class of message can be stored only when the database has its function

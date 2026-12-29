@@ -46,6 +46,7 @@ import {
 } from "./link-seal";
 import { endBrowserSession } from "./signout";
 import {
+  openLoginConfirmation,
   pressProtectedLink,
   readProtectedLanding,
   readProtectedLinkOrigin,
@@ -369,7 +370,12 @@ export async function postToDoorway(
         return refused();
       }
 
-      return doorwayResponse(await producer.landing(contextFor(landingId)), {
+      const view = await producer.landing({
+        ...contextFor(landingId),
+        press: answer.status === "redeemed" ? "fresh" : "resumed",
+      });
+
+      return doorwayResponse(view, {
         cookies: [
           doorwayCookie(
             LANDING_COOKIE,
@@ -386,12 +392,45 @@ export async function postToDoorway(
       return refused();
     }
 
-    const landing = await readProtectedLanding({
+    const key = {
       selector,
       surface,
       landingDigest: landingDigest(kept),
       nameGeneration: name.nameGeneration,
-    });
+    };
+
+    let landing = await readProtectedLanding(key);
+
+    if (
+      (step === "password" || step === "show") &&
+      (landing.status === "refused" ||
+        (landing.kind === "invitation" && landing.state === "redeemed"))
+    ) {
+      const retry = await openLoginConfirmation(key);
+
+      if (retry) {
+        const resume = producerFor(retry.kind);
+
+        if (!resume) {
+          return refused();
+        }
+
+        if (retry.status === "busy") {
+          return resume.stillFinishing
+            ? await resume.stillFinishing(contextFor(kept))
+            : refused();
+        }
+
+        return await resume.act(
+          { ...contextFor(kept), resumingConfirmation: true },
+          form,
+        );
+      }
+
+      if (landing.status === "refused") {
+        landing = await readProtectedLanding(key);
+      }
+    }
 
     const producer =
       landing.status === "live" && landing.surface === surface

@@ -133,6 +133,9 @@ BEGIN
         CASE WHEN target = 'public.staged_gift_holds' THEN '' ELSE ', resolution = ''adopted''' END;
     END IF;
   END IF;
+  IF target = 'private.import_address_confirmations' AND field LIKE 'withdrawn_%' THEN
+    RETURN 'withdrawn_at = now(), withdrawn_by = $3, withdrawn_assignment_id = $4';
+  END IF;
   IF target = 'private.file_holds' AND field LIKE 'released_by%' THEN
     RETURN 'released_at = now(), release_reason = ''released'', released_by = $3, released_by_assignment_id = $4';
   END IF;

@@ -8,7 +8,10 @@ import {
   vi,
 } from "vitest";
 
-import { loginAwaitsConfirmation } from "../../../packages/api/src/auth/auth-links";
+import {
+  confirmedLoginAddress,
+  loginAwaitsConfirmation,
+} from "../../../packages/api/src/auth/auth-links";
 
 const URL_BASE = "https://links-fixture.supabase.co";
 const SECRET = "sb_secret_links-fixture-secret";
@@ -101,5 +104,43 @@ describe("AL-2671 R49b (FR-110): whether a login still awaits its confirmation",
     vi.stubEnv("SUPABASE_SECRET_KEY", "");
     await expect(loginAwaitsConfirmation(USER)).resolves.toBe("unavailable");
     expect(provider).not.toHaveBeenCalled();
+  });
+});
+
+describe("AL-2671 FR-114: the address a login has confirmed", () => {
+  it.each([
+    [
+      "its address once confirmed",
+      { email: "a@example.test", email_confirmed_at: "2026-11-01T00:00:00Z" },
+      "a@example.test",
+    ],
+    [
+      "nothing while it is unconfirmed",
+      { email: "a@example.test", email_confirmed_at: null },
+      null,
+    ],
+    [
+      "nothing without an address",
+      { email_confirmed_at: "2026-11-01T00:00:00Z" },
+      null,
+    ],
+  ] as const)("is %s", async (_what, login, address) => {
+    provider.mockResolvedValue(Response.json({ id: USER, ...login }));
+    await expect(confirmedLoginAddress(USER)).resolves.toEqual({
+      email: address,
+    });
+  });
+
+  it("is unavailable when the provider fails or answers another login", async () => {
+    provider.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+    await expect(confirmedLoginAddress(USER)).resolves.toBe("unavailable");
+    provider.mockResolvedValueOnce(
+      Response.json({
+        id: OTHER,
+        email: "b@example.test",
+        email_confirmed_at: "2026-11-01T00:00:00Z",
+      }),
+    );
+    await expect(confirmedLoginAddress(USER)).resolves.toBe("unavailable");
   });
 });
