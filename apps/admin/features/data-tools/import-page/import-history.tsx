@@ -15,7 +15,7 @@ const SHOWN = 3;
 
 function Entry({ who, did, when, at }: Entries[number]) {
   return (
-    <li className="flex flex-col gap-x-3 sm:flex-row sm:flex-wrap sm:justify-between">
+    <li className="flex flex-col gap-x-3 lg:flex-row lg:flex-wrap lg:justify-between">
       <span className="min-w-0 wrap-anywhere">
         <bdi className="font-medium">{who}</bdi>
         {`: ${did}`}

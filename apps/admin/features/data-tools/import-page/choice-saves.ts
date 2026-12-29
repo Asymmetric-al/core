@@ -27,7 +27,7 @@ const ABOUT_THE_CHOICE: ReadonlySet<string | undefined> = new Set([
 
 export interface ChoiceSave {
   readonly same: string;
-  readonly send: (edit: Edit) => Promise<SavedAnswer>;
+  readonly carryOut: (edit: Edit) => Promise<SavedAnswer>;
   readonly saved: (revision: number) => void;
   readonly refused: (advice: Advice) => void;
 }
@@ -51,7 +51,7 @@ export function rowSave(row: KeptRow | null): ChoiceSave | undefined {
 
   return {
     same: `pick/${JSON.stringify([own.fit, picked])}`,
-    send: async (edit) => await saveRowPick(edit, picked),
+    carryOut: async (edit) => await saveRowPick(edit, picked),
     saved: (revision) => {
       row.saved(own, revision);
     },
@@ -141,7 +141,7 @@ export function columnsSave(
 
   return {
     same: `choices/${JSON.stringify([columns.key, choices, source?.answer, address?.answer])}`,
-    send: async (edit) =>
+    carryOut: async (edit) =>
       await saveColumns(
         edit,
         choices,
@@ -204,12 +204,12 @@ export function useChoiceSaves({
 
     const expectedRevision = Math.max(revision, own.current);
 
-    const send = async () => {
+    const save = async () => {
       try {
         const answer = await mutateAsync({
           same: next.same,
           carryOut: async (operationId) =>
-            await next.send({
+            await next.carryOut({
               importId,
               operationId: operationId(0),
               expectedRevision,
@@ -232,7 +232,7 @@ export function useChoiceSaves({
       }
     };
 
-    sending.current = send();
+    sending.current = save();
   });
 
   return {
