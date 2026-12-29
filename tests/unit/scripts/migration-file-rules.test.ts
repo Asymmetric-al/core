@@ -742,7 +742,7 @@ describe("the migration file rules over a migrations directory", () => {
     return { result, errors: errors.join("\n"), logs: logs.join("\n") };
   }
 
-  const contacts = (sql: string, version = "20270357474061") =>
+  const contacts = (sql: string, version = "20270358000000") =>
     repo({ [`${version}_people.sql`]: sql }).result.problems.filter((p) =>
       p.detail.includes("No new inline contact columns, ever"),
     );
