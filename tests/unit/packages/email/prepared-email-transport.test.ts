@@ -225,6 +225,114 @@ describe("the answer on the wire", () => {
   });
 
   it.each([
+    [200, '{"id":"msg_A","id":"msg_B"}'],
+    [200, String.raw`{"id":"msg_A","\u0069d":"msg_B"}`],
+    [200, String.raw`{"id":"msg_A","note":"\u003a","id":"msg_B"}`],
+    [200, String.raw`{"id":"msg_A","note":"\u0022:","id":"msg_B"}`],
+    [200, '{ "id" : "msg_A", "to" : [{ "id" : 1 }], "id" : "msg_B" }'],
+    [200, '{"error":{"name":"validation_error"},"id":"msg_1","error":null}'],
+    [
+      422,
+      '{"statusCode":500,"statusCode":422,"name":"missing_required_field"}',
+    ],
+    [
+      422,
+      String.raw`{"statusCode":500,"status\u0043ode":422,"name":"missing_required_field"}`,
+    ],
+    [
+      429,
+      '{"statusCode":429,"name":"security_error","name":"rate_limit_exceeded"}',
+    ],
+    [
+      409,
+      String.raw`{"statusCode":409,"name":"invalid_idempotent_request","n\u0061me":"concurrent_idempotent_requests"}`,
+    ],
+  ])(
+    "is unreadable when a %i says the same field twice: %s",
+    async (status, body) => {
+      answerWith(whole(`${status} Fixture`, body));
+
+      await expect(send()).resolves.toStrictEqual(malformed(status));
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [409, "concurrent_idempotent_requests", "invalid_idempotent_request"],
+    [422, "missing_required_field", "application_error"],
+    [429, "rate_limit_exceeded", "security_error"],
+    [500, "application_error", "missing_required_field"],
+  ])(
+    "is contradictory when a %i holds %s and, under error, %s",
+    async (statusCode, name, other) => {
+      answerWith(
+        whole(
+          `${statusCode} Fixture`,
+          JSON.stringify({
+            statusCode,
+            name,
+            error: { statusCode, name: other },
+          }),
+        ),
+      );
+
+      await expect(send()).resolves.toStrictEqual({
+        answer: "unclear",
+        code: "contradictory_provider_evidence",
+        message: `HTTP ${statusCode}: ${name}`,
+      });
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [200, String.raw`{"\u0069d":"msg_1"}`],
+    [200, '{ "id" : "msg_1", "error" : null }'],
+    [200, String.raw`{"id":"msg_1","note":"\"id\":\"msg_2\",{\"id\":[1]}"}`],
+    [
+      200,
+      String.raw`{"note":"ends with \\","id":"msg_1","\",\"id\":":"msg_2"}`,
+    ],
+    [200, '{"id":"msg_1","to":[{"id":"1","name":"A"},{"id":"2","name":"B"}]}'],
+  ])("is accepted when a %i has one message id: %s", async (status, body) => {
+    answerWith(whole(`${status} Fixture`, body));
+
+    await expect(send()).resolves.toStrictEqual({
+      answer: "accepted",
+      messageId: "msg_1",
+    });
+  });
+
+  it("is believed when its explanation only looks like more fields", async () => {
+    const message = String.raw`Step "send_welcome": {"statusCode":500,"name":"x"}, see C:\\`;
+
+    answerWith(
+      whole(
+        "422 Unprocessable Entity",
+        JSON.stringify({
+          statusCode: 422,
+          name: "missing_required_field",
+          message,
+          error: null,
+        }),
+      ),
+    );
+
+    await expect(send()).resolves.toStrictEqual({
+      answer: "refused",
+      code: "missing_required_field",
+      message,
+    });
+  });
+
+  it("has no type when a proxy only gives an error of its own", async () => {
+    answerWith(whole("502 Bad Gateway", '{"error":"Bad gateway"}'));
+
+    await expect(send()).resolves.toStrictEqual(malformed(502));
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each([
     [200, "200 OK", '{"id":"msg_1"'],
     [422, "422 Unprocessable Entity", '{"statusCode":422,"name":"not_f'],
     [500, "500 Internal Server Error", '{"statusCode":500,"name":"appl'],

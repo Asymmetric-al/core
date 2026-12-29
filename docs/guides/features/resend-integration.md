@@ -330,9 +330,11 @@ code that sends it.
   does not count. For the first four, `error_message` on the mail record starts with
   the HTTP status:
   - `contradictory_provider_evidence`: the HTTP status and the answer disagree, or
-    the answer holds both a message id and an error.
-  - `malformed_or_missing_provider_code`: the answer is not a JSON object, gives its
-    type or status in another form, or has no error type and no usable message id.
+    the answer holds a message id and an error, or a second error under `error`.
+  - `malformed_or_missing_provider_code`: the answer is not a JSON object, uses a name
+    twice in one object, gives its type or status in another form, or has no error type
+    and no usable message id. `JSON.parse` keeps only the last of two equal names, so
+    the adapter counts the names in the text itself.
   - `provider_contract_drift`: a known type at another status, or a type that does not
     say by itself what became of the message, such as `validation_error`.
   - `unknown_provider_code`: a type the list does not have.

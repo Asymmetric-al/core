@@ -10,6 +10,8 @@ import type { EmailApiOptions, ErrorResponse } from "resend";
 
 const CONTROL_CHARACTERS = /\p{Cc}/u;
 
+const JSON_STRING = /"(?:[^"\\]|\\.)*"/g;
+
 const ONE_MAILBOX =
   /^(?:(?:"(?:[^"\\\p{Cc}]|\\.)*"|[^()<>[\]:;@\\,."\p{Cc}]+) <[^\s<>,;"@]+@[^\s<>,;"@]+>|[^\s<>,;"@]+@[^\s<>,;"@]+)$/u;
 
@@ -169,9 +171,16 @@ function bodyFor(email: PreparedEmail): string {
   } satisfies EmailApiOptions);
 }
 
+function countNames(json: string): number {
+  return json.replaceAll(JSON_STRING, "").split(":").length - 1;
+}
+
 function readBody(text: string): z.infer<typeof answerBody> | null {
   try {
-    return answerBody.parse(JSON.parse(text));
+    const body: unknown = JSON.parse(text);
+    const hasRepeatedName = countNames(JSON.stringify(body)) < countNames(text);
+
+    return hasRepeatedName ? null : answerBody.parse(body);
   } catch {
     return null;
   }
@@ -195,10 +204,14 @@ function classify(
 
   const { error, id, message, name, statusCode } = body;
   const isOtherStatus = (statusCode ?? status) !== status;
-  const hasError = Boolean(error) || Boolean(name);
-  const hasBothOutcomes = ok ? hasError : Boolean(id);
+  const hasNestedError = Boolean(error);
+  const hasType = Boolean(name);
 
-  if (isOtherStatus || hasBothOutcomes) {
+  const hasOtherOutcome = ok
+    ? hasNestedError || hasType
+    : Boolean(id) || (hasNestedError && hasType);
+
+  if (isOtherStatus || hasOtherOutcome) {
     return unclear("contradictory_provider_evidence");
   }
 

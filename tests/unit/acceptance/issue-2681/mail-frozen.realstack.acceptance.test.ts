@@ -1065,6 +1065,20 @@ describe.skipIf(!ADMIN_URL)(
           "malformed_or_missing_provider_code",
         ],
         [
+          "an acceptance that gives two message ids",
+          () => saysJson(200, '{"id":"msg_A","id":"msg_B"}'),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "a refusal that gives two statuses",
+          () =>
+            saysJson(
+              422,
+              '{"statusCode":500,"statusCode":422,"name":"missing_required_field"}',
+            ),
+          "malformed_or_missing_provider_code",
+        ],
+        [
           "an exact refusal under a server error",
           () => problem(422, "missing_required_field", 500),
           "contradictory_provider_evidence",
@@ -1088,6 +1102,15 @@ describe.skipIf(!ADMIN_URL)(
           "an acceptance that also holds an error",
           () =>
             Response.json({ id: "msg_1", error: { name: "validation_error" } }),
+          "contradictory_provider_evidence",
+        ],
+        [
+          "a request still running that also holds an idempotency conflict",
+          () =>
+            saysJson(
+              409,
+              '{"statusCode":409,"name":"concurrent_idempotent_requests","error":{"statusCode":409,"name":"invalid_idempotent_request"}}',
+            ),
           "contradictory_provider_evidence",
         ],
       ])(
