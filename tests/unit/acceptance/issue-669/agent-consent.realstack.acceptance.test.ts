@@ -169,6 +169,42 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         });
       }));
 
+    it("takes no ID that already made a connection, once clean-up has removed its request", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const { request: used } = await connected(db, w);
+        const unused = await named(db, w);
+        await change(
+          db,
+          "UPDATE authz.agent_authorization_requests SET expires_at = now() - interval '2 days' WHERE id = ANY ($1)",
+          [[used, unused]],
+        );
+        await db.query(
+          "UPDATE authz.agent_connections SET expires_at = now() - interval '91 days' WHERE id = $1",
+          [used],
+        );
+        await db.query("SELECT public.trim_agent_credentials(10000)");
+
+        const requests = async () => {
+          await role(db, null);
+
+          return await one(
+            db,
+            "SELECT count(*)::int AS total FROM authz.agent_authorization_requests WHERE tenant_id = $1",
+            [w.tenant],
+          );
+        };
+
+        await expect(requests()).resolves.toEqual({ total: 0 });
+        await expect(ask(db, w, w.person, { id: used })).resolves.toMatchObject(
+          NO_REQUEST,
+        );
+        await expect(requests()).resolves.toEqual({ total: 0 });
+        await expect(
+          ask(db, w, w.person, { id: unused }),
+        ).resolves.toMatchObject({ ok: true });
+      }));
+
     it("recognizes the built-in asym command line without a host name", () =>
       inTx(db, async () => {
         const w = await asking(db);

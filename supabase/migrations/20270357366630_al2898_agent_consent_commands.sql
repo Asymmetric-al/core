@@ -268,6 +268,17 @@ BEGIN
      WHERE request.tenant_id = v_ctx.tenant_id
        AND request.id = p_request_id
   ) THEN
+    -- Clean-up takes an old request and keeps the connection it made. A code under that id would
+    -- count as used already, so nobody could ever exchange it.
+    IF EXISTS (
+      SELECT 1
+        FROM authz.agent_connections AS connection
+       WHERE connection.tenant_id = v_ctx.tenant_id
+         AND connection.id = p_request_id
+    ) THEN
+      RAISE EXCEPTION 'No request with that id' USING ERRCODE = 'P0002';
+    END IF;
+
     v_now := pg_catalog.clock_timestamp();
 
     IF (
