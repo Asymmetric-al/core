@@ -607,6 +607,10 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
+      # Git ends a download that stays below 1 MB/s for two minutes, and the
+      # checkout tries again (docs/ci.md, "A stalled checkout").
+      GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+      GIT_HTTP_LOW_SPEED_TIME: "120"
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_SECRET: ci-payload-secret
@@ -624,11 +628,6 @@ jobs:
       ASYM_E2E_REQUIRE_HERMETIC_SUPABASE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        # Git ends a download that stays below 1 MB/s for two minutes, and the
-        # checkout tries again (docs/ci.md, "A stalled checkout").
-        env: &stalled-checkout
-          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
-          GIT_HTTP_LOW_SPEED_TIME: "120"
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -723,6 +722,10 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
+      # Git ends a download that stays below 1 MB/s for two minutes, and the
+      # checkout tries again (docs/ci.md, "A stalled checkout").
+      GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+      GIT_HTTP_LOW_SPEED_TIME: "120"
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_SECRET: ci-payload-secret
@@ -743,7 +746,6 @@ jobs:
       ASYM_E2E_REQUIRE_HERMETIC_SUPABASE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env: *stalled-checkout
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1146,6 +1148,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
+      # Git ends a download that stays below 1 MB/s for two minutes, and the
+      # checkout tries again (docs/ci.md, "A stalled checkout").
+      GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+      GIT_HTTP_LOW_SPEED_TIME: "120"
       SKIP_ENV_VALIDATION: "1"
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
       NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
@@ -1154,7 +1160,6 @@ jobs:
       EXPOSE_TESTING_API: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env: *stalled-checkout
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -1250,6 +1255,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      # Git ends a download that stays below 1 MB/s for two minutes, and the
+      # checkout tries again (docs/ci.md, "A stalled checkout").
+      GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+      GIT_HTTP_LOW_SPEED_TIME: "120"
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_SECRET: ci-payload-secret
@@ -1276,7 +1285,6 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        env: *stalled-checkout
         with:
           fetch-depth: 0
           persist-credentials: false
