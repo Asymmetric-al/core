@@ -9,6 +9,7 @@ import {
   shownTermsContact,
   termsChanged,
 } from "./fund-terms";
+import { isNoDonorAccount, noDonorAccount } from "./intake-handler";
 import type {
   GuestActor,
   GuestIntakeCommand,
@@ -241,6 +242,7 @@ const RESTART_REFUSALS = new Map([
   ["restart_exists", 409],
 ]);
 
+const monthlyAccountRequired = () => failure(403, "monthly_account_required");
 const unavailable = () => failure(503, "giving_unavailable");
 const unknown = () => failure(409, "payment_unconfirmed");
 
@@ -315,6 +317,27 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         return failure(400, "amount_out_of_range");
       }
 
+      const refusedForAccount = async (
+        reason: "no_donor_account" | "monthly_account_required",
+      ) => {
+        if (gift.fn === "begin_recurring_gift" || body.restart) {
+          return monthlyAccountRequired();
+        }
+
+        const guestWay = await rpc(
+          gift.anchor.p_fund_id
+            ? "signed_in_gift_for_fund"
+            : "signed_in_gift_for_worker",
+          {
+            ...gift.anchor,
+            p_step: "guest_way",
+            p_request: { source_site: body.sourceSiteId ?? null },
+          },
+        ).catch(() => ({ data: null, error: { message: "rpc_failed" } }));
+
+        return noDonorAccount(guestWay, reason);
+      };
+
       const attempt =
         gift.fn === "begin_recurring_gift"
           ? await rpc("take_intake_attempt", {
@@ -335,6 +358,10 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
               },
             );
 
+      if (!guest && isNoDonorAccount(attempt.error)) {
+        return await refusedForAccount("no_donor_account");
+      }
+
       const admission = limit.safeParse(attempt.data);
 
       if (attempt.error || !admission.success) {
@@ -354,12 +381,8 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
       const answer = await begin();
 
       if (answer.error) {
-        if (
-          !guest &&
-          answer.error.code === "42501" &&
-          answer.error.message === "donor_assignment_required"
-        ) {
-          return failure(403, "monthly_account_required");
+        if (!guest && isNoDonorAccount(answer.error)) {
+          return await refusedForAccount("monthly_account_required");
         }
 
         if (

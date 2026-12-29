@@ -775,6 +775,78 @@ test("a path the Site does not hold answers 404 with the Site's own not-found pa
   await expect(page.locator("#__next_error__")).toHaveCount(0);
 });
 
+test("a Site that has published nothing answers 404 with a plain not-found page at its home page and at every path, tells no visitor its name and reads no body (AL-1343)", async ({
+  page,
+}) => {
+  const host = giving.hosts.siteB;
+
+  const site = requireValue(
+    (
+      await db.query<{
+        id: string;
+        name: string;
+        tenant_id: string;
+        tenant_name: string;
+      }>(
+        `SELECT s.id, s.name, s.tenant_id, t.name AS tenant_name
+          FROM public.sites s
+          JOIN public.tenants t ON t.id = s.tenant_id
+          WHERE s.id = $1
+            AND NOT EXISTS (
+              SELECT FROM public.site_release_heads h WHERE h.site_id = s.id
+            )`,
+        [giving.sites.siteB],
+      )
+    ).rows[0],
+    "a Site without a publication",
+  );
+
+  const portalLink = `${releaseOrigin("localhost")}/auth/hand-off?site=${site.id}&to=portal`;
+
+  const withoutPortalLink = (body: string) =>
+    body
+      .replaceAll(portalLink, "")
+      .replaceAll(portalLink.replace("&", "&amp;"), "")
+      .replaceAll(portalLink.replace("&", String.raw`\u0026`), "");
+
+  for (const path of ["/", "/about-us", "/missionaries"]) {
+    const before = await databaseReads(db);
+    const raw = await rawGet(host, path);
+    expect(raw.status, path).toBe(404);
+    expect(raw.headers["cache-control"], path).toBe("no-store");
+    expect(raw.headers["x-robots-tag"], path).toBe("noindex");
+    expect(raw.headers.location, path).toBeUndefined();
+
+    const answer = `${JSON.stringify(raw.headers)}\n${withoutPortalLink(raw.body)}`;
+
+    for (const secret of ["x-asym-", ...Object.values(site)]) {
+      expect(
+        answer,
+        `${path} tells ${secret} outside the portal link`,
+      ).not.toContain(secret);
+    }
+
+    expect(raw.body, path).not.toContain(SITE_NAME);
+    expect(raw.body, path).not.toContain('rel="canonical"');
+
+    expect(await databaseReads(db), path).toEqual({
+      admit_public_request: before.admit_public_request + 1,
+      read_public_release: before.read_public_release,
+    });
+  }
+
+  const response = await page.goto(`${releaseOrigin(host)}/`);
+  expect(response?.status()).toBe(404);
+  await expect(page).toHaveTitle("Page not found");
+  await expect(
+    page
+      .locator("#main-content")
+      .getByRole("heading", { level: 1, name: "Page not found" }),
+  ).toBeVisible();
+  await expect(page.getByText(site.name)).toHaveCount(0);
+  await expect(page.locator("#__next_error__")).toHaveCount(0);
+});
+
 test("an address no page may hold answers 404 with the Site's own not-found page after one admission, and an API or framework address keeps the empty 404 with none", async ({
   page,
 }) => {

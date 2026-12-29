@@ -2049,12 +2049,11 @@ export type Database = {
         Row: {
           actor_kind: string;
           actor_profile_id: string | null;
-          after_snapshot: Json | null;
-          before_snapshot: Json | null;
+          changed_fields: string[];
           created_at: string;
           id: string;
+          left_out: string[];
           operation: string;
-          reason: string | null;
           resource_id: string;
           resource_type: string;
           source_surface: string;
@@ -2064,12 +2063,11 @@ export type Database = {
         Insert: {
           actor_kind: string;
           actor_profile_id?: string | null;
-          after_snapshot?: Json | null;
-          before_snapshot?: Json | null;
+          changed_fields: string[];
           created_at?: string;
           id?: string;
+          left_out?: string[];
           operation: string;
-          reason?: string | null;
           resource_id: string;
           resource_type: string;
           source_surface: string;
@@ -2078,12 +2076,11 @@ export type Database = {
         Update: {
           actor_kind?: string;
           actor_profile_id?: string | null;
-          after_snapshot?: Json | null;
-          before_snapshot?: Json | null;
+          changed_fields?: string[];
           created_at?: string;
           id?: string;
+          left_out?: string[];
           operation?: string;
-          reason?: string | null;
           resource_id?: string;
           resource_type?: string;
           source_surface?: string;
@@ -2229,6 +2226,7 @@ export type Database = {
           erased_at: string | null;
           identity: string;
           party_id: string | null;
+          separation_digest: string | null;
           tenant_id: string;
           values_digest: string | null;
         };
@@ -2238,6 +2236,7 @@ export type Database = {
           erased_at?: string | null;
           identity: string;
           party_id?: string | null;
+          separation_digest?: string | null;
           tenant_id: string;
           values_digest?: string | null;
         };
@@ -2246,6 +2245,7 @@ export type Database = {
           erased_at?: string | null;
           identity?: string;
           party_id?: string | null;
+          separation_digest?: string | null;
           tenant_id?: string;
           values_digest?: string | null;
         };
@@ -2335,6 +2335,46 @@ export type Database = {
             columns: ["verified_by_profile_id"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      crm_shared_mailboxes: {
+        Row: {
+          created_at: string;
+          email_normalized: string;
+          identity: string;
+          party_id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          email_normalized: string;
+          identity: string;
+          party_id: string;
+          tenant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          email_normalized?: string;
+          identity?: string;
+          party_id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "crm_shared_mailboxes_party_fkey";
+            columns: ["tenant_id", "party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "crm_shared_mailboxes_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
             referencedColumns: ["id"];
           },
         ];

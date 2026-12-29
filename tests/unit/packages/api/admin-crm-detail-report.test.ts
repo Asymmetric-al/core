@@ -534,7 +534,12 @@ describe("Phase 5 CRM donor detail and reports", () => {
   );
 
   it("puts the notes written on the person's record on the timeline as notes and keeps other activity as it was", async () => {
-    const written = (id: string, type: string, date: string) => ({
+    const written = (
+      id: string,
+      type: string,
+      date: string,
+      author?: string,
+    ) => ({
       amount: null,
       created_at: date,
       date,
@@ -544,6 +549,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
           : JSON.stringify({
               title: "Donor care note: Ada Donor",
               body: `Words of ${id}.`,
+              author,
             }),
       donor_id: "donor-1",
       id,
@@ -559,7 +565,12 @@ describe("Phase 5 CRM donor detail and reports", () => {
         ...baseTables,
         donor_activities: [
           ...baseTables.donor_activities,
-          written("note-1", "crm_note", "2026-06-02T09:30:00.000Z"),
+          written(
+            "note-1",
+            "crm_note",
+            "2026-06-02T09:30:00.000Z",
+            "Adaeze Okonkwo",
+          ),
           written("note-2", "crm_note_restricted", "2026-06-03T09:30:00.000Z"),
           written("activity-2", "note", "2026-06-01T09:30:00.000Z"),
         ],
@@ -567,8 +578,14 @@ describe("Phase 5 CRM donor detail and reports", () => {
       tenantId: "tenant-1",
     });
 
-    const shown = (id: string, visibility: string, date: string) => ({
+    const shown = (
+      id: string,
+      visibility: string,
+      date: string,
+      authorName?: string,
+    ) => ({
       amountCents: null,
+      authorName,
       currencyCode: null,
       description: `Words of ${id}.`,
       id: `note:${id}`,
@@ -582,7 +599,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
 
     expect(detail.timeline.filter((entry) => entry.kind === "note")).toEqual([
       shown("note-2", "restricted", "2026-06-03T09:30:00.000Z"),
-      shown("note-1", "standard", "2026-06-02T09:30:00.000Z"),
+      shown("note-1", "standard", "2026-06-02T09:30:00.000Z", "Adaeze Okonkwo"),
     ]);
     expect(
       detail.timeline
