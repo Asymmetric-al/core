@@ -21,6 +21,13 @@ export default mergeConfig(base, { test: { include: ["tests/unit/docs/**/*.test.
   );
 
   writeFileSync(
+    path.join(folder, "folder.config.mts"),
+    `import base from "../../vitest.config.mts";
+export default { ...base, test: { ...base.test, dir: "tests/unit/docs" } };
+`,
+  );
+
+  writeFileSync(
     path.join(folder, "replaced.config.mts"),
     `import base from "../../vitest.config.mts";
 export default { ...base, test: { ...base.test, include: ["tests/unit/docs/**/*.test.ts"] } };
@@ -55,7 +62,7 @@ function run(script: string, args: string[], extra: NodeJS.ProcessEnv = {}) {
 }
 
 const vitest = (args: string[], extra?: NodeJS.ProcessEnv) =>
-  run("node_modules/vitest/vitest.mjs", ["run", ...args], extra);
+  run("node_modules/vitest/vitest.mjs", args, extra);
 
 const config = (name: string) => [
   "--config",
@@ -63,28 +70,41 @@ const config = (name: string) => [
 ];
 
 describe("a local run of every unit test", () => {
-  it("is refused when no file is named", () => {
-    const { status, output } = vitest([]);
-
-    expect(output).toContain(refusal);
-    expect(status).toBe(1);
-  });
-
-  it("is refused when a custom config only adds to the file list", () => {
-    const { status, output } = vitest(config("added"));
+  it.each([
+    ["no file is named", () => vitest(["run"])],
+    [
+      "a custom config only adds to the file list",
+      () => vitest(["run", ...config("added")]),
+    ],
+    [
+      "the repository is named as the folder",
+      () => vitest(["run", ...config("added"), "--root", ".", "--dir", "."]),
+    ],
+    ["the changed filter is off", () => vitest(["run", "--no-changed"])],
+  ])("is refused when %s", (_case, start) => {
+    const { status, output } = start();
 
     expect(output).toContain(refusal);
     expect(status).toBe(1);
   });
 
   it.each([
-    ["a named file", () => vitest(["tests/unit/vitest-max-workers.test.ts"])],
-    ["changed files", () => vitest(["--changed"])],
+    [
+      "a named file",
+      () => vitest(["run", "tests/unit/vitest-max-workers.test.ts"]),
+    ],
+    ["changed files", () => vitest(["run", "--changed"])],
+    ["one folder", () => vitest(["run", "--dir", "tests/unit/docs"])],
+    ["a config for one folder", () => vitest(["run", ...config("folder")])],
+    [
+      "a list after other options",
+      () => vitest(["--config", "vitest.config.mts", "list"]),
+    ],
     [
       "a custom config that replaces the list",
-      () => vitest(config("replaced")),
+      () => vitest(["run", ...config("replaced")]),
     ],
-    ["CI", () => vitest([], { CI: "true" })],
+    ["CI", () => vitest(["run"], { CI: "true" })],
     [
       "the script for the whole suite",
       () => run("scripts/verify/unit-tests.mjs", ["--no-coverage"]),

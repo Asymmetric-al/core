@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { configDefaults, defineConfig } from "vitest/config";
 import type { Plugin, ViteUserConfig } from "vitest/config";
+import type { CliOptions } from "vitest/node";
 
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { perImporterAtAlias } from "./vitest.per-importer-alias.mts";
@@ -92,28 +93,41 @@ export function configuredMaxWorkers(
 
 const refuseWholeSuite: Plugin = {
   name: "refuse-whole-suite",
-  async config({ test }) {
-    const [, script = "", ...args] = process.argv;
-
+  async config({ root, test }) {
     if (
       process.env.CI ||
       process.env.CORE_VITEST_WHOLE_SUITE ||
-      path.basename(script, ".mjs") !== "vitest" ||
-      args[0] === "list" ||
+      path.basename(process.argv[1] ?? "", ".mjs") !== "vitest" ||
       !testConfig.include?.every((glob) => test?.include?.includes(glob))
     ) {
       return;
     }
 
-    const { parseCLI } = await import("vitest/node");
-    const { filter, options } = parseCLI(["vitest", ...args]);
-    const { changed, related, dir, root } = options;
+    const { createCLI } = await import("vitest/node");
+    const cli = createCLI();
+    const parsed = cli.parse(process.argv, { run: false });
+    const options: CliOptions = parsed.options;
+    const command = cli.matchedCommandName ?? "watch";
 
-    const narrowed = [changed, related, dir, root].some(
-      (option) => option !== undefined,
+    const searched = path.resolve(
+      options.root ?? root ?? ".",
+      options.dir ?? test?.dir ?? ".",
     );
 
-    if (filter.length === 0 && !narrowed) {
+    const loadsFewerFiles = [
+      searched !== path.resolve(rootDir),
+      options.changed,
+      options.standalone,
+      options.listTags,
+      options.clearCache,
+      options.mergeReports,
+    ].some(Boolean);
+
+    if (
+      ["run", "watch", "dev"].includes(command) &&
+      parsed.args.length === 0 &&
+      !loadsFewerFiles
+    ) {
       throw new Error(
         "This would run every unit test. Name the files you need: `bunx vitest run tests/unit/<file>`. A config built with `mergeConfig` adds to `include`, so it needs file names too. The merge queue runs the whole suite; `bun run test:unit` runs it here on purpose.",
       );
