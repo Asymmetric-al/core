@@ -42,7 +42,11 @@ const GIFT_HISTORY_LIMIT = 100;
 const TIMELINE_ACTIVITY_LIMIT = 50;
 const DUPLICATE_WARNING_LIMIT = 10;
 
-const crmNoteContent = z.object({ title: z.string(), body: z.string() });
+const crmNoteContent = z.object({
+  title: z.string(),
+  body: z.string(),
+  author: z.string().optional(),
+});
 
 function readTimelineNote(row: {
   title: string | null;
@@ -533,6 +537,7 @@ export async function getAdminCrmDonorDetail(input: {
       const note = readTimelineNote(activity);
 
       return {
+        authorName: note?.author,
         amountCents: note ? null : optionalCents(activity.amount),
         currencyCode: null,
         paymentStatus: null,

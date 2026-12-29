@@ -31,6 +31,12 @@ const COMPARISONS = new Map([
 ]);
 
 function name(text: string) {
+  const arrow = /^([a-z_][a-z0-9_]*)(->>?)([A-Za-z_][A-Za-z0-9_]*)$/.exec(text);
+
+  if (arrow?.[1] && arrow[2] && arrow[3]) {
+    return `"${arrow[1]}"${arrow[2]}'${arrow[3]}'`;
+  }
+
   if (!/^[a-z_][a-z0-9_]*$/.test(text)) {
     throw new Error(`This request reader does not know "${text}"`);
   }
@@ -61,6 +67,10 @@ function condition(column: string, filter: string): string {
     const listed = value.slice(1, -1).replaceAll('"', "").split(",");
 
     return `${name(column)} IN (${listed.map(literal).join(", ")})`;
+  }
+
+  if (operator === "cs") {
+    return `${name(column)} @> ${literal(value)}::jsonb`;
   }
 
   throw new Error(`This request reader does not know ${column}=${filter}`);
@@ -206,8 +216,10 @@ export function databaseRequests(db: pg.Client) {
   let caller = { user: "", claims: "" };
   let turn: Promise<unknown> = Promise.resolve();
   const unexpected: string[] = [];
+  const seen: string[] = [];
 
   async function answerFromDatabase(request: Request, url: URL) {
+    seen.push(`${request.method} ${url.pathname}`);
     const command = /^\/rest\/v1\/rpc\/(\w+)$/.exec(url.pathname)?.[1];
     const table = /^\/rest\/v1\/(\w+)$/.exec(url.pathname)?.[1];
 
@@ -332,6 +344,7 @@ export function databaseRequests(db: pg.Client) {
 
   return {
     unexpected,
+    seen,
     fetch: answerInTurn,
     settled: () => turn,
     actAs(next: { user: string; claims: string }) {

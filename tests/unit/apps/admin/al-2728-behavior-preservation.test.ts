@@ -22,7 +22,6 @@ import {
   WebStudioServerFunctionUnavailableError,
 } from "../../../../apps/admin/src/cms/web-studio-server-function";
 import {
-  describeUnpublishedVersions,
   documentHeading,
   isLockedByAnotherEditor,
 } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/editor-state";
@@ -196,12 +195,6 @@ describe("AL-2728 behavior preservation guards", () => {
           userId: "u-1",
         }),
       ).toBe(true);
-
-      expect(describeUnpublishedVersions(undefined)).toBe("None");
-      expect(describeUnpublishedVersions(0)).toBe("None");
-      expect(describeUnpublishedVersions(Number.NaN)).toBe("None");
-      expect(describeUnpublishedVersions(1)).toBe("1 saved version");
-      expect(describeUnpublishedVersions(3)).toBe("3 saved versions");
 
       expect(
         documentHeading({

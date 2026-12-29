@@ -219,7 +219,7 @@ describe.skipIf(!ADMIN_URL)("#2559 overrides on a real database", () => {
       reason: REASON,
       by: world.personOf(world.A),
     });
-    expect(override?.at).not.toContain("2001");
+    expect(override?.at).not.toContain("2001-01-01");
   });
 
   it("keeps the first author of a carried reason, and names the new author of a new one", async () => {

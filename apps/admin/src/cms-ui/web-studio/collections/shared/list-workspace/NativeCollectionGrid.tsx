@@ -706,7 +706,7 @@ function GridEmptyState({
         <EmptyDescription>
           {createHref
             ? `Create the first one to see it here.`
-            : `Documents will appear here once they exist.`}
+            : `${title} will appear here once added.`}
         </EmptyDescription>
       </EmptyHeader>
       {createHref && createLabel ? (

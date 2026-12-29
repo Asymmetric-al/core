@@ -48,8 +48,8 @@ import type { Member, RealWorld } from "../issue-2557/real-world";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
 const UPLOADS = "public.imports_migration_uploads";
-const ROLLBACK = "rollback_20270357460000_al2558_import_files.sql";
-const FORWARD = "20270357460000_al2558_import_files.sql";
+const ROLLBACK = "rollback_20270357366599_al2558_import_files.sql";
+const FORWARD = "20270357366599_al2558_import_files.sql";
 
 const beforeRights = [
   "cancel_data_import_upload(uuid,uuid,uuid)",
