@@ -51,8 +51,14 @@ describe("Web Studio collections, with every retired switch still set to false",
         collection.admin?.components?.views,
         collection.slug,
       ).toMatchObject({
-        list: { Component: expect.stringMatching(/NativeListView$/) },
-        edit: { default: { Component: expect.stringMatching(/NativeEdit/) } },
+        list: {
+          Component: expect.stringMatching(/NativeListView$/) as unknown,
+        },
+        edit: {
+          default: {
+            Component: expect.stringMatching(/NativeEdit/) as unknown,
+          },
+        },
       });
     }
   }, 60_000);

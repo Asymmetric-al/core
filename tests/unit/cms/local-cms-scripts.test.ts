@@ -213,7 +213,7 @@ describe("local CMS setup scripts", () => {
           value: "3",
           description: "Standard, missionary giving, and project.",
         },
-      ]),
+      ]) as unknown,
     });
   });
 
