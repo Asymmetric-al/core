@@ -1,4 +1,4 @@
--- Down for 20270357366604_al2671_registration_link_claims_record.sql. Drops the
+-- Down for 20270357366614_al2671_registration_link_claims_record.sql. Drops the
 -- public wrappers, then their commands, and the column that records what a link's mail
 -- said. Roll the app back first. A link that named both purposes must keep
 -- that fact even after it was used or replaced. Links that named only the
