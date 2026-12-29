@@ -73,7 +73,9 @@ describe("#2545 Data Tools copy check", () => {
     "Each phone column has a default country.",
     "You can ask for one 14-day extension.",
     "Your Practice runs stay on the Switch tab.",
-    "This gift is in a Gift batch.",
+    "People imports and Gift files are listed here.",
+    "2 Waiting rows",
+    "Prepare reversal is the way to take them back.",
     "Open Data Tools.",
     "Remembered mappings",
   ])("passes %j", (text) => {
@@ -102,6 +104,40 @@ describe("#2545 Data Tools copy check", () => {
     "Upsert people",
   ])("refuses %j anywhere", (text) => {
     expect(problems(text)).not.toEqual([]);
+  });
+
+  it.each([
+    "Start a people import",
+    "People Import",
+    "PEOPLE IMPORTS",
+    "People-import",
+    "Upload a gift file",
+    "Gift-file",
+    "Gift Files",
+    "Start a practice run",
+    "Practice-runs",
+    "3 waiting rows",
+    "Waiting Row",
+    "prepare reversal",
+    "Prepare Reversal",
+    "Prepare-reversal",
+  ])("refuses %j, which spells a fixed term another way", (text) => {
+    expect(problems(text).join("\n")).toContain("instead of");
+  });
+
+  it.each([
+    "This gift is in a Gift batch.",
+    "3 draft gift batches",
+    "Gift batch",
+    "Draft gift batch",
+  ])("keeps %j to the texts of a Gift file", (text) => {
+    expect(problems(text, "Gift file")).toEqual([]);
+    expect(problems(text)).not.toEqual([]);
+    expect(problems(text, "People import")).not.toEqual([]);
+  });
+
+  it("refuses a bare batch in the texts of a Gift file too", () => {
+    expect(problems("This batch is ready.", "Gift file")).not.toEqual([]);
   });
 
   it.each([

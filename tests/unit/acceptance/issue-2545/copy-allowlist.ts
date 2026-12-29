@@ -79,6 +79,18 @@ export const RATIFIED_COPY = {
     "Download-only access",
   ],
   "decision 18: Practice copy": ["one 14-day extension"],
-  "decision 39: Phase 15's batches": ["Gift batch"],
   "decision 10: the end of a running import": ["Stop after this batch"],
 } as const;
+
+export const GIFT_FILE_COPY = {
+  about: "Gift file",
+  phrases: ["Gift batch", "Draft gift batch"],
+} as const;
+
+export const FIXED_TERMS = [
+  "People import",
+  "Gift file",
+  "Practice run",
+  "Waiting row",
+  "Prepare reversal",
+] as const;
