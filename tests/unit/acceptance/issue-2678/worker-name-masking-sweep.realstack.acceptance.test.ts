@@ -118,6 +118,12 @@ const noteAuthorNames = (org: Org) => [
   ...maskedPublic(org),
 ];
 
+const notesOnRecord = (donor: string) =>
+  `with asked as materialized (
+     select set_config('request.headers', (current_setting('request.headers')::jsonb || '{"x-asym-crm-notes":"1"}')::text, true) as headers
+   )
+   select r.* from asked, lateral public.staff_donor_activities(case when asked.headers is not null then '${donor}'::uuid end, 50) as r`;
+
 const own = (org: Org, level: Level) => [names(org, level).publicName];
 const ownLabel = (org: Org, level: Level) => [labelOf(org, level)];
 
@@ -745,6 +751,15 @@ const READERS = {
           `select public.crm_relationships_page(${t(x)}, null, null, null, false, 0, 200, now()) as r`,
       ),
     },
+  "private.crm_note_author_names(uuid,uuid[])": {
+    audience: "staff_directory",
+    calls: once(
+      OWNER,
+      (o) =>
+        `select * from private.crm_note_author_names(${t(o)}, ${list(loginsOf(o))})`,
+      noteAuthorNames,
+    ),
+  },
   "authz.crm_note_author_names()": {
     audience: "staff_directory",
     calls: (org) => [
@@ -761,6 +776,15 @@ const READERS = {
         () => [],
       )(org),
     ],
+  },
+  "public.staff_donor_activities(uuid,integer)": {
+    audience: "staff_directory",
+    calls: asStaff(
+      (o) => notesOnRecord(ids[o].donor),
+      "any staff",
+      noteAuthorNames,
+    ),
+    cross: crossAs(ADMIN, (_o, x) => notesOnRecord(ids[x].donor)),
   },
   "public.crm_notes_page(uuid,text,text,boolean,integer,integer)": {
     audience: "staff_directory",
@@ -903,8 +927,6 @@ const SERVES_NO_WORKER_NAME = {
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
-  "public.staff_donor_activities(uuid,integer)":
-    "a person's activities and the notes linked to the person: type, title, words, amount and time, and no author",
   "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
     "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",

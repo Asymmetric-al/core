@@ -79,6 +79,9 @@ const MIGRATIONS = path.resolve(
 
 const MIGRATION = "20270357365582_al1144_support_sources.sql";
 
+const SEARCH_MIGRATION =
+  "20270357366585_al2671_support_source_search_without_accents.sql";
+
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
     .replace(/^BEGIN;$/mu, "")
@@ -978,6 +981,32 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("finds a missionary, a missionary's fund and any other fund with or without the accents, however they are stored or typed", async () => {
+      await inTx(db, async () => {
+        const org = await world();
+        const jose = await addMissionary(db, org, "José Ñúñez");
+        const plain = await addMissionary(db, org, "Jose Nunez");
+        const travel = await addFund(db, org, "Viaje de JOSÉ", jose);
+        const school = await addFund(db, org, "Escola São Jose\u0301");
+        const all = { legalEntityId: org.entity, list: "all" };
+        const everyJose = [jose, plain, travel, school].toSorted();
+
+        for (const [search, ids] of [
+          ["Jose", everyJose],
+          ["JOSÉ", everyJose],
+          ["jose\u0301", everyJose],
+          ["nunez", [jose, plain].toSorted()],
+          [" ñúñez ", [jose, plain].toSorted()],
+          ["viaje", [travel]],
+          ["sao jose", [school]],
+          ["josef", []],
+        ] as const) {
+          const { sources } = await listOf(org.finance, { ...all, search });
+          expect(sources.map(({ id }) => id).toSorted(), search).toEqual(ids);
+        }
+      });
+    });
+
     it("shows a long list in pages and leaves none out, whatever the names", async () => {
       await inTx(db, async () => {
         const org = await world();
@@ -1565,6 +1594,8 @@ describe.skipIf(!ADMIN_URL)(
     it("runs the rollback on an empty table only, and forward again gives the same catalog", async () => {
       await inTx(db, async () => {
         const org = await world();
+        const newest = await catalogOf(db);
+        await db.query(insideOneTransaction(`rollback_${SEARCH_MIGRATION}`));
         await db.query("SAVEPOINT filled");
         await fieldAccountsFor(db, org.finance).service.setSupportSources(
           setting(org.entity, org.first, [source("fund", org.fund)]),
@@ -1584,6 +1615,9 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([]);
         await db.query(insideOneTransaction(MIGRATION));
         await expect(catalogOf(db)).resolves.toEqual(catalog);
+        await db.query(insideOneTransaction(SEARCH_MIGRATION));
+        await expect(catalogOf(db)).resolves.toEqual(newest);
+        expect(newest).not.toEqual(catalog);
       });
     });
   },
