@@ -496,6 +496,9 @@ export default function Graph() {
           </label>
         </div>
       )}
+      <p role="status" className="sr-only">
+        {statusText}
+      </p>
       <div
         ref={regionRef}
         role="region"
@@ -504,9 +507,6 @@ export default function Graph() {
         tabIndex={-1}
         className="flex min-w-0 flex-col gap-4 outline-none"
       >
-        <p role="status" className="sr-only">
-          {statusText}
-        </p>
         {error ? (
           <GraphError
             error={error}

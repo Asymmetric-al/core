@@ -542,15 +542,18 @@ test("uses one status region across loading, counts, paging and choosing a recor
   const region = screen.getByRole("region", { name: "Relationships" });
   expect(region.getAttribute("aria-busy")).toBe("true");
   expect(screen.getAllByRole("status")).toHaveLength(1);
-  expect(screen.getByRole("status").textContent).toBe("Loading relationships…");
+  const status = screen.getByRole("status");
+  expect(status.closest("[aria-busy]")).toBeNull();
+  expect(status.textContent).toBe("Loading relationships…");
 
   firstGate.resolve(undefined);
 
   await expect(screen.findByRole("table")).resolves.toBeTruthy();
   expect(region.getAttribute("aria-busy")).toBeNull();
-  expect(screen.getByRole("status").textContent).toBe(
-    "2 relationships on this page",
-  );
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status.closest("[aria-busy]")).toBeNull();
+  expect(region.contains(status)).toBe(false);
+  expect(status.textContent).toBe("2 relationships on this page");
 
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   expect(document.activeElement).toBe(region);
