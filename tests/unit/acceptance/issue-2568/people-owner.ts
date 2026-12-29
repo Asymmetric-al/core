@@ -1,6 +1,7 @@
 import type {
   AdditionAnswer,
   BoundWrite,
+  FieldResult,
   FillInAnswer,
   FoundWrite,
   HouseholdAnswer,
@@ -13,6 +14,7 @@ import type {
   PersonFilledIn,
   PersonRestricted,
   PersonValue,
+  PersonWithReplacements,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { ADDITION_RESULTS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type {
@@ -43,6 +45,10 @@ interface Person {
 }
 
 export type Asked =
+  | {
+      readonly port: "replacePersonFields";
+      readonly request: PersonWithReplacements;
+    }
   | { readonly port: "fillInPerson"; readonly request: PersonFilledIn }
   | { readonly port: "restrictPerson"; readonly request: PersonRestricted }
   | { readonly port: "addToHousehold"; readonly request: HouseholdMember }
@@ -157,6 +163,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
   const gone = new Set<string>();
 
   const filledIn = new Map<string, FillInAnswer>();
+  const replaced = new Map<string, FillInAnswer<FieldResult>>();
   const added = new Map<string, AdditionAnswer>();
   const grouped = new Map<string, HouseholdAnswer>();
 
@@ -375,7 +382,11 @@ export function createPeopleOwner(bound?: BindingPorts) {
     answered.set(key, answer);
     holders.set(key, {
       personId: id,
-      requested: "additions" in request ? request.additions.length : 1,
+      requested:
+        "additions" in request
+          ? request.additions.length +
+            ("replacements" in request ? request.replacements.length : 0)
+          : 1,
     });
     announce(call.port, call.request);
     hooks.after?.(call);
@@ -384,6 +395,45 @@ export function createPeopleOwner(bound?: BindingPorts) {
   };
 
   const ports: Pick<ImportOwners, Port> = {
+    replacePersonFields: async (request) =>
+      await once<FillInAnswer<FieldResult>>(
+        replaced,
+        { port: "replacePersonFields", request },
+        (bindingSaved) => {
+          const { record, additions, replacements } = request;
+          const person = personOf(record.id);
+
+          const fields = replacements.map(({ field, value }) => {
+            const now = person.fields.get(field);
+
+            if (
+              !now?.value.trim() ||
+              now.value === value ||
+              now.changedIn > versionOf(record.revision) ||
+              value.trim() === ""
+            ) {
+              return { field, did: "kept" as const };
+            }
+
+            person.fields.set(field, { value, changedIn: person.version + 1 });
+
+            return { field, did: "replaced" as const };
+          });
+
+          const extra = additions.map((addition) => ({
+            field: addition.field,
+            did: addOne(record.id, record.revision, addition),
+          }));
+
+          person.version += 1;
+
+          return {
+            outcome: "answered",
+            bindingSaved,
+            fields: [...fields, ...extra],
+          };
+        },
+      ),
     fillInPerson: async (request) => {
       const answer = await once<FillInAnswer>(
         filledIn,
@@ -463,7 +513,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
     personOf,
     wrote: (key: string): FoundWrite => {
       const recorded = holders.get(key);
-      const filled = filledIn.get(key);
+      const filled = replaced.get(key) ?? filledIn.get(key);
       const answer = added.get(key) ?? grouped.get(key);
 
       if (recorded === undefined) {
@@ -475,6 +525,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
           outcome: "written",
           ...recorded,
           bindingSaved: filled.bindingSaved,
+          fieldKeys: filled.fields.map(({ field }) => field),
           did: filled.fields.map(({ did }) => did),
         };
       }

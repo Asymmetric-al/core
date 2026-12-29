@@ -273,23 +273,39 @@ export function newMainValues(
   );
 }
 
+interface PersonChanges {
+  readonly additions: readonly PersonAddition[];
+  readonly replacements: readonly PersonValue[];
+}
+
 export const needsFillIn = (
-  additions: readonly PersonAddition[],
+  { additions, replacements }: PersonChanges,
   { restrictions }: RowWrites,
   hasBinding: boolean,
-) => additions.length > 0 || (hasBinding && restrictions.length === 0);
+) =>
+  replacements.length > 0 ||
+  additions.length > 0 ||
+  (hasBinding && restrictions.length === 0);
 
-export function personAdditions(
+export function personChanges(
   use: ColumnUse,
   effects: readonly PersonValue[],
   changes: readonly FieldChange[],
   today: string,
-): readonly PersonAddition[] {
+): PersonChanges {
   const all = usedValues(use, effects);
 
   const primary = mainValues(all);
   const current = flaggedIn(all, "makes_current");
   const additions: PersonAddition[] = [];
+  const replacements: PersonValue[] = [];
+
+  const replacing = new Set(
+    changes.flatMap((change) =>
+      !change.kept && change.replaces ? [change.field] : [],
+    ),
+  );
+
   const addresses = new Set<string>();
 
   for (const { field, value } of toWrite(all, changes)) {
@@ -326,7 +342,11 @@ export function personAdditions(
       case "text":
       case "date":
       case "yes_no": {
-        additions.push({ add: "empty_field", field: key, value });
+        if (replacing.has(key)) {
+          replacements.push(value);
+        } else {
+          additions.push({ add: "empty_field", field: key, value });
+        }
 
         break;
       }
@@ -361,7 +381,7 @@ export function personAdditions(
     });
   }
 
-  return additions;
+  return { additions, replacements };
 }
 
 export function additionFields(

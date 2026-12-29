@@ -171,6 +171,10 @@ export interface PersonFilledIn extends BoundWrite {
   readonly additions: readonly PersonAddition[];
 }
 
+export interface PersonWithReplacements extends PersonFilledIn {
+  readonly replacements: readonly [PersonValue, ...PersonValue[]];
+}
+
 export const ADDITION_RESULTS = [
   "added",
   "added_not_main",
@@ -181,13 +185,17 @@ export const ADDITION_RESULTS = [
 
 export type AdditionResult = (typeof ADDITION_RESULTS)[number];
 
-export type FillInAnswer =
+export const FIELD_RESULTS = [...ADDITION_RESULTS, "replaced"] as const;
+
+export type FieldResult = (typeof FIELD_RESULTS)[number];
+
+export type FillInAnswer<Result extends FieldResult = AdditionResult> =
   | {
       readonly outcome: "answered";
       readonly bindingSaved: boolean;
       readonly fields: readonly {
         readonly field: string;
-        readonly did: AdditionResult | PersonRefusal;
+        readonly did: Result | PersonRefusal;
       }[];
     }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
@@ -302,6 +310,7 @@ export type FieldChange =
   | {
       readonly field: string;
       readonly kept: false;
+      readonly replaces?: true | undefined;
       readonly result: string;
     };
 
@@ -398,7 +407,8 @@ export type FoundWrite =
       readonly leftOut?: readonly string[] | undefined;
       readonly bindingSaved?: boolean | undefined;
       readonly requested: number;
-      readonly did: readonly (AdditionResult | PersonRefusal)[];
+      readonly fieldKeys?: readonly string[] | undefined;
+      readonly did: readonly (FieldResult | PersonRefusal)[];
     }
   | { readonly outcome: "not_written" }
   | { readonly outcome: "unknown" };
@@ -445,6 +455,9 @@ export interface ImportOwners {
     matches: readonly RestrictedMatch[],
   ) => Promise<readonly ("already_counted" | "counted")[]>;
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
+  readonly replacePersonFields: (
+    person: PersonWithReplacements,
+  ) => Promise<FillInAnswer<FieldResult>>;
   readonly fillInPerson: (person: PersonFilledIn) => Promise<FillInAnswer>;
   readonly restrictPerson: (
     person: PersonRestricted,

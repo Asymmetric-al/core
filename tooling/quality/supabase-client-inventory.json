@@ -13681,6 +13681,51 @@
     "database": "structural"
   },
   {
+    "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
+    "scope": "test",
+    "line": 125,
+    "column": 25,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
+    "scope": "test",
+    "line": 141,
+    "column": 36,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
+    "scope": "test",
+    "line": 235,
+    "column": 11,
+    "kind": "call",
+    "name": "failingOnce",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
+    "scope": "test",
+    "line": 258,
+    "column": 11,
+    "kind": "call",
+    "name": "failingOnce",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2575/replace-worker.acceptance.test.ts",
+    "scope": "test",
+    "line": 292,
+    "column": 13,
+    "kind": "call",
+    "name": "failingOnce",
+    "database": "structural"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2575/routes.acceptance.test.ts",
     "scope": "test",
     "line": 56,

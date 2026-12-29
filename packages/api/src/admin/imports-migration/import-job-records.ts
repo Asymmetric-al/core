@@ -112,6 +112,7 @@ export const changesSchema = z.array(
     z.object({
       field: z.string(),
       kept: z.literal(false),
+      replaces: z.literal(true).optional(),
       result: z.string(),
     }),
   ]),

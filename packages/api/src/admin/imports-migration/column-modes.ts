@@ -25,6 +25,16 @@ const IDENTIFYING: ReadonlySet<PeopleFieldKind> = new Set([
   "source_id",
 ]);
 
+const SINGLE_VALUES: ReadonlySet<PeopleFieldKind> = new Set([
+  "date",
+  "option",
+  "text",
+  "yes_no",
+]);
+
+export const canReplace = ({ kind, cardinality, partOf }: PeopleField) =>
+  cardinality === "single" && partOf === undefined && SINGLE_VALUES.has(kind);
+
 export const withModes = (
   columns: readonly ImportColumn[],
   modes: StoredModes,

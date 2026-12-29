@@ -63,6 +63,7 @@ const usedFieldSchema = z.object({
 });
 
 export const columnUseSchema = z.object({
+  replace: z.array(z.string().min(1)).optional(),
   fromAddressService: z.boolean(),
   fields: z.array(usedFieldSchema),
 });

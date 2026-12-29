@@ -74,6 +74,7 @@ describe("#2568 what an import can say to the owner of People", () => {
   it("is asked in one place for each port", () => {
     for (const port of [
       "fillInPerson",
+      "replacePersonFields",
       "restrictPerson",
       "addToHousehold",
       "keepOptInEvidence",

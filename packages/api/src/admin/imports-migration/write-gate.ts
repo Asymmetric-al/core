@@ -1,10 +1,18 @@
 import { z } from "zod";
 
+import { detailOf } from "./column-use";
 import type { AccessSubject } from "./data-tools-access";
 import { lockedAmong } from "./field-rights";
 import type { FieldRights } from "./field-rights";
-import { ADDITION_RESULTS, PERSON_REFUSALS } from "./import-owners";
-import type { FoundWrite, ImportOwners } from "./import-owners";
+import type { ImportChunkRows } from "./import-job-records";
+import { FIELD_RESULTS, PERSON_REFUSALS } from "./import-owners";
+import type {
+  FoundWrite,
+  ImportOwners,
+  PersonFilledIn,
+  PersonValue,
+} from "./import-owners";
+import { personChanges } from "./row-writes";
 
 export type GateOwners = FieldRights & Pick<ImportOwners, "writesOf">;
 
@@ -37,18 +45,140 @@ export const foundWrites: z.ZodType<readonly FoundWrite[]> = z.array(
       personId: z.guid(),
       leftOut: leftOutOnAdd,
       requested: z.int().nonnegative(),
+      fieldKeys: z.array(z.string()).optional(),
       bindingSaved: z.boolean().optional(),
-      did: z.array(z.enum([...ADDITION_RESULTS, ...PERSON_REFUSALS])),
+      did: z.array(z.enum([...FIELD_RESULTS, ...PERSON_REFUSALS])),
     }),
     z.object({ outcome: z.literal("not_written") }),
     z.object({ outcome: z.literal("unknown") }),
   ]),
 );
 
+interface RequestedFields {
+  readonly additions: PersonFilledIn["additions"];
+  readonly replacements: readonly PersonValue[];
+}
+
+interface ReviewedReplacements extends RequestedFields {
+  readonly identity: string;
+  readonly withdrawn: ReadonlyMap<string, boolean>;
+}
+
+export function reviewedReplacements(
+  { use, lost_fields: lost, confirmed_on: today }: ImportChunkRows,
+  row: ImportChunkRows["rows"][number],
+  identity: string,
+): ReviewedReplacements | undefined {
+  const { replace = [] } = use;
+
+  if (row.planned === "new" || replace.length === 0) {
+    return undefined;
+  }
+
+  const withdrawn = new Map<string, boolean>();
+
+  for (const field of use.fields) {
+    if (
+      !lost.includes(field.key) ||
+      !row.withheld_changes.includes(field.key)
+    ) {
+      continue;
+    }
+
+    const address = field.kind === "address" || field.kind === "postal_code";
+
+    withdrawn.set(
+      address ? detailOf(field) : field.key,
+      replace.includes(field.key),
+    );
+  }
+
+  const { additions, replacements } = personChanges(
+    use,
+    row.effects,
+    row.changes,
+    today,
+  );
+
+  return {
+    identity,
+    additions,
+    replacements: replacements.filter(({ field }) => replace.includes(field)),
+    withdrawn,
+  };
+}
+
+export function matchesRequest(
+  { additions, replacements }: RequestedFields,
+  fieldKeys: readonly string[],
+  did: Written["did"],
+  withdrawn?: ReadonlyMap<string, boolean>,
+): boolean {
+  if (fieldKeys.length !== did.length) {
+    return false;
+  }
+
+  const due = new Map<string, number>();
+
+  for (const { field } of [...additions, ...replacements]) {
+    due.set(field, (due.get(field) ?? 0) + 1);
+  }
+
+  const replacing = new Set(replacements.map(({ field }) => field));
+
+  for (const [index, field] of fieldKeys.entries()) {
+    const result = did[index];
+    const count = due.get(field);
+
+    if (count === undefined) {
+      if (
+        !withdrawn?.has(field) ||
+        (result === "replaced" && !withdrawn.get(field))
+      ) {
+        return false;
+      }
+
+      continue;
+    }
+
+    const added =
+      result === "added" ||
+      result === "added_not_main" ||
+      result === "added_not_current";
+
+    if (replacing.has(field) ? added : result === "replaced") {
+      return false;
+    }
+
+    if (count === 1) {
+      due.delete(field);
+    } else {
+      due.set(field, count - 1);
+    }
+  }
+
+  return due.size === 0;
+}
+
+export function receiptFits(
+  { did, fieldKeys }: Written,
+  identity: string,
+  reviewed?: ReviewedReplacements,
+): boolean {
+  if (!reviewed || reviewed.identity !== identity) {
+    return !did.includes("replaced");
+  }
+
+  return fieldKeys
+    ? matchesRequest(reviewed, fieldKeys, did, reviewed.withdrawn)
+    : reviewed.replacements.length === 0 && !did.includes("replaced");
+}
+
 export async function writtenAmong(
   owners: Pick<ImportOwners, "writesOf">,
   question: { readonly actingPerson: AccessSubject; readonly importId: string },
   identities: readonly string[],
+  reviewed?: ReviewedReplacements,
 ): Promise<KnownWrites> {
   const answers = foundWrites.parse(
     await owners.writesOf({ ...question, identities }),
@@ -57,10 +187,11 @@ export async function writtenAmong(
   if (
     answers.length !== identities.length ||
     answers.some(
-      (answer) =>
+      (answer, index) =>
         answer.outcome === "unknown" ||
         (answer.outcome === "written" &&
-          answer.did.length !== answer.requested),
+          (answer.did.length !== answer.requested ||
+            !receiptFits(answer, identities[index] ?? "", reviewed))),
     )
   ) {
     throw new Error("temporarily_unavailable");
@@ -84,6 +215,7 @@ export const createWriteGate =
     },
     known: KnownWrites | undefined,
     isProtected: boolean,
+    reviewed?: ReviewedReplacements,
   ): WriteGate =>
   async ({ identity, fields, write }) => {
     const earlier = known?.get(identity);
@@ -106,9 +238,9 @@ export const createWriteGate =
       return { by: "owner", answer: await write() };
     }
 
-    const found = (await writtenAmong(owners, question, [identity])).get(
-      identity,
-    );
+    const found = (
+      await writtenAmong(owners, question, [identity], reviewed)
+    ).get(identity);
 
     return found === undefined
       ? { by: "right_ended", locked: locked.map(({ key }) => key) }
