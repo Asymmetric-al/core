@@ -1,25 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
-import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
-import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
 import { HOSTED_DEFAULTS } from "../issue-2674/privileges-harness";
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "../issue-2678/harness";
+import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
 import {
-  commitImportRpc,
   issueImportUploadRpc,
-  readImportBatchRpc,
-  reverseImportChunkRpc,
-  reverseImportRpc,
   seedImportWorld,
-  stageImportChunkRpc,
-  startImportDryRunRpc,
 } from "../issue-2686/wp13-0-harness";
-import { applyUntilSettled, claimFor, ok } from "../issue-2686/wp13-3-harness";
-import { blockedOrSettled, tx } from "../shared/postgres";
+import { ok } from "../issue-2686/wp13-3-harness";
+import { tx } from "../shared/postgres";
 import {
   denied,
   donor,
@@ -30,156 +20,52 @@ import {
   setKind,
   worker,
 } from "./harness";
+import {
+  createPrivateDatabase,
+  disable,
+  down,
+  enable,
+  files,
+  fill,
+  importBindings,
+  importFacts,
+  reverseWholeImport,
+  stageAndCommitImport,
+} from "./private-db";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies the database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const migrations = readdirSync("supabase/migrations")
-  .filter((f) => /^\d{14}_.*\.sql$/.test(f))
-  .sort();
-
-const files = migrations.filter((f) =>
-  /_al570_(?:party_kind(?:_index)?|households_and_organizations)\.sql$/.test(f),
-);
-
-const down = files.toReversed().map((f) => `rollback_${f}`);
-const fill = "select * from private.fill_party_kinds($1,$2)";
-
-const disable = `alter table public.donors disable trigger donors_record_party_kind;
-  alter table private.import_bindings disable trigger import_bindings_record_party_kind;
-  alter table public.missionaries disable trigger missionaries_record_party_kind`;
-
-const enable = `alter table public.donors enable trigger donors_record_party_kind;
-  alter table private.import_bindings enable trigger import_bindings_record_party_kind;
-  alter table public.missionaries enable trigger missionaries_record_party_kind`;
-
 describe.skipIf(!ADMIN_URL)(
   "AL-570 migration, undo, concurrent writers and fill on a private database",
   () => {
-    const database = `acc570_${randomUUID().replaceAll("-", "")}`;
-    const admin = new Client({ connectionString: ADMIN_URL });
-    let db: Client;
-    let url: string;
-    let tenant: string;
+    const env = createPrivateDatabase();
 
-    function replay(names: string[], bootstrap = false) {
-      const { connection, env } = psqlConnection(url);
+    beforeAll(() => env.open(), 150_000);
 
-      const input = names
-        .map((name) => {
-          const include = `\\i supabase/migrations/${name}\n`;
-
-          return name.endsWith("_foundation_1_schema.sql")
-            ? `begin;\n${include}commit;\n`
-            : `${include}reset role; discard all;\n`;
-        })
-        .join("");
-
-      const result = spawnSync(
-        process.env.PSQL_BIN || "psql",
-        [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-        {
-          env,
-          encoding: "utf-8",
-          input:
-            (bootstrap
-              ? "\\i scripts/sql/supabase-compat-bootstrap.sql\n"
-              : "") + input,
-          stdio: ["pipe", "ignore", "pipe"],
-          timeout: 120_000,
-          maxBuffer: 8_000_000,
-        },
-      );
-
-      return { status: result.status, error: result.stderr?.slice(-600) };
-    }
-
-    function apply(names: string[], bootstrap = false) {
-      const result = replay(names, bootstrap);
-      expect(result.status, result.error).toBe(0);
-    }
-
-    async function catalog() {
-      return (
-        await db.query<{ entry: string }>(`with tables as (
-      select oid,relname,relacl,relrowsecurity,relforcerowsecurity from pg_class where relnamespace='public'::regnamespace
-        and relname in ('parties','missionaries','donors','donations','households','household_members','org_profiles','org_contacts')
-    )
-    select entry from (
-      select concat(relname,relacl,relrowsecurity,relforcerowsecurity) entry from tables
-      union all select concat(relname,attname,atttypid::regtype,attnotnull,attacl,attgenerated,pg_get_expr(adbin,adrelid))
-        from tables t join pg_attribute a on attrelid=t.oid left join pg_attrdef d on adrelid=t.oid and adnum=attnum where attnum>0 and not attisdropped
-      union all select concat(relname,conname,pg_get_constraintdef(c.oid),convalidated) from tables t join pg_constraint c on conrelid=t.oid
-      union all select pg_get_indexdef(indexrelid) from tables join pg_index on indrelid=oid
-      union all select pg_get_triggerdef(g.oid) from tables t join pg_trigger g on tgrelid=t.oid where not tgisinternal
-      union all select p::text from pg_policies p join tables t on tablename=t.relname where schemaname='public'
-      union all select concat(pg_get_functiondef(p.oid),proacl) from pg_proc p where proname like '%party_kind%' or proname in ('household_members_no_overlap','import_states_individual')
-      union all select pg_get_triggerdef(oid) from pg_trigger where tgrelid='private.import_bindings'::regclass and not tgisinternal
-      union all select concat(record_type,field_key,surface,visible,editable,exportable,sensitivity_category) from field_policies where record_type in(select relname from tables)
-      union all select typname from pg_type where typtype='e'
-    ) entries order by entry collate "C"`)
-      ).rows;
-    }
-
-    let baseline: unknown;
-
-    beforeAll(async () => {
-      await admin.connect();
-      await admin.query(`create database ${database} template template0`);
-      const target = new URL(ADMIN_URL);
-      target.pathname = `/${database}`;
-      url = target.toString();
-      db = new Client({ connectionString: url });
-      await db.connect();
-      apply(
-        migrations.filter((f) => !files[0] || f < files[0]),
-        true,
-      );
-      baseline = await catalog();
-      apply(files);
-      tenant = randomUUID();
-      await db.query(
-        "insert into tenants(id,name,slug) values($1,'Example','example570')",
-        [tenant],
-      );
-      await db.query(
-        "insert into legal_entities(tenant_id,name,country_code,currency,legal_name) values($1,'Example','US','usd','Example')",
-        [tenant],
-      );
-    }, 150_000);
-
-    afterAll(async () => {
-      await db?.end();
-      await admin.query(`drop database if exists ${database} with (force)`);
-      await admin.end();
-    });
+    afterAll(() => env.close());
 
     it("restores both catalogs, including donation keys, enum inventory, grants and policies, and fails a duplicate apply without changing anything", async () => {
+      const { db, tenant } = env;
       expect(files).toHaveLength(3);
-      const before = await catalog();
+      const before = await env.catalog();
       const id = await party(db, null, tenant);
       await db.query(donor, [tenant, id, "Church", null]);
-      expect(replay(files).status).toBe(3);
-      expect(replay(files.slice(-1)).status).toBe(3);
-      await expect(catalog()).resolves.toEqual(before);
-      apply(down);
-      await expect(catalog()).resolves.toEqual(baseline);
+      expect(env.replay(files).status).toBe(3);
+      expect(env.replay(files.slice(-1)).status).toBe(3);
+      await expect(env.catalog()).resolves.toEqual(before);
+      env.apply(down);
+      await expect(env.catalog()).resolves.toEqual(env.baseline);
       await db.query("delete from public.donors where party_id=$1", [id]);
       await db.query("delete from public.parties where id=$1", [id]);
       await db.query(readFileSync(HOSTED_DEFAULTS, "utf-8"));
       await db.query(`alter default privileges grant all on tables to public,tenant_guard;
         alter default privileges in schema private grant execute on functions to public,anon,authenticated,service_role,tenant_guard`);
-      apply(files.slice(0, 2));
-      apply(files.slice(1));
-      await expect(catalog()).resolves.toEqual(before);
+      env.apply(files.slice(0, 2));
+      env.apply(files.slice(1));
+      await expect(env.catalog()).resolves.toEqual(before);
     });
-
-    function refuses(word: string) {
-      const result = replay(down);
-      expect(result.status).toBe(3);
-      expect(result.error).toContain(word);
-    }
 
     it.each([
       "ein='123456789'",
@@ -188,10 +74,11 @@ describe.skipIf(!ADMIN_URL)(
     ])(
       "keeps a profile that the fill cannot restore because of %s",
       async (change) => {
+        const { db, tenant } = env;
         const id = await party(db, null, tenant);
         await db.query(donor, [tenant, id, "Church", null]);
         await db.query(`update org_profiles set ${change} where id=$1`, [id]);
-        refuses("profile");
+        env.refuses("profile");
         expect(
           (
             await db.query(
@@ -208,6 +95,7 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("stops rollback when a creation receipt names an organization", async () => {
+      const { db, tenant } = env;
       const id = await party(db, null, tenant);
       await db.query(donor, [tenant, id, "Organization", null]);
       await db.query(
@@ -215,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
           values ($1,'crm/' || gen_random_uuid(),repeat('a',64),$2)`,
         [tenant, id],
       );
-      refuses("A creation receipt names an organization");
+      env.refuses("A creation receipt names an organization");
       await expect(kindOf(db, id)).resolves.toMatchObject([
         { party_kind: "org", party_kind_source: "donor_type" },
       ]);
@@ -225,20 +113,43 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    it("stops rollback when a donor type edit protects an unknown party", async () => {
+      const { db, tenant } = env;
+      const id = await party(db, null, tenant);
+      await db.query(
+        "insert into public.donors(tenant_id,party_id) values($1,$2)",
+        [tenant, id],
+      );
+      await db.query(
+        "update public.donors set type='church' where party_id=$1",
+        [id],
+      );
+      env.refuses(
+        "A donor type or party edit prevents rebuilding unknown party kinds",
+      );
+      await expect(kindOf(db, id)).resolves.toMatchObject([
+        { party_kind: null, party_kind_source: null },
+      ]);
+      await db.query("delete from public.donors where party_id=$1", [id]);
+      await db.query("delete from public.parties where id=$1", [id]);
+    });
+
     it("keeps a staff decision even without a relationship", async () => {
+      const { db, tenant } = env;
       const id = await party(db, "person", tenant);
-      refuses("Staff");
+      env.refuses("Staff");
       await expect(kindOf(db, id)).resolves.toMatchObject([
         { party_kind: "person", party_kind_source: "staff" },
       ]);
     });
 
     it("stops rollback for households, members and contacts without losing a row", async () => {
+      const { db, tenant } = env;
       const home = await household(db, tenant);
       const person = await party(db, "person", tenant);
       const org = await party(db, "org", tenant);
 
-      refuses("household");
+      env.refuses("household");
       await db.query(joinHousehold, [
         tenant,
         home,
@@ -247,7 +158,7 @@ describe.skipIf(!ADMIN_URL)(
         null,
         null,
       ]);
-      refuses("member");
+      env.refuses("member");
       await db.query("delete from household_members where household_id=$1", [
         home,
       ]);
@@ -260,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into org_contacts(tenant_id,org_party_id,contact_party_id) values($1,$2,$3)",
         [tenant, org, person],
       );
-      refuses("contact");
+      env.refuses("contact");
       expect(
         (
           await db.query("select 1 from org_contacts where org_party_id=$1", [
@@ -270,48 +181,15 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe(1);
     });
 
-    async function race<T, U>(
-      hold: () => Promise<T>,
-      wait: (other: Client) => Promise<U>,
-    ) {
-      const other = new Client({ connectionString: url });
-      await other.connect();
-
-      try {
-        const holder = await backendPid(db);
-        const waiter = await backendPid(other);
-        await db.query("begin");
-        await hold();
-
-        const settle = async () => {
-          try {
-            return { value: await wait(other) };
-          } catch (error) {
-            return { error };
-          }
-        };
-
-        const attempt = settle();
-        const blocked = await blockedOrSettled(db, attempt, waiter, holder);
-        await db.query("commit");
-        const answer = await attempt;
-        expect(blocked, "the second writer must wait for the first").toBe(true);
-
-        return answer;
-      } finally {
-        await db.query("rollback");
-        await other.end();
-      }
-    }
-
     it.each([true, false])(
       "serializes worker versus organization, worker first %s",
       async (first) => {
+        const { db, tenant } = env;
         const id = await party(db, null, tenant);
         const ministry = (c: Client) => c.query(worker, [id, tenant]);
         const organization = (c: Client) => c.query(setKind, [id, "org"]);
 
-        const outcome = await race(
+        const outcome = await env.race(
           () => (first ? ministry(db) : organization(db)),
           first ? organization : ministry,
         );
@@ -328,11 +206,12 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("the worker foreign key alone blocks a change of kind until the guard can see the new worker", async () => {
+      const { db, tenant } = env;
       const id = await party(db, null, tenant);
       await db.query(disable);
 
       try {
-        const outcome = await race(
+        const outcome = await env.race(
           () => db.query(worker, [id, tenant]),
           (other) => other.query(setKind, [id, "org"]),
         );
@@ -351,6 +230,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("locks a member across households even for two overlapping closed intervals", async () => {
+      const { db, tenant } = env;
       const one = await household(db, tenant);
       const two = await household(db, tenant);
       const id = await party(db, "person", tenant);
@@ -366,7 +246,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
       await expect(
-        race(
+        env.race(
           () => insert(db, one),
           (other) => insert(other, two),
         ),
@@ -382,6 +262,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("refuses a repeatable-read writer whose snapshot misses an overlapping open membership", async () => {
+      const { db, tenant, url } = env;
       const one = await household(db, tenant);
       const two = await household(db, tenant);
       const member = await party(db, "person", tenant);
@@ -420,6 +301,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("bounds each fill, gives workers precedence and only counts a concurrent fill once", async () => {
+      const { db, tenant } = env;
       const id = await party(db, null, tenant);
       await db.query(disable);
 
@@ -435,7 +317,7 @@ describe.skipIf(!ADMIN_URL)(
           { filled: 1 },
         ]);
 
-      const other = await race(first, (c) => c.query(fill, [null, 100]));
+      const other = await env.race(first, (c) => c.query(fill, [null, 100]));
       expect(other).toMatchObject({ value: { rows: [{ filled: 0 }] } });
       await expect(kindOf(db, id)).resolves.toMatchObject([
         { party_kind: "person", party_kind_source: "ministry" },
@@ -445,74 +327,15 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([]);
     });
 
-    async function attemptJob(
-      args: string[] = [],
-      release?: () => Promise<void>,
-    ) {
-      const child = spawn(
-        process.execPath,
-        ["scripts/db/fill-party-kinds.mjs", ...args],
-        {
-          env: { ...process.env, BACKFILL_DATABASE_URL: url },
-          timeout: 30_000,
-        },
-      );
-
-      let stdout = "";
-      let stderr = "";
-      let released: Promise<void> | undefined;
-      child.stdout.setEncoding("utf-8").on("data", (chunk: string) => {
-        stdout += chunk;
-      });
-      child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
-        stderr += chunk;
-
-        if (stderr.includes("retry") && !released) {
-          released = release?.();
-        }
-      });
-      await once(child, "close");
-      await released;
-
-      return {
-        status: child.exitCode,
-        stderr: stderr.trim(),
-        lines: stdout.trim().split("\n"),
-      };
-    }
-
-    async function runJob() {
-      const out = await attemptJob();
-      expect(out.status, out.stderr).toBe(0);
-
-      return out.lines;
-    }
-
-    async function legacyOrganizations() {
-      await db.query(disable);
-      const ids: string[] = [];
-
-      try {
-        for (const type of ["church", "Foundation", "Organization"]) {
-          const id = await party(db, null, tenant);
-          ids.push(id);
-          await db.query(donor, [tenant, id, type, " Secret legal name "]);
-        }
-      } finally {
-        await db.query(enable);
-      }
-
-      return ids.toSorted();
-    }
-
     it("prints only counts and IDs, defaults to one record per transaction, and stops immediately on an empty rerun", async () => {
-      const ids = await legacyOrganizations();
-      const result = await runJob();
+      const { db } = env;
+      const ids = await env.legacyOrganizations();
+      const result = await env.runJob();
       expect(result).toEqual([
         ...ids.map((id) => `through=${id} read=1 filled=1 skipped=0 refused=0`),
         "read=3 filled=3 skipped=0 refused=0",
       ]);
-      await expect(runJob()).resolves.toEqual([
+      await expect(env.runJob()).resolves.toEqual([
         "read=0 filled=0 skipped=0 refused=0",
       ]);
       expect(
@@ -538,7 +361,8 @@ describe.skipIf(!ADMIN_URL)(
     const shortWait = ["--lock-timeout", "50"];
 
     it("retries the same batch after a lock timeout and finishes when the holder lets go", async () => {
-      const [first, locked] = await legacyOrganizations();
+      const { db } = env;
+      const [first, locked] = await env.legacyOrganizations();
       await db.query("begin");
 
       try {
@@ -546,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
           locked,
         ]);
 
-        const out = await attemptJob(shortWait, async () => {
+        const out = await env.attemptJob(shortWait, async () => {
           await db.query("commit");
         });
 
@@ -559,12 +383,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("reports only SQLSTATE and the last commit when retries run out, then finishes the rest on rerun", async () => {
-      const [first, locked] = await legacyOrganizations();
+      const { db } = env;
+      const [first, locked] = await env.legacyOrganizations();
       await tx(db, async () => {
         await db.query("select 1 from parties where id=$1 for update", [
           locked,
         ]);
-        const out = await attemptJob([...shortWait, "--max-retries", "2"]);
+        const out = await env.attemptJob([...shortWait, "--max-retries", "2"]);
         expect(out).toEqual({
           status: 1,
           lines: [`through=${first} read=1 filled=1 skipped=0 refused=0`],
@@ -575,13 +400,14 @@ describe.skipIf(!ADMIN_URL)(
           ].join("\n"),
         });
       });
-      expect((await runJob()).at(-1)).toBe(
+      expect((await env.runJob()).at(-1)).toBe(
         "read=2 filled=2 skipped=0 refused=0",
       );
     });
 
     it("aborts the whole batch on a foreign key violation in the middle and reports its SQLSTATE", async () => {
-      const ids = await legacyOrganizations();
+      const { db } = env;
+      const ids = await env.legacyOrganizations();
       await db.query(
         "create table private.allowed_profiles(id uuid primary key)",
       );
@@ -598,7 +424,7 @@ describe.skipIf(!ADMIN_URL)(
           code: "23503",
           constraint: "allowed_profile_fk",
         });
-        await expect(attemptJob(["--batch-size", "3"])).resolves.toEqual({
+        await expect(env.attemptJob(["--batch-size", "3"])).resolves.toEqual({
           status: 1,
           stderr: "SQLSTATE=23503 after=start stopped",
           lines: [""],
@@ -617,13 +443,14 @@ describe.skipIf(!ADMIN_URL)(
           drop table private.allowed_profiles`);
       }
 
-      expect((await runJob()).at(-1)).toBe(
+      expect((await env.runJob()).at(-1)).toBe(
         "read=3 filled=3 skipped=0 refused=0",
       );
     });
 
     it("retries the same batch after a deadlock and a serialization failure", async () => {
-      await legacyOrganizations();
+      const { db } = env;
+      await env.legacyOrganizations();
       await db.query(`create sequence private.fill_attempt;
         create function private.fail_two_fill_attempts() returns trigger language plpgsql as $$
         begin
@@ -638,7 +465,7 @@ describe.skipIf(!ADMIN_URL)(
           for each row execute function private.fail_two_fill_attempts()`);
 
       try {
-        const out = await attemptJob([
+        const out = await env.attemptJob([
           "--batch-size",
           "3",
           "--max-retries",
@@ -659,7 +486,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("counts a record that an existing check refuses and continues to the next record", async () => {
-      const ids = await legacyOrganizations();
+      const { db } = env;
+      const ids = await env.legacyOrganizations();
       const refused = ids[1];
       await db.query("alter table parties disable trigger parties_alias_check");
 
@@ -688,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect((await snapshot()).rows).toEqual(before.rows);
       });
-      const out = await attemptJob();
+      const out = await env.attemptJob();
       expect(out).toEqual({
         status: 1,
         stderr: "",
@@ -716,7 +544,7 @@ describe.skipIf(!ADMIN_URL)(
         "update parties set security_level='standard' where id=$1",
         [refused],
       );
-      expect((await runJob()).at(-1)).toBe(
+      expect((await env.runJob()).at(-1)).toBe(
         "read=1 filled=1 skipped=0 refused=0",
       );
     });
@@ -724,6 +552,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["insert", "touched", "archived"])(
       "keeps the original WP13 donor default unknown on %s",
       async (step) => {
+        const { db } = env;
         const { A } = await seedImportWorld(db);
 
         const { batch_id } = ok(
@@ -823,91 +652,13 @@ describe.skipIf(!ADMIN_URL)(
     it.each([false, true])(
       "reverses a whole import without touching a binding, including before the triggers existed %s",
       async (legacy) => {
-        const { A } = await seedImportWorld(db);
-        const source = "legacy-crm";
+        const { db } = env;
 
-        const people = [
-          {
-            kind: "worker",
-            source,
-            external_id: "worker",
-            legal_name: "Fixture",
-            legal_entity_id: A.entity,
-          },
-          ...[
-            "individual",
-            "church",
-            "foundation",
-            "organization",
-            undefined,
-          ].map((type) => ({
-            kind: "donor",
-            source,
-            external_id: type ?? "unknown",
-            name: "Test",
-            type,
-          })),
-        ];
-
-        const { batch_id } = ok(
-          await issueImportUploadRpc(db, A.admin, {
-            p_source: source,
-            p_request_id: randomUUID(),
-          }),
+        const { A, batch_id, people } = await stageAndCommitImport(
+          db,
+          "legacy-crm",
+          legacy,
         );
-
-        ok(await startImportDryRunRpc(db, A.admin, { p_batch_id: batch_id }));
-
-        const bytes = Buffer.from(
-          people.map((row) => `${JSON.stringify(row)}\n`).join(""),
-        );
-
-        ok(
-          await stageImportChunkRpc(
-            db,
-            parseImportChunk(await claimFor(db, "validate", batch_id), {
-              bytes,
-              eof: true,
-            }),
-          ),
-        );
-
-        const ready = ok(
-          await readImportBatchRpc(db, A.admin, {
-            p_batch_id: batch_id,
-            p_after: 0,
-          }),
-        );
-
-        expect(ready).toMatchObject({ state: "ready", errors: [] });
-        ok(
-          await commitImportRpc(db, A.admin, {
-            p_batch_id: batch_id,
-            p_digest: ready.digest,
-            p_expected: ready.expected,
-            p_reason: "Checked the file",
-          }),
-        );
-
-        if (legacy) {
-          await db.query(disable);
-        }
-
-        try {
-          const { ticks } = await applyUntilSettled(db, batch_id);
-          expect(ticks.map(ok).at(-1)?.state).toBe("committed");
-        } finally {
-          await db.query(enable);
-        }
-
-        const facts = async () =>
-          (
-            await db.query<Record<string, string | null>>(
-              `select b.external_id,p.party_kind,p.party_kind_source,o.org_type from private.import_bindings b
-      join parties p on p.id=b.party_id left join org_profiles o on o.id=p.id where b.batch_id=$1 order by b.external_id`,
-              [batch_id],
-            )
-          ).rows;
 
         const expected = [
           ["church", "org", "import", "church"],
@@ -918,7 +669,7 @@ describe.skipIf(!ADMIN_URL)(
           ["worker", "person", "ministry", null],
         ];
 
-        await expect(facts()).resolves.toEqual(
+        await expect(importFacts(db, batch_id)).resolves.toEqual(
           expected.map(([external_id, kind, sourceKind, type]) => ({
             external_id,
             party_kind: legacy ? null : kind,
@@ -943,6 +694,37 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         });
         await tx(db, async () => {
+          const other = await party(db, null, A.tenant);
+
+          const moved = await db.query(
+            "update public.donors set party_id=$2 where import_batch_id=$1 and type='church'",
+            [batch_id, other],
+          );
+
+          expect(moved.rowCount).toBe(1);
+          await db.query(fill, [null, 1000]);
+          await expect(kindOf(db, other)).resolves.toMatchObject([
+            { party_kind: null, party_kind_source: null },
+          ]);
+        });
+        await tx(db, async () => {
+          const edited = await db.query(
+            "update public.donors set type='church' where import_batch_id=$1 and type is null",
+            [batch_id],
+          );
+
+          expect(edited.rowCount).toBe(1);
+          await db.query(fill, [null, 1000]);
+          expect(
+            (await importFacts(db, batch_id)).find(
+              (row) => row.external_id === "unknown",
+            ),
+          ).toMatchObject({
+            party_kind: null,
+            party_kind_source: null,
+          });
+        });
+        await tx(db, async () => {
           await db.query(
             "update private.import_batches set purge_at=now()-interval '1 day' where id=$1",
             [batch_id],
@@ -962,7 +744,9 @@ describe.skipIf(!ADMIN_URL)(
             { filled: 0, skipped: legacy ? 5 : 1 },
           ]);
           expect(
-            (await facts()).find((row) => row.external_id === "individual"),
+            (await importFacts(db, batch_id)).find(
+              (row) => row.external_id === "individual",
+            ),
           ).toMatchObject({
             party_kind: legacy ? null : "person",
             party_kind_source: legacy ? null : "import",
@@ -980,15 +764,7 @@ describe.skipIf(!ADMIN_URL)(
           expect((await db.query(fill, [null, 1000])).rows).toEqual(result);
         });
 
-        const bindings = async () =>
-          (
-            await db.query<{ touched: boolean; archived: boolean }>(
-              "select touched_at is not null touched,archived_at is not null archived from private.import_bindings where batch_id=$1",
-              [batch_id],
-            )
-          ).rows;
-
-        expect((await runJob()).at(-1)).toMatch(
+        expect((await env.runJob()).at(-1)).toMatch(
           legacy
             ? /^read=\d+ filled=0 skipped=6 refused=0$/
             : /^read=\d+ filled=0 skipped=1 refused=0$/,
@@ -1000,7 +776,7 @@ describe.skipIf(!ADMIN_URL)(
             [batch_id],
           );
           expect(
-            (await bindings()).filter((b) => b.touched),
+            (await importBindings(db, batch_id)).filter((b) => b.touched),
             "editing an imported profile counts as use",
           ).toHaveLength(legacy ? 0 : 1);
         });
@@ -1013,45 +789,22 @@ describe.skipIf(!ADMIN_URL)(
               where o.batch_id=$1 and o.external_id='church' and p.external_id='individual'`;
 
           await db.query(use, [batch_id]);
-          expect((await bindings()).filter((b) => b.touched)).toHaveLength(
-            legacy ? 4 : 2,
-          );
+          expect(
+            (await importBindings(db, batch_id)).filter((b) => b.touched),
+          ).toHaveLength(legacy ? 4 : 2);
           expect((await db.query(fill, [null, 1000])).rows).toMatchObject([
             legacy ? { filled: 4, skipped: 2 } : { filled: 0, skipped: 1 },
           ]);
         });
 
-        await expect(bindings()).resolves.toEqual(
+        await expect(importBindings(db, batch_id)).resolves.toEqual(
           people.map(() => ({ touched: false, archived: false })),
         );
-        ok(
-          await reverseImportRpc(db, A.admin, {
-            p_batch_id: batch_id,
-            p_action: "reverse",
-            p_reason: "Wrong file",
-          }),
-        );
-        let state = "reversing";
-
-        for (
-          let i = 0;
-          i < people.length + 1 && state === "reversing";
-          i += 1
-        ) {
-          const claim = await claimFor(db, "reverse", batch_id);
-          state = ok(
-            await reverseImportChunkRpc(db, {
-              p_batch_id: batch_id,
-              p_attempt: claim.attempt,
-            }),
-          ).state;
-        }
-
-        expect(state).toBe("reversed");
+        await reverseWholeImport(db, A.admin, batch_id, people.length);
         expect((await db.query(fill, [null, 1000])).rows).toMatchObject([
           { filled: legacy ? 5 : 0, skipped: 0, refused: 0 },
         ]);
-        await expect(facts()).resolves.toEqual(
+        await expect(importFacts(db, batch_id)).resolves.toEqual(
           expected.map(
             ([external_id, party_kind, party_kind_source, org_type]) => ({
               external_id,
@@ -1096,7 +849,7 @@ describe.skipIf(!ADMIN_URL)(
             [A.tenant, org, person],
           );
         });
-        await expect(bindings()).resolves.toEqual(
+        await expect(importBindings(db, batch_id)).resolves.toEqual(
           people.map(() => ({ touched: false, archived: true })),
         );
       },

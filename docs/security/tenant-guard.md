@@ -461,13 +461,16 @@ prevents deleting a documented kind.
 - `parties_guard_party_kind` calls `private.guard_party_kind` before an update.
   The three-column unique key makes a kind change conflict with concurrent
   foreign keys to the party.
-- `missionaries_record_party_kind` and `donors_record_party_kind` call
-  `private.record_worker_party_kind` and `private.record_donor_party_kind` on
-  insert and on a change of party.
+- `missionaries_record_party_kind` calls `private.record_worker_party_kind` on
+  insert and on a change of party. `donors_record_party_kind` calls
+  `private.record_donor_party_kind` on insert and on a change of party or donor
+  type, recording later type or party changes in
+  `private.party_kind_donor_exclusions` (forced RLS, deny-by-default, owner
+  access only) so `private.fill_party_kinds` ignores them.
 - `import_bindings_record_party_kind` calls `private.record_import_party_kind`
   before inserting a donor binding. It and `private.fill_party_kinds` use
-  `private.import_states_individual` to verify the sealed row against the
-  donor and binding. The three writer triggers use owner rights to call
+  `private.import_donor_type` to verify the sealed row against the donor and
+  binding. The three writer triggers use owner rights to call
   `private.record_party_kind`. The owner runs the fill for existing rows.
 - `household_members_no_overlap` calls `private.household_members_no_overlap`
   and locks the tenant and member through the transaction before checking

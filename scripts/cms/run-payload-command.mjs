@@ -213,7 +213,7 @@ if (
       throw new Error("CMS catalog gate failed");
     }
 
-    console.log(
+    console.error(
       `PASS: CMS catalog gate checked ${rows.filter((row) => row.kind === "table").length} tables.`,
     );
   } catch (error) {

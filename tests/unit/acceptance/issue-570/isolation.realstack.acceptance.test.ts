@@ -223,7 +223,7 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
       "record_party_kind",
       "record_worker_party_kind",
       "record_donor_party_kind",
-      "import_states_individual",
+      "import_donor_type",
       "record_import_party_kind",
       "household_members_no_overlap",
       "fill_party_kinds",
@@ -248,6 +248,22 @@ describe.skipIf(!ADMIN_URL)("AL-570 party schema and isolation", () => {
         proacl: "{postgres=X/postgres}",
       })),
     );
+    expect(
+      (
+        await db.query(
+          `select relrowsecurity,relforcerowsecurity,relacl::text acl,
+          (select count(*)::int from pg_policies where schemaname='private' and tablename='party_kind_donor_exclusions') policies
+          from pg_class where oid='private.party_kind_donor_exclusions'::regclass`,
+        )
+      ).rows,
+    ).toEqual([
+      {
+        relrowsecurity: true,
+        relforcerowsecurity: true,
+        acl: "{postgres=arwdDxtm/postgres}",
+        policies: 0,
+      },
+    ]);
   });
 
   it("seeds both organizations, ten organization donors, two unknown individual donors, one worker donor and three staff decisions", async () => {

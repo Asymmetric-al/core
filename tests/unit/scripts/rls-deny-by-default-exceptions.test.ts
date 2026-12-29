@@ -101,7 +101,13 @@ const AL_2266_TABLES = new Set([
   "private.workflow_mail_outcomes",
 ]);
 
+const AL_570_TABLES = new Set(["private.party_kind_donor_exclusions"]);
+
 function reviewer(table: string) {
+  if (AL_570_TABLES.has(table)) {
+    return /^AL-570 party-kind fill review, 2026-12-29$/;
+  }
+
   if (AL_2266_TABLES.has(table)) {
     return /^AL-2266 database security review, 2026-12-28$/;
   }
@@ -250,7 +256,9 @@ describe(LIST, () => {
             /VIEW\s+tenant_guard\.mail_gateway_anchors\b/i.test(migrationSql);
         } else if (
           routine &&
-          (routine[3] === "DEFINER" || AL_2266_TABLES.has(e.table))
+          (routine[3] === "DEFINER" ||
+            AL_2266_TABLES.has(e.table) ||
+            AL_570_TABLES.has(e.table))
         ) {
           ok = new RegExp(
             `FUNCTION\\s+${routine[1]}\\.${routine[2]}\\s*\\(`,

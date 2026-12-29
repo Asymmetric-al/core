@@ -13,7 +13,7 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 LOCK TABLE public.parties, public.households, public.household_members,
-  public.org_profiles, public.org_contacts IN ACCESS EXCLUSIVE MODE;
+  public.org_profiles, public.org_contacts, private.party_kind_donor_exclusions IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 BEGIN
@@ -42,6 +42,16 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'An organization profile holds data the fill cannot restore. Repair forward.' USING ERRCODE = '55000';
   END IF;
+  IF EXISTS (
+    SELECT FROM private.party_kind_donor_exclusions e
+      JOIN public.donors d ON (d.tenant_id, d.id) = (e.tenant_id, e.donor_id)
+      JOIN public.parties p ON (p.tenant_id, p.id) = (d.tenant_id, d.party_id)
+     WHERE p.party_kind IS NULL
+       AND d.import_batch_id IS NULL
+       AND lower(btrim(d.type)) IN ('church', 'foundation', 'organization')
+  ) THEN
+    RAISE EXCEPTION 'A donor type or party edit prevents rebuilding unknown party kinds. Repair forward.' USING ERRCODE = '55000';
+  END IF;
 END;
 $$;
 
@@ -50,7 +60,7 @@ DROP TRIGGER donors_record_party_kind ON public.donors;
 DROP TRIGGER import_bindings_record_party_kind ON private.import_bindings;
 DROP FUNCTION private.fill_party_kinds(uuid, integer);
 DROP FUNCTION private.record_import_party_kind();
-DROP FUNCTION private.import_states_individual(private.import_bindings);
+DROP FUNCTION private.import_donor_type(private.import_bindings);
 DROP FUNCTION private.record_donor_party_kind();
 DROP FUNCTION private.record_worker_party_kind();
 DROP FUNCTION private.record_party_kind(uuid, uuid, text, text, text, text);
@@ -58,6 +68,7 @@ DROP FUNCTION private.record_party_kind(uuid, uuid, text, text, text, text);
 DELETE FROM public.field_policies WHERE tenant_id IS NULL
   AND record_type IN ('households', 'household_members', 'org_profiles', 'org_contacts');
 
+DROP TABLE private.party_kind_donor_exclusions;
 DROP TABLE public.org_contacts, public.household_members;
 DROP TABLE public.org_profiles, public.households;
 DROP FUNCTION private.household_members_no_overlap();

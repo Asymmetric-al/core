@@ -104,6 +104,21 @@ CREATE UNIQUE INDEX org_contacts_one_open_uidx
 CREATE INDEX org_contacts_org_idx ON public.org_contacts (tenant_id, org_party_id);
 CREATE INDEX org_contacts_contact_idx ON public.org_contacts (tenant_id, contact_party_id);
 
+-- Donors whose type or party changed after creation cannot supply donor-type
+-- evidence to private.fill_party_kinds.
+CREATE TABLE private.party_kind_donor_exclusions (
+  tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE RESTRICT,
+  donor_id uuid NOT NULL,
+  PRIMARY KEY (tenant_id, donor_id),
+  CONSTRAINT party_kind_donor_exclusions_donor_fk FOREIGN KEY (tenant_id, donor_id)
+    REFERENCES public.donors (tenant_id, id) ON DELETE CASCADE
+);
+
+REVOKE ALL ON private.party_kind_donor_exclusions
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER TABLE private.party_kind_donor_exclusions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.party_kind_donor_exclusions FORCE ROW LEVEL SECURITY;
+
 REVOKE ALL ON public.households, public.household_members, public.org_profiles, public.org_contacts
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 GRANT SELECT ON public.households, public.household_members, public.org_profiles, public.org_contacts
@@ -253,12 +268,25 @@ DECLARE
 BEGIN
   -- An existing party cannot become a household. A gift with no new fact
   -- therefore needs only the foreign key's lock.
-  SELECT p.party_kind INTO v_kind FROM public.parties p
-   WHERE p.tenant_id = NEW.tenant_id AND p.id = NEW.party_id;
-  IF v_kind = 'household' THEN
-    RAISE EXCEPTION 'A household cannot be a donor.' USING ERRCODE = '23514';
+  IF TG_OP = 'INSERT' OR NEW.party_id IS DISTINCT FROM OLD.party_id THEN
+    SELECT p.party_kind INTO v_kind FROM public.parties p
+     WHERE p.tenant_id = NEW.tenant_id AND p.id = NEW.party_id;
+    IF v_kind = 'household' THEN
+      RAISE EXCEPTION 'A household cannot be a donor.' USING ERRCODE = '23514';
+    END IF;
   END IF;
-  IF TG_OP <> 'INSERT' OR v_kind IS NOT NULL THEN
+
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.party_id IS DISTINCT FROM OLD.party_id
+       OR lower(btrim(NEW.type)) IS DISTINCT FROM lower(btrim(OLD.type)) THEN
+      INSERT INTO private.party_kind_donor_exclusions (tenant_id, donor_id)
+      VALUES (NEW.tenant_id, NEW.id)
+      ON CONFLICT (tenant_id, donor_id) DO NOTHING;
+    END IF;
+    RETURN NULL;
+  END IF;
+
+  IF v_kind IS NOT NULL THEN
     RETURN NULL;
   END IF;
 
@@ -282,25 +310,25 @@ BEGIN
 END;
 $$;
 
--- WP13 originally omitted donors.type. Only the exact sealed row can
--- distinguish an imported individual from that default, even after use.
-CREATE FUNCTION private.import_states_individual(p_binding private.import_bindings)
-RETURNS boolean
+-- WP13 originally omitted donors.type, and donors.type is mutable. Only the
+-- exact sealed row supplies creation-time import evidence, even after use.
+CREATE FUNCTION private.import_donor_type(p_binding private.import_bindings)
+RETURNS text
 LANGUAGE sql STABLE
 SET search_path = ''
 AS $$
-  SELECT EXISTS (
-    SELECT FROM private.import_rows r
-      JOIN public.donors d ON (d.tenant_id, d.import_batch_id) = (r.tenant_id, r.batch_id)
-     WHERE (r.tenant_id, r.batch_id, r.row_no) =
-           ((p_binding).tenant_id, (p_binding).batch_id, (p_binding).row_no)
-       AND (d.id, d.party_id) = ((p_binding).target_id, (p_binding).party_id)
-       AND r.kind = 'donor' AND r.code IS NULL
-       AND r.external_id = (p_binding).external_id AND r.row_hash = (p_binding).row_hash
-       AND r.payload ->> 'source' = (p_binding).source
-       AND r.payload ->> 'id' = d.id::text
-       AND r.payload ->> 'type' = 'individual'
-  );
+  SELECT r.payload ->> 'type'
+    FROM private.import_rows r
+    JOIN public.donors d ON (d.tenant_id, d.import_batch_id) = (r.tenant_id, r.batch_id)
+   WHERE (r.tenant_id, r.batch_id, r.row_no) =
+         ((p_binding).tenant_id, (p_binding).batch_id, (p_binding).row_no)
+     AND (d.id, d.party_id) = ((p_binding).target_id, (p_binding).party_id)
+     AND r.kind = 'donor' AND r.code IS NULL
+     AND r.external_id = (p_binding).external_id AND r.row_hash = (p_binding).row_hash
+     AND r.payload ->> 'source' = (p_binding).source
+     AND r.payload ->> 'id' = d.id::text
+     AND r.payload ->> 'type' IN ('individual', 'church', 'foundation', 'organization')
+   LIMIT 1;
 $$;
 
 CREATE FUNCTION private.record_import_party_kind()
@@ -310,7 +338,7 @@ SET search_path = ''
 AS $$
 BEGIN
   -- Record the fact before the binding exists so the write cannot mark it used.
-  IF private.import_states_individual(NEW) THEN
+  IF private.import_donor_type(NEW) = 'individual' THEN
     PERFORM private.record_party_kind(NEW.tenant_id, NEW.party_id, 'person', 'import', NULL, NULL);
   END IF;
   RETURN NEW;
@@ -321,7 +349,7 @@ CREATE TRIGGER missionaries_record_party_kind
   AFTER INSERT OR UPDATE OF party_id ON public.missionaries
   FOR EACH ROW EXECUTE FUNCTION private.record_worker_party_kind();
 CREATE TRIGGER donors_record_party_kind
-  AFTER INSERT OR UPDATE OF party_id ON public.donors
+  AFTER INSERT OR UPDATE OF party_id, type ON public.donors
   FOR EACH ROW EXECUTE FUNCTION private.record_donor_party_kind();
 CREATE TRIGGER import_bindings_record_party_kind
   BEFORE INSERT ON private.import_bindings
@@ -336,6 +364,7 @@ DECLARE
   r record;
   v_kind text;
   v_source text;
+  v_org_type text;
 BEGIN
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 1000 THEN
     RAISE EXCEPTION 'Batch size must be between 1 and 1000.' USING ERRCODE = '22023';
@@ -353,7 +382,17 @@ BEGIN
               FROM public.crm_person_receipts c
              WHERE (c.tenant_id, c.party_id) = (p.tenant_id, p.id)
              ORDER BY c.created_at, c.identity COLLATE "C" LIMIT 1) AS receipt_source,
-           lower(btrim(d.type)) AS donor_type, d.import_batch_id, d.organization
+           lower(btrim(d.type)) AS donor_type, d.import_batch_id, d.organization,
+           (SELECT private.import_donor_type(b)
+              FROM private.import_bindings b
+             WHERE (b.tenant_id, b.party_id, b.batch_id, b.target_id) =
+                   (p.tenant_id, p.id, d.import_batch_id, d.id)
+               AND b.kind = 'donor'
+             ORDER BY b.row_no LIMIT 1) AS import_type,
+           EXISTS (
+             SELECT FROM private.party_kind_donor_exclusions e
+              WHERE (e.tenant_id, e.donor_id) = (p.tenant_id, d.id)
+           ) AS donor_excluded
       FROM public.parties p
       LEFT JOIN public.missionaries m ON (m.tenant_id, m.party_id) = (p.tenant_id, p.id)
       LEFT JOIN public.donors d ON (d.tenant_id, d.party_id) = (p.tenant_id, p.id)
@@ -374,27 +413,34 @@ BEGIN
     IF r.worker THEN
       v_kind := 'person';
       v_source := 'ministry';
+      v_org_type := NULL;
     ELSIF r.receipt_source IS NOT NULL THEN
       v_kind := 'person';
       v_source := r.receipt_source;
-    ELSIF r.donor_type IN ('church', 'foundation', 'organization') THEN
+      v_org_type := NULL;
+    ELSIF r.import_batch_id IS NOT NULL THEN
+      IF r.import_type IN ('church', 'foundation', 'organization') THEN
+        v_kind := 'org';
+        v_source := 'import';
+        v_org_type := NULLIF(r.import_type, 'organization');
+      ELSIF r.import_type = 'individual' THEN
+        v_kind := 'person';
+        v_source := 'import';
+        v_org_type := NULL;
+      ELSE
+        CONTINUE;
+      END IF;
+    ELSIF NOT r.donor_excluded AND r.donor_type IN ('church', 'foundation', 'organization') THEN
       v_kind := 'org';
-      v_source := CASE WHEN r.import_batch_id IS NULL THEN 'donor_type' ELSE 'import' END;
-    ELSIF r.donor_type = 'individual' AND EXISTS (
-      SELECT FROM private.import_bindings b
-       WHERE (b.tenant_id, b.party_id, b.batch_id) = (r.tenant_id, r.id, r.import_batch_id)
-         AND b.kind = 'donor' AND private.import_states_individual(b)
-    ) THEN
-      v_kind := 'person';
-      v_source := 'import';
+      v_source := 'donor_type';
+      v_org_type := NULLIF(r.donor_type, 'organization');
     ELSE
       CONTINUE;
     END IF;
 
     BEGIN
       PERFORM private.record_party_kind(
-        r.tenant_id, r.id, v_kind, v_source,
-        CASE WHEN v_kind = 'org' THEN NULLIF(r.donor_type, 'organization') END, r.organization
+        r.tenant_id, r.id, v_kind, v_source, v_org_type, r.organization
       );
     EXCEPTION WHEN check_violation THEN
       refused := refused + 1;
@@ -411,7 +457,7 @@ REVOKE ALL ON FUNCTION
   private.record_party_kind(uuid, uuid, text, text, text, text),
   private.record_worker_party_kind(),
   private.record_donor_party_kind(),
-  private.import_states_individual(private.import_bindings),
+  private.import_donor_type(private.import_bindings),
   private.record_import_party_kind(),
   private.fill_party_kinds(uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;

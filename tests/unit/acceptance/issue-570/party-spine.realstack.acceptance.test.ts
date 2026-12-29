@@ -133,6 +133,8 @@ describe.skipIf(!ADMIN_URL)("AL-570 documented party kinds", () => {
           "update public.donors set type='church',organization='Test' where party_id=$1",
           [id],
         );
+        await db.query("select * from private.fill_party_kinds(null,1000)");
+        await db.query("select * from private.fill_party_kinds(null,1000)");
         await expect(kindOf(db, id)).resolves.toEqual([
           {
             party_kind: null,
@@ -171,8 +173,10 @@ describe.skipIf(!ADMIN_URL)("AL-570 documented party kinds", () => {
           "update public.donors set party_id=$1 where party_id=$2",
           [other, id],
         );
+        await db.query("select * from private.fill_party_kinds(null,1000)");
+        await db.query("select * from private.fill_party_kinds(null,1000)");
         await expect(kindOf(db, other)).resolves.toMatchObject([
-          { party_kind: null },
+          { party_kind: null, party_kind_source: null },
         ]);
       }
     }));
@@ -245,10 +249,12 @@ describe.skipIf(!ADMIN_URL)("AL-570 documented party kinds", () => {
       await db.query(
         "alter table public.missionaries enable trigger missionaries_record_party_kind",
       );
-      await db.query(donor, [A, staff, null, null]);
       await db.query(
-        "update public.donors set type='church' where party_id=$1",
-        [staff],
+        "alter table public.donors disable trigger donors_record_party_kind",
+      );
+      await db.query(donor, [A, staff, "church", null]);
+      await db.query(
+        "alter table public.donors enable trigger donors_record_party_kind",
       );
       await db.query(
         `insert into public.crm_person_receipts(tenant_id,identity,values_digest,party_id) values
@@ -309,19 +315,30 @@ describe.skipIf(!ADMIN_URL)("AL-570 documented party kinds", () => {
       ]);
     }));
 
-  it("the fill leaves default, missing and unknown donor types undocumented", () =>
+  it("the fill leaves default, missing and unknown donor types undocumented, including after a later type edit", () =>
     rollback(async () => {
-      const ids = [await party(db), await party(db), await party(db)];
+      const ids = [
+        await party(db),
+        await party(db),
+        await party(db),
+        await party(db),
+      ];
+
       await db.query(
         "alter table public.donors disable trigger donors_record_party_kind",
       );
       await db.query(
-        "insert into public.donors(tenant_id,party_id,type) values ($1,$2,default),($1,$3,null),($1,$4,'unknown')",
+        "insert into public.donors(tenant_id,party_id,type) values ($1,$2,default),($1,$3,null),($1,$4,'unknown'),($1,$5,default)",
         [A, ...ids],
       );
       await db.query(
         "alter table public.donors enable trigger donors_record_party_kind",
       );
+      await db.query(
+        "update public.donors set type='church' where party_id=$1",
+        [ids[3]],
+      );
+      await db.query("select * from private.fill_party_kinds(null,1000)");
       await db.query("select * from private.fill_party_kinds(null,1000)");
 
       for (const id of ids) {

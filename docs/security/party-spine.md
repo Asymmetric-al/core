@@ -31,21 +31,26 @@ Donor writers supply the party ID on insert. For example,
 The donor trigger records evidence against that ID. For a newly identified
 organization only, the profile takes
 `donors.organization` once as its legal name, trimmed with blanks mapped to
-NULL. Editing donor text or moving a donor never reclassifies a party.
+NULL. Editing donor text, changing `donors.type` or moving a donor never
+reclassifies a party, either immediately or on a later fill run.
 
-The original importer omitted `donors.type`, so even a donor with an import
-batch ID can have the `individual` default. For a person, the import must
-explicitly say `individual` on the sealed donor row. The row must match the
+The original importer omitted `donors.type`, and `donors.type` is mutable. For
+any imported donor, the fill and binding trigger read the creation-time type
+only from the sealed donor row. The row must match the
 binding's tenant, batch, row number, hash, source, external ID and donor ID.
-The donor must still belong to that party and batch. A new import records
-this fact just before inserting the binding so it can still be reversed.
+The donor must still belong to that party and batch. A new import records an
+explicit individual just before inserting the binding so it can still be
+reversed.
 
 The [fill](../ops/release-job.md#fill-existing-party-kinds) gives ministry
 assignments precedence over creation receipts and both precedence over donor
 types. It skips untouched reversible imports because updating the party
-would mark it used. After use or reversal, it applies the same evidence
-check to an imported individual. If the sealed row has expired and been
-removed, the default supplies no evidence. Removing the row never changes
+would mark it used. After use or reversal, it reads imported donor types only
+from the matching sealed row. If the sealed row has expired and been
+removed, the mutable column supplies no evidence. For non-imported donors, the
+donor trigger records later `type` and `party_id` updates in
+`private.party_kind_donor_exclusions` so subsequent fill runs never treat an
+edit or move as creation-time evidence. Removing a sealed row never changes
 a kind already recorded. A subsequent relationship or profile edit counts
 as use.
 

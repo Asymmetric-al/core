@@ -91,6 +91,9 @@ childProcess.spawnSync=(command,args=[],options={})=>{
     if (process.env.EXTRA_CMS) rows.push({kind:"table",name:"cms.extra",owner,scoped:false});
     return {status:0,stdout:JSON.stringify(rows),stderr:""};
   }
+  if (args.includes("--json") && options.stdio === "inherit") {
+    process.stdout.write('{"ok":true}\\n');
+  }
   return {status:0,stdout:'{}',stderr:''};
 };
 syncBuiltinESMExports();
@@ -399,8 +402,22 @@ describe("Payload CLI migration preflight", () => {
       expect(result.status, result.stderr).toBe(0);
       expect(result.childSpawned).toBe(true);
       expect(result.stdout).not.toContain("CMS catalog gate");
+      expect(result.stderr).not.toContain("CMS catalog gate");
     },
   );
+
+  it("keeps stdout valid JSON and writes catalog gate status to stderr for --json migrate", () => {
+    const result = runCommand(["--json", "migrate"], {
+      ...CA_ENV,
+      CMS_HOSTED_MIGRATION_REF: "fixture",
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.childSpawned).toBe(true);
+    expect(result.stdout).not.toContain("CMS catalog gate");
+    expect(JSON.parse(result.stdout)).toEqual({ ok: true });
+    expect(result.stderr).toContain("PASS: CMS catalog gate checked 1 tables.");
+  });
 
   it("migrates a loopback database as cms_owner without a password", () => {
     const result = runCommand(["migrate"], {
