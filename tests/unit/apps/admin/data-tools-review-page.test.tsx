@@ -2017,9 +2017,14 @@ describe("#2567 correction recovery", () => {
   });
 
   it("offers every matched column in Find and replace, also one with no problem on this page", async () => {
+    const [surnameColumn] = prepared.mapping.columns;
+
+    if (surnameColumn === undefined) {
+      throw new Error("The fixture has no column.");
+    }
+
     const column = (number: number, key: string, more = {}) => ({
-      examples: [],
-      empty: false,
+      ...surnameColumn,
       column: number,
       header: key,
       proposed: key,
