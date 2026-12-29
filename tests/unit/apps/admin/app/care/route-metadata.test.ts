@@ -6,6 +6,7 @@ test.each([
   ["care", "Member Care"],
   ["care/directory", "Care directory"],
   ["care/directory/[id]", "Care profile"],
+  ["care/intakes/[id]", "Conversation from Support"],
   ["care/settings", "Care rules"],
   ["mobilize", "Mobilize"],
   ["mobilize/locations", "Locations"],

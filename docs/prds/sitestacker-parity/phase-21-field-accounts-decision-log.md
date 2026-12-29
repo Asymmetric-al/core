@@ -628,16 +628,16 @@ unproved charge.
   costs, refunds, opening balances, internal Field Account transfers, payroll
   amounts, reimbursement payments, and non-support corrections are not
   assessable gifts.
-- Phase 20 D19's Processor Cost Attribution Manifest remains independent. A
-  compatible Phase 21 processor-cost policy may consume its exact manifest
-  once, but an assessment cannot copy, relabel, or double-charge it.
+- A missionary's Field Account never bears a processor cost. What the processor
+  keeps is an expense of the organization (Phase 20 D19, amended by the owner on
+  2026-12-28), and an assessment cannot copy or relabel it.
 - Contribution, legal donor, Designation, receipt, processor-cost, Field
   Account, payroll, payment, Accounting Release, and QBO/Xero truth remain
   separately authoritative.
 
 The visible relationship is:
 
-`gross support − administrative assessment − separately enabled processor-cost effect = support credited`
+`gross support − administrative assessment = support credited`
 
 An assessment is never described as a card-processing fee, donor-paid fee,
 tax, payroll withholding, withdrawal, compensation, or money available to the
@@ -772,7 +772,7 @@ The quiet initial state is:
 
 > **No administrative assessments**
 > Gross support is credited without an administrative assessment.
-> Payment-processing costs are configured separately.
+> Payment-processing costs are never taken out of support.
 
 The one primary action is **Configure assessments**. The guided flow is:
 
@@ -7235,15 +7235,15 @@ Phase 21 D20 is a residual application lane, not a fallback. Canonical semantic
 family decides the owner even when that owner is disabled, unconfigured,
 degraded, or temporarily unavailable.
 
-| Economic fact                                                                                           | Source authority                                                                  | Exclusive Field Account application owner                                      |
-| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Percentage, minimum, flat, cap, exemption, or ordinary service assessment                               | D3 profile, determination, and covered source facts                               | D3 Assessment Entry                                                            |
-| Compensation-linked employer cost admitted by a Compensation Funding Plan                               | Exact external payroll, benefits, or Engagement Authority source referenced by D4 | D4 compensation effect                                                         |
-| Claimant, organization-card, or approved organization-paid expense                                      | D10 source/economic-payer truth plus D13 approval                                 | D10/D13 expense effect                                                         |
-| Processor fee/cost or designation-borne uncovered processor-cost effect                                 | Exact provider evidence and Phase 20 D19 Processor Cost Attribution Manifest      | The separately enabled Phase 21 processor-cost effect only; never Phase 21 D20 |
-| Brokerage, liquidation, exchange, custody, or other exact cost covered by one D21 noncash disposition   | Phase 15 disposition source plus the frozen D21 source contract/treatment         | D21 Realized Support Basis treatment only; never Phase 21 D20                  |
-| Bill, vendor credit, payment, AP balance, or GL posting                                                 | External AP/accounting authority                                                  | No Field Account effect merely because the record exists                       |
-| Exact source-final residual organization service/direct cost assigned to Phase 21 D20's bounded catalog | Enrolled external source or governed exact tenant source                          | Phase 21 D20 Organization Support Cost Application                             |
+| Economic fact                                                                                           | Source authority                                                                  | Exclusive Field Account application owner                     |
+| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Percentage, minimum, flat, cap, exemption, or ordinary service assessment                               | D3 profile, determination, and covered source facts                               | D3 Assessment Entry                                           |
+| Compensation-linked employer cost admitted by a Compensation Funding Plan                               | Exact external payroll, benefits, or Engagement Authority source referenced by D4 | D4 compensation effect                                        |
+| Claimant, organization-card, or approved organization-paid expense                                      | D10 source/economic-payer truth plus D13 approval                                 | D10/D13 expense effect                                        |
+| Processor fee or cost                                                                                   | Exact provider evidence, booked by Phase 20 D19 as an organization expense        | None; never a Field Account effect and never Phase 21 D20     |
+| Brokerage, liquidation, exchange, custody, or other exact cost covered by one D21 noncash disposition   | Phase 15 disposition source plus the frozen D21 source contract/treatment         | D21 Realized Support Basis treatment only; never Phase 21 D20 |
+| Bill, vendor credit, payment, AP balance, or GL posting                                                 | External AP/accounting authority                                                  | No Field Account effect merely because the record exists      |
+| Exact source-final residual organization service/direct cost assigned to Phase 21 D20's bounded catalog | Enrolled external source or governed exact tenant source                          | Phase 21 D20 Organization Support Cost Application            |
 
 Turning an owning feature off never makes its facts eligible for Phase 21 D20.
 Every source line has one canonical **Support Cost Economic Occurrence Root**

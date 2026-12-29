@@ -38,6 +38,7 @@ import {
   CareNoAccessState,
   isCareAccessDeniedError,
 } from "../care-no-access-state";
+import { CaseIntakes } from "./case-intakes";
 import { CaseLog } from "./case-log";
 import { CaseNotes, EMPTY_DRAFT } from "./case-notes";
 import type { NoteDraft } from "./case-notes";
@@ -238,7 +239,8 @@ function CaseContent({
             <CasePeople sealed={sealed} />
             {sealed.standing === "lead" ? <CaseLog caseId={sealed.id} /> : null}
           </div>
-          <div className="min-w-0 xl:col-span-2 xl:col-start-1 xl:row-start-1">
+          <div className="flex min-w-0 flex-col gap-6 xl:col-span-2 xl:col-start-1 xl:row-start-1">
+            <CaseIntakes caseId={sealed.id} />
             <CaseNotes
               add={add}
               entries={pages.flatMap((page) => page.entries)}

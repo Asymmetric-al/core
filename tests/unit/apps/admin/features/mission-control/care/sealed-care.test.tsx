@@ -166,6 +166,7 @@ beforeEach(() => {
   answer(`GET ${API}/sealed-cases/${CASE}/people`, {
     people: [{ user_id: USE, name: "Sol Second" }],
   });
+  answer(`GET ${API}/sealed-cases/${CASE}/intakes`, { items: [] });
   answer(`GET ${API}/emergency-access/reviews`, { reviews: [] });
   answer(`GET ${API}/directory/${WORKER}`, { error: "Not found" }, 404);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
@@ -671,6 +672,9 @@ describe("the worker's page (AL-2899)", () => {
     expect(screen.getByRole("dialog").textContent).toContain(
       "Never use it for your own record.",
     );
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "Colleagues who can review this see a notice on their Mission Control pages, except in Web Studio, usually within a minute if they are using it. In Member Care they see your name, the time and your reason, and one of them has to review it. If nobody else with Member Care access can review it, nobody is told and the review waits.",
+    );
     fireEvent.change(field, { target: { value: "urgent" } });
     press("Start emergency access");
     expect(screen.getByRole("alert").textContent).toContain(
@@ -729,6 +733,11 @@ describe("emergency access to review (AL-2899)", () => {
     taken_over: null,
   };
 
+  const CHANGED = {
+    error: "This changed. Read it again.",
+    code: "SEALED_CARE_REVIEW_CHANGED",
+  };
+
   it("shows who, when and why, and goes away after a review", async () => {
     answer(`GET ${API}/emergency-access/reviews`, { reviews: [review] });
     answer(`POST ${API}/emergency-access/reviews/${USE}`, { changed: true });
@@ -760,14 +769,7 @@ describe("emergency access to review (AL-2899)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).not.toContain("took over this case");
     write("What did you find or do?", "I spoke with Ode.");
-    answer(
-      send,
-      {
-        error: "This changed. Read it again.",
-        code: "SEALED_CARE_REVIEW_CHANGED",
-      },
-      409,
-    );
+    answer(send, CHANGED, 409);
     answer(`GET ${API}/emergency-access/reviews`, {
       reviews: [{ ...mine, taken_over: true }],
     });
@@ -784,6 +786,80 @@ describe("emergency access to review (AL-2899)", () => {
     press("Mark as reviewed");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(sent.mock.calls.map(([, body]) => body)).toEqual([
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: true },
+    ]);
+  });
+
+  it("confirms what the dialog showed, not what came while the review was open", async () => {
+    const mine = { ...review, case_id: CASE, case_purpose: "Loss" };
+    const send = `POST ${API}/emergency-access/reviews/${USE}`;
+    answer(`GET ${API}/emergency-access/reviews`, {
+      reviews: [{ ...mine, taken_over: false }],
+    });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    const dialog = await screen.findByRole("dialog");
+    write("What did you find or do?", "I spoke with Ode.");
+    answer(`GET ${API}/emergency-access/reviews`, {
+      reviews: [{ ...mine, taken_over: true }],
+    });
+    comeBack();
+    await screen.findByText(/took over this case/u);
+    answer(send, { error: "x" }, 500);
+    press("Mark as reviewed");
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Your review may not be saved. Your note is kept; try again.",
+    );
+    expect(dialog.textContent).not.toContain("took over this case");
+    answer(send, CHANGED, 409);
+    press("Mark as reviewed");
+    await screen.findByText("This changed. Read it again.");
+    expect(dialog.textContent).toContain("They also took over this case");
+    answer(send, { changed: true });
+    press("Mark as reviewed");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.mock.calls.map(([, body]) => body)).toEqual([
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: false },
+      { note: "I spoke with Ode.", sawTakeOver: true },
+    ]);
+  });
+
+  it("asks a participant to read again when the change arrives only after the refusal", async () => {
+    const mine = { ...review, case_id: CASE, case_purpose: "Loss" };
+    const send = `POST ${API}/emergency-access/reviews/${USE}`;
+    answer(`GET ${API}/emergency-access/reviews`, {
+      reviews: [{ ...mine, taken_over: false }],
+    });
+    show(<EmergencyReviews />);
+    await screen.findByText(REASON);
+    press("Review access by Ode Outsider");
+    const dialog = await screen.findByRole("dialog");
+    write("What did you find or do?", "I spoke with Ode.");
+    answer(send, CHANGED, 409);
+    answer(`GET ${API}/emergency-access/reviews`, { error: "x" }, 500);
+    press("Mark as reviewed");
+    await screen.findByText("This changed. Read it again.");
+    answer(`GET ${API}/emergency-access/reviews`, {
+      reviews: [{ ...mine, taken_over: true }],
+    });
+    comeBack();
+    await screen.findByText(/took over this case/u);
+    expect(dialog.textContent).not.toContain("took over this case");
+    press("Mark as reviewed");
+    await waitFor(() =>
+      expect(dialog.textContent).toContain("They also took over this case"),
+    );
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This changed. Read it again.",
+    );
+    answer(send, { changed: true });
+    press("Mark as reviewed");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.mock.calls.map(([, body]) => body)).toEqual([
+      { note: "I spoke with Ode.", sawTakeOver: false },
       { note: "I spoke with Ode.", sawTakeOver: false },
       { note: "I spoke with Ode.", sawTakeOver: true },
     ]);

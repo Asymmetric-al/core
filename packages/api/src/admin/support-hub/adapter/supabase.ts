@@ -275,7 +275,11 @@ async function readList<TRow>(
   const { data, error } = await query;
   assertDb(error, operation);
 
-  return data ?? [];
+  if (!Array.isArray(data)) {
+    throw new SupportHubDbError(`${operation}: missing rows`);
+  }
+
+  return data;
 }
 
 async function readEveryRow<TRow>(
@@ -305,14 +309,17 @@ async function readSingle<TData>(
   return data;
 }
 
-async function readMaybeSingle<TData>(
-  query: PromiseLike<{ data: TData; error: DbErrorLike }>,
+async function readOptionalRow<TRow>(
+  query: PromiseLike<{ data: TRow[] | null; error: DbErrorLike }>,
   operation: string,
-): Promise<NonNullable<TData> | null> {
-  const { data, error } = await query;
-  assertDb(error, operation);
+): Promise<TRow | null> {
+  const rows = await readList(query, operation);
 
-  return data ?? null;
+  if (rows.length > 1) {
+    throw new SupportHubDbError(`${operation}: unexpected row count`);
+  }
+
+  return rows[0] ?? null;
 }
 
 async function runDelete(
@@ -880,14 +887,43 @@ async function hydrateConversation(
   return toConversation(row, snapshot, orderedLabels);
 }
 
+function assertConversationFound(row: { id: string } | null): asserts row {
+  if (!row) {
+    throw new SupportHubDbError("Conversation not found.", "P0002");
+  }
+}
+
+async function assertConversationChildInsert(
+  error: DbErrorLike,
+  table: "support_assignments" | "support_conversation_labels",
+  conversationId: string,
+): Promise<void> {
+  if (
+    error?.code === "23503" &&
+    error.message?.includes(`"${table}_conversation_fk"`)
+  ) {
+    const { scope, supabase } = tenantScope();
+
+    const { data: rows, error: lookupError } = await supabase
+      .from("support_conversations")
+      .select("id")
+      .eq("tenant_id", scope)
+      .eq("id", conversationId);
+
+    if (!lookupError && Array.isArray(rows)) {
+      assertConversationFound(rows[0] ?? null);
+    }
+  }
+
+  assertDb(error, `${table}.insert`);
+}
+
 async function getConversationOrThrow(
   id: string,
 ): Promise<SupportConversation> {
   const conversation = await supabaseSupportHubAdapter.conversations.get(id);
 
-  if (!conversation) {
-    throw new Error(`Unknown conversation: ${id}`);
-  }
+  assertConversationFound(conversation);
 
   return conversation;
 }
@@ -1004,19 +1040,20 @@ async function countConversations(): Promise<SupportConversationCounts> {
 async function updateConversationById(
   id: string,
   patch: TablesUpdate<"support_conversations">,
-): Promise<Tables<"support_conversations">> {
+): Promise<void> {
   const { scope, supabase } = tenantScope();
 
-  return await readSingle(
+  const updated = await readOptionalRow(
     supabase
       .from("support_conversations")
       .update({ ...patch, updated_at: nowIso() })
       .eq("tenant_id", scope)
       .eq("id", id)
-      .select()
-      .single(),
+      .select("id"),
     "support_conversations.update",
   );
+
+  assertConversationFound(updated);
 }
 
 async function truncatedWindowData(rows: readonly { id: string }[]) {
@@ -1237,13 +1274,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async get(id) {
       const { scope, supabase } = tenantScope();
 
-      const row = await readMaybeSingle(
+      const row = await readOptionalRow(
         supabase
           .from("support_conversations")
           .select("*")
           .eq("tenant_id", scope)
-          .eq("id", id)
-          .maybeSingle(),
+          .eq("id", id),
         "support_conversations.select",
       );
 
@@ -1385,7 +1421,11 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
           reason: input.reason ?? "manual",
         });
 
-      assertDb(error, "support_assignments.insert");
+      await assertConversationChildInsert(
+        error,
+        "support_assignments",
+        input.conversationId,
+      );
 
       return await getConversationOrThrow(input.conversationId);
     },
@@ -1452,7 +1492,11 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
             label_id: input.labelId,
           });
 
-        assertDb(error, "support_conversation_labels.insert");
+        await assertConversationChildInsert(
+          error,
+          "support_conversation_labels",
+          input.conversationId,
+        );
       }
 
       if (!shouldHave && has) {
@@ -2158,13 +2202,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async setDefault(id) {
       const { scope, supabase } = tenantScope();
 
-      const targetRow = await readMaybeSingle(
+      const targetRow = await readOptionalRow(
         supabase
           .from("support_signatures")
           .select("*")
           .eq("tenant_id", scope)
-          .eq("id", id)
-          .maybeSingle(),
+          .eq("id", id),
         "support_signatures.select",
       );
 

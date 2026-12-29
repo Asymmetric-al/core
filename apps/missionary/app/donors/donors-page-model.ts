@@ -89,6 +89,7 @@ export function toPartnerSafeDonor(donor: Donor): Donor {
     tags: [],
     activities: [],
     recurring_donations: [],
+    updates_removed: null,
     is_anonymous: true,
   };
 }
