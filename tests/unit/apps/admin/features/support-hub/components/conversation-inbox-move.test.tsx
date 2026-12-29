@@ -17,6 +17,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
 import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
 import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
+import { supportHubQueryKeys } from "../../../../../../../apps/admin/features/support-hub/lib/query-keys";
 import { SupportNowProvider } from "../../../../../../../apps/admin/features/support-hub/lib/now";
 import { supportConversation } from "../support-conversation";
 import {
@@ -79,7 +80,7 @@ function mount({
       disconnect() {}
     },
   );
-  const { wrapper, fetchSupport } = supportQueries();
+  const { client, wrapper, fetchSupport } = supportQueries();
   const close = vi.fn<() => void>();
 
   const state = {
@@ -154,7 +155,7 @@ function mount({
     { wrapper },
   );
 
-  return { state, move, close, reads };
+  return { state, move, close, reads, client };
 }
 
 afterEach(forgetSupportWrites);
@@ -512,21 +513,95 @@ test("a confirmed move does not trap staff while the inbox names refresh stalls"
   expect(move).toHaveBeenCalledOnce();
 });
 
-test("closes a confirmed move but keeps the old inbox out of a new move while the detail reloads", async () => {
-  const { move, reads, state } = mount();
+async function reopenDuringDetailRead() {
+  const context = mount();
   const { reason, submit } = await chooseDestination();
   const detail = pendingSupportResponse();
-  reads.set("/api/admin/support/conversations/conv-1", () => detail.promise);
+  context.reads.set(
+    "/api/admin/support/conversations/conv-1",
+    () => detail.promise,
+  );
   fireEvent.change(reason, { target: { value: "Review receipt" } });
   fireEvent.click(submit);
   await screen.findByText("List inbox inbox-2");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
   const next = await openMove();
+  await next.findByText("Checking the current inbox…");
   expect(next.queryByText(/Current inbox: Donor care/)).toBeNull();
   expect(next.queryByRole("button", { name: "Move conversation" })).toBeNull();
 
+  return { ...context, detail, next };
+}
+
+test("closes a confirmed move but keeps the old inbox out of a new move while the detail reloads", async () => {
+  const { detail, next, move, state } = await reopenDuringDetailRead();
   detail.resolve(Response.json({ conversation: state.conversation }));
   await next.findByText(/Current inbox: Receipts/);
   expect(move).toHaveBeenCalledOnce();
+});
+
+test("a failed read after reopening never presents the old inbox as current", async () => {
+  const { detail, next, move, state, reads } = await reopenDuringDetailRead();
+  detail.resolve(new Response(null, { status: 500 }));
+  const retry = await next.findByRole("button", { name: "Read again" });
+  expect(next.queryByText(/Current inbox: Donor care/)).toBeNull();
+  expect(next.queryByRole("combobox")).toBeNull();
+  expect(next.queryByText(/couldn’t confirm the move/i)).toBeNull();
+  reads.set("/api/admin/support/conversations/conv-1", () =>
+    Response.json({ conversation: state.conversation }),
+  );
+  fireEvent.click(retry);
+  await next.findByText(/Current inbox: Receipts/);
+  expect(next.queryByRole("button", { name: "Move conversation" })).toBeNull();
+  expect(move).toHaveBeenCalledOnce();
+});
+
+test("cancelling a stale detail read cannot restore the old source before the replacement read", async () => {
+  const { client, detail, next, move, state, reads } =
+    await reopenDuringDetailRead();
+
+  reads.set("/api/admin/support/conversations/conv-1", () =>
+    Response.json({ conversation: state.conversation }),
+  );
+  await act(() =>
+    client.cancelQueries({
+      queryKey: supportHubQueryKeys.conversation(conversation.id),
+      exact: true,
+    }),
+  );
+  await act(async () => detail.resolve(Response.json({ conversation })));
+  expect(next.queryByText(/Current inbox: Donor care/)).toBeNull();
+  expect(next.queryByRole("combobox")).toBeNull();
+  fireEvent.click(next.getByRole("button", { name: "Read again" }));
+  await next.findByText(/Current inbox: Receipts/);
+  expect(move).toHaveBeenCalledOnce();
+});
+
+test("a second click during dismissal cannot repeat a confirmed move", async () => {
+  const { reads, move, state } = mount();
+  const { reason, submit } = await chooseDestination();
+  const detail = pendingSupportResponse();
+  reads.set("/api/admin/support/conversations/conv-1", () => detail.promise);
+  const popup = screen.getByRole("dialog", { name: "Move to inbox" });
+  const exit = Promise.withResolvers<boolean>();
+  Object.defineProperty(popup, "getAnimations", {
+    configurable: true,
+    value: () =>
+      popup.hasAttribute("data-closed") ? [{ finished: exit.promise }] : [],
+  });
+
+  try {
+    fireEvent.change(reason, { target: { value: "Review receipt" } });
+    fireEvent.click(submit);
+    await screen.findByText("List inbox inbox-2");
+    await waitFor(() => expect(popup.hasAttribute("data-closed")).toBe(true));
+    await act(async () => submit.click());
+    expect(move).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => {
+      exit.resolve(true);
+      detail.resolve(Response.json({ conversation: state.conversation }));
+    });
+  }
 });

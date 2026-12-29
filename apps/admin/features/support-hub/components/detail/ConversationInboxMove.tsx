@@ -68,6 +68,9 @@ function MoveForm({
   const [sourceInboxId] = useState(conversation.inboxId);
   const [confirmedInbox, setConfirmedInbox] = useState<string | null>(null);
 
+  const sourceVerified =
+    detail.isReady && (!openedDuringRefresh || detail.isFetchedAfterMount);
+
   const resolved =
     conversation.status === "resolved" ||
     (move.error instanceof RefusedWrite &&
@@ -92,8 +95,9 @@ function MoveForm({
 
   const canMove = (destinationId: string, reason: string) =>
     !move.isPending &&
+    !move.isSuccess &&
     !inboxes.isError &&
-    !detail.isError &&
+    sourceVerified &&
     source?.id === sourceInboxId &&
     destinations.some((inbox) => inbox.id === destinationId) &&
     moveReason.safeParse(reason).success &&
@@ -149,16 +153,23 @@ function MoveForm({
     }
   };
 
-  if (
-    openedDuringRefresh &&
-    !detail.isFetchedAfterMount &&
-    detail.isRefreshing
-  ) {
+  if (openedDuringRefresh && !sourceVerified && move.isIdle && !held) {
     return (
-      <DialogHeader>
-        <DialogTitle>Move to inbox</DialogTitle>
-        <DialogDescription>Checking the current inbox…</DialogDescription>
-      </DialogHeader>
+      <>
+        <DialogHeader>
+          <DialogTitle>Move to inbox</DialogTitle>
+          <DialogDescription>
+            {detail.isRefreshing
+              ? "Checking the current inbox…"
+              : "Couldn’t verify the current inbox."}
+          </DialogDescription>
+        </DialogHeader>
+        {!detail.isRefreshing && (
+          <Button type="button" variant="outline" onClick={readAgain}>
+            Read again
+          </Button>
+        )}
+      </>
     );
   }
 
@@ -167,7 +178,7 @@ function MoveForm({
       <DialogTitle>Move to inbox</DialogTitle>
       <DialogDescription>
         <span className="wrap-anywhere">
-          {source && !inboxes.isError
+          {sourceVerified && source && !inboxes.isError
             ? `Current inbox: ${source.name} (${source.inboundAddress})`
             : unavailable}
         </span>
