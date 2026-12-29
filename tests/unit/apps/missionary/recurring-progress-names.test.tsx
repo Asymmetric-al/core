@@ -59,7 +59,9 @@ function SelectedPartner() {
     }
   }, [donors]);
 
-  return donors.selected ? <DonorsPageDetailRecurring /> : null;
+  return donors.selected ? (
+    <DonorsPageDetailRecurring donor={donors.selected} />
+  ) : null;
 }
 
 beforeAll(() => {

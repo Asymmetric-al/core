@@ -528,7 +528,8 @@ file applied and not recorded, and the next run applies it again (see
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
    `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
-   `20270357105000`, `20270357336000`, `20270357366120`, and `20270357366579`
+   `20270357105000`, `20270357336000`, `20270357366120`, `20270357366579`, and
+   `20270357366587`–`20270357366590`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -643,6 +644,17 @@ file applied and not recorded, and the next run applies it again (see
    same way. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table:
    monthly gifts are still read, started and changed, while other DDL,
    `VACUUM` and `ANALYZE` on it wait. Recover an interrupted build as above.
+   `20270357366587`–`20270357366590` (AL-2671, foundation review FR-222)
+   build one index each the same way:
+   `public.stripe_connect_events_unfinished_idx` and
+   `public.stripe_connect_events_not_recurring_invoice_idx` on
+   `public.stripe_connect_events`, then `public.staged_gifts_open_idx` on
+   `public.staged_gifts` and `public.donations_unpaid_intake_idx` on
+   `public.donations`. Each index holds a small part of its table, but the
+   build reads the whole table twice. While each runs it holds
+   `SHARE UPDATE EXCLUSIVE` on its table: gifts and payment events still
+   arrive and are processed, while other DDL, `VACUUM` and `ANALYZE` on that
+   table wait. Recover an interrupted build as above.
    **`supabase db push` does not print PostgreSQL `RAISE NOTICE` lines in
    release logs** (proved in release 7, issue #2874 item 5). Where a
    migration logs backfill or correction counts with `RAISE NOTICE` (for
@@ -1606,6 +1618,7 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 - **`20270357366120` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_reversal_messages_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357366579` (AL-3702) is idempotent on direct fresh dispatch.** Clear any blocking condition on `public.stripe_connect_events` first. The file drops `public.stripe_connect_events_ended_refund_totals` concurrently if present, even if invalid, then builds it again outside a transaction. Check `pg_index.indisvalid` before repairing a missing ledger row.
 - **`20270357336000` (AL-2671, FR-52) is idempotent on direct fresh dispatch** in the same way: it drops `public.recurring_groups_tenant_donor_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.recurring_groups`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270357366587`–`20270357366590` (AL-2671, FR-222) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.stripe_connect_events_unfinished_idx`, `public.stripe_connect_events_not_recurring_invoice_idx`, `public.staged_gifts_open_idx`, `public.donations_unpaid_intake_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`, `public.staged_gifts` or `public.donations`) and start a fresh dispatch; never mark one applied while its index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270357348200` (AL-2671, pages a restriction takes down) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties(uuid,uuid[])") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270357348200` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
@@ -2026,23 +2039,30 @@ before the migration with the first release's apps.
 Roll back search without accents (`20270357366401`) last. Before it, roll back
 each of these that is in effect, in this order:
 
-1. person-record notes (`20270357366546`);
-2. search page limits (`20270357366544`);
-3. the Imports list outcomes (`20270357366526`), only if add-only imports is to
+1. the support source search (`20270357366585`);
+2. the note author on a person's record (`20270357366584`);
+3. person-record notes (`20270357366546`);
+4. search page limits (`20270357366544`);
+5. the Imports list outcomes (`20270357366526`), only if add-only imports is to
    be rolled back too;
-4. add-only imports (`20270357366525`), only if it is to be rolled back too;
-5. task search without accents (`20270357366405`).
+6. add-only imports (`20270357366525`), only if it is to be rolled back too;
+7. task search without accents (`20270357366405`).
 
-No rollback stops if step 3 is left out, but the Imports list
+The rollback of `20270357366546` stops with `Unexpected definition of
+public.staff_donor_activities` while step 2 is left out.
+
+No rollback stops if step 5 is left out, but the Imports list
 (`public.read_data_imports`) then fails on every call, because it reads columns
 that no longer exist.
 
 The rollback of `20270357366401` stops with `Roll back the task search first`
 while the task search is in effect, and with `Unexpected definition of
 crm_notes_page` while the notes version is in effect. Keep both checks in
-place. It does not check for search page limits or add-only imports. If it runs
-before them:
+place. It does not check for the support source search, search page limits or
+add-only imports. If it runs before them:
 
+- the list of support sources (`public.read_field_support_sources`) fails on
+  every call, because it calls the missing functions;
 - the rollback of `20270357366544` fails, because `authz.search_term` no longer
   exists. Applying `20270357366401` again on its own then brings two searches
   back without their page limits;
@@ -2050,9 +2070,9 @@ before them:
   reader (`tenant_guard.read_import_review_rows`) that calls the missing
   function.
 
-These results come from local runs (PostgreSQL 17, all 658 migrations, at most
-one test organization). The six migrations rolled back in the order above without an
-error. Applied again in the opposite order, they left the same schema and grants
+These results come from local runs (PostgreSQL 17, all 660 migrations, at most
+one test organization). The eight migrations rolled back in the order above without
+an error. Applied again in the opposite order, they left the same schema and grants
 as before.
 
 ### Applying a migration again after a rollback
