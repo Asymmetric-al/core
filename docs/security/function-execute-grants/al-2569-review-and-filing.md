@@ -13,4 +13,4 @@
 | `tenant_guard.read_import_duplicates(uuid, uuid, uuid, uuid, jsonb)`                                                    | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `tenant_guard.ask_import_to_stop(public.imports_migration_imports, text)`                                               | INVOKER  | `postgres` (owner), `tenant_guard`     |
 
-`20270357366645_al2569_review_and_filing.sql` keeps the signatures, owners and grants. The row decision accepts a single choice from the current plan through its existing JSON argument. A lost right ends duplicate filing without changing the result of the import. The rollback restores the previous definitions before either change has stored evidence.
+`20270357366648_al2569_review_and_filing.sql` keeps the signatures, owners and grants. The row decision accepts a single choice from the current plan through its existing JSON argument. A lost right ends duplicate filing without changing the result of the import. The rollback restores the previous definitions before either change has stored evidence.
