@@ -502,15 +502,35 @@ export function unmappedParameters(routine: Routine) {
   });
 }
 
-const today = new Date();
+const today = () => new Date().toISOString().slice(0, 10);
 
-const TODAY = today.toISOString().slice(0, 10);
+const thisYear = () => new Date().getUTCFullYear();
 
-const FIRST_OF_NEXT_MONTH = new Date(
-  Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1),
-)
-  .toISOString()
-  .slice(0, 10);
+function firstOfNextMonth() {
+  const now = new Date();
+
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+    .toISOString()
+    .slice(0, 10);
+}
+
+const DAY = 86_400_000;
+
+export function waitForOneDay(now: number, needed: number) {
+  const left = DAY - (now % DAY);
+
+  return left > needed ? 0 : left + 1000;
+}
+
+const VALUES_AT_THE_CALL = new Map<string, () => Json>(
+  Object.entries({
+    "donor_annual_activity.year": thisYear,
+    "missionary_giving_summary.month": today,
+    "pause_recurring_gift.starts_on": today,
+    "resume_recurring_gift.ends_on": today,
+    "skip_recurring_gift.date": firstOfNextMonth,
+  }),
+);
 
 const VALUES = new Map<string, Json>(
   Object.entries({
@@ -669,7 +689,6 @@ const VALUES = new Map<string, Json>(
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",
     "crm_donors_by_giving.sort": "total_given",
-    "donor_annual_activity.year": new Date().getUTCFullYear(),
     "decide_follower_request.operation": "update",
     "decide_follower_request.status": "approved",
     "invite_worker.display_name": null,
@@ -678,7 +697,6 @@ const VALUES = new Map<string, Json>(
     "invite_worker.precise_location": null,
     "invite_worker.real_country": null,
     "log_care_activity.type": "check_in",
-    "missionary_giving_summary.month": TODAY,
     "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
     "missionary_posted_lines_page.after_line": 1,
@@ -694,7 +712,6 @@ const VALUES = new Map<string, Json>(
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,
-    "pause_recurring_gift.starts_on": TODAY,
     "place_import_legal_hold.reason": "audit",
     "place_import_legal_hold.review_on": "2100-01-01",
     "place_import_legal_hold.scope": "import",
@@ -733,8 +750,8 @@ const VALUES = new Map<string, Json>(
     "request_contribution_change.action": "fund_correction",
     "resolve_parked_provider_work.kind": "event_case",
     "resolve_parked_provider_work.action": "adopt",
-    "resume_recurring_gift.ends_on": TODAY,
     "restrict_worker_publication.alias_is_pseudonym": false,
+    "confirm_import_addresses.action": "confirm",
     "reverse_import.action": "reverse",
     "review_profile_revision.decision": "approve",
     "save_contribution_approval_policy.mode": "separation_of_duties",
@@ -767,7 +784,6 @@ const VALUES = new Map<string, Json>(
     "set_site_identity.name": "Sweep site",
     "set_worker_identity.security_level": null,
     "set_worker_identity.public_alias": null,
-    "skip_recurring_gift.date": FIRST_OF_NEXT_MONTH,
     "staff_contribution_list.after_value": "2100-01-01",
     "staff_contribution_list.search_pattern": "%sweep%",
     "staff_donor_intake_gifts.limit": 25,
@@ -801,6 +817,12 @@ function plainValue(routine: Routine, parameter: Parameter) {
   const name = bare(parameter);
 
   const specific = `${routine.name}.${name}`;
+
+  const atTheCall = VALUES_AT_THE_CALL.get(specific);
+
+  if (atTheCall !== undefined) {
+    return atTheCall();
+  }
 
   const known = VALUES.has(specific) ? VALUES.get(specific) : VALUES.get(name);
 
@@ -874,8 +896,11 @@ export function buildCall(
       ];
     }
 
+    const specific = `${routine.name}.${bare(parameter)}`;
+
     return parameter.optional &&
-      !VALUES.has(`${routine.name}.${bare(parameter)}`)
+      !VALUES.has(specific) &&
+      !VALUES_AT_THE_CALL.has(specific)
       ? []
       : [{ parameter, value: plainValue(routine, parameter), named: false }];
   });
@@ -963,6 +988,7 @@ export function unusedEntries(routines: Routine[]) {
     ...NAMED_ROW.keys(),
     ...NEW_ROW_ID.keys(),
     ...VALUES.keys(),
+    ...VALUES_AT_THE_CALL.keys(),
     ...JSON_ARGUMENTS.keys(),
     ...CALLER_KEYS,
     ...NOT_A_ROW_ID,

@@ -104,6 +104,10 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
   `ASYM_PRE_PUSH_PROFILE=full` selects the full profile for any push.
 - A failed stage prints the command that re-runs it alone; run that, fix,
   then rerun the whole profile.
+- One thread watches a pull request: the one that will merge it. When you hand a
+  pull request over, stop watching it first. Before you act on a notice, read the
+  state on GitHub now. When several notices wait for one pull request, act only
+  on the newest.
 - `docs/ci.md` owns the exact stage order of both profiles and the dated live
   GitHub required-context inventory.
 - Run focused commands while iterating. Fix formatting with `bun run format -- <paths>`,
