@@ -144,6 +144,10 @@
       "types": "./own-api.ts",
       "default": "./own-api.ts"
     },
+    "./signed-upload": {
+      "types": "./signed-upload.ts",
+      "default": "./signed-upload.ts"
+    },
     "./request-scope-headers": {
       "types": "./request-scope-headers.ts",
       "default": "./request-scope-headers.ts"

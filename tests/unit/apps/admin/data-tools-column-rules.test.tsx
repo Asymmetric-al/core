@@ -21,6 +21,7 @@ import type {
   ImportAnswer,
   ImportColumnAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -112,7 +113,7 @@ const importWith = (
   confirm: null,
   notice: null,
   prepared: {
-    file: { name: "people.csv" },
+    file: readFile(),
     fields: columns.map(({ header }) => ({
       key: header,
       label: header,
