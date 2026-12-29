@@ -11,9 +11,9 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.mail_frozen_due(integer,text,text,text,text[])') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357366645.
+-- Version: 20270357366646.
 -- Grants: docs/security/function-execute-grants/al-897-frozen-retries.md.
--- Down: rollback_20270357366645_al897_frozen_retries.sql.
+-- Down: rollback_20270357366646_al897_frozen_retries.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
