@@ -187,7 +187,7 @@ export const REASON_WORDS: Readonly<
     nextStep: "Decide if this is the same person.",
   },
   shared_mailbox: {
-    happened: "More than one person uses this email address.",
+    happened: "This email address is marked as shared.",
     nextStep: "Decide if this person is already in Asym.",
   },
   email_in_use: {
@@ -220,6 +220,20 @@ export const ADDITION_WORDS = {
     "This import brings no second person with this household ID, so it makes no household.",
   doNotContact: "This person asked not to be contacted. That stays as it is.",
 } as const;
+
+export const EMAIL_LEFT_OUT_WORDS = {
+  beforeChoice:
+    "If you add this person as new, the email address stays with the person who has it now.",
+  beforeGroupChoice:
+    "If you add someone as new, any email address already in Asym stays with its current holder.",
+  beforeConfirm:
+    "The email address stays with the person who has it now. This person is added without it.",
+  inResults:
+    "Added without the email address, which belongs to somebody already in Asym.",
+} as const;
+
+export const stepWithoutEmail = (nextStep: string) =>
+  `${nextStep} ${EMAIL_LEFT_OUT_WORDS.beforeGroupChoice}`;
 
 export const CORRECT_FOR_CHOICE =
   "To use this choice, correct the row in your file.";

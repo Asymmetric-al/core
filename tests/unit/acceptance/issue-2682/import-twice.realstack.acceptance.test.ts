@@ -144,13 +144,14 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
       ...ownerWithin(db, world),
       addPerson: async ({
         actingPerson,
+        fence,
         origin,
         values,
         separateFrom,
       }): Promise<PersonAnswer> => {
         const answer = await createImportedPerson({
           client,
-          tenantId: actingPerson.tenantId,
+          fence,
           actingProfileId: actingPerson.personId,
           importId: origin.importId,
           row: origin.row,
@@ -253,7 +254,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
       (await readImport(s, importId)).plan?.groups;
 
     const confirm = async (importId: string) => {
-      const confirmed = await pressConfirm(s, importId);
+      const confirmed = await pressConfirm(s, importId, { planRevision: 1 });
 
       if (confirmed.outcome === "refused") {
         return confirmed.code;

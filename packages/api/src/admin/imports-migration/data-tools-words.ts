@@ -5,6 +5,7 @@ export const SIGNED_OUT = {
 
 export const DATA_TOOLS_WORDS = {
   name: "Data Tools",
+  loading: "Loading Data Tools…",
   sections: "Data Tools sections",
   imports: "Imports",
   switch: "Switch",

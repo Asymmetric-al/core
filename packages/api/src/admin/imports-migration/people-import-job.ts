@@ -21,6 +21,7 @@ import {
   stopImport,
 } from "./import-job-records";
 import type {
+  ChunkCounts,
   ImportChunkRecords,
   ImportChunkRows,
   RowOutcome,
@@ -118,7 +119,11 @@ async function whyOutOfDate(
 }
 
 const personAnswer = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("added"), personId: z.guid() }),
+  z.object({
+    outcome: z.literal("added"),
+    personId: z.guid(),
+    leftOut: z.tuple([z.literal("email")]).optional(),
+  }),
   z.object({
     outcome: z.literal("refused"),
     code: z.enum(PERSON_REFUSALS).catch("changed_since_check"),
@@ -172,24 +177,34 @@ async function usable<Answer>(
   return answer;
 }
 
-function countsOf(outcomes: readonly RowOutcome[]) {
-  const matched = (wanted: string) =>
-    outcomes.filter(
-      (outcome) => "matched" in outcome && outcome.matched === wanted,
-    ).length;
+const ENDED_BY_ROWS: ReadonlySet<string> = new Set(["done", "needs_attention"]);
 
-  const added = outcomes.filter((outcome) => "addedRecordId" in outcome).length;
-  const filledIn = matched("filled_in");
-  const kept = matched("kept");
+function resultOf({
+  added,
+  not_added: refused,
+  filled_in: filledIn,
+  not_filled_in: notFilledIn,
+  kept,
+}: ChunkCounts) {
+  const counts = { added, notAdded: refused + notFilledIn };
 
-  const counts = {
-    added,
-    notAdded: outcomes.length - added - filledIn - kept,
-  };
-
-  return outcomes.some((outcome) => "matched" in outcome)
+  return filledIn + notFilledIn + kept > 0
     ? { ...counts, filledIn, kept }
     : counts;
+}
+
+function progressOf({
+  added,
+  filled_in: filledIn,
+  kept,
+  ...refused
+}: ChunkCounts) {
+  const changedCount = added + filledIn + kept;
+
+  return {
+    rowCount: changedCount + refused.not_added + refused.not_filled_in,
+    changedCount,
+  };
 }
 
 export function createPeopleImportJob({
@@ -244,20 +259,20 @@ export function createPeopleImportJob({
     const identity = personIdentity(origin.importId, ordinal);
     const question = { actingPerson, importId: origin.importId };
 
-    const finish = async (personId: string) =>
+    const finish = async (added: Parameters<typeof finishAddedRow>[5]) =>
       await finishAddedRow(
         ports,
         createWriteGate(ports, question, known, false),
         write,
         chunk,
         row,
-        personId,
+        added,
       );
 
     const earlier = known.get(identity);
 
     if (earlier !== undefined) {
-      return await finish(earlier.personId);
+      return await finish(earlier);
     }
 
     const { binding, separateFrom } = await person();
@@ -298,7 +313,7 @@ export function createPeopleImportJob({
     }
 
     if (passed.by === "earlier_write") {
-      return await finish(passed.found.personId);
+      return await finish(passed.found);
     }
 
     const answer =
@@ -315,7 +330,7 @@ export function createPeopleImportJob({
 
     return answer.outcome === "authority_lost"
       ? { outcome: undefined, isLost: true }
-      : await finish(answer.personId);
+      : await finish(answer);
   };
 
   const addRow = async (
@@ -788,25 +803,38 @@ export function createPeopleImportJob({
       return recorded;
     }
 
-    reports.log("progress_recorded", {
-      ...facts,
-      stage: recorded.status,
-      rowCount: outcomes.length,
-      changedCount: outcomes.length - countsOf(outcomes).notAdded,
-    });
+    if (outcomes.length > 0) {
+      reports.log("progress_recorded", {
+        ...facts,
+        stage: recorded.status,
+        ...progressOf(recorded.chunk_counts),
+      });
+    }
 
-    return recorded.status;
+    return recorded;
   };
 
   const finish = async (
     work: ActingWork,
     actingPerson: AccessSubject,
     records: ImportChunkRecords,
-    outcomes: readonly RowOutcome[],
+    counts: ChunkCounts,
   ): Promise<Part> => {
     const { more } = await fileDuplicates(work, actingPerson, records);
 
-    return { result: countsOf(outcomes), hasNext: more };
+    return { result: resultOf(counts), hasNext: more };
+  };
+
+  const finishEnded = async (
+    work: ActingWork,
+    actingPerson: AccessSubject,
+    records: ImportChunkRecords,
+  ): Promise<Part> => {
+    const recorded = await recordRows(work, actingPerson, records, []);
+
+    return isClosed(recorded)
+      ? { stopped: closedReason(recorded), actorId: actingPerson.personId }
+      : await finish(work, actingPerson, records, recorded.chunk_counts);
   };
 
   const finishStop = async (
@@ -829,7 +857,7 @@ export function createPeopleImportJob({
     const { outcomes, ...found } = await runImportsStep(
       facts,
       async () => {
-        if (owners === undefined || !chunk.is_stopping) {
+        if (owners === undefined || !chunk.is_stopping || chunk.use === null) {
           throw new Error("unexpected_failure");
         }
 
@@ -839,10 +867,10 @@ export function createPeopleImportJob({
     );
 
     if (outcomes.length > 0) {
-      const status = await recordRows(work, actingPerson, records, outcomes);
+      const recorded = await recordRows(work, actingPerson, records, outcomes);
 
-      if (status === "done" || status === "needs_attention") {
-        return await finish(work, actingPerson, records, outcomes);
+      if (!isClosed(recorded) && ENDED_BY_ROWS.has(recorded.status)) {
+        return await finish(work, actingPerson, records, recorded.chunk_counts);
       }
     }
 
@@ -864,7 +892,7 @@ export function createPeopleImportJob({
       );
 
       if (settled.is_filing) {
-        return await finish(work, actingPerson, records, outcomes);
+        return await finishEnded(work, actingPerson, records);
       }
     }
 
@@ -903,17 +931,17 @@ export function createPeopleImportJob({
     const saved = outcomes.filter(isSaved);
 
     if (saved.length > 0) {
-      const status = await recordRows(work, actingPerson, records, saved);
+      const recorded = await recordRows(work, actingPerson, records, saved);
 
-      if (status === "done" || status === "needs_attention") {
-        return await finish(work, actingPerson, records, saved);
-      }
-
-      if (isClosed(status)) {
+      if (isClosed(recorded)) {
         return {
-          stopped: closedReason(status),
+          stopped: closedReason(recorded),
           actorId: actingPerson.personId,
         };
+      }
+
+      if (ENDED_BY_ROWS.has(recorded.status)) {
+        return await finish(work, actingPerson, records, recorded.chunk_counts);
       }
     }
 
@@ -1037,7 +1065,6 @@ export function createPeopleImportJob({
       const acting = [work, actingPerson, records] as const;
       const { personId: actorId } = actingPerson;
       const facts = factsOf(work, actingPerson);
-      const completed: RowOutcome[] = [];
       let ended: readonly string[] = [];
 
       for (;;) {
@@ -1051,7 +1078,7 @@ export function createPeopleImportJob({
         }
 
         if (chunk.is_filing) {
-          return await finish(...acting, completed);
+          return await finishEnded(...acting);
         }
 
         if (chunk.is_stopping) {
@@ -1083,34 +1110,33 @@ export function createPeopleImportJob({
           return await stopNow(...acting, stop, outcomes);
         }
 
-        const status =
-          (locked?.length ?? 0) > 0 || outcomes.length > 0
-            ? await recordRows(...acting, outcomes, locked)
-            : "importing";
+        if (failure !== undefined && outcomes.length === 0) {
+          throw failure.error;
+        }
+
+        const recorded = await recordRows(...acting, outcomes, locked);
 
         if (failure !== undefined) {
           throw failure.error;
         }
 
-        if (isClosed(status)) {
-          return { stopped: closedReason(status), actorId };
+        if (isClosed(recorded)) {
+          return { stopped: closedReason(recorded), actorId };
         }
 
-        if (status === "stopping") {
+        if (recorded.status === "stopping") {
           return await finishStop(...acting);
         }
-
-        completed.push(...outcomes);
 
         if (
           locked === undefined ||
           locked.length === 0 ||
-          status !== "importing"
+          recorded.status !== "importing"
         ) {
-          return status === "importing" &&
+          return recorded.status === "importing" &&
             work.offset + work.chunkSize < chunk.row_count
-            ? { result: countsOf(completed), hasNext: true }
-            : await finish(...acting, completed);
+            ? { result: resultOf(recorded.chunk_counts), hasNext: true }
+            : await finish(...acting, recorded.chunk_counts);
         }
 
         if (locked.every((field) => chunk.left_out_fields.includes(field))) {

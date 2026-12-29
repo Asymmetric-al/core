@@ -49,6 +49,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 7,
+  version: 8,
   digest: "84e9411c436d358b91ae027311ab72b450b47447c4b021642c0f3edca6e3e58c",
 } as const;

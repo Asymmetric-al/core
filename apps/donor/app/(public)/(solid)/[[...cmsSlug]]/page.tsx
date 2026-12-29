@@ -6,11 +6,11 @@ import {
   SITE_ID_HEADER,
 } from "@asym/auth/request-headers";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
+import { isLexicalObject } from "@asym/lib/cms/public-page-renderer";
 import {
-  isLexicalObject,
-  renderPublicCmsPageContent,
-} from "@asym/lib/cms/public-page-renderer";
-import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
+  renderPublicBlocks,
+  renderPageProse,
+} from "@asym/ui/components/public/blocks";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -202,7 +202,7 @@ export default async function PublicReleasePageView({ params }: PageProps) {
   const pageContent = page.content;
 
   const content = isLexicalObject(pageContent)
-    ? renderPublicCmsPageContent(pageContent, "release-content")
+    ? renderPageProse(pageContent, "release-content")
     : null;
 
   const frameProps = { host, path, releaseId, pageTitle: page.title };

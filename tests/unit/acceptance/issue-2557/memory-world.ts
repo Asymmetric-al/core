@@ -68,6 +68,10 @@ const heldSchema = z.object({
         reason_code: text.nullable(),
         added_record_id: text.nullable(),
         saved_with_kept: z.boolean().optional(),
+        left_out_fields: z
+          .array(text)
+          .nullish()
+          .transform((fields) => fields ?? null),
       }),
     )
     .default([]),
@@ -2129,7 +2133,13 @@ export function memoryWorld(
     }
 
     if (
-      !RUNNING.has(stored.row.status) ||
+      (!RUNNING.has(stored.row.status) &&
+        (stored.row.finished_at === null || held.p_outcomes.length > 0)) ||
+      held.p_outcomes.some(
+        ({ outcome: happened, left_out_fields: leftOut }) =>
+          leftOut !== null &&
+          (happened !== "added" || leftOut.join(",") !== "email"),
+      ) ||
       !held.p_outcomes.every(
         ({
           row_number: wanted,
@@ -2153,6 +2163,7 @@ export function memoryWorld(
     }
 
     const isLost = stored.row.importing_stopped === "authority_lost";
+    const before = outcomes.size;
 
     for (const each of held.p_outcomes) {
       if (
@@ -2195,24 +2206,42 @@ export function memoryWorld(
 
     const ended = isDone ? "done" : "needs_attention";
 
-    stored.row = {
-      ...stored.row,
-      ...counts,
-      revision: stored.row.revision + 1,
-      status: isFinished ? ended : stored.row.status,
-      finished_at: isFinished ? new Date().toISOString() : null,
-      importing_stopped: isFinished ? null : stored.row.importing_stopped,
-    };
+    if (outcomes.size > before) {
+      stored.row = {
+        ...stored.row,
+        ...counts,
+        revision: stored.row.revision + 1,
+        status: isFinished ? ended : stored.row.status,
+        finished_at: isFinished ? new Date().toISOString() : null,
+        importing_stopped: isFinished ? null : stored.row.importing_stopped,
+      };
 
-    if (isFinished) {
-      await requestNext(tenant);
+      if (isFinished) {
+        await requestNext(tenant);
+      }
     }
+
+    const chunkRows = [...plan.rows.values()].filter(
+      ({ position }) => position > from && position <= from + size,
+    );
+
+    const inChunk = (wanted: RowOutcome["outcome"]) =>
+      chunkRows.filter(
+        ({ content }) => outcomes.get(content.ordinal)?.outcome === wanted,
+      ).length;
 
     return {
       data: {
         outcome: "recorded",
         tenant_id: tenant,
         status: stored.row.status,
+        chunk_counts: {
+          added: inChunk("added"),
+          not_added: inChunk("not_added"),
+          filled_in: inChunk("filled_in"),
+          not_filled_in: inChunk("not_filled_in"),
+          kept: inChunk("kept"),
+        },
         written_count: counts.written_count,
         not_written_count: counts.not_written_count,
       },
