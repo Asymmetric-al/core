@@ -1,4 +1,4 @@
--- LOCK-REVIEWED: issue=AL-2567 People import is not active. The foreign keys reference empty import tables. The new check is NOT VALID.
+-- LOCK-REVIEWED: issue=AL-2567 People import is not active. The partial index and foreign keys target empty import tables. The new check is NOT VALID.
 -- Deletion rule version 6. Unconfirmed edits follow the draft. A confirmed import keeps
 -- attribution and loses only cell values 30 days after finishing. Both paths honor Legal hold.
 -- Reviewed digest: e88afe8fcf0afd329a81b4aff23cd7e5fef380f62a1d4e26c78d6d7efa361f58
@@ -18,6 +18,10 @@ ALTER TABLE public.imports_migration_imports
   ADD COLUMN edited_plan_revision integer,
   ADD CONSTRAINT imports_migration_check_edits
     CHECK (confirmed_at IS NULL OR edited_plan_revision IS DISTINCT FROM plan_revision) NOT VALID;
+
+CREATE INDEX imports_migration_rows_with_edits
+  ON public.imports_migration_staged_rows (tenant_id, environment, import_id, plan_revision, row_number)
+  WHERE content ? 'excluded' OR content #> '{correction,applied}' IS NOT NULL;
 
 CREATE TABLE public.imports_migration_plan_edits (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
