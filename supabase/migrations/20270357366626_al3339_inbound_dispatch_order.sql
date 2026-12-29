@@ -33,6 +33,33 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
+-- Keep the existing reader's access checks, grants and handover exclusions.
+-- The outcome belongs to the listing even if another worker failed to route.
+DO $listing$
+DECLARE
+  definition text := pg_catalog.pg_get_functiondef('public.admin_workflow_run_summaries()'::regprocedure);
+  needle text := $from$                 WHEN r.retry_kind = 'attachments' AND inbound.support_message_id IS NOT NULL THEN$from$;
+  replacement text := $to$                 WHEN r.retry_kind = 'attachments' AND (
+                   inbound.support_message_id IS NOT NULL OR (
+                     inbound.body_retrieval_status = 'available' AND NOT inbound.review_held
+                     AND mail.outcome IN ('attachments_retrieved', 'attachments_failed')
+                     -- Older workers could also own delivery on this exact request.
+                     AND NOT EXISTS (
+                       SELECT 1 FROM public.support_audit_log AS a
+                        WHERE a.tenant_id = r.tenant_id AND a.verb = 'inbound_routing_failed'
+                          AND a.metadata->>'inboundEmailId' = r.subject_id
+                          AND a.metadata->>'dispatchRequestId' = r.id::text
+                     )
+                   )
+                 ) THEN$to$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, needle)) <> 2 THEN
+    RAISE EXCEPTION 'Unexpected inbound attachment outcome projection';
+  END IF;
+  EXECUTE pg_catalog.replace(definition, needle, replacement);
+END;
+$listing$;
+
 -- After a handover the guard cannot read the withdrawn row. The worker
 -- still needs its original dispatch link to finish counting files.
 CREATE FUNCTION private.withdrawn_inbound_dispatch_link(
@@ -425,7 +452,7 @@ BEGIN
        AND change.metadata->>'routeId' = p_route_id::text
        AND ((change.verb = 'inbound_route_saved' AND change.metadata->>'savedInboxId' <> requested_inbox)
             OR (change.verb = 'inbound_route_updated' AND change.metadata#>>'{patch,inbox_id}' <> requested_inbox)
-            OR change.verb = 'inbound_route_disabled')
+            OR change.verb IN ('inbound_route_disabled', 'inbound_route_redirected'))
   )) THEN
     RETURN previous_key;
   END IF;
@@ -492,6 +519,26 @@ BEGIN
     v_actor_profile,
     pg_catalog.clock_timestamp(),
     CASE WHEN p_is_active IS FALSE THEN 'inbound_route_disabled' ELSE 'inbound_route_updated' END,$after$),
+      ('tenant_guard.support_save_inbound_route_and_resume(uuid,uuid,text,text,text,boolean)'::regprocedure,
+       $before$  EXCEPTION WHEN unique_violation THEN
+    UPDATE public.support_inbound_routes AS r$before$,
+       $after$  EXCEPTION WHEN unique_violation THEN
+    -- Handover erases the withdrawn email's audit. Other messages
+    -- sharing this route still need to know it changed in between.
+    SELECT r.id INTO v_route_id
+      FROM public.support_inbound_routes AS r
+     WHERE r.tenant_id = v_ctx.tenant_id AND r.scope = p_scope
+       AND r.match_value = v_match_value AND r.is_active IS TRUE
+       AND r.inbox_id <> p_inbox_id
+       FOR NO KEY UPDATE;
+    IF FOUND THEN
+      INSERT INTO public.support_audit_log (tenant_id, created_at, verb, body, metadata)
+      VALUES (v_ctx.tenant_id, pg_catalog.clock_timestamp(), 'inbound_route_redirected',
+              'Changed the destination of a shared inbound route.',
+              pg_catalog.jsonb_build_object('routeId', v_route_id));
+    END IF;
+
+    UPDATE public.support_inbound_routes AS r$after$),
       ('tenant_guard.support_save_inbound_route_and_resume(uuid,uuid,text,text,text,boolean)'::regprocedure,
        $before$  v_primary_key TEXT;$before$,
        $after$  v_primary_review UUID;

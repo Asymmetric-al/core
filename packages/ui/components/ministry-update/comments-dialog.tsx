@@ -3,6 +3,7 @@
 import {
   isTransientLoadFailure,
   readLoadFailure,
+  useInterruptedRefresh,
   useListLoadOptions,
 } from "@asym/database/load-failure";
 import { custodyImageSource } from "@asym/database/media-address";
@@ -47,6 +48,7 @@ export interface CommentsDialogProps {
    * read-only, with no composer that could look like it posted.
    */
   canComment?: boolean;
+  retainOnRefreshFailure?: boolean;
   onCommentAdded?: () => void;
 }
 
@@ -131,6 +133,7 @@ export function CommentsDialog({
   onOpenChange,
   onCommentAdded,
   canComment = true,
+  retainOnRefreshFailure = true,
 }: CommentsDialogProps): React.JSX.Element {
   const [content, setContent] = React.useState("");
   const titleRef = React.useRef<HTMLHeadingElement>(null);
@@ -141,8 +144,11 @@ export function CommentsDialog({
     focusOn(retryRef.current ?? titleRef.current),
   );
 
+  const blockingNotice = useFocusHandoff(() => focusOn(titleRef.current));
+
   const queryClient = useQueryClient();
   const queryKey = commentsQueryKey(updateId);
+  const interrupted = useInterruptedRefresh(queryKey, !retainOnRefreshFailure);
 
   const [refused, setRefused] = React.useState(false);
   const [forUpdate, setForUpdate] = React.useState(updateId);
@@ -152,7 +158,15 @@ export function CommentsDialog({
     setRefused(false);
   }
 
-  const { data, error, isPending, isFetching, isSuccess, refetch } = useQuery({
+  const {
+    data,
+    error,
+    fetchStatus,
+    isPending,
+    isFetching,
+    isSuccess,
+    refetch,
+  } = useQuery({
     ...useListLoadOptions(queryKey),
     queryKey,
     queryFn: async ({ signal }) => {
@@ -173,17 +187,21 @@ export function CommentsDialog({
       }
     },
     enabled: open,
-    staleTime: 30_000,
+    staleTime: interrupted ? 0 : 30_000,
   });
 
-  if (refused && isSuccess) {
+  const pausedRefresh =
+    !retainOnRefreshFailure && data !== undefined && fetchStatus === "paused";
+
+  const effectiveError =
+    error ?? (pausedRefresh ? new Error("Comments refresh paused") : null);
+
+  if (refused && isSuccess && !pausedRefresh && !interrupted && !isFetching) {
     setRefused(false);
   }
 
-  const comments = refused ? [] : (data ?? []);
-
-  const commentsFailure = readLoadFailure(error, {
-    hasRows: data !== undefined && !refused,
+  const commentsFailure = readLoadFailure(effectiveError, {
+    hasRows: retainOnRefreshFailure && data !== undefined && !refused,
   });
 
   if (!refused && commentsFailure.blocking !== null) {
@@ -191,6 +209,8 @@ export function CommentsDialog({
   }
 
   const isError = commentsFailure.blocking !== null;
+  const withheld = refused || interrupted || isError;
+  const comments = withheld ? [] : (data ?? []);
 
   // A retry removes the focused Try again (at once when nothing is cached):
   // focus waits on the heading and returns to a new Try again if it fails.
@@ -323,15 +343,19 @@ export function CommentsDialog({
 
   let commentsBody: React.ReactNode;
 
-  if (isPending) {
+  if (isPending || (withheld && isFetching && !isError)) {
     commentsBody = (
       <div className="flex justify-center py-8">
         <Spinner />
       </div>
     );
-  } else if (isError) {
+  } else if (withheld) {
     commentsBody = (
-      <div className="flex flex-col items-center gap-3 py-8 text-center">
+      <div
+        key="comments-error"
+        ref={blockingNotice}
+        className="flex flex-col items-center gap-3 py-8 text-center"
+      >
         <p role="alert" className="text-sm text-foreground">
           Couldn&apos;t load comments. Please try again.
         </p>
@@ -342,7 +366,7 @@ export function CommentsDialog({
           focusableWhenDisabled
           onClick={() => {
             retrying.current = true;
-            runDetached(refetch());
+            runDetached(refetch({ cancelRefetch: false }));
           }}
         >
           Try again

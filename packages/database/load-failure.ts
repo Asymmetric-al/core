@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useSyncExternalStore } from "react";
 import { z } from "zod";
 
 import { runDetached } from "./detached";
@@ -164,6 +165,59 @@ export function useListLoadOptions(list: QueryKey, retryLimit = 3) {
     retry: (count: number, error: Error) =>
       retry !== false && count < retryLimit && isTransientLoadFailure(error),
   };
+}
+
+const interruptedReads = new WeakMap<Query, number>();
+
+function refreshInterrupted({ state }: Query) {
+  return state.fetchStatus === "paused" || state.fetchFailureCount > 0;
+}
+
+export function useInterruptedRefresh(key: QueryKey, enabled = true) {
+  const client = useQueryClient();
+  const cache = client.getQueryCache();
+  const { queryHash } = client.defaultQueryOptions({ queryKey: key });
+
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      if (!enabled) {
+        return () => undefined;
+      }
+
+      function rememberInterruption() {
+        const query = cache.get(queryHash);
+
+        if (query?.state.data !== undefined && refreshInterrupted(query)) {
+          interruptedReads.set(query, query.state.dataUpdateCount);
+        }
+      }
+
+      rememberInterruption();
+
+      return cache.subscribe((event) => {
+        if (event.type === "updated" && event.query.queryHash === queryHash) {
+          rememberInterruption();
+          notify();
+        }
+      });
+    },
+    [cache, enabled, queryHash],
+  );
+
+  return useSyncExternalStore(
+    subscribe,
+    () => {
+      const query = enabled ? cache.get(queryHash) : undefined;
+
+      return (
+        query !== undefined &&
+        query.state.data !== undefined &&
+        (refreshInterrupted(query) ||
+          interruptedReads.get(query) === query.state.dataUpdateCount)
+      );
+    },
+    () => false,
+  );
 }
 
 export interface LoadFailure {
