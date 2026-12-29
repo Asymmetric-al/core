@@ -25,6 +25,7 @@ import { z } from "zod";
 import type { SealedCareCase } from "@asym/database/sealed-care";
 
 import {
+  EmergencyAccessBanner,
   EmergencyReviews,
   WorkerEmergencyBanner,
 } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/emergency-access";
@@ -1547,6 +1548,112 @@ describe("emergency access to review (AL-2899)", () => {
     await screen.findByText("New reason");
     expect(screen.queryByText(REASON)).toBeNull();
     expect(screen.queryByText("Checking for updated reviews…")).toBeNull();
+  });
+
+  async function advanceClock(milliseconds: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(milliseconds);
+    });
+  }
+
+  async function showReviewsWithAccess(expiresIn: number) {
+    vi.useFakeTimers();
+    answer(read, { reviews: [takenOver] });
+    show(
+      <>
+        <EmergencyAccessBanner
+          emergency={{
+            id: OTHER,
+            expires_at: new Date(Date.now() + expiresIn).toISOString(),
+          }}
+        />
+        <EmergencyReviews />
+      </>,
+    );
+    await advanceClock(0);
+  }
+
+  async function failReviewPoll() {
+    answer(read, { error: "x" }, 500);
+    await advanceClock(70_000);
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    const reread = Promise.withResolvers<Response>();
+    const request = vi.fn<() => Promise<Response>>(() => reread.promise);
+    answers.set(read, request);
+
+    return { retry, request, reread };
+  }
+
+  it("switches from Retry to checking when emergency access expires after a failed review poll", async () => {
+    await showReviewsWithAccess(75_000);
+    press("Review access by Ode Outsider");
+    const dialog = screen.getByRole("dialog");
+    const { request, reread } = await failReviewPoll();
+
+    await advanceClock(5001);
+
+    expect(request).toHaveBeenCalledOnce();
+    expect(
+      within(dialog).getByText("Checking for updated reviews…"),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole("button", { name: "Retry" })).toBeNull();
+
+    reread.resolve(Response.json({ reviews: [takenOver] }));
+    await advanceClock(0);
+    expect(
+      within(dialog).queryByText("Checking for updated reviews…"),
+    ).toBeNull();
+    expect(dialog.textContent).toContain("They also took over this case");
+  });
+
+  it.each(["End now", "sealed care invalidation"])(
+    "blocks Retry while %s refreshes a failed review poll",
+    async (action) => {
+      await showReviewsWithAccess(3_600_000);
+      const { retry, request, reread } = await failReviewPoll();
+      const end = `DELETE ${API}/emergency-access/${OTHER}`;
+      let refresh = Promise.resolve();
+
+      if (action === "End now") {
+        answer(end, { changed: true });
+        press("End now");
+      } else {
+        act(() => {
+          refresh = invalidateAdminSurfaceQuery(getQueryClient(), "sealedCare");
+        });
+      }
+
+      await advanceClock(1);
+      expect(sent.mock.calls).toEqual(
+        action === "End now" ? [[end, null]] : [],
+      );
+      expect(request).toHaveBeenCalledOnce();
+      expect(retry.getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(retry);
+
+      reread.resolve(Response.json({ reviews: [review] }));
+      await advanceClock(0);
+      await refresh;
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      expect(screen.getByText(REASON)).toBeTruthy();
+    },
+  );
+
+  it("keeps Retry available and focused during the next routine poll after a failed review poll", async () => {
+    await showReviewsWithAccess(3_600_000);
+    const { retry, request, reread } = await failReviewPoll();
+
+    await advanceClock(60_001);
+
+    expect(request).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Retry" })).toBe(retry);
+    expect(retry.getAttribute("aria-disabled")).not.toBe("true");
+    expect(document.activeElement).toBe(retry);
+
+    reread.resolve(Response.json({ reviews: [review] }));
+    await advanceClock(0);
+    expect(screen.getByText(REASON)).toBeTruthy();
   });
 
   it.each(["initial load", "instant refresh"])(

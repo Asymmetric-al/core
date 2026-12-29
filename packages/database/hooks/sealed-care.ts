@@ -30,7 +30,11 @@ import {
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
 import { readErrorStatus, useListLoadOptions } from "../load-failure";
-import { getAdminSurfaceQueryKey } from "../query-keys";
+import {
+  getAdminSurfaceQueryKey,
+  invalidateAdminSurfaceQuery,
+  subscribeToAdminInvalidations,
+} from "../query-keys";
 
 import type {
   SealedCareIntakes,
@@ -264,6 +268,17 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
     const stops = [
       focusManager.subscribe(checkOnReturn),
       onlineManager.subscribe(checkOnReturn),
+      subscribeToAdminInvalidations(queryClient, (surface) => {
+        if (surface !== "sealedCare") {
+          return;
+        }
+
+        const reviews = queryClient.getQueryState(REVIEWS_KEY);
+
+        if (reviews && reviews.fetchStatus !== "idle") {
+          setChecking(true);
+        }
+      }),
       queryClient.getQueryCache().subscribe((event) => {
         if (
           event.type !== "updated" ||
@@ -421,7 +436,7 @@ function useSealedCareWrite<Input, Answer>(
   const { isPending, mutateAsync, reset } = useMutation({
     mutationFn,
     gcTime: 0,
-    onSettled: () => queryClient.invalidateQueries({ queryKey: sealedKey() }),
+    onSettled: () => invalidateAdminSurfaceQuery(queryClient, "sealedCare"),
   });
 
   return {
@@ -579,6 +594,6 @@ export function useSealedCareAccessOver(caseId?: string) {
       await queryClient.resetQueries({ queryKey: caseKey(caseId) });
     }
 
-    await queryClient.invalidateQueries({ queryKey: sealedKey() });
+    await invalidateAdminSurfaceQuery(queryClient, "sealedCare");
   }, [caseId, queryClient]);
 }
