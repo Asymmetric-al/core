@@ -383,6 +383,41 @@ export function importedClaimFixtures() {
     expect(updated.rowCount).toBe(1);
   }
 
+  async function withRestrictedParty(
+    partyId: string,
+    run: () => Promise<void>,
+  ) {
+    await resetRole(db);
+
+    const { rows } = await db.query<{
+      security_level: string;
+      public_alias: string | null;
+      security_level_source: string;
+    }>(
+      "SELECT security_level, public_alias, security_level_source FROM public.parties WHERE id = $1",
+      [partyId],
+    );
+
+    const original = readRequiredRow(rows[0]);
+
+    const update = `UPDATE public.parties
+       SET security_level = $2, public_alias = $3, security_level_source = $4
+     WHERE id = $1`;
+
+    try {
+      await db.query(update, [partyId, "restricted", "Friend", "manual"]);
+      await run();
+    } finally {
+      await resetRole(db);
+      await db.query(update, [
+        partyId,
+        original.security_level,
+        original.public_alias,
+        original.security_level_source,
+      ]);
+    }
+  }
+
   async function withDonorHost(run: (host: string) => Promise<void>) {
     await resetRole(db);
 
@@ -681,6 +716,7 @@ export function importedClaimFixtures() {
     auditCount,
     donorOf,
     recordOrganization,
+    withRestrictedParty,
     withDonorHost,
     registrationLink,
     busyRegistration,

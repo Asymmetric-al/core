@@ -64,6 +64,7 @@ describe.skipIf(!ADMIN_URL)(
       auditCount,
       donorOf,
       recordOrganization,
+      withRestrictedParty,
       withDonorHost,
       registrationLink,
       busyRegistration,
@@ -427,16 +428,13 @@ describe.skipIf(!ADMIN_URL)(
 
       await confirm(A, batch);
       const { party_id } = await donorOf(A, emails.restricted);
-      await db.query(
-        "UPDATE public.parties SET security_level = 'restricted', public_alias = 'Friend', security_level_source = 'manual' WHERE id = $1",
-        [party_id],
-      );
-
       const outcomes: Record<string, string | null> = {};
 
-      for (const [label, email] of Object.entries(emails)) {
-        outcomes[label] = await ask(await login(email.toLowerCase()), A);
-      }
+      await withRestrictedParty(party_id, async () => {
+        for (const [label, email] of Object.entries(emails)) {
+          outcomes[label] = await ask(await login(email.toLowerCase()), A);
+        }
+      });
 
       expect(outcomes).toEqual({
         untyped: "claim_opened",
@@ -751,23 +749,15 @@ describe.skipIf(!ADMIN_URL)(
       const keptToken = await mailToken(keptLogin);
       const { party_id } = await donorOf(A, kept);
 
-      const setSecurity = async (level: string, alias: string | null) => {
-        await resetRole(db);
-        await db.query(
-          "UPDATE public.parties SET security_level = $2, public_alias = $3, security_level_source = 'manual' WHERE id = $1",
-          [party_id, level, alias],
-        );
-      };
+      await withRestrictedParty(party_id, async () => {
+        await expect(change(A.admin, next, "withdraw")).resolves.toMatchObject({
+          addresses: { withdrawn_at: SOME_TEXT },
+        });
 
-      await setSecurity("restricted", "Friend");
-      await expect(change(A.admin, next, "withdraw")).resolves.toMatchObject({
-        addresses: { withdrawn_at: SOME_TEXT },
+        await expect(openClaims(keptLogin)).resolves.toHaveLength(1);
+        await expect(openClaims(closedLogin)).resolves.toEqual([]);
       });
 
-      await expect(openClaims(keptLogin)).resolves.toHaveLength(1);
-      await expect(openClaims(closedLogin)).resolves.toEqual([]);
-
-      await setSecurity("standard", null);
       await expect(press(keptLogin, A, keptToken)).resolves.toBe("linked");
     });
 
