@@ -167,7 +167,8 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   const columns = columnsFromOverrides(widest, columnOverrides, automatic);
 
   const keepVisible = columns.filter(
-    (id) => columnOverrides[id] && widest[id] !== false,
+    (id) =>
+      columnOverrides[id] && (widest[id] !== false || automatic.includes(id)),
   );
 
   const definition: PartyDefinition = {
@@ -307,9 +308,17 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     };
   }
 
-  function updateColumns(nextOverrides: Record<string, boolean>) {
+  function updateColumns(selectionByWidth: Record<string, boolean>) {
     if (!mounted.current) {
       return;
+    }
+
+    const nextOverrides = { ...selectionByWidth };
+
+    for (const [id, visible] of Object.entries(viewOverrides)) {
+      if (nextOverrides[id] === undefined && columnOverrides[id] === !visible) {
+        nextOverrides[id] = visible;
+      }
     }
 
     const selection = writeColumnOverrides(nextOverrides, viewOverrides);

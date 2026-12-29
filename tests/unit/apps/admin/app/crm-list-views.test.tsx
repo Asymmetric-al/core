@@ -59,6 +59,19 @@ const activeChurches: PartyView = {
   },
 };
 
+const wideChurches: PartyDefinition = {
+  ...activeChurches.definition,
+  columns: [
+    "name",
+    "contactCount",
+    "location",
+    "lifecycleStatus",
+    "lastTouchAt",
+    "email",
+    "tags",
+  ],
+};
+
 const recentChurches: PartyView = {
   ...activeChurches,
   id: "4d7fd1e9-e731-42fa-b85f-41bf3ef5db20",
@@ -233,11 +246,15 @@ async function saveAndReload(
   expect(screen.queryByText("Changed")).toBeNull();
 }
 
-async function hideColumn(label: string) {
+async function toggleColumn(label: string) {
   fireEvent.click(screen.getByRole("button", { name: "Columns" }));
   fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: label }));
-  await screen.findByText("Changed");
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+}
+
+async function hideColumn(label: string) {
+  await toggleColumn(label);
+  await screen.findByText("Changed");
   expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("edited")).toBe("1");
 }
 
@@ -1024,31 +1041,118 @@ describe("CRM saved view repairs", () => {
     },
   );
 
+  it("keeps a manual Created choice after saving an order by Created", async () => {
+    const { preferences } = writableView({
+      ...activeChurches.definition,
+      columns: ["name", "lifecycleStatus", "createdAt"],
+    });
+
+    mountList({ preferences });
+
+    const created = await screen.findByRole("columnheader", {
+      name: /Created/,
+    });
+
+    fireEvent.click(within(created).getByRole("button"));
+    await saveAndReload(preferences);
+    fireEvent.click(
+      within(screen.getByRole("columnheader", { name: /Name/ })).getByRole(
+        "button",
+      ),
+    );
+    await screen.findByText("Changed");
+    expect(screen.getByRole("columnheader", { name: /Created/ })).toBeTruthy();
+  });
+
+  it("keeps a manual Portal choice after saving a filter on Portal access", async () => {
+    const { preferences, view } = writableView({
+      ...activeChurches.definition,
+      columns: ["name", "lifecycleStatus", "portal"],
+    });
+
+    const filter = JSON.stringify({
+      and: [{ field: "portal", op: "is", value: true }],
+    });
+
+    mountList({
+      preferences,
+      searchParams: `?view=${view.id}&edited=1&filter=${encodeURIComponent(filter)}`,
+    });
+    await screen.findByRole("columnheader", { name: /Portal access/ });
+    await saveAndReload(preferences);
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Portal access/ }),
+    );
+    await screen.findByText("Changed");
+    expect(
+      screen.getByRole("columnheader", { name: /Portal access/ }),
+    ).toBeTruthy();
+  });
+
+  it("restores a kept Tags choice after two toggles on a wide screen", async () => {
+    panelWidth = 1600;
+
+    const { preferences } = writableView({
+      ...wideChurches,
+      keepVisible: ["tags"],
+    });
+
+    mountList({ preferences });
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    await hideColumn("Tags");
+    await toggleColumn("Tags");
+    await waitFor(() => expect(screen.queryByText("Changed")).toBeNull());
+    expect(new URLSearchParams(location.search).has("edited")).toBe(false);
+    expect(new URLSearchParams(location.search).has("columns")).toBe(false);
+    panelWidth = 820;
+    act(() => {
+      for (const notify of resizeListeners) {
+        notify([]);
+      }
+    });
+    expect(screen.getByRole("columnheader", { name: /Tags/ })).toBeTruthy();
+  });
+
+  it("keeps a Tags tick made while Save is pending when only keepVisible changes", async () => {
+    panelWidth = 1120;
+    const gate = Promise.withResolvers<boolean>();
+    const { preferences, view } = writableView(wideChurches);
+
+    mountList({
+      preferences: async (path, init) => {
+        if (init?.method === "PUT") {
+          await gate.promise;
+        }
+
+        return await preferences(path, init);
+      },
+    });
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await toggleColumn("Tags");
+    await screen.findByRole("columnheader", { name: /Tags/ });
+    gate.resolve(true);
+    await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
+    expect(view.definition.keepVisible).toBeUndefined();
+    expect(screen.getByText("Changed")).toBeTruthy();
+    expect(screen.queryByText("View saved.")).toBeNull();
+    await saveAndReload(preferences);
+    expect(view.definition.keepVisible).toEqual(["tags"]);
+    expect(screen.getByRole("columnheader", { name: /Tags/ })).toBeTruthy();
+  });
+
   it.each(["new", "own"])(
     "keeps a Tags tick through save and reload for %s views",
     async (kind) => {
       panelWidth = 1440 - 320;
 
-      const wide: PartyView = {
-        ...ownChurches,
-        definition: {
-          ...activeChurches.definition,
-          columns: [
-            "name",
-            "contactCount",
-            "location",
-            "lifecycleStatus",
-            "lastTouchAt",
-            "email",
-            "tags",
-          ],
-        },
-      };
-
-      const { preferences, view } = writableView(wide.definition);
+      const { preferences, view } = writableView(wideChurches);
 
       const first = mountList({
-        searchParams: `?view=${kind === "own" ? wide.id : activeChurches.id}`,
+        searchParams: `?view=${kind === "own" ? view.id : activeChurches.id}`,
         preferences,
       });
 
@@ -1068,7 +1172,7 @@ describe("CRM saved view repairs", () => {
         fireEvent.click(screen.getByRole("button", { name: "Save as new" }));
         fireEvent.change(
           await screen.findByRole("textbox", { name: "View name" }),
-          { target: { value: wide.name } },
+          { target: { value: view.name } },
         );
       }
 
@@ -1081,7 +1185,7 @@ describe("CRM saved view repairs", () => {
       expect(screen.queryByText("Changed")).toBeNull();
       first.unmount();
       getQueryClient().clear();
-      mountList({ searchParams: `?view=${wide.id}`, preferences });
+      mountList({ searchParams: `?view=${view.id}`, preferences });
       await screen.findByRole("button", { name: /List views.*My district/ });
 
       const resize = () => {
