@@ -98,8 +98,6 @@ export function sameOriginReport(request: Request): boolean {
   return originEvidence(request) === true;
 }
 
-export const FILE_BYTES_TYPE = "application/octet-stream";
-
 export function mutationMediaType(request: Request): string | undefined {
   return request.headers
     .get("content-type")

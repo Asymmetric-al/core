@@ -19,6 +19,7 @@ import { stage, toReview, turnOn } from "../issue-2557/harness";
 import { peopleFile } from "../issue-2557/job-scenarios";
 import { codeOf, realWorld } from "../issue-2557/real-world";
 import {
+  IN_CUSTODY,
   REVIEWED_RULES,
   STATUS_RULES,
   STAYS_WITH_THE_IMPORT,
@@ -167,18 +168,27 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
         },
       });
 
-      await expect(sweeps.run(event)).rejects.toThrow(/./);
-      await sweeps.work.expireLeases();
       await expect(sweeps.run(event)).resolves.toMatchObject({
+        next: "dispatched",
+      });
+      const [last] = sweeps.eventsOf(world.A);
+
+      if (!last) {
+        throw new Error("Missing upload page");
+      }
+
+      await expect(sweeps.run(last)).rejects.toThrow(/./);
+      await sweeps.work.expireLeases();
+      await expect(sweeps.run(last)).resolves.toMatchObject({
         outcome: "completed",
         next: "none",
       });
-      await expect(sweeps.run(event)).resolves.toMatchObject({
+      await expect(sweeps.run(last)).resolves.toMatchObject({
         replayed: true,
       });
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         {},
-        { state: "finished", seen_count: 1, deleted_count: 1 },
+        { state: "finished", seen_count: 2, deleted_count: 1 },
       ]);
       await expect(logOf(db, id)).resolves.toHaveLength(1);
     });
@@ -233,8 +243,19 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
 
       sweeps.calls.length = 0;
       await sweeps.run(event);
+      const [last] = sweeps.eventsOf(world.A);
+
+      if (!last) {
+        throw new Error("Missing upload page");
+      }
+
+      await sweeps.run(last);
 
       expect(sweeps.calls).toEqual([
+        "claim_workflow_chunk",
+        "report_import_sweep_page",
+        "complete_workflow_chunk",
+        "record_workflow_dispatch_outcome",
         "claim_workflow_chunk",
         "report_import_sweep_page",
         "finish_import_sweep",
@@ -257,9 +278,9 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       );
       const outcomes = await sweeps.sweep();
 
-      expect(outcomes).toHaveLength(3);
+      expect(outcomes).toHaveLength(4);
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
-        { state: "finished", seen_count: 121 },
+        { state: "finished", seen_count: 122 },
       ]);
     });
   });
@@ -446,7 +467,21 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       return { tenantId: world.A, id };
     };
 
-    const FULL_ARTIFACTS = new Map([["imports", draftWithEverything]]);
+    const fullUpload = async () => {
+      const { world } = await setup();
+      const { file } = await toReview(stage(world), peopleFile(2), 1);
+
+      if (!file) {
+        throw new Error("Missing file");
+      }
+
+      return { tenantId: world.A, id: file.id };
+    };
+
+    const FULL_ARTIFACTS = new Map([
+      ["imports", draftWithEverything],
+      ["uploads", fullUpload],
+    ]);
 
     const deletions = async () => {
       const { rows } = await db.query(
@@ -461,6 +496,35 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       );
     };
 
+    const verifyCustody = async (
+      source: string,
+      artifact: Awaited<ReturnType<typeof fullUpload>> | undefined,
+      before: Awaited<ReturnType<typeof deletions>>,
+    ) => {
+      const namesCustody: unknown = expect.stringContaining("custody");
+      await db.query("savepoint custody");
+      await expect(
+        db.query("select tenant_guard.delete_sweep_piece($1,$2,$3,1000)", [
+          artifact?.tenantId,
+          source,
+          artifact?.id,
+        ]),
+      ).rejects.toMatchObject({
+        code: "55000",
+        message: namesCustody,
+      });
+      await db.query("rollback to savepoint custody");
+      await expect(deletions()).resolves.toEqual(before);
+      expect(
+        (
+          await db.query(
+            "select id from public.imports_migration_uploads where id=$1",
+            [artifact?.id],
+          )
+        ).rowCount,
+      ).toBe(1);
+    };
+
     it("deletes from the tables that each source names, and from no other", async () => {
       const swept = await sweptBySource();
 
@@ -472,6 +536,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
       for (const { source, tables } of swept) {
         const artifact = await FULL_ARTIFACTS.get(source)?.();
         const before = await deletions();
+
+        if (IN_CUSTODY.has(source)) {
+          await verifyCustody(source, artifact, before);
+          continue;
+        }
 
         const { rows } = await db.query(
           "select tenant_guard.delete_sweep_piece($1, $2, $3, 1000) as gone",
@@ -517,6 +586,9 @@ describe.skipIf(!ADMIN_URL)("#2555 the guard of the sweep", () => {
                     where p.oid in (
                       'private.imports_deletion_date(public.imports_migration_retention_class, jsonb)'::regprocedure,
                       'private.imports_tenant_closed_at(uuid)'::regprocedure,
+                      'tenant_guard.import_file_read_open(uuid, uuid, integer)'::regprocedure,
+                      'tenant_guard.import_draft_file_in_use(uuid, uuid, uuid)'::regprocedure,
+                      'tenant_guard.list_upload_artifacts(uuid, uuid, integer, uuid)'::regprocedure,
                       'tenant_guard.list_sweep_artifacts(uuid, text, uuid, integer, uuid)'::regprocedure))
                   || (select jsonb_agg(to_jsonb(s) order by s.place) from tenant_guard.sweep_sources() s)::text,
                   'UTF8')), 'hex') as digest`,

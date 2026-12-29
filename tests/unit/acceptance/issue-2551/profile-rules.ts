@@ -8,6 +8,7 @@ const COMMON = [
   "backupWindow",
   "bounds.maxCellBytes",
   "bounds.maxColumns",
+  "bounds.maxRowBytes",
   "bounds.maxRows",
   "bounds.maxSlots",
   "chunkRows",
@@ -26,6 +27,8 @@ const COMMON = [
 ];
 
 const SELF_IMPORT_ONLY = new Set(["backupWindow", "cleanUp", "holdReviewDays"]);
+
+const OPTIONAL = new Set(["bounds.maxRowBytes"]);
 
 const VALUE_REASONS = [
   "txtFileBytes",
@@ -50,7 +53,13 @@ function changedSettings(earlier: ImportProfile, later: ImportProfile) {
   return [...new Set([...before.keys(), ...after.keys()])].flatMap((setting) =>
     setting === "version" || before.get(setting) === after.get(setting)
       ? []
-      : [{ setting, from: before.get(setting), to: after.get(setting) }],
+      : [
+          {
+            setting,
+            from: before.get(setting) ?? null,
+            to: after.get(setting) ?? null,
+          },
+        ],
   );
 }
 
@@ -70,13 +79,19 @@ function versionProblems(profile: ImportProfile): string[] {
     ...[...settings.keys()].flatMap((path) =>
       needed.includes(path) ? [] : [`has the setting ${path}`],
     ),
-    ...needed.flatMap((path) => (settings.has(path) ? [] : [`has no ${path}`])),
+    ...needed.flatMap((path) =>
+      settings.has(path) || OPTIONAL.has(path) ? [] : [`has no ${path}`],
+    ),
     ...(OPERATOR_ROLE.test(profile.limitOperator)
       ? []
       : ["names a limit operator that is not a role"]),
     ...(isBlank(change.reason) ? ["has no reason"] : []),
     ...(change.evidence.length === 0 || change.evidence.some(isBlank)
       ? ["has no evidence"]
+      : []),
+    ...(settings.has("bounds.maxRowBytes") &&
+    isBlank(change.valueReasons.maxRowBytes ?? "")
+      ? ["has no reason for maxRowBytes"]
       : []),
     ...VALUE_REASONS.flatMap((name) =>
       isBlank(change.valueReasons[name]) ? [`has no reason for ${name}`] : [],

@@ -114,9 +114,12 @@ Native books extend Phase 20. They do not stand beside it.
   Accounting Destination. There is no second register of books or of writers.
 - **One release.** An **Accounting Release**
   ([ADR-0043](./0043-immutable-accounting-releases-and-exclusive-delivery-lanes.md))
-  is Core's fixed accounting statement of one source fact. Every destination uses
+  is Core's fixed accounting statement of a source fact. Every destination uses
   the same Posting Intent (#1053), the same accounting policy (#1052) and the same
-  release fence (#1063).
+  release fence (#1063). A Native release may hold several source facts of one kind
+  and one month that Finance reviewed and confirmed together, such as the gifts of
+  October. Each of them keeps its own Posting Intent, effect and journal entry, and
+  all of them post in one transaction or none does.
 - **External** releases are delivered in one way only, as ADR-0043 says.
 - **Native** releases are posted as balanced journal entries. There is no
   connection, Posting Profile, Carrier Plan, Provider Delivery Plan, delivery lane

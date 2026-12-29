@@ -90,3 +90,5 @@ always identified as unsent until delivery evidence exists.
   net-asset accounting.)_
 - External and Native books each derive their own balanced effect from the same
   source fact. A Native entry also balances within every Fund (ADR-0246).
+- A Native release may hold several source facts that were confirmed together. Each
+  of them has its own Posting Intent and its own effect in that release (ADR-0246).
