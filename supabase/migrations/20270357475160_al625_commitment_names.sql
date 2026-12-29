@@ -81,10 +81,11 @@ BEGIN
       SELECT p.id FROM preferences AS p WHERE private.donor_chose_anonymity_by_id(v_tenant_id, p.id)
     )
     SELECT p.id,
-           CASE WHEN w.id IS NULL AND h.id IS NULL THEN p.donor_id END,
+           CASE WHEN w.id IS NULL AND h.id IS NULL THEN own.id END,
            w.id IS NOT NULL OR h.id IS NOT NULL,
            p.updated_at
       FROM public.donor_pledges AS p
+      LEFT JOIN public.donors AS own ON own.tenant_id = v_tenant_id AND own.id = p.donor_id
       LEFT JOIN pg_catalog.unnest(v_withheld) AS w(id) ON w.id = p.id
       LEFT JOIN hidden AS h ON h.id = p.donor_id
      WHERE p.tenant_id = v_tenant_id;

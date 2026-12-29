@@ -561,6 +561,44 @@ describe.skipIf(!ADMIN_URL)("AL-625 CRM commitment names", () => {
       }
     }));
 
+  it("names nobody on a pledge whose giver is on file in the other organization only", () =>
+    setup(async () => {
+      for (const [org, other, who] of [
+        [tenant, otherTenant, "finance"],
+        [otherTenant, tenant, "foreignStaff"],
+      ] as const) {
+        const elsewhere = await party(db, "person", other);
+        const pledge = randomUUID();
+
+        await db.query("set local session_replication_role=replica");
+        await db.query(
+          "insert into donors(id,tenant_id,party_id,name,type,status) values ($1,$2,$1,'Elsewhere Example','individual','active')",
+          [elsewhere, other],
+        );
+        await db.query(
+          "insert into donor_pledges(id,tenant_id,donor_id,amount,currency,frequency,status) values ($1,$2,$3,1400,'usd','monthly','active')",
+          [pledge, org, elsewhere],
+        );
+        await db.query("set local session_replication_role=origin");
+
+        await expect(
+          read(
+            `select donor_id, giver_withheld from public.staff_pledge_givers() where pledge_id='${pledge}'`,
+            who,
+          ),
+        ).resolves.toEqual([{ donor_id: null, giver_withheld: false }]);
+
+        const rows = await page(null, who, "{pledges}");
+
+        expect(rows.find((row) => row.recordId === pledge)).toMatchObject({
+          displayName: "Anonymous pledge",
+          primaryContactName: "Anonymous",
+          donorId: null,
+        });
+        await expect(page("Elsewhere", who, "{pledges}")).resolves.toEqual([]);
+      }
+    }));
+
   it.each([
     ["survivor", 1, 1, "restricted"],
     ["middle", 2, 1, "high_risk"],
