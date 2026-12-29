@@ -318,13 +318,19 @@ code that sends it.
 - An error from the provider counts only when the HTTP status, the status in the
   answer and the type are together one entry of `SEND_ERRORS`, which says what that
   error means for one message. No other error ends a message as `failed`.
-- Three causes leave the outcome open and allow the same call again: a connection
-  that is lost or times out before the whole answer has arrived, the provider's own
-  typed 500, and another request still running under the same key. It may be repeated
-  twice, with the same bytes and the same key, ten minutes apart. The provider answers
-  a repeat as it answered the first call, so the message id of a lost acceptance is
-  found again. A rate limit or a used-up quota means the provider did not take the
-  message: it is tried again until its deadline and not counted.
+- Three causes allow a follow-up with the same bytes and key. The connection can
+  break or time out before the whole answer arrives, the provider can return its
+  typed 500, or another request may still be running under that key. There are at
+  most three calls in total. The wait is random up to five minutes after the first
+  call and ten minutes after the second. A longer valid `Retry-After` sets the
+  minimum wait. If the next call would miss the deadline, the outcome stays
+  `unknown`. An acceptance found later can still settle it.
+- A definite rate or quota rejection ends this message. The record says `failed`
+  if the provider rejected the first call and `unknown` if an earlier call might
+  have succeeded. The worker does not issue a fresh key.
+- `mail_frozen_due` selects due messages for the worker's environment and keys
+  before taking a page. Each organization gets a turn in order of its oldest
+  eligible message. The worker must still claim each record before sending.
 - A worker that vanished, a refusal after a call without an answer, and any other
   answer end as `unknown`, and are never sent again. The code says why an answer
   does not count. For the first four, `error_message` on the mail record starts with

@@ -409,6 +409,16 @@ function verdictOf(result: EmailSendResult, repeat: boolean): DeliveryVerdict {
   return { outcome: "uncertain" };
 }
 
+interface FrozenSettlement {
+  p_expected_tenant_id: string;
+  p_id: string;
+  p_call: number;
+  p_answer: string;
+  p_code: string | null;
+  p_message_id: string | null;
+  p_message: string | null;
+}
+
 type MailRpcCall =
   | {
       fn: "mail_delivery_open_anchored";
@@ -473,16 +483,22 @@ type MailRpcCall =
       };
     }
   | {
-      fn: "mail_frozen_settle";
+      fn: "mail_frozen_due";
       args: {
-        p_expected_tenant_id: string;
-        p_id: string;
-        p_call: number;
-        p_answer: string;
-        p_code: string | null;
-        p_message_id: string | null;
-        p_message: string | null;
+        p_purpose: string;
+        p_source_kind: string;
+        p_limit: number;
+        p_key_ids: string[];
+        p_environment: string;
       };
+    }
+  | {
+      fn: "mail_frozen_settle";
+      args: FrozenSettlement;
+    }
+  | {
+      fn: "mail_frozen_settle_after";
+      args: FrozenSettlement & { p_retry_after_seconds: number };
     };
 
 async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
@@ -544,6 +560,14 @@ async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
 
     case "mail_frozen_claim": {
       return await client.rpc("mail_frozen_claim", rpc.args);
+    }
+
+    case "mail_frozen_due": {
+      return await client.rpc("mail_frozen_due", rpc.args);
+    }
+
+    case "mail_frozen_settle_after": {
+      return await client.rpc("mail_frozen_settle_after", rpc.args);
     }
 
     case "mail_frozen_settle": {
