@@ -924,7 +924,7 @@ function CurrentImport({
       {view.followOnly ? (
         <div className="flex max-w-2xl flex-col items-start gap-3 text-sm">
           <p>{PAGE_WORDS.followOnly}</p>
-          <RequestAccess level="manage" />
+          <RequestAccess onGranted={refresh} />
         </div>
       ) : null}
       {found.error === null ? null : (

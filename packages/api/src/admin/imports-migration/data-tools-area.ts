@@ -72,7 +72,9 @@ export async function projectValues<Values>(
 }
 
 export function createDataToolsArea(ports: DataToolsPorts) {
-  const decide = async (subject: AccessSubject): Promise<AreaDecision> => {
+  const check = async (
+    subject: AccessSubject,
+  ): Promise<AreaDecision | { state: "unavailable" }> => {
     const found = ports.access.readAccess(subject);
 
     const access = createDataToolsAccess({
@@ -86,6 +88,15 @@ export function createDataToolsArea(ports: DataToolsPorts) {
         decision: await access.decide(subject, { key }),
       })),
     );
+
+    if (
+      decisions.some(
+        ({ decision }) =>
+          !decision.allowed && decision.reason === "service_unavailable",
+      )
+    ) {
+      return { state: "unavailable" };
+    }
 
     const held = decisions.flatMap(({ key, decision }) =>
       decision.allowed ? [key] : [],
@@ -104,7 +115,13 @@ export function createDataToolsArea(ports: DataToolsPorts) {
   };
 
   return {
-    decide,
+    async decide(subject: AccessSubject): Promise<AreaDecision> {
+      const decision = await check(subject);
+
+      return decision.state === "unavailable"
+        ? { state: "no_access" }
+        : decision;
+    },
 
     async showsEntry(
       { tenantId }: AccessSubject,
@@ -135,8 +152,14 @@ export function createDataToolsArea(ports: DataToolsPorts) {
         : undefined;
     },
 
-    async requestManageAccess(subject: AccessSubject): Promise<RequestResult> {
-      const decision = await decide(subject);
+    async requestManageAccess(
+      subject: AccessSubject,
+    ): Promise<RequestResult | "unavailable"> {
+      const decision = await check(subject);
+
+      if (decision.state === "unavailable") {
+        return "unavailable";
+      }
 
       if (
         decision.state !== "open" ||
@@ -158,9 +181,9 @@ export function createDataToolsArea(ports: DataToolsPorts) {
     },
 
     async requestAccess(subject: AccessSubject): Promise<RequestResult> {
-      const { state } = await decide(subject);
+      const { state } = await check(subject);
 
-      if (state !== "no_access") {
+      if (state !== "no_access" && state !== "unavailable") {
         return state === "absent" ? "absent" : "has_access";
       }
 

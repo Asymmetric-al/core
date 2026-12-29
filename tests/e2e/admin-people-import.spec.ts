@@ -30,6 +30,7 @@ import {
   PERSON,
   preparedOf,
 } from "../unit/acceptance/issue-2560/harness";
+import { VALUES_TAB } from "./fixtures/data-tools-scenario";
 import { openAs } from "./helpers/data-tools";
 import { checkPartCors } from "./helpers/import-part-cors";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
@@ -2061,4 +2062,23 @@ test("follows an import after a change of access and expands a long file name", 
 
   await press(page, button(page, "Request access"));
   await expect(page.getByText("Your request was sent.").first()).toBeVisible();
+  const importUrl = page.url();
+  await page.goto(tenantPath(TENANTS.demo, VALUES_TAB.href));
+  await expect(
+    page.getByRole("list", { name: "Requests" }).getByRole("listitem"),
+  ).toHaveText(["Request Data Tools Manage access"]);
+
+  await page.goto(importUrl);
+  await expect(page.getByText(line)).toBeVisible();
+  await imports().rightsUnavailable();
+  await press(page, button(page, "Request access"));
+  await expect(
+    page
+      .locator("main")
+      .getByText("We couldn't send your request. Try again in a few minutes."),
+  ).toBeVisible();
+  await imports().grantManage();
+  await press(page, button(page, "Request access"));
+  await expect(button(page, "Add 3 people")).toBeVisible();
+  await expect(page.getByText("Your request was sent.")).toHaveCount(0);
 });

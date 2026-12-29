@@ -455,6 +455,16 @@ export async function serveImports(
     ...s,
     limit,
     seedList: listed.seed,
+    rightsUnavailable: async () => {
+      await setScenario(page, baseURL, "view", {
+        startedImport,
+        module: "unavailable",
+      });
+    },
+    grantManage: async () => {
+      s.permissions.grantLevel(PROFILE, "manage", terms);
+      await setScenario(page, baseURL, "manage", { startedImport });
+    },
     follow: async () => {
       role?.revoke();
       s.permissions.grantLevel(PROFILE, "view", terms);

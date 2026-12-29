@@ -9,9 +9,9 @@ import { useState, useTransition } from "react";
 import { requestDataToolsAccess, requestDataToolsManage } from "../actions";
 
 export function RequestAccess({
-  level = "access",
+  onGranted,
 }: {
-  level?: "access" | "manage";
+  onGranted?: () => Promise<void>;
 }) {
   const announceStatus = useStatusAnnouncer();
   const [status, setStatus] = useState<string | null>(null);
@@ -32,9 +32,24 @@ export function RequestAccess({
       announceStatus(DATA_TOOLS_WORDS.requesting);
 
       try {
-        await (level === "manage"
-          ? requestDataToolsManage()
-          : requestDataToolsAccess());
+        if (onGranted === undefined) {
+          await requestDataToolsAccess();
+        } else {
+          const result = await requestDataToolsManage();
+
+          if (result === "unavailable") {
+            tell(DATA_TOOLS_WORDS.requestNotSent);
+
+            return;
+          }
+
+          if (result === "has_access") {
+            await onGranted();
+
+            return;
+          }
+        }
+
         tell(DATA_TOOLS_WORDS.requested);
       } catch (error) {
         unstable_rethrow(error);

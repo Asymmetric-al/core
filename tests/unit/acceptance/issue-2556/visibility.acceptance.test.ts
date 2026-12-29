@@ -145,6 +145,22 @@ describe("#2556 imports at their addresses", () => {
 });
 
 describe("#2556 Request access", () => {
+  it("requires View to request Manage, even for another Data Tools holder", async () => {
+    world.permissions.grant(PERSON, "imports.reverse", { tenantId: world.A });
+    await expect(world.area.requestManageAccess(world.subject())).resolves.toBe(
+      "absent",
+    );
+    expect(world.requests).toEqual([]);
+  });
+
+  it("reports an unavailable Manage request without creating one", async () => {
+    world.permissions.setState("unavailable");
+    await expect(world.area.requestManageAccess(world.subject())).resolves.toBe(
+      "unavailable",
+    );
+    expect(world.requests).toEqual([]);
+  });
+
   it("requests Manage for a follower only while Prepare is missing", async () => {
     world.permissions.grantLevel(PERSON, "view", { tenantId: world.A });
     await expect(world.area.requestManageAccess(world.subject())).resolves.toBe(
