@@ -50,8 +50,8 @@ const MATCHING = "20270357366524_al2569_matching.sql";
 const ADD_ONLY = "20270357366525_al2568_add_only.sql";
 const LIST_OUTCOMES = "20270357366526_al2568_imports_list_outcomes.sql";
 const IMPORT_FILES = "20270357366599_al2558_import_files.sql";
-const CONFIRM = "20270357366621_al2571_confirm_what_was_seen.sql";
-const ONE_HEAVY_JOB = "20270357366622_al2571_one_heavy_job.sql";
+const CONFIRM = "20270357366638_al2571_confirm_what_was_seen.sql";
+const ONE_HEAVY_JOB = "20270357366639_al2571_one_heavy_job.sql";
 const COLUMNS_STEP = "20270357460300_al2560_columns_step.sql";
 
 const CHECK_OF_NOW = {

@@ -30,7 +30,7 @@
 -- Recovery. A second run stops at ADD COLUMN plan_started_at (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.confirm_data_import(uuid,uuid,uuid,integer,integer)') IS NOT NULL;
--- Down: rollback_20270357366621_al2571_confirm_what_was_seen.sql, only while no check runs and
+-- Down: rollback_20270357366638_al2571_confirm_what_was_seen.sql, only while no check runs and
 -- no plan waits for Confirm.
 
 BEGIN;
