@@ -1,12 +1,12 @@
 # Web Studio (`cms-ui/web-studio`)
 
-Mission Control–native UI that wraps **Payload CMS** (mounted at `/web-studio` in `apps/admin`). Payload remains the source of truth for schemas, access control, document forms, drafts, versions, uploads, and Lexical rich text.
+Web Studio runs at `/web-studio` in Mission Control. Payload manages drafts, versions, schemas, forms and rich text. Core owns the files, access decisions and public releases.
 
 ## Documentation (read before large changes)
 
-- **Primary:** [`docs/guides/architecture/web-studio-living-spec.md`](../../../../../docs/guides/architecture/web-studio-living-spec.md)
+- **Primary:** [`docs/guides/architecture/cms-runtime.md`](../../../../../docs/guides/architecture/cms-runtime.md)
 - **Runbook:** [`docs/guides/development/web-studio-runbook.md`](../../../../../docs/guides/development/web-studio-runbook.md)
-- **AI index:** [`docs/guides/development/web-studio-handoff.md`](../../../../../docs/guides/development/web-studio-handoff.md)
+- [Development handoff](../../../../../docs/guides/development/web-studio-handoff.md)
 
 ## Directory map
 
@@ -16,10 +16,9 @@ Mission Control–native UI that wraps **Payload CMS** (mounted at `/web-studio`
 | `dashboard/`            | Studio home (`admin.components.views.dashboard`): create flows, collection directory, Payload pins/recently viewed, recent |
 | `collections/config.ts` | Per-collection labels, paths, preview hints, preference keys, nav groups                                                   |
 | `collections/shared/`   | `NativeCollectionListView` + ReUI `NativeCollectionGrid`, `NativeCollectionEditView`, workspace dialogs                    |
-| `flows/`                | TanStack Form wizards on `StudioFlowFrame` + template gallery + missionaries hub (top-level Payload admin views)           |
+| `flows/`                | Page starter gallery and the new page form on `StudioFlowFrame`                                                            |
 | `sites/`                | Site names from `/web-studio/sites` (live web address, else "Site 1") and the Site field, hidden while there is one Site   |
 | `adapters/`             | Interim authenticated preview + published public URL helpers (`preview-url.ts`)                                            |
-| `feature-flags.ts`      | `CMS_WEB_STUDIO_NATIVE_*` kill switches                                                                                    |
 | `preferences/`          | Payload preference keys; `pinned-documents.ts` reads/writes Payload's own `pinned-documents` preference                    |
 
 ## Saves that fail
@@ -99,9 +98,9 @@ The rules they follow are in [`cms-runtime.md`](../../../../../docs/guides/archi
     family-qualified and pin the exact catalog, renderer, profile, content,
     locale, brand, and managed-reference generations. Unknown semantics fail
     closed; Web Studio preferences are never catalog or release authority.
-12. Treat native/stock Payload collection toggles, public CMS endpoints,
-    serializers, mock `/workers` data, and deployment rollback as D21 migration
-    evidence only. They must never select public-reader authority. D21 may
+12. Treat public CMS endpoints, serializers, mock `/workers` data, and
+    deployment rollback as D21 migration evidence only. They must never select
+    public-reader authority. D21 may
     prepare Pages privately and incrementally, but public traffic moves only by
     one complete-cohort, separately authorized, CAS-guarded reader-generation
     transition. Afterward no Web Studio fallback may restore the legacy reader,
@@ -130,9 +129,9 @@ The rules they follow are in [`cms-runtime.md`](../../../../../docs/guides/archi
     [ADR-0140](../../../../../docs/adr/0140-derived-public-page-setup-and-settings.md).
 15. Treat current native Payload update/delete, broad staff/admin access,
     locks, autosave/version history, `_status`, restore, Publish/Unpublish,
-    APIs, audit hooks, and feature flags as editor, storage, or migration seams
-    only. D24 uses one exact Phase 12 staff Page-content-edit capability and
-    D3/D20 allowlist to append an ordinary attributed D1 successor and
+    APIs, and audit hooks as editor, storage, or migration seams only. D24
+    uses one exact Phase 12 staff Page-content-edit capability and D3/D20
+    allowlist to append an ordinary attributed D1 successor and
     CAS-advance the sole working head. Actor-context Local API calls use
     `overrideAccess: false` and `overrideLock: false`; Payload never supplies
     staff authority, provenance, review, release, or working-head truth. See

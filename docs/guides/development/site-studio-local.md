@@ -1,4 +1,4 @@
-# Site Studio local CMS runbook
+# Web Studio local CMS runbook
 
 This runbook is the deterministic local path for Payload CMS and Web Studio. It
 uses local Supabase/Postgres only and does not require hosted Supabase, Vercel,
@@ -24,8 +24,8 @@ Seed or repair CMS rows only:
 bun run cms:local:seed
 ```
 
-Verify local DB, Payload, seed rows, import map, media directory, and public
-endpoints when the admin server is running:
+Verify local DB, Payload, seed rows, import map, and the 404s for retired
+public endpoints when the admin server is running:
 
 ```bash
 bun run cms:local:verify
@@ -82,7 +82,7 @@ Password: demo-password
 
 The local path uses the real Supabase demo account flow. `E2E_AUTH_BYPASS=false`
 is generated for the local CMS path; the strict local E2E suite uses the demo
-login UI and fails if the local Payload DB or proof user is missing.
+login UI and fails if the local Payload DB or that login is missing.
 
 ## What setup does
 
@@ -151,22 +151,21 @@ database with committed migrations.
 
 ## Retired prototype public CMS endpoints
 
-The prototype `/api/cms/public/*` routes were retired in WP6 part 2a (AL-2679) ahead of WP7's public reader. Both `bun run cms:local:seed` and `bun run cms:local:verify` refuse non-loopback database URLs before connecting, and `cms:local:verify` asserts that the five retired public CMS paths answer `404` when `dev:admin` is running.
+The prototype `/api/cms/public/*` routes were retired in WP6 part 2a (AL-2679). The donor app reads published Core releases. Both `bun run cms:local:seed` and `bun run cms:local:verify` refuse non-loopback database URLs before connecting, and `cms:local:verify` asserts that the five retired public CMS paths answer `404` when `dev:admin` is running.
 
 ## Common failures
 
-| Symptom                                                  | Fix                                                                                       |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Docker is not running                                    | Start Docker, then rerun `bun run cms:local:reset`.                                       |
-| Supabase ports are occupied                              | Stop the conflicting process or Supabase project, then rerun setup.                       |
-| `.env.local` still points to hosted DB                   | Run `bun run cms:local:reset -- --force-env` to rewrite local CMS values.                 |
-| Payload cannot connect to Postgres                       | Run `bun run cms:local:reset`; verify `PAYLOAD_DATABASE_URI` points to `127.0.0.1:54322`. |
-| Retired `/api/cms/public/*` route returns non-404        | Restart `bun run dev:admin` so the current app build is serving.                          |
-| Web Studio redirects to login after demo click           | Run `bun run cms:local:verify`; confirm demo profile and staff membership exist.          |
-| Payload login screen appears instead of Web Studio shell | Run `bun run cms:local:seed`; the CMS user/tenant mirror is missing or stale.             |
-| Import map errors                                        | Run `bun run cms:importmap`.                                                              |
-| Media upload/list errors                                 | Ensure `apps/admin/media` exists; `cms:local:bootstrap` creates it.                       |
-| Payload migration status dirty                           | Run `bun run cms:migrate`, then `bun run cms:migrate:status`.                             |
+| Symptom                                           | Fix                                                                                       |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Docker is not running                             | Start Docker, then rerun `bun run cms:local:reset`.                                       |
+| Supabase ports are occupied                       | Stop the conflicting process or Supabase project, then rerun setup.                       |
+| `.env.local` still points to hosted DB            | Run `bun run cms:local:reset -- --force-env` to rewrite local CMS values.                 |
+| Payload cannot connect to Postgres                | Run `bun run cms:local:reset`; verify `PAYLOAD_DATABASE_URI` points to `127.0.0.1:54322`. |
+| Retired `/api/cms/public/*` route returns non-404 | Restart `bun run dev:admin` so the current app build is serving.                          |
+| Web Studio redirects to login after demo click    | Run `bun run cms:local:verify`; confirm demo profile and staff membership exist.          |
+| Import map errors                                 | Run `bun run cms:importmap`.                                                              |
+| Picture upload fails                              | Check that local Supabase runs: pictures go straight to its Storage bucket `cms-media`.   |
+| Payload migration status dirty                    | Run `bun run cms:migrate`, then `bun run cms:migrate:status`.                             |
 
 ## Final proof set
 
