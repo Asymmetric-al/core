@@ -817,9 +817,6 @@ const keptRows = ({ plan, keptOutcomes }: ImportRecord): number =>
     ? 0
     : plan.groups.kept - (plan.updates - plan.groups.fill_in) + keptOutcomes;
 
-const shownStatus = ({ status, plan }: ImportRecord): ImportRecord["status"] =>
-  status === "ready_to_review" && plan === undefined ? "checking_file" : status;
-
 function matchOf(
   { record_id: id, matched_by: by }: ReviewRow,
   sights: Sights,
@@ -1887,10 +1884,9 @@ export function createImportQueries({
       return found;
     }
 
-    const { import: record, mapping } = found;
+    const { import: record, mapping, shown_status: status } = found;
     const { plan, kind, confirmed } = record;
 
-    const status = shownStatus(record);
     const prepare = await readRight(subject, "imports.prepare");
 
     if (prepare.outcome === "refused") {
@@ -1985,6 +1981,15 @@ export function createImportQueries({
           sources,
         }
       : undefined;
+
+    const fileState = prepared?.file?.state;
+
+    if (
+      status === "draft" &&
+      (fileState === "waiting" || fileState === "reading")
+    ) {
+      return undefined;
+    }
 
     return {
       outcome: "found",

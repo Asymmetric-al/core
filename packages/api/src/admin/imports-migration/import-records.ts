@@ -393,6 +393,7 @@ const foundSchema = z
       importSchema,
     ),
     started_by_name: z.string().nullable(),
+    shown_status: z.enum(IMPORT_STATUSES),
     time_zone: z.string(),
     stopped_for: z.string().nullable(),
     waits_for: waitsForSchema.nullable(),
