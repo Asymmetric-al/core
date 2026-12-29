@@ -1,4 +1,5 @@
 import { sql } from "@payloadcms/db-postgres";
+import { APIError } from "payload";
 import { z } from "zod";
 
 import {
@@ -764,16 +765,99 @@ export async function insertSaveReceipt(
   }
 }
 
+const placementRows = z.array(
+  z.object({
+    id: z.string(),
+    parent: z.string().nullable(),
+    title: z.string(),
+    slug: z.string(),
+    family: z.string(),
+  }),
+);
+
+export async function lockPageTree(
+  req: PayloadRequest,
+  scope:
+    | { site: string; tenant: string; parent: string | null; id: string | null }
+    | { page: string; tenant: string | null },
+) {
+  const { db } = await saveTransaction(req);
+  let site: string;
+  let tenant: string;
+
+  if ("page" in scope) {
+    const found = await db.execute(sql`
+      select site_id, tenant from cms.pages where id = ${scope.page}
+        and (${scope.tenant}::text is null or tenant = ${scope.tenant})`);
+
+    const row = found.rows[0];
+
+    if (!row || !isString(row.site_id) || !isString(row.tenant)) {
+      return [];
+    }
+
+    site = row.site_id;
+    tenant = row.tenant;
+  } else {
+    ({ site, tenant } = scope);
+  }
+
+  const parent = "parent" in scope ? scope.parent : null;
+  const documentId = "page" in scope ? scope.page : scope.id;
+
+  try {
+    await db.execute(sql`
+      with previous as materialized (select current_setting('lock_timeout') as value),
+           bounded as materialized (select value,set_config('lock_timeout','5s',true) from previous),
+           locked as materialized (
+             select value,pg_advisory_xact_lock(hashtextextended('page_tree:' || ${site}::text,0)) from bounded
+           )
+      select set_config('lock_timeout',locked.value,true)
+        from locked left join lateral (
+          select id from cms.pages where tenant=${tenant} and site_id=${site} and id=${documentId}
+            and locked.value is not null for no key update
+        ) as document on true`);
+  } catch (error) {
+    const timeout = z.object({ code: z.literal("55P03") });
+
+    if (
+      timeout.safeParse(error).success ||
+      timeout.safeParse(error instanceof Error ? error.cause : null).success
+    ) {
+      throw new APIError(
+        "Somebody else is changing the page structure. Your text is still here. Try again.",
+        503,
+        undefined,
+        true,
+      );
+    }
+
+    throw error;
+  }
+
+  const result = await db.execute(sql`
+    select p.id,p.parent_page_id as parent,coalesce(v.version_title,p.title,'Page') as title,coalesce(p.slug,'') as slug,
+           coalesce(case when p.id=${parent} then v.version_family::text end,p.family::text,'standard') as family
+      from cms.pages p
+      left join lateral (
+        select version_title,version_family from cms._pages_v
+         where parent_id=p.id and latest and version_tenant=p.tenant and version_site_id=p.site_id
+         order by updated_at desc,id desc limit 1
+      ) v on true
+     where p.site_id = ${site} and p.tenant = ${tenant}`);
+
+  return placementRows.parse(result.rows);
+}
+
 export async function lockNewestSave(
   req: PayloadRequest,
   collection: SaveCheckedCollection,
   id: string,
 ): Promise<number | null> {
-  const session = await saveTransaction(req);
+  const { db } = await saveTransaction(req);
+  await db.execute(NEWEST_SAVE[collection].lock(id));
 
-  await session.db.execute(NEWEST_SAVE[collection].lock(id));
-
-  const { rows } = await session.db.execute(NEWEST_SAVE[collection].read(id));
+  const { rows } = await db.execute(NEWEST_SAVE[collection].read(id));
   const savedAt = rows[0]?.saved_at;
 
   return isNumber(savedAt) ? savedAt : null;

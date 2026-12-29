@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 
-import { sanitizePublicCmsHref } from "@asym/lib/cms/public-page";
+import {
+  publicPageAncestorPaths,
+  sanitizePublicCmsHref,
+} from "@asym/lib/cms/public-page";
 import {
   CORE_SHARED_HOSTS,
   extractCoreAddressReferences,
@@ -123,6 +126,19 @@ describe("AL-2680 publish serializer", () => {
     );
 
     expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);
+  });
+
+  it("derives the ordered breadcrumb addresses from the live parent and keeps siblings out", () => {
+    const path = normalizeSitePagePath("home", "/about/admin");
+    expect(path).toBe("/about/admin/home");
+    expect(publicPageAncestorPaths(path)).toEqual(["/about", "/about/admin"]);
+    expect(publicPageAncestorPaths("/")).toEqual([]);
+    expect(publicPageAncestorPaths("/about")).toEqual([]);
+    expect(() => normalizeSitePagePath("page", "/index/section")).toThrow(
+      /reserved/,
+    );
+    expect(() => normalizeSitePagePath("page", "/give")).toThrow(/reserved/);
+    expect(() => normalizeSitePagePath("page", "/")).toThrow(/shorter address/);
   });
 
   it("normalizes bare home to / and single slugs to /<slug>, give, missionaries and donate included, refusing reserved and non-normalized slugs", () => {

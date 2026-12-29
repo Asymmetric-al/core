@@ -15231,6 +15231,7 @@ export type Database = {
       publish_intents: {
         Row: {
           assignment_id: string;
+          branch_digest: string | null;
           created_at: string;
           expected_nav_head_revision: number | null;
           expected_page_head_revision: number | null;
@@ -15266,6 +15267,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           assignment_id: string;
+          branch_digest?: string | null;
           created_at?: string;
           expected_nav_head_revision?: number | null;
           expected_page_head_revision?: number | null;
@@ -15300,6 +15302,7 @@ export type Database = {
         };
         Update: {
           assignment_id?: string;
+          branch_digest?: string | null;
           created_at?: string;
           expected_nav_head_revision?: number | null;
           expected_page_head_revision?: number | null;
@@ -17068,6 +17071,7 @@ export type Database = {
           intent_id: string;
           locale: string;
           ministry_assignment_id: string | null;
+          moved_from_release_id: string | null;
           path: string | null;
           published_at: string;
           published_by: string;
@@ -17095,6 +17099,7 @@ export type Database = {
           intent_id: string;
           locale?: string;
           ministry_assignment_id?: string | null;
+          moved_from_release_id?: string | null;
           path?: string | null;
           published_at?: string;
           published_by: string;
@@ -17121,6 +17126,7 @@ export type Database = {
           intent_id?: string;
           locale?: string;
           ministry_assignment_id?: string | null;
+          moved_from_release_id?: string | null;
           path?: string | null;
           published_at?: string;
           published_by?: string;
@@ -17154,6 +17160,13 @@ export type Database = {
             columns: ["tenant_id", "ministry_assignment_id"];
             isOneToOne: false;
             referencedRelation: "missionaries";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "site_releases_move_source_fk";
+            columns: ["tenant_id", "moved_from_release_id"];
+            isOneToOne: false;
+            referencedRelation: "site_releases";
             referencedColumns: ["tenant_id", "id"];
           },
           {
@@ -27427,6 +27440,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      review_site_page_branch: {
+        Args: {
+          p_offset?: number | null;
+          p_page_doc_id: string | null;
+          p_path: string | null;
+          p_search?: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       review_staged_gift_allocations: {
         Args: {
           p_allocations: Json | null;
@@ -29699,6 +29723,16 @@ export type Database = {
         Returns: {
           fund_id: string;
         }[];
+      };
+      web_studio_page_links: {
+        Args: {
+          p_page_doc_id?: string | null;
+          p_parent_page_id?: string | null;
+          p_paths: string[] | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       web_studio_publish_hold: {
         Args: {

@@ -10689,6 +10689,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "branch_digest": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "site_releases": {
@@ -10933,6 +10943,16 @@
         "type": "timestamp with time zone",
         "nullable": false,
         "default": "now()",
+        "category": "internal",
+        "mission_control": "v--",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "moved_from_release_id": {
+        "type": "uuid",
+        "nullable": true,
         "category": "internal",
         "mission_control": "v--",
         "donor": "---",

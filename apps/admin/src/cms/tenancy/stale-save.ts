@@ -87,7 +87,9 @@ export function refuseStaleSave(
 
     const loaded = recorded.data;
 
-    if (!loaded.stated && !loaded.autosave) {
+    const compareTime = loaded.stated || loaded.autosave;
+
+    if (collection !== "pages" && !compareTime) {
       return data;
     }
 
@@ -98,7 +100,7 @@ export function refuseStaleSave(
       throw new NotFound(req.t);
     }
 
-    if (newest === loaded.instant) {
+    if (!compareTime || newest === loaded.instant) {
       return data;
     }
 

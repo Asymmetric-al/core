@@ -1,3 +1,5 @@
+import { readSitePageLinks } from "@asym/api/cms/publish/reads";
+import { PAGE_STARTERS } from "../../../apps/admin/src/cms/starters";
 import { randomUUID } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +27,7 @@ type Ports = Parameters<typeof createPublishEndpoints>[0];
 type Reply = { data: unknown; error: unknown };
 
 const mocks = {
+  links: vi.fn<(paths: string[]) => Record<string, string>>(),
   open: vi.fn<Ports["open"]>(),
   readPublishDocuments: vi.fn<Ports["read"]>(),
   fulfilSitePublish: vi.fn<Ports["fulfil"]>(),
@@ -42,6 +45,7 @@ const DOWN = () =>
 
 const {
   webStudioHeadsEndpoint,
+  webStudioPageBranchEndpoint,
   webStudioPagePublicationEndpoint,
   webStudioPublishEndpoint,
   webStudioPublishResultEndpoint,
@@ -72,6 +76,15 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
       const hosts = mocks.hosts();
 
       return hosts ? Response.json(hosts.map((host) => ({ host }))) : DOWN();
+    }
+
+    if (command === "web_studio_page_links") {
+      return Response.json({
+        unchangedParent: false,
+        links: mocks.links(
+          z.object({ p_paths: z.array(z.string()) }).parse(args).p_paths,
+        ),
+      });
     }
 
     if (command === "web_studio_live_site_pages") {
@@ -123,6 +136,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
 
     if (
       [
+        "review_site_page_branch",
         "request_site_publish",
         "read_site_publish_result",
         "withdraw_site_release",
@@ -226,6 +240,7 @@ async function makeReq(
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rpc.mockReset();
+  mocks.links.mockReturnValue({});
   mocks.from.mockReset();
   mocks.readPublishDocuments.mockReset();
   mocks.fulfilSitePublish.mockReset();
@@ -636,6 +651,171 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
       expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
       expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(["missionary-giving", "project"])(
+    "keeps the designated giving button on the %s starter when /give moved",
+    async (key) => {
+      const starter = PAGE_STARTERS.find((page) => page.key === key);
+
+      if (!starter) {
+        throw new Error("Missing starter");
+      }
+
+      const missionary = starter.family === "missionary";
+      const subject = randomUUID();
+
+      mocks.readPublishDocuments.mockResolvedValue({
+        ok: true,
+        pageVersion: {
+          id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
+          parent: PAGE_DOC,
+          version: {
+            id: PAGE_DOC,
+            tenant: TENANT,
+            site: SITE,
+            family: starter.family,
+            title: "Give",
+            slug: "our-work",
+            layout: starter.layout(),
+            [missionary ? "missionaryId" : "fundId"]: subject,
+          },
+        },
+        navigationDoc: null,
+        sitePageSubjects: new Map(),
+        sitePagePaths: new Map(),
+        mediaAltById: new Map(),
+      });
+      mocks.rpc.mockResolvedValueOnce({
+        data: { intent_id: INTENT, resolved_reach: "listed" },
+        error: null,
+      });
+      mocks.fulfilSitePublish.mockResolvedValueOnce({
+        tenantId: TENANT,
+        intentId: INTENT,
+        siteId: SITE,
+        pageReleaseId: PAGE_REL,
+        navigationReleaseId: null,
+        pageHeadRevision: 1,
+        navigationHeadRevision: null,
+        reach: "listed",
+        path: "/our-work",
+        alreadyFulfilled: false,
+      });
+      mocks.links.mockReturnValue({ "/give": "/support" });
+
+      const response = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            reach: "listed",
+          },
+        ),
+      );
+
+      expect(response.status).toBe(200);
+      const href = `/checkout?${missionary ? "missionary_id" : "fund_id"}=${subject}`;
+      expect(mocks.fulfilSitePublish.mock.calls[0]).toHaveProperty(
+        "0.pageBody.blocks",
+        expect.arrayContaining([
+          expect.objectContaining({ primaryCtaHref: href }),
+          expect.objectContaining({ buttonHref: href }),
+        ]),
+      );
+    },
+  );
+
+  it("looks up distinct old spellings in batches and keeps all matches", async () => {
+    const paths = Array.from({ length: 501 }, (_, i) => `/old-${i}`);
+    mocks.links.mockImplementation((list) =>
+      Object.fromEntries(list.map((path) => [path, `/new${path}`])),
+    );
+
+    const result = await readSitePageLinks(
+      createFakeSupabaseClient(transport),
+      { tenantId: TENANT, siteId: SITE, paths: [...paths, "/old-1"] },
+    );
+
+    expect(mocks.links.mock.calls.map(([list]) => list.length)).toEqual([
+      500, 1,
+    ]);
+    expect(result.links).toMatchObject({
+      "/old-1": "/new/old-1",
+      "/old-500": "/new/old-500",
+    });
+  });
+
+  it("names the parent to publish first when reviewing a branch", async () => {
+    const parent = randomUUID();
+    mocks.actorFind
+      .mockResolvedValueOnce([
+        { id: PAGE_DOC, slug: "team", family: "standard", parentPage: parent },
+      ])
+      .mockResolvedValueOnce([{ id: parent, title: "East" }]);
+
+    const reply = await webStudioPageBranchEndpoint.handler(
+      await makeReq(
+        `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}`,
+        "GET",
+      ),
+    );
+
+    expect(reply.status).toBe(400);
+    await expect(reply.json()).resolves.toEqual({
+      error: "Publish “East” first.",
+    });
+  });
+
+  it("asks for another try when the branch cannot be read", async () => {
+    mocks.actorFind.mockResolvedValue([
+      { id: PAGE_DOC, slug: "about", family: "standard" },
+    ]);
+    mocks.livePages.mockReturnValue(null);
+
+    const reply = await webStudioPageBranchEndpoint.handler(
+      await makeReq(
+        `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}`,
+        "GET",
+      ),
+    );
+
+    expect(reply.status).toBe(503);
+    await expect(reply.json()).resolves.toEqual({
+      error: "Could not check the addresses. Try again.",
+    });
+  });
+
+  it("shows the blocker before moving pages below a new article", async () => {
+    mocks.actorFind.mockResolvedValue([
+      { id: PAGE_DOC, slug: "about", family: "article" },
+    ]);
+    mocks.rpc.mockResolvedValueOnce({
+      data: {
+        count: 1,
+        blockerCount: 0,
+        matches: 1,
+        rootBlocker: null,
+        tooLarge: false,
+        rows: [],
+        digest: "a".repeat(64),
+      },
+      error: null,
+    });
+
+    const reply = await webStudioPageBranchEndpoint.handler(
+      await makeReq(
+        `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}`,
+        "GET",
+      ),
+    );
+
+    await expect(reply.json()).resolves.toMatchObject({
+      rootBlocker: "Move the pages below this page first.",
     });
   });
 
@@ -1529,6 +1709,7 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
   });
 
   it.each([
+    ["standard", "/north/local", "local", false, false],
     ["standard", "/about", "about", false, false],
     ["standard", "/about", "today", true, true],
     [null, "/about", "today", true, true],
@@ -1564,7 +1745,14 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
       }));
 
       await expect(
-        heads({ version: { ...draft([], slug), family }, keepAnswers: true }),
+        heads({
+          version: {
+            ...draft([], slug),
+            family,
+            parentPage: path === "/north/local" ? OTHER_PAGE : null,
+          },
+          keepAnswers: true,
+        }),
       ).resolves.toMatchObject({ addressChanging, oldLinksCanFollow });
     },
   );

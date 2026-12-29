@@ -662,6 +662,192 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       expect(JSON.stringify(await snapshot())).not.toContain("Private wording");
     }, 60_000);
 
+    it("reviews a branch from live paths, keeps a child's newer draft private and resolves old links and menu targets on publish", async () => {
+      const siteId = randomUUID();
+
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Branch Site', false, 'active')",
+        [siteId, A],
+      );
+
+      await s.site(A, siteId);
+      const base = "https://admin.example.org/web-studio/api/web-studio";
+      const parent = await s.page(A, siteId, { slug: "north", title: "North" });
+
+      const child = await s.page(A, siteId, {
+        slug: "local",
+        parentPage: parent.id,
+        title: "Public child",
+      });
+
+      const selection = async (docId: string) => {
+        const {
+          rows: [row],
+        } = await s.admin.query<{ id: string; saved: Date }>(
+          "select id,version_updated_at as saved from cms._pages_v where parent_id=$1 and latest",
+          [docId],
+        );
+
+        if (!row) {
+          throw new Error("No saved draft");
+        }
+
+        return {
+          docId,
+          versionId: row.id,
+          versionUpdatedAt: row.saved.toISOString(),
+        };
+      };
+
+      const publish = async (docId: string) =>
+        await callPublish({
+          siteId,
+          page: await selection(docId),
+          reach: "listed",
+        });
+
+      const early = await publish(child.id);
+      expect(early.status).toBe(400);
+      await expect(early.json()).resolves.toMatchObject({
+        error: "Publish “North” first.",
+      });
+      const first = await publish(parent.id);
+      expect(first.status).toBe(200);
+
+      const firstRelease = readText(
+        readColumn(await first.json(), "pageReleaseId"),
+      );
+
+      const save = (id: string, data: JsonBodyObject) =>
+        s.service.serviceUpdate(s.payload, {
+          collection: "pages",
+          draft: true,
+          id,
+          data,
+        });
+
+      await save(parent.id, { slug: "south" });
+      const published = await publish(child.id);
+      expect(published.status).toBe(200);
+      await expect(published.json()).resolves.toMatchObject({
+        path: "/north/local",
+      });
+      await save(child.id, { title: "Private child", slug: "private" });
+
+      const reviewRequest = await publishRequest(
+        new Request(
+          `${base}/page-branch?siteId=${siteId}&docId=${parent.id}&search=local`,
+          { headers: { cookie: "sb-test-user=pub-a" } },
+        ),
+      );
+
+      const { webStudioPageBranchEndpoint } =
+        await import("../../../../apps/admin/src/cms/publish-endpoints");
+
+      const response = await webStudioPageBranchEndpoint.handler(reviewRequest);
+      expect(response.status).toBe(200);
+      const review = readRow(await response.json());
+
+      expect(review).toMatchObject({
+        path: "/south",
+        count: 1,
+        rows: [
+          {
+            pageId: child.id,
+            title: "Public child",
+            oldPath: "/north/local",
+            newPath: "/south/local",
+          },
+        ],
+      });
+
+      const choice = {
+        siteId,
+        page: await selection(parent.id),
+        requestKey: randomUUID(),
+        expected: { pageReleaseId: firstRelease, navigationReleaseId: null },
+        reach: "listed",
+        branchDigest: readText(review.digest),
+      };
+
+      const moved = await callPublish(choice);
+      expect(moved.status).toBe(200);
+      await expect(moved.json()).resolves.toMatchObject({ path: "/south" });
+      expect(
+        (await callPublish({ ...choice, branchDigest: "0".repeat(64) })).status,
+      ).toBe(409);
+
+      const live = await s.admin.query(
+        "select h.path,r.body->>'title' title from public.site_release_heads h join public.site_releases r on h.release_id=r.id where h.doc_id=$1",
+        [child.id],
+      );
+
+      expect(live.rows).toEqual([
+        { path: "/south/local", title: "Public child" },
+      ]);
+
+      const referring = await s.page(A, siteId, {
+        slug: "see-us",
+        layout: [
+          {
+            blockType: "call-to-action",
+            headline: "Visit",
+            buttonLabel: "Go",
+            buttonHref: "/north/local?open=yes#map",
+          },
+        ],
+      });
+
+      const links = await publish(referring.id);
+      expect(links.status).toBe(200);
+
+      const nav = await s.navigation(A, siteId, [
+        { label: "Local", page: child.id },
+      ]);
+
+      const menu = await callPublish({
+        siteId,
+        navigation: { docId: nav.id, updatedAt: readText(nav.updatedAt) },
+      });
+
+      expect(menu.status).toBe(200);
+
+      const addresses = await s.admin.query(
+        "select coalesce(body#>>'{blocks,0,buttonHref}',body#>>'{items,0,href}') href from public.site_releases where doc_id in ($1,$2) order by doc_kind",
+        [nav.id, referring.id],
+      );
+
+      expect(addresses.rows).toEqual([
+        { href: "/south/local" },
+        { href: "/south/local?open=yes#map" },
+      ]);
+
+      await s.admin.query(
+        "update public.site_release_heads set status='withdrawn',withdrawal_cause='manual',release_id=null,head_revision=head_revision+1 where doc_id=$1",
+        [parent.id],
+      );
+
+      await save(child.id, { slug: "local", title: "Public revision" });
+      const unchanged = await publish(child.id);
+      expect(unchanged.status).toBe(200);
+      await expect(unchanged.json()).resolves.toMatchObject({
+        path: "/south/local",
+      });
+      const east = await s.page(A, siteId, { slug: "east", title: "East" });
+      await save(child.id, { parentPage: east.id });
+      const reparented = await publish(child.id);
+      expect(reparented.status).toBe(400);
+      await expect(reparented.json()).resolves.toMatchObject({
+        error: "Publish “East” first.",
+      });
+      await save(child.id, { parentPage: parent.id, slug: "visiting" });
+      const renamed = await publish(child.id);
+      expect(renamed.status).toBe(400);
+      await expect(renamed.json()).resolves.toMatchObject({
+        error: "Publish “North” first.",
+      });
+    });
+
     it("refuses a menu linking to a Shared by link page published together or already live, then publishes both as Listed", async () => {
       const siteId = randomUUID();
       await s.admin.query(

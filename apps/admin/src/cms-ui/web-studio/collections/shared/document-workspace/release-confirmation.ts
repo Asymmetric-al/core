@@ -76,7 +76,7 @@ export type ConfirmationOutcome =
       status: number;
       keepQuestion: boolean;
     }
-  | { kind: "unknown" };
+  | { kind: "unknown"; message?: string };
 
 const unknownOutcome: ConfirmationOutcome = { kind: "unknown" };
 
@@ -104,7 +104,7 @@ async function post(
       },
     );
 
-    if (response.status >= 500) {
+    if (response.status >= 500 && response.status !== 503) {
       return null;
     }
 
@@ -178,7 +178,7 @@ export async function checkConfirmation(
     signal,
   );
 
-  if (!result || result.status === 404) {
+  if (!result || result.status === 404 || result.status === 503) {
     return unknownOutcome;
   }
 
@@ -320,6 +320,7 @@ export async function submitConfirmation(
   const path = saved.withdrawal ? "withdraw" : "publish";
 
   const deadline = performance.now() + 15_000;
+  let waitMessage: string | undefined;
 
   for (const delay of [0, 500, 1500, 3000]) {
     if (performance.now() + delay > deadline) {
@@ -349,6 +350,15 @@ export async function submitConfirmation(
     );
 
     if (!response) {
+      continue;
+    }
+
+    if (response.status === 503) {
+      const detail = refusal.safeParse(response.data).data;
+      waitMessage =
+        detail?.error?.trim() ||
+        detail?.errors?.[0]?.message?.trim() ||
+        waitMessage;
       continue;
     }
 
@@ -389,7 +399,37 @@ export async function submitConfirmation(
     break;
   }
 
-  return await checkConfirmation(target, saved, signal);
+  const result = await checkConfirmation(target, saved, signal);
+
+  return result.kind === "unknown" && waitMessage
+    ? { ...result, message: waitMessage }
+    : result;
+}
+
+export async function checkMovedRelease(
+  apiRoute: string,
+  siteId: string,
+  releaseId: string,
+  signal: AbortSignal,
+) {
+  const response = await post(
+    apiRoute,
+    "publish-result",
+    JSON.stringify({ siteId, requestKey: releaseId, withdrawal: true }),
+    signal,
+  );
+
+  const receipt = response?.ok
+    ? withdrawalResult.safeParse(response.data).data
+    : undefined;
+
+  if (!receipt) {
+    return receipt;
+  }
+
+  return receipt.status === "not_withdrawn"
+    ? (receipt.movedToReleaseId ?? null)
+    : null;
 }
 
 const menuHead = z.object({
