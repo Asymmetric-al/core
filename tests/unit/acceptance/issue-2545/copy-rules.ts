@@ -1,4 +1,4 @@
-import { RATIFIED_COPY } from "./copy-allowlist";
+import { FIXED_TERMS, GIFT_FILE_COPY, RATIFIED_COPY } from "./copy-allowlist";
 import { read } from "./harness";
 
 export const GLOSSARY = "docs/features/imports-migration/CONTEXT.md";
@@ -120,6 +120,8 @@ const normalize = (text: string) =>
   text
     .normalize("NFKC")
     .replaceAll(/[’‘]/g, "'")
+    .replaceAll("\u00AD", "")
+    .replaceAll(/[\u2010-\u2013\u2043\u2212]/g, "-")
     .replaceAll(/\s+/g, " ")
     .trim();
 
@@ -144,6 +146,11 @@ function phrasePattern(words: string, flags: string): RegExp {
     flags,
   );
 }
+
+const FIXED_SPELLINGS = FIXED_TERMS.map((term) => ({
+  term,
+  pattern: phrasePattern(term, "giu"),
+}));
 
 const barePattern = (word: string) =>
   new RegExp(
@@ -170,9 +177,25 @@ export function copyProblems(
   return strings.flatMap(({ text: given, about }) => {
     const text = normalize(given);
 
-    const remaining = labels.has(text) ? "" : without(text, phrases);
+    const allowed =
+      about === GIFT_FILE_COPY.about
+        ? without(
+            text.replaceAll(GIFT_FILE_COPY.sentence, "|"),
+            GIFT_FILE_COPY.contexts,
+          )
+        : text;
+
+    const remaining = labels.has(text) ? "" : without(allowed, phrases);
 
     const refused = new Set<string>();
+
+    for (const { term, pattern } of FIXED_SPELLINGS) {
+      for (const [written] of text.matchAll(pattern)) {
+        if (written !== term && written !== `${term}s`) {
+          refused.add(`says "${written}" instead of "${term}"`);
+        }
+      }
+    }
 
     if (about !== undefined && !glossary.headwords.includes(about)) {
       refused.add(`names ${about}, which is not a glossary term`);

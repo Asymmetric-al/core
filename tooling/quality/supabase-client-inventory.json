@@ -8013,7 +8013,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/routes.acceptance.test.ts",
     "scope": "test",
-    "line": 444,
+    "line": 445,
     "column": 55,
     "kind": "call",
     "name": "caller",
@@ -9705,7 +9705,7 @@
   {
     "file": "tests/unit/acceptance/issue-2562/imports-list.acceptance.test.ts",
     "scope": "test",
-    "line": 48,
+    "line": 49,
     "column": 17,
     "kind": "call",
     "name": "caller",
@@ -9714,7 +9714,7 @@
   {
     "file": "tests/unit/acceptance/issue-2562/imports-list.acceptance.test.ts",
     "scope": "test",
-    "line": 88,
+    "line": 89,
     "column": 7,
     "kind": "call",
     "name": "caller",
@@ -9723,7 +9723,7 @@
   {
     "file": "tests/unit/acceptance/issue-2562/imports-list.acceptance.test.ts",
     "scope": "test",
-    "line": 106,
+    "line": 107,
     "column": 9,
     "kind": "call",
     "name": "caller",
@@ -9732,7 +9732,7 @@
   {
     "file": "tests/unit/acceptance/issue-2562/imports-list.acceptance.test.ts",
     "scope": "test",
-    "line": 143,
+    "line": 144,
     "column": 9,
     "kind": "call",
     "name": "caller",
@@ -9741,7 +9741,7 @@
   {
     "file": "tests/unit/acceptance/issue-2562/imports-list.acceptance.test.ts",
     "scope": "test",
-    "line": 173,
+    "line": 174,
     "column": 9,
     "kind": "call",
     "name": "caller",
@@ -9786,7 +9786,7 @@
   {
     "file": "tests/unit/acceptance/issue-2562/list-scenarios.ts",
     "scope": "test",
-    "line": 22,
+    "line": 25,
     "column": 9,
     "kind": "call",
     "name": "caller",

@@ -54,8 +54,9 @@ import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
 import { PERSONAS, setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
+import type { Scenario } from "../fixtures/data-tools-scenario";
 import { serveExcelReader } from "./excel-reader";
-import { TENANTS } from "./tenant-address";
+import { signInAs, TENANTS } from "./tenant-address";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
 const USER = "11111111-1111-1111-1111-111111111111";
@@ -184,13 +185,20 @@ const bodyOf = (incoming: IncomingMessage) =>
     },
   });
 
-function requestOf(incoming: IncomingMessage, base: string): NextRequest {
+function requestOf(
+  incoming: IncomingMessage,
+  base: string,
+  signedIn: boolean,
+): NextRequest {
   const headers = new Headers({
-    authorization: "Bearer offline-user",
     "sec-fetch-site": "same-origin",
     "x-asym-role-class": "staff",
     "x-asym-tenant": TENANTS.demo,
   });
+
+  if (signedIn) {
+    headers.set("authorization", "Bearer offline-user");
+  }
 
   for (const [name, value] of Object.entries(incoming.headers)) {
     if (SENT_HEADERS.test(name) && value !== undefined) {
@@ -214,7 +222,7 @@ function requestOf(incoming: IncomingMessage, base: string): NextRequest {
 export async function serveImports(
   page: Page,
   baseURL: string,
-  persona: Persona,
+  firstPersona: Persona,
 ) {
   const bound = boundSources();
 
@@ -239,15 +247,35 @@ export async function serveImports(
 
   await turnOn(s.world);
 
-  const { level, permissions } = PERSONAS[persona];
   const terms = { tenantId: TENANTS.demo };
-  const role = level && s.permissions.grantLevel(PROFILE, level, terms);
 
-  for (const permission of permissions) {
-    s.permissions.grant(PROFILE, permission, terms);
-  }
+  const grantsOf = (persona: Persona) => {
+    const { level, permissions } = PERSONAS[persona];
+
+    return {
+      persona,
+      level,
+      role: level && s.permissions.grantLevel(PROFILE, level, terms),
+      others: permissions.map((permission) =>
+        s.permissions.grant(PROFILE, permission, terms),
+      ),
+    };
+  };
+
+  let holder = grantsOf(firstPersona);
+  let started: Scenario["startedImport"] = null;
+  let signedIn = true;
+
+  const showAs = async (changes: Partial<Scenario> = {}) => {
+    await setScenario(page, baseURL, holder.persona, {
+      startedImport: started,
+      ...changes,
+    });
+  };
 
   const limit: typeof s.limit = (key, endsAt) => {
+    const { level, role } = holder;
+
     if (level && role) {
       role.revoke();
 
@@ -293,8 +321,6 @@ export async function serveImports(
   const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
   globalThis.fetch = answerFrom(s.world.backend);
-
-  let startedImport: { id: string; name: string } | null = null;
 
   const nameOf = async (request: NextRequest, id: string) => {
     const response = await ask(
@@ -373,7 +399,7 @@ export async function serveImports(
   };
 
   const answer = async (incoming: IncomingMessage) => {
-    const request = requestOf(incoming, baseURL);
+    const request = requestOf(incoming, baseURL, signedIn);
     const { pathname } = request.nextUrl;
     const [, id, ...steps] = pathname.slice(API.length + 1).split("/");
     const [first = ""] = pathname.slice(API.length + 1).split("/");
@@ -396,11 +422,11 @@ export async function serveImports(
     if (name === "POST imports" && response.ok) {
       const saved = savedAnswer.parse(await response.clone().json());
 
-      startedImport = {
+      started = {
         id: saved.importId,
         name: await nameOf(request, saved.importId),
       };
-      await setScenario(page, baseURL, persona, { startedImport });
+      await showAs();
     }
 
     if (isLost) {
@@ -434,6 +460,12 @@ export async function serveImports(
   const { port } = boundAddress.parse(server.address());
 
   await page.route("**/api/auth/session*", async (route) => {
+    if (!signedIn) {
+      await route.continue();
+
+      return;
+    }
+
     await route.fulfill({
       json: { user: { id: signedInPerson, email: "manage@example.test" } },
       headers: { "cache-control": "private, no-store" },
@@ -456,19 +488,36 @@ export async function serveImports(
     limit,
     seedList: listed.seed,
     rightsUnavailable: async () => {
-      await setScenario(page, baseURL, "view", {
-        startedImport,
-        module: "unavailable",
-      });
+      await showAs({ module: "unavailable" });
     },
-    grantManage: async () => {
-      s.permissions.grantLevel(PROFILE, "manage", terms);
-      await setScenario(page, baseURL, "manage", { startedImport });
+    startedImport: () => {
+      if (started === null) {
+        throw new Error("No import was started.");
+      }
+
+      return started;
     },
-    follow: async () => {
-      role?.revoke();
-      s.permissions.grantLevel(PROFILE, "view", terms);
-      await setScenario(page, baseURL, "view", { startedImport });
+    become: async (persona: Persona) => {
+      holder.role?.revoke();
+
+      for (const other of holder.others) {
+        other.revoke();
+      }
+
+      holder = grantsOf(persona);
+      await showAs();
+    },
+    endSession: async () => {
+      signedIn = false;
+      await page.context().clearCookies();
+    },
+    signInAgain: async () => {
+      await signInAs(page, "admin", "demoAdmin", baseURL);
+      signedIn = true;
+      await showAs();
+    },
+    failImportPage: async (fails: boolean) => {
+      await showAs({ failImportRead: fails });
     },
     asked,
     parts,

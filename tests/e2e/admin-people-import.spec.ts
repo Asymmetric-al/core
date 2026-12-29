@@ -2081,7 +2081,7 @@ test("follows an import after a change of access and expands a long file name", 
 
   await confirmEach(page, "Row 2");
   await expect(button(page, "Add 3 people")).toBeVisible();
-  await imports().follow();
+  await imports().become("view");
   await page.reload();
   await expect(page.getByText(line)).toBeVisible();
   await expect(page.getByText("Started by Grace Field")).toBeVisible();
@@ -2113,7 +2113,7 @@ test("follows an import after a change of access and expands a long file name", 
       .locator("main")
       .getByText("We couldn't send your request. Try again in a few minutes."),
   ).toBeVisible();
-  await imports().grantManage();
+  await imports().become("manage");
   await press(page, button(page, "Request access"));
   await expect(button(page, "Add 3 people")).toBeVisible();
   await expect(page.getByText("Your request was sent.")).toHaveCount(0);

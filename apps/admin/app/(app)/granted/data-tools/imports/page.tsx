@@ -6,6 +6,7 @@ import { ButtonLink } from "@asym/ui/components/shadcn/button";
 
 import { DataToolsPage } from "@/features/data-tools/components/data-tools-page";
 import { dataToolsTitle } from "@/features/data-tools/gate";
+import { readHideValues } from "@/features/data-tools/hide-values";
 import { ImportsList } from "@/features/data-tools/imports-list/imports-list";
 import { NEW_IMPORT_ADDRESS } from "@/features/data-tools/tabs";
 
@@ -28,7 +29,7 @@ export default function Page() {
             </ButtonLink>
           ) : null}
           {decision.held.includes("imports.view") ? (
-            <ImportsList />
+            <ImportsList hidden={await readHideValues(subject)} />
           ) : (
             <p className="text-sm text-muted-foreground">
               {LIST_WORDS.noListAccess}

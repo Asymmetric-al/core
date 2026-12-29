@@ -308,6 +308,7 @@ type Edits = ReturnType<typeof useRowEdits>;
 type Repair = NonNullable<ReviewRow["repairs"]>[number] & {
   row: number;
   problem: string;
+  nextStep: string;
 };
 
 function FindAndReplace({
@@ -460,6 +461,7 @@ export function ProblemGrid({
       ...repair,
       row: row.row,
       problem: row.problems[index]?.happened ?? "",
+      nextStep: row.problems[index]?.nextStep ?? "",
     })),
   );
 
@@ -493,9 +495,10 @@ export function ProblemGrid({
       editable: false,
       width: 350,
       renderCell: (cell) => (
-        <span className="block px-3 py-2 text-sm wrap-anywhere">
-          {cell.problem}
-        </span>
+        <div className="px-3 py-2 text-sm wrap-anywhere">
+          <p>{cell.problem}</p>
+          <p className="text-muted-foreground">{cell.nextStep}</p>
+        </div>
       ),
     },
     {

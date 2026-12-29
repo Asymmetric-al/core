@@ -157,6 +157,7 @@ export function NewImport() {
           ref={choices}
           aria-labelledby={`${id}-name`}
           aria-describedby={missing ? `${id}-missing` : undefined}
+          aria-invalid={missing ? true : undefined}
           value={kind ?? null}
           onValueChange={(value: string) => {
             setChosen(value);
