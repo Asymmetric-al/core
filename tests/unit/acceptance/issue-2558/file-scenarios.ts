@@ -75,7 +75,7 @@ async function* broken(content: Uint8Array) {
   throw new Error("connection lost");
 }
 
-function smallFileStage(world: World) {
+export function smallFileStage(world: World) {
   const s = stage(world);
   const { versions } = importProfiles;
   const now = importProfiles.current("staff-import");

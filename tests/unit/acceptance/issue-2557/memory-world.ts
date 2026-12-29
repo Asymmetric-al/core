@@ -2287,7 +2287,27 @@ export function memoryWorld(
     });
   };
 
-  const read = (name: string, args: Arguments, stored: Stored): Json => {
+  const shownStatus = async ({ row }: Stored) => {
+    if (
+      row.plan_revision !== null ||
+      !["checking_file", "ready_to_review"].includes(row.status)
+    ) {
+      return row.status;
+    }
+
+    const isChecking =
+      row.checking_revision !== null && row.checking_stopped === null;
+
+    return !isChecking && (await files.isEnded(row.file_id))
+      ? "draft"
+      : "checking_file";
+  };
+
+  const read = async (
+    name: string,
+    args: Arguments,
+    stored: Stored,
+  ): Promise<Json> => {
     const { row, mappings, plans } = stored;
 
     if (name === "read_data_import") {
@@ -2305,6 +2325,7 @@ export function memoryWorld(
         import: { ...row },
         ...summaryOf(stored),
         started_by_name: "Grace Field",
+        shown_status: await shownStatus(stored),
         time_zone: "Asia/Bangkok",
         stopped_for:
           row.importing_stopped === "authority_lost" ? "Grace Field" : null,
@@ -2535,7 +2556,7 @@ export function memoryWorld(
     }
 
     if (name.startsWith("read_")) {
-      return read(name, args, stored);
+      return await read(name, args, stored);
     }
 
     if (name === "end_data_import") {

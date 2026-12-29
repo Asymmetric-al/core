@@ -48,6 +48,7 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'started_by_name', tenant_guard.import_person_name(v_import.tenant_id, v_import.created_by),
+    'shown_status', tenant_guard.shown_import_status(v_import),
     'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id)
       || CASE WHEN v_runs_check THEN pg_catalog.jsonb_build_object(
            'file_id', v_import.file_id, 'file_type', v_import.file_type,
@@ -152,8 +153,7 @@ BEGIN
 
   WITH listed AS MATERIALIZED (
     SELECT i.id, i.kind, i.name, i.created_by, i.created_at, i.row_count,
-           CASE WHEN i.status = 'ready_to_review' AND i.plan_revision IS NULL THEN 'checking_file'
-                ELSE i.status END AS status,
+           tenant_guard.shown_import_status(i) AS status,
            CASE WHEN i.started_at IS NOT NULL THEN
              pg_catalog.jsonb_build_object(
                'added', i.written_count,
