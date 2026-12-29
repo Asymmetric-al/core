@@ -381,6 +381,11 @@ BEGIN
       LOOP
         EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO anon, authenticated, tenant_guard', dependency);
       END LOOP;
+      -- Production never updates crm_relationship_types through tenant_guard,
+      -- so only the rolled-back wide-grant check needs its CHECK helper.
+      IF target = 'public.crm_relationship_types' THEN
+        GRANT EXECUTE ON FUNCTION private.crm_relationship_roles_valid(text[]) TO tenant_guard;
+      END IF;
     END IF;
     -- The writable columns depend only on the table, grant profile and database role.
     FOR reader IN SELECT DISTINCT value->>'dbRole' FROM jsonb_array_elements(callers) LOOP
