@@ -41,8 +41,6 @@ import {
 const UNKNOWN_KIND_NOTICE =
   "Kind not known. This record can't be merged or redirected until a documented fact says what it is.";
 
-const STICKY_SHELL_HEADER_PX = 48;
-
 interface ComparisonFieldRow {
   key: string;
   label: string;
@@ -396,14 +394,18 @@ function ensureVisibleBelowSticky(
     return;
   }
 
-  const stickyBottom = stickyHeader
-    ? Math.max(
-        stickyHeader.getBoundingClientRect().bottom,
-        STICKY_SHELL_HEADER_PX,
-      )
-    : STICKY_SHELL_HEADER_PX;
+  const shellBottom =
+    cell
+      .closest("main")
+      ?.parentElement?.querySelector(":scope > header")
+      ?.getBoundingClientRect().bottom ?? 0;
 
-  const topLimit = stickyBottom + 8;
+  const comparisonBottom =
+    stickyHeader && getComputedStyle(stickyHeader).position === "sticky"
+      ? stickyHeader.getBoundingClientRect().bottom
+      : 0;
+
+  const topLimit = Math.max(shellBottom, comparisonBottom) + 8;
 
   if (cellRect.top < topLimit) {
     window.scrollBy?.({
@@ -432,6 +434,7 @@ export function DuplicatePairComparison({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
   const onlyDiffId = useId();
+  const onlyDiffRef = useRef<HTMLSpanElement>(null);
 
   const allRows = useMemo(() => buildComparisonRows(pair), [pair]);
 
@@ -680,6 +683,7 @@ export function DuplicatePairComparison({
             className="inline-flex min-h-8 cursor-pointer items-center gap-2 py-1 text-sm font-medium select-none"
           >
             <Switch
+              ref={onlyDiffRef}
               id={onlyDiffId}
               checked={onlyDifferences}
               onCheckedChange={setOnlyDifferences}
@@ -701,7 +705,7 @@ export function DuplicatePairComparison({
         <div
           ref={stickyHeaderRef}
           role="rowgroup"
-          className="sticky top-12 z-20 rounded-t-lg border-b bg-card"
+          className="top-12 z-20 rounded-t-lg border-b bg-card [@media(min-height:30rem)]:sticky"
         >
           <div
             role="row"
@@ -776,7 +780,10 @@ export function DuplicatePairComparison({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setOnlyDifferences(false)}
+            onClick={() => {
+              onlyDiffRef.current?.focus();
+              setOnlyDifferences(false);
+            }}
           >
             Show all fields
           </Button>

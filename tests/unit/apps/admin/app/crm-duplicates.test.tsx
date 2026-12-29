@@ -297,7 +297,9 @@ describe("DuplicatePairComparison shared component", () => {
     ).toBeTruthy();
 
     const showAllBtn = screen.getByRole("button", { name: "Show all fields" });
+    showAllBtn.focus();
     fireEvent.click(showAllBtn);
+    expect(document.activeElement).toBe(onlyDiffSwitch);
 
     expect(onlyDiffSwitch.getAttribute("aria-checked")).toBe("false");
     expect(screen.getAllByRole("grid")).toHaveLength(1);
@@ -811,6 +813,53 @@ describe("DuplicatePairComparison shared component", () => {
     expect(html).not.toContain("name_phone");
   });
 
+  it.each([
+    { position: "static", height: 256, cellTop: 32, scroll: -25 },
+    { position: "static", height: 256, cellTop: 222, scroll: 18 },
+    { position: "sticky", height: 700, cellTop: 120, scroll: -156 },
+  ])(
+    "keeps a cell at $cellTop clear of the $position comparison header at height $height",
+    ({ position, height, cellTop, scroll }) => {
+      const scrollBy = vi.fn();
+      vi.stubGlobal("scrollBy", scrollBy);
+      vi.stubGlobal("innerHeight", height);
+
+      wrap(
+        <>
+          <header />
+          <main>
+            <DuplicatePairComparison pair={makePairDetail()} />
+          </main>
+        </>,
+      );
+
+      const shell = screen.getByRole("banner");
+      const [header] = screen.getAllByRole("rowgroup");
+      const [cell] = screen.getAllByRole("gridcell");
+
+      if (!header || !cell) {
+        throw new Error("Missing comparison header or cell.");
+      }
+
+      header.style.position = position;
+      vi.spyOn(shell, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 320, 49),
+      );
+      vi.spyOn(header, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 48, 320, 220),
+      );
+      vi.spyOn(cell, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, cellTop, 144, 40),
+      );
+
+      cell.focus();
+      expect(scrollBy).toHaveBeenCalledWith({
+        top: scroll,
+        behavior: "instant",
+      });
+    },
+  );
+
   it("supports ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Home, End, and Enter on comparison cells", () => {
     const pair = makePairDetail();
     const { container } = wrap(<DuplicatePairComparison pair={pair} />);
@@ -1174,12 +1223,17 @@ describe("CrmDuplicatesPageClient list page", () => {
     });
     expect(screen.queryByText("No possible duplicates.")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /clear filters/i }));
+    const clear = screen.getByRole("button", { name: /clear filters/i });
+    clear.focus();
+    fireEvent.click(clear);
 
     await waitFor(() => {
       expect(screen.getByText("Jordan Hale")).toBeTruthy();
     });
     expect(updates.at(-1)?.history).toBe("push");
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "All" }),
+    );
   });
 
   it("reports Search now outcomes including crowded contact details and Access required on 403", async () => {

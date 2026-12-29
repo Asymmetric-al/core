@@ -242,6 +242,7 @@ export default function CrmDuplicatesPageClient() {
   const scan = useRunCrmDuplicateScan();
 
   const confidencePressed = useRef(false);
+  const allConfidenceRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!probingInitialConfidence) {
@@ -395,14 +396,15 @@ export default function CrmDuplicatesPageClient() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() =>
+                onClick={() => {
+                  allConfidenceRef.current?.focus();
                   runDetached(
                     setParams(
                       { confidence: "all", kind: null },
                       { history: "push" },
                     ),
-                  )
-                }
+                  );
+                }}
               >
                 Clear filters
               </Button>
@@ -481,7 +483,11 @@ export default function CrmDuplicatesPageClient() {
               className="flex-wrap"
             >
               {CONFIDENCE_OPTIONS.map((option) => (
-                <ToggleGroupItem key={option.value} value={option.value}>
+                <ToggleGroupItem
+                  key={option.value}
+                  value={option.value}
+                  ref={option.value === "all" ? allConfidenceRef : undefined}
+                >
                   {option.label}
                 </ToggleGroupItem>
               ))}
