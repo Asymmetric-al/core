@@ -208,12 +208,9 @@ export function describeDrafts(
       ).resolves.toEqual(refused("changed_elsewhere"));
       await expect(world.recorded()).resolves.toEqual(before);
 
-      const latest = await s.queries.latestChange(s.caller(), mapped.id);
+      const latest = await s.queries.changedSince(s.caller(), toms);
 
-      expect(latest).toMatchObject({
-        revision: kept.revision,
-        nextStep: "Reload to see their changes.",
-      });
+      expect(latest?.nextStep).toBe("Reload to see their changes.");
       expect(latest?.happened).toMatch(
         /^Maria Lopez changed this at \d{2}:\d{2}\.$/,
       );
@@ -222,10 +219,13 @@ export function describeDrafts(
       ).toBeLessThan(60_000);
 
       maria();
-      const own = await s.queries.latestChange(s.caller(), mapped.id);
+      const own = await s.queries.changedSince(s.caller(), toms);
 
       expect(own?.happened).toMatch(/^You changed this at \d{2}:\d{2}\.$/);
       expect(own?.nextStep).toBe("Reload to see it.");
+      await expect(
+        s.queries.changedSince(s.caller(), target(kept)),
+      ).resolves.toBeUndefined();
 
       tom();
       const both = saved(await saveColumns(s, kept, [LAST_NAME]));
@@ -524,7 +524,8 @@ export function describeDrafts(
         ],
       });
 
-      const unknown = await s.queries.latestChange(s.caller(), mapped.id);
+      const late = { importId: mapped.id, expectedRevision: 1 };
+      const unknown = await s.queries.changedSince(s.caller(), late);
 
       expect(unknown?.happened).toMatch(
         /^A colleague changed this at \d{2}:\d{2}\. Name not available\.$/,
@@ -537,11 +538,7 @@ export function describeDrafts(
 
       const hidden = { hidden: true };
 
-      const latest = await s.queries.latestChange(
-        s.caller(),
-        mapped.id,
-        hidden,
-      );
+      const latest = await s.queries.changedSince(s.caller(), late, hidden);
 
       const view = await s.queries.readImport(s.caller(), mapped.id, hidden);
 
@@ -568,7 +565,10 @@ export function describeDrafts(
         rebuilt: undefined,
       });
       await expect(
-        viewer.queries.latestChange(viewer.caller(), id),
+        viewer.queries.changedSince(viewer.caller(), {
+          importId: id,
+          expectedRevision: 1,
+        }),
       ).resolves.toBeUndefined();
     });
 

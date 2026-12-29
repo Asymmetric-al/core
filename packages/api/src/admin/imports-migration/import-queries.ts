@@ -186,6 +186,12 @@ const fileStartSchema = z.strictObject({
   sheet: z.int32().positive().optional(),
 });
 
+const seenSchema = z.object({
+  importId: z.guid(),
+  expectedRevision: z.int().optional(),
+  planRevision: z.int().optional(),
+});
+
 export interface OfferedKind {
   readonly kind: ImportKind;
   readonly label: string;
@@ -2142,11 +2148,17 @@ export function createImportQueries({
       return refuse("unexpected_failure");
     },
 
-    async latestChange(
+    async changedSince(
       { subject, client }: ImportCaller,
-      importId: string,
+      given: Json,
       { hidden = false }: { readonly hidden?: boolean } = {},
-    ): Promise<LatestChange | undefined> {
+    ): Promise<Omit<LatestChange, "revision"> | undefined> {
+      const seen = seenSchema.safeParse(given).data;
+
+      if (seen === undefined) {
+        return undefined;
+      }
+
       const rights = await Promise.all(
         (["imports.prepare", "imports.run"] as const).map(
           async (key) => await decide(subject, { key }),
@@ -2158,7 +2170,7 @@ export function createImportQueries({
       }
 
       const found = await createImportRecords(client, subject.tenantId).read(
-        importId,
+        seen.importId,
       );
 
       if (found.outcome === "refused") {
@@ -2166,8 +2178,21 @@ export function createImportQueries({
       }
 
       const { history, time_zone: timeZone } = hidden ? unnamed(found) : found;
+      const latest = latestChangeIn(history, timeZone);
 
-      return latestChangeIn(history, timeZone);
+      if (latest === undefined) {
+        return undefined;
+      }
+
+      const { revision, ...changed } = latest;
+      const { expectedRevision = revision, planRevision } = seen;
+      const { plan } = found.import;
+
+      const isOlderReview =
+        planRevision !== undefined &&
+        (plan === undefined || planRevision < plan.revision);
+
+      return expectedRevision < revision || isOlderReview ? changed : undefined;
     },
 
     async readFileStart(

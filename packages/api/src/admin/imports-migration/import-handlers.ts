@@ -440,7 +440,7 @@ export function createImportHandlers({
 
   const requireCurrent = async <Answer extends Refusable>(
     asked: ImportRequest,
-    { importId, expectedRevision }: JsonObject,
+    given: JsonObject,
     answer: Answer,
   ): Promise<Exclude<Answer, Refused>> => {
     const present = "present" in answer ? answer.present : undefined;
@@ -448,17 +448,13 @@ export function createImportHandlers({
     if (
       isRefused(answer) &&
       answer.code === "changed_elsewhere" &&
-      isText(importId) &&
       !madeDecisionSchema.safeParse(present).success
     ) {
-      const latest = await queries.latestChange(asked, importId, {
+      const changed = await queries.changedSince(asked, given, {
         hidden: await hidesValues(asked.request, asked.subject),
       });
 
-      const seen = z.number().safeParse(expectedRevision).data ?? 0;
-
-      if (latest !== undefined && latest.revision > seen) {
-        const { revision: _, ...changed } = latest;
+      if (changed !== undefined) {
         throw refusal(answer.code, changed);
       }
     }

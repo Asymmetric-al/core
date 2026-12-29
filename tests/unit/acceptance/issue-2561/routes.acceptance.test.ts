@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   decidedAnswer,
+  editRefusalAnswer,
   importAnswer,
   refusalAnswer,
   rowsAnswer,
@@ -24,7 +25,13 @@ import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-too
 import { GET as readRows } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { refusalBody } from "../issue-2545/harness";
 import { answerRpc } from "../issue-2552/harness";
-import { stage, toReview, turnOn } from "../issue-2557/harness";
+import {
+  confirmHeader,
+  saved,
+  stage,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
 import { fileOf, KIND_NAMES, knownPeople, NOW_VALUE } from "./people";
@@ -35,6 +42,7 @@ const base = "http://localhost/api/admin/data-tools/imports";
 describe("#2561 the routes of the review", () => {
   let s: Stage;
   let id: string;
+  let record: Parameters<typeof confirmHeader>[1];
   let hidden: boolean;
   let searched: Json[];
 
@@ -55,7 +63,8 @@ describe("#2561 the routes of the review", () => {
     });
     await turnOn(s.world);
     knownPeople(s);
-    ({ id } = await toReview(s, fileOf(KIND_NAMES), 1));
+    record = await toReview(s, fileOf(KIND_NAMES), 1);
+    ({ id } = record);
 
     offlineCaller(
       async (_url, request) =>
@@ -269,6 +278,37 @@ describe("#2561 the routes of the review", () => {
         yours: true,
       },
     });
+  });
+
+  it("tells a decision over an older review who changed the import, and when", async () => {
+    const tom = await s.seat("Tom Okoro");
+    await s.seat("Maria Lopez");
+    saved(await confirmHeader(s, record, 2));
+    tom();
+
+    for (const [name, words] of [
+      [
+        "Maria Lopez",
+        /^Maria Lopez changed this at \d{2}:\d{2}\. Reload to see their changes\.$/u,
+      ],
+      [
+        undefined,
+        /^A colleague changed this at \d{2}:\d{2}\. Name not available\. Reload to see their changes\.$/u,
+      ],
+    ] as const) {
+      hidden = name === undefined;
+
+      for (const body of [
+        { row: 12, choice: "leave_out", seenDecision: null },
+        { reason: "email_in_use", choice: "use_match", seenRevision: 1 },
+      ]) {
+        const response = await sendDecision(body);
+        const answer = editRefusalAnswer.parse(await response.json());
+        expect(response.status).toBe(409);
+        expect(answer.code).toBe("changed_elsewhere");
+        expect(`${answer.error} ${answer.nextStep}`).toMatch(words);
+      }
+    }
   });
 
   it("finds rows by the word in the header, and hands every character on unchanged", async () => {
