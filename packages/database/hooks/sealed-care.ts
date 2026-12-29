@@ -8,7 +8,13 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
@@ -257,6 +263,8 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
   });
 
   const isFetching = query.fetchStatus !== "idle";
+
+  useLayoutEffect(() => () => setChecking(true), []);
 
   useEffect(() => {
     const checkOnReturn = (active: boolean) => {
