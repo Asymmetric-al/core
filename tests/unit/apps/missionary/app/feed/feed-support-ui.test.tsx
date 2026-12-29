@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -25,12 +26,22 @@ afterEach(() => {
 describe("PublishedFeedPane", () => {
   it("keeps request details out of the Published alert on first load and retry", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    let retry = false;
+    const retry = Promise.withResolvers<Response>();
+    let publishedReads = 0;
     serveWorkspace("feed-worker", (path) => {
       if (path.startsWith("/api/posts?status=published")) {
-        return retry
-          ? new Response("invalid JSON")
-          : Response.json({ error: "database unavailable" }, { status: 503 });
+        publishedReads += 1;
+
+        if (publishedReads === 1) {
+          return Response.json(
+            { error: "database unavailable" },
+            { status: 503 },
+          );
+        }
+
+        return publishedReads === 2
+          ? retry.promise
+          : new Response("invalid JSON");
       }
 
       if (path.startsWith("/api/posts?status=draft")) {
@@ -53,13 +64,29 @@ describe("PublishedFeedPane", () => {
     expect(alert.textContent).not.toMatch(/503|database unavailable/);
     expect(within(alert).getByRole("heading").textContent).toBe(loadError);
 
-    retry = true;
     fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-    expect(panel.getByRole("button", { name: "Trying again…" })).toBeTruthy();
-    await panel.findByRole("button", { name: "Try again" });
+    expect(publishedReads).toBe(2);
+    const busy = panel.getByRole("button", { name: "Trying again…" });
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      retry.resolve(new Response("invalid JSON"));
+      await retry.promise;
+    });
+    const button = panel.getByRole("button", { name: "Try again" });
+    expect(button.getAttribute("aria-disabled")).not.toBe("true");
     const retried = panel.getByRole("alert");
     expect(retried.textContent).not.toMatch(/\/api\/posts|JSON/);
     expect(within(retried).getByRole("heading").textContent).toBe(loadError);
+
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(publishedReads).toBe(3);
+    const ready = panel.getByRole("button", { name: "Try again" });
+    expect(ready.getAttribute("aria-disabled")).not.toBe("true");
+    expect(panel.getByRole("alert").textContent).not.toMatch(
+      /\/api\/posts|JSON/,
+    );
   });
 
   it("shows a load error instead of the empty-feed copy", () => {
