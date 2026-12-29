@@ -130,6 +130,33 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     params.columns,
   );
 
+  const [picks, setPicks] = useState<{
+    view: string | null;
+    columns: string | null;
+    defaults: Pick<typeof raw, "filter" | "sort"> | null;
+  } | null>(null);
+
+  const pendingPicks =
+    picks &&
+    !pending &&
+    picks.view === params.view &&
+    picks.columns === params.columns
+      ? picks
+      : null;
+
+  const columnsOnly =
+    pendingPicks?.defaults &&
+    pendingPicks.defaults.filter === params.filter &&
+    pendingPicks.defaults.sort === params.sort;
+
+  const mergePicks = Boolean(
+    pendingPicks && chosen?.definition && params.edited === "1",
+  );
+
+  if (picks && (picks.view !== params.view || (query.data && !mergePicks))) {
+    setPicks(null);
+  }
+
   const ignoreCopy = Boolean(
     chosen?.definition &&
     !chosen.isSystem &&
@@ -138,7 +165,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   );
 
   const current =
-    fallback || ignoreCopy
+    fallback || ignoreCopy || (mergePicks && columnsOnly)
       ? {
           ...params,
           filter: null,
@@ -162,7 +189,10 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
         )
       : {};
 
-  const columnOverrides = readColumnOverrides(current.columns) ?? viewOverrides;
+  const columnOverrides = mergePicks
+    ? { ...viewOverrides, ...readColumnOverrides(params.columns) }
+    : (readColumnOverrides(current.columns) ?? viewOverrides);
+
   const automatic = automaticColumns(state.sort, state.filters);
   const columns = columnsFromOverrides(widest, columnOverrides, automatic);
 
@@ -199,6 +229,31 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
 
   const changed = isEdited(state.filters, state.sort, columnOverrides);
   const loadError = viewsLoadErrorMessage(params.view, params.filter);
+
+  const resolvedColumns = mergePicks
+    ? writeColumnOverrides(columnOverrides, viewOverrides)
+    : null;
+
+  useEffect(() => {
+    if (mergePicks && shown) {
+      const { filters, sort } = shown.definition;
+
+      correct({
+        filter: columnsOnly ? JSON.stringify(filters) : params.filter,
+        sort: columnsOnly ? `${sort[0].field}:${sort[0].dir}` : params.sort,
+        columns: resolvedColumns,
+        edited: changed && !shown.isSystem ? "1" : null,
+      });
+    }
+  }, [
+    shown,
+    mergePicks,
+    correct,
+    changed,
+    columnsOnly,
+    params,
+    resolvedColumns,
+  ]);
 
   const stateKey = [
     chosen?.id ?? "",
@@ -324,7 +379,20 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     const selection = writeColumnOverrides(nextOverrides, viewOverrides);
 
     if (pendingLink) {
-      runDetached(write({ ...delta(state), columns: selection }));
+      const address = delta(state);
+
+      if (params.columns === null || pendingPicks) {
+        setPicks({
+          view: params.view,
+          columns: selection,
+          defaults:
+            params.edited !== "1" || columnsOnly
+              ? { filter: address.filter, sort: address.sort }
+              : null,
+        });
+      }
+
+      runDetached(write({ ...address, columns: selection }));
 
       return;
     }

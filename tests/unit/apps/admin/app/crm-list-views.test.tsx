@@ -252,6 +252,12 @@ async function toggleColumn(label: string) {
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 }
 
+async function waitForParameter(key: string, value: string) {
+  await waitFor(() =>
+    expect(new URLSearchParams(location.search).get(key)).toBe(value),
+  );
+}
+
 async function hideColumn(label: string) {
   await toggleColumn(label);
   await screen.findByText("Changed");
@@ -1038,6 +1044,73 @@ describe("CRM saved view repairs", () => {
           .getByRole("columnheader", { name: /Name/ })
           .getAttribute("aria-sort"),
       ).toBe("descending");
+    },
+  );
+
+  it.each([false, true])(
+    "keeps hidden columns when picking Phone before a private view arrives (retry %s)",
+    async (retry) => {
+      const pending = Promise.withResolvers<Response>();
+      let fail = retry;
+
+      const { view, preferences } = writableView({
+        ...activeChurches.definition,
+        sort: [{ field: "lastTouchAt", dir: "desc" }],
+        columns: ["name", "contactCount", "location"],
+      });
+
+      const first = mountList({
+        searchParams: `?view=${view.id}`,
+        preferences: async () =>
+          fail ? Response.json({}, { status: 503 }) : await pending.promise,
+      });
+
+      await screen.findByText(retry ? /Couldn't load/ : "Loading views…");
+      await toggleColumn("Phone");
+      await screen.findByRole("columnheader", { name: /Phone/ });
+
+      if (retry) {
+        fireEvent.click(
+          screen.getByRole("button", { name: /Remove Status: Active/ }),
+        );
+        await waitForParameter("filter", '{"and":[]}');
+        fireEvent.click(
+          within(screen.getByRole("columnheader", { name: /Name/ })).getByRole(
+            "button",
+          ),
+        );
+        await waitForParameter("sort", "name:desc");
+        fail = false;
+        fireEvent.click(screen.getByRole("button", { name: "Retry views" }));
+      }
+
+      pending.resolve(await preferences("/table-preferences/views"));
+      await screen.findByRole("button", { name: /List views.*My district/ });
+      const address = location.search;
+      expect(screen.queryByRole("columnheader", { name: /Email/ })).toBeNull();
+      expect(new URLSearchParams(address).get("sort")).toBe(
+        retry ? "name:desc" : "lastTouchAt:desc",
+      );
+      first.unmount();
+      getQueryClient().clear();
+      mountList({ searchParams: address, preferences });
+      await screen.findByText("Changed");
+      expect(screen.getByRole("columnheader", { name: /Phone/ })).toBeTruthy();
+      expect(
+        screen.queryByRole("columnheader", {
+          name: /Status|Updated|Email|Tags/,
+        }),
+      ).toBeNull();
+      expect(
+        screen.queryAllByRole("button", { name: /Remove Status: Active/ }),
+      ).toHaveLength(retry ? 0 : 1);
+      await saveAndReload(preferences);
+      expect(view.definition.columns.toSorted()).toEqual([
+        "contactCount",
+        "location",
+        "name",
+        "phone",
+      ]);
     },
   );
 
