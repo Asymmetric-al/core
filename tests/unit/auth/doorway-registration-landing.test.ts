@@ -401,6 +401,7 @@ function provider(
     same?: string[];
     stranger?: string[];
     signInDown?: boolean;
+    mintFailure?: number;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -499,8 +500,8 @@ function provider(
           email: z.literal(USER.email),
         }).parse(JSON.parse(call.body));
 
-        if (h.adminDown.includes("mint")) {
-          return Response.json({}, { status: 503 });
+        if (options.mintFailure !== undefined) {
+          return Response.json({}, { status: options.mintFailure });
         }
 
         if (!h.waiting) {
@@ -1075,20 +1076,22 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
     expect(saves(calls)).toEqual([STRONG]);
   });
 
-  it("confirms nothing while a new token can't be made, keeps the landing, and finishes on the next try", async () => {
-    provider();
-    h.adminDown = ["mint"];
-    const landing = newLandingId();
-    h.open.mockResolvedValue(sealedOpening(landing));
-    const response = await act(landing, STRONG);
-    expect(response.status).toBe(503);
-    expect(landingCleared(response)).toBe(false);
-    expect(h.redeem).not.toHaveBeenCalled();
-    expect(h.timeline).toEqual(["reset"]);
+  it.each([408, 503])(
+    "keeps the landing when the provider answers %i while replacing the signup token, then finishes on retry",
+    async (mintFailure) => {
+      provider([], { mintFailure });
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const response = await act(landing, STRONG);
+      expect(response.status).toBe(503);
+      expect(landingCleared(response)).toBe(false);
+      expect(h.redeem).not.toHaveBeenCalled();
+      expect(h.timeline).toEqual(["reset"]);
 
-    h.adminDown = [];
-    expect((await act(landing, STRONG)).status).toBe(303);
-  });
+      provider();
+      expect((await act(landing, STRONG)).status).toBe(303);
+    },
+  );
 
   it("leaves the password of a login that is already confirmed to the provider's own answer", async () => {
     const calls = provider();
@@ -1136,6 +1139,12 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     recipientUserId: USER.id,
     sealed: sealWithLanding(HASH, landing, LINK),
     awaitsConfirmation: true,
+  });
+
+  const opened = () => ({
+    status: "open" as const,
+    recipientUserId: USER.id,
+    sealed: null,
   });
 
   const answers =
@@ -1187,27 +1196,85 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     });
   });
 
-  it.each(["start", "issue", "redeem"])(
-    "still creates the account when the claim's %s step fails, and logs it without a detail",
+  it.each(["names", "start", "issue", "redeem"])(
+    "keeps the same landing and gift for a retry when the claim's %s step is unavailable after saving the password",
     async (failing) => {
       provider();
 
       const errors = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+      if (failing === "names") {
+        h.down.add("names");
+      }
 
       h.claim.mockImplementation((step) =>
         step === failing ? DOWN() : answers()(step),
       );
       const landing = newLandingId();
       h.open.mockResolvedValue(sealedOpening(landing));
-      const response = await act(landing, STRONG);
-      expect(response.status).toBe(303);
-      expect(response.headers.get("location")).toBe("/donor-dashboard");
-      expect(authCookies()).not.toEqual([]);
+      const response = await act(landing, STRONG, GIFT);
+      expect(response.status).toBe(503);
+      expect(landingCleared(response)).toBe(false);
+      expect(authSetCookies(response)).toEqual([]);
+      expect(
+        response.headers
+          .getSetCookie()
+          .some((cookie) => cookie.startsWith("asym-entry-gift=")),
+      ).toBe(false);
+      expect(h.consume).not.toHaveBeenCalled();
+      expect(h.confirm).toHaveBeenCalledOnce();
+      expect(h.advance).not.toHaveBeenCalled();
+      expect(h.timeline.at(-1)).toBe("end");
+      await expect(response.text()).resolves.toContain(
+        "Try again with the same password",
+      );
       expect(errors.mock.calls).toEqual([
         ["[auth] registration_claim_not_finished"],
+        ...(failing === "names" ? [["[auth] registration_text_not_read"]] : []),
       ]);
+
+      h.open.mockResolvedValue(opened());
+      h.down.delete("names");
+      h.claim.mockImplementation(answers());
+      h.timeline.length = 0;
+      const retry = await act(landing, STRONG, GIFT);
+      expect(retry.status).toBe(303);
+      expect(retry.headers.get("location")).toBe(
+        `/checkout?fund_id=${FUND}&amount=29.00&coverFees=0`,
+      );
+      expect(h.timeline).toContain("redeem");
+      expect(h.consume).toHaveBeenCalledOnce();
+      expect(h.redeem).toHaveBeenCalledOnce();
+      expect(authCookies()).not.toEqual([]);
     },
   );
+
+  it("keeps the saved session if neither the claim nor confirmation can reach the database", async () => {
+    provider();
+    vi.spyOn(console, "error").mockReturnValue(undefined);
+    h.claim.mockImplementation(DOWN);
+    h.confirm.mockRejectedValueOnce(new Error("down"));
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const stopped = await act(landing, STRONG);
+    expect(stopped.status).toBe(503);
+    expect(landingCleared(stopped)).toBe(false);
+    expect(h.consume).not.toHaveBeenCalled();
+    expect(h.advance).not.toHaveBeenCalled();
+    expect(h.timeline).not.toContain("end");
+
+    const stash = h.stash.mock.calls[0];
+    assert.isDefined(stash);
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: stash[3],
+    });
+    h.claim.mockImplementation(answers());
+    expect((await act(landing, STRONG)).status).toBe(303);
+    expect(h.consume).toHaveBeenCalledOnce();
+    expect(h.redeem).toHaveBeenCalledOnce();
+  });
 
   it("answers the same whether there is no record or the record can't be claimed", async () => {
     const seen: string[] = [];
@@ -1246,14 +1313,10 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
     ).toBe(true);
   });
 
-  it.each([
-    ["no record can be added", () => Response.json({ issued: false })],
-    ["adding the record fails", DOWN],
-  ])("also returns to the waiting gift when %s", async (_what, issue) => {
+  it("also returns to the waiting gift when no record can be added", async () => {
     provider();
-    vi.spyOn(console, "error").mockReturnValue(undefined);
     h.claim.mockImplementation((step) =>
-      step === "issue" ? issue() : answers()(step),
+      step === "issue" ? Response.json({ issued: false }) : answers()(step),
     );
     const landing = newLandingId();
     h.open.mockResolvedValue(sealedOpening(landing));
@@ -1266,12 +1329,6 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
         .getSetCookie()
         .some((cookie) => cookie.startsWith("asym-entry-gift=;")),
     ).toBe(true);
-  });
-
-  const opened = () => ({
-    status: "open" as const,
-    recipientUserId: USER.id,
-    sealed: null,
   });
 
   it("finishes a retry on a page an earlier try has opened: it signs in with the password already chosen, claims and uses the link", async () => {

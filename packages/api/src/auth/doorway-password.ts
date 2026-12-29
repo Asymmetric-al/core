@@ -91,7 +91,7 @@ export interface PasswordLanding {
     client: VerifiedClient,
     person: LandedPerson,
     credential: string | null,
-  ) => Promise<Response | Landed | null>;
+  ) => Promise<Response | Landed | "retry-claim" | null>;
   home?: (surface: string) => string;
 }
 
@@ -486,6 +486,20 @@ export function passwordLandingProducer(
       }
 
       open = answer === true;
+    }
+
+    if (landed === "retry-claim") {
+      if (!open) {
+        return await unfinished();
+      }
+
+      await session.end();
+
+      return await again(
+        context,
+        "Your password was saved. Try again with the same password in a moment.",
+        503,
+      );
     }
 
     let used = false;

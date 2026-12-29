@@ -76,7 +76,11 @@ async function callProvider(
 }
 
 const refusedByProvider = (status: number) =>
-  status >= 400 && status < 500 && status !== 401 && status !== 429;
+  status >= 400 &&
+  status < 500 &&
+  status !== 401 &&
+  status !== 408 &&
+  status !== 429;
 
 const generatedLinkSchema = z.object({
   id: z.string().min(1),

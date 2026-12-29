@@ -11,6 +11,8 @@ import {
   linkNamesGivingHistory,
 } from "../identity/protected-links";
 
+type ClaimAfterLink = "linked" | "refused" | "unavailable";
+
 async function openedClaim(
   context: DoorwayContext,
   client: VerifiedClient,
@@ -26,7 +28,7 @@ async function claimWithLink(
   context: DoorwayContext,
   client: VerifiedClient,
   recipientUserId: string,
-): Promise<"linked" | "refused" | "unavailable"> {
+): Promise<ClaimAfterLink> {
   if (!(await linkNamesGivingHistory(context.selector))) {
     return "refused";
   }
@@ -50,16 +52,10 @@ export async function claimAfterLink(
   context: DoorwayContext,
   client: VerifiedClient,
   recipientUserId: string,
-): Promise<void> {
-  let outcome: Awaited<ReturnType<typeof claimWithLink>>;
-
+): Promise<ClaimAfterLink> {
   try {
-    outcome = await claimWithLink(context, client, recipientUserId);
+    return await claimWithLink(context, client, recipientUserId);
   } catch {
-    outcome = "unavailable";
-  }
-
-  if (outcome === "unavailable") {
-    console.error("[auth] registration_claim_not_finished");
+    return "unavailable";
   }
 }

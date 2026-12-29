@@ -867,40 +867,53 @@ describe.skipIf(!READY)(
       await expect(recordsOf(other)).resolves.toEqual([]);
     });
 
-    it("(i) AL-2671 FR-114: a landing that stopped after its page was opened finishes with the password chosen then, links the record, and asks again for any other password", async () => {
-      const email = `d4-i-${randomUUID()}@example.test`;
-      const donor = await giverDonor(email);
-      await ask(email);
-      const [link] = links(email);
-      assert.isDefined(link);
-      const owner = browser();
-      expect((await press(owner, link)).status).toBe(200);
-      const chosen = phrase();
-      const provider = globalThis.fetch;
-      globalThis.fetch = async (input, init) =>
-        /\/rpc\/(start_account_claim|consume_protected_landing|advance_login_link_epoch)$/.test(
-          new URL(new Request(input, init).url).pathname,
-        )
-          ? Response.json({ message: "down" }, { status: 503 })
-          : await provider(input, init);
+    it.each([
+      "start_account_claim",
+      "issue_account_claim_after_link",
+      "redeem_account_claim",
+    ])(
+      "(i) AL-2671 FR-114: after %s is unavailable, the same link finishes with the password already chosen and no second email",
+      async (step) => {
+        const email = `d4-i-${randomUUID()}@example.test`;
+        const donor = await giverDonor(email);
+        await ask(email);
+        const [link] = links(email);
+        assert.isDefined(link);
+        const owner = browser();
+        expect((await press(owner, link)).status).toBe(200);
+        const chosen = phrase();
+        const provider = globalThis.fetch;
+        globalThis.fetch = async (input, init) =>
+          new URL(new Request(input, init).url).pathname.endsWith(
+            `/rpc/${step}`,
+          )
+            ? Response.json({ message: "down" }, { status: 503 })
+            : await provider(input, init);
 
-      try {
-        expect((await land(owner, link, chosen)).status).toBe(503);
-      } finally {
-        globalThis.fetch = provider;
-      }
+        try {
+          const stopped = await land(owner, link, chosen);
+          expect(stopped.status).toBe(503);
+          await expect(stopped.text()).resolves.toContain(
+            "Try again with the same password",
+          );
+          expect(authCookies(owner)).toEqual([]);
+        } finally {
+          globalThis.fetch = provider;
+        }
 
-      await expect(linkStatus(link)).resolves.toBe("opened");
-      await expect(recordsOf(email)).resolves.toEqual([]);
-      expect((await land(owner, link, phrase())).status).toBe(422);
-      await expect(recordsOf(email)).resolves.toEqual([]);
-      const landed = await land(owner, link, chosen);
-      expect(landed.status).toBe(303);
-      expect(authCookies(owner)).not.toEqual([]);
-      await expect(recordsOf(email)).resolves.toEqual([donor]);
-      await expect(linkStatus(link)).resolves.toBe("landed");
-      await expect(signsIn(email, chosen)).resolves.toBe(true);
-    });
+        await expect(linkStatus(link)).resolves.toBe("opened");
+        await expect(recordsOf(email)).resolves.toEqual([]);
+        expect((await land(owner, link, phrase())).status).toBe(422);
+        await expect(recordsOf(email)).resolves.toEqual([]);
+        const landed = await land(owner, link, chosen);
+        expect(landed.status).toBe(303);
+        expect(authCookies(owner)).not.toEqual([]);
+        await expect(recordsOf(email)).resolves.toEqual([donor]);
+        await expect(linkStatus(link)).resolves.toBe("landed");
+        expect(links(email)).toHaveLength(1);
+        await expect(signsIn(email, chosen)).resolves.toBe(true);
+      },
+    );
 
     const EARLIER = {
       first_name: "Earlier",

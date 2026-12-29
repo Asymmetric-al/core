@@ -52,7 +52,13 @@ export const registrationProducer = passwordLandingProducer({
     return token === "unavailable" ? token : (token?.tokenHash ?? null);
   },
   async afterSave(context, client, person) {
-    await claimAfterLink(context, client, person.id);
+    const claimed = await claimAfterLink(context, client, person.id);
+
+    if (claimed === "unavailable") {
+      console.error("[auth] registration_claim_not_finished");
+
+      return "retry-claim";
+    }
 
     const gift = entryGiftCheckout(context.request);
 
