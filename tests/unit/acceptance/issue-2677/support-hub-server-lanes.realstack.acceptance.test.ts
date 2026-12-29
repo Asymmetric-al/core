@@ -1072,7 +1072,7 @@ describe.skipIf(!ADMIN_URL)(
               `select public.inbound_email_route_to_support_hub(
                 '${allIds.TA}', '${allIds.inboundA2}', '${INBOX_A1}', 'donor-a2@example.org', 'Donor A2',
                 array['care-a1@example.org'], '{}', '{}', 'Re: Resolved item', '<reply@example.org>',
-                null, '{}', 'Reply', null, now() - interval '1 day') as res`,
+                '<first@example.org>', '{}', 'Reply', null, now() - interval '1 day') as res`,
             );
 
           const state = async () => {
@@ -1084,6 +1084,14 @@ describe.skipIf(!ADMIN_URL)(
 
             return readRow(result.rows[0]);
           };
+
+          await db.query(
+            `insert into public.support_messages
+               (tenant_id, id, conversation_id, type, direction, author, body, email_headers, delivery_state)
+             values ($1, 'first', $2, 'email', 'inbound', '{}', '{"text":"First"}',
+                     '{"messageId":"<first@example.org>"}', 'delivered')`,
+            [allIds.TA, CONV_A2],
+          );
 
           const first = await route();
 

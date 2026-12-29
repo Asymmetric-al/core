@@ -19,13 +19,13 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted<{
   rows: Donor[];
-  error: Error | null;
+  failure: { message: string; status: number } | null;
   loadMore: Mock;
   wide: boolean;
 }>(() => ({
   rows: [],
 
-  error: null,
+  failure: null,
   loadMore: vi.fn(),
   // Phone width unless a test widens the screen.
   wide: false,
@@ -96,7 +96,7 @@ beforeEach(() => {
     throw new Error(`Unexpected partner request ${path}`);
   });
 
-  fixture.error = null;
+  fixture.failure = null;
   fixture.wide = false;
   fixture.loadMore.mockClear();
   // Phone width: the roster lists partner cards without a measured scroll box.
@@ -167,8 +167,11 @@ async function arrive(
   const donors = rows.filter((row) => !known.has(row.id));
   await act(async () => {
     nextPage.resolve(
-      fixture.error
-        ? Response.json({ error: fixture.error.message }, { status: 500 })
+      fixture.failure
+        ? Response.json(
+            { error: fixture.failure.message },
+            { status: fixture.failure.status },
+          )
         : Response.json({ donors, hasMore, nextOffset: hasMore ? 100 : null }),
     );
   });
@@ -177,6 +180,154 @@ async function arrive(
   );
   view.rerender(page());
 }
+
+test("keeps Load more focused through a refresh and hands focus to an immediately returned last page", async () => {
+  const view = await renderRoster();
+  const button = screen.getByRole("button", { name: "Load more partners" });
+  button.focus();
+  const first = Promise.withResolvers<Response>();
+  serveWorkspace("load-more-missionary", (path) => {
+    if (path === "/api/missionary/donors?limit=50&offset=0") {
+      return first.promise;
+    }
+
+    if (path === "/api/missionary/donors?limit=50&offset=50") {
+      fixture.loadMore();
+
+      return nextPage.promise;
+    }
+
+    throw new Error(`Unexpected partner read ${path}`);
+  });
+  const refresh = client.refetchQueries({ queryKey: key });
+  view.rerender(page());
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  expect(fixture.loadMore).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(button);
+  await act(async () => {
+    first.resolve(
+      Response.json({ donors: [avery], hasMore: true, nextOffset: 50 }),
+    );
+    await refresh;
+  });
+  await waitFor(() =>
+    expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(fixture.loadMore).toHaveBeenCalledOnce();
+  await arrive(view, [avery, blake], false);
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: /Blake Rowe/ }),
+  );
+});
+
+test.each([
+  { loaded: [0], next: 50 },
+  { loaded: [0, 50], next: 100 },
+])(
+  "keeps Load more focused and disabled until Retry refreshes every page before offset $next",
+  async ({ loaded, next }) => {
+    client.setQueryDefaults(key, { retryDelay: 0 });
+    const view = await renderRoster();
+    const button = screen.getByRole("button", { name: "Load more partners" });
+
+    if (next === 100) {
+      fireEvent.click(button);
+      await arrive(view, [avery, blake], true);
+    }
+
+    button.focus();
+    const offsets: number[] = [];
+    let failing = true;
+    serveWorkspace("load-more-missionary", (path) => {
+      if (path === "/api/missionary/donors?limit=50&offset=0") {
+        offsets.push(0);
+
+        return failing
+          ? Response.json({ error: "Unavailable" }, { status: 500 })
+          : Response.json({ donors: [casey], hasMore: true, nextOffset: 50 });
+      }
+
+      if (path === `/api/missionary/donors?limit=50&offset=${next}`) {
+        offsets.push(next);
+
+        return Response.json({
+          donors: [partner("load-d", "Dana Fox", null)],
+          hasMore: false,
+          nextOffset: null,
+        });
+      }
+
+      if (path === "/api/missionary/donors?limit=50&offset=50") {
+        offsets.push(50);
+
+        return Response.json({
+          donors: [blake],
+          hasMore: true,
+          nextOffset: 100,
+        });
+      }
+
+      throw new Error(`Unexpected partner read ${path}`);
+    });
+
+    await act(() => client.refetchQueries({ queryKey: key }));
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain("Couldn’t refresh your partners");
+    expect(offsets).toEqual([0, 0, 0, 0]);
+    failing = false;
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(client.getQueryState(key)?.fetchStatus).toBe("idle"),
+    );
+    view.rerender(page());
+    expect.soft(offsets).toEqual([0, 0, 0, 0]);
+    expect.soft(notice.isConnected).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByRole("button", { name: /Avery Stone/ })).toBeTruthy();
+
+    const retry = within(notice).getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    await screen.findByRole("button", { name: /Casey Reed/ });
+    expect(offsets).toEqual([0, 0, 0, 0, ...loaded]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Avery Stone/ })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: /All partners/ }),
+    );
+    expect(button.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(button);
+    await screen.findByRole("button", { name: /Dana Fox/ });
+    expect(offsets).toEqual([0, 0, 0, 0, ...loaded, next]);
+  },
+);
+
+test("a cancelled page does not move focus when a later refresh adds a partner", async () => {
+  const { view, button } = await startLoadingMore();
+  let rows = [avery];
+
+  serveWorkspace("load-more-missionary", (path) => {
+    if (path === "/api/missionary/donors?limit=50&offset=0") {
+      return Response.json({ donors: rows, hasMore: true, nextOffset: 50 });
+    }
+
+    throw new Error(`Unexpected partner request ${path}`);
+  });
+
+  await act(() => client.refetchQueries({ queryKey: key }));
+  view.rerender(page());
+  expect(document.activeElement).toBe(button);
+
+  rows = [avery, blake];
+  await act(() => client.refetchQueries({ queryKey: key }));
+  view.rerender(page());
+  expect(screen.getByRole("button", { name: /Blake Rowe/ })).toBeTruthy();
+  expect(document.activeElement).toBe(button);
+});
 
 test("moves focus to the first newly loaded partner in roster order", async () => {
   const { view } = await startLoadingMore();
@@ -240,16 +391,50 @@ test("does not count a partner the filters hid before Load more as newly loaded"
   );
 });
 
-test("moves focus to Try again when the next page fails to load", async () => {
+test("keeps focus on Load more and the partners in place when the next page fails to load", async () => {
   const { view, button } = await startLoadingMore();
-  // The failed page puts the list in error: the error view replaces the
-  // partners and Load more, so focus would otherwise drop to the page.
-  fixture.error = new Error("Partners could not be loaded");
+  fixture.failure = { message: "Partners could not be loaded", status: 500 };
+  await arrive(view, [avery], true);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Couldn’t load more partners",
+  );
+  expect(screen.getByRole("button", { name: /Avery Stone/ })).toBeTruthy();
+  expect(button.isConnected).toBe(true);
+  expect(document.activeElement).toBe(button);
+});
+
+test.each([
+  ["more pages are left", true],
+  ["the last page removes the button", false],
+])(
+  "moves focus to the first new partner when Retry loads the failed page and %s",
+  async (_case, hasMore) => {
+    const { view } = await startLoadingMore();
+    fixture.failure = { message: "Partners could not be loaded", status: 500 };
+    await arrive(view, [avery], true);
+
+    fixture.failure = null;
+    nextPage = Promise.withResolvers<Response>();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(fixture.loadMore).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Trying again…" }));
+    expect(fixture.loadMore).toHaveBeenCalledTimes(2);
+    await arrive(view, [avery, blake, casey], hasMore);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Casey Reed/ }),
+    );
+  },
+);
+
+test("moves focus to Try again when the next page is refused", async () => {
+  const { view, button } = await startLoadingMore();
+  fixture.failure = { message: "Not your partners", status: 403 };
   await arrive(view, [avery], true);
   expect(button.isConnected).toBe(false);
-  expect(screen.getByRole("alert").textContent).toContain(
-    "Partners could not be loaded",
-  );
+  expect(screen.getByRole("alert").textContent).toContain("Not your partners");
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Try again" }),
   );

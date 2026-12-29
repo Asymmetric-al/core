@@ -65,8 +65,12 @@ vi.mock("next/headers", () => ({
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The live assignment read in this server action depends on a Next render connection that Vitest cannot establish.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
 
-const { runForWebStudioDocument, webStudioServerFunctionRefusal } =
-  await import("../../../../apps/admin/src/cms/web-studio-server-function");
+const {
+  runForWebStudioDocument,
+  runNamedServerFunction,
+  WEB_STUDIO_SERVER_FUNCTIONS,
+  webStudioServerFunctionRefusal,
+} = await import("../../../../apps/admin/src/cms/web-studio-server-function");
 
 function claims(tenant?: string, assignment?: string): Headers {
   const headers = new Headers();
@@ -220,4 +224,45 @@ describe("which server function a Web Studio document may run", () => {
       }),
     ).toBeNull();
   });
+});
+
+describe("the server functions Web Studio uses", () => {
+  it.each([...WEB_STUDIO_SERVER_FUNCTIONS])("runs %s", async (name) => {
+    await expect(
+      runNamedServerFunction({ name, args: {} }, async () => "ran"),
+    ).resolves.toBe("ran");
+  });
+
+  it.each([
+    [{ name: "schedule-publish", args: {} }],
+    [{ name: "get-upcoming-scheduled-publish", args: {} }],
+    [{ name: "copy-data-from-locale", args: {} }],
+    [{ name: "another-name", args: {} }],
+    [{ name: ["form-state"], args: {} }],
+    [{ args: {} }],
+    ["form-state"],
+    [["form-state"]],
+    [null],
+    [undefined],
+  ])("runs nothing else (%j)", async (args) => {
+    const run = vi.fn(async () => "ran");
+
+    await expect(runNamedServerFunction(args, run)).rejects.toThrow(
+      "Web Studio has no server function of that name.",
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it.each([[{ name: "form-state" }], [{ name: "another-name" }], [null]])(
+    "asks for the open document's organization before anything else (%j)",
+    async (args) => {
+      request.headers = claims(TB, ROW_B);
+      const run = vi.fn(async () => "ran");
+
+      await expect(runNamedServerFunction(args, run)).rejects.toMatchObject({
+        refusal: "scope_mismatch",
+      });
+      expect(run).not.toHaveBeenCalled();
+    },
+  );
 });

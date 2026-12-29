@@ -9,6 +9,7 @@ import {
   LEDGER,
   TABLE,
 } from "../issue-2547/database-world";
+import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
 import {
@@ -19,6 +20,7 @@ import type { World } from "./harness";
 
 export const RECORDS = [
   "imports",
+  "uploads",
   "import_steps",
   "mapping_versions",
   "plan_revisions",
@@ -125,7 +127,7 @@ export async function callAs(
       .join(", ");
 
     const { rows } = await db.query(
-      `select public.${name}(${names}) as data`,
+      `select ${dataToolsTestSchema(name)}.${name}(${names}) as data`,
       Object.values(args).map((value) =>
         Array.isArray(value) ? JSON.stringify(value) : value,
       ),
@@ -327,6 +329,19 @@ export async function realWorld(
       return outcomesSchema.parse(rows);
     },
     staffOf,
+    receiving: async ({ tenantId, importId, fileId, from }) => {
+      const { rowCount } = await db.query(
+        `select 1 from public.imports_migration_uploads u
+           join public.imports_migration_imports i
+             on (i.tenant_id, i.environment, i.id) = (u.tenant_id, u.environment, u.import_id)
+          where u.tenant_id = $1 and u.import_id = $2 and u.id = $3
+            and u.state = 'receiving' and u.received_bytes = $4
+            and i.revision = u.import_revision and i.confirmed_at is null`,
+        [tenantId, importId, fileId, from],
+      );
+
+      return rowCount === 1;
+    },
     personOf: (tenant) => people.get(staffOf(tenant).user) ?? "",
     assignmentOf: (tenant) => assignmentOf(staffOf(tenant)),
     addColleague: async (tenant) =>

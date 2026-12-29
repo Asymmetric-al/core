@@ -207,7 +207,11 @@ export async function preparation(
     p_tenant_id: org.tenant,
     p_legal_entity_id: org.entity,
     p_expected_preparation: last ? readInteger(last.preparation) : 0,
-    p_answers: { ...ANSWERS, ...answers },
+    p_answers: {
+      ...ANSWERS,
+      opening_date: `${readText(books.today).slice(0, 4)}-01-01`,
+      ...answers,
+    },
     p_attested: true,
     p_attestation_sha256: readText(readRow(books.attestation).sha256),
     p_command_id: randomUUID(),

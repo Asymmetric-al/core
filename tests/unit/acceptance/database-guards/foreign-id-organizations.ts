@@ -252,6 +252,36 @@ async function uploadBankFile(db: pg.Client, { rows, side }: Organization) {
   );
 }
 
+async function readImportFile(
+  db: pg.Client,
+  { rows, staff: reader }: Organization,
+) {
+  const file = readText(rows.get("read import file")?.id);
+
+  await db.query(
+    `UPDATE public.imports_migration_uploads
+        SET state = 'waiting', file_name = NULL, file_sha256 = $2, generation = '1',
+            finished_at = now(), read_revision = 1, read_for = $3, read_actor_id = $3,
+            read_assignment_id = $4, retention_class = 'import_file'
+      WHERE id = $1`,
+    [file, hexDigest(), reader.user, reader.assignment],
+  );
+  await db.query(
+    `UPDATE public.imports_migration_uploads
+        SET state = 'clean', separator = ',', text_encoding = 'utf-8', row_count = 1,
+            column_ends = '[1]', header_reads = '[{"row": 1, "columns": []}]'
+      WHERE id = $1`,
+    [file],
+  );
+  await db.query(
+    `UPDATE public.imports_migration_imports
+        SET status = 'checking_file', revision = 2, file_id = $2, file_name = 'people.csv',
+            file_type = 'csv', file_bytes = 0
+      WHERE id = $1`,
+    [rows.get("import with a read file")?.id, file],
+  );
+}
+
 async function insertRow(
   db: pg.Client,
   tables: TenantTables,
@@ -316,6 +346,25 @@ const ministryHold = () => ({
   reason_code: "audit",
   review_on: "2100-01-01",
   placed_as: "member",
+});
+
+const sentFile = (
+  { rows, staff: starter }: Organization,
+  name: string,
+): Row => ({
+  ...importStaging(rows),
+  import_id: rows.get(name)?.id,
+  origin_import_id: rows.get(name)?.id,
+  import_revision: 1,
+  started_by: starter.user,
+  state: "receiving",
+  file_name: "people.csv",
+  file_type: "csv",
+  file_bytes: 0,
+  received_bytes: 0,
+  profile_id: "staff-import",
+  profile_version: "2",
+  retention_class: "unfinished_upload",
 });
 
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
@@ -688,6 +737,8 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       status: "decision_pending",
     }),
     "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      id: randomUUID(),
+      changed_fields: ["first_name"],
       actor_profile_id: actor.user,
       actor_kind: "human",
       operation: "person.create",
@@ -695,10 +746,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       resource_id: rows.get("public.parties")?.id,
       source_surface: "crm_record",
     }),
+    "private.crm_audit_values": ({ rows, marker }) => ({
+      event_id: rows.get("public.crm_audit_events")?.id,
+      after_snapshot: JSON.stringify({ first_name: marker }),
+    }),
     "public.crm_person_receipts": ({ rows }) => ({
       identity: `crm/${randomUUID()}`,
       values_digest: "a".repeat(64),
       party_id: rows.get("public.parties")?.id,
+    }),
+    "public.crm_shared_mailboxes": ({ marker, rows }) => ({
+      party_id: rows.get("public.parties")?.id,
+      email_normalized: `${marker.toLowerCase()}-home@example.test`,
+      identity: `crm/${randomUUID()}`,
     }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),
@@ -837,6 +897,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       from_place: 1,
       to_place: 1,
     }),
+    "public.imports_migration_uploads": (organization) => ({
+      ...sentFile(organization, "public.imports_migration_imports"),
+      read_operation_id: randomUUID(),
+    }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
       target: `${marker.toLowerCase()}_import`,
@@ -936,16 +1000,54 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       freshness_window_seconds: 3600,
       destination_policy: { kind: "none", minimumSeverity: "low" },
     }),
-    "public.eve_launch_manifests": ({ marker }) => ({
-      generated_at: minutesFromNow(0),
-      expires_at: minutesFromNow(5),
-      status: marker === WITH_THE_ACTIVE_LAUNCH ? "active" : "completed",
-      deployment_id: marker,
-      document: { schemaVersion: "eve-launch-manifest-v1" },
-      evaluation: { ready: true, blockers: [] },
-      migration_version: "20270101000000_sweep",
-      revision: hexDigest().slice(0, 40),
-    }),
+    "public.eve_launch_manifests": ({ marker }) => {
+      const generatedAt = minutesFromNow(0);
+      const expiresAt = minutesFromNow(5);
+      const evalConfigRevision = hexDigest();
+      const modelPolicyRevision = hexDigest();
+      const revision = hexDigest().slice(0, 40);
+
+      return {
+        generated_at: generatedAt,
+        expires_at: expiresAt,
+        status: marker === WITH_THE_ACTIVE_LAUNCH ? "active" : "completed",
+        content_hash: hexDigest(),
+        environment: "production",
+        deployment_id: marker,
+        migration_version: "20270101000000_sweep",
+        governance_state_version: 1,
+        policy_version: 1,
+        model_policy_revision: modelPolicyRevision,
+        eval_config_revision: evalConfigRevision,
+        revision,
+        document: {
+          schemaVersion: "eve-launch-manifest-v1",
+          generatedAt,
+          expiresAt,
+          target: {
+            deploymentId: marker,
+            environment: "production",
+            evalConfigRevision,
+            governanceStateVersion: 1,
+            migrationVersion: "20270101000000_sweep",
+            modelPolicyRevision,
+            policyVersion: 1,
+            revision,
+          },
+          composition: [],
+          reversal: [],
+          runbooks: [],
+          slices: [],
+          observations: [],
+        },
+        evaluation: {
+          ready: true,
+          blockers: [],
+          evaluatedAt: generatedAt,
+          evidenceCount: 0,
+        },
+      };
+    },
     "public.eve_launch_records": ({ marker }) => ({
       activated_at: minutesFromNow(0),
       canary_deadline: minutesFromNow(5),
@@ -1050,6 +1152,21 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       author_name_snapshot: `${marker} person`,
       content: `${marker} sealed note`,
     }),
+    "private.sealed_care_intake_messages": ({ rows, marker }) => ({
+      intake_id: rows.get("private.sealed_care_intakes")?.id,
+      message_no: 1,
+      kind: "received",
+      author_name: `${marker} person`,
+      body_text: `${marker} sealed message`,
+      original: "{}",
+    }),
+    "private.sealed_care_intakes": ({ staff: sender, marker }) => ({
+      conversation_id: `${marker}-handed-over`,
+      subject: `${marker} sealed conversation`,
+      sender_email: `${marker}@field.example.test`,
+      transferred_by: sender.user,
+      support_record: "{}",
+    }),
     "private.sealed_care_log": ({ rows, staff: lead }) => ({
       case_id: rows.get("private.sealed_care_cases")?.id,
       actor_user_id: lead.user,
@@ -1059,6 +1176,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       user_id: lead.user,
       care_role: "lead",
       added_by: lead.user,
+    }),
+    "private.sealed_care_receivers": ({ staff: receiver }) => ({
+      user_id: receiver.user,
+      named_by: receiver.user,
     }),
     "public.gift_disputes": ({ side }) => ({
       provider_account_ref: side.account,
@@ -1558,6 +1679,31 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       label: `${marker} count of the bank`,
       kept_by: actor.user,
       kept_by_assignment_id: actor.assignment,
+    }),
+  ],
+  [
+    "import with a read file",
+    "public.imports_migration_imports",
+    () => ({
+      ...runEvidence,
+      kind: "people_import",
+      retention_class: "import_draft",
+    }),
+  ],
+  [
+    "read import file",
+    "public.imports_migration_uploads",
+    (organization) => sentFile(organization, "import with a read file"),
+  ],
+  [
+    "conversation of a sealed case",
+    "private.sealed_care_intakes",
+    (organization) => ({
+      ...EXPLICIT.get("private.sealed_care_intakes")?.(organization),
+      conversation_id: `${organization.marker}-of-a-case`,
+      case_id: organization.rows.get("private.sealed_care_cases")?.id,
+      linked_by: organization.staff.user,
+      linked_at: "2026-01-15",
     }),
   ],
   ["bank file to import", "private.stored_files", bankFile],
@@ -2241,6 +2387,7 @@ async function seedOrganization(
 
   await insertNamed(LATE_ROWS);
   await uploadBankFile(db, organization);
+  await readImportFile(db, organization);
   await db.query(
     `INSERT INTO private.accounting_accounts
        (tenant_id, legal_entity_id, native_preparation, account_id, account_role,

@@ -27,62 +27,90 @@ export function PartnerLink({
   const router = useRouter();
   const pathname = usePathname();
   const partnerId = searchParams.get("partner");
-  const { all, hasMore, isLoadingMore, loadMore, selectById } = view.donors;
-  const { isLoading, error, notSetUp } = view.status;
+  const { donors } = view;
+  const { all, hasMore } = donors;
+  const { isFetching, isLoading, error, outdatedAfter, notSetUp } = view.status;
+  const failed = Boolean(error) || outdatedAfter !== null;
   const loadedIds = React.useMemo(() => all.map((donor) => donor.id), [all]);
 
   const step =
     partnerId && !notSetUp
       ? nextPartnerLinkStep(partnerId, loadedIds, {
           isLoading,
-          hasError: Boolean(error),
+          hasError: failed,
           hasMore,
-          isLoadingMore,
+          isFetching,
         })
       : null;
 
   // One request per page: re-renders before the next page arrives must not
   // ask for it again. Likewise each link is honoured once, even if the page
   // re-renders before the cleared URL lands.
-  const requestedAtCountRef = React.useRef<number | null>(null);
-  const handledLinkRef = React.useRef<string | null>(null);
+  const loadingPageRef = React.useRef<Promise<void> | null>(null);
 
-  const failed = Boolean(error);
+  const linkRef = React.useRef<
+    | { id: string; state: "pending"; selectionRevision: number }
+    | { id: string; state: "handled" }
+    | null
+  >(null);
 
   React.useEffect(() => {
     if (notSetUp || failed) {
-      requestedAtCountRef.current = null;
+      loadingPageRef.current = null;
     }
   }, [notSetUp, failed]);
 
   React.useEffect(() => {
     if (!partnerId) {
-      handledLinkRef.current = null;
+      linkRef.current = null;
 
       return;
     }
 
-    if (!step || step === "wait" || handledLinkRef.current === partnerId) {
+    if (linkRef.current?.id !== partnerId) {
+      linkRef.current = {
+        id: partnerId,
+        state: "pending",
+        selectionRevision: donors.selectionRevision,
+      };
+    }
+
+    const link = linkRef.current;
+
+    if (link.state === "handled") {
       return;
     }
 
-    if (step === "load-more") {
-      if (requestedAtCountRef.current === loadedIds.length) {
+    const next =
+      link.selectionRevision === donors.selectionRevision ? step : "cancel";
+
+    if (!next || next === "wait") {
+      return;
+    }
+
+    if (next === "load-more") {
+      if (loadingPageRef.current) {
         return;
       }
 
-      requestedAtCountRef.current = loadedIds.length;
-      Promise.resolve(loadMore()).catch(() => undefined);
+      const request = donors.loadMore();
+      loadingPageRef.current = request;
+      request
+        .finally(() => {
+          if (loadingPageRef.current === request) {
+            loadingPageRef.current = null;
+          }
+        })
+        .catch(() => undefined);
 
       return;
     }
 
-    requestedAtCountRef.current = null;
-    handledLinkRef.current = partnerId;
+    linkRef.current = { id: partnerId, state: "handled" };
 
-    if (step === "open") {
-      selectById(partnerId);
-    } else {
+    if (next === "open") {
+      donors.selectById(partnerId);
+    } else if (next === "missing") {
       toast.error("That partner isn’t in your list any more.");
     }
 
@@ -92,16 +120,7 @@ export function PartnerLink({
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
     });
-  }, [
-    loadMore,
-    loadedIds.length,
-    partnerId,
-    pathname,
-    router,
-    searchParams,
-    selectById,
-    step,
-  ]);
+  }, [donors, partnerId, pathname, router, searchParams, step]);
 
   return null;
 }

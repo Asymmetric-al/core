@@ -319,7 +319,7 @@ describe("authenticated mutation admission", () => {
     expect(response.status).toBe(answer);
   });
 
-  it("takes the bytes of a file only where the route asks for them", async () => {
+  it("refuses raw file bytes even when a route asks to accept them", async () => {
     ports.readAuth.mockResolvedValue(context({}));
 
     const submit = async (gate: Parameters<typeof withOperation>[1]) => {
@@ -342,6 +342,7 @@ describe("authenticated mutation admission", () => {
     };
 
     await expect(submit(undefined)).resolves.toBe(415);
-    await expect(submit({ fileBytes: true })).resolves.toBe(200);
+    const legacy = { roleClasses: ["staff"], fileBytes: true } as const;
+    await expect(submit(legacy)).resolves.toBe(415);
   });
 });

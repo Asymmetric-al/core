@@ -1637,12 +1637,17 @@ test("@cms Save in a page opened for one organization, after another tab switche
           },
         );
 
-        return response.status;
+        const body: unknown = await response.json();
+
+        return { status: response.status, body };
       },
       { s: stamp, site: await siteOf(other, base) },
     );
 
-    expect(fromTemplate).toBe(403);
+    expect(fromTemplate.status).toBe(409);
+    expect(messageBodySchema.parse(fromTemplate.body).message).toBe(
+      STALE_MESSAGE,
+    );
 
     // Nothing changed in either organization.
     expect(await restTitles(other, base, "pages", stamp)).toEqual([]);

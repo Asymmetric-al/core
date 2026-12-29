@@ -1046,7 +1046,14 @@ const p3StackSkillNames = [
   "why",
 ] as const;
 
+const decisionSkills = [
+  "design-principles",
+  "project-goals",
+  "empirical-research",
+] as const;
+
 const expectedNames = [
+  ...decisionSkills,
   ...baselineSkillNames.filter((name) => !retiredSkillNames.has(name)),
   "security-audit",
   "council",
@@ -1113,6 +1120,36 @@ const expectedNames = [
 ].sort();
 
 describe("reviewed installed skill inventory", () => {
+  it("configures discoverable Core decision skills in the catalog", () => {
+    const routing = readRepoFile("docs/ai/rules/agent-skill-routing.md");
+    expect(audit.counts.canonical).toBe(
+      installedSkills("docs/ai/skills").length,
+    );
+    expect(audit.counts.runtimePerClient).toBe(expectedNames.length);
+
+    for (const name of decisionSkills) {
+      const source = `docs/ai/skills/${name}/SKILL.md`;
+      expect(routing).toContain(source);
+      expect(readRepoFile(source)).toContain(`name: ${name}\n`);
+      expect(readRepoFile(source)).not.toMatch(
+        /^(?:disable-model-invocation:\s*true|user-invocable:\s*false)/m,
+      );
+      const policy = `docs/ai/skills/${name}/agents/openai.yaml`;
+
+      const metadata = existsSync(path.join(repoRoot, policy))
+        ? readRepoFile(policy)
+        : "";
+
+      expect(metadata).not.toMatch(/allow_implicit_invocation:\s*false/);
+      expect(audit.skills.find((skill) => skill.name === name)).toMatchObject({
+        ownership: "canonical",
+        source: "Asymmetric-al/core",
+        sourcePath: source,
+        lockHash: null,
+      });
+    }
+  });
+
   it("accounts for every installed skill without adding unrelated pack skills", () => {
     const { skills } = lock;
 

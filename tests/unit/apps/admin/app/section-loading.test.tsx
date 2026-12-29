@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 
 import AutomationsLoading from "../../../../../apps/admin/app/(app)/automations/loading";
 import SealedCaseLoading from "../../../../../apps/admin/app/(app)/care/cases/[id]/loading";
+import IntakeLoading from "../../../../../apps/admin/app/(app)/care/intakes/[id]/loading";
 import ProfileLoading from "../../../../../apps/admin/app/(app)/care/directory/[id]/loading";
 import DirectoryLoading from "../../../../../apps/admin/app/(app)/care/directory/loading";
 import CareLoading from "../../../../../apps/admin/app/(app)/care/loading";
@@ -56,6 +57,7 @@ test.each([
   ["Care rules", RulesLoading],
   ["Locations", LocationsLoading],
   ["Sealed case", SealedCaseLoading],
+  ["Conversation from Support", IntakeLoading],
 ] as const)(
   "%s loads without showing the parent destination",
   (title, Loading) => {
