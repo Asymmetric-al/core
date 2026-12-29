@@ -183,6 +183,15 @@ export function describeFileStatus(
       },
     );
 
+    it("stays at Checking file once the file is read, whatever happens to the job", async () => {
+      const s = stage(world);
+      const { sent, record, request } = await sendOne(s);
+      await readSentFile(s, sent);
+      await world.work.setRequest(request, { status: "dead_letter" });
+
+      await expect(shown(s, record.id)).resolves.toEqual([CHECKING, "read"]);
+    });
+
     it("keeps the status of a checked plan and of a running check when a new read stops", async () => {
       const s = stage(world);
 
