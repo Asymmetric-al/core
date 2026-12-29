@@ -22,7 +22,10 @@ const settings = {
 };
 
 test("requires live sign-in and the same local database before probing anything", () => {
-  expect(() => requireStrictSettings(settings)).not.toThrow("Strict CMS");
+  expect(requireStrictSettings(settings)).toEqual({
+    database: db,
+    adminEmail: CMS_SCOPE.people.staffB.email,
+  });
 
   for (const [key, value] of [
     ["SUPABASE_DB_URL", db.replace("3901", "3909")],
@@ -56,21 +59,66 @@ test("two sites in one organization and one in another cannot trade documents or
   expect(B1.tenantId).not.toBe(A1.tenantId);
   expect(new Set([A1.siteId, A2.siteId, B1.siteId]).size).toBe(3);
 
-  const rows = Object.values(CMS_SCOPE.sites).map((site) => ({
+  const [rowA1, rowA2, rowB1] = Object.values(CMS_SCOPE.sites).map((site) => ({
     ...site,
     pageId: crypto.randomUUID(),
     menuId: crypto.randomUUID(),
   }));
 
-  expect(() => checkScopeRows(rows)).not.toThrow("Strict CMS");
+  const rows = [rowA1, rowA2, rowB1];
+
+  expect(checkScopeRows(rows)).toEqual({ A1: rowA1, A2: rowA2, B1: rowB1 });
   expect(() => checkScopeRows(rows.slice(1))).toThrow("A1");
-  expect(() => checkScopeRows([...rows, rows[0]])).toThrow("A1");
+  expect(() => checkScopeRows([...rows, rowA1])).toThrow("A1");
   expect(() =>
     checkScopeRows(rows.map((row) => ({ ...row, tenantId: B1.tenantId }))),
   ).toThrow("A1");
   expect(() =>
     checkScopeRows(rows.map((row) => ({ ...row, menuId: null }))),
   ).toThrow("A1");
+  expect(() =>
+    checkScopeRows([
+      { ...rowA1, marker: rowA2.marker },
+      { ...rowA2, marker: rowA1.marker },
+      rowB1,
+    ]),
+  ).toThrow("A1");
+  expect(() =>
+    checkScopeRows([
+      { ...rowA1, mediaId: rowA2.mediaId },
+      { ...rowA2, mediaId: rowA1.mediaId },
+      rowB1,
+    ]),
+  ).toThrow("A1");
+  expect(() =>
+    checkScopeRows([
+      {
+        ...rowA1,
+        marker: rowA2.marker,
+        mediaId: rowA2.mediaId,
+        pageId: rowA2.pageId,
+      },
+      {
+        ...rowA2,
+        marker: rowA1.marker,
+        mediaId: rowA1.mediaId,
+        pageId: rowA1.pageId,
+      },
+      rowB1,
+    ]),
+  ).toThrow("A1");
+  expect(() =>
+    checkScopeRows([rowA1, { ...rowA2, pageId: rowA1.pageId }, rowB1]),
+  ).toThrow("page");
+  expect(() =>
+    checkScopeRows([rowA1, { ...rowA2, menuId: rowA1.menuId }, rowB1]),
+  ).toThrow("menu");
+  expect(() =>
+    checkScopeRows([rowA1, rowA2, { ...rowB1, pageId: rowA1.pageId }]),
+  ).toThrow("page");
+  expect(() =>
+    checkScopeRows([rowA1, rowA2, { ...rowB1, menuId: rowA1.menuId }]),
+  ).toThrow("menu");
 });
 
 test("the strict runner rejects a missing, skipped, filtered, duplicated or misdirected case", async () => {
@@ -84,7 +132,10 @@ test("the strict runner rejects a missing, skipped, filtered, duplicated or misd
     project: "auth-mail-admin",
   }));
 
-  expect(() => checkCaseResults(passed)).not.toThrow("Strict CMS");
+  expect(checkCaseResults(passed)).toEqual({
+    passed: requiredCases.length,
+    reloads: 0,
+  });
 
   for (const change of [
     { status: "skipped" },

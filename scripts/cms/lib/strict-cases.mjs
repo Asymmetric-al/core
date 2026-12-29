@@ -62,6 +62,8 @@ export function checkCaseResults(input) {
       );
     }
   }
+
+  return { passed: results.length, reloads: 0 };
 }
 
 export function runStrictCases(env, args) {

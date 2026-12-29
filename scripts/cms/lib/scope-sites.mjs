@@ -35,7 +35,21 @@ export function checkScopeRows(rows) {
     resolved[key] = parsed.data;
   }
 
-  return z.object({ A1: scopeRow, A2: scopeRow, B1: scopeRow }).parse(resolved);
+  const sites = z
+    .object({ A1: scopeRow, A2: scopeRow, B1: scopeRow })
+    .parse(resolved);
+
+  const entries = Object.values(sites);
+
+  if (new Set(entries.map((row) => row.pageId)).size !== entries.length) {
+    throw new Error("Strict CMS scope websites must not share a page.");
+  }
+
+  if (new Set(entries.map((row) => row.menuId)).size !== entries.length) {
+    throw new Error("Strict CMS scope websites must not share a menu.");
+  }
+
+  return sites;
 }
 
 export function readScopeSites(databaseUrl) {

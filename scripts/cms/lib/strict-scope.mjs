@@ -56,6 +56,11 @@ export function requireStrictSettings(env, defaults = {}) {
   if (!env.DEMO_PASSWORD?.trim()) {
     throw new Error("DEMO_PASSWORD is required for strict CMS sign-in.");
   }
+
+  return {
+    database,
+    adminEmail: env.DEMO_ADMIN_EMAIL,
+  };
 }
 
 export function checkLedger(side, required, applied) {
