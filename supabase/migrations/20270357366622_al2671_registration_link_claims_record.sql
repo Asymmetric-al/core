@@ -78,6 +78,26 @@ SET LOCAL search_path = '';
 
 ALTER TABLE public.protected_action_links
   ADD COLUMN names_giving_history BOOLEAN NOT NULL DEFAULT false;
+
+-- The older form saved a temporary password before trying the person's
+-- choice. Its retained session cannot tell us which save succeeded. Check
+-- while ALTER holds the table lock. Keep old writers quiet through promotion
+-- as described in docs/ops/release-job.md, "Changing the signup form".
+SET LOCAL row_security = off;
+DO $drain$
+BEGIN
+  IF EXISTS (
+    SELECT FROM public.protected_action_links
+     WHERE kind IN ('registration', 'invitation')
+       AND status = 'redeemed' AND seal_version = 3
+       AND landing_expires_at > pg_catalog.statement_timestamp()
+  ) THEN
+    RAISE EXCEPTION 'An earlier signup is waiting for a password. Finish it before upgrading.'
+      USING ERRCODE = '23514';
+  END IF;
+END $drain$;
+SET LOCAL row_security = on;
+
 COMMENT ON COLUMN public.protected_action_links.names_giving_history IS
   'Whether this link''s mail said that finishing the account also adds the giving history (AL-2671 FR-114). Set only by tenant_guard.issue_registration_link; without it a registration link finishes the account alone.';
 

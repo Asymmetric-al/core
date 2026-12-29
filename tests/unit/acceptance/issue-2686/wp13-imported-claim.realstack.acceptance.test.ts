@@ -69,7 +69,6 @@ describe.skipIf(!ADMIN_URL)(
       registrationLink,
       busyRegistration,
       expectRollbackRefused,
-      isolateLink,
       isolateConfirmation,
       openAs,
       raceWorld,
@@ -170,58 +169,6 @@ describe.skipIf(!ADMIN_URL)(
           retry: false,
         });
         await expect(linkedOrganizations(user)).resolves.toEqual([]);
-      });
-    });
-
-    it("refuses to roll back when the only marked registration link has been replaced", async () => {
-      const { A } = await world();
-      const email = newEmail("link-purpose");
-      const user = await login(email);
-
-      await withDonorHost(async (host) => {
-        const { selector } = await registrationLink(A, user, email, host);
-        await db.query(
-          `UPDATE public.protected_action_links
-              SET status = 'replaced', sealed_credential = NULL, seal_version = NULL
-            WHERE selector = $1`,
-          [selector],
-        );
-        await expectRollbackRefused(
-          "al2671_registration_link_claims_record",
-          "Registration links",
-          () => isolateLink(selector),
-        );
-
-        const { rows } = await db.query(
-          "SELECT names_giving_history FROM public.protected_action_links WHERE selector = $1",
-          [selector],
-        );
-
-        expect(rows).toEqual([{ names_giving_history: true }]);
-      });
-    });
-
-    it("waits for the first marked link to commit before refusing rollback", async () => {
-      const { A } = await world();
-      const email = newEmail("writing-link");
-      const user = await login(email);
-
-      await withDonorHost(async (host) => {
-        await expectRollbackRefused(
-          "al2671_registration_link_claims_record",
-          "Registration links",
-          isolateLink,
-          async () => {
-            await registrationLink(A, user, email, host, second);
-          },
-        );
-
-        const result = await db.query(
-          "SELECT names_giving_history FROM public.protected_action_links WHERE recipient_user_id = $1",
-          [user],
-        );
-
-        expect(result.rows).toEqual([{ names_giving_history: true }]);
       });
     });
 

@@ -107,6 +107,47 @@ async function withPausedReplies<T>(
   }
 }
 
+export const EARLIER = {
+  first_name: "Earlier",
+  last_name: "Name",
+  full_name: "Earlier Name",
+  display_name: "Earlier Name",
+  name: "Earlier Name",
+  avatar_url: "https://images.example.test/earlier.png",
+};
+
+export async function whileResetWaits(
+  first: () => Promise<Response>,
+  meanwhile: () => Promise<void>,
+) {
+  const provider = globalThis.fetch;
+  const asked = Promise.withResolvers<null>();
+  const resume = Promise.withResolvers<null>();
+  let stopped = false;
+  globalThis.fetch = async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+
+    if (!stopped && pathname.endsWith("/rpc/reset_unconfirmed_login")) {
+      stopped = true;
+      asked.resolve(null);
+      await resume.promise;
+    }
+
+    return await provider(input, init);
+  };
+
+  try {
+    const answer = first();
+    await asked.promise;
+    await meanwhile();
+    resume.resolve(null);
+
+    return await answer;
+  } finally {
+    globalThis.fetch = provider;
+  }
+}
+
 export function registrationStack() {
   const f = protectedLinkFixtures(
     DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
@@ -633,8 +674,30 @@ export function registrationStack() {
     });
   }
 
+  async function reservationRunsOut(email: string) {
+    const { rowCount } = await f.admin.query(
+      `update private.link_issuance_leases set expires_at = now() - interval '1 second'
+        where account_digest = encode(sha256(convert_to('login-password:' || (select id from auth.users where email = $1), 'UTF8')), 'hex')`,
+      [email],
+    );
+
+    assert.equal(rowCount, 1);
+  }
+
+  async function named(email: string) {
+    const { rows } = await f.admin.query(
+      `select u.raw_user_meta_data as data, p.first_name, p.last_name, p.full_name, p.display_name, p.avatar_url
+         from auth.users u join public.profiles p on p.user_id = u.id where u.email = $1`,
+      [email],
+    );
+
+    return JSON.stringify(rows);
+  }
+
   return {
     f,
+    reservationRunsOut,
+    named,
     login,
     ask,
     links,

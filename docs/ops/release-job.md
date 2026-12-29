@@ -28,6 +28,7 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 9. Agent waits for outstanding Release runs to finish, checks [the marker and both expected heads](#database-contract) against the last release and records [all three live deployment IDs](#if-a-promotion-fails-part-way). Record the SHA from `git ls-remote origin refs/heads/production`.
 10. **13 only.** Agent records the [three counts](#before-upgrading-from-release-13) and the quiet window. A person briefs donor support. Require zero organizations with keys and record the owner's explicit acceptance of the monthly gifts risk, even at zero gifts awaiting proof.
 11. Agent confirms a quiet machine, [authenticated GitHub access and no blockers](production-release.md#release-blockers), and a clean `develop` checkout at the chosen SHA.
+12. When changing the signup handler for FR-114, [check for earlier password forms](#changing-the-signup-form) before the push and again at promotion.
 
 **The run itself**
 
@@ -56,6 +57,45 @@ Stop at a failed check or missing proof. Resolve it before pushing. After the pu
 4. Agent reviews schedule results, [Giving readiness](#when-a-giving-contract-check-fails-al-695) and [posting and receipt queues](#turns-for-due-gifts-and-receipt-files-al-2671-fr-33-20270315010000). Record failures and outstanding work.
 5. **13 only.** Agent checks [import purge reports](#import-file-and-staging-purge-al-2671-20270258010000). Leave deletion off until all four conditions in that section hold. The fourth waits for the Data Tools permissions of Phase 12. Then only the owner may enable it.
 6. Agent updates the public [implementation record](../audits/core-crm-cms-database-implementation-record.md) with only the run ID, commit, heads, outcomes and open checks. Keep tenant and deployment IDs, counts of people or gifts, backup gaps and setting values private.
+
+## Changing the signup form
+
+Apply this check on each database when moving from the old signup handler
+to the one shipped with `20270357366622` (AL-2671, FR-114). Repeat it on
+a retry even if the database migration has already committed.
+
+The previous handler could retain a session and save a temporary password
+before the person's choice was accepted. The new handler requires the saved
+password on a retry. It cannot tell those two passwords apart. Do not
+change a password, clear a link or end a session to pass this check.
+
+1. Let people finish on the previous version. Pick a quiet window for
+   registration and invitations on the donor, staff and missionary apps.
+   Account for every route to the old handler, including old deployments.
+   Drain requests in progress and keep new submissions off those handlers
+   until all three apps serve the new version. If this cannot be assured,
+   defer the upgrade.
+2. As the migration role, require zero before the release and immediately
+   before promotion. A failed or filtered read stops the release. Record
+   only the count and time.
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL row_security = off;
+SELECT count(*) AS earlier_signup_sessions
+  FROM public.protected_action_links
+ WHERE kind IN ('registration', 'invitation')
+   AND status = 'redeemed' AND seal_version = 3
+   AND landing_expires_at > pg_catalog.statement_timestamp();
+COMMIT;
+```
+
+3. The migration checks again while it holds the table lock. If it stops
+   with `23514`, this file rolls back. Keep the previous version serving
+   the existing forms. If a session appears after migration, hold promotion
+   and let it finish on the old version. Recheck before continuing. A link
+   that has only been mailed or pressed, a password recovery, a completed
+   form and an expired landing do not block this change.
 
 ## Release 11 domain preflight and read-back
 
