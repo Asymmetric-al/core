@@ -20,6 +20,7 @@ import type {
   ProblemsAnswer,
   RowsAnswer,
   SavedAnswer,
+  ValuesAnswer,
   UploadAnswer,
 } from "./import-answers";
 import { createImportCommands } from "./import-commands";
@@ -341,6 +342,8 @@ function shownImport(
       prepared === undefined
         ? null
         : {
+            ...(prepared.hasValueChoices &&
+              !hidden && { hasValueChoices: true as const }),
             maySeeFileName: prepared.maySeeFileName && !hidden,
             file: shownFile(prepared, hidden),
             mapping: shownMapping(prepared, hidden),
@@ -495,6 +498,7 @@ export function createImportHandlers({
   const change =
     (
       command:
+        | "chooseValue"
         | "confirmColumns"
         | "confirmHeader"
         | "confirmLetters"
@@ -510,7 +514,9 @@ export function createImportHandlers({
       return await savedFor(
         asked,
         target,
-        command === "confirmColumns" || command === "saveColumns"
+        command === "chooseValue" ||
+          command === "confirmColumns" ||
+          command === "saveColumns"
           ? await commands[command](
               asked,
               target,
@@ -656,6 +662,7 @@ export function createImportHandlers({
     letters: change("confirmLetters"),
     headerRow: change("confirmHeader"),
     columns: change("confirmColumns"),
+    chooseValue: change("chooseValue"),
     saveColumns: change("saveColumns"),
     saveFileChoice: change("saveFileChoice"),
 
@@ -674,6 +681,37 @@ export function createImportHandlers({
         })),
         nextAfterRow: page.nextAfterRow ?? null,
       } satisfies ProblemsAnswer);
+    },
+
+    async values(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+      const { searchParams } = asked.request.nextUrl;
+      const search = searchIn(asked.request);
+      const hidden = await hidesValues(asked.request, asked.subject);
+
+      const page = await queries.readValues(
+        asked,
+        {
+          ...Object.fromEntries(searchParams),
+          importId,
+          column: Number(searchParams.get("column")),
+          afterRow: afterRowOf(asked.request),
+          ...(search !== null && { search }),
+        },
+        { hidden },
+      );
+
+      if (page.outcome === "refused") {
+        throw refusal(page.code);
+      }
+
+      return answerWith({
+        revision: page.revision,
+        label: page.label,
+        options: page.options.map(({ id, label }) => ({ id, label })),
+        values: page.values,
+        nextAfterRow: page.nextAfterRow ?? null,
+      } satisfies ValuesAnswer);
     },
 
     async rows(asked: ReviewRequest): Promise<NextResponse> {

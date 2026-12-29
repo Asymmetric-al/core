@@ -8,7 +8,13 @@ import type { Prepared, PreparedFile } from "./step-props";
 
 export type Mapping = NonNullable<Prepared["mapping"]>;
 
-export type Place = "choose" | "file" | "columns" | "review" | "results";
+export type Place =
+  | "choose"
+  | "file"
+  | "columns"
+  | "values"
+  | "review"
+  | "results";
 
 export type Decision =
   | { readonly way: "proposed"; readonly field: string }
@@ -253,10 +259,41 @@ const isReplaced = (
 ): boolean =>
   base !== undefined && revision >= baseIn && !isSameState(base, now);
 
-function furthestPlace(
-  { confirmed, plan, prepared }: ImportAnswer,
-  isChecking: boolean,
-): Place {
+export function optionColumns({ prepared, hidden, confirmed }: ImportAnswer) {
+  if (!prepared?.mapping || hidden || confirmed) {
+    return [];
+  }
+
+  const fields = new Set(
+    prepared.fields
+      .filter(({ kind }) => kind === "option")
+      .map(({ key }) => key),
+  );
+
+  return prepared.mapping.columns.filter(
+    ({ field }) => field !== null && fields.has(field),
+  );
+}
+
+export const canMatchValues = (view: ImportAnswer) =>
+  view.prepared?.mapping?.confirmed === true &&
+  (view.plan !== null ||
+    (view.prepared.hasValueChoices === true && view.check === null)) &&
+  optionColumns(view).length > 0;
+
+function furthestPlace(view: ImportAnswer, isChecking: boolean): Place {
+  const { confirmed, plan, prepared } = view;
+
+  if (
+    canMatchValues(view) &&
+    (plan === null ||
+      (plan.needsFixing > 0 &&
+        !prepared?.hasValueChoices &&
+        !prepared?.mapping?.hasEdits))
+  ) {
+    return "values";
+  }
+
   if (confirmed) {
     return "results";
   }

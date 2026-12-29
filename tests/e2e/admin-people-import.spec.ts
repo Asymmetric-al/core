@@ -315,7 +315,110 @@ async function confirmEach(page: Page, row = "Row 1") {
   await expect(heading(page, "Review and import")).toBeFocused();
 }
 
+async function chooseFrequency(page: Page) {
+  imports().offer([
+    ...FIELDS,
+    {
+      key: "frequency",
+      label: "Frequency",
+      kind: "option",
+      required: false,
+      cardinality: "single",
+      options: {
+        allowsOpenValues: true,
+        choices: [
+          { id: "freq_m", label: "Monthly" },
+          { id: "freq_q", label: "Quarterly" },
+        ],
+      },
+    },
+  ]);
+
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    "Name,Frequency\nAna,Every month\nBen,EVERY-MONTH\nCy,Other",
+  );
+  await chooseColumns(page);
+  await button(page, "Check the rows").click();
+  await expect(heading(page, "Match your values")).toBeFocused();
+}
+
+test("retries Values without changing the draft after a read fails", async ({
+  page,
+}) => {
+  const address = "**/imports/*/values?*";
+  await page.route(
+    address,
+    async (route) => await route.fulfill({ status: 503, json: {} }),
+  );
+  await chooseFrequency(page);
+
+  const retry = button(page, "Try again");
+  await expect(retry).toBeVisible({ timeout: 15_000 });
+  await page.unroute(address);
+  await press(page, retry);
+  await expect(
+    page.getByRole("combobox", { name: "Match Every month in Frequency" }),
+  ).toBeVisible({ timeout: 10_000 });
+  expect(askedFor("PATCH values")).toBe(0);
+  expect(askedFor("GET values")).toBeGreaterThan(0);
+  expect(imports().failures).toEqual([]);
+});
+
 for (const width of [390, 768, 1280]) {
+  test(`matches code values with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(200_000);
+    await page.setViewportSize({ width, height: 830 });
+    await chooseFrequency(page);
+    await expect(
+      page.getByText("Every month", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(page.getByText("EVERY-MONTH", { exact: true })).toHaveCount(0);
+
+    const choice = (source: string) =>
+      page.getByRole("combobox", {
+        name: `Match ${source} in Frequency`,
+        exact: true,
+      });
+
+    const countInTable = page
+      .getByRole("row")
+      .filter({ hasText: "Every month" })
+      .getByRole("cell", { name: "2", exact: true });
+
+    await expect(
+      page.getByText("2 rows", { exact: true }).or(countInTable),
+    ).toBeVisible();
+
+    await expect(choice("Every month")).toBeVisible();
+    await check(page);
+    await press(page, choice("Every month"));
+    await page.keyboard.press("m");
+    await page.keyboard.press("Enter");
+    await expect(choice("Every month")).toContainText("Monthly");
+    await expect(choice("Every month")).toBeFocused();
+    await page.reload();
+    await expect(choice("Every month")).toContainText("Monthly");
+    await press(page, choice("Other"));
+    await page.keyboard.press("l");
+    await page.keyboard.press("Enter");
+    await expect(choice("Other")).toContainText("Leave out");
+    await expect(page.getByText("freq_m")).toHaveCount(0);
+    await check(page);
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(groupCount(page, "New")).toHaveText("New3");
+    await expect(groupCount(page, "Needs fixing")).toHaveText("Needs fixing0");
+    expect(
+      imports().asked.filter((name) => name === "PATCH values"),
+    ).toHaveLength(2);
+    expect(imports().failures).toEqual([]);
+  });
+
   test(`discards a draft with the keyboard at ${width} px`, async ({
     page,
   }) => {
@@ -444,6 +547,8 @@ for (const width of [1280, 320]) {
         .getByRole("paragraph"),
     ).toHaveText("Rows in your file3");
     await check(page);
+    await expect(page.getByRole("button", { name: /^Values / })).toHaveCount(0);
+    expect(imports().asked).not.toContain("GET values");
     await press(page, button(page, "Add 3 people"));
 
     await expect(page.getByText("You can leave this page.")).toBeVisible();
@@ -2551,6 +2656,51 @@ async function fromTop(page: Page, name: string) {
   });
   await shot(page, name);
 }
+
+test("keeps the unsaved value choice when another preparer decides first", async ({
+  browser,
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const own = imports();
+  await own.seatAt(page, FIRST_PERSON);
+  await chooseFrequency(page);
+  const context = await browser.newContext();
+  await hideNextDevOverlay(context);
+  const second = await context.newPage();
+  await openAs(second, baseURL(), "manage", {
+    startedImport: own.startedImport(),
+  });
+  await own.seatAt(second, SECOND_PERSON);
+  await second.goto(page.url());
+
+  const choice = (visitor: Page) =>
+    visitor.getByRole("combobox", { name: "Match Every month in Frequency" });
+
+  await expect(choice(second)).toBeVisible();
+  const release = own.holdNext("PATCH values");
+
+  try {
+    await choice(page).click();
+    await page.getByRole("option", { name: "Monthly", exact: true }).click();
+    await expect.poll(() => askedFor("PATCH values")).toBe(1);
+    await choice(second).click();
+    await second
+      .getByRole("option", { name: "Quarterly", exact: true })
+      .click();
+    await expect(choice(second)).toContainText("Quarterly");
+  } finally {
+    release();
+  }
+
+  await expect(changedByMaria(page)).toBeVisible();
+  await expect(button(page, "Save my choices")).toBeVisible();
+  await expect(choice(page)).toContainText("Monthly");
+  await press(page, button(page, "Show the saved choices"));
+  await expect(choice(page)).toContainText("Quarterly");
+  expect(askedFor("PATCH values")).toBe(2);
+  await context.close();
+});
 
 for (const width of [1280, 768, 390]) {
   test(`keeps the choices of two people on one draft at ${width} px`, async ({

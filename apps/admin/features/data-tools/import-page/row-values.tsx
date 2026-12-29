@@ -134,7 +134,7 @@ const COLUMNS: ColumnDef<Change>[] = [
   },
 ];
 
-const PLAIN_TABLE = {
+export const PLAIN_TABLE = {
   enableRowSelection: false,
   enableColumnVisibility: false,
   enablePagination: false,

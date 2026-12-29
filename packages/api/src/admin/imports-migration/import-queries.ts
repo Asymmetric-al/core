@@ -515,6 +515,7 @@ export interface ImportView {
   readonly prepared:
     | {
         readonly file: FileView | undefined;
+        readonly hasValueChoices?: true;
         readonly maySeeFileName: boolean;
         readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
@@ -2135,9 +2136,26 @@ export function createImportQueries({
 
     const discarded = status === "discarded";
 
+    const latestMapping = [...found.history]
+      .reverse()
+      .find(
+        ({ kind: step }) =>
+          step === "value_saved" ||
+          step === "columns_confirmed" ||
+          step === "columns_saved" ||
+          step === "header_confirmed" ||
+          step === "file_recorded" ||
+          step === "file_read_again",
+      );
+
     const prepared =
       prepares && !discarded
         ? {
+            ...(!hidden &&
+              mapping?.confirmed &&
+              latestMapping?.kind === "value_saved" && {
+                hasValueChoices: true as const,
+              }),
             ...(await preparedFor(subject, record, mapping, manage.allowed)),
             file:
               file?.file &&

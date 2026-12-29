@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
+import { optionChoices } from "./memory-values";
 import type { StoredHold } from "./harness";
 
 const text = z.string();
@@ -24,6 +25,7 @@ const contentSchema = z.looseObject({
   address_from_service: z.boolean().default(false),
   effects: fileCells.default([]),
   cells: fileCells.optional(),
+  option_groups: z.record(text, text).optional(),
   file_cells: fileCells.optional(),
   correction: z
     .object({
@@ -1057,6 +1059,7 @@ function sourceOf({ row, mappings, plans }: Reviewed): Json {
     file_id: row.file_id,
     file_type: row.file_type,
     decisions_from: row.reviewed_plan_revision,
+    option_choices: optionChoices(mappings[(row.mapping_version ?? 0) - 1]),
     mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
   };
 }

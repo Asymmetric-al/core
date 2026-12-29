@@ -34,6 +34,7 @@ import {
   rowsOf,
   writesToMatch,
 } from "./memory-plan";
+import { optionPage, withChoice } from "./memory-values";
 import type { Plan, PlannedImport, Reviewed, StagedRow } from "./memory-plan";
 import {
   firstRowWith,
@@ -156,6 +157,7 @@ const NAMESPACE_COMMANDS = new Set([
 const REVIEW_COMMANDS = new Set([
   "read_import_duplicates",
   "read_import_review_records",
+  "read_import_option_values",
   "read_import_review_rows",
   "decide_import_review_rows",
   "edit_import_problem_rows",
@@ -297,7 +299,7 @@ interface Stored extends Reviewed {
   checker?: string;
   readonly startedBy: string;
   readonly history: StoredStep[];
-  readonly mappings: { [key: string]: Json }[];
+  readonly mappings: JsonObject[];
   readonly outcomes: Map<number, RowOutcome>;
   readonly duplicates: Map<number, z.output<typeof duplicatesSchema>[number]>;
   leftOut: Map<string, LeftOutField>;
@@ -1116,6 +1118,10 @@ export function memoryWorld(
 
     if (stored === undefined) {
       return { data: { outcome: "not_found" } };
+    }
+
+    if (name === "read_import_option_values") {
+      return { data: optionPage(stored, args) };
     }
 
     if (name === "read_import_review_rows") {
@@ -2570,6 +2576,25 @@ export function memoryWorld(
         file_type: text.parse(args.p_file_type),
         file_bytes: whole.parse(args.p_file_bytes),
         mapping_version: null,
+      });
+    }
+
+    if (name === "record_data_import_value") {
+      const next = withChoice(stored, args);
+
+      if (!next) {
+        return { outcome: "not_found" };
+      }
+
+      if (next === mappings.at(-1)) {
+        return answer("existing", stored);
+      }
+
+      mappings.push(next);
+
+      return change(stored, operation, "value_saved", {
+        ...planGone(row),
+        mapping_version: mappings.length,
       });
     }
 

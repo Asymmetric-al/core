@@ -314,6 +314,7 @@ export const importAnswer = z.object({
     .nullable(),
   prepared: z
     .object({
+      hasValueChoices: z.literal(true).optional(),
       maySeeFileName: z.boolean().optional(),
       file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
@@ -398,6 +399,24 @@ const rowChanges = z
     }),
   )
   .nullable();
+
+export const valuesAnswer = z.object({
+  revision: row,
+  label: z.string(),
+  options: z.array(z.object({ id: z.string(), label: z.string() })),
+  values: z.array(
+    z.object({
+      row,
+      rows: row,
+      source: z.string(),
+      decided: z.boolean(),
+      optionId: z.string().nullable(),
+    }),
+  ),
+  nextAfterRow: row.nullable(),
+});
+
+export type ValuesAnswer = z.output<typeof valuesAnswer>;
 
 export const rowsAnswer = z.object({
   cellsWithheld: z.literal(true).optional(),

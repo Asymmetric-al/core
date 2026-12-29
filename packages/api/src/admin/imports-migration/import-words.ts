@@ -433,6 +433,7 @@ export const NEW_IMPORT_WORDS = {
 export const STEP_WORDS = {
   steps: "Steps of this import",
   file: "File",
+  values: "Values",
   columns: "Columns",
   review: "Review and import",
   toDo: "To do",
@@ -446,6 +447,43 @@ export const STEP_WORDS = {
   confirmed: "This import is confirmed.",
   noPrepare: "You don't have permission to change this.",
 } as const;
+
+export const VALUE_WORDS = {
+  heading: "Match your values",
+  explain:
+    "Match each value to an existing option or leave it out. One choice applies to every row with that value.",
+  omitted:
+    "Leaving a value out leaves that cell blank. If the field is required, the row will need fixing.",
+  changed: "Check the rows again to see how your choices affect this import.",
+  check: "Check the rows",
+  first: "First check the rows.",
+  review: "Review and import",
+  source: "Value in your file",
+  count: "Rows",
+  choice: "Option in Asym",
+  choose: "Choose an option",
+  leave: "Leave out",
+  search: "Search values",
+  empty: "No values to match in this column.",
+  noResults: "No values match your search.",
+  previous: "Previous values",
+  next: "Next values",
+  loading: "Loading values…",
+  failed: "We couldn't load these values.",
+  reload: "Reload the import to see the latest values.",
+  edited:
+    "These rows have corrections. Review them before changing how values match.",
+  saved: "Value saved.",
+  saving: "Saving the value…",
+} as const;
+
+export const matchValueLabel = (source: string, label: string) =>
+  `Match ${source} in ${label}`;
+
+export const columnValuesLabel = (label: string) => `Values in ${label}`;
+
+export const rowsWithValue = (rows: number) =>
+  rows === 1 ? "1 row" : `${rows} rows`;
 
 export const FILE_WORDS = {
   choose: "Choose your file",

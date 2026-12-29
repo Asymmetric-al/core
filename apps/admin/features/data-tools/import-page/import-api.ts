@@ -14,6 +14,7 @@ import {
   rowsAnswer,
   savedAnswer,
   SEARCH_HEADER,
+  valuesAnswer,
   uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
@@ -191,6 +192,26 @@ export interface RowsWanted {
   reason?: string;
   problem?: string;
   search?: string;
+}
+
+export async function readValues(
+  importId: string,
+  column: number,
+  afterRow: number,
+  search: string,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({
+    column: String(column),
+    afterRow: String(afterRow),
+  });
+
+  return await read(
+    `${importRoute(importId)}/values?${query}`,
+    valuesAnswer,
+    signal,
+    search === "" ? {} : { [SEARCH_HEADER]: encodeURIComponent(search) },
+  );
 }
 
 export async function readRows(
@@ -395,6 +416,19 @@ const patch = async (address: string, body: Body) =>
     savedAnswer,
     CHANGE_FAILED,
   );
+
+export const chooseValue = async (
+  { importId, ...edit }: Edit,
+  column: number,
+  row: number,
+  optionId: string | null,
+) =>
+  await patch(`${importRoute(importId)}/values`, {
+    ...edit,
+    column,
+    row,
+    optionId,
+  });
 
 export const saveColumns = async (
   { importId, ...edit }: Edit,

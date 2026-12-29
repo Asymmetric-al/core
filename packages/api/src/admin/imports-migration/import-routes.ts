@@ -119,6 +119,15 @@ export const columns = withImportsOperation(
     }),
 );
 
+export const chooseValue = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().chooseValue({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const saveColumns = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().saveColumns({
@@ -150,6 +159,16 @@ export const problems = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().problems({
       subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const values = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().values({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
       request,
       client: sessionClient,
     }),

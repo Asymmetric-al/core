@@ -348,6 +348,55 @@ describe.skipIf(!ADMIN_URL)("#2565 versioned option choices", () => {
     });
   });
 
+  it("reopens a changed draft by the current option label and withdraws a deleted choice without touching the draft", async () => {
+    const { s, id, save, notices } = await setup();
+    await expect(save()).resolves.toMatchObject({
+      data: { outcome: "recorded" },
+    });
+    const saved = await notices();
+
+    const read = async (choices: { id: string; label: string }[]) => {
+      s.offer([
+        ...FIELDS,
+        {
+          key: "frequency",
+          kind: "option",
+          label: "Frequency",
+          required: false,
+          cardinality: "single",
+          options: { allowsOpenValues: true, choices },
+        },
+      ]);
+
+      return await s.queries.readValues(s.caller(), {
+        importId: id,
+        column: 2,
+      });
+    };
+
+    await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject({
+      prepared: { hasValueChoices: true },
+    });
+    await expect(
+      read([{ id: "freq_m", label: "Every month" }]),
+    ).resolves.toMatchObject({
+      options: [{ id: "freq_m", label: "Every month" }],
+      values: [
+        { row: 2, decided: true, optionId: "freq_m" },
+        { row: 4, decided: false },
+      ],
+    });
+    await expect(
+      read([{ id: "different", label: "Monthly" }]),
+    ).resolves.toMatchObject({
+      values: [
+        { row: 2, decided: false, optionId: null },
+        { row: 4, decided: false },
+      ],
+    });
+    await expect(notices()).resolves.toEqual(saved);
+  });
+
   it("takes the latest decision per group through the next check and preserves the old version", async () => {
     const { s, id, member, request, save, notices } = await setup();
     const initial = await notices();

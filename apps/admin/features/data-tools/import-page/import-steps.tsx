@@ -13,6 +13,7 @@ import {
   REVIEW_WORDS,
   SECOND_STOPPED,
   SENDING_STOPPED,
+  VALUE_WORDS,
   STATUS_WORDS,
   STEP_WORDS,
 } from "@asym/api/admin/imports-migration/import-words";
@@ -45,6 +46,8 @@ import { ChooseFile } from "./choose-file";
 import { columnsSave, rowSave, useChoiceSaves } from "./choice-saves";
 import { decideColumn } from "./column-decisions";
 import type { DecidedColumn } from "./column-decisions";
+import type { PendingValue } from "./values-step";
+import { ValuesStep } from "./values-step";
 import { ColumnsStep } from "./columns-step";
 import { FileStep } from "./file-step";
 import type { FileUploads } from "./file-uploads";
@@ -60,7 +63,13 @@ import {
 } from "./import-api";
 import { ImportHistory } from "./import-history";
 import { nextTurn, readInTurn } from "./import-turns";
-import { checkOf, isReady, useKeptStep } from "./kept-step";
+import {
+  canMatchValues,
+  checkOf,
+  isReady,
+  useKeptStep,
+  optionColumns,
+} from "./kept-step";
 import type { KeptColumns, KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
 import {
@@ -98,6 +107,7 @@ interface News {
 const STEP_OF = {
   choose: "file",
   file: "file",
+  values: "values",
   columns: "columns",
   review: "review",
   results: "review",
@@ -115,6 +125,7 @@ const STATE_OF: Partial<
 const HEADINGS: Record<Place, string> = {
   choose: FILE_WORDS.choose,
   file: FILE_WORDS.nameRow,
+  values: VALUE_WORDS.heading,
   columns: COLUMN_WORDS.confirm,
   review: STEP_WORDS.review,
   results: STEP_WORDS.review,
@@ -218,6 +229,22 @@ function reasonOf({ file }: Prepared): string {
     : STEP_WORDS.lettersFirst;
 }
 
+function valuesStep(view: ImportAnswer): StepperStep[] {
+  if (optionColumns(view).length === 0) {
+    return [];
+  }
+
+  if (!canMatchValues(view)) {
+    return [notYet("values", STEP_WORDS.values, VALUE_WORDS.first)];
+  }
+
+  return [
+    view.plan?.needsFixing === 0
+      ? finished("values", STEP_WORDS.values)
+      : toDo("values", STEP_WORDS.values),
+  ];
+}
+
 function preparingSteps(view: ImportAnswer): StepperStep[] {
   const { plan, prepared } = view;
   const { file, columns } = STEP_WORDS;
@@ -244,16 +271,24 @@ function preparingSteps(view: ImportAnswer): StepperStep[] {
     (prepared.idReport ?? []).length === 0
       ? finished("file", file)
       : toFix("file", file),
-    plan === null && checkOf(view) === null
+    plan === null && checkOf(view) === null && !canMatchValues(view)
       ? toDo("columns", columns)
       : finished("columns", columns),
-    reviewStep(view, STEP_WORDS.columnsFirst),
+    ...valuesStep(view),
+    reviewStep(
+      view,
+      canMatchValues(view) ? VALUE_WORDS.changed : STEP_WORDS.columnsFirst,
+    ),
   ];
 }
 
 function placeOfStep(step: string, { prepared }: ImportAnswer): Place {
   if (step === "file") {
     return prepared?.file ? "file" : "choose";
+  }
+
+  if (step === "values") {
+    return "values";
   }
 
   return step === "columns" ? "columns" : "review";
@@ -374,6 +409,10 @@ function builtFrom(
 
   if (place === "columns" && columns !== null) {
     return `${columns.key}/${columns.partSavedIn}`;
+  }
+
+  if (place === "values") {
+    return fileKeyOf(view);
   }
 
   if (place === "review") {
@@ -515,6 +554,20 @@ function OpenImport({
 }) {
   const { place, columns } = kept;
 
+  const pendingValue = useRef<PendingValue>(null);
+
+  const takeChoice = useCallback((column: number, revision: number) => {
+    const last = pendingValue.current;
+
+    if (!last || last.column !== column || revision <= last.revision) {
+      return null;
+    }
+
+    pendingValue.current = null;
+
+    return last;
+  }, []);
+
   const [sending, setSending] = useState<Sending>();
   const [news, setNews] = useState<News>();
   const [savedTurn, setSavedTurn] = useState(0);
@@ -621,6 +674,7 @@ function OpenImport({
       setNews({ happened: FILE_WORDS.cancelled });
     }
 
+    pendingValue.current = null;
     kept.pick(next);
     revalidate("step");
   };
@@ -808,10 +862,17 @@ function OpenImport({
 
   const showsResults = shown === "results" && plan !== null;
 
+  const valueIssue =
+    shown === "values" && lastAsked?.startsWith("value/") === true
+      ? change.error
+      : null;
+
   const problem = (
     <Problem
       error={
-        keepsChoices || readRefreshed || confirmedSince ? null : currentError
+        keepsChoices || readRefreshed || confirmedSince || valueIssue !== null
+          ? null
+          : currentError
       }
       otherwise={changeProblem(currentError)}
       nextStep={
@@ -919,6 +980,23 @@ function OpenImport({
               {savedStatus}
             </ColumnsStep>
           </>
+        ) : null}
+        {shown === "values" && canMatchValues(view) ? (
+          <ValuesStep
+            {...step}
+            takeChoice={takeChoice}
+            rememberChoice={(item) => {
+              pendingValue.current = item;
+            }}
+            heading={heading}
+            error={valueIssue}
+            failedChoice={lastAsked}
+            showSaved={change.reset}
+            key={fileKeyOf(view)}
+            checkAgain={checkAgain}
+            review={() => pick("review")}
+            reload={() => revalidate("step")}
+          />
         ) : null}
         {shown === "review" && waitsForNewCheck(change.data, view) ? (
           <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>

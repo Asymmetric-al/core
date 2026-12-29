@@ -29,6 +29,10 @@ import {
 import { POST as discardImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/discard/route";
 import { POST as renameImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
+import {
+  GET as readValues,
+  PATCH as chooseValue,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/values/route";
 import { GET as readRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
 import { POST as checkRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
@@ -95,6 +99,8 @@ const ROUTES = {
   "PATCH columns": keepColumns,
   "POST columns": sendColumns,
   "POST plan": checkRows,
+  "GET values": readValues,
+  "PATCH values": chooseValue,
   "GET rows": readRows,
   "POST decisions": decideRows,
   "POST edits": editRows,
@@ -128,6 +134,8 @@ const routeName = z.enum([
   "PATCH columns",
   "POST columns",
   "POST plan",
+  "GET values",
+  "PATCH values",
   "GET rows",
   "POST decisions",
   "POST edits",
