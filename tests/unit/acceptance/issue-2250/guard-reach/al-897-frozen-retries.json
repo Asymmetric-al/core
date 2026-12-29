@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-897 (20270357522200) lets the claim classify an expired message by the same rule as the mail sweep. This postgres-owned invoker reads only the argument the guard obtained through its existing tenant policy."
+  ],
+  "entries": [
+    "private.frozen_mail_expiry(private.mail_frozen_messages) EXECUTE"
+  ]
+}

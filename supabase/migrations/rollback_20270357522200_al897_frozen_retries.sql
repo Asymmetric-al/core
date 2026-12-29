@@ -222,6 +222,66 @@ DROP FUNCTION tenant_guard.mail_frozen_settle_after(uuid, uuid, integer, text, t
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
+CREATE OR REPLACE FUNCTION private.frozen_mail_state(p_tenant_id uuid, p_purpose text, p_source_id uuid, p_recipient_id uuid)
+RETURNS TABLE(withhold text, recipient_ref text, profile_ref text, email text, consent jsonb)
+LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SET search_path = ''
+AS $$
+DECLARE
+  v_name text := 'mail_source_' || p_purpose;
+  v_source record;
+BEGIN
+  IF p_purpose IS NULL
+     OR p_purpose NOT IN ('newsletter', 'newsletter_test', 'newsletter_confirmation', 'newsletter_reply_check', 'support_reply')
+     OR pg_catalog.to_regprocedure(pg_catalog.format('private.%I(uuid,uuid,uuid)', v_name)) IS NULL THEN
+    withhold := 'source_unsupported';
+    RETURN NEXT;
+    RETURN;
+  END IF;
+
+  EXECUTE pg_catalog.format(
+    'SELECT s.withhold, s.recipient_ref, s.profile_ref, s.email, s.group_id FROM private.%I($1, $2, $3) AS s', v_name)
+    INTO v_source USING p_tenant_id, p_source_id, p_recipient_id;
+
+  withhold := CASE
+    WHEN v_source.withhold IS NOT NULL THEN v_source.withhold
+    WHEN v_source.recipient_ref IS NULL OR v_source.profile_ref IS NULL OR v_source.email IS NULL THEN 'source_missing'
+  END;
+  IF withhold IS NULL THEN
+    recipient_ref := v_source.recipient_ref;
+    profile_ref := v_source.profile_ref;
+    email := v_source.email;
+    consent := private.mail_restriction(
+      p_tenant_id, v_source.email, p_purpose IN ('newsletter', 'newsletter_confirmation'), v_source.group_id);
+  END IF;
+  RETURN NEXT;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.expire_frozen_mail(p_now timestamptz)
+RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SET search_path = ''
+AS $$
+BEGIN
+  -- Take the records first. A claim may hold one, and the calls it counts are visible only
+  -- to a statement that starts after it has committed.
+  PERFORM l.id
+     FROM private.mail_frozen_messages AS f
+     JOIN public.email_send_logs AS l ON l.tenant_id = f.tenant_id AND l.id = f.send_log_id
+    WHERE f.sealed IS NOT NULL AND f.expires_at <= p_now
+    ORDER BY l.id
+      FOR UPDATE OF l;
+
+  UPDATE public.email_send_logs AS l
+     SET status = CASE WHEN f.answered < f.calls OR f.unanswered > 0 THEN 'unknown' ELSE 'failed' END,
+         error_code = CASE WHEN f.answered < f.calls OR f.unanswered > 0 THEN 'outcome_unknown' ELSE 'deadline_passed' END,
+         error_message = NULL
+    FROM private.mail_frozen_messages AS f
+   WHERE f.sealed IS NOT NULL AND f.expires_at <= p_now
+     AND l.tenant_id = f.tenant_id AND l.id = f.send_log_id AND l.status IN ('pending', 'submitting');
+END;
+$$;
+
+DROP FUNCTION private.frozen_mail_expiry(private.mail_frozen_messages);
+
 ALTER TABLE private.mail_frozen_messages DROP COLUMN retry_delay_ms;
 
 NOTIFY pgrst, 'reload schema';

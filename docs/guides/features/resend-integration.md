@@ -298,8 +298,11 @@ knows that an event has a mail record. `deliverFrozenMail`
 ([`frozen-mail.ts`](../../../packages/api/src/email/frozen-mail.ts)) is the only
 code that sends it.
 
+- Opening a message and claiming it both take the shared organization status lock.
+  A suspended or closed organization cannot start a call. An unanswered earlier
+  call still counts as uncertain when the organization stops.
 - `mail_frozen_claim` checks the source, the recipient, the restrictions and the
-  sender again and counts the call before it answers the sealed message. Anything
+  sender again and counts the call before it returns the sealed message. Anything
   that changed since the message was stored stops it. The mail record keeps the
   restrictions as they were at the open and at the last claim.
 - A worker of another `VERCEL_ENV`, or one that does not hold the encryption key,
@@ -322,15 +325,19 @@ code that sends it.
   break or time out before the whole answer arrives, the provider can return its
   typed 500, or another request may still be running under that key. There are at
   most three calls in total. The wait is random up to five minutes after the first
-  call and ten minutes after the second. A longer valid `Retry-After` sets the
-  minimum wait. If the next call would miss the deadline, the outcome stays
+  call and ten minutes after the second, within the time left. A valid
+  `Retry-After` sets the minimum wait. If that wait cannot fit, the outcome stays
   `unknown`. An acceptance found later can still settle it.
 - A definite rate or quota rejection ends this message. The record says `failed`
   if the provider rejected the first call and `unknown` if an earlier call might
   have succeeded. The worker does not issue a fresh key.
 - `mail_frozen_due` selects due messages for the worker's environment and keys
-  before taking a page. Each organization gets a turn in order of its oldest
-  eligible message. The worker must still claim each record before sending.
+  before taking a page. This includes the key named on an unchanged v2 sender
+  credential. A changed sender still needs a claim to record why it stopped.
+  Each organization gets a turn in order of its oldest eligible message.
+  Listing skips expired messages without locking them. The ordinary sweep and
+  a direct claim both keep a known refusal at expiry and record an uncertain
+  call as `unknown`. The worker must still claim each record before sending.
 - A worker that vanished, a refusal after a call without an answer, and any other
   answer end as `unknown`, and are never sent again. The code says why an answer
   does not count. For the first four, `error_message` on the mail record starts with
