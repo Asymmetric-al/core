@@ -4629,10 +4629,12 @@ records. The release job does not run it.
 
 Gifts, new donors and new ministry workers work without the fill. Adding a
 worker whose kind is **not known** to a household or as an organization
-contact records them as a person. If the stored donor type says church,
-foundation or organization, the command returns `not_a_person`. Staff must
-record the worker as a person first. Older organizations have no profile
-until their kind is documented.
+contact records them as a person. If creation-time donor evidence (the
+matching sealed import row for an imported donor, or an unexcluded stored
+donor type for a non-imported donor) says church, foundation or organization,
+the command returns `not_a_person`; a later edit to `donors.type` alone does
+not. Staff must record the worker as a person first. Older organizations have
+no profile until their kind is documented.
 
 Use [the job connection](#connecting-as-the-job-does) on the session pooler
 (port 5432). Set `BACKFILL_DATABASE_URL` and `BACKFILL_SUPABASE_PROJECT_REF`

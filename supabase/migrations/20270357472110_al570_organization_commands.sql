@@ -380,6 +380,9 @@ BEGIN
      OR (SELECT count(DISTINCT id) FROM pg_catalog.unnest(p_party_ids) id) <> cardinality(p_party_ids) THEN
     RETURN '{"outcome":"refused","code":"value_not_accepted"}'::jsonb;
   END IF;
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Party kind classification requires read committed' USING ERRCODE = '25001';
+  END IF;
   PERFORM tenant_guard.lock_crm_parties(p_tenant_id,p_party_ids);
   v_actor := private.caller_profile_id();
   v_records := '[]';

@@ -622,4 +622,53 @@ describe.skipIf(!ADMIN_URL)("AL-570 concurrent commands and rollback", () => {
       ).toEqual([{ phone: "5551234567" }]);
     },
   );
+
+  it("refuses repeatable-read party classification so a concurrent donor insert cannot miss the mirror", async () => {
+    const id = await party(db);
+
+    for (const isolation of ["repeatable read", "serializable"]) {
+      await late.query(`begin isolation level ${isolation}`);
+      await late.query("select id from parties where id=$1", [id]);
+
+      if (isolation === "repeatable read") {
+        await first.query("begin");
+        await first.query(
+          "insert into donors(tenant_id,party_id) values ($1,$2)",
+          [A, id],
+        );
+        await first.query("commit");
+      }
+
+      await expect(
+        callAs(late, second, "set_crm_party_kind", {
+          p_tenant_id: A,
+          p_party_ids: `{${id}}`,
+          p_kind: "org",
+        }),
+      ).resolves.toMatchObject({ code: "25001" });
+      await late.query("rollback");
+    }
+
+    await expect(kindOf(db, id)).resolves.toMatchObject([
+      { party_kind: null, party_kind_source: null },
+    ]);
+    expect(
+      (await db.query("select type from donors where party_id=$1", [id])).rows,
+    ).toEqual([{ type: "individual" }]);
+
+    await late.query("begin");
+    await expect(
+      callAs(late, second, "set_crm_party_kind", {
+        p_tenant_id: A,
+        p_party_ids: `{${id}}`,
+        p_kind: "org",
+      }),
+    ).resolves.toEqual({
+      data: { outcome: "done", records: [{ partyId: id, outcome: "changed" }] },
+    });
+    await late.query("commit");
+    expect(
+      (await db.query("select type from donors where party_id=$1", [id])).rows,
+    ).toEqual([{ type: "organization" }]);
+  });
 });

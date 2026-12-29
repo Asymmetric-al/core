@@ -176,9 +176,10 @@ plain ID order and can deadlock with a command. In each case PostgreSQL
 rolls back one transaction in full.
 
 Commands recheck the parties under lock. They lock a donor before writing
-anything that could mark its import as used. Adding or ending a membership
-and choosing a head require READ COMMITTED. End commands look up the
-parties first, then check the same relationship under lock before changing it.
+anything that could mark its import as used. Adding or ending a membership,
+choosing a head and classifying party kinds require READ COMMITTED. End
+commands look up the parties first, then check the same relationship under lock
+before changing it.
 
 Each changed record has an event. A household creation also records each
 membership. An implicit kind decision and clearing a head each get their own
