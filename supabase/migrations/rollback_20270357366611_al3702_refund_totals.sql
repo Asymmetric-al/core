@@ -1,4 +1,4 @@
--- Down for 20270357366581_al3702_refund_totals.sql.
+-- Down for 20270357366611_al3702_refund_totals.sql.
 -- Maintenance only, while newest. Drain provider deliveries, staff commands
 -- and workers first. With refund evidence, keep the ledger row and repair
 -- forward. The old rules could release held cash or accept a stale decision.

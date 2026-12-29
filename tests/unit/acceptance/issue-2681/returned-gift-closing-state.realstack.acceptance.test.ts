@@ -56,7 +56,7 @@ const MIGRATION = "20270202010000_al2681_returned_gift_closing_state.sql";
 const ROLLBACK = `rollback_${MIGRATION}`;
 const FOLLOW_UP = "20270210010000_al2681_returned_gift_closing_follow_up.sql";
 const FOLLOW_UP_ROLLBACK = `rollback_${FOLLOW_UP}`;
-const REFUND_TOTALS = "20270357366581_al3702_refund_totals.sql";
+const REFUND_TOTALS = "20270357366611_al3702_refund_totals.sql";
 const REFUND_TOTALS_ROLLBACK = `rollback_${REFUND_TOTALS}`;
 const STATUS_PRIORITY = "20270319010000_al2671_tenant_status_priority.sql";
 const STATUS_PRIORITY_ROLLBACK = `rollback_${STATUS_PRIORITY}`;
@@ -1345,8 +1345,8 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        await db.query(migrationSql(MESSAGE_READS_ROLLBACK));
         await db.query(migrationSql(REFUND_TOTALS_ROLLBACK));
+        await db.query(migrationSql(MESSAGE_READS_ROLLBACK));
         await db.query(migrationSql(STATUS_PRIORITY_ROLLBACK));
         await db.query(migrationSql(DISPUTE_OBSERVATION_ROLLBACK));
         await unwindGiftDateAtPayment(db);
@@ -1378,8 +1378,8 @@ describe.skipIf(!ADMIN_URL)(
         await reapplyGiftDateAtPayment(db);
         await db.query(migrationSql(DISPUTE_OBSERVATION));
         await db.query(migrationSql(STATUS_PRIORITY));
-        await db.query(migrationSql(REFUND_TOTALS));
         await db.query(migrationSql(MESSAGE_READS));
+        await db.query(migrationSql(REFUND_TOTALS));
         await expect(catalog()).resolves.toEqual(forward);
       }));
 
