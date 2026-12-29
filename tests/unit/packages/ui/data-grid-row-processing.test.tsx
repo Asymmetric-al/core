@@ -66,9 +66,11 @@ describe("DataGrid row processing", () => {
       />,
     );
 
-    expect(
-      screen.getByRole("gridcell", { name: "Donor 0" }).parentElement?.style,
-    ).toMatchObject({ height: "", minHeight: "76px" });
+    const row = screen.getByRole("gridcell", { name: "Donor 0" }).parentElement;
+
+    expect(row?.style.height).toBe("");
+    expect(row?.style.getPropertyValue("--data-grid-row-height")).toBe("76px");
+    expect(row?.className).toContain("min-h-(--data-grid-row-height)");
   });
 
   it("keeps every supplied row visible without pagination and searches when filters are disabled", () => {

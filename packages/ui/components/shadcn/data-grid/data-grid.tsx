@@ -243,6 +243,9 @@ function DataGridViewport<TData extends Record<string, unknown>>({
   onSelectCell: (rowIndex: number, columnId: string) => void;
   onActivateCell: (rowIndex: number, columnId: string) => void;
 }) {
+  const growingRow: React.CSSProperties & { "--data-grid-row-height": string } =
+    { "--data-grid-row-height": `${rowHeight}px` };
+
   return (
     <div ref={parentRef} className="overflow-auto" style={{ maxHeight }}>
       <div
@@ -295,7 +298,9 @@ function DataGridViewport<TData extends Record<string, unknown>>({
                 role="row"
                 className={cn(
                   "flex border-b w-full",
-                  isVirtual && "absolute top-0 left-0",
+                  isVirtual
+                    ? "absolute top-0 left-0"
+                    : "min-h-(--data-grid-row-height)",
                   "hover:bg-muted/20 transition-colors",
                   selectedRows.has(virtualRow.index) && "bg-primary/5",
                 )}
@@ -305,7 +310,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
                         height: rowHeight,
                         transform: `translateY(${virtualRow.start}px)`,
                       }
-                    : { minHeight: rowHeight }
+                    : growingRow
                 }
               >
                 {row.getVisibleCells().map((cell) => (
