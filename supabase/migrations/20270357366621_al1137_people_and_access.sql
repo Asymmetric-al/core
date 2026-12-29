@@ -42,7 +42,7 @@
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes
 -- nothing. This file has committed when this read-only check is true:
 --   SELECT to_regclass('authz.assignment_support_grants') IS NOT NULL;
--- Down: rollback_20270357366620_al1137_people_and_access.sql, which refuses while
+-- Down: rollback_20270357366621_al1137_people_and_access.sql, which refuses while
 -- any of the three tables holds a row.
 
 BEGIN;
