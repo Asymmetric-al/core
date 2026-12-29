@@ -252,6 +252,18 @@ function beginReturnRead(queryClient: QueryClient) {
   }
 }
 
+function resumeReviewRead(queryClient: QueryClient) {
+  const reviews = {
+    queryKey: REVIEWS_KEY,
+    exact: true,
+    type: "active",
+  } as const;
+
+  runDetached(queryClient.cancelQueries({ ...reviews, fetchStatus: "paused" }));
+  beginReturnRead(queryClient);
+  runDetached(queryClient.refetchQueries(reviews, { cancelRefetch: false }));
+}
+
 export function useEmergencyReviews({ polled }: { polled: boolean }) {
   const queryClient = useQueryClient();
 
@@ -278,18 +290,27 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
   const isFetching = query.fetchStatus !== "idle";
 
   useEffect(() => {
-    let pendingReturns = 0;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
 
     const checkOnReturn = (active: boolean) => {
-      if (active) {
-        pendingReturns += 1;
-        setWaitingForReturn(true);
+      if (!active || deadline !== undefined) {
+        return;
       }
+
+      setWaitingForReturn(true);
+      deadline = setTimeout(() => {
+        deadline = undefined;
+
+        if (onlineManager.isOnline()) {
+          resumeReviewRead(queryClient);
+        }
+      }, REVIEWS_TIMEOUT_MS);
     };
 
     const begin = () => {
-      pendingReturns = Math.max(0, pendingReturns - 1);
-      setWaitingForReturn(pendingReturns > 0);
+      clearTimeout(deadline);
+      deadline = undefined;
+      setWaitingForReturn(false);
       setChecking(true);
     };
 
@@ -329,6 +350,7 @@ export function useEmergencyReviews({ polled }: { polled: boolean }) {
     ];
 
     return () => {
+      clearTimeout(deadline);
       listeners.delete(begin);
 
       for (const stop of stops) {

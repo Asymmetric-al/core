@@ -245,7 +245,7 @@ describe("emergency review refresh (AL-3339)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  async function returnWhileFlagSaves() {
+  function openProfile() {
     const save = Promise.withResolvers<Response>();
     const flag = `PATCH ${API}/attention`;
     answers.set(flag, () => save.promise);
@@ -275,6 +275,11 @@ describe("emergency review refresh (AL-3339)", () => {
       </QueryProvider>,
     );
 
+    return { flag, rerender, save };
+  }
+
+  async function returnWhileFlagSaves() {
+    const { flag, rerender, save } = openProfile();
     await resumeOfflineAction("Flag for attention");
     expect(sent).toHaveBeenCalledWith(flag, {
       personnelId: WORKER,
@@ -316,6 +321,77 @@ describe("emergency review refresh (AL-3339)", () => {
 
     return { reconnect, request };
   }
+
+  async function openOverviewWhileOffline() {
+    vi.useFakeTimers();
+    const { rerender, save } = openProfile();
+    fireEvent(window, new Event("offline"));
+
+    try {
+      press("Flag for attention");
+      await advanceClock(1);
+      expect(sent).not.toHaveBeenCalled();
+      rerender(reviewRoute("overview"));
+      await advanceClock(1);
+      expect(screen.queryByText(REASON)).toBeNull();
+    } finally {
+      fireEvent(window, new Event("online"));
+    }
+
+    await advanceClock(1);
+    expect(sent).toHaveBeenCalledOnce();
+
+    return save;
+  }
+
+  it("reads reviews on reconnect even when the unrelated profile write never finishes", async () => {
+    const save = await openOverviewWhileOffline();
+    const readNow = vi.fn(() => Response.json({ reviews: [takenOver] }));
+    answers.set(read, readNow);
+    await advanceClock(12_000);
+    expect(getQueryClient().isMutating()).toBe(1);
+    expect(readNow).toHaveBeenCalledOnce();
+    expect(screen.getByText(REASON)).toBeTruthy();
+    const { reconnect } = await completeFlag(save);
+    expect(screen.queryByText(REASON)).toBeNull();
+    reconnect.resolve(Response.json({ reviews: [] }));
+    await advanceClock(1);
+    expect(screen.queryByText(REASON)).toBeNull();
+  });
+
+  it("lets the carer retry a failed review read without waiting for the profile write", async () => {
+    const save = await openOverviewWhileOffline();
+    answer(read, { error: "Unavailable" }, 500);
+    await advanceClock(20_000);
+    expect(screen.queryByText(REASON)).toBeNull();
+    expect(getQueryClient().isMutating()).toBe(1);
+    answer(read, { reviews: [takenOver] });
+    press("Try again");
+    await advanceClock(1);
+    expect(screen.getByText(REASON)).toBeTruthy();
+    const { reconnect } = await completeFlag(save);
+    expect(screen.queryByText(REASON)).toBeNull();
+    reconnect.resolve(Response.json({ reviews: [] }));
+    await advanceClock(1);
+    expect(screen.queryByText(REASON)).toBeNull();
+  });
+
+  it("uses a fresh focus read during a stalled profile write and guards the later reconnect", async () => {
+    const save = await openOverviewWhileOffline();
+    answer(read, { reviews: [takenOver] });
+    comeBack();
+    await advanceClock(1);
+    expect(getQueryClient().isMutating()).toBe(1);
+    expect(getQueryClient().isFetching()).toBe(0);
+    expect(screen.getByText(REASON)).toBeTruthy();
+    await advanceClock(600_000);
+    expect(screen.getByText(REASON)).toBeTruthy();
+    const { reconnect } = await completeFlag(save);
+    expect(screen.queryByText(REASON)).toBeNull();
+    reconnect.resolve(Response.json({ reviews: [takenOver] }));
+    await advanceClock(1);
+    expect(screen.getByText(REASON)).toBeTruthy();
+  });
 
   it("hides the reason and prevents a review during reconnect after a profile flag and a successful poll", async () => {
     const save = await pollWhileFlagSaves(200);
