@@ -146,7 +146,11 @@ function noteSessionAfterSave(
     : next;
 }
 
-type LastReadDonor = { profileId: string | null; donor: Donor };
+type LastReadDonor = {
+  profileId: string | null;
+  donor: Donor;
+  isHeld: boolean;
+};
 
 function currentOpenDonor(
   last: LastReadDonor | null,
@@ -155,18 +159,29 @@ function currentOpenDonor(
     profileId: string | null;
     selectedDonorId: string | null;
     isSettled: boolean;
+    isOutdated: boolean;
+    paused: boolean;
   },
 ): LastReadDonor | null {
-  const same =
-    last?.profileId === now.profileId && last.donor.id === now.selectedDonorId;
-
-  if (now.readDonor) {
-    return same && last.donor === now.readDonor
+  const previous =
+    last?.profileId === now.profileId && last.donor.id === now.selectedDonorId
       ? last
-      : { profileId: now.profileId, donor: now.readDonor };
+      : null;
+
+  const remembered = now.isSettled && !now.paused ? null : previous?.donor;
+  const donor = now.readDonor ?? remembered;
+
+  if (!donor) {
+    return null;
   }
 
-  return same && !now.isSettled ? last : null;
+  const isAnswered = now.readDonor !== null && !now.paused;
+
+  const isHeld = now.isOutdated || (previous?.isHeld === true && !isAnswered);
+
+  return previous?.donor === donor && previous.isHeld === isHeld
+    ? previous
+    : { profileId: now.profileId, donor, isHeld };
 }
 
 function useDonorsPageView(): DonorsPageViewModel {
@@ -326,7 +341,9 @@ function useDonorsPageView(): DonorsPageViewModel {
     readDonor,
     profileId: profile?.id ?? null,
     selectedDonorId,
-    isSettled: donorsQuery.isSettled && !paused,
+    isSettled: donorsQuery.isSettled,
+    isOutdated,
+    paused,
   });
 
   if (openDonor !== lastRead) {
@@ -334,8 +351,9 @@ function useDonorsPageView(): DonorsPageViewModel {
   }
 
   const openPartner = openDonor?.donor ?? null;
-  const selectedDonor = isOutdated ? null : openPartner;
-  const hidesPartner = notSetUp || isOutdated;
+  const isHeld = openDonor?.isHeld ?? false;
+  const selectedDonor = isHeld ? null : openPartner;
+  const hidesPartner = notSetUp || isHeld;
 
   const updateAccess = usePartnerUpdateAccess({
     partner: openPartner,
@@ -552,7 +570,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       all: donors,
       filtered: filteredDonors,
       selected: selectedDonor,
-      held: isOutdated ? openPartner : null,
+      held: isHeld ? openPartner : null,
       selectionRevision: selection.revision,
       selectById: selectDonorById,
       clearSelection: clearSelectedDonor,

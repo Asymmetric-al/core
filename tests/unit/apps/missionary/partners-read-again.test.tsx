@@ -627,6 +627,236 @@ describe("Partners when reading its list again fails", () => {
     await waitFor(() => expect(listed()).toBe("giver"));
     expect(screen.queryByText(NOT_READ)).toBeNull();
   });
+
+  describe("and then a changing list misses the open partner", () => {
+    const row = createPartner("p50", "Partner 50", {
+      own_partner: true,
+      can_edit: true,
+    });
+
+    const calmList = people.map((person) =>
+      person.id === row.id ? row : person,
+    );
+
+    const withoutThem = calmList.filter((person) => person.id !== row.id);
+
+    const calm = (offset: number) => pageOf(calmList, "calm", offset);
+
+    const note = () =>
+      screen.queryByLabelText<HTMLTextAreaElement>("Activity note")?.value;
+
+    function expectHeld() {
+      expect(shownLists.at(-1)).toHaveLength(50);
+      expect(document.body.textContent).not.toContain("Partner 50");
+      expect(document.body.innerHTML).not.toContain("p50@example.test");
+      expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Call" })).toBeNull();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(note()).toBeUndefined();
+      expect(screen.getByText("Choose a partner")).toBeDefined();
+    }
+
+    async function openThem() {
+      const restart = Promise.withResolvers<null>();
+      let answer: (offset: number) => Answer | Promise<Answer> = calm;
+      let missed = false;
+      let reads = 0;
+
+      await openPartners((offset) => answer(offset), {
+        search: "partner=p50",
+        saveNote: () =>
+          Response.json(
+            { error: "Not set up", code: "WORKER_RECORD_NOT_SET_UP" },
+            { status: 409 },
+          ),
+      });
+
+      typeInto(await screen.findByLabelText("Activity note"), "Called");
+
+      const missThem = async (offset: number) => {
+        if (missed) {
+          await restart.promise;
+        }
+
+        reads += 1;
+        missed ||= offset === 50;
+
+        return offset === 0
+          ? pageOf(calmList, `one ${reads}`, offset)
+          : pageOf(calmList.slice(1), `two ${reads}`, offset);
+      };
+
+      return {
+        missThem,
+        answerWith(next: typeof answer) {
+          answer = next;
+        },
+        async untilMissed() {
+          await waitFor(() => expect(missed).toBe(true));
+          await waitFor(() => expect(shownLists.at(-1)).toHaveLength(50));
+          await act(async () => {});
+        },
+        async untilStopped() {
+          restart.resolve(null);
+          await screen.findByText(CHANGED);
+          await act(async () => {});
+        },
+      };
+    }
+
+    async function failThenMiss(
+      roster: Awaited<ReturnType<typeof openThem>>,
+      fail: () => Answer,
+    ) {
+      roster.answerWith((offset) => (offset === 50 ? fail() : calm(offset)));
+      await readAgain();
+      await screen.findByText(NOT_READ);
+      roster.answerWith(roster.missThem);
+      act(() => onlineManager.setOnline(true));
+
+      const again = screen.queryByRole("button", { name: "Try again" });
+
+      if (again) {
+        fireEvent.click(again);
+      }
+    }
+
+    it.each([
+      ["four 503s", "the list is read again", () => refused(503)],
+      ["a lost connection", "the list is read again", loseConnection],
+      ["four 503s", "the list has stopped", () => refused(503)],
+      ["a lost connection", "the list has stopped", loseConnection],
+    ])(
+      "keeps them out of sight after %s while %s",
+      async (_what, moment, fail) => {
+        const roster = await openThem();
+        await failThenMiss(roster, fail);
+        await roster.untilMissed();
+
+        const stopped = moment === "the list has stopped";
+
+        if (stopped) {
+          await roster.untilStopped();
+        }
+
+        expect(
+          screen.queryAllByRole("button", { name: "Load the list again" }),
+        ).toHaveLength(stopped ? 1 : 0);
+
+        expectHeld();
+      },
+    );
+
+    it.each([
+      ["a settled list", calm],
+      [
+        "a list that still changes",
+        (offset: number) => pageOf(calmList, `part ${offset}`, offset),
+      ],
+    ])(
+      "brings them back with the note and the edits once %s holds them",
+      async (_what, holdsThem) => {
+        const roster = await openThem();
+        fireEvent.click(
+          screen.getByRole("button", { name: "Partner actions" }),
+        );
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Edit partner" }),
+        );
+        typeInto(await screen.findByLabelText("Spouse"), "Sam");
+
+        await failThenMiss(roster, () => refused(503));
+        await roster.untilMissed();
+        await roster.untilStopped();
+        expectHeld();
+
+        roster.answerWith(holdsThem);
+        press("Load the list again");
+        await screen.findByRole("dialog");
+        expect(screen.getByLabelText<HTMLInputElement>("Spouse").value).toBe(
+          "Sam",
+        );
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(note()).toBe("Called");
+        expect(document.body.textContent).toContain("Partner 50");
+      },
+    );
+
+    it.each([
+      [
+        "a settled list does not hold them",
+        (offset: number) => pageOf(withoutThem, "gone", offset),
+      ],
+      ["a read is refused", () => refused(403)],
+    ])("drops the note once %s", async (_what, last) => {
+      const roster = await openThem();
+      await failThenMiss(roster, () => refused(503));
+      await roster.untilMissed();
+      await roster.untilStopped();
+      expectHeld();
+
+      roster.answerWith(last);
+      press("Load the list again");
+      await waitFor(() => expect(screen.queryByText(CHANGED)).toBeNull());
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      expect(document.body.textContent).not.toContain("Partner 50");
+
+      roster.answerWith(calm);
+      await readAgain();
+      await waitFor(() => expect(listed()).toContain("p49"));
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+
+      if (!listed()?.includes("p50")) {
+        press("Load more partners");
+      }
+
+      await waitFor(() => expect(note()).toBe(""));
+    });
+
+    it("keeps them out of sight when the read failed while a refused list came back", async () => {
+      const roster = await openThem();
+      const reads: number[] = [];
+      roster.answerWith((offset) => {
+        reads.push(offset);
+
+        return offset === 50 ? refused(503) : calm(offset);
+      });
+      press("Post");
+      await waitFor(() => expect(reads).toEqual([0]));
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      await readAgain();
+      await waitFor(() => expect(reads).toEqual([0, 0, 50, 50, 50, 50]));
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+
+      const firstPage = vi.fn(() => refused(503));
+      roster.answerWith(firstPage);
+      await readAgain();
+      await waitFor(() => expect(firstPage).toHaveBeenCalledTimes(4));
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+
+      roster.answerWith(roster.missThem);
+      await readAgain();
+      await roster.untilMissed();
+      expectHeld();
+
+      await roster.untilStopped();
+      expectHeld();
+    });
+
+    it("keeps them open, as before, when no read failed first", async () => {
+      const roster = await openThem();
+      roster.answerWith(roster.missThem);
+      await readAgain();
+      await roster.untilMissed();
+      expect(note()).toBe("Called");
+
+      await roster.untilStopped();
+      expect(note()).toBe("Called");
+      expect(document.body.textContent).toContain("Partner 50");
+      expect(screen.getByRole("link", { name: "Email" })).toBeDefined();
+    });
+  });
 });
 
 describe("Partners reads its list from the start when it changed between two pages", () => {
