@@ -33,9 +33,12 @@ import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
 } from "../../../../apps/missionary/app/donors/use-donors-page-view";
+import { DonorsPageActivityDialogs } from "../../../../apps/missionary/app/donors/donors-page-dialogs";
+import { onlineManager } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 import { serveWorkspace } from "./layout-shell";
 import { createPartner } from "./partner-rows";
+import { answerTaskRead } from "./task-server";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
@@ -119,6 +122,14 @@ async function openPartners(
       return Response.json({ support: [], truncated: false });
     }
 
+    if (path.startsWith("/api/missionary/tasks")) {
+      return answerTaskRead(path, init.method, []);
+    }
+
+    if (path.includes("view=task-picker")) {
+      return Response.json(onePage([]));
+    }
+
     if (saveNote && init.method === "POST" && path.endsWith("/activities")) {
       return saveNote(new Headers(init.headers).get("idempotency-key"));
     }
@@ -143,6 +154,7 @@ async function openPartners(
               <Probe />
               <DonorsPageRoster />
               <DonorsPageDetail />
+              <DonorsPageActivityDialogs />
               <OpenPartnerFromLink />
             </DonorsPageViewProvider>
           </QueryProvider>
@@ -284,17 +296,125 @@ describe("Partners reads its list again", () => {
 });
 
 describe("Partners when reading its list again fails", () => {
-  const OUTDATED = "Couldn’t refresh your partners";
+  const NOT_READ = "Couldn’t load partners";
+  const NAME = "Partner 0";
+  const EMAIL = "p0@example.test";
+  const SEARCHED = "0@example";
 
   const refused = (status: number) =>
     Response.json({ error: "Unavailable" }, { status });
 
+  const loseConnection = () => {
+    onlineManager.setOnline(false);
+
+    return refused(503);
+  };
+
+  const search = () =>
+    screen.getByLabelText<HTMLInputElement>("Search partners");
+
+  const typeInto = (field: HTMLElement, value: string) =>
+    fireEvent.change(field, { target: { value } });
+
+  function expectNobodyShown() {
+    expect(listed()).toBe("");
+    expect(document.body.textContent).not.toContain(NAME);
+    expect(document.body.innerHTML).not.toContain(EMAIL);
+    expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Load more/ })).toBeNull();
+  }
+
+  async function readAgain() {
+    later(STALE_AFTER);
+    await comeBack();
+  }
+
   beforeEach(() => {
     const list = ["donors", "missionary", "missionary-1", "redacted"];
-    getQueryClient().setQueryDefaults(list, { retry: false });
-    onTestFinished(() =>
-      getQueryClient().setQueryDefaults(list, { retry: undefined }),
-    );
+    getQueryClient().setQueryDefaults(list, { retryDelay: 0 });
+    onTestFinished(() => {
+      getQueryClient().setQueryDefaults(list, { retryDelay: undefined });
+      onlineManager.setOnline(true);
+    });
+  });
+
+  it.each([
+    ["answers 503 four times", 6, () => refused(503)],
+    ["loses the connection", 3, loseConnection],
+  ])(
+    "shows nobody once page one hid a name and page two %s, and brings the place back with the next good list",
+    async (_what, calls, fail) => {
+      let list = people;
+      let second: (() => Answer | Promise<Answer>) | null = null;
+
+      const read = await openPartners(
+        (offset) =>
+          offset === 50 && second ? second() : pageOf(list, "same", offset),
+        { search: "partner=p0" },
+      );
+
+      press("More");
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      await screen.findByRole("link", { name: "Email" });
+      typeInto(search(), SEARCHED);
+      typeInto(screen.getByLabelText("Activity note"), "Called");
+      read.mockClear();
+
+      list = people.map((row) =>
+        row.id === "p0" ? { ...row, is_anonymous: true, email: "" } : row,
+      );
+      second = fail;
+      await readAgain();
+      await screen.findByText(NOT_READ);
+      expect(read).toHaveBeenCalledTimes(calls === 6 ? 5 : 2);
+      expectNobodyShown();
+      expect(search().value).toBe(SEARCHED);
+
+      second = null;
+      const again = screen.getByRole("button", { name: "Try again" });
+      again.focus();
+      act(() => onlineManager.setOnline(true));
+      fireEvent.click(again);
+      await waitFor(() => expect(shownLists.at(-1)).toHaveLength(100));
+      expect(screen.queryByText(NOT_READ)).toBeNull();
+      expect(search().value).toBe(SEARCHED);
+      await waitFor(() =>
+        expect(document.body.textContent).toContain("Anonymous partner"),
+      );
+      expect(document.body.textContent).not.toContain(NAME);
+      expect(document.body.innerHTML).not.toContain(`mailto:${EMAIL}`);
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: /All partners/ }),
+      );
+    },
+  );
+
+  it("keeps the page as it is while the automatic retries still run", async () => {
+    const last = Promise.withResolvers<Answer>();
+    let reads = 0;
+    await openPartners(() => {
+      reads += 1;
+
+      if (reads === 1) {
+        return onePage([giver]);
+      }
+
+      return reads === 5 ? last.promise : refused(503);
+    });
+    press("Open giver");
+    await screen.findByRole("link", { name: "Email" });
+
+    await readAgain();
+    await waitFor(() => expect(reads).toBe(5));
+    expect(listed()).toBe("giver");
+    expect(screen.getByRole("link", { name: "Email" })).toBeDefined();
+    expect(screen.queryByText(NOT_READ)).toBeNull();
+
+    last.resolve(refused(503));
+    await screen.findByText(NOT_READ);
+    expect(listed()).toBe("");
+    expect(document.body.textContent).not.toContain("Grace Giver");
   });
 
   it.each([
@@ -305,38 +425,39 @@ describe("Partners when reading its list again fails", () => {
       () => onePage([createPartner("other", "Olive Other", {})]),
     ],
   ])(
-    "keeps a name after a 503, and takes it away, also from the open partner, once an answer %s",
+    "shows no name after a 503, and drops the note once an answer %s",
     async (_what, last) => {
-      const other = createPartner("other", "Olive Other", {});
-      let answer = (): Answer => onePage([giver, other]);
+      const all = [giver, createPartner("other", "Olive Other", {})];
+      const assigned = [{ ...giver, own_partner: true }, ...all.slice(1)];
+      let answer = (): Answer => onePage(assigned);
       await openPartners(() => answer());
       press("Open giver");
-      await screen.findByRole("link", { name: "Email" });
+      typeInto(await screen.findByLabelText("Activity note"), "Called");
 
       answer = () => refused(503);
-      later(STALE_AFTER);
-      await comeBack();
-      await screen.findByText(OUTDATED);
-      expect(listed()).toBe("giver other");
-      expect(
-        screen.getByRole("link", { name: "Email" }).getAttribute("href"),
-      ).toBe("mailto:giver@example.test");
-      expect(document.body.textContent).toContain("Grace Giver");
+      await readAgain();
+      await screen.findByText(NOT_READ);
+      expect(listed()).toBe("");
+      expect(document.body.textContent).not.toContain("Grace Giver");
+      expect(document.body.innerHTML).not.toContain("giver@example.test");
 
       answer = last;
-      press("Retry");
-      await waitFor(() => expect(listed()?.split(" ")).not.toContain("giver"));
-      await waitFor(() =>
-        expect(document.body.textContent).not.toContain("Grace Giver"),
-      );
-      expect(document.body.innerHTML).not.toContain("giver@example.test");
-      expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
-      expect(screen.queryByText(OUTDATED)).toBeNull();
+      press("Try again");
+      await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+      expect(document.body.textContent).not.toContain("Grace Giver");
+
+      answer = () => onePage(assigned);
+      await readAgain();
+
+      const note =
+        await screen.findByLabelText<HTMLTextAreaElement>("Activity note");
+
+      expect(note.value).toBe("");
     },
   );
 
-  it("keeps an open partner whom a changing list missed after a 503, and takes them away after a 403", async () => {
-    let step: "calm" | "missed" | "unavailable" | "refused" = "calm";
+  it("keeps a partner whom a changing list missed out of sight after a 503, and their note until a good list", async () => {
+    let step: "calm" | "missed" | "unavailable" = "calm";
 
     await openPartners(
       (offset) => {
@@ -346,33 +467,165 @@ describe("Partners when reading its list again fails", () => {
           return pageOf(people.slice(1), "two", offset);
         }
 
-        if (step === "unavailable") {
-          return refused(503);
-        }
-
-        return step === "refused"
-          ? refused(403)
+        return step === "unavailable"
+          ? refused(503)
           : pageOf(people, "one", offset);
       },
       { search: "partner=p50" },
     );
 
-    await screen.findByLabelText("Activity note");
+    typeInto(await screen.findByLabelText("Activity note"), "Called");
 
     step = "missed";
-    later(STALE_AFTER);
-    await comeBack();
-    await screen.findByText(OUTDATED);
-    expect(listed()?.split(" ")).not.toContain("p50");
-    expect(document.body.textContent).toContain("Partner 50");
+    await readAgain();
+    await screen.findByText(NOT_READ);
+    expect(listed()).toBe("");
+    expect(document.body.textContent).not.toContain("Partner 50");
 
-    step = "refused";
-    press("Retry");
-    await waitFor(() => expect(listed()).toBe(""));
+    step = "calm";
+    press("Try again");
+    await waitFor(() => expect(shownLists.at(-1)).toHaveLength(100));
+    expect(document.body.textContent).toContain("Partner 50");
+    expect(
+      screen.getByLabelText<HTMLTextAreaElement>("Activity note").value,
+    ).toBe("Called");
+  });
+
+  it("keeps what was typed for the open partner, with its tab, through a failure and a good retry", async () => {
+    const row = { ...giver, own_partner: true, can_edit: true };
+    let failing = false;
+    await openPartners(() => (failing ? refused(503) : onePage([row])));
+    press("Open giver");
+    typeInto(await screen.findByLabelText("Activity note"), "Called");
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tasks" }));
+    const addTask = await screen.findByRole("button", { name: "Add task" });
     await waitFor(() =>
-      expect(document.body.textContent).not.toContain("Partner 50"),
+      expect(addTask.getAttribute("aria-disabled")).not.toBe("true"),
     );
-    expect(document.body.innerHTML).not.toContain("p50@example.test");
+    fireEvent.click(addTask);
+    typeInto(await screen.findByLabelText(/^Title/), "Send a card");
+
+    failing = true;
+    await readAgain();
+    await screen.findByText(NOT_READ);
+    expect(document.body.textContent).not.toContain("Grace Giver");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("tab", { name: "Tasks" })).toBeNull();
+
+    failing = false;
+    press("Try again");
+    await screen.findByRole("dialog");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Title/).value).toBe(
+      "Send a card",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("tab", { name: "Tasks" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+
+    const note =
+      await screen.findByLabelText<HTMLTextAreaElement>("Activity note");
+
+    expect(note.value).toBe("Called");
+  });
+
+  it("keeps the changes typed under Edit partner through a failure and a good retry", async () => {
+    const row = { ...giver, own_partner: true, can_edit: true };
+    let failing = false;
+    await openPartners(() => (failing ? refused(503) : onePage([row])));
+    press("Open giver");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Partner actions" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Edit partner" }),
+    );
+    typeInto(await screen.findByLabelText("Spouse"), "Sam");
+
+    failing = true;
+    await readAgain();
+    await screen.findByText(NOT_READ);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.body.textContent).not.toContain("Grace Giver");
+
+    failing = false;
+    press("Try again");
+    await screen.findByRole("dialog");
+    expect(screen.getByLabelText<HTMLInputElement>("Spouse").value).toBe("Sam");
+  });
+
+  it("keeps the pages that were read when the next one fails, until a refresh fails too", async () => {
+    let refreshing: Promise<Answer> | null = null;
+
+    const read = await openPartners((offset) => {
+      if (offset === 50) {
+        return refused(503);
+      }
+
+      return refreshing ?? pageOf(people, "same", offset);
+    });
+
+    const shown = listed();
+    press("More");
+    await screen.findByText("Couldn’t load more partners");
+    expect(listed()).toBe(shown);
+    expect(read).toHaveBeenCalledTimes(5);
+
+    const refresh = Promise.withResolvers<Answer>();
+    refreshing = refresh.promise;
+    await readAgain();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(6));
+    expect(listed()).toBe(shown);
+    expect(screen.queryByText(NOT_READ)).toBeNull();
+
+    refreshing = Promise.resolve(refused(503));
+    refresh.resolve(refused(503));
+    await screen.findByText(NOT_READ);
+    expect(listed()).toBe("");
+    expect(document.body.textContent).not.toContain(NAME);
+  });
+
+  it("shows nobody from a lost connection until a read succeeds, also when another read takes its place", async () => {
+    const pending: PromiseWithResolvers<Answer>[] = [];
+    let loaded = false;
+
+    const read = await openPartners(() => {
+      if (!loaded) {
+        loaded = true;
+
+        return onePage([giver]);
+      }
+
+      const answer = Promise.withResolvers<Answer>();
+      pending.push(answer);
+
+      return answer.promise;
+    });
+
+    act(() => onlineManager.setOnline(false));
+    await readAgain();
+    await screen.findByText(NOT_READ);
+    expect(listed()).toBe("");
+    expect(read).toHaveBeenCalledOnce();
+
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(pending).toHaveLength(1));
+    expect(listed()).toBe("");
+    await act(async () => {
+      getQueryClient()
+        .invalidateQueries({ queryKey: ["donors"] })
+        .catch(() => undefined);
+    });
+    await waitFor(() => expect(pending).toHaveLength(2));
+    expect(listed()).toBe("");
+    expect(document.body.textContent).not.toContain("Grace Giver");
+
+    await act(async () => pending[1]?.resolve(onePage([giver])));
+    await waitFor(() => expect(listed()).toBe("giver"));
+    expect(screen.queryByText(NOT_READ)).toBeNull();
   });
 });
 

@@ -42,7 +42,7 @@ type DonorsPageViewModel = {
   status: {
     isLoading: boolean;
     error: string | null;
-    outdatedAfter: "refresh" | "load-more" | null;
+    loadMoreFailed: boolean;
     isFetching: boolean;
     notSetUp: boolean;
     unavailable: boolean;
@@ -57,6 +57,7 @@ type DonorsPageViewModel = {
     all: Donor[];
     filtered: Donor[];
     selected: Donor | null;
+    held: Donor | null;
     selectionRevision: number;
     selectById: (id: string) => void;
     clearSelection: () => void;
@@ -226,18 +227,14 @@ function useDonorsPageView(): DonorsPageViewModel {
       ? donorsQuery.pageCount + 1
       : null;
 
-  const rosterOutdated =
-    Boolean(donorsQuery.refreshError) || donorsQuery.isRefreshPaused;
+  const { isOutdated, loadMoreFailed } = donorsQuery;
+  const canReadOn = !isOutdated && !loadMoreFailed;
 
   React.useEffect(() => {
-    if (
-      nextPageToRestore !== null &&
-      !donorsQuery.isFetching &&
-      !rosterOutdated
-    ) {
+    if (nextPageToRestore !== null && !donorsQuery.isFetching && canReadOn) {
       loadMore({ cancelRefetch: false }).catch(() => undefined);
     }
-  }, [nextPageToRestore, donorsQuery.isFetching, rosterOutdated, loadMore]);
+  }, [nextPageToRestore, donorsQuery.isFetching, canReadOn, loadMore]);
 
   if (
     firstReadRefused &&
@@ -282,11 +279,6 @@ function useDonorsPageView(): DonorsPageViewModel {
   const donors = React.useMemo(() => rows.map(toPartnerSafeDonor), [rows]);
 
   const error = donorsQuery.error ? donorsQuery.error.message : null;
-  let outdatedAfter: DonorsPageViewModel["status"]["outdatedAfter"] = null;
-
-  if (rosterOutdated) {
-    outdatedAfter = donorsQuery.isLoadMoreError ? "load-more" : "refresh";
-  }
 
   const handleRefreshDonors = React.useCallback(async () => {
     await Promise.all([
@@ -341,17 +333,19 @@ function useDonorsPageView(): DonorsPageViewModel {
     setLastRead(openDonor);
   }
 
-  const selectedDonor = openDonor?.donor ?? null;
+  const openPartner = openDonor?.donor ?? null;
+  const selectedDonor = isOutdated ? null : openPartner;
+  const hidesPartner = notSetUp || isOutdated;
 
   const updateAccess = usePartnerUpdateAccess({
-    partner: selectedDonor,
+    partner: openPartner,
     beginChange: donorsQuery.beginUpdateRemoval,
     onNotSetUp: refusedNotSetUp,
   });
 
   const sessionDonorId =
-    selectedDonor && !getActivityUnavailableReason(selectedDonor)
-      ? selectedDonor.id
+    openPartner && !getActivityUnavailableReason(openPartner)
+      ? openPartner.id
       : null;
 
   const isOpenFor = (donorId: string | null) =>
@@ -543,7 +537,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     status: {
       isLoading,
       error,
-      outdatedAfter,
+      loadMoreFailed,
       isFetching: donorsQuery.isFetching,
       notSetUp,
       unavailable: !authLoading && !profile?.id,
@@ -558,10 +552,11 @@ function useDonorsPageView(): DonorsPageViewModel {
       all: donors,
       filtered: filteredDonors,
       selected: selectedDonor,
+      held: isOutdated ? openPartner : null,
       selectionRevision: selection.revision,
       selectById: selectDonorById,
       clearSelection: clearSelectedDonor,
-      hasMore: donorsQuery.hasMore,
+      hasMore: donorsQuery.hasMore && !isOutdated,
       pageCount: donorsQuery.pageCount,
       isLoadingMore: donorsQuery.isLoadingMore,
       listChanged: donorsQuery.listChanged,
@@ -582,7 +577,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       toggleSortAsc,
     },
     noteComposer: {
-      isOpen: (activeNote?.open ?? false) && !notSetUp,
+      isOpen: (activeNote?.open ?? false) && !hidesPartner,
       isSaving: isSavingNote,
       noteInput: activeNote?.text ?? "",
       activityType: activeNote?.activityType ?? "note",
@@ -593,13 +588,13 @@ function useDonorsPageView(): DonorsPageViewModel {
       save: handleAddNote,
     },
     editDialog: {
-      isOpen: isOpenFor(editDialogFor) && !notSetUp,
+      isOpen: isOpenFor(editDialogFor) && !hidesPartner,
       open: openEditDialog,
       close: closeEditDialog,
     },
     updateAccess: {
       ...updateAccess,
-      isOpen: updateAccess.isOpen && !notSetUp,
+      isOpen: updateAccess.isOpen && !hidesPartner,
     },
     actions: {
       refreshDonors: handleRefreshDonors,

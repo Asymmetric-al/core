@@ -29,8 +29,8 @@ export function PartnerLink({
   const partnerId = searchParams.get("partner");
   const { donors } = view;
   const { all, hasMore, isLoadingMore, listChanged } = donors;
-  const { isFetching, isLoading, error, outdatedAfter, notSetUp } = view.status;
-  const failed = Boolean(error) || outdatedAfter !== null;
+  const { isFetching, isLoading, notSetUp } = view.status;
+  const failed = Boolean(view.status.error) || view.status.loadMoreFailed;
   const loadedIds = React.useMemo(() => all.map((donor) => donor.id), [all]);
 
   const step =

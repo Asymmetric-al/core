@@ -683,7 +683,7 @@ function DonorDetailCard({
   children: React.ReactNode;
 }) {
   const { donors } = useDonorsPageViewFields();
-  const leaving = donors.selected !== donor;
+  const leaving = (donors.selected ?? donors.held) !== donor;
 
   if (leaving && !donors.all.includes(donor)) {
     return null;
@@ -699,7 +699,8 @@ function DonorDetailCard({
 export function DonorsPageDetail() {
   const view = useDonorsPageViewFields();
   const { profile } = view;
-  const { selected: selectedDonor, clearSelection } = view.donors;
+  const { selected: selectedDonor, held, clearSelection } = view.donors;
+  const openPartner = selectedDonor ?? held;
   const { activeTab, setActiveTab } = view.tabs;
   const { noteComposer, editDialog } = view;
   const { refreshDonors } = view.actions;
@@ -752,38 +753,48 @@ export function DonorsPageDetail() {
         !selectedDonor && "max-lg:hidden",
       )}
     >
+      {held ? (
+        <DonorDetailEmpty
+          profile={profile}
+          refreshDonors={refreshDonors}
+          onNotSetUp={view.status.refusedNotSetUp}
+        />
+      ) : null}
       <AnimatePresence mode="wait" initial={false}>
-        {selectedDonor ? (
+        {openPartner ? (
           <motion.div
-            key={selectedDonor.id}
+            key={openPartner.id}
+            hidden={!selectedDonor}
             initial={slideInRight.initial}
             animate={slideInRight.animate}
             exit={slideInRight.exit}
             transition={smoothTransition}
             className="@container/partner h-full"
           >
-            <DonorDetailCard donor={selectedDonor}>
-              <div className="p-4 @sm/partner:p-6 border-b border-border bg-card shrink-0">
-                <div className="flex flex-col @2xl/partner:flex-row items-start justify-between gap-4">
-                  <DonorDetailIdentity
-                    backButtonRef={backButtonRef}
-                    clearSelection={clearSelection}
-                    selectedDonor={selectedDonor}
-                  />
-                  <DonorDetailActions
-                    callHref={callHref}
-                    emailHref={emailHref}
-                    noteComposer={noteComposer}
-                    editDialog={editDialog}
-                    updateAccess={view.updateAccess}
-                    selectedDonor={selectedDonor}
-                  />
+            <DonorDetailCard donor={openPartner}>
+              {selectedDonor ? (
+                <div className="p-4 @sm/partner:p-6 border-b border-border bg-card shrink-0">
+                  <div className="flex flex-col @2xl/partner:flex-row items-start justify-between gap-4">
+                    <DonorDetailIdentity
+                      backButtonRef={backButtonRef}
+                      clearSelection={clearSelection}
+                      selectedDonor={selectedDonor}
+                    />
+                    <DonorDetailActions
+                      callHref={callHref}
+                      emailHref={emailHref}
+                      noteComposer={noteComposer}
+                      editDialog={editDialog}
+                      updateAccess={view.updateAccess}
+                      selectedDonor={selectedDonor}
+                    />
+                  </div>
+
+                  <DonorDetailStats selectedDonor={selectedDonor} />
+
+                  <DonorDetailTags selectedDonor={selectedDonor} />
                 </div>
-
-                <DonorDetailStats selectedDonor={selectedDonor} />
-
-                <DonorDetailTags selectedDonor={selectedDonor} />
-              </div>
+              ) : null}
 
               <Tabs
                 value={activeTab}
@@ -792,7 +803,7 @@ export function DonorsPageDetail() {
               >
                 <DonorDetailTabRail
                   activeTab={activeTab}
-                  label={`${selectedDonor.name} details`}
+                  label={`${selectedDonor?.name ?? "Partner"} details`}
                 />
 
                 <ScrollArea className="flex-1 min-h-0">
@@ -801,21 +812,23 @@ export function DonorsPageDetail() {
                       value="overview"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailOverview donor={selectedDonor} />
+                      {selectedDonor ? (
+                        <DonorsPageDetailOverview donor={selectedDonor} />
+                      ) : null}
                     </TabsContent>
 
                     <TabsContent
                       value="tasks"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      {selectedDonor.own_partner === false ? (
+                      {openPartner.own_partner === false ? (
                         <TasksUnavailable />
                       ) : (
                         <DonorTasks
-                          donorId={selectedDonor.id}
-                          donorName={selectedDonor.name}
+                          donorId={openPartner.id}
+                          donorName={selectedDonor?.name ?? "this partner"}
                           onNotSetUp={view.status.refusedNotSetUp}
-                          paused={view.status.notSetUp}
+                          paused={view.status.notSetUp || !selectedDonor}
                         />
                       )}
                     </TabsContent>
@@ -824,18 +837,24 @@ export function DonorsPageDetail() {
                       value="contact"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailContact donor={selectedDonor} />
+                      {selectedDonor ? (
+                        <DonorsPageDetailContact donor={selectedDonor} />
+                      ) : null}
                     </TabsContent>
 
                     <TabsContent
                       value="recurring"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailRecurring donor={selectedDonor} />
+                      {selectedDonor ? (
+                        <DonorsPageDetailRecurring donor={selectedDonor} />
+                      ) : null}
                     </TabsContent>
 
                     <TabsContent value="giving" className="mt-0">
-                      <DonorsPageDetailGiving donor={selectedDonor} />
+                      {selectedDonor ? (
+                        <DonorsPageDetailGiving donor={selectedDonor} />
+                      ) : null}
                     </TabsContent>
                   </div>
                 </ScrollArea>

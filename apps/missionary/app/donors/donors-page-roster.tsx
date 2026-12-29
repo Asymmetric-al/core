@@ -415,8 +415,6 @@ function rosterHeading(from: HTMLElement | null) {
 
 function DonorRosterResultsView({
   error,
-  outdated,
-  retrying,
   retryRoster,
   isLoading,
   filteredDonors,
@@ -431,8 +429,6 @@ function DonorRosterResultsView({
   retryRef,
 }: {
   error: ReturnType<typeof useDonorsPageViewFields>["status"]["error"];
-  outdated: boolean;
-  retrying: boolean;
   retryRoster: ReturnType<
     typeof useDonorsPageViewFields
   >["actions"]["retryRoster"];
@@ -462,8 +458,6 @@ function DonorRosterResultsView({
     onRetry: retryRoster,
     landing: rosterHeading,
   });
-
-  const noticeView = useFocusHandoff((from) => focusOn(rosterHeading(from)));
 
   let resultsContent: React.ReactNode;
 
@@ -535,28 +529,7 @@ function DonorRosterResultsView({
     );
   }
 
-  return (
-    <>
-      {outdated ? (
-        <div ref={noticeView}>
-          <DataGridRefreshNotice
-            error={{
-              title: "Couldn’t refresh your partners",
-              message:
-                "These are the partners loaded last. The list may be out of date.",
-              onRetry: () => {
-                if (!retrying) {
-                  retryRoster().catch(() => undefined);
-                }
-              },
-              retryLabel: retrying ? "Trying again…" : "Retry",
-            }}
-          />
-        </div>
-      ) : null}
-      <div className="flex-1 min-h-0">{resultsContent}</div>
-    </>
-  );
+  return <div className="flex-1 min-h-0">{resultsContent}</div>;
 }
 
 const DonorRosterResults = React.memo(DonorRosterResultsView);
@@ -693,21 +666,20 @@ function useLoadMoreFocus({
 function DonorRosterLoadMore({
   hasMoreDonors,
   error,
-  outdatedAfter,
+  loadMoreFailed,
   isFetching,
   isLoading,
   loadMoreDonors,
   isLoadingMoreDonors,
   listChanged,
   buttonRef,
+  loadRetryRef,
 }: {
   hasMoreDonors: ReturnType<
     typeof useDonorsPageViewFields
   >["donors"]["hasMore"];
   error: ReturnType<typeof useDonorsPageViewFields>["status"]["error"];
-  outdatedAfter: ReturnType<
-    typeof useDonorsPageViewFields
-  >["status"]["outdatedAfter"];
+  loadMoreFailed: boolean;
   isFetching: boolean;
   isLoading: ReturnType<typeof useDonorsPageViewFields>["status"]["isLoading"];
   loadMoreDonors: () => void;
@@ -718,17 +690,22 @@ function DonorRosterLoadMore({
     typeof useDonorsPageViewFields
   >["donors"]["listChanged"];
   buttonRef: React.RefObject<HTMLButtonElement | null>;
+  loadRetryRef: React.RefObject<HTMLButtonElement | null>;
 }) {
   const listChangedId = React.useId();
   const idleLabel = listChanged ? "Load the list again" : "Load more partners";
 
   const noticeView = useFocusHandoff(() => focusOn(buttonRef.current));
+  const loadMoreView = useFocusHandoff(() => focusOn(loadRetryRef.current));
 
   return (
     hasMoreDonors &&
     !error &&
     !isLoading && (
-      <div className="flex shrink-0 flex-col gap-3 border-t border-border p-3">
+      <div
+        ref={loadMoreView}
+        className="flex shrink-0 flex-col gap-3 border-t border-border p-3"
+      >
         {listChanged ? (
           <p
             id={listChangedId}
@@ -739,7 +716,7 @@ function DonorRosterLoadMore({
             here.
           </p>
         ) : null}
-        {outdatedAfter === "load-more" ? (
+        {loadMoreFailed ? (
           <div ref={noticeView}>
             <DataGridRefreshNotice
               className="px-0"
@@ -759,9 +736,7 @@ function DonorRosterLoadMore({
           size="sm"
           onClick={loadMoreDonors}
           aria-describedby={listChanged ? listChangedId : undefined}
-          disabled={
-            isFetching || isLoadingMoreDonors || outdatedAfter === "refresh"
-          }
+          disabled={isFetching || isLoadingMoreDonors}
           focusableWhenDisabled
           className="w-full"
         >
@@ -781,7 +756,7 @@ function DonorRosterLoadMore({
 
 export function DonorsPageRoster() {
   const view = useDonorsPageViewFields();
-  const { isLoading, error, outdatedAfter, isFetching } = view.status;
+  const { isLoading, error, loadMoreFailed, isFetching } = view.status;
 
   const {
     all: allDonors,
@@ -927,8 +902,6 @@ export function DonorsPageRoster() {
         <RosterOpenPartnerContext.Provider value={rosterOpenPartner}>
           <DonorRosterResults
             error={error}
-            outdated={outdatedAfter === "refresh"}
-            retrying={isFetching}
             retryRoster={retryRoster}
             isLoading={isLoading}
             filteredDonors={filteredDonors}
@@ -946,13 +919,14 @@ export function DonorsPageRoster() {
         <DonorRosterLoadMore
           hasMoreDonors={hasMoreDonors}
           error={error}
-          outdatedAfter={outdatedAfter}
+          loadMoreFailed={loadMoreFailed}
           isFetching={isFetching}
           isLoading={isLoading}
           loadMoreDonors={loadMore}
           isLoadingMoreDonors={isLoadingMoreDonors}
           listChanged={listChanged}
           buttonRef={loadMoreRef}
+          loadRetryRef={loadRetryRef}
         />
       </Card>
     </div>

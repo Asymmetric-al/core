@@ -185,6 +185,30 @@ function answer(status: number, body: unknown, removed?: boolean) {
   });
 }
 
+function holdReads() {
+  const held = Promise.withResolvers<number>();
+  mocks.read.mockImplementation(async () => {
+    const status = await held.promise;
+
+    return new Response(null, { status });
+  });
+
+  return {
+    fail: (status = 503) => act(async () => held.resolve(status)),
+  };
+}
+
+function shownPartners() {
+  return screen.queryAllByRole("button", { name: "Partner actions" });
+}
+
+async function expectNobodyShown() {
+  await waitFor(() => expect(shownPartners()).toHaveLength(0));
+  expect(document.body.textContent).not.toMatch(/Partner (One|Two|Three)/);
+  expect(document.body.innerHTML).not.toContain("partner@example.test");
+  expect(screen.queryByText(STANDING)).toBeNull();
+}
+
 async function startChange(action: "remove" | "restore") {
   if (action === "restore") {
     const { menu } = await openMenu();
@@ -377,45 +401,63 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     },
   );
 
-  it("shows the saved removal and restore when each partner list refresh fails", async () => {
-    answer(200, { ok: true }, true);
-    answer(200, { ok: true }, false);
-    await renderPage();
-    mocks.read.mockReturnValueOnce(new Response(null, { status: 500 }));
-    await startChange("remove");
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  it.each([
+    {
+      action: "remove",
+      said: "This partner is removed from your partners-only updates",
+    },
+    { action: "restore", said: "This partner is no longer removed" },
+  ] as const)(
+    "shows the saved $action while the list is read again, and names nobody once that read fails",
+    async ({ action, said }) => {
+      const success = vi.spyOn(toast, "success");
+      const removed = action === "remove";
+      mocks.rows[0] = donor({ updates_removed: !removed });
+      answer(200, { ok: true }, removed);
+      const { client } = await renderPage();
+      const reads = holdReads();
+      await startChange(action);
+      await waitFor(() =>
+        expect(screen.queryAllByText(STANDING)).toHaveLength(removed ? 1 : 0),
+      );
+      expect(mocks.read).toHaveBeenCalledTimes(2);
+      expect(shownPartners()).toHaveLength(1);
+      expect(success).not.toHaveBeenCalled();
 
-    expect(mocks.read).toHaveBeenCalledTimes(2);
-    await expect(screen.findByText(STANDING)).resolves.toBeDefined();
-    mocks.read.mockReturnValueOnce(new Response(null, { status: 500 }));
-    await startChange("restore");
-    await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(3));
-    await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
-    const restored = await openMenu();
+      await reads.fail();
+      await expectNobodyShown();
+      expect(success).toHaveBeenCalledExactlyOnceWith(said);
 
-    expect(
-      within(restored.menu).getByRole("menuitem", { name: REMOVE }),
-    ).toBeDefined();
-  });
+      mocks.read.mockImplementation((rows) => Response.json({ donors: rows }));
+      await act(() => client.refetchQueries({ queryKey: ["donors"] }));
+      const { menu } = await openMenu();
+      expect(
+        within(menu).getByRole("menuitem", {
+          name: removed ? LET_BACK : REMOVE,
+        }),
+      ).toBeDefined();
+    },
+  );
 
-  it("keeps the roster warning after restoring access until fresh partners arrive", async () => {
+  it("shows nobody after a failed read, also after a change that was still being saved, until fresh partners arrive", async () => {
+    const save = Promise.withResolvers<Response>();
     const refresh = Promise.withResolvers<Response>();
     mocks.rows[0] = donor({ updates_removed: true });
+    mocks.transport.mockReturnValueOnce(save.promise);
     const { client } = await renderPage(() => refresh.promise);
+    await startChange("restore");
     mocks.read.mockReturnValueOnce(new Response(null, { status: 500 }));
     await act(async () => {
       await client.refetchQueries({ queryKey: ["donors"] });
     });
     const warning = await screen.findByRole("alert");
     expect(warning.textContent).toContain("partners");
-    expect(screen.getByText(STANDING)).toBeDefined();
+    await expectNobodyShown();
 
     mocks.read.mockReturnValueOnce(refresh.promise);
-    answer(200, { ok: true }, false);
-    await startChange("restore");
-    await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+    await act(async () => save.resolve(Response.json({ ok: true })));
     expect(mocks.read).toHaveBeenCalledTimes(3);
-    expect(screen.getByRole("heading", { name: "Partner One" })).toBeDefined();
+    await expectNobodyShown();
     expect(screen.queryAllByRole("alert")).toHaveLength(1);
 
     await act(async () => {
@@ -457,15 +499,22 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
         recheck.resolve(Response.json({ donors: [updated] }, { status })),
       );
       await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-      const name = status === 200 ? "Updated Partner" : "Partner One";
-      await screen.findByRole("heading", { name });
-      expect(screen.getByText(STANDING)).toBeDefined();
-      const { menu } = await openMenu();
-      expect(
-        within(menu).getByRole("menuitem", { name: LET_BACK }),
-      ).toBeDefined();
+
+      const read = status === 200;
+      await (read
+        ? screen.findByRole("heading", { name: "Updated Partner" })
+        : expectNobodyShown());
+      expect(screen.queryAllByText(STANDING)).toHaveLength(read ? 1 : 0);
+
+      const offered = read
+        ? within((await openMenu()).menu).queryAllByRole("menuitem", {
+            name: LET_BACK,
+          })
+        : [];
+
+      expect(offered).toHaveLength(read ? 1 : 0);
       expect(success).toHaveBeenCalledExactlyOnceWith(
-        "Partner One is removed from your partners-only updates",
+        `${read ? "Partner One" : "This partner"} is removed from your partners-only updates`,
       );
     },
   );
@@ -512,7 +561,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     { first: "restore", observed: null, notice: UNKNOWN, action: REMOVE },
     { first: "remove", observed: null, notice: UNKNOWN, action: REMOVE },
   ] as const)(
-    "keeps the recovered standing ($observed) and pledge when an older $first answers and its read fails",
+    "keeps the recovered standing ($observed) and pledge when an older $first answers, until its read fails",
     async ({ first, observed, notice, action }) => {
       const success = vi.spyOn(toast, "success");
       const check = Promise.withResolvers<Response>();
@@ -555,14 +604,14 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       expect(mocks.read).toHaveBeenCalledTimes(4);
       expect(screen.getByRole("heading", { name: "$42.35" })).toBeDefined();
       expect(screen.getByText(notice)).toBeDefined();
-      await act(async () => check.resolve(new Response(null, { status: 503 })));
-      await screen.findByRole("alert");
-      expect(screen.getByRole("heading", { name: "$42.35" })).toBeDefined();
-      expect(screen.getByText(notice)).toBeDefined();
       const { menu } = await openMenu();
       expect(
         within(menu).getByRole("menuitem", { name: action }),
       ).toBeDefined();
+      await act(async () => check.resolve(new Response(null, { status: 503 })));
+      await screen.findByRole("alert");
+      await expectNobodyShown();
+      expect(document.body.textContent).not.toContain("$42.35");
       expect(success).not.toHaveBeenCalled();
     },
   );
@@ -619,7 +668,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     { action: "remove", status: 503, initialReads: 1 },
     { action: "remove", status: 503, initialReads: 2 },
   ] as const)(
-    "shows the original $action result after $initialReads reads when the retry returns $status and refreshes fail",
+    "shows the original $action result after $initialReads reads when the retry returns $status, until the refresh fails",
     async ({ action, status, initialReads }) => {
       const success = vi.spyOn(toast, "success");
       const error = vi.spyOn(toast, "error");
@@ -637,7 +686,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
 
       await openPartners();
       expect(mocks.read).toHaveBeenCalledTimes(initialReads);
-      mocks.read.mockReturnValue(new Response(null, { status: 503 }));
+      const reads = holdReads();
       answer(status, { error: "Retry failed" });
       await startChange(action);
 
@@ -666,6 +715,10 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
           name: removed ? LET_BACK : REMOVE,
         }),
       ).toBeDefined();
+
+      await reads.fail();
+      await expectNobodyShown();
+      expect(success).not.toHaveBeenCalled();
     },
   );
 
@@ -713,13 +766,12 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       await waitFor(() => expect(more.isConnected).toBe(false));
       expect(nextPage).toHaveBeenCalledOnce();
       expect(mocks.read).toHaveBeenCalledTimes(reads);
-      mocks.read.mockReturnValueOnce(new Response(null, { status: 503 }));
+      const held = holdReads();
       await act(async () => original.resolve(Response.json({ ok: true })));
-      await screen.findByRole("alert");
       expect(mocks.read).toHaveBeenCalledTimes(reads + 1);
       expect(mocks.transport).toHaveBeenCalledTimes(2);
       expect(success).not.toHaveBeenCalled();
-      expect(screen.getByText(notice)).toBeDefined();
+      await screen.findByText(notice);
       const { menu } = await openMenu();
       expect(
         within(menu).getByRole("menuitem", { name: action }),
@@ -729,6 +781,10 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
           name: action === LET_BACK ? REMOVE : LET_BACK,
         }),
       ).toBeNull();
+
+      await held.fail();
+      await screen.findByRole("alert");
+      await expectNobodyShown();
     },
   );
 
@@ -758,7 +814,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     await screen.findByText(STANDING);
   });
 
-  it("keeps both partners' successful restores across remounts when reads fail", async () => {
+  it("keeps both partners' successful restores across remounts until the read fails", async () => {
     const first = Promise.withResolvers<Response>();
     mocks.rows = mocks.rows.map((row) => ({ ...row, updates_removed: true }));
     mocks.transport.mockReturnValueOnce(first.promise);
@@ -770,9 +826,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       screen.getByRole("button", { name: "Select second partner" }),
     );
     await screen.findByRole("heading", { name: "Partner Two" });
-    mocks.read
-      .mockReturnValueOnce(new Response(null, { status: 503 }))
-      .mockReturnValueOnce(new Response(null, { status: 503 }));
+    const reads = holdReads();
     answer(200, { ok: true });
     await startChange("restore");
     await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
@@ -789,6 +843,8 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     fireEvent.click(screen.getByRole("button", { name: "Select partner" }));
     await screen.findByRole("heading", { name: "Partner One" });
     expect(screen.queryByText(STANDING)).toBeNull();
+    await reads.fail();
+    await expectNobodyShown();
   });
 
   it("does not apply an old save to a replacement roster with the same key", async () => {
@@ -880,7 +936,12 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     );
   });
 
-  async function reconnectAfterRemoval(response: Response) {
+  async function reconnectAfterChange(
+    response: Response,
+    action: "remove" | "restore" = "remove",
+  ) {
+    const removed = action === "remove";
+    mocks.rows[0] = donor({ updates_removed: !removed });
     const client = getQueryClient();
     const key = ["donors", "missionary", "missionary-1", "redacted"];
     const defaults = client.getQueryDefaults(key);
@@ -894,7 +955,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       .mockReturnValueOnce(refresh.promise)
       .mockReturnValueOnce(response);
     answer(200, { ok: true });
-    await startChange("remove");
+    await startChange(action);
     await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(2));
     act(() => onlineManager.setOnline(false));
     await act(async () => refresh.resolve(new Response(null, { status: 503 })));
@@ -903,13 +964,13 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       { timeout: 3000 },
     );
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(screen.getByText(STANDING)).toBeDefined();
-    expect(success).not.toHaveBeenCalled();
-    const { menu } = await openMenu();
-    const restore = within(menu).getByRole("menuitem", { name: LET_BACK });
-    expect(restore.getAttribute("aria-disabled")).not.toBe("true");
-    fireEvent.keyDown(restore, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await expectNobodyShown();
+    await waitFor(() => expect(success).toHaveBeenCalledOnce());
+    expect(success).toHaveBeenCalledWith(
+      removed
+        ? "This partner is removed from your partners-only updates"
+        : "This partner is no longer removed",
+    );
 
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(3));
@@ -918,8 +979,8 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     return { client, key, success };
   }
 
-  it("releases the saved removal while the refresh waits offline and follows a contrary read on reconnect", async () => {
-    const { success } = await reconnectAfterRemoval(
+  it("reports the saved removal without a name while the refresh waits offline, and follows a contrary read on reconnect", async () => {
+    const { success } = await reconnectAfterChange(
       Response.json({ donors: [donor({ name: "Checked Partner" })] }),
     );
 
@@ -927,11 +988,24 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     expect(screen.queryByText(STANDING)).toBeNull();
     const { menu } = await openMenu();
     expect(within(menu).getByRole("menuitem", { name: REMOVE })).toBeDefined();
-    expect(success).not.toHaveBeenCalled();
+    expect(success).toHaveBeenCalledOnce();
   });
 
-  it("releases the saved removal while the refresh waits offline and respects a 403 on reconnect", async () => {
-    const { client, key, success } = await reconnectAfterRemoval(
+  it("reports the saved restore without a name while the refresh waits offline, and names the partner again on reconnect", async () => {
+    const { success } = await reconnectAfterChange(
+      Response.json({ donors: [donor({ name: "Checked Partner" })] }),
+      "restore",
+    );
+
+    await screen.findByRole("heading", { name: "Checked Partner" });
+    expect(screen.queryByText(STANDING)).toBeNull();
+    const { menu } = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: REMOVE })).toBeDefined();
+    expect(success).toHaveBeenCalledOnce();
+  });
+
+  it("reports the saved removal without a name while the refresh waits offline, and respects a 403 on reconnect", async () => {
+    const { client, key, success } = await reconnectAfterChange(
       new Response(null, { status: 403 }),
     );
 
@@ -942,10 +1016,10 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       ).toBeNull(),
     );
     expect(screen.queryByText(STANDING)).toBeNull();
-    expect(success).not.toHaveBeenCalled();
+    expect(success).toHaveBeenCalledOnce();
   });
 
-  it("keeps the roster warning through reconnect and remount until a fresh read replaces the interrupted one", async () => {
+  it("shows nobody through reconnect and remount until a fresh read replaces the interrupted one", async () => {
     const save = Promise.withResolvers<Response>();
     const resumed = Promise.withResolvers<Response>();
     const replacement = Promise.withResolvers<Response>();
@@ -959,7 +1033,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     onTestFinished(() => onlineManager.setOnline(true));
     act(() => onlineManager.setOnline(false));
     await act(async () => save.resolve(Response.json({ ok: true })));
-    await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+    await expectNobodyShown();
     expect(mocks.read).toHaveBeenCalledOnce();
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(2));
@@ -981,8 +1055,8 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
         Response.json({ donors: [donor({ updates_removed: true })] }),
       ),
     );
-    expect(result.current.data[0]?.updates_removed).toBe(false);
-    expect(result.current.isRefreshPaused).toBe(true);
+    expect(result.current.data).toEqual([]);
+    expect(result.current.isOutdated).toBe(true);
     await act(async () =>
       replacement.resolve(
         Response.json({ donors: [donor({ name: "Fresh Partner" })] }),
@@ -991,7 +1065,7 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     await waitFor(() =>
       expect(result.current.data[0]?.name).toBe("Fresh Partner"),
     );
-    expect(result.current.isRefreshPaused).toBe(false);
+    expect(result.current.isOutdated).toBe(false);
   });
 
   it("keeps a saved removal ahead of a background read while Partners is closed", async () => {
@@ -1016,10 +1090,12 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       prior.resolve(Response.json({ donors: [donor()] }));
       await reading;
     });
-    mocks.read.mockReturnValueOnce(new Response(null, { status: 503 }));
+    const reads = holdReads();
     await openPartners();
     await screen.findByText(STANDING);
     expect(mocks.read).toHaveBeenCalledTimes(3);
+    await reads.fail();
+    await expectNobodyShown();
   });
 
   it.each([
@@ -1059,14 +1135,15 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
       expect(screen.queryAllByText(STANDING)).toHaveLength(removed ? 1 : 0);
       expect(nextPage.mock.calls[0]?.[0].signal?.aborted).toBe(true);
       expect(mocks.read).toHaveBeenCalledTimes(2);
-      await act(async () =>
-        refresh.resolve(new Response(null, { status: 500 })),
-      );
-      await screen.findByRole("button", { name: "Retry" });
       const { menu } = await openMenu();
       expect(
         within(menu).getByRole("menuitem", { name: action }),
       ).toBeDefined();
+      await act(async () =>
+        refresh.resolve(new Response(null, { status: 500 })),
+      );
+      await screen.findByRole("button", { name: "Try again" });
+      await expectNobodyShown();
     },
   );
 

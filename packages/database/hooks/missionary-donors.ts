@@ -19,6 +19,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { isFinalAnswer } from "../command-keys";
 import { runDetached } from "../detached";
+import { useInterruptedRead, wasReadInterrupted } from "../interrupted-read";
 import {
   isTransientLoadFailure,
   readKeptLoad,
@@ -240,7 +241,24 @@ const accessChangesByRoster = new WeakMap<
   Map<string, AccessChanges>
 >();
 
-const pausedRosterReads = new WeakMap<RosterQuery, number>();
+const nextPageFailures = new WeakSet<Error>();
+
+const CONNECTION_LOST =
+  "Your connection was lost. Your partners will be back once they can be loaded.";
+
+function readsNextPage(cached: RosterQuery) {
+  return cached.state.fetchMeta?.fetchMore?.direction === "forward";
+}
+
+function isRosterOutdated(cached: RosterQuery) {
+  const { error, fetchStatus } = cached.state;
+
+  return (
+    wasReadInterrupted(cached) ||
+    (fetchStatus === "paused" && !readsNextPage(cached)) ||
+    (error !== null && !readsNextPage(cached) && !nextPageFailures.has(error))
+  );
+}
 
 function newestAnswers(pages: MissionaryDonorRowsPage[] = []) {
   const newest = new Map<
@@ -351,8 +369,43 @@ export function useMissionaryDonorRows(
     }
   };
 
+  const roster = { queryKey, exact: true };
+
+  const findRoster = () =>
+    client.getQueryCache().find<MissionaryDonorRowsPage, Error, RosterData>({
+      queryKey: roster.queryKey,
+      exact: roster.exact,
+    });
+
   const kept = readKeptLoad(query);
-  const pages = kept.data?.pages;
+  const cachedRoster = kept.data ? findRoster() : undefined;
+
+  const isNextPage = cachedRoster !== undefined && readsNextPage(cachedRoster);
+
+  const wasInterrupted = useInterruptedRead(
+    cachedRoster,
+    query.isPaused && !isNextPage,
+  );
+
+  const isOutdated =
+    cachedRoster !== undefined && isRosterOutdated(cachedRoster);
+
+  const loadedPages = kept.data?.pages;
+  const pages = isOutdated ? undefined : loadedPages;
+
+  useEffect(() => {
+    if (query.isFetchNextPageError) {
+      nextPageFailures.add(query.error);
+    }
+  }, [query.isFetchNextPageError, query.error]);
+
+  let { loadError } = kept;
+
+  if (isOutdated) {
+    const cannotConnect = wasInterrupted || query.error instanceof TypeError;
+    loadError =
+      (cannotConnect ? null : query.error) ?? new Error(CONNECTION_LOST);
+  }
 
   const automaticRestarts = useRef(0);
   const [leftChanged, setLeftChanged] = useState<typeof pages>();
@@ -393,30 +446,6 @@ export function useMissionaryDonorRows(
     return { data: sameMark, leftOut: otherMark };
   }, [pages]);
 
-  const roster = { queryKey, exact: true };
-
-  const findRoster = () =>
-    client.getQueryCache().find<MissionaryDonorRowsPage, Error, RosterData>({
-      queryKey: roster.queryKey,
-      exact: roster.exact,
-    });
-
-  const refreshing =
-    kept.data !== undefined && (query.isPaused || query.isFetching)
-      ? findRoster()
-      : undefined;
-
-  useEffect(() => {
-    if (refreshing && query.isPaused) {
-      pausedRosterReads.set(refreshing, refreshing.state.dataUpdateCount);
-    }
-  }, [refreshing, query.isPaused]);
-
-  const interrupted =
-    refreshing !== undefined &&
-    (query.isPaused ||
-      pausedRosterReads.get(refreshing) === refreshing.state.dataUpdateCount);
-
   function setCachedUpdateRemoval(
     cached: RosterQuery,
     donorId: string,
@@ -444,6 +473,27 @@ export function useMissionaryDonorRows(
         })),
       },
     });
+  }
+
+  async function readAgainOrWait(cached: RosterQuery) {
+    let unsubscribe: (() => void) | undefined;
+
+    const waitsForConnection = new Promise<void>((resolve) => {
+      unsubscribe = client.getQueryCache().subscribe(() => {
+        if (cached.state.fetchStatus === "paused") {
+          resolve();
+        }
+      });
+    });
+
+    try {
+      await Promise.race([
+        client.invalidateQueries(roster),
+        waitsForConnection,
+      ]);
+    } finally {
+      unsubscribe?.();
+    }
   }
 
   function beginUpdateRemoval(donorId: string, removed: boolean) {
@@ -522,10 +572,14 @@ export function useMissionaryDonorRows(
           setCachedUpdateRemoval(cached, donorId, removed);
         }
 
-        await client.invalidateQueries(roster);
+        await readAgainOrWait(cached);
 
         if (attempt !== order.latestStarted || findRoster() !== cached) {
           return "none";
+        }
+
+        if (cached.state.data && isRosterOutdated(cached)) {
+          return "unnamed";
         }
 
         const current = findDonor(cached, donorId);
@@ -551,7 +605,7 @@ export function useMissionaryDonorRows(
 
   const loadMore = useCallback(
     async (fetchOptions?: FetchNextPageOptions) => {
-      if (settling) {
+      if (settling || isOutdated) {
         return;
       }
 
@@ -571,6 +625,7 @@ export function useMissionaryDonorRows(
       fetchNextPage,
       hasNextPage,
       isFetchingNextPage,
+      isOutdated,
       listChanged,
       refetch,
       settling,
@@ -580,8 +635,9 @@ export function useMissionaryDonorRows(
   return {
     data,
     leftOut,
-    pageCount: pages?.length ?? 0,
-    isSettled: !changed,
+    pageCount: loadedPages?.length ?? 0,
+    isOutdated,
+    isSettled: !changed && !isOutdated,
     hasMore: hasNextPage || changed,
     isLoadingMore:
       isFetchingNextPage || settling || (listChanged && query.isFetching),
@@ -594,15 +650,11 @@ export function useMissionaryDonorRows(
      * TanStack's `isLoading`, yet it has not answered.
      */
     isLoading: query.isLoading || (query.isPending && query.isPaused),
-    error: kept.loadError,
-    refreshError:
-      kept.refreshError ?? (interrupted ? query.failureReason : null),
-    isRefreshPaused: interrupted,
-    isLoadMoreError:
-      query.isFetchNextPageError ||
-      (interrupted &&
-        client.getQueryState(queryKey)?.fetchMeta?.fetchMore?.direction ===
-          "forward"),
+    error: loadError,
+    loadMoreFailed:
+      kept.data !== undefined &&
+      !isOutdated &&
+      (query.isError || (query.isPaused && isNextPage)),
     isFetching: query.isFetching,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch,
