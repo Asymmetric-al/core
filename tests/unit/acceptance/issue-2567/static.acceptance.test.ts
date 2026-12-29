@@ -12,7 +12,7 @@ test("#2567 uses the clean-file reader and existing review pages as the only cel
   expect(readers(/custody\s*\.\s*read\s*\(/u)).toEqual(["import-files.ts"]);
 
   const migration = readFileSync(
-    "supabase/migrations/20270357366643_al2567_plan_edits.sql",
+    "supabase/migrations/20270357366646_al2567_plan_edits.sql",
     "utf-8",
   );
 
