@@ -2,13 +2,18 @@ import { randomUUID } from "node:crypto";
 
 import type { JsonObject, RpcFunctionName } from "@asym/database/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { drain } from "../issue-2547/harness";
-import { change as changeSwitch, REGISTRY } from "../issue-2552/harness";
+import {
+  change as changeSwitch,
+  clientOf,
+  REGISTRY,
+} from "../issue-2552/harness";
 import {
   checkRows,
   MATCHES,
@@ -691,6 +696,61 @@ export function describeConfirm(
 
         await expect(pressConfirm(s, id)).resolves.toMatchObject({
           started: true,
+        });
+      });
+
+      it("checks again when a clean file differs from the digest in the reviewed plan", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const caller = s.caller();
+
+        const stored = await createImportRecords(
+          caller.client,
+          world.A,
+        ).readPlan(id, 1);
+
+        if (stored.outcome !== "found") {
+          throw new Error("The reviewed plan was not found");
+        }
+
+        const plan = z
+          .looseObject({ sourceDigest: z.string() })
+          .parse(JSON.parse(stored.content));
+
+        const sourceDigest = "b".repeat(64);
+
+        expect(plan.sourceDigest).not.toBe(sourceDigest);
+
+        const content = JSON.stringify({ ...plan, sourceDigest });
+
+        const client = clientOf(
+          async (actor, name, args) =>
+            name === "read_data_import_plan"
+              ? { data: { outcome: "found", content } }
+              : await world.backend(actor, name, args),
+          { staffOf: world.A },
+        );
+
+        const answer = await s.commands.confirm(
+          { ...caller, client },
+          { ...target(record), planRevision: 1 },
+        );
+
+        expect(answer).toMatchObject({
+          outcome: "recorded",
+          started: false,
+          import: { confirmed: false, check: { revision: 2 } },
+          job: { subject: { type: "import_plan" }, facts: { planRevision: 2 } },
+        });
+        await expect(world.outcomes(id)).resolves.toEqual([]);
+
+        if (answer.outcome === "refused") {
+          throw new Error(answer.code);
+        }
+
+        await checkEnds(s, answer);
+        await expect(view(s, id)).resolves.toMatchObject({
+          plan: { revision: 2 },
+          confirm: "Add 1 person",
         });
       });
 
