@@ -652,11 +652,14 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
   it("keeps active hits ahead of full archive pools and reserves exact contact matches", () =>
     seeded(async (id, search) => {
       await db.query(
-        `with added as (insert into parties(tenant_id,display_name,lifecycle_status)
-         select $1,'Oakwood',case when i<=150 then 'archived' else 'active' end from generate_series(1,300) i
+        `with added as (insert into parties(tenant_id,display_name,lifecycle_status,import_archived_at,updated_at)
+         select $1,'Oakwood',case when i between 2 and 150 then 'archived' else 'active' end,
+                case when i=1 then now() end,
+                case when i=1 then now()+interval '1 day' else now()-interval '1 day' end
+           from generate_series(1,300) i
          returning tenant_id,id)
-         insert into donors(tenant_id,party_id,email,phone)
-         select tenant_id,id,id||'oak@wood.co','188816399' from added`,
+         insert into donors(tenant_id,party_id,email,phone,updated_at)
+         select tenant_id,id,id||'oak@wood.co','188816399',now()-interval '1 day' from added`,
         [id.TA],
       );
       await db.query(
@@ -689,8 +692,13 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
   it("orders exact contacts, name starts, word starts, literal parts and similar spellings", () =>
     seeded(async (id, search) => {
       await db.query(
-        `update parties set display_name=case id when $1 then 'Supergwendolynson' when $2 then 'Gwendolxn' when $3 then 'Dear Gwendolyn' when $4 then 'Gwendolyn Taylor' else 'Gwendolyn West' end where tenant_id=$5`,
+        `update parties set display_name=case id when $1 then 'Supergwendolynson' when $2 then 'Gwendolxn' when $3 then 'Dear Gwendolyn' when $4 then 'Gwendolyn Taylor' else 'Gwendolyn West' end,
+         updated_at=case id when $2 then now()+interval '1 day' else now()-interval '1 day' end where tenant_id=$5`,
         [id.pDA, id.pDC, id.pD2, id.pMA, id.TA],
+      );
+      await db.query(
+        "update donors set updated_at=now()-interval '1 day' where tenant_id=$1",
+        [id.TA],
       );
       await db.query("update donors set email='gwendolyn' where id=$1", [
         id.dC,
@@ -817,6 +825,35 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
         [hidden],
       );
       await expect(search("Gwendlyn Hoffmann")).resolves.toEqual(hits);
+    }));
+
+  it("reserves word-start matches ahead of more than 128 newer substring matches", () =>
+    seeded(async (id, search) => {
+      await db.query(
+        `insert into parties(tenant_id,display_name,party_kind,party_kind_source,updated_at)
+         select $1,'Alphaquillson','person','staff',now()+interval '1 day' from generate_series(1,140)`,
+        [id.TA],
+      );
+      const wordStart = crypto.randomUUID();
+      await db.query(
+        `insert into parties(id,tenant_id,display_name,party_kind,party_kind_source,updated_at)
+         values ($1,$2,'North Quill','person','staff',now()-interval '1 day')`,
+        [wordStart, id.TA],
+      );
+
+      const hits = await search("Quill");
+      expect(hits[0]).toMatchObject({ party_id: wordStart });
+    }));
+
+  it("does not apply fuzzy matching to four-letter terms", () =>
+    seeded(async (id, search) => {
+      await db.query("update parties set display_name='Mark' where id=$1", [
+        id.pDA,
+      ]);
+
+      for (const reader of readers) {
+        await expect(search("Marq", reader)).resolves.toEqual([]);
+      }
     }));
 
   it("skips longer terms without trigrams but keeps pairs and mixed terms", () =>
