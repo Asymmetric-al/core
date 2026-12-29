@@ -189,6 +189,17 @@ describeLive("AL-570 recording a kind through the staff route", (stack) => {
           })
         ).status,
       ).toBe(403);
+      expect(
+        (
+          await post(
+            { partyIds: [], kind: "person" },
+            {
+              "x-asym-role-class": role,
+              "x-asym-assignment": membership,
+            },
+          )
+        ).status,
+      ).toBe(403);
     }
 
     expect(

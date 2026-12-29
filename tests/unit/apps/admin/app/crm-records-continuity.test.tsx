@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
+import { MCProvider } from "@asym/lib/mission-control/context";
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { hasUnsavedWork } from "@asym/database/unsaved-work";
@@ -108,7 +109,9 @@ function Workspace() {
         <SearchParamsContext.Provider value={searchParams}>
           <QueryProvider>
             <NuqsTestingAdapter searchParams={search}>
-              <CrmWorkspace />
+              <MCProvider>
+                <CrmWorkspace />
+              </MCProvider>
             </NuqsTestingAdapter>
           </QueryProvider>
         </SearchParamsContext.Provider>
@@ -186,6 +189,10 @@ const activePartyQuery = {
 const saveNote = vi.fn<() => Promise<Response>>();
 
 const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if (path === "/api/auth/session" && init.method === "GET") {
+    return Response.json({ user: { id: "crm-staff", email: null } });
+  }
+
   if (path === "/api/admin/crm/notes" && init.method === "POST") {
     return await saveNote();
   }

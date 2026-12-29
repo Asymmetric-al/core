@@ -21,6 +21,7 @@ export {
   useCrmParties,
   useCrmPartyFacets,
   useSetCrmPartyKind,
+  type PartyListQuery,
 } from "./admin-crm-parties";
 
 export {

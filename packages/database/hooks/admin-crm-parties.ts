@@ -4,8 +4,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { InfiniteData } from "@tanstack/react-query";
 import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
+import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
-import { useListLoadOptions } from "../load-failure";
+import { readRefusalKind, useListLoadOptions } from "../load-failure";
 import { readPartyKindAnswer } from "../types/crm-party-kind";
 import { jsonValueSchema } from "../types/json";
 import type { PartyKindRequest } from "../types/crm-party-kind";
@@ -97,6 +98,7 @@ export function useSetCrmPartyKind() {
 
   return useMutation({
     retry: false,
+    networkMode: "always",
     mutationFn: async ({
       input,
     }: {
@@ -129,6 +131,10 @@ export function useSetCrmPartyKind() {
 
       const queryKey = partyListKey(query);
 
+      const { queryHash: currentHash } = client.defaultQueryOptions({
+        queryKey,
+      });
+
       await client.cancelQueries({ queryKey, exact: true });
 
       const remaining = client.setQueryData<
@@ -146,15 +152,38 @@ export function useSetCrmPartyKind() {
       );
 
       await client.invalidateQueries({
-        queryKey: ADMIN_CRM_RECORDS_QUERY_KEY,
+        queryKey,
+        exact: true,
         refetchType: "none",
       });
 
+      runDetached(
+        client.invalidateQueries({
+          queryKey: ADMIN_CRM_RECORDS_QUERY_KEY,
+          predicate: (entry) => entry.queryHash !== currentHash,
+          refetchType: "active",
+        }),
+      );
+
       if (
-        remaining?.pages.at(-1)?.hasMore &&
-        remaining.pages.every((page) => !page.rows.length)
+        !remaining ||
+        remaining.pages.length === 0 ||
+        (remaining.pages.at(-1)?.hasMore &&
+          remaining.pages.every((page) => !page.rows.length))
       ) {
-        await client.refetchQueries({ queryKey, exact: true, type: "active" });
+        runDetached(
+          client.refetchQueries({ queryKey, exact: true, type: "active" }),
+        );
+      }
+    },
+    onError: (error) => {
+      if (error instanceof Error && readRefusalKind(error) === null) {
+        runDetached(
+          client.invalidateQueries({
+            queryKey: ADMIN_CRM_RECORDS_QUERY_KEY,
+            refetchType: "active",
+          }),
+        );
       }
     },
   });

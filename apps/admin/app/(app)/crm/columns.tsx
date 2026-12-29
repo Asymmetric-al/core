@@ -23,6 +23,7 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
+import { KindRowActions } from "./kind-selection";
 import { workersHref } from "@/features/mission-control/workers/worker-view";
 import {
   crmInitials,
@@ -235,6 +236,7 @@ export function PartyActions({
               Copy email
             </DropdownMenuItem>
           ) : null}
+          <KindRowActions row={row} />
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
