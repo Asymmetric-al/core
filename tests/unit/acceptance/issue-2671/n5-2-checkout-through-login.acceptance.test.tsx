@@ -9,6 +9,8 @@ import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { isValidElement, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubOpenGuestGiving } from "../../helpers/guest-giving-env";
+
 type CheckoutState = {
   user: { id: string; email: string } | null;
   userReads: number;
@@ -233,6 +235,7 @@ describe.each([
   "AL-2671 N5 part 2 PR 2, test 1: the gift is carried from an organization's website through sign-in to Core's checkout, with no domain row for Core (CORE_SERVE_UNDER_PATHS %s)",
   (_mode, value) => {
     beforeEach(() => {
+      stubOpenGuestGiving();
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("NEXT_PUBLIC_DONOR_URL", `https://${CORE}`);
       checkoutTransport();

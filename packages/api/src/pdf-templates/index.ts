@@ -42,7 +42,7 @@ const pdfTemplateMarginsSchema = z.object({
 });
 
 const pdfTemplateMutationSchema = z.object({
-  id: z.uuid().optional(),
+  id: z.guid().optional(),
   name: z.string().min(1, "Template name is required").max(160),
   description: z.string().max(1000).nullable().optional(),
   thumbnail: z.url().nullable().optional(),
@@ -57,8 +57,8 @@ const pdfTemplateMutationSchema = z.object({
   is_default: z.boolean().optional(),
   engine: pdfTemplateEngineSchema.optional(),
   native_schema_version: z.number().int().positive().nullable().optional(),
-  native_template_current_draft_version_id: z.uuid().nullable().optional(),
-  native_template_current_published_version_id: z.uuid().nullable().optional(),
+  native_template_current_draft_version_id: z.guid().nullable().optional(),
+  native_template_current_published_version_id: z.guid().nullable().optional(),
   legacy_unlayer_project_id: z.string().max(160).nullable().optional(),
   migration_status: pdfTemplateMigrationStatusSchema.optional(),
   migration_report: jsonRecordSchema.optional(),
@@ -69,7 +69,7 @@ const pdfTemplatePatchSchema = pdfTemplateMutationSchema.partial().extend({
   design: jsonRecordSchema.optional(),
 });
 
-const templateIdSchema = z.uuid("Template id must be a UUID");
+const templateIdSchema = z.guid("Template id must be a UUID");
 
 function parseTemplateFilters(request: NextRequest): PdfTemplateListFilters {
   const category = request.nextUrl.searchParams.get("category");

@@ -1,4 +1,40 @@
-const YEAR = new Date().getUTCFullYear();
+export const BOOKS_TIME_ZONE = "America/New_York";
+
+export function datePartsIn(zone = BOOKS_TIME_ZONE, at = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(at);
+
+  const part = (type: Intl.DateTimeFormatPartTypes) => {
+    const found = parts.find((entry) => entry.type === type)?.value;
+
+    if (!found) {
+      throw new Error(`Missing ${type} part for ${zone}`);
+    }
+
+    return found;
+  };
+
+  return {
+    year: Number(part("year")),
+    month: Number(part("month")),
+    day: Number(part("day")),
+  };
+}
+
+export function dateIn(zone = BOOKS_TIME_ZONE, at = new Date()) {
+  const { year, month, day } = datePartsIn(zone, at);
+
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export const openingIn = (zone = "UTC", at = new Date()) =>
+  `${String(datePartsIn(zone, at).year).padStart(4, "0")}-01-01`;
+
+const YEAR = datePartsIn("UTC").year;
 
 export const OPENING = `${YEAR}-01-01`;
 

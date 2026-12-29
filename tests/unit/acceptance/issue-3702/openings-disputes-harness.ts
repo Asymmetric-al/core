@@ -7,7 +7,7 @@ import { expect } from "vitest";
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { role } from "../issue-2681/wp8a-rest2a-harness";
-import { OPENING } from "./native-books-answers";
+import { BOOKS_TIME_ZONE, openingIn } from "./native-books-answers";
 import { setTaxTimeZone } from "./native-books-harness";
 import {
   NET_ASSETS,
@@ -21,6 +21,8 @@ import {
   saved,
 } from "./openings-harness";
 import type { Told } from "./openings-harness";
+
+export const OPENING = openingIn(BOOKS_TIME_ZONE);
 
 export const GIVEN = "2025-06-30T12:00:00Z";
 
@@ -66,8 +68,8 @@ export function disputesKit(db: Client) {
 
   async function ready() {
     const org = await giving.books({ confirmed: false });
+    await setTaxTimeZone(db, org.entity, BOOKS_TIME_ZONE);
     await openingOrg(db, {}, org);
-    await setTaxTimeZone(db, org.entity, "America/New_York");
 
     return org;
   }

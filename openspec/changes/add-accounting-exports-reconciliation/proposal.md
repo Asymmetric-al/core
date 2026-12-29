@@ -44,10 +44,9 @@ plus an artifact-always recovery and audit path.
 - Add destination-pinned QBO and Xero authorization, workload-shaped certified
   capacity, provider-native delivery/readback, capability-certified import
   packages, and source-family Posting Ownership Cutovers.
-- Add the accounting-ready boundary for Phase 21 expense facts, organization-
-  absorbed processor costs by default with one fee-cover-first
-  designation-borne mode, and local-currency-first settlement with
-  proof-gated retained-currency lanes.
+- Add the accounting-ready boundary for Phase 21 expense facts, processor costs
+  that the organization always bears while gifts stay whole, and
+  local-currency-first settlement with proof-gated retained-currency lanes.
 - Preserve append-only evidence, exact provider identities, honest ambiguity,
   tenant fairness, accessible progressive disclosure, and quiet healthy-state
   UX across every workflow.
@@ -144,11 +143,11 @@ or accounting-provider authority.
   this Phase 20 generation. They create no D18 source, Accounting Posting
   Intent, Accounting Release, artifact delivery, or provider operation. Phase
   20 D19 remains the exclusive processor-cost attribution and treatment lane;
-  D20 cannot re-admit or duplicate exact provider costs or the Processor Cost
-  Attribution Manifest. A later Phase 20 change may admit a D20 occurrence only
-  after separately approving its exact source schema, accountant-confirmed
-  semantics, close-covered occurrence contract, compatible Posting Profile
-  recipe, positive unposted or differential proof, and D17 posting owner.
+  D20 cannot re-admit or duplicate exact provider costs. A later Phase 20
+  change may admit a D20 occurrence only after separately approving its exact
+  source schema, accountant-confirmed semantics, close-covered occurrence
+  contract, compatible Posting Profile recipe, positive unposted or differential
+  proof, and D17 posting owner.
   JournalEntry, ManualJournal, expense-lane, or artifact fallbacks cannot bypass
   that gate.
 - Phase 21 D21 **Noncash Support Realization Manifests**, Realized Support

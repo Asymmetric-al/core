@@ -35,7 +35,7 @@ function Checkout() {
       siteId={null}
       accountOrigin={null}
       websiteHost={null}
-      websiteHome={null}
+      websiteHomeName={null}
       accountLinks
       turnstileSiteKey=""
       signedInEmail="giver@example.test"

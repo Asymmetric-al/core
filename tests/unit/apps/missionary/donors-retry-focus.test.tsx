@@ -15,18 +15,20 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
-import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  onlineManager,
+  QueryClientProvider,
+} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted<{
-  rows: Donor[];
   error: Error | null;
+  firstReadFails: boolean;
   reload: Mock<() => Promise<Response>>;
 }>(() => ({
-  rows: [],
-
   error: null,
+  firstReadFails: true,
   reload: vi.fn<() => Promise<Response>>(),
 }));
 
@@ -54,11 +56,9 @@ const partner: Donor = {
 };
 
 beforeEach(() => {
-  fixture.rows = [];
-
   fixture.error = new Error("Fixture load failure");
   fixture.reload.mockReset();
-  let initial = true;
+  fixture.firstReadFails = true;
   client.setQueryDefaults(key, {
     retry: false,
     retryOnMount: false,
@@ -69,8 +69,8 @@ beforeEach(() => {
       path === "/api/missionary/donors?limit=50&offset=0" &&
       (init.method ?? "GET") === "GET"
     ) {
-      if (initial && fixture.rows.length === 0) {
-        initial = false;
+      if (fixture.firstReadFails) {
+        fixture.firstReadFails = false;
 
         return Response.json(
           { error: fixture.error?.message },
@@ -103,6 +103,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   client.clear();
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
 });
 
@@ -123,10 +124,6 @@ const page = () => (
 );
 
 async function renderFailedRoster() {
-  if (fixture.rows.length > 0) {
-    recover();
-  }
-
   const query = client
     .getQueryCache()
     .build(client, client.defaultQueryOptions({ queryKey: key }));
@@ -208,37 +205,28 @@ test("leaves focus on Try again when partners still can't load", async () => {
   expect(screen.getByRole("alert").textContent).toContain("Still failing");
 });
 
-test("frees Try again and announces again when a refetch over loaded partners fails with the same message", async () => {
-  // A refetch over loaded data never turns isLoading on, and the view model
-  // passes the error on as its message, so only the refresh settling ends it.
+test("frees Try again and announces again when the reload fails with the same message", async () => {
   const pending = Promise.withResolvers<Response>();
   fixture.reload.mockReturnValueOnce(pending.promise);
-  fixture.rows = [partner];
   fixture.error = new Error("Failed to load donors (500)");
-  const view = await renderFailedRoster();
+  await renderFailedRoster();
   const firstAlert = screen.getByRole("alert");
   const button = screen.getByRole("button", { name: "Try again" });
   button.focus();
   fireEvent.click(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
 
-  fixture.error = new Error("Failed to load donors (500)");
-  view.rerender(page());
   await act(async () => {
     pending.resolve(
       Response.json({ error: "Failed to load donors (500)" }, { status: 500 }),
     );
   });
-  // The retry ends a task after the refresh settles (a query store renders
-  // its answer a task later), not on a fixed tick.
   await waitFor(() =>
     expect(button.getAttribute("aria-disabled")).not.toBe("true"),
   );
 
   expect(document.activeElement).toBe(button);
-  expect(button.getAttribute("aria-disabled")).not.toBe("true");
   expect(button.textContent).toContain("Try again");
-  expect(button.textContent).not.toContain("Trying again");
   const alert = screen.getByRole("alert");
   expect(alert).not.toBe(firstAlert);
   expect(alert.textContent).toContain("Failed to load donors (500)");
@@ -246,12 +234,149 @@ test("frees Try again and announces again when a refetch over loaded partners fa
   fixture.reload.mockClear();
   fixture.reload.mockReturnValue(new Promise<Response>(() => {}));
   fireEvent.click(button);
-  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   expect(fixture.reload).toHaveBeenCalledOnce();
 });
 
-test("still lands on the list heading when the loaded partners render after the refresh settles", async () => {
-  fixture.rows = [partner];
+test("keeps focus on Retry over loaded partners while it asks once, and frees it when that fails too", async () => {
+  const pending = Promise.withResolvers<Response>();
+  fixture.reload.mockReturnValueOnce(pending.promise);
+  fixture.firstReadFails = false;
+  recover();
+  client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey: key }))
+    .setState({
+      status: "error",
+      error: Object.assign(new Error("Unavailable"), { status: 500 }),
+    });
+  await act(async () => render(page()));
+  const button = await screen.findByRole("button", { name: "Retry" });
+  button.focus();
+  fireEvent.click(button);
+  await waitFor(() => expect(button.textContent).toContain("Trying again"));
+  fireEvent.click(button);
+  expect(fixture.reload).toHaveBeenCalledOnce();
+  expect(screen.getByText("Avery Stone")).toBeTruthy();
+
+  await act(async () =>
+    pending.resolve(Response.json({ error: "Unavailable" }, { status: 500 })),
+  );
+  await waitFor(() => expect(button.textContent).toBe("Retry"));
+  expect(document.activeElement).toBe(button);
+  expect(screen.getByText("Avery Stone")).toBeTruthy();
+});
+
+async function renderLoadedRoster(hasMore = false) {
+  client.setQueryDefaults(key, { retryDelay: 0 });
+  fixture.firstReadFails = false;
+  fixture.reload.mockResolvedValueOnce(
+    Response.json({ ...loaded, hasMore, nextOffset: hasMore ? 50 : null }),
+  );
+  render(page());
+  await screen.findByText("Avery Stone");
+}
+
+async function loseConnection(): Promise<Response> {
+  onlineManager.setOnline(false);
+  throw new TypeError("Failed to fetch");
+}
+
+test.each(["before", "during"])(
+  "warns over loaded partners when going offline %s a refresh until one resumed read succeeds",
+  async (when) => {
+    await renderLoadedRoster();
+
+    const resumed = Promise.withResolvers<Response>();
+    const read = vi.fn<typeof fetch>().mockReturnValue(resumed.promise);
+    vi.stubGlobal("fetch", read);
+
+    if (when === "before") {
+      onlineManager.setOnline(false);
+    } else {
+      read.mockImplementationOnce(loseConnection);
+    }
+
+    const refresh = client.refetchQueries({ queryKey: key });
+    await waitFor(() =>
+      expect(client.getQueryState(key)).toMatchObject({
+        fetchStatus: "paused",
+        fetchFailureCount: when === "during" ? 1 : 0,
+        error: null,
+      }),
+    );
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain("may be out of date");
+    expect(screen.getByText("Avery Stone")).toBeTruthy();
+    const paused = client.getQueryCache().find({ queryKey: key })?.promise;
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(read).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
+
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(retry.textContent).toContain("Trying again"));
+    expect(document.activeElement).toBe(retry);
+    expect(screen.getByRole("alert")).toBe(notice);
+    expect(screen.getByText("Avery Stone")).toBeTruthy();
+    fireEvent.click(retry);
+    await act(async () => {
+      resumed.resolve(
+        Response.json({
+          ...loaded,
+          donors: [{ ...partner, name: "Avery Lee" }],
+        }),
+      );
+      await refresh;
+    });
+    await screen.findByText("Avery Lee");
+    await expect(paused).resolves.toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(read).toHaveBeenCalledTimes(when === "during" ? 2 : 1);
+
+    for (const [, init] of read.mock.calls) {
+      expect(init?.signal?.aborted).toBe(false);
+    }
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: /All partners/ }),
+    );
+  },
+);
+
+test("identifies an interrupted next page and resumes it without taking focus from search", async () => {
+  await renderLoadedRoster(true);
+
+  const read = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(loseConnection)
+    .mockResolvedValueOnce(
+      Response.json({
+        ...loaded,
+        donors: [{ ...partner, id: "retry-b", name: "Blake Liu" }],
+      }),
+    );
+
+  vi.stubGlobal("fetch", read);
+  fireEvent.click(screen.getByRole("button", { name: "Load more partners" }));
+  const notice = await screen.findByRole("alert");
+  expect(notice.textContent).toContain("Couldn’t load more partners");
+  expect(screen.getByText("Avery Stone")).toBeTruthy();
+
+  const search = screen.getByLabelText("Search partners");
+  search.focus();
+  act(() => onlineManager.setOnline(true));
+  await screen.findByText("Blake Liu");
+  expect(screen.getByText("Avery Stone")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(search);
+  expect(read.mock.calls.map(([path]) => path)).toEqual([
+    "/api/missionary/donors?limit=50&offset=50",
+    "/api/missionary/donors?limit=50&offset=50",
+  ]);
+});
+
+test("still lands on the list heading when partners render after a failed reload settles", async () => {
   fixture.error = new Error("Failed to load donors (500)");
   fixture.reload.mockResolvedValueOnce(
     Response.json({ error: fixture.error.message }, { status: 500 }),

@@ -60,8 +60,9 @@ describe("#2557 one plan builder", () => {
 });
 
 describe("#2557 the import job", () => {
-  it("shares the chunk register with the check, which has its own subject type and so its own chunks", () => {
+  it("shares the chunk register with the read of the file and the check, which have their own subject types and so their own chunks", () => {
     expect(CHUNK_JOBS.map(({ subjectType }) => subjectType)).toEqual([
+      "import_file",
       "import_plan",
       "import",
       "import_sweep",

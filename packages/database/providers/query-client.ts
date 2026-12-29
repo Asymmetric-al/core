@@ -6,9 +6,8 @@ import {
 } from "@tanstack/react-query";
 import { getDocumentScope, isDocumentScopeRetired } from "../document-scope";
 import { registerScopedStateCleanup } from "../document-storage-cleanup";
-import { runDetached } from "../detached";
 import {
-  isTransientLoadFailure,
+  withdrawFailedRead,
   readErrorStatus,
   readRefusalKind,
 } from "../load-failure";
@@ -54,38 +53,12 @@ export function documentScopedQueryKeyHash(queryKey: QueryKey): string {
 function makeQueryClient() {
   const queryCache = new QueryCache({
     onError(error, failed) {
-      const list = failed.meta?.withdrawOnRefusal;
-
-      if (
-        (list === undefined && failed.meta?.withdrawWithList === undefined) ||
-        isTransientLoadFailure(error)
-      ) {
-        return;
-      }
-
-      const affected =
-        list !== undefined && readRefusalKind(error) !== null
-          ? queryCache.findAll({
-              predicate: (entry) =>
-                entry.meta?.withdrawOnRefusal === list ||
-                entry.meta?.withdrawWithList === list,
-            })
-          : [failed];
-
-      for (const query of affected) {
-        if (query !== failed) {
-          runDetached(query.cancel({ silent: true }));
-        }
-
-        query.setState({
-          data: undefined,
-          dataUpdatedAt: 0,
-          error,
-          errorUpdatedAt: failed.state.errorUpdatedAt,
-          status: "error",
-          fetchStatus: "idle",
-        });
-      }
+      withdrawFailedRead(
+        queryCache,
+        failed,
+        error,
+        failed.state.errorUpdatedAt,
+      );
     },
   });
 

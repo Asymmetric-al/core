@@ -150,6 +150,22 @@ async function readToEnd(response: Response): Promise<Response> {
   return response;
 }
 
+async function confirmFor(
+  caller: AbortSignal | null | undefined,
+  confirm: AssignmentConfirmation,
+): Promise<boolean> {
+  caller?.throwIfAborted();
+
+  const dropped = new Promise<false>((resolve) => {
+    caller?.addEventListener("abort", () => resolve(false), { once: true });
+  });
+
+  const live = await Promise.race([confirm(), dropped]);
+  caller?.throwIfAborted();
+
+  return live;
+}
+
 async function confirmedRead(
   response: Response,
   sentAt: number,
@@ -167,7 +183,7 @@ async function confirmedRead(
     return answer;
   }
 
-  const live = await confirm();
+  const live = await confirmFor(caller, confirm);
 
   if (isDocumentScopeRetired()) {
     return refused();

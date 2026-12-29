@@ -13,6 +13,7 @@ import {
 } from "@asym/database/hooks";
 import type { MissionaryTaskCache } from "@asym/database/hooks";
 import { TaskSchema } from "@asym/database/missionary-tasks";
+import { readLoadFailure, readRefusalKind } from "@asym/database/load-failure";
 import {
   isBoardStatus,
   loadedTasks,
@@ -93,36 +94,35 @@ function useTaskDay(): TaskDay | null {
 
 const refusedStatus = z.looseObject({ status: z.literal(403) });
 
-function useCounts(
-  day: TaskDay | null,
-  donorId?: string,
-  enabled = true,
-): TaskCountsState {
-  const { data, error, isError, isFetching } = useMissionaryTaskCounts({
-    day,
-    donorId,
-    enabled,
-  });
+function countsState({
+  data,
+  error,
+  fetchStatus,
+  isError,
+  isFetched,
+  isFetching,
+}: ReturnType<typeof useMissionaryTaskCounts>): TaskCountsState {
+  const pausedRefresh = isFetched && fetchStatus === "paused";
 
-  if (isError) {
-    if (isFetching) {
-      return "loading";
-    }
-
-    if (isWorkerRecordNotSetUpError(error)) {
-      return "not_set_up";
-    }
-
-    return refusedStatus.safeParse(error).success
-      ? "not_allowed"
-      : "unavailable";
+  if (!isError && !pausedRefresh) {
+    return data ?? "loading";
   }
 
-  return data ?? "loading";
+  if (isFetching && fetchStatus !== "paused") {
+    return "loading";
+  }
+
+  if (isWorkerRecordNotSetUpError(error)) {
+    return "not_set_up";
+  }
+
+  return refusedStatus.safeParse(error).success ? "not_allowed" : "unavailable";
 }
 
 export function useTaskCounts({ enabled = true }: { enabled?: boolean } = {}) {
-  return useCounts(useTaskDay(), undefined, enabled);
+  const counts = useMissionaryTaskCounts({ day: useTaskDay(), enabled });
+
+  return countsState(counts);
 }
 
 type TaskWrite =
@@ -459,6 +459,8 @@ function useOneAtATime() {
 
 const DAY_VIEWS: ReadonlySet<TaskQuery["view"]> = new Set(["overdue", "today"]);
 
+const PAUSED_TASKS_ERROR = new Error("Could not refresh tasks.");
+
 function useTaskSource(
   query: TaskQuery,
   {
@@ -488,7 +490,7 @@ function useTaskSource(
   const alsoRequest = useMemo(() => requestFor(also), [also, requestFor]);
   const main = useMissionaryTaskView(request);
   const second = useMissionaryTaskView(alsoRequest);
-  const counts = useCounts(day, donorId, signedIn);
+  const totals = useMissionaryTaskCounts({ day, donorId, enabled: signedIn });
   const [refreshing, setRefreshing] = useState(0);
   const [refusedAt, setRefusedAt] = useState<number | null>(null);
   const answered = main.data?.read ?? 0;
@@ -507,15 +509,22 @@ function useTaskSource(
     cache.cancelReads().catch(() => undefined);
   }, [cache]);
 
-  const refresh = useCallback(async () => {
-    if (!signedIn) {
-      return;
-    }
+  const refresh = useCallback(
+    async (mode?: "join" | "replace") => {
+      if (!signedIn) {
+        return;
+      }
 
-    setRefreshing((running) => running + 1);
-    await cache.readAgain();
-    setRefreshing((running) => running - 1);
-  }, [cache, signedIn]);
+      setRefreshing((running) => running + 1);
+
+      try {
+        await cache.readAgain(mode);
+      } finally {
+        setRefreshing((running) => running - 1);
+      }
+    },
+    [cache, signedIn],
+  );
 
   useAskAgainWhile(refusalStands && askAgain, refresh);
 
@@ -535,6 +544,37 @@ function useTaskSource(
     [alsoRequest, cache, main.data, request, second.data],
   );
 
+  const taskForStatus = useCallback(
+    (
+      taskId: string,
+      nextStatus: "completed" | "not_started",
+    ): Task | undefined => {
+      const views =
+        nextStatus === "not_started"
+          ? [
+              (alsoRequest && cache.view(alsoRequest)) ?? second.data,
+              (request && cache.view(request)) ?? main.data,
+            ]
+          : [
+              (request && cache.view(request)) ?? main.data,
+              (alsoRequest && cache.view(alsoRequest)) ?? second.data,
+            ];
+
+      const matches = views
+        .flatMap(loadedTasks)
+        .filter(({ id }) => id === taskId);
+
+      return (
+        matches.find((item) =>
+          nextStatus === "not_started"
+            ? item.status === "completed"
+            : item.status !== "completed",
+        ) ?? matches[0]
+      );
+    },
+    [alsoRequest, cache, main.data, request, second.data],
+  );
+
   const changeStatus = useCallback(
     async (
       taskId: string,
@@ -543,10 +583,10 @@ function useTaskSource(
     ): Promise<boolean> => {
       const { result, repeated } = await once(`${status} ${taskId}`, () =>
         write(
-          shownTask(taskId) ?? { id: taskId },
+          taskForStatus(taskId, status) ?? { id: taskId },
           { method: "PATCH", change: { status } },
           (ok, stored) => {
-            const task = shownTask(taskId);
+            const task = taskForStatus(taskId, status);
             const card = moving.current.get(taskId);
 
             if (!ok || !task) {
@@ -581,7 +621,7 @@ function useTaskSource(
 
       return result.saved;
     },
-    [cache, once, shownTask, write],
+    [cache, once, taskForStatus, write],
   );
 
   const completeTask = useCallback(
@@ -776,13 +816,15 @@ function useTaskSource(
   );
 
   const loadMore = useCallback(
-    async (lane: TaskLane = "list"): Promise<void> => {
-      if (!request) {
+    async (lane: TaskLane = "list", view: "main" | "second" = "main") => {
+      const target = view === "second" ? alsoRequest : request;
+
+      if (!target) {
         return;
       }
 
       try {
-        await cache.loadMore(request, lane);
+        await cache.loadMore(target, lane);
       } catch (error) {
         console.error("Task page error:", error);
 
@@ -791,22 +833,132 @@ function useTaskSource(
         }
       }
     },
-    [cache, refuse, request],
+    [alsoRequest, cache, refuse, request],
   );
+
+  const mainPaused = main.data !== undefined && main.fetchStatus === "paused";
+
+  const secondPaused =
+    also !== null &&
+    second.data !== undefined &&
+    second.fetchStatus === "paused";
+
+  const mainFailure = readLoadFailure(
+    main.error ??
+      main.data?.refreshError ??
+      (mainPaused ? PAUSED_TASKS_ERROR : null),
+    {
+      hasRows: false,
+    },
+  );
+
+  const secondFailure =
+    also === null
+      ? { blocking: null, retained: null }
+      : readLoadFailure(
+          second.error ??
+            second.data?.refreshError ??
+            (secondPaused ? PAUSED_TASKS_ERROR : null),
+          {
+            hasRows: false,
+          },
+        );
+
+  const blockingFailure = mainFailure.blocking ?? secondFailure.blocking;
+
+  const [withheldMain, setWithheldMain] = useState<{
+    read: number;
+    errorAt: number;
+    error: Error;
+  } | null>(null);
+
+  const [withheldSecond, setWithheldSecond] = useState<{
+    read: number;
+    errorAt: number;
+    error: Error;
+  } | null>(null);
+
+  const mainSettled =
+    main.isSuccess && !main.isFetching && !main.isPlaceholderData;
+
+  const secondSettled =
+    also === null ||
+    (second.isSuccess && !second.isFetching && !second.isPlaceholderData);
+
+  if (mainFailure.blocking !== null) {
+    if (
+      !main.isFetching &&
+      (withheldMain === null ||
+        withheldMain.error !== mainFailure.blocking ||
+        withheldMain.errorAt !== main.errorUpdatedAt)
+    ) {
+      setWithheldMain({
+        read: Math.max(cache.newestRead(), main.data?.read ?? 0),
+        errorAt: main.errorUpdatedAt,
+        error: mainFailure.blocking,
+      });
+    }
+  } else if (
+    withheldMain !== null &&
+    blockingFailure === null &&
+    mainSettled &&
+    secondSettled &&
+    (main.data?.read ?? 0) > withheldMain.read
+  ) {
+    setWithheldMain(null);
+  }
+
+  if (secondFailure.blocking !== null) {
+    if (
+      !second.isFetching &&
+      (withheldSecond === null ||
+        withheldSecond.error !== secondFailure.blocking ||
+        withheldSecond.errorAt !== second.errorUpdatedAt)
+    ) {
+      setWithheldSecond({
+        read: Math.max(cache.newestRead(), second.data?.read ?? 0),
+        errorAt: second.errorUpdatedAt,
+        error: secondFailure.blocking,
+      });
+    }
+  } else if (
+    withheldSecond !== null &&
+    blockingFailure === null &&
+    mainSettled &&
+    secondSettled &&
+    (second.data?.read ?? 0) > withheldSecond.read
+  ) {
+    setWithheldSecond(null);
+  }
+
+  const hideViews =
+    blockingFailure !== null ||
+    withheldMain !== null ||
+    withheldSecond !== null;
+
+  const awaitingFreshView = hideViews && blockingFailure === null;
 
   const reading =
     signedIn &&
-    (main.isPending || (also !== null && second.isPending) || refreshing > 0);
+    (main.isPending ||
+      (also !== null && second.isPending) ||
+      refreshing > 0 ||
+      awaitingFreshView);
 
   const loading = authLoading || (reading && !refusalStands);
 
   return {
-    view: main.data,
-    secondView: second.data,
-    changing: main.isPlaceholderData,
-    counts,
+    view: hideViews ? undefined : main.data,
+    secondView: hideViews ? undefined : second.data,
+    changing: !hideViews && main.isPlaceholderData,
+    counts: countsState(totals),
     loading,
-    error: loading ? null : (failure?.message ?? null),
+    refreshPending: loading,
+    accessRefused:
+      readRefusalKind(mainFailure.blocking) !== null ||
+      readRefusalKind(secondFailure.blocking) !== null,
+    error: loading ? null : (blockingFailure?.message ?? null),
+    refreshError: null,
     notSetUp: refusalStands,
     unavailable: !authLoading && !signedIn,
     sessionPending: authLoading,
@@ -850,5 +1002,6 @@ export function useDonorTasks({
     ...source,
     open: view?.lanes.list,
     completed: secondView?.lanes.list,
+    loadMoreCompleted: () => source.loadMore("list", "second"),
   };
 }

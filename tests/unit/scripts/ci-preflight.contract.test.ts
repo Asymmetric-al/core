@@ -1,5 +1,5 @@
 import { ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 
 import { assert, describe, expect, it } from "vitest";
@@ -309,7 +309,6 @@ function fastStages(
 
 function stage(stages: Stage[], id: string): Stage {
   const found = stages.find((candidate) => candidate.id === id);
-  expect(found, id).toBeDefined();
   assert.isDefined(found, id);
 
   return found;
@@ -538,7 +537,7 @@ describe("ci-preflight contract", () => {
     }
   });
 
-  it("checks the program record's scopes against the tree in the blocking integrity job, after the mock policy, and on every fast push", () => {
+  it("checks the program record after the mock policy in the blocking integrity job and on fast pushes with possible inputs", () => {
     const steps = integritySteps();
 
     const programs = steps.findIndex((step) =>
@@ -565,7 +564,7 @@ describe("ci-preflight contract", () => {
       "node scripts/verify/typescript-programs.mts --policy",
     );
 
-    for (const changedFiles of [null, [], ["README.md"], ["bun.lock"]]) {
+    for (const changedFiles of [null, [], ["bun.lock"], ["tests/a.test.ts"]]) {
       const selected = stage(
         fastStages(changedFiles),
         "verify-typescript-programs",
@@ -808,6 +807,62 @@ describe("fast pre-push profile", () => {
     ]);
   });
 
+  it("skips both TypeScript stages only in the fast profile for a known documentation change", () => {
+    const changedFiles = [
+      "README.md",
+      "AGENTS.md",
+      "CLAUDE.md",
+      "docs/ci.md",
+      "openspec/specs/example/spec.md",
+    ];
+
+    const fast = fastStages(changedFiles);
+    const full = getPreflightStages({ changedFiles });
+
+    expect(stage(fast, "openspec-validate").script).toBe("openspec:validate");
+    expect(stage(fast, "openspec-validate").skip).toBeUndefined();
+
+    for (const [id, script] of [
+      ["verify-typescript-programs", "verify:typescript-programs"],
+      ["typecheck", "typecheck"],
+    ] as const) {
+      const skipped = stage(selectStages(fast, id), id);
+      expect(skipped.runs).toEqual([]);
+      expect(skipped.skip).toMatch(/Markdown/);
+      expect(rerunCommand(skipped, "fast")).toBe(`bun run ${script}`);
+      expect(selectStages(full, id)).toEqual([{ id, script }]);
+    }
+  });
+
+  it.each([
+    "CONTRIBUTING.md",
+    "readme.md",
+    "apps/admin/README.md",
+    "packages/ui/AGENTS.md",
+    "tooling/config/CLAUDE.md",
+    ".agents/skills/tdd/SKILL.md",
+    "docs/qa/fixtures/tsconfig.json",
+    "docs/guide.mdx",
+    "docs/../apps/admin/README.md",
+    "openspec/changes/example/runner.test.ts",
+    "tooling/quality/program-inventory.json",
+    "tooling/quality/manual-tests.json",
+    "vitest.config.mts",
+    ".github/workflows/ci.yml",
+  ])(
+    "keeps both fast TypeScript stages when docs change alongside %s",
+    (file) => {
+      const stages = fastStages(["docs/ci.md", file]);
+      expect(stage(stages, "verify-typescript-programs")).toEqual({
+        id: "verify-typescript-programs",
+        script: "verify:typescript-programs",
+      });
+      expect(stage(stages, "typecheck").runs?.[0]?.args).toContain(
+        "--affected",
+      );
+    },
+  );
+
   it.each([
     "scripts/verify/ci-preflight.mts",
     "tooling/quality/lint.mts",
@@ -841,7 +896,7 @@ describe("fast pre-push profile", () => {
     "packages/api/src/index.ts",
     "apps/admin/tsconfig.json",
     "scripts/release/migration-heads.mjs",
-    "docs/ci.md",
+    "docs/config.json",
     "package.json",
   ])(
     "leaves typecheck to the affected workspaces when only %s changed",
@@ -859,6 +914,7 @@ describe("fast pre-push profile", () => {
     const stages = fastStages([]);
     expect(stage(stages, "lint").script).toBe("lint");
     expect(stage(stages, "lint").runs).toBeUndefined();
+    expect(stage(stages, "typecheck").runs?.[0]?.args).toContain("--affected");
 
     for (const id of SCOPED_STAGE_IDS) {
       expect(stage(stages, id).skip, id).toBeUndefined();
@@ -1160,12 +1216,59 @@ describe("fast profile lint scoped to the change", () => {
     },
   );
 
+  const verificationRecords = [
+    "manual-tests.json",
+    "message-census.json",
+    "module-mock-inventory.json",
+    "program-inventory.json",
+    "supabase-client-inventory.json",
+  ];
+
+  it.each(verificationRecords)(
+    "keeps lint scoped and formats verification data in %s",
+    (name) => {
+      const record = `tooling/quality/${name}`;
+      const source = "apps/donor/app/page.tsx";
+      const stages = fastStages([record, source]);
+
+      expect(stage(stages, "lint")).toEqual(
+        stage(fastStages([source]), "lint"),
+      );
+      expect(stage(stages, "format").runs?.[0]?.args).toContain(`./${record}`);
+      expect(stage(fastStages([record]), "lint").runs).toEqual([]);
+      expect(
+        stage(fastStages([record, "oxlint.config.mts"]), "lint").script,
+      ).toBe("lint");
+    },
+  );
+
+  it("keeps scoped verification records out of the lint policy and launchers", () => {
+    const files = [
+      "oxlint.config.mts",
+      ...globSync("tooling/eslint-config/*.mjs"),
+      ...globSync("tooling/quality/*.{mjs,mts}", {
+        exclude: ["tooling/quality/typecheck.mts"],
+      }),
+    ];
+
+    for (const file of files) {
+      const source = readFileSync(file, "utf-8");
+
+      for (const name of verificationRecords) {
+        expect(source, file).not.toContain(name);
+      }
+    }
+  });
+
   it("lints the whole repository when lint configuration or shared tooling changes", () => {
     for (const file of [
       "oxlint.config.mts",
       "oxfmt.config.mts",
       "tooling/quality/eslint-residual.config.mjs",
       "tooling/quality/lint.mts",
+      "tooling/quality/parity-rules.json",
+      "tooling/quality/new-record.json",
+      "tooling/quality/nested/program-inventory.json",
       "tooling/eslint-config/suppressions.json",
       "package.json",
       "bun.lock",
@@ -1329,9 +1432,14 @@ describe("fast profile stages scoped to their inputs", () => {
         return [];
       }
 
-      return steps.filter(
-        (step) => !/(?:^|\n)\s*(?:if|continue-on-error):/.test(step),
-      );
+      return steps.filter((step) => {
+        const onPullRequest =
+          job === "typecheck"
+            ? step.replace(/^ +if: github\.event_name == 'pull_request'$/m, "")
+            : step;
+
+        return !/(?:^|\n)\s*(?:if|continue-on-error):/.test(onPullRequest);
+      });
     });
 
     const scoped = fastStages(["README.md"]).filter(
@@ -1342,17 +1450,29 @@ describe("fast profile stages scoped to their inputs", () => {
         candidate.id !== "lint",
     );
 
-    expect(scoped.map((candidate) => candidate.id)).toEqual(SCOPED_STAGE_IDS);
+    const expected = new Set([
+      ...SCOPED_STAGE_IDS,
+      "verify-typescript-programs",
+      "typecheck",
+    ]);
+
+    expect(scoped.map((candidate) => candidate.id)).toEqual(
+      FAST_STAGE_IDS.filter((id) => expected.has(id)),
+    );
     const full = getPreflightStages(FULL_RUN);
 
     for (const { id } of scoped) {
       const { script } = stage(full, id);
 
-      const inCi = required.some((step) =>
-        step.includes(`run: bun run ${script}`),
-      );
+      const command =
+        id === "typecheck"
+          ? "run: bunx turbo run typecheck //#typecheck:programs --affected"
+          : `run: bun run ${script}`;
 
-      expect(inCi, id).toBe(true);
+      expect(
+        required.some((step) => step.includes(command)),
+        id,
+      ).toBe(true);
     }
   });
 });
@@ -1414,7 +1534,7 @@ describe("preflight arguments and output", () => {
     expect(rerunCommand(stage(full, "build"), "full", true)).toBe(
       "bun run ci:preflight -- --full --only build",
     );
-    const fast = fastStages(["README.md"]);
+    const fast = fastStages(["packages/api/src/index.ts"]);
     expect(rerunCommand(stage(fastStages([]), "lint"), "fast")).toBe(
       "bun run lint",
     );

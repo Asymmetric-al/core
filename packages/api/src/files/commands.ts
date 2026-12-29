@@ -2,8 +2,10 @@ import type { z } from "zod";
 
 import type { CommandRefusal } from "../posts/command-client";
 import { ApiHttpError } from "../shared/api-http-error";
+import { FILES_CLOSED } from "./uploads-closed";
 
 export const FILE_MESSAGES = {
+  file_uploads_closed: FILES_CLOSED,
   file_type_not_allowed: "This type of file can’t be stored here.",
   file_size_not_allowed: "This file is empty or too large.",
   file_name_not_allowed: "This file name can’t be used. Rename the file.",

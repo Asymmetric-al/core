@@ -10,6 +10,7 @@ import {
   copyWithTermsOwner,
   effectsKit,
 } from "../issue-1041/accounting-effects-harness";
+import { startedOrg } from "../issue-1041/accounting-policy-harness";
 import { giftIn, mapFunds } from "../issue-1041/accounting-release-harness";
 import type { CommittedFixtures } from "../issue-1041/accounting-source-readiness-harness";
 import { neighbourOf } from "../issue-1086/bank-evidence-harness";
@@ -42,7 +43,7 @@ import {
 import { month, opensIn } from "./accounting-periods-harness";
 import { accountFor, addFund } from "./chart-of-accounts-harness";
 import type { Org } from "./chart-of-accounts-harness";
-import { NEXT_OPENING, OPENING } from "./native-books-answers";
+import { BOOKS_TIME_ZONE, NEXT_OPENING, OPENING } from "./native-books-answers";
 import {
   DECISIONS,
   abandon,
@@ -62,7 +63,13 @@ import {
   whileBooksCanStart,
   withTwoBookSessions,
 } from "./native-books-harness";
-import { GIVEN, disputed, disputesKit } from "./openings-disputes-harness";
+import {
+  FIRST_MOMENT,
+  GIVEN,
+  LAST_MOMENT_BEFORE,
+  disputed,
+  disputesKit,
+} from "./openings-disputes-harness";
 import {
   BANK,
   NET_ASSETS,
@@ -512,17 +519,18 @@ describe.skipIf(!ADMIN_URL)(
         "refuses while staff made a %s on an earlier gift since the opening, and not for one the day before (written by hand, as Giving dates it today)",
         async (kind, amount) => {
           await inTx(db, async () => {
-            const { org, fund } = await ready();
-            await setTaxTimeZone(db, org.entity, "America/New_York");
+            const started = await startedOrg(db);
+            await setTaxTimeZone(db, started.entity, BOOKS_TIME_ZONE);
+            const { org, fund } = await ready({}, started);
             const gift = await giftToFund(db, org, fund, "2025-06-30");
             await db.query("SAVEPOINT unchanged");
-            await changeOfGift(db, gift, kind, amount, `${OPENING}T05:00:00Z`);
+            await changeOfGift(db, gift, kind, amount, FIRST_MOMENT);
             expect((await open(db, org)).data).toEqual(
               refused("gift_changes_since_opening"),
             );
             await role(db, null);
             await db.query("ROLLBACK TO SAVEPOINT unchanged");
-            await changeOfGift(db, gift, kind, amount, `${OPENING}T04:59:59Z`);
+            await changeOfGift(db, gift, kind, amount, LAST_MOMENT_BEFORE);
             expect((await open(db, org)).data).toMatchObject({
               outcome: "applied",
             });

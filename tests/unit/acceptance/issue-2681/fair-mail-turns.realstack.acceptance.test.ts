@@ -1,24 +1,22 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
-import { z } from "zod";
 
-import {
-  MAIL_PART_LIMIT,
-  runMailPart,
-} from "../../../../packages/api/src/email/mail-part";
+import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { receiptProjectionDigest } from "../../../../packages/api/src/receipt-files/publication";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  attempt,
   inTx,
-  outcomeOf,
   replica,
-  role,
   seedTwoTenants,
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
+import {
+  setAsideOthers as setAsideAllBut,
+  sweepAnswerTo,
+  sweepOnly,
+} from "./mail-sweep-fixture";
 import { receiptFiles, receiptTransport } from "./wp8b-3-mail-file-fixture";
 import {
   MAIL_PART_WAIT_MS,
@@ -35,23 +33,13 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const BULK = MAIL_PART_LIMIT + 5;
+const LIMIT = 25;
+const BULK = LIMIT + 5;
 const QUIET = 3;
 const PROJECT = receiptProjectionDigest([[1, "Project"]]);
 const PARTNER = receiptProjectionDigest([[1, "Field partner"]]);
 
 const LISTS = ["rows", "reissues", "receipt_requests", "targets"] as const;
-
-const listedMail = z.array(
-  z.looseObject({ tenant_id: z.string(), staged_gift_id: z.string() }),
-);
-
-const sweepAnswer = z.object({
-  rows: listedMail,
-  reissues: listedMail,
-  receipt_requests: listedMail,
-  targets: listedMail,
-});
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 FR-33: every organization's due receipt mail gets a turn in the first run of the mail schedule (real stack)",
@@ -133,43 +121,11 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
-    async function setAsideOthers() {
-      const mine = [bulk.tenant, quiet.tenant];
-      await replica(
-        db,
-        `UPDATE private.receipt_reissues
-            SET mail_disposition = 'held', active_dispatch_id = NULL
-          WHERE tenant_id <> ALL ($1::uuid[])`,
-        [mine],
-      );
-      await replica(
-        db,
-        `UPDATE public.email_send_logs SET status = 'failed'
-          WHERE status IN ('pending', 'submitting') AND tenant_id <> ALL ($1::uuid[])`,
-        [mine],
-      );
-    }
+    const setAsideOthers = () =>
+      setAsideAllBut(db, [bulk.tenant, quiet.tenant]);
 
-    async function answerTo(limit: number) {
-      await role(db, null);
-      await db.query("SELECT set_config('app.current_tenant_id', '', true)");
-      await role(db, "service_role");
-
-      const answer = outcomeOf(
-        await attempt(
-          db,
-          "SELECT public.mail_delivery_sweep($1, 'receipt', 'staged_gift') AS r",
-          [limit],
-        ),
-      );
-
-      await role(db, null);
-
-      return sweepAnswer.parse(answer);
-    }
-
-    async function sweep(limit = MAIL_PART_LIMIT) {
-      const swept = await answerTo(limit);
+    async function sweep(limit = LIMIT) {
+      const swept = await sweepAnswerTo(db, limit);
 
       return Object.fromEntries(
         LISTS.map((list) => [
@@ -315,7 +271,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const swept = await sweep();
 
-        expect(swept.targets).toEqual(inTurns(older, newer, MAIL_PART_LIMIT));
+        expect(swept.targets).toEqual(inTurns(older, newer, LIMIT));
       }));
 
     it("new receipts: a mail that cannot go out yet does not use up its organization's turn", () =>
@@ -370,7 +326,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await expect(sweep()).resolves.toMatchObject({
-          targets: older.slice(1, MAIL_PART_LIMIT + 1),
+          targets: older.slice(1, LIMIT + 1),
         });
       }));
 
@@ -396,7 +352,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await expect(sweep()).resolves.toMatchObject({
-          rows: inTurns(older, newer, MAIL_PART_LIMIT),
+          rows: inTurns(older, newer, LIMIT),
           targets: [],
         });
       }));
@@ -408,8 +364,48 @@ describe.skipIf(!ADMIN_URL)(
         await askFor([...older, ...newer]);
 
         await expect(sweep()).resolves.toMatchObject({
-          receipt_requests: inTurns(older, newer, MAIL_PART_LIMIT),
+          receipt_requests: inTurns(older, newer, LIMIT),
         });
+      }));
+
+    it("keeps the request array for an earlier sweep that reaches the list after the migration commits", () =>
+      inTx(db, async () => {
+        await setAsideOthers();
+        await noTargets();
+        const gifts = older.slice(0, 2);
+        await askFor(gifts);
+
+        const { rows } = await db.query<{ requests: unknown }>(
+          "SELECT jsonb_build_object('receipt_requests', private.due_receipt_requests(2)) -> 'receipt_requests' AS requests",
+        );
+
+        expect(rows[0]?.requests).toMatchObject(
+          gifts.map((gift) => ({ staged_gift_id: gift })),
+        );
+      }));
+
+    it("receipts that staff asked for: no more than 25 are listed at a time, because being listed counts as one of three tries", () =>
+      inTx(db, async () => {
+        await setAsideOthers();
+        await noTargets();
+        await askFor([...older, ...newer]);
+
+        await expect(sweep(200)).resolves.toMatchObject({
+          receipt_requests: inTurns(older, newer, LIMIT),
+        });
+
+        const { rows } = await db.query<{ tries: number; requests: number }>(
+          `SELECT failure_count AS tries, count(*)::integer AS requests
+             FROM private.receipt_reissues
+            WHERE tenant_id = ANY ($1::uuid[]) AND active_dispatch_id IS NOT NULL
+            GROUP BY failure_count ORDER BY failure_count`,
+          [tenants],
+        );
+
+        expect(rows).toEqual([
+          { tries: 0, requests: BULK + QUIET - LIMIT },
+          { tries: 1, requests: LIMIT },
+        ]);
       }));
 
     it("receipts that staff asked for: a request another session holds does not use up its organization's turn", async () => {
@@ -445,6 +441,61 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("reaches the next request before it expires when the first 25 turns all ended requests", () =>
+      inTx(db, async () => {
+        await setAsideOthers();
+        await noTargets();
+
+        const gifts = older.slice(0, LIMIT + 1);
+
+        await askFor(gifts);
+        await replica(
+          db,
+          `UPDATE public.workflow_dispatch_requests
+              SET created_at = now() - CASE WHEN subject_id = $1
+                THEN interval '22 hours 45 minutes' ELSE interval '24 hours' END
+            WHERE tenant_id = $2 AND subject_id = ANY ($3::text[])`,
+          [gifts[LIMIT], bulk.tenant, gifts],
+        );
+
+        const mail = provider();
+        const tried: unknown[] = [];
+        const pages: number[] = [];
+
+        const rpc: typeof service.rpc = async (name, args) => {
+          if (name === "mail_delivery_sweep") {
+            const page = await sweepAnswerTo(db, Number(args?.p_limit));
+            pages.push(page.receipt_requests.length);
+
+            return { error: null, data: page };
+          }
+
+          if (name === "mail_delivery_receipt_request_anchored") {
+            tried.push(args?.p_source_id);
+
+            return { error: null, data: { outcome: "not_due" } };
+          }
+
+          return await service.rpc(name, args);
+        };
+
+        const result = await runMailPart({
+          supabaseAdmin: receiptClient({ ...service, rpc }, "resend"),
+          deps: mailDeps(ADMIN_URL, mail.send),
+        });
+
+        const ended = await db.query(
+          "SELECT 1 FROM private.receipt_reissues WHERE tenant_id = $1 AND dispatch_error = 'receipt_request_expired'",
+          [bulk.tenant],
+        );
+
+        expect(ended.rowCount).toBe(LIMIT);
+        expect(pages).toEqual([0, 1]);
+        expect(tried).toEqual([gifts[LIMIT]]);
+        expect(result).toMatchObject({ listed: 1, failures: 0, left: 0 });
+        expect(mail.calls).toHaveLength(0);
+      }));
+
     it("receipts that staff asked for: one that has expired is ended and is its organization's turn", () =>
       inTx(db, async () => {
         await setAsideOthers();
@@ -473,7 +524,7 @@ describe.skipIf(!ADMIN_URL)(
         await issueAgain();
 
         await expect(sweep()).resolves.toMatchObject({
-          reissues: inTurns(older, newer, MAIL_PART_LIMIT),
+          reissues: inTurns(older, newer, LIMIT),
           targets: [],
         });
       }));
@@ -514,7 +565,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(sweep(QUIET)).resolves.toMatchObject({ reissues: newer });
       }));
 
-    it("a run with six places sends all three mails of the quiet organization and the three oldest of the busy one", async () => {
+    it("a run with time for six mails sends all three mails of the quiet organization and the three oldest of the busy one", async () => {
       const mail = provider();
       const places = 2 * QUIET;
 
@@ -525,19 +576,18 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(args).toMatchObject({ p_limit: places });
 
-        const data = await inTx(db, async () => {
-          await setAsideOthers();
-
-          return await answerTo(places);
-        });
-
-        return { error: null, data };
+        return {
+          error: null,
+          data: await sweepOnly(db, [bulk.tenant, quiet.tenant], places),
+        };
       };
 
       const result = await runMailPart({
         supabaseAdmin: receiptClient({ ...service, rpc }, "resend"),
         deps: mailDeps(ADMIN_URL, mail.send),
         limit: places,
+        budgetMs: places,
+        now: () => mail.calls.length,
       });
 
       verifyTransport();

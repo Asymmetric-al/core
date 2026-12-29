@@ -151,7 +151,7 @@ describe("backfill arguments", () => {
       batchSize: 200,
       lockTimeout: 2000,
       maxRetries: 5,
-      checkTimeout: 300_000,
+      checkTimeout: 600_000,
       clientTimeout: 900,
     });
     expect(
@@ -1274,6 +1274,9 @@ describe("the runbook section", () => {
     expect(section).toMatch(/organization\s+created\s+after\s+the\s+list/);
     expect(section).toContain("--client-timeout");
     expect(section).toMatch(/900\s+by\s+default,\s+from\s+30\s+to\s+7200/);
+    expect(section).toMatch(/--check-timeout`\s+milliseconds\s+\(600000\)/);
+    expect(section).not.toContain("(300000)");
+    expect(section).not.toMatch(/300\s+seconds\s+that\s+the\s+default/);
     expect(section).toMatch(
       /A\s+batch\s+prints\s+that\s+its\s+outcome\s+is\s+unknown/,
     );

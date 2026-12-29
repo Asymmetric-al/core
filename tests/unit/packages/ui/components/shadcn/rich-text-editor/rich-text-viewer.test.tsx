@@ -2,9 +2,13 @@
 
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
+import { generateHTML } from "@tiptap/react";
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
+import { viewerExtensions } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/extensions";
 import { RichTextViewer } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/rich-text-viewer";
+
+import type { JSONContent } from "@tiptap/react";
 
 afterEach(() => {
   cleanup();
@@ -46,6 +50,40 @@ describe("rich-text-editor/rich-text-viewer", () => {
   it("renders nothing for empty values", () => {
     const { container } = render(<RichTextViewer value="" />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it("matches Tiptap for a literal paragraph and preserves marks added to it", () => {
+    const text = '  News & <strong>updates</strong> "วันนี้"  ';
+
+    const paragraph = (node: JSONContent) => ({
+      type: "doc",
+      content: [{ type: "paragraph", content: [node] }],
+    });
+
+    const plain = paragraph({ type: "text", text });
+
+    const { container, rerender } = render(
+      <RichTextViewer value={JSON.stringify(plain)} />,
+    );
+
+    expect(container.querySelector(".tiptap")?.innerHTML).toBe(
+      generateHTML(plain, viewerExtensions),
+    );
+    expect(container.querySelector("p")?.textContent).toBe(text);
+    expect(container.querySelector("strong")).toBeNull();
+
+    const href = "https://example.org/update";
+
+    const linked = paragraph({
+      type: "text",
+      text,
+      marks: [{ type: "bold" }, { type: "link", attrs: { href } }],
+    });
+
+    rerender(<RichTextViewer value={JSON.stringify(linked)} />);
+
+    expect(screen.getByRole("link").getAttribute("href")).toBe(href);
+    expect(container.querySelector("strong")?.textContent).toBe(text);
   });
 
   it("renders JSON content through static renderer output", () => {

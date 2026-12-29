@@ -398,12 +398,17 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     expect(noSession.create).not.toHaveBeenCalled();
     supabase.session = true;
 
-    const viewer = await respond({
-      body: { starterKey: "standard", site: SEED_SITE, title: "x", slug: "x" },
-      user: { ...actor, staffRole: null },
-    });
-
-    expect(viewer.status).toBe(403);
+    await expect(
+      respond({
+        body: {
+          starterKey: "standard",
+          site: SEED_SITE,
+          title: "x",
+          slug: "x",
+        },
+        user: { ...actor, staffRole: null },
+      }),
+    ).rejects.toMatchObject({ name: "Forbidden", status: 403 });
   });
 
   it("accepts PostgreSQL UUIDs that are not RFC 4122 (seed Sites, missionaries and funds) in the request body (D-16 ruling)", async () => {

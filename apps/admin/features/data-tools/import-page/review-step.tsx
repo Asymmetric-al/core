@@ -185,12 +185,22 @@ export function ReviewStep({
           </form>
         )}
         {outOfDate && mayOpen ? (
-          <Button type="button" variant="outline" onClick={onCheck}>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onCheck}
+          >
             {REVIEW_WORDS.checkAgain}
           </Button>
         ) : null}
         {mayOpen ? (
-          <Button type="button" variant="outline" onClick={onReplace}>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onReplace}
+          >
             {FILE_WORDS.replace}
           </Button>
         ) : null}

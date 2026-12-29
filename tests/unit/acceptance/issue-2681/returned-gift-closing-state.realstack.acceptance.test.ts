@@ -32,6 +32,7 @@ import {
   approveStagedGiftArgs,
   closeReturnedGiftArgs,
 } from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readCommand,
   readBoolean,
@@ -45,14 +46,6 @@ import type { Tables } from "@asym/database/types";
 
 function isText(value: unknown): value is string {
   return typeof value === "string";
-}
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
@@ -73,6 +66,8 @@ const DISPUTE_OBSERVATION =
   "20270311160000_al3339_reconcile_dispute_observation.sql";
 
 const DISPUTE_OBSERVATION_ROLLBACK = `rollback_${DISPUTE_OBSERVATION}`;
+const MESSAGE_READS = "20270357366591_al2671_message_history_reads.sql";
+const MESSAGE_READS_ROLLBACK = `rollback_${MESSAGE_READS}`;
 
 const migrationSql = (name: string) =>
   readFileSync(
@@ -1348,6 +1343,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        await db.query(migrationSql(MESSAGE_READS_ROLLBACK));
         await db.query(migrationSql(STATUS_PRIORITY_ROLLBACK));
         await db.query(migrationSql(DISPUTE_OBSERVATION_ROLLBACK));
         await unwindGiftDateAtPayment(db);
@@ -1379,6 +1375,7 @@ describe.skipIf(!ADMIN_URL)(
         await reapplyGiftDateAtPayment(db);
         await db.query(migrationSql(DISPUTE_OBSERVATION));
         await db.query(migrationSql(STATUS_PRIORITY));
+        await db.query(migrationSql(MESSAGE_READS));
         await expect(catalog()).resolves.toEqual(forward);
       }));
 

@@ -234,3 +234,28 @@ export const legalEntitiesEnvelopeSchema = z.strictObject({
 });
 
 export type WorkerLegalEntity = z.infer<typeof legalEntitySchema>;
+
+export const UPDATE_READER_STATES = ["reads", "removed"] as const;
+
+const updateReaderSchema = z.strictObject({
+  donorId: z.guid(),
+  name: z.string(),
+  state: z.enum(UPDATE_READER_STATES),
+  hasSignIn: z.boolean(),
+});
+
+export type UpdateReader = z.infer<typeof updateReaderSchema>;
+
+export const updateReadersSchema = z.strictObject({
+  readers: z.array(updateReaderSchema),
+  next: z.string().nullable(),
+});
+
+export type UpdateReaders = z.infer<typeof updateReadersSchema>;
+
+export const updateReaderChangeSchema = z.strictObject({
+  donorId: z.guid(),
+  removed: z.boolean(),
+});
+
+export type UpdateReaderChange = z.infer<typeof updateReaderChangeSchema>;

@@ -156,8 +156,8 @@ The ordinary experience is deliberately quiet:
 
 - one Legal Entity is selected invisibly when only one is active;
 - local settlement currency is the default;
-- the organization absorbs processor cost unless the tenant deliberately
-  enables the bounded designation-borne option;
+- a gift stays whole in its Fund, the fee a donor pays has a Fund of its own,
+  and the processor's cost is an expense of the organization;
 - recommended Posting and Carrier Profiles are selected from the tenant's
   existing books;
 - healthy automatic work remains quiet;
@@ -347,15 +347,14 @@ The ordinary experience is deliberately quiet:
 52. **US20-52** — As finance staff, I want partial and batched reimbursement payments covered
     exactly, so that one-to-many and many-to-one settlement cannot overpay or
     disappear.
-53. **US20-53** — As a tenant, I want processing costs absorbed by the organization by
-    default, so that gross gift and supported-fund truth stay simple.
-54. **US20-54** — As a tenant that deliberately enables it, I want donor fee-cover applied
-    first and only the uncovered ordinary charge-linked cost attributed to
-    original supported Designations, so that funds receive the approved net
-    effect without changing gross gift truth.
-55. **US20-55** — As finance staff, I want prohibited, unknown, payout-level, dispute, reserve,
-    FX, and otherwise ineligible costs excluded from designation allocation, so
-    that the allocator never guesses.
+53. **US20-53** — As a tenant, I want every processing cost booked as an expense of the
+    organization, so that gross gift and supported-fund truth stay simple.
+54. **US20-54** — As finance staff, I want the fee a donor pays to stand in a Fund of its
+    own from checkout on, so that every gift stays whole and the organization
+    decides what that fee money is used for.
+55. **US20-55** — As finance staff, I want every processor cost booked from its exact
+    source, and an unknown or unlinked one brought to me, so that nothing is
+    guessed.
 56. **US20-56** — As an ordinary tenant, I want exact Stripe settlement amounts in my QBO home
     or Xero base currency used quietly, so that currency setup does not burden
     the common case.
@@ -1287,7 +1286,7 @@ hint, fetch, acknowledgment, provider application, correction, revocation, or
 provider-removal outcome MUST NOT create or alter an Accounting Posting Intent,
 Accounting Effect, Accounting Release, Expected Bank Arrival, Bank Match,
 Provider Delivery Plan, QBO/Xero operation, payroll result, reimbursement
-payment, or external payment fact. A Finance-confirmed Field Account Balance is
+payment, or external payment fact. The live Field Account balance is
 not a general-ledger, bank, settlement, or available-cash balance.
 
 Phase 20 accounting evidence may be exposed externally only through its own
@@ -1296,52 +1295,41 @@ into D8 source provenance, and Phase 31 cannot generalize the Phase 20
 Stripe/QBO/Xero authorization, credential, posting, readback, drift, recovery,
 or reconciliation contracts into a second connector.
 
-### 23. Processor-cost attribution
+### 23. Processor costs and the fee a donor pays
 
-The default prospective Processor Cost Attribution Policy Version is:
-**Our organization absorbs processing costs**.
-
-The optional mode is:
-**Supported funds, after donor-covered costs**.
-
-Each Policy Version is scoped to one tenant, Legal Entity, Settlement Account
-Binding, source family, and half-open effective interval. It activates only at
-the next complete settlement boundary.
+A gift goes whole to its Fund. Core never takes a processor cost out of it, in no
+mode and at no later time (owner decision of 28 December 2026, decision log
+D19).
 
 Four amounts remain independently authoritative:
 
 - gross gift;
 - donor fee-cover amount;
-- exact eligible processor cost;
+- exact processor cost;
 - net processor settlement effect.
 
-In the optional mode, donor fee-cover is applied first. Full fee-cover remains
-contribution revenue. Covered cost is the lesser of eligible cost and
-associated fee cover; uncovered cost is the nonnegative remainder. Any
-fee-cover surplus remains in its established source purpose and never becomes
-negative expense.
+The fee that a donor pays is a separate contribution line from checkout on. It
+goes to the Processing Fee Fund of the Legal Entity, a Fund without donor
+restrictions, and stays contribution revenue in full. The organization decides
+about that Fund: in Native books Finance spends from it, transfers from it, and
+writes entries in it.
 
-Only uncovered, ordinary, charge-linked cost whose proved currency basis
-matches the frozen original Designation allocation may be allocated across
-those Designations, using deterministic integer-minor-unit largest-remainder
-allocation with stable tie-breaking. A local-settlement fee cannot be
-prorated across foreign-currency source lines.
+What the processor keeps is an expense of the organization, recognized in full
+and separately under the central processing-expense role. In External books the
+frozen designation mapping resolves that role to its target. In Native books
+Finance names one open Fund without a donor purpose that pays everything the
+processor charges; the Processing Fee Fund may be the one. If the role, its
+mapping, or that Fund is missing, the affected work remains not ready.
 
-A Designation Cost Exception Version may keep one Designation's share
-organization-borne. It never shifts that share to another supported fund.
+A cost needs an exact source link to its charge and is covered exactly once.
+Payout-wide charges, disputes, reserves, FX costs, platform/application fees, tax
+charges, and standalone fees keep their own accounting roles and are costs of the
+organization too. An unknown or unlinked cost opens an Accounting Exception
+Case. Refunds and fee returns create append-only correction evidence. A
+missionary's Field Account never bears a processor cost.
 
-Payout-wide charges, disputes, reserves, FX costs, platform/application fees,
-tax charges, standalone fees, unknown costs, unrelated account debits, and
-costs lacking exact source links are ineligible unless a future ratified
-contract adds them. Ineligible or currency-incompatible cost remains
-organization-borne through the configured central processor-expense target;
-if that role or mapping is absent, the work remains not ready. Refunds and fee
-returns create append-only correction evidence.
-
-The Processor Cost Attribution Manifest freezes inputs, policy, eligible and
-excluded amounts, allocation weights, residual/tie handling, exceptions, and
-complete accounting-effect coverage. QBO/Xero direct and package lanes must
-preserve equivalent effects and required dimensions.
+QBO/Xero direct and package lanes must preserve equivalent effects and required
+dimensions.
 
 ### 24. Local-currency-first, proof-gated retained currencies
 
@@ -1419,7 +1407,7 @@ Command families:
 | Capacity       | Certify envelope, observe provider capacity, admit/schedule/fence work                                                 |
 | Cutover        | Review/freeze coverage, activate ownership, authorize proved gap-only backfill                                         |
 | Expense        | Admit approved snapshot handoff and exact occurrence/payment coverage                                                  |
-| Processor cost | Publish policy/exception versions and compile frozen attribution manifest                                              |
+| Processor cost | Attribute the exact cost to the central expense role once, and open an exception for an unknown or unlinked one        |
 | Currency       | Prove/activate/end settlement lane and ingest provider conversion evidence                                             |
 | Evidence       | Authorize, stream, verify, retain, hold, and dispose artifacts/packages                                                |
 
@@ -2006,28 +1994,27 @@ rollback/kill switches.
   payment evidence remains **Payment recorded by finance** unless a separately
   certified source supports stronger confirmation.
 
-### AC20-32 - Processor cost defaults to organization absorbed
+### AC20-32 - Every processor cost is an expense of the organization
 
-- The default policy never reduces source gross gift or supported Designation
-  allocation.
+- No processor cost ever reduces source gross gift or supported Designation
+  allocation, and no setting makes it do so.
 - Exact provider cost remains separately visible and accounted under the
-  configured canonical roles.
-- A tenant that never activates the optional mode sees no fund-cost allocation
-  controls.
+  configured canonical roles, once, with its source link.
+- Tax, standalone, payout-wide, dispute, reserve, and FX costs keep their own
+  roles. An unknown or source-unlinked cost opens an exception and is not
+  guessed.
+- A refund does not imply a returned processor fee. A fee return is a new,
+  source-linked correction.
 
-### AC20-33 - Optional designation-borne cost is fee-cover-first
+### AC20-33 - The fee a donor pays has its own Fund
 
-- No, partial, exact, and excess fee-cover cases preserve all four independent
-  amounts.
-- One-cent, zero-decimal, many-Designation, refund, and fee-return fixtures are
-  deterministic.
-- Only eligible same-currency ordinary charge-linked cost is allocated across
-  original supported Designations sharing that proved currency basis.
-- Tax, standalone, payout-wide, dispute, reserve, FX, unknown, and
-  source-unlinked cost remains organization-borne; fee-cover surplus remains
-  in its established source purpose.
-- Designation exceptions keep the prohibited share organization-borne and
-  never redistribute it to another fund.
+- A gift without a donor's fee, and gifts whose fee is below, equal to, and above
+  the processor's cost, preserve all four independent amounts and leave the whole
+  gift in its own Fund.
+- The complete fee stands in the Processing Fee Fund as contribution revenue and
+  is never set off against the processor's cost.
+- A refund that includes the fee takes it out of the Processing Fee Fund, which
+  may fall below zero.
 
 ### AC20-34 - Local-currency settlement is the quiet default
 
@@ -2194,7 +2181,8 @@ drains, and readback/Outcome-unknown recovery reserve remains available.
 - correction lineage and provider-period rejection;
 - posting-owner boundary and proved-unposted backfill;
 - expense handoff and reimbursement-payment coverage;
-- organization-absorbed and optional fee-cover-first cost attribution;
+- gifts with and without a donor's fee, and exact organization-borne processor
+  cost;
 - retained-currency proof and cross-currency rejection.
 
 ### Provider and settlement scenario grid
@@ -2314,7 +2302,7 @@ The following are new Phase 20 work:
   certification;
 - Posting Ownership Cutover;
 - Accounting-Ready Expense Handoff;
-- processor-cost attribution and settlement-currency lanes.
+- processor costs and settlement-currency lanes.
 
 Nothing in this specification claims those elements are already implemented.
 
@@ -2409,7 +2397,7 @@ Primary official sources:
 10. Build Posting Ownership Cutover and optional proved gap-only backfill.
 11. Activate the Phase 21 expense handoff only after its exact source contract
     exists.
-12. Build processor-cost policy and local/retained currency lanes over the
+12. Build processor-cost accounting and local/retained currency lanes over the
     proven accounting and settlement foundations.
 13. Complete cross-cutting UI, accessibility, security, load, chaos,
     observability, retention, runbooks, and architecture closure.
@@ -2481,7 +2469,7 @@ suite and at least one governing OpenSpec requirement.
 | US20-52    | AC20-31                                     | D18                     |
 | US20-53    | AC20-32                                     | D19                     |
 | US20-54    | AC20-33                                     | D19                     |
-| US20-55    | AC20-33                                     | D19                     |
+| US20-55    | AC20-32                                     | D19                     |
 | US20-56    | AC20-34                                     | D20                     |
 | US20-57    | AC20-34                                     | D20                     |
 | US20-58    | AC20-35                                     | D20                     |
@@ -2514,7 +2502,7 @@ suite and at least one governing OpenSpec requirement.
 | D16      | AC20-16, exact package/conformance/outcome/recovery                                |
 | D17      | AC20-28/29, half-open owner intervals and proved gap-only backfill                 |
 | D18      | AC20-30/31, approved snapshot and payment-coverage conservation                    |
-| D19      | AC20-32/33, absorbed default and fee-cover-first manifest                          |
+| D19      | AC20-32/33, organization-borne cost and the Processing Fee Fund                    |
 | D20      | AC20-34/35, local default and retained-currency proof                              |
 
 ### Anti-overengineering guardrail
@@ -2567,7 +2555,7 @@ readback, and drift evidence for a separately labelled Phase 21 operational
 comparison. That evidence is not a Field Account integrity predicate, does not
 require a live QBO/Xero call inside Support Cycle close publication, and cannot
 rewrite a Field Account Occurrence, control-side entry, Support Cycle Integrity
-Manifest, Finance-confirmed Field Account Balance, verification verdict, or
+Manifest, live Field Account balance, verification verdict, or
 Integrity Case.
 
 A tenant may prospectively require review or acknowledgment of already
@@ -2709,8 +2697,7 @@ Accounting Effect, Accounting Release, Delivery Package, provider operation,
 Expected Bank Arrival, or Bank Match.
 
 Phase 20 D19 remains the exclusive processor-cost attribution and treatment
-lane. D20 cannot re-admit or duplicate an exact Stripe or other provider cost,
-reuse the Processor Cost Attribution Manifest as a second cost application, or
+lane. D20 cannot re-admit or duplicate an exact Stripe or other provider cost, or
 hide that duplication through a generic expense, JournalEntry, ManualJournal,
 or artifact-only fallback.
 
@@ -2754,9 +2741,9 @@ Brokerage, liquidation, appraisal, valuation, custody, transfer, sale, and
 other noncash-disposition costs are outside Phase 20 D19 processor-cost
 attribution and outside Phase 21 D20 Organization Support Cost application.
 They cannot be relabelled as payment-processing cost or routed through either
-manifest. The Legal Entity's books of record and its accountant remain authoritative for asset
-derecognition, gain or loss, cash, fees, accounting periods, books, and final
-reconciliation. This boundary adds no current Phase 20 posting, artifact, or
+lane. The Legal Entity's books of record and its accountant remain authoritative
+for asset derecognition, gain or loss, cash, fees, accounting periods, books, and
+final reconciliation. This boundary adds no current Phase 20 posting, artifact, or
 adapter lane and does not reopen D1-D20.
 
 ## Dated Phase 21 D22 prospective-expense-authorization accounting boundary (2026-08-01)

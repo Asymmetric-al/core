@@ -27,8 +27,8 @@ const categorySchema = z.object({
 });
 
 const artifactSchema = z.object({
-  id: z.uuid(),
-  run_id: z.uuid().nullable(),
+  id: z.guid(),
+  run_id: z.guid().nullable(),
   category: z.string(),
   artifact_kind: z.enum(EVE_ARTIFACT_KINDS),
   redacted_summary: z.string(),
@@ -41,7 +41,7 @@ const artifactSchema = z.object({
 });
 
 const holdSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   hold_type: z.enum(EVE_RETENTION_HOLD_TYPES),
   scope_type: z.enum(EVE_RETENTION_SCOPE_TYPES),
   target_id: z.string(),
@@ -52,7 +52,7 @@ const holdSchema = z.object({
 });
 
 const lifecycleSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   action: z.string(),
   target_type: z.string(),
   target_id: z.string(),

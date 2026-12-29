@@ -88,6 +88,11 @@ Everything else is Prettier and ESLint `--fix` import ordering.
    frame later, too late for a reader who scrolls straight back down.
    `tests/unit/packages/ui/data-grid-panel.test.tsx` covers it.
 
+10. **Shared table headers.** When refreshing the grid, keep
+    `DataGridTableColumnHeaders` shared between the standalone header and
+    the regular table. The virtual table renders only the visible columns
+    and keeps its own header.
+
 ### Lint exception
 
 The files keep upstream's class-heavy styling, inline CSS variables and

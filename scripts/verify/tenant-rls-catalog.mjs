@@ -33,6 +33,7 @@ import {
   COMMAND_PREAMBLES,
   DEFINER_CALLER_CHECK_EXCEPTIONS_PATH,
   callsApprovedCallerHelper as callsApprovedCallerHelperWithStrip,
+  closingParenthesis,
   countJudgedStoragePolicies,
   definerCallerCheckCounts as countDefinerCallerChecks,
   evaluateDefinerCallerChecks as evaluateDefinerCallerChecksWithStrip,
@@ -116,19 +117,36 @@ export const KEPT_READS = Object.freeze([
 ]);
 
 export const LOCKED_READ_COLUMNS = Object.freeze([
+  "donations.donor_id",
+  "donations.pledge_id",
+  "donations.provider_account_ref",
+  "donations.stripe_charge_id",
+  "donations.stripe_payment_intent_id",
+  "donations.stripe_refund_ids",
+  "donor_activities.donor_id",
+  "donor_pledges.donor_id",
+  "donor_pledges.payment_method",
   "donor_pledges.stripe_payment_method_id",
+  "donor_pledges.stripe_subscription_id",
+  "donors.stripe_customer_id",
+  "email_send_logs.recipient_id",
+  "email_send_logs.recipient_kind",
   "gift_receipt_facts.donor_address",
   "gift_receipt_facts.donor_id",
   "gift_receipt_facts.donor_legal_name",
+  "gift_receipt_facts.fact_reason",
+  "posted_gift_entries.entry_kind",
+  "posted_gift_entries.entry_reason",
+  "posted_gift_entries.source_key",
   "posted_gifts.donor_id",
 ]);
 
 export const STAFF_ONLY_READS = Object.freeze([
   "donations",
   "donor_activities",
+  "donor_pledges",
+  "donors",
 ]);
-
-export const STAFF_OR_MISSIONARY_READS = Object.freeze(["donor_pledges"]);
 
 /** Reviewed SECURITY DEFINER functions that anon may execute (plan 5.4). */
 export const ANON_DEFINER_ALLOWLIST_PATH =
@@ -169,11 +187,14 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "authz.caller_is_verified_operator()",
   "authz.caller_member_care_tenant_ids()",
   "authz.caller_missionary_ids()",
+  "authz.caller_partner_assignments()",
   "authz.caller_tenant_ids()",
+  "authz.crm_note_author_names()",
   "authz.has_membership(target_tenant uuid, required_roles authz.membership_role[])",
   "authz.has_staff_membership(target_tenant uuid, required_staff_roles authz.staff_role[])",
   "authz.media_asset_candidates(p_asset_id uuid)",
   "authz.request_assignment(OUT membership_id uuid, OUT tenant_id uuid, OUT role authz.membership_role, OUT staff_role authz.staff_role, OUT is_tenant_admin boolean)",
+  "authz.staff_pending_support_mail()",
   "public.account_claim_status(p_tenant_id uuid)",
   "public.admin_comment_authors(p_user_ids uuid[])",
   "public.admin_missionary_directory_rows(p_limit integer, p_offset integer)",
@@ -228,6 +249,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.missionary_posted_gift_history(p_date_from date)",
   "public.missionary_posted_lines_page(p_from date, p_after_date date, p_after_gift_id uuid, p_after_line integer, p_take integer)",
   "public.missionary_recent_gifts()",
+  "public.missionary_removed_update_readers(p_donor_ids uuid[])",
   "public.missionary_task_counts(p_day_start timestamp with time zone, p_day_end timestamp with time zone, p_donor_id uuid)",
   "public.missionary_task_page(p_view text, p_day_start timestamp with time zone, p_day_end timestamp with time zone, p_status text, p_type text, p_priority text, p_donor_id uuid, p_search text, p_after jsonb, p_limit integer)",
   "public.missionary_task_sort_key(p_status text, p_task_id uuid, p_before_id uuid, p_after_id uuid)",
@@ -257,8 +279,6 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_gift_receipt_attempt(p_staged_gift_id uuid, p_attempt_id uuid, p_parent_id uuid)",
   "public.staff_gift_commitment(p_donation_id uuid)",
   "public.staff_giving_months(p_from_month date, p_to_month date)",
-  "public.staff_giving_report(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_key text, p_take integer)",
-  "public.staff_giving_report_members(p_slice text, p_group_id text, p_currency text, p_from date, p_to_exclusive date, p_filters jsonb, p_after_source text, p_after_gift_id uuid, p_take integer)",
   "public.staff_giving_report_snapshot(p_slice text, p_from date, p_to_exclusive date, p_filters jsonb, p_gift_limit integer)",
   "public.staff_monthly_gifts()",
   "public.staff_organization_funds_awaiting_review()",
@@ -272,6 +292,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_receipt_file_projection(p_contribution_id uuid)",
   "public.staff_resolve_metrics_worker(p_identifier uuid)",
   "public.staff_staged_gift_holds(p_staged_gift_id uuid)",
+  "public.staff_update_readers(p_worker_id uuid, p_search text, p_after_name text, p_after_id uuid, p_limit integer)",
   "public.staff_worker_legacy_gifts(p_worker_id uuid, p_since timestamp with time zone, p_donation_ids uuid[], p_after_created_at timestamp with time zone, p_after_id uuid, p_limit integer)",
   "public.start_donor_avatar_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
   "public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])",
@@ -465,16 +486,9 @@ const CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
 const UNQUALIFIED_CALL_PATTERN = `${CALL_BODY}
                       ~* ('(^|[^a-z0-9_$."])"?' || ${NAME_AS_WRITTEN("q.proname")} || '"?${CALL_GAP}\\(')`;
 
-const ON_RP_SEARCH_PATH = `exists (
-        select 1
-          from unnest(coalesce(rp.proconfig, array[]::text[])) cfg
-          cross join lateral regexp_matches(substr(cfg, 13), '"((?:[^"]|"")*)"|([^,[:space:]"]+)', 'g') sp
-         where cfg like 'search_path=%'
-           and coalesce(replace(sp[1], '""', '"'), lower(sp[2])) = qn.nspname)`;
-
 const UNQUALIFIED_CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
         and qn.nspname not like 'pg\\_%'
-        and ${ON_RP_SEARCH_PATH}
+        and qn.nspname = any (rp.search_schemas)
         and case when q.proname ~ ${PLAIN_NAME}
                  then case when ${CALL_BODY} !~* q.proname
                            then false
@@ -521,9 +535,9 @@ const STAFF_SESSION_LEAF_OID = `to_regprocedure('private.staff_session_is_curren
 
 export const STAFF_SESSION_REACH_SQL = `coalesce((
     with recursive procs as materialized (
-      select b.oid, b.body, lower(b.body) as lbody
+      select b.*, lower(b.body) as lbody, lower(b.proname) as lname
       from (
-        select p.oid, ${BODY} as body
+        select p.oid, n.nspname, p.proname, ${BODY} as body
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
       ) b
@@ -533,34 +547,37 @@ export const STAFF_SESSION_REACH_SQL = `coalesce((
       union
       select c.oid
       from up u
-      join pg_proc q on q.oid = u.oid
-      join pg_namespace qn on qn.oid = q.pronamespace
+      join procs q on q.oid = u.oid
       join procs c on c.oid <> q.oid
-      where strpos(c.lbody, lower(q.proname)) > 0
-        and c.body ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
-    )
-    select jsonb_agg(jsonb_build_object(
-      'function', ${SIGNATURE},
-      'leaf', p.oid = ${STAFF_SESSION_LEAF_OID},
-      'volatility', p.provolatile,
-      'parallel', p.proparallel,
-      'calls', c.calls) order by n.nspname, p.proname, p.oid)
-    from up u
-    join pg_proc p on p.oid = u.oid
-    join pg_namespace n on n.oid = p.pronamespace
-    cross join lateral (
-      select coalesce(jsonb_agg(distinct jsonb_build_object(
+      where strpos(c.lbody, q.lname) > 0
+        and c.body ~* ('(^|[^a-z0-9_$."])"?' || q.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
+    ),
+    caller_marks as (
+      select p.oid, jsonb_agg(distinct jsonb_build_object(
           'function', format('%I.%I(%s)', qn.nspname, q.proname, pg_get_function_identity_arguments(q.oid)),
           'volatility', q.provolatile,
-          'parallel', q.proparallel)), '[]'::jsonb) as calls
-      from regexp_matches(
+          'parallel', q.proparallel)) as calls
+      from up u
+      join pg_proc p on p.oid = u.oid
+      cross join lateral regexp_matches(
              regexp_replace(${BODY}, '/\\*.*?\\*/|--[^\\n]*', ' ', 'g'),
              '(?:"?([a-z_][a-z0-9_$]*)"?\\s*\\.\\s*)?"?([a-z_][a-z0-9_$]*)"?\\s*\\((\\s*\\))?', 'gi') m
       join pg_proc q on lower(q.proname) = lower(m[2])
         and case when m[3] is null then q.pronargs > 0 else q.pronargs = q.pronargdefaults end
       join pg_namespace qn on qn.oid = q.pronamespace and qn.nspname = coalesce(lower(m[1]), 'pg_catalog')
       where q.oid <> p.oid and (q.provolatile <> 'i' or q.proparallel <> 's')
-    ) c), '[]'::jsonb)`;
+      group by p.oid
+    )
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'leaf', p.oid = ${STAFF_SESSION_LEAF_OID},
+      'volatility', p.provolatile,
+      'parallel', p.proparallel,
+      'calls', coalesce(c.calls, '[]'::jsonb)) order by n.nspname, p.proname, p.oid)
+    from up u
+    join pg_proc p on p.oid = u.oid
+    join pg_namespace n on n.oid = p.pronamespace
+    left join caller_marks c on c.oid = p.oid), '[]'::jsonb)`;
 
 const API_ROLES = `unnest(array['authenticated', 'anon']) g(r)`;
 
@@ -727,7 +744,16 @@ export const DIRECT_READS_SQL = `select jsonb_build_object(
   'policies', ${SIGNED_IN_POLICIES_SQL}) as snapshot`;
 
 export const TENANT_RLS_CATALOG_SQL = `-- tenant-rls-catalog-gate:v1
-with recursive policy_fn_reach(root_oid, oid) as (
+with recursive policy_callers as materialized (
+  select p.oid, p.prosrc,
+         array(
+           select coalesce(replace(sp[1], '""', '"'), lower(sp[2]))
+           from unnest(coalesce(p.proconfig, array[]::text[])) cfg
+           cross join lateral regexp_matches(substr(cfg, 13), '"((?:[^"]|"")*)"|([^,[:space:]"]+)', 'g') sp
+           where cfg like 'search_path=%') as search_schemas
+  from pg_proc p
+),
+policy_fn_reach(root_oid, oid) as (
   select distinct d.refobjid, d.refobjid
   from pg_depend d
   where d.classid = 'pg_policy'::regclass
@@ -735,7 +761,7 @@ with recursive policy_fn_reach(root_oid, oid) as (
   union
   select r.root_oid, q.oid
   from policy_fn_reach r
-  join pg_proc rp on rp.oid = r.oid
+  join policy_callers rp on rp.oid = r.oid
   join pg_proc q on q.oid <> rp.oid
   join pg_namespace qn on qn.oid = q.pronamespace
   where (${CALL_MATCH}) or (${UNQUALIFIED_CALL_MATCH})
@@ -1384,36 +1410,6 @@ const OPERATOR_INITIALISER =
   /(?::=|=|\bDEFAULT\b)\s*platform\.require_operator\s*\(\s*\)\s*;/i;
 
 /**
- * The index of the parenthesis that closes the one at `open`, or -1. String
- * contents are already blank; a quoted identifier is skipped whole.
- */
-function closingParenthesis(text, open) {
-  let depth = 0;
-
-  for (let i = open; i < text.length; i += 1) {
-    const ch = text[i];
-
-    if (ch === '"') {
-      i = text.indexOf('"', i + 1);
-
-      while (i >= 0 && text[i + 1] === '"') {
-        i = text.indexOf('"', i + 2);
-      }
-
-      if (i < 0) {
-        return -1;
-      }
-    } else if (ch === "(") {
-      depth += 1;
-    } else if (ch === ")" && --depth === 0) {
-      return i;
-    }
-  }
-
-  return -1;
-}
-
-/**
  * Whether the outer block of `main` (the text after its BEGIN) has an
  * EXCEPTION section. Nested blocks and CASE are tracked only to find where
  * the outer block's own section would start.
@@ -1607,7 +1603,7 @@ export const CATALOG_RULES_SINCE = Object.freeze({
   SAME_TENANT_KEYS: "20270152020000",
   DEFINER_CALLER_CHECK: "20270149010000",
   STORAGE_POLICY_TENANT_SCOPE: "20261119135300",
-  DIRECT_READS: "20270323010000",
+  DIRECT_READS: "20270357366598",
 });
 
 const MIGRATION_VERSION_RE = /^\d{14}$/;
@@ -1883,27 +1879,8 @@ export const tenantBound = (expr) => admitsOnly(expr, [TENANT_CONDITION]);
 
 const STAFF_READ_CONDITION = `SELECT ${STAFF_READ_HELPER}() AS staff_read`;
 
-const MISSIONARY_ROLE_CONDITION =
-  "SELECT authz.assignment_is('missionary'::authz.membership_role) AS assignment_is";
-
-const MISSIONARY_ROWS_CONDITION =
-  "missionary_id IN ( SELECT authz.caller_missionary_ids() AS caller_missionary_ids)";
-
-function directReadProblem(p) {
-  const using = p.using ?? "true";
-
-  if (STAFF_ONLY_READS.includes(p.table)) {
-    return admitsOnly(using, [STAFF_READ_CONDITION])
-      ? null
-      : `admits a caller without ${STAFF_READ_HELPER}(), and STAFF_ONLY_READS`;
-  }
-
-  return [MISSIONARY_ROLE_CONDITION, MISSIONARY_ROWS_CONDITION].every(
-    (condition) => admitsOnly(using, [STAFF_READ_CONDITION, condition]),
-  )
-    ? null
-    : `admits a caller who is neither staff nor the missionary the row names, and STAFF_OR_MISSIONARY_READS`;
-}
+const admitsStaffOnly = (p) =>
+  admitsOnly(p.using ?? "true", [STAFF_READ_CONDITION]);
 
 const DIRECT_READ_REMEDY =
   "donors and missionaries read these rows through the gated readers (docs/security/tenant-read-floor.md)";
@@ -1935,7 +1912,7 @@ export function evaluateDirectReads(snapshot) {
     }
   }
 
-  for (const table of [...STAFF_ONLY_READS, ...STAFF_OR_MISSIONARY_READS]) {
+  for (const table of STAFF_ONLY_READS) {
     const reads = (snapshot.policies ?? []).filter(
       (p) =>
         p.table === table &&
@@ -1947,18 +1924,16 @@ export function evaluateDirectReads(snapshot) {
       fail(
         "DIRECT_READ_POLICY_MISSING",
         table,
-        `no signed-in policy governs reads of public.${table}: correct the direct-read lists in ${CATALOG_GATE_PATH}, so the rule still holds the table it was written for`,
+        `no signed-in policy governs reads of public.${table}: correct STAFF_ONLY_READS in ${CATALOG_GATE_PATH}, so the rule still holds the table it was written for`,
       );
     }
 
     for (const p of reads) {
-      const problem = isPlainDeny(p) ? null : directReadProblem(p);
-
-      if (problem) {
+      if (!isPlainDeny(p) && !admitsStaffOnly(p)) {
         fail(
           "DIRECT_READ_WIDENED",
           table,
-          `policy "${p.policy}" ${problem} in ${CATALOG_GATE_PATH} lists the table: ${DIRECT_READ_REMEDY}`,
+          `policy "${p.policy}" admits a caller without ${STAFF_READ_HELPER}(), and STAFF_ONLY_READS in ${CATALOG_GATE_PATH} lists the table: ${DIRECT_READ_REMEDY}`,
         );
       }
     }
@@ -4337,7 +4312,7 @@ export function evaluateTenantRlsCatalog(
     directReads: directReads
       ? {
           columns: LOCKED_READ_COLUMNS.length,
-          tables: STAFF_ONLY_READS.length + STAFF_OR_MISSIONARY_READS.length,
+          tables: STAFF_ONLY_READS.length,
         }
       : undefined,
   };
@@ -4347,7 +4322,7 @@ export function evaluateTenantRlsCatalog(
 
 /** One-line summary printed by the verifier. */
 export const formatTenantRlsCatalogSummary = ({ counts: c }) =>
-  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}${c.directReads ? ` Direct reads: ${c.directReads.columns} columns are granted to no signed-in role, and ${c.directReads.tables} tables admit only the callers their lists name.` : ""}`;
+  `PASS: tenant RLS catalog gate: ${c.tenant} tenant tables enabled and forced (${c.withPolicy} with policies, ${c.listed} listed deny-by-default, ${c.stale} stale), ${c.definers} SECURITY DEFINER functions with RLS-bypassing owners, a fixed search path and no PUBLIC EXECUTE (${c.anonAllowed ?? 0} anon-allowlisted); command lanes: ${c.humanEntryPoints ?? 0} human entry points, ${c.platformCommands ?? 0} platform commands, ${c.wrappers ?? 0} wrappers; no table grant in public outside a policy; ${c.tenantPolicies ?? 0} signed-in policies of tenant tables carry the request's tenant with each lookup once a statement (${c.policyExceptions ?? 0} reviewed exceptions), none reads the token claim, no signed-in write policy stands without the grant for its command, and no tenant table is published.${c.sameTenantKeys ? ` Same-tenant keys: ${c.sameTenantKeys.scoped} carry tenant_id on both sides, ${c.sameTenantKeys.covered} are covered by one that does, ${c.sameTenantKeys.excepted} are reviewed exceptions; no composite SET NULL key nulls a NOT NULL column.` : ""}${c.definerCallerChecks ? ` Definer caller checks: ${c.definerCallerChecks.judged} request-callable SECURITY DEFINER functions (${c.definerCallerChecks.passing} call an approved caller helper, ${c.definerCallerChecks.excepted} reviewed exceptions).` : ""}${c.storagePolicies ? ` Storage policies: ${c.storagePolicies.judged} storage.objects request-role policies bind bucket_id and a caller tenant path segment.` : ""}${c.directReads ? ` Direct reads: ${c.directReads.columns} columns are granted to no signed-in role, and ${c.directReads.tables} tables admit staff alone.` : ""}`;
 
 function readJson(root, relativePath) {
   try {

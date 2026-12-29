@@ -197,6 +197,7 @@ describe("Locations list", () => {
     fireEvent.click(
       screen.getByRole("button", {
         name: "Actions for Amazon Medical Center",
+        description: "Coordinates -3.1000, -60.0200",
       }),
     );
     fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
@@ -221,6 +222,47 @@ describe("Locations list", () => {
     fireEvent.click(screen.getByRole("button", { name: "Nairobi team house" }));
     expect(onEdit).toHaveBeenCalledWith(LOCATIONS[1]);
   });
+
+  it.each([1280, 390])(
+    "distinguishes same-name locations by their coordinates on focus at %ipx",
+    (width) => {
+      vi.stubGlobal("innerWidth", width);
+      const onEdit = vi.fn<() => void>();
+
+      const second = location({
+        id: "loc-2",
+        lat: -1.313341,
+        lng: 36.7876,
+        summary: null,
+      });
+
+      render(
+        <LocationTable
+          data={[location({ lat: -1.313301, lng: 36.7876 }), second]}
+          onEdit={onEdit}
+          onDelete={vi.fn<() => void>()}
+        />,
+      );
+
+      const name = "Amazon Medical Center";
+
+      const first = screen.getByRole("button", {
+        name,
+        description: "Coordinates -1.313301, 36.7876",
+      });
+
+      const next = screen.getByRole("button", {
+        name,
+        description: "Coordinates -1.313341, 36.7876",
+      });
+
+      first.focus();
+      fireEvent.keyDown(first, { key: "ArrowDown" });
+      expect(document.activeElement).toBe(next);
+      fireEvent.click(next);
+      expect(onEdit).toHaveBeenCalledWith(second);
+    },
+  );
 
   // 7 clinics and 5 team houses: 12 rows, past one page of 10.
   const MANY = [

@@ -28,6 +28,7 @@ import type { OperatorNavigation, Read } from "./helpers/operator-reads";
 import { withOwner } from "./helpers/request-scope-reads";
 import { closePagesAfterFailure } from "./helpers/secret-pages";
 import { totp, totpStep } from "./helpers/totp";
+import { requireValue } from "./helpers/require-value";
 
 const env = readAuthMailEnv();
 const ADMIN_PORT = Number(process.env.AUTH_MAIL_ADMIN_PORT || 3130);
@@ -55,14 +56,6 @@ const operatorSessionResponseSchema = z.looseObject({
 });
 
 const enrolResponseSchema = z.object({ qrCode: z.string().optional() });
-
-function requireValue<T>(value: T | undefined | null, label: string): T {
-  if (value === undefined || value === null) {
-    throw new Error(`Expected ${label}.`);
-  }
-
-  return value;
-}
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 

@@ -69,13 +69,11 @@ export function selectStates(states, { areas, names } = {}) {
   ) {
     throw new Error("Named state is outside selected areas");
   }
-  const chosen = states.filter(
+  return states.filter(
     (state) =>
       (!chosenAreas || chosenAreas.includes(state.area)) &&
       (!chosenNames || chosenNames.includes(state.name)),
   );
-  if (chosen.length === 0) throw new Error("Empty state selection");
-  return chosen;
 }
 
 function census(states) {

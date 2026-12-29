@@ -38,12 +38,14 @@ function closingQuote(content: string, start: number): number {
   return quote;
 }
 
+const byteLength = (value: string) => encoder.encode(value).length;
+
 function exceedsBytes(value: string, limit: number): boolean {
   if (value.length * 3 <= limit) {
     return false;
   }
 
-  return value.length > limit || encoder.encode(value).length > limit;
+  return value.length > limit || byteLength(value) > limit;
 }
 
 type CellPhase = "opening" | "plain" | "quoted" | "closing" | "trailing";
@@ -137,6 +139,7 @@ function createCellReader(separator: ImportTextSeparator) {
         ? readToEnd(content, position)
         : position;
     },
+    current: () => value,
     exceeds: (limit: number) => exceedsBytes(value, limit),
     take() {
       const cell = { value, malformed: malformed || phase === "quoted" };
@@ -158,11 +161,42 @@ export function isBlank(value: string): boolean {
   return value.trim() === "";
 }
 
+function createRowMeter(limit: number) {
+  let units = 0;
+  let bytes: number | null = null;
+
+  return {
+    exceeds(cells: readonly string[], open: string): boolean {
+      const length = units + open.length;
+
+      if (length * 3 <= limit) {
+        return false;
+      }
+
+      bytes ??= cells.reduce((total, cell) => total + byteLength(cell), 0);
+
+      return length > limit || bytes + byteLength(open) > limit;
+    },
+    add(cell: string) {
+      units += cell.length;
+
+      if (bytes !== null) {
+        bytes += byteLength(cell);
+      }
+    },
+    reset() {
+      units = 0;
+      bytes = null;
+    },
+  };
+}
+
 export function createRecordReader(
   separator: ImportTextSeparator,
   bounds: CellBounds,
 ) {
   const cell = createCellReader(separator);
+  const row = createRowMeter(bounds.maxRowBytes ?? Number.POSITIVE_INFINITY);
   let cells: string[] | null = null;
   let malformedColumns: number[] = [];
   let ordinal = 0;
@@ -213,6 +247,7 @@ export function createRecordReader(
 
         cells = [];
         malformedColumns = [];
+        row.reset();
 
         const refused = startCell(0);
 
@@ -231,6 +266,12 @@ export function createRecordReader(
         return;
       }
 
+      if (row.exceeds(cells, cell.current())) {
+        yield { ok: false, code: "row_exceeded" };
+
+        return;
+      }
+
       if (end === content.length && !last) {
         return;
       }
@@ -238,6 +279,7 @@ export function createRecordReader(
       const { value, malformed } = cell.take();
 
       cells.push(value);
+      row.add(value);
 
       if (malformed) {
         malformedColumns.push(cells.length);

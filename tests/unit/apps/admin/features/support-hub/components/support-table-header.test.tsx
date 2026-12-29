@@ -105,7 +105,7 @@ afterEach(() => {
 });
 
 describe("Support conversation table header", () => {
-  it("says how many conversations are listed beside View", () => {
+  it("shows the conversation count beside the column menu", () => {
     renderTable(
       <SupportTableView
         conversations={rows}
@@ -178,7 +178,7 @@ describe("Support conversation table header", () => {
     expect(within(row).getByText("Refund")).toBeTruthy();
   });
 
-  it("offers the conversation ID under View, hidden by default", async () => {
+  it("offers the conversation ID under Columns, hidden by default", async () => {
     renderTable(
       <SupportTableView
         conversations={rows}
@@ -188,7 +188,7 @@ describe("Support conversation table header", () => {
     );
     const table = screen.getByRole("table");
     expect(screen.queryByRole("columnheader", { name: /^ID/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
     const option = await screen.findByRole("menuitemcheckbox", { name: "ID" });
     fireEvent.click(option);
     await waitFor(() =>

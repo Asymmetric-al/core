@@ -141,6 +141,25 @@ After the migration, on any database whatever its default privileges:
   policies. It is owned by `postgres`, has an empty search path, is revoked
   from `PUBLIC`, `anon`, `authenticated`, `service_role` and `tenant_guard` by
   name, and is executable by `authenticated` only.
+- The partner updates rule (AL-3534,
+  `20270357366576_al3534_givers_read_partner_updates.sql`) adds
+  `authz.caller_partner_assignments()`: the ministry assignments whose
+  partners-only updates the signed-in caller may read in the request's tenant,
+  for the partners-only branch of the `posts` policy, which no longer calls
+  `authz.caller_donor_ids()` itself. It has the same owner, search path,
+  revokes and one grant.
+- The person-record notes migration (AL-2671, fragment
+  `function-execute-grants/al-2671-person-record-notes.md`) adds
+  `authz.crm_note_author_names()`: for active staff of the request's tenant,
+  the name to show for each author of a CRM note the caller may read.
+  Only administrators see authors who wrote exclusively restricted notes.
+  Authors whose own records are restricted or high risk use a public alias
+  or “Name withheld”. The CRM notes list calls it. Since `20270357366584` it
+  takes the names from `private.crm_note_author_names(uuid, uuid[])`, which only
+  `postgres` may execute. It is owned by `postgres`, has an
+  empty search path, is revoked from `PUBLIC`, `anon`, `authenticated`,
+  `service_role` and `tenant_guard` by name, and is executable by
+  `authenticated` only.
 - The 8 `authz staff tenant …` policies on `crm_command_logs`,
   `crm_record_links` and `crm_merge_candidates` were `TO public` and call these
   helpers. They are now `TO authenticated`, with USING and WITH CHECK

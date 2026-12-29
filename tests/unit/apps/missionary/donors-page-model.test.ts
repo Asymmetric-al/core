@@ -17,9 +17,9 @@ import {
 
 import type {
   Activity,
-  Donor,
   RecurringDonation,
 } from "../../../../apps/missionary/app/donors/donor-types";
+import { createDonor } from "./partner-rows";
 
 function createRecurringDonation(
   overrides: Partial<RecurringDonation>,
@@ -46,32 +46,6 @@ function createActivity(overrides: Partial<Activity>): Activity {
     date: "2026-01-01T00:00:00.000Z",
     title: "Activity",
     currency: null,
-    ...overrides,
-  };
-}
-
-function createDonor(overrides: Partial<Donor>): Donor {
-  return {
-    id: "donor-1",
-    name: "Default Donor",
-    initials: "DD",
-    type: "Individual",
-    status: "Active",
-    total_given: 0,
-    last_gift_date: null,
-    last_gift_amount: null,
-    frequency: "One-time",
-    email: "default@example.com",
-    phone: "555-0100",
-    preferred_contact: "email",
-    location: "Unknown",
-    address: {},
-    joined_date: "2026-01-01T00:00:00.000Z",
-    tags: [],
-    score: 0,
-    activities: [],
-    recurring_donations: [],
-    has_active_pledge: false,
     ...overrides,
   };
 }
@@ -257,7 +231,7 @@ describe("donors page model helpers", () => {
 });
 
 describe("nextPartnerLinkStep", () => {
-  const loaded = { isLoading: false, hasError: false, isLoadingMore: false };
+  const loaded = { isLoading: false, hasError: false, isFetching: false };
 
   it("waits while the list is still loading or has failed", () => {
     expect(
@@ -274,11 +248,25 @@ describe("nextPartnerLinkStep", () => {
         hasMore: true,
       }),
     ).toBe("wait");
+    expect(
+      nextPartnerLinkStep("p-9", ["p-1"], {
+        ...loaded,
+        hasError: true,
+        hasMore: true,
+      }),
+    ).toBe("wait");
   });
 
   it("opens a partner who is already loaded", () => {
     expect(
       nextPartnerLinkStep("p-2", ["p-1", "p-2"], { ...loaded, hasMore: true }),
+    ).toBe("open");
+    expect(
+      nextPartnerLinkStep("p-2", ["p-1", "p-2"], {
+        ...loaded,
+        hasError: true,
+        hasMore: true,
+      }),
     ).toBe("open");
   });
 
@@ -290,7 +278,7 @@ describe("nextPartnerLinkStep", () => {
       nextPartnerLinkStep("p-99", ["p-1"], {
         ...loaded,
         hasMore: true,
-        isLoadingMore: true,
+        isFetching: true,
       }),
     ).toBe("wait");
   });

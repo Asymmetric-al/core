@@ -52,9 +52,8 @@ None.
   `packages/api/src/admin/contribution-operations/actions.ts`.
 - One rows-only migration over `contribution_operation_batches`,
   `contribution_operation_batch_items` and the Mission Control task tables.
-- The active change `add-staff-refunds` still lists bulk refunds in task 2.2
-  and in its binding contract section. Task 2.2 is marked superseded by this
-  change; its spec delta is left for its owner to reconcile.
+- This change supersedes task 2.2 of `add-staff-refunds`. Its spec delta
+  also requires refunds to run one gift at a time.
 
 ## Rollback
 

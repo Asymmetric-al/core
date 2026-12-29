@@ -141,12 +141,11 @@ manifests, carryforwards, Field Account Funding Coverage, closed effects, and
 accounting-dark in this generation. They create no D18 discriminator, Posting
 Intent, Accounting Release, artifact delivery, or provider operation. Phase 20
 D19 remains the exclusive processor-cost attribution and treatment lane, so a
-D20 cost cannot re-admit or duplicate exact provider cost or the Processor Cost
-Attribution Manifest. Later admission requires a separately approved exact
-source schema, accountant-confirmed semantics, close-covered occurrence,
-compatible Posting Profile recipe, positive unposted or differential proof,
-and D17 posting owner. No JournalEntry, ManualJournal, expense-lane, or artifact
-fallback may bypass that gate.
+D20 cost cannot re-admit or duplicate exact provider cost. Later admission
+requires a separately approved exact source schema, accountant-confirmed
+semantics, close-covered occurrence, compatible Posting Profile recipe, positive
+unposted or differential proof, and D17 posting owner. No JournalEntry,
+ManualJournal, expense-lane, or artifact fallback may bypass that gate.
 
 Phase 21 D21 supplies an immutable derivative noncash-to-support bridge, not a
 certified accounting source. Phase 13 owns the original noncash Contribution,
@@ -166,7 +165,7 @@ Profile recipe, positive unposted or differential proof, and the exact D17
 posting owner. It must prove that the Phase 15 disposition and derivative D21
 Field Account effect cannot both post for the same economic coverage.
 Brokerage, liquidation, appraisal, valuation, custody, transfer, sale, and
-other noncash-disposition costs cannot enter the D19 processor-cost manifest or
+other noncash-disposition costs cannot enter the D19 processor-cost lane or
 the Phase 21 D20 cost lane. The Legal Entity's books of record and its accountant own asset
 derecognition, gain/loss, cash, fees, periods, books, and final reconciliation.
 There is no current posting, artifact, or adapter fallback for this family.
@@ -233,7 +232,7 @@ An **Accounting Release** is the immutable publication boundary. It freezes:
 - one typed Accounting Posting Intent;
 - one balanced Canonical Accounting Effect in integer minor units;
 - the applicable policy, Posting Profile, mapping, Carrier Plan, currency,
-  cost-attribution, cadence, and correction versions;
+  cadence, and correction versions;
 - one frozen Provider Delivery Plan and permanent semantic identities;
 - one immutable Accounting Evidence Artifact.
 
@@ -313,13 +312,13 @@ Payment Occurrence. The underlying approved obligation or separately
 source-qualified payment occurrence may qualify independently through its own
 D18 discriminator.
 
-Processor-cost allocation requires the exact cost and frozen Designation lines
-to share one proved currency basis. Currency-incompatible and ineligible costs
-remain organization-borne through the central processor-expense target, and a
-missing target blocks readiness. Every effect, release, plan, package, expected
-arrival, Bank Match, and cost-allocation graph has exactly one currency. The
-ordinary currency lane additionally requires identical Stripe settlement,
-payout-bank, and QBO-home/Xero-base currencies.
+A gift goes whole to its Fund, and the fee a donor pays goes to the Processing
+Fee Fund from checkout on. Every processor cost is an expense of the
+organization through the central processor-expense target, and a missing target
+blocks readiness. Every effect, release, plan, package, expected arrival, and
+Bank Match has exactly one currency. The ordinary currency lane additionally
+requires identical Stripe settlement, payout-bank, and QBO-home/Xero-base
+currencies.
 
 ## Persistence Tenant Scope And Concurrency
 
@@ -541,7 +540,7 @@ mixed-payment coverage, one payment currency, signed typed residual
 dispositions including zero, exact cross-currency source/payment evidence,
 D17 whole-payment ownership, expense-lane rejection of compensation and
 reimbursement handoff objects, Handoff-Attestation-as-nonpayment proof,
-largest-remainder processor-cost allocation, and currencies.
+processor costs that never reduce a gift, and currencies.
 
 Negative-boundary tests prove that Phase 15 noncash dispositions and Phase 21
 D21 realizations remain accounting-dark; that neither creates an artifact or

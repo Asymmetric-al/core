@@ -375,6 +375,21 @@ html[data-theme="dark"] {
 /* Payload keeps the actions (Save Draft, Publish, the ⋯ menu and their
    permissions and states); they read as the shared Buttons beside them:
    Publish as the primary, Save Draft as outline, icon actions as ghost. */
+.payload-native-edit .doc-controls:has([data-menu-retry]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+
+  .doc-controls__content {
+    display: contents;
+  }
+
+  .doc-controls__before-meta {
+    display: flex;
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+
 .payload-native-edit .doc-controls .btn {
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);

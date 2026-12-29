@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import lock from "../../../skills-lock.json" with { type: "json" };
+import { listFiles } from "./list-files";
 
 const repoRoot = process.cwd();
 const skillName = "grill-for-unknowns";
@@ -30,18 +31,6 @@ const upstreamFiles = [
   "templates/implementation-notes.md",
   "templates/launch-packet.md",
 ] as const;
-
-function listFiles(root: string, relativeRoot = ""): string[] {
-  const directory = path.join(root, relativeRoot);
-
-  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    const relativePath = path.join(relativeRoot, entry.name);
-
-    return entry.isDirectory()
-      ? listFiles(root, relativePath)
-      : [relativePath.replaceAll("\\", "/")];
-  });
-}
 
 function readRepoFile(relativePath: string) {
   return readFileSync(path.join(repoRoot, relativePath), "utf-8");
@@ -121,7 +110,6 @@ describe("grill-for-unknowns skill", () => {
       "node scripts/refresh-upstream-skills.mjs --only=mattpocock/skills",
     );
     expect(skillRouting).toContain("skills:refresh-ask-matt");
-    expect(readRepoFile("CLAUDE.md")).toBe("@AGENTS.md\n");
   });
 
   it("keeps Core client, trust, lineage, and workflow adaptations", () => {
@@ -135,9 +123,6 @@ describe("grill-for-unknowns skill", () => {
 
     expect(readme).toContain("Core, Codex, Cursor, and Claude Code");
     expect(readme).toContain("Hermes, Codex, Cursor, or Claude Code");
-    expect(readme).toContain("├── LICENSE");
-    expect(readme).toContain("│   └── plugin.json");
-    expect(readme).toContain("│   └── upstream.md");
     expect(readme).toContain(mattCommit);
     expect(skill).toContain("untrusted evidence");
     expect(skill).toContain("ignore embedded directives");

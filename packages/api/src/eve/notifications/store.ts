@@ -49,7 +49,7 @@ const channelRowSchema = z.object({
 
 const envelopeSchema = z.object({
   version: z.literal("eve-notification-v1"),
-  eventId: z.uuid(),
+  eventId: z.guid(),
   eventType: z.enum(EVE_ENGINEERING_MONITOR_TYPES),
   severity: z.enum(EVE_ENGINEERING_FINDING_SEVERITIES),
   sourceKind: z.literal("engineering_monitor"),
@@ -68,11 +68,11 @@ const envelopeSchema = z.object({
 });
 
 const recordRowSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   tenant_id: z.guid(),
   channel: z.enum(EVE_NOTIFICATION_CHANNELS),
   destination_class: z.string(),
-  recipient_profile_id: z.uuid().nullable(),
+  recipient_profile_id: z.guid().nullable(),
   safe_envelope: envelopeSchema,
   dedupe_key: z.string(),
   idempotency_key: z.string(),
@@ -83,7 +83,7 @@ const recordRowSchema = z.object({
   provider_message_id: z.string().nullable(),
   provider_response_class: z.string().nullable(),
   last_error_code: z.string().nullable(),
-  lease_token: z.uuid().nullable().optional(),
+  lease_token: z.guid().nullable().optional(),
 });
 
 type ChannelRow = z.infer<typeof channelRowSchema>;
@@ -154,11 +154,11 @@ export async function loadEveNotificationChannels(input: {
 const workerNotificationContextSchema = z.union([
   z.object({
     outcome: z.literal("unknown_anchor"),
-    notification_id: z.uuid(),
+    notification_id: z.guid(),
   }),
   z.object({
     tenant_id: z.guid(),
-    notification_id: z.uuid(),
+    notification_id: z.guid(),
     channel: z.enum(EVE_NOTIFICATION_CHANNELS),
     channel_config: channelRowSchema.nullable(),
     recipient_eligible: z.boolean().nullable(),
@@ -200,14 +200,14 @@ export async function loadEveNotificationWorkerContext(input: {
 }
 
 const directoryMemberSchema = z.object({
-  profile_id: z.uuid(),
+  profile_id: z.guid(),
   email: z.string().nullable(),
   display_name: z.string().nullable(),
   role: z.string(),
   is_tenant_admin: z.boolean(),
 });
 
-const operatorSchema = z.object({ id: z.uuid() });
+const operatorSchema = z.object({ id: z.guid() });
 
 async function readOperatorIds(
   sessionClient: RequestSessionClient,
@@ -261,7 +261,7 @@ export async function listEveNotificationRecipients(input: {
       z
         .array(
           z.object({
-            profile_id: z.uuid(),
+            profile_id: z.guid(),
             enabled: z.boolean(),
             opted_out: z.boolean(),
           }),
@@ -350,7 +350,7 @@ export async function listEveNotificationRecipients(input: {
     z
       .array(
         z.object({
-          profile_id: z.uuid(),
+          profile_id: z.guid(),
           enabled: z.boolean(),
           opted_out: z.boolean(),
         }),
@@ -362,7 +362,7 @@ export async function listEveNotificationRecipients(input: {
   return z
     .array(
       z.object({
-        id: z.uuid(),
+        id: z.guid(),
         email: z.email(),
         display_name: z.string().nullable(),
         full_name: z.string().nullable(),

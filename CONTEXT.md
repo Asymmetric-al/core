@@ -433,11 +433,14 @@ _Avoid_: public Site Generation, Presentation Package, Site theme code,
 per-page skin, live inherited Tenant brand, mutable brand overlay
 
 **Tenant Donor Portal Host** (Phase 4; Phase 24 D57):
-The one current verified Tenant-controlled HTTPS host for that Tenant's
-authenticated donor identity and self-service experience. It belongs to the
-Tenant rather than any Site, and its presence never supplies authentication,
-authorization, financial ownership, or legal identity.
-_Avoid_: Site portal domain, per-Site login host, platform-branded donor URL,
+The HTTPS name Core controls that serves every Tenant's authenticated donor
+identity and self-service experience (item 61 of #2877, 2 December 2026,
+replacing the former Tenant-controlled portal host). A Tenant's own names
+serve its public website and guest giving. Its verified, active home domain
+also serves the Platform API, Remote MCP and protected-resource discovery
+under ADR-0240 (#2898), without a browser session. The host alone never
+supplies authentication, authorization, financial ownership, or legal identity.
+_Avoid_: Site portal domain, per-Site login host, sign-in on a Tenant-owned name,
 host as Tenant authority
 
 **Tenant Donor Account Brand** (Phase 4; Phase 24 D58):
@@ -450,9 +453,10 @@ _Avoid_: Default Site brand as account identity, entry-Site portal skin, email
 Brand Kit as live portal authority, platform brand fallback
 
 **Tenant-brand-native surface** (Phase 4; Phase 24 D57-D58):
-A Tenant-facing experience whose visible domain and product identity are the
-Tenant's, using the Tenant Donor Account Brand on authenticated donor surfaces
-without Asym co-branding or a donor-visible platform fallback. It still states
+A Tenant-facing experience whose visible product identity is the Tenant's, using
+the Tenant Donor Account Brand on authenticated donor surfaces without Asym
+co-branding. Those surfaces are served on a name Core controls (item 61 of
+#2877, 2 December 2026). Public Site pages use the Tenant's own domain. Each surface states
 every legally required controller, merchant, processor, payment, security, and
 accessibility fact truthfully; those facts are not branding.
 _Avoid_: white label as hidden legal identity, platform-powered badge, branding
@@ -1665,11 +1669,12 @@ frozen financial, legal-donor and document history remains intact. Undo still
 respects current source policy and later restrictions.
 _Avoid_: move all history, automatic merge, unconditional inverse, history deletion
 
-**Person anchor (reserved)**:
-A future typed person foundation, neither populated nor read by Phase 4.
-It names a future populate-and-validate seam without claiming installed storage
-or donor-side person linkage today.
-_Avoid_: active constituent spine, current donor-person binding, delivered identity graph
+**Person anchor (retired)**:
+The former Phase 4 reserved `persons` table and `person_id` columns, retired
+by [ADR-0213](docs/adr/0213-profile-claim-anchor-and-reserved-person-foundation.md)
+(amended 2026-11-17). A person is a row of `parties` directly, and sign-in
+accounts connect through `account_links`.
+_Avoid_: creating a persons table, adding person_id columns, dual identity bridges
 
 **Legal donor**:
 The actual legal giver at gift time: the hard-credit, tax and receipt truth.
@@ -1688,8 +1693,8 @@ _Avoid_: account-first checkout, anonymous gift, unknown donor
 **Gift processing-fee policy**:
 The Core quote of estimated Stripe processing cost on a Guest Giving gift, in
 integer cents, by payment method. Checkout is a thin adapter; Gift intake
-recomputes charged cents and never trusts a client total. Distinct from tenant
-processor-cost attribution.
+recomputes charged cents and never trusts a client total. Distinct from the
+processor cost, which the organization always bears.
 _Avoid_: UI-owned Stripe rates, trusted client gross-up, "100% reaches the field"
 
 **Claimable Donor Access**:
@@ -2242,13 +2247,55 @@ Phase 10; the crisis-response UI is Phase 38.
 _Avoid_: a weakened gate, silent emergency bypass, unaudited override
 
 **Party**:
-The CRM supertype record: every person, household, or organization (including
-churches) is one party, with `party_kind` in person / household / org
-(`group` reserved for a later phase) and `org_type` distinguishing org
-subtypes (church, school, foundation, business, DAF sponsor, …). Parties are
-Asym operational identity — not logins, donor profiles, or public-page
-identities.
-_Avoid_: constituent table, generic CRM record, individual (use person)
+The CRM supertype record (`public.parties`): every person, household, or
+organization (including churches) is one party, with `party_kind` in `person`,
+`household`, `org`, or **not known** (`NULL`; `group` reserved for Phase 37)
+and `org_type` distinguishing organization subtypes (a church is `org` with
+`org_type = 'church'`, alongside school, foundation, business, DAF sponsor,
+partner, and agency). A person is a row of `parties` directly with no `persons`
+table; sign-in accounts connect through `account_links`. Every donor has one
+party, and a household is never the legal donor on a gift. Launch-term
+mappings: **"CRM record"** maps to Party; **"record type"** maps to
+`party_kind` plus derived display role; **"CRM group"** maps to `org` and
+`household` kinds plus reserved `'group'`.
+_Avoid_: constituent table, generic CRM record, individual (use person), persons table
+
+**Kind not known**:
+A party whose `party_kind` is `NULL` because no documented fact has established
+whether it is a person, household, or organization. Only a documented fact
+fills `party_kind`, never a guess from a default. Once set, `party_kind` never
+changes. A party whose kind is not known can be neither merged nor redirected.
+_Avoid_: defaulting unknown records to person, guessing kind during import,
+merging or redirecting an unclassified party
+
+**Household member**:
+A time-bound membership linking a person party to a household party
+(`household_members`), carrying role (`spouse`, `partner`, `child`) and include
+flags. Ended via `ended_at` rather than deleted; grandfathered for households
+only (not the template for Phase 37 groups). Grants no portal access and no
+permission.
+_Avoid_: household account absorbing persons, household membership as portal
+access, copying household_members for teams
+
+**Organization contact**:
+A time-bound link between a person party and an organization party
+(`org_contacts`) naming a human contact or signer for that organization
+(including a church). Ended via `ended_at` rather than deleted, surfaced as a
+derived edge in the relationship graph, and carrying no authorization grant or
+receiptability of its own.
+_Avoid_: org contact as legal donor, org contact as authorization grant,
+storing org contacts in crm_relationships
+
+**Surviving record**:
+The canonical record kept after a deliberate same-tenant merge. A merged party
+points to its survivor through `merged_into_party_id`, and `merged` is read from
+that pointer rather than stored in `lifecycle_status`. Donor redirects keep their
+own donor-level lineage. A merge keeps the losing record. Only a separately
+authorized, completeness-gated purge may remove an unneeded one, which gives up
+Undo and keeps audit, lineage, and frozen history. Neither end of a merge may
+have an unknown kind.
+_Avoid_: merged as a lifecycle status, a merge that deletes the losing record,
+merging an unclassified party
 
 **Restricted start** (Phase 28 D1):
 Early prospect preparation inside the organization's CRM whose newly supplied
@@ -2536,18 +2583,24 @@ _Avoid_: retained history as permission, import date as reporting period,
 earlier summaries as all-time access
 
 **Shared-PK subtype**:
-The party topology rule: a subtype row IS its party — same id in the subtype
-table (persons, households, org profiles) and in parties. For people, a
-person id and a party id are one value, so no bridge columns exist to drift.
-_Avoid_: party_id foreign keys on subtype tables, dual identity bridges
+The party topology rule for households and organizations: a subtype row IS its
+party — same ID in the subtype table (`households` or organization profile) and
+in `parties`, enforced by a kind-matched composite tenant foreign key. A person
+is a row of `parties` directly with no `persons` table and no `person_id`;
+sign-in accounts connect through `account_links`.
+_Avoid_: a persons table, person_id columns, separate subtype IDs, dual identity bridges
 
 **Stored edge / Derived edge**:
 A stored edge is a `crm_relationships` row — one canonical, typed, time-bound
-row per relationship, never a mirrored reciprocal pair. A derived edge is
-computed at read from source truth (supports from the giving ledger,
-household membership, org contacts) and is never persisted as a row.
-_Avoid_: persisting derived kinds, reciprocal mirror records, edges for
-gift-level facts
+row per relationship, ended rather than deleted, never a mirrored reciprocal
+pair. A derived edge is a read-only view computed from source truth (supports
+from the giving ledger, household membership, organization contacts), never
+persisted as a row and never granting or widening access. Dispositions for the
+24 launch relationship types (derived, stored, deferred, reserved, or owned
+outside the graph) are recorded in
+[section D of the Phase 9 PRD](docs/prds/sitestacker-parity/phase-09-full-crm-depth-relationship-graph.md#d-data-model-all-tenant-scoped-composite-keys-force-rls-posture-per-repo-discipline).
+_Avoid_: persisting derived kinds, reciprocal mirror records, hard-deleting
+relationships, edges as permissions, edges for gift-level facts
 
 **Provenance (graph/timeline)**:
 The label saying which source of truth produced an edge or timeline item.
@@ -2556,9 +2609,9 @@ visibility.
 _Avoid_: unlabeled merged lists, one visibility rule for all sources
 
 **Relationship role**:
-The qualifier a party carries on a specific edge (treasurer on a
-board-member edge, coach on an applicant edge). Lives on the edge, never as
-a stored party-role table.
+The qualifier a party carries on a specific edge (attender on a
+church-membership edge, field leader on a reports-to edge). Lives on the
+edge, never as a stored party-role table.
 _Avoid_: party_roles table, role tags detached from their relationship
 
 **Supports policy**:
@@ -2571,11 +2624,15 @@ fixed-pledge expectations never enter cash-received totals.
 _Avoid_: unstated support thresholds, staff-entered supports edges
 
 **Saved view / List (segment)**:
-A saved view is a live, named, shareable lens over a record kind (filters +
-sort + columns; always a live query, never stored membership). A list or
-segment — a curated membership container — is a distinct, reserved future
-concept. Phase 27's appeal working list records appeal-specific planning intent;
-it is not that general-purpose List/segment capability or a stored saved view.
+A saved view is a live, named lens over a record kind (filters + sort +
+columns; always a live query, never stored membership). A CRM saved view is
+private to its owner at launch; what people share is the filtered URL. The
+Content Library's Saved Library Views, which a Site can share, are separate
+([ADR-0164](docs/adr/0164-bounded-personal-and-site-shared-saved-library-views.md)).
+A list or segment — a curated membership container — is a distinct, reserved
+future concept. Phase 27's appeal working list records appeal-specific planning
+intent; it is not that general-purpose List/segment capability or a stored saved
+view.
 _Avoid_: static list copies, views that store record membership
 
 **Staff-assignment edge**:
@@ -2602,11 +2659,13 @@ an absent assignee alone does not describe the reason or permission to refill it
 _Avoid_: missing data as consent to assign, silent expiry, generic approval hold
 
 **Lifecycle status vs cultivation stage**:
-Lifecycle status is the record's own state (active, inactive, archived,
-deceased — plus merged, derived from the Phase 4 merge tombstone, never a
-stored value). Cultivation stage is donor-development pipeline state
-(Phase 27 — Donor Development) and never appears as a lifecycle status value.
-_Avoid_: pipeline stages in record status, prospect states on the party row
+Lifecycle status is the record's own state (`active`, `inactive`, `archived`,
+`deceased`). `merged` is not a lifecycle status; it is read from the tombstone
+pointer to the surviving record (`merged_into_party_id IS NOT NULL`).
+Cultivation stage is donor-development pipeline state (Phase 27 — Donor
+Development) and never appears as a lifecycle status value.
+_Avoid_: merged as a lifecycle status, pipeline stages in record status,
+prospect states on the party row
 
 **Cultivation enrollment** (Phase 27 D1/D2/D3):
 A continuing, purpose-specific financial or nonfinancial relationship-development
@@ -2820,12 +2879,13 @@ _Avoid_: first stage, never assessed, unknown supporter, inactive work, missing
 accountability, automatic assessment task, automatic clearing, erased assessment history
 
 **Provider link (record link)**:
-A row linking an Asym record to an external provider object by id (the
-`crm_record_links` carrier pattern). A provider id is a link, not an
-identity: losing or re-pointing it never changes who a record is or what
-money happened. The integrated table is not yet generalized: it still has
-Twenty-era columns, and its use waits on the conditions in the Phase 1
-provider rule (Phase 30 D9).
+A row linking an Asym record to an external provider object by ID (the
+`crm_record_links` carrier pattern). Redefines the launch terms **"provider
+record"** and **"source-truth link"** after ADR-0001 for imports and external
+IDs (Phase 30). A provider ID is a link, not an identity: losing or re-pointing
+it never changes who a record is or what money happened. The integrated table
+is not yet generalized: it still has Twenty-era columns, and its use waits on
+the conditions in the Phase 1 provider rule (Phase 30 D9).
 _Avoid_: provider ids as primary identity, provider records as truth
 
 **Custom field** (Phase 11):
@@ -3010,11 +3070,16 @@ _Avoid_: net donation, fee-cover blended into a Designation, amount after fees
 An extra estimated-offset contribution on top of the gross supported gift,
 configured per tenant and payment method and shown as its own ledger line. It
 helps offset payment-processing costs but is neither the provider's exact fee
-nor a guarantee that 100% reaches a supported purpose. Phase 20 D19 applies it
-first against exact eligible cost for accounting attribution; any surplus
-remains fee-cover contribution and any uncovered cost follows the frozen
-tenant policy.
+nor a guarantee that 100% reaches a supported purpose. It goes to the Processing
+Fee Fund from checkout on and is never set off against the processor cost.
 _Avoid_: exact fee, net gift, hidden surcharge, guaranteed full cost recovery
+
+**Processing Fee Fund** (Phase 13):
+The one Fund of a Legal Entity that receives the fees donors pay on top of their
+gifts (`fund_kind` `system`, purpose `fee_cover`). It has no donor restriction,
+and the organization decides what it is used for. It may also be the Fund that
+Finance names to pay the processor cost.
+_Avoid_: a gift's own Fund, a locked balance, fee deducted from a gift
 
 **Source code** (Phase 13):
 The attribution tag for what DROVE a gift (the July newsletter, a banquet QR, a prayer letter) —
@@ -7145,8 +7210,9 @@ source facts and governing D4 policy/effect, D5 Posting Profile/recipe, D6
 Designation Mapping, provider Carrier Plan, compiler, adapter, and
 provider-contract versions. It is neither an external provider record nor proof
 that delivery or reconciliation succeeded. A release for Native books is posted to
-Core's ledger and has no Posting Profile, Carrier Plan, adapter or delivery lane
-(ADR-0246).
+Core's ledger and has no Posting Profile, Carrier Plan, adapter or delivery lane. It
+may hold several source facts that Finance confirmed together, each with its own
+intent, effect and journal entry (ADR-0246).
 _Avoid_: a mutable export batch, editing a release after provider delivery, one
 release spanning incompatible destinations
 
@@ -7333,30 +7399,13 @@ evidence of QBO home currency or Xero base currency.
 _Avoid_: mutable aggregate balance, market or staff rate, inferred or synthetic
 rate, reporting currency as accounting-provider authority
 
-**Processor Cost Attribution Policy Version** (Phase 20):
-The prospective Tenant-, Legal-Entity-, settlement-binding-, and source-family-
-scoped choice that assigns an exact ordinary processor expense either to the
-organization or, after associated fee-cover, to supported Designations. It
-changes expense attribution, never gift, receipt, or settlement truth.
-_Avoid_: net-gift policy, fee estimate as accounting truth, per-gift formula
-
-**Uncovered Processing Cost** (Phase 20):
-The non-negative part of one exact eligible charge-linked processor cost that
-remains after its associated fee-cover contribution is applied for attribution
-purposes. It is an accounting-policy result, not a smaller contribution.
-_Avoid_: net donation, donor deduction, estimated fee
-
-**Processor Cost Attribution Manifest** (Phase 20):
-The immutable proof linking one exact eligible processor-cost occurrence to
-its frozen policy, fee-cover, original Designation weights, organization and
-Designation shares, mappings, and Accounting Effect coverage.
-_Avoid_: mutable fee split, payout-wide pro rata, current-fund recalculation
-
-**Designation Cost Exception Version** (Phase 20):
-A prospective, policy-backed instruction that one Designation cannot bear its
-calculated uncovered processor-cost share, so that share remains
-organization-borne without shifting onto another supported Designation.
-_Avoid_: per-gift override, redistribution to other funds, retroactive exemption
+**Processor cost** (Phase 20):
+What the payment processor actually keeps for a payment, known from exact
+provider evidence and linked to its charge. It is always an expense of the
+organization, booked once, in full and separately. It never reduces a gift, a
+receipt, a project's Fund, or a missionary's Field Account.
+_Avoid_: net gift, estimated fee as accounting truth, cost shared by the funds of
+the gifts, donor deduction
 
 **Settlement Evidence Snapshot** (Phase 20):
 An immutable, versioned observation that records either complete
@@ -7440,12 +7489,13 @@ outcomes. A Workflow Run or task completion is not an application decision.
 application and onboarding work in an existing Asym application surface.
 
 **Web Studio** (Phases 23 and 42): The governed content-authoring product. Phase 23
-owns the CMS/publication foundation; Phase 42 adds visual and source-based authoring
-under the same content and publication authorities. It is distinct from Workflow Studio.
+owns the CMS/publication foundation; Phase 42 adds visual authoring and tenant brand
+theming under the same content and publication authorities (`ADR-0243`). It is distinct from Workflow Studio.
 
-**WEB-VISUAL / WEB-SOURCE / WEB-HYBRID** (Phase 42): Separately evidenced delivery
-checkpoints for native visual work, governed source delivery and their combined
-staff/developer journey. A checkpoint is not a capability grant or deployment flag.
+**WEB-VISUAL** (Phase 42): The separately evidenced delivery checkpoint for native
+visual work. A checkpoint is not a capability grant or deployment flag. WEB-SOURCE
+and WEB-HYBRID, the checkpoints for ministry source delivery and its combined
+staff/developer journey, were retired on 30 November 2026 (`ADR-0243`).
 
 **SMS operating profile** (Phase 43): An exact qualified provider, account, sender,
 market and purpose combination. It does not imply worldwide channel availability.
@@ -8088,7 +8138,8 @@ _Avoid_: tenant-facing Eve panel, tenant admin Eve access, global kill-switch by
 `Party`-keyed partner admission for `partners_only` Ministry Updates with zero
 financial-donor prerequisite: financial donors to that missionary are
 auto-approved, non-donor signups enter the missionary's approval queue, and
-missionaries/staff can directly invite supporters by email on `ministry.org`.
+missionaries/staff can directly invite supporters by email from `ministry.org`,
+with a link that opens on a name Core controls (amended 2026-12-02).
 Supports per-partner digest cadence, secure-email mode (notification-only email
 requiring login), and unlisted/private-only mode enforced by one shared read
 predicate across feeds and private media (`ADR-0231`).
@@ -8100,7 +8151,7 @@ secondary brand colors, curated self-hosted fonts, bounded corner radius; zero
 custom CSS) delivered server-side without FOUC across Public Giving, Donor
 Dashboard, and Missionary Workspace while locking Core layout, navigation,
 `base-maia` ergonomics, and semantic status/safety tokens. Web Studio stays
-100% declarative and visual (custom-coded websites use Ruling 6 + API/MCP).
+100% declarative and visual (custom-coded websites are hosted elsewhere and use API/MCP).
 _Avoid_: arbitrary tenant CSS, ministry-authored TSX compiled into Core runtime, contrast-failing brand saves
 
 **Managed Verified-Domain Email** (Phase 6/17; `ADR-0244`, ratified 2026-11-30):

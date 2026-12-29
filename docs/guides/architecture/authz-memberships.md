@@ -97,7 +97,7 @@ The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `p
 
 ### Selecting the assignment
 
-`resolveActiveAssignment({ userId, roleClass, proposedAssignmentId?, expectedTenantId? }, reader)` reads live rows through an injected `AssignmentReader` on every call and returns `{ ok: true, assignment, selection }` or `{ ok: false, reason }`. It never throws, never caches and never falls back to a default tenant. It reads no profile role or profile tenant, no demo tenant and no login-token claim.
+`resolveActiveAssignment({ userId, roleClass, proposedAssignmentId?, expectedTenantId? }, reader)` reads live rows through an injected `AssignmentReader` on every call and returns `{ ok: true, assignment, selection }` or `{ ok: false, reason }`. It never throws, never caches and never falls back to a default tenant. While one page renders, `shareReadInRender` hands all its callers the rows of one read, and each still makes its own selection; route handlers, server actions and the proxy read every time ([ADR 0012](../../../packages/auth/docs/adr/0012-one-live-assignment-per-request.md), decision 16). It reads no profile role or profile tenant, no demo tenant and no login-token claim.
 
 `roleClass` is the surface's: Mission Control and Web Studio act on staff rows, the missionary workspace on the missionary row, the donor portal on the donor row (plan 5.1). Each app's proxy sets it as the `x-asym-role-class` request header on every request it passes on, overwriting any value the client sent, and `getAuthContext` reads it there unless the caller passes it.
 
