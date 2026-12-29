@@ -59,7 +59,9 @@ import {
   GET as getWorkers,
   GET_RECORD as getWorker,
 } from "../../../../packages/api/src/admin/workers/read";
+import { createBearerSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { checkPrivateFile } from "../../../../packages/api/src/storage/media-store";
 import {
   readRow,
   readRowId,
@@ -775,6 +777,8 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         },
       ]);
 
+      const unchecked = await upload("lead");
+
       const closed = vi
         .spyOn(serverEnv, "UNSCANNED_FILE_UPLOADS_ENABLED", "get")
         .mockReturnValue(false);
@@ -792,12 +796,30 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               byteSize: BYTES.byteLength,
             },
           }),
-          await ask("lead", addFile, add(fileId)),
+          await ask("lead", addFile, add(unchecked)),
         ]) {
           expect(response.status).toBe(409);
           expect(response.answer.code).toBe("file_uploads_closed");
         }
 
+        await expect(ask("lead", addFile, add(fileId))).resolves.toMatchObject({
+          status: 201,
+          answer: { file_id: fileId },
+        });
+        await expect(
+          ask("lead", addFile, {
+            ...add(fileId),
+            body: { fileId, fileName: "Another letter.pdf" },
+          }),
+        ).resolves.toMatchObject({
+          status: 409,
+          answer: { code: "SEALED_CARE_REQUEST_REUSED" },
+        });
+        const outside = await ask("outsider", addFile, add(fileId));
+        expect(outside.status).toBe(404);
+        expect(outside).toEqual(
+          await ask("outsider", addFile, { ...add(fileId), id: randomUUID() }),
+        );
         const kept = await respond("counselor", getFile, { id: fileId });
         expect(new Uint8Array(await kept.arrayBuffer())).toEqual(BYTES);
       } finally {
@@ -848,6 +870,39 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       );
       const after = await ok("lead", getFiles, { id: caseId });
       expect(items(after.items)).toHaveLength(1);
+      const checked = await upload("lead");
+      const lead = actor("lead");
+
+      const session = createBearerSessionClient(
+        new NextRequest(new URL("/api/admin/x", url), {
+          headers: { authorization: `Bearer ${lead.token}` },
+        }),
+        { tenantId: tenant, assignmentId: lead.assignment },
+      );
+
+      assert.isNotNull(session);
+      await checkPrivateFile(session, "sealed_care_file", checked);
+
+      const paused = vi
+        .spyOn(serverEnv, "UNSCANNED_FILE_UPLOADS_ENABLED", "get")
+        .mockReturnValue(false);
+
+      try {
+        await expect(ask("lead", addFile, add(checked))).resolves.toMatchObject(
+          {
+            status: 201,
+            answer: { file_id: checked },
+          },
+        );
+        const saved = await ok("counselor", getFiles, { id: caseId });
+        expect(items(saved.items).map((item) => item.id)).toEqual([
+          checked,
+          fileId,
+        ]);
+      } finally {
+        paused.mockRestore();
+      }
+
       await expect(sharedRows()).resolves.toEqual(shared);
       expect(privileged).not.toHaveBeenCalled();
     }, 60_000);

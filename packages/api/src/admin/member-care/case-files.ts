@@ -113,13 +113,21 @@ export const POST_TO_CASE = withOperation<IdRoute>(
       return input.response;
     }
 
-    await checkPrivateFile(sessionClient, KIND, input.body.fileId);
+    const canCheck = fileUploadsOpen();
+
+    if (canCheck) {
+      await checkPrivateFile(sessionClient, KIND, input.body.fileId);
+    }
 
     const added = await sessionClient.rpc("add_sealed_care_file", {
       p_case_id: id,
       p_file_id: input.body.fileId,
       p_file_name: input.body.fileName,
     });
+
+    if (!canCheck && added.error?.message === "file_not_checked") {
+      throw fileRefusal({ code: "55000", message: "file_uploads_closed" });
+    }
 
     if (added.error && isKnownRefusal(added.error.message)) {
       throw fileRefusal(added.error);
