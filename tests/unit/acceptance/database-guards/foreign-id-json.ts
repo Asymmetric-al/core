@@ -369,6 +369,11 @@ const jsonArguments = {
     namesNoRow: "Checked file rows: stored by their number, nothing looked up",
     value: [],
   },
+  "start_cms_media_upload.details": {
+    namesNoRow:
+      "Alt text, credit and folder are descriptive text on the receipt",
+    value: { alt: "River crossing", credit: null, folder: null },
+  },
   "submit_ministry_update.media": { names: uploadedImage },
   "support_send_reply.attachments": {
     namesNoRow: "File name, type, size and address, stored on the new message",
