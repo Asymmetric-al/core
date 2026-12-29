@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { giveImportRights } from "../issue-2543/import-rights";
 import { readRow } from "../issue-2681/postgres-result";
 import { createProviderSession } from "../shared/provider-session";
 import {
@@ -100,6 +101,10 @@ async function valuesOf(
 
 export async function openSweep(db: pg.Client) {
   const { tables, organizations } = await seedOrganizations(db);
+
+  for (const { staff, side } of Object.values(organizations)) {
+    await giveImportRights(db, staff.user, side.tenant);
+  }
 
   const { rows: untenanted } = await db.query(
     `SELECT n.nspname || '.' || c.relname AS text
