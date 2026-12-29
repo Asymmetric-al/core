@@ -331,7 +331,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(catalog(db.url).tables).toEqual(TARGET_TABLES);
     });
 
-    it("test 12: the upgraded database equals a fresh replay, and holds exactly the target's tables, sequences and enums", () => {
+    it("test 12: the upgraded database equals a fresh replay, and holds exactly the target's tables, sequences and enums", async () => {
       const upgraded = clone("upgraded");
       const before = ledger(upgraded.url);
       expect(migratePayload(upgraded.url).ok).toBe(true);
@@ -371,7 +371,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(gates.ok, gates.report).toBe(true);
 
       const after = ledger(upgraded.url);
-      expect(after).toHaveLength(7);
+
+      const { migrations } =
+        await import("../../../../apps/admin/src/migrations");
+
+      const expectedNames = migrations.map(({ name }) => name);
+      expect(after.map(({ name }) => name)).toEqual(expectedNames);
+      expect(ledger(replay.url).map(({ name }) => name)).toEqual(expectedNames);
       expect(
         after
           .slice(0, 5)

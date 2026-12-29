@@ -514,6 +514,7 @@ describe("WebStudioDashboard (D-18: WP6 part 2b starts every page from New page 
     expect(hrefs).toEqual(
       expect.arrayContaining([
         "/web-studio/pages/new-from-template",
+        "/web-studio/pages/new-from-template?template=article",
         "/web-studio/pages/new-from-template?template=missionary-giving",
         "/web-studio/pages/new-from-template?template=project",
       ]),

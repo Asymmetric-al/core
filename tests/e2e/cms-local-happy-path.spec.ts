@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type {
   APIRequestContext,
@@ -5,6 +6,7 @@ import type {
   Dialog,
   Locator,
   Page,
+  TestInfo,
   Request,
 } from "@playwright/test";
 import { Client } from "pg";
@@ -382,9 +384,274 @@ function isSaveOf(request: Request, id: string) {
   );
 }
 
+async function checkArticlePublication({
+  browser,
+  info,
+  title,
+  summary,
+  slug,
+  originalSlug,
+  copy,
+  publish,
+}: {
+  browser: Browser;
+  info: TestInfo;
+  title: string;
+  summary: string;
+  slug: string;
+  originalSlug: string;
+  copy: { articleDate: string };
+  publish: () => Promise<void>;
+}) {
+  if (process.env.PUBLIC_RELEASES_ENABLED !== "true") {
+    await publish();
+
+    return;
+  }
+
+  const context = await browser.newContext();
+  const visitor = await context.newPage();
+  const origin = new URL(donorBaseURL);
+  origin.hostname = "give-hope-demo.localhost";
+
+  try {
+    const before = await visitor.goto(new URL(slug, origin).href);
+    expect(before?.status()).toBe(404);
+    await visitor.goto(new URL(originalSlug, origin).href);
+    await expect(
+      visitor.getByRole("heading", { name: "Our schools" }),
+    ).toBeVisible();
+    await publish();
+
+    for (const width of [390, 1440]) {
+      await visitor.setViewportSize({ width, height: 940 });
+      const response = await visitor.goto(new URL(slug, origin).href);
+      expect(response?.status()).toBe(200);
+      const article = visitor.getByRole("article");
+      await expect(
+        article.getByRole("heading", { name: title, level: 1 }),
+      ).toBeVisible();
+      await expect(article.getByText(summary)).toBeVisible();
+      await expect(article.getByText(/walk to class/)).toBeVisible();
+      await expect(article.getByText("Our schools")).toHaveCount(0);
+      await expect(article.locator("time")).toHaveAttribute(
+        "datetime",
+        copy.articleDate,
+      );
+      await expect(visitor.locator('meta[property="og:type"]')).toHaveAttribute(
+        "content",
+        "article",
+      );
+      await expect(
+        visitor.locator('meta[property="article:published_time"]'),
+      ).toHaveAttribute("content", copy.articleDate);
+      await visitor.screenshot({
+        path: info.outputPath(`article-public-${width}.png`),
+        fullPage: true,
+      });
+
+      const scan = await new AxeBuilder({ page: visitor })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+
+      expect(scan.violations.map(({ id, impact }) => ({ id, impact }))).toEqual(
+        [],
+      );
+    }
+
+    origin.hostname = "harbor-light-mission.localhost";
+    const other = await visitor.goto(new URL(slug, origin).href);
+    expect(other?.status()).toBe(404);
+    await expect(visitor.getByText(title)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+}
+
 test.use({ trace: "off" });
 
 test.describe("@cms-local strict local CMS happy path", () => {
+  test("copies a live page into an article draft, then shows visitors the published date and story", async ({
+    page,
+    browser,
+  }, info) => {
+    test.setTimeout(300_000);
+    await signInToStudio(page);
+
+    const slug = `field-notes-${Date.now()}`;
+    const originalSlug = `school-${Date.now()}`;
+    const title = "A new school opens in the valley";
+    const summary = "Families gathered on Saturday to welcome the first class.";
+    const api = `${adminBaseURL}/web-studio/api/pages`;
+
+    const created = await page.request.post(`${api}?draft=true`, {
+      headers: await writeHeaders(page, adminBaseURL),
+      data: {
+        title,
+        summary,
+        site: await siteOf(page, adminBaseURL),
+        slug: originalSlug,
+        family: "standard",
+        layout: [
+          { blockType: "hero", headline: "Our schools" },
+          {
+            blockType: "testimonial",
+            quote:
+              "We built this school together. Now our children can walk to class.",
+            attribution: "A parent",
+          },
+        ],
+      },
+    });
+
+    expect(created.ok(), await created.text()).toBe(true);
+
+    const original = createdDocResponseSchema.parse(await created.json()).doc
+      .id;
+
+    const edit = `${adminBaseURL}/web-studio/collections/pages/${original}`;
+
+    const publish = async () => {
+      await page.getByRole("button", { name: "Publish", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Publish page" });
+      await dialog.getByRole("radio", { name: /^Listed/ }).click();
+      await dialog.getByRole("button", { name: "Publish now" }).click();
+      await expect(
+        page.getByRole("button", { name: "Withdraw", exact: true }),
+      ).toBeVisible();
+    };
+
+    await page.goto(edit);
+    await publish();
+    await page.getByRole("button", { name: /more options.*document/i }).click();
+    await page.getByRole("menuitem", { name: "Copy as article" }).click();
+    const dialog = page.getByRole("dialog", { name: "Copy as article" });
+
+    await expect(dialog.getByText("Hero", { exact: true })).toBeVisible();
+    await expect(dialog).toContainText(`stays live at /${originalSlug}`);
+    await expect(dialog).toContainText("Links to it won’t move.");
+    await dialog.getByLabel("Web address").fill(slug);
+    await expect(dialog).toContainText(
+      "The article gets today’s date. You can change it in the draft.",
+    );
+
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 940 });
+      await page.screenshot({
+        path: info.outputPath(`copy-as-article-${width}.png`),
+      });
+    }
+
+    const received: string[] = [];
+
+    await page.route(
+      "**/web-studio/api/web-studio/create-from-template",
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.status(), await response.text()).toBe(200);
+        received.push(
+          createdTemplatePageSchema.parse(await response.json()).id,
+        );
+
+        if (received.length === 1) {
+          await route.abort("connectionreset");
+
+          return;
+        }
+
+        await route.fulfill({ response });
+      },
+    );
+
+    await dialog.getByRole("button", { name: "Create draft" }).click();
+    await expect(page).not.toHaveURL(edit);
+    await expect(
+      page.getByText("Article", { exact: true }).first(),
+    ).toBeVisible();
+
+    const copyId = z
+      .guid()
+      .parse(new URL(page.url()).pathname.split("/").at(-1));
+
+    expect(received).toEqual([copyId, copyId]);
+    const read = await page.request.get(`${api}/${copyId}?depth=0&draft=true`);
+
+    const copy = z
+      .object({ articleDate: z.iso.date() })
+      .parse(await read.json());
+
+    expect(await read.json()).toMatchObject({
+      family: "article",
+      title,
+      summary,
+      slug,
+      _status: "draft",
+      layout: [{ blockType: "testimonial" }],
+    });
+
+    const editorDate = page.locator('input[name="articleDate"]');
+    await expect(editorDate).toHaveValue(copy.articleDate);
+
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 940 });
+      await editorDate.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: info.outputPath(`article-editor-${width}.png`),
+      });
+    }
+
+    const previewTab = page.waitForEvent("popup");
+    await page.getByRole("link", { name: "Open preview" }).click();
+    const preview = await previewTab;
+    await expect(preview.locator("time").first()).toHaveAttribute(
+      "datetime",
+      copy.articleDate,
+    );
+    await preview.close();
+
+    await checkArticlePublication({
+      browser,
+      info,
+      title,
+      summary,
+      slug,
+      originalSlug,
+      copy,
+      publish,
+    });
+
+    const filter = new URLSearchParams({
+      "where[or][0][and][0][family][equals]": "article",
+    });
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/pages?${filter}`);
+    const row = page.getByRole("row").filter({ hasText: slug });
+    await expect(row.getByText("Article", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("row").filter({ hasText: originalSlug }),
+    ).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await page.screenshot({ path: info.outputPath("articles-list-1440.png") });
+    await page.setViewportSize({ width: 390, height: 940 });
+    const card = page.getByRole("listitem").filter({ hasText: slug });
+    await expect(card.getByText("Article", { exact: true })).toBeVisible();
+    await page.screenshot({ path: info.outputPath("articles-list-390.png") });
+    await page.setViewportSize({ width: 1440, height: 940 });
+
+    for (const id of [copyId, original]) {
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      await page.getByRole("button", { name: "Withdraw", exact: true }).click();
+      await page
+        .getByLabel("Reason", { exact: true })
+        .fill("End of local publishing check");
+      await page.getByRole("button", { name: "Withdraw now" }).click();
+      await expect(
+        page.getByRole("button", { name: "Withdraw", exact: true }),
+      ).toHaveCount(0);
+      await deleteDocument(page, adminBaseURL, "pages", String(id));
+    }
+  });
+
   test("bodyless browser deletes remove a reaction, its post and a Studio draft (D-18: WP6 part 2b pages carry a Site and a family)", async ({
     browser,
     page,

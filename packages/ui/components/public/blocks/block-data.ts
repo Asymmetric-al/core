@@ -5,6 +5,7 @@ import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations"
 import { isObjectValue, isText } from "../../../lib/guards";
 
 export interface RawBlock {
+  readonly id?: unknown;
   readonly blockType?: unknown;
   readonly schemaVersion?: unknown;
   readonly previewProblem?: unknown;
@@ -19,6 +20,7 @@ export interface RawBlock {
   readonly heading?: unknown;
   readonly body?: unknown;
   readonly title?: unknown;
+  readonly images?: unknown;
   readonly media?: unknown;
   readonly mediaId?: unknown;
   readonly mediaAlt?: unknown;
@@ -141,6 +143,27 @@ export function parseHeroBlock(raw: RawBlock): HeroBlockData {
 
 export function parseRichTextBlock(raw: RawBlock): RichTextBlockData {
   return { heading: readText(raw, "heading"), body: raw.body ?? null };
+}
+
+export function parseGalleryBlock(raw: RawBlock) {
+  const images: readonly unknown[] = Array.isArray(raw.images)
+    ? raw.images
+    : [];
+
+  return images.flatMap((image) => {
+    const releaseImage = isRawBlock(image)
+      ? readReleaseImage(
+          readString(image, "mediaId"),
+          readString(image, "mediaAlt"),
+        )
+      : null;
+
+    const id = isRawBlock(image)
+      ? (readString(image, "mediaId") ?? readString(image, "id"))
+      : null;
+
+    return id ? [{ id, media: image, releaseImage }] : [];
+  });
 }
 
 export function parseMediaFeatureBlock(raw: RawBlock): MediaFeatureBlockData {

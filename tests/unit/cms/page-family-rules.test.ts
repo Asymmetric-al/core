@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { mayHaveChildren } from "../../../apps/admin/src/cms/page-family";
+
 import {
   BasePayload,
   createPayloadRequest,
@@ -229,6 +231,55 @@ const paths = async (refusals: Promise<{ path: string }[]>) =>
   (await refusals).map((item) => item.path);
 
 describe("test 6: each page family's rule, checked on the caller's own session", () => {
+  it("a page can have children while an article is a leaf", () => {
+    expect(mayHaveChildren("standard")).toBe(true);
+    expect(mayHaveChildren("article")).toBe(false);
+  });
+
+  it.each(["standard", "project", "missionary"])(
+    "rejects an article date on a %s page",
+    async (family) => {
+      await expect(
+        paths(judge({ family, articleDate: "2024-02-29" })),
+      ).resolves.toContain("articleDate");
+    },
+  );
+
+  it("accepts a blank article draft or a leap day but never a home address or an impossible date", async () => {
+    const article = { family: "article", slug: "news" };
+    await expect(judge(article)).resolves.toEqual([]);
+    await expect(
+      judge({ ...article, articleDate: "2028-02-29" }),
+    ).resolves.toEqual([]);
+    await expect(
+      paths(judge({ ...article, articleDate: "2026-02-31" })),
+    ).resolves.toEqual(["articleDate"]);
+    await expect(paths(judge({ ...article, slug: "home" }))).resolves.toEqual([
+      "slug",
+    ]);
+    await expect(paths(judge({ ...article, slug: "/" }))).resolves.toEqual([
+      "slug",
+    ]);
+    await expect(paths(judge({ ...article, fundId: FUND }))).resolves.toEqual([
+      "fundId",
+    ]);
+  });
+
+  it.each([
+    ["hero", "Hero"],
+    ["cards", "Cards"],
+    ["faq", "FAQ"],
+    ["impact-stats", "Impact statistics"],
+  ])("refuses %s by name in an article", async (blockType, label) => {
+    const result = await judge({
+      family: "article",
+      layout: [{ blockType }],
+    });
+
+    expect(result).toMatchObject([{ path: "layout.0" }]);
+    expect(result[0]?.message).toContain(label);
+  });
+
   it.each([
     [
       "standard with a missionary",

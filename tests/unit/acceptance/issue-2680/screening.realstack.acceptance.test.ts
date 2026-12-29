@@ -53,7 +53,7 @@ type Outcome = {
 type PageInput = {
   doc?: string;
   slug: string;
-  kind?: "standard" | "missionary" | "project";
+  kind?: "article" | "standard" | "missionary" | "project";
   missionary?: string | null;
   fund?: string | null;
   body?: JsonBodyObject;
@@ -769,6 +769,152 @@ describe.skipIf(!ADMIN_URL)(
       expect(blocked.result.message).not.toMatch(/Maple|Ridge/i);
       const accepted = await submit("A visit to the library");
       expect(accepted.result.ok, accepted.result.message).toBe(true);
+    });
+
+    it("shows ordinary article labels and withholds both title and address for a legal name before and after restriction", async () => {
+      const site = await newSite("labels");
+      const legal = "Linden Rowan";
+      const { party } = await newWorker({ name: "Cedar Birch" });
+
+      await db.query(
+        "insert into private.party_restricted (tenant_id, party_id, legal_name) values ($1, $2, $3)",
+        [id.TA, party, legal],
+      );
+
+      const article = (slug: string, title: string) => {
+        const { body } = serializePageForPublish(
+          {
+            family: "article",
+            articleDate: "2024-02-29",
+            slug,
+            title,
+            summary: "A visit from Cedar Birch",
+          },
+          { mediaAltById: new Map(), sitePagePaths: new Map() },
+        );
+
+        return published({ site, page: { kind: "article", slug, body } });
+      };
+
+      const ordinary = await article("news", "Team news");
+      const sensitive = await article("friends", `Friends of ${legal}`);
+
+      const preview = await runAs(
+        admin,
+        "select jsonb_object_agg(doc_id, jsonb_build_array(title, path)) as res from public.preview_worker_restriction($1, 'restricted', $2, false)",
+        [party, FIELD_ALIAS],
+      );
+
+      await restrict(party);
+
+      const withdrawn = await runAs(
+        admin,
+        "select jsonb_object_agg(doc_id, jsonb_build_array(title, path)) as res from public.worker_withdrawn_pages($1)",
+        [party],
+      );
+
+      for (const result of [preview, withdrawn]) {
+        expect(result.ok, result.message).toBe(true);
+        expect(resOf(result)).toEqual({
+          [readText(ordinary.pageDoc)]: ["Team news", "/news"],
+          [readText(sensitive.pageDoc)]: [null, null],
+        });
+      }
+    });
+
+    it.each([
+      ["standard", "article"],
+      ["article", "standard"],
+    ] as const)(
+      "refuses a %s request with an %s body before issuing an intent",
+      async (kind, family) => {
+        const site = await newSite("mismatch");
+        const slug = "news";
+        const body = pageBody(slug, { family, articleDate: "2024-02-29" });
+        const result = await request({ site, page: { kind, slug, body } });
+
+        expect(result.outcome.code).toBe("22023");
+        expect(result.intentId).toBeNull();
+      },
+    );
+
+    it("repairs a first page release but refuses an older Studio publishing over an article", async () => {
+      const site = await newSite("repair");
+      const doc = randomUUID();
+      const slug = "news";
+      const page = { doc, slug };
+      await published({ site, page });
+
+      const body = pageBody(slug, {
+        family: "article",
+        articleDate: "2024-02-29",
+      });
+
+      await published({ site, page: { ...page, kind: "article", body } });
+      const result = await request({ site, page });
+
+      expect(result.outcome.message).toBe(
+        "This is an article. Reload the page, then publish again.",
+      );
+      expect(result.intentId).toBeNull();
+    });
+
+    it("publishes dated articles away from home and screens their summary without disclosing the name", async () => {
+      const site = await newSite("article");
+      await newWorker({ name: "Alder Clover", level: "restricted" });
+
+      const submit = (
+        slug: string,
+        summary: string,
+        articleDate = "2024-02-29",
+        title = "Field notes",
+      ) =>
+        publish({
+          site,
+          page: {
+            slug,
+            kind: "article",
+            body: pageBody(slug, {
+              family: "article",
+              summary,
+              articleDate,
+              title,
+            }),
+          },
+        });
+
+      const home = await submit("home", "News");
+      expect(home.result.code).toBe("22023");
+      const missing = await submit("news", "News", "");
+      expect(missing.result.code).toBe("22023");
+      const invalid = await submit("news", "News", "2026-02-31");
+      expect(invalid.result.code).toBe("22023");
+
+      const protectedTitle = await submit(
+        "news",
+        "News",
+        "2024-02-29",
+        "Alder Clover",
+      );
+
+      expect(protectedTitle.result.code).toBe("42501");
+      expect(protectedTitle.result.message).toMatch(/page title/);
+      expect(protectedTitle.result.message).not.toMatch(/Alder|Clover/i);
+      const blocked = await submit("news", "A visit from Alder Clover");
+      expect(blocked.result.code).toBe("42501");
+      expect(blocked.result.message).toMatch(/page summary/);
+      expect(blocked.result.message).not.toMatch(/Alder|Clover/i);
+      const safe = await submit("news", "A visit from the team");
+      expect(safe.result.ok, safe.result.message).toBe(true);
+
+      const saved = await db.query(
+        "select subject_kind, body->>'articleDate' as day from public.site_releases where site_id=$1 and path='/news'",
+        [site],
+      );
+
+      expect(saved.rows).toEqual([
+        { subject_kind: "article", day: "2024-02-29" },
+      ]);
     });
 
     it("refuses a protected name anywhere in a card and a closed fund even without client reference hints", async () => {

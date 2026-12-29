@@ -44,6 +44,7 @@ const FAMILY_ICONS: Record<StudioPageFamily, typeof FileText> = {
   missionary: HandHeart,
   project: Target,
   standard: FileText,
+  article: FileText,
 };
 
 function createHref(templateId: string, missionaryId: string | null) {
@@ -185,7 +186,7 @@ function TemplateGalleryViewContent() {
         description={
           missionaryContext
             ? "Choose a giving page layout for the selected missionary."
-            : "Start a new page from a starting layout."
+            : "A template is copied once. Later changes to it don't change your page."
         }
         density="compact"
       >

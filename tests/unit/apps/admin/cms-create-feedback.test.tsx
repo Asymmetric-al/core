@@ -250,6 +250,7 @@ describe("the one create flow (D-18: WP6 part 2b folds the giving, project and u
     expect(url).toBe("/api/cms/web-studio/create-from-template");
     expect(init.credentials).toBe("include");
     expect(JSON.parse(z.string().parse(init.body))).toEqual({
+      family: "standard",
       starterKey: "standard",
       site: SITE,
       title: "Quarterly update",

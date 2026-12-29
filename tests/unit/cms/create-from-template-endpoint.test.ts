@@ -260,6 +260,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
       PAGE_STARTERS.map((starter) => [starter.key, starter.family]),
     ).toEqual([
       ["standard", "standard"],
+      ["article", "article"],
       ["missionary-giving", "missionary"],
       ["project", "project"],
     ]);
@@ -272,6 +273,57 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
     expect(gallery).toContain("cms/starters");
     expect(gallery).not.toMatch(/page-templates|PAGE_TEMPLATES_SLUG/);
   });
+
+  it("refuses the wrong kind and makes both ordinary starts without a missionary or project source", async () => {
+    supabase.session = false;
+
+    const input = {
+      starterKey: "article",
+      site: SEED_SITE,
+      title: "News",
+      slug: "news",
+    };
+
+    const wrong = await respond({ body: { ...input, family: "standard" } });
+    expect(wrong.status).toBe(400);
+    expect(wrong.create).not.toHaveBeenCalled();
+
+    for (const family of ["standard", "article"]) {
+      const answer = await respond({
+        body: { ...input, starterKey: family, family },
+      });
+
+      expect(answer.status).toBe(200);
+      expect(answer.create.mock.calls[0]?.[0].data).toMatchObject({
+        family,
+        templateVersion: 1,
+      });
+      expect(answer.create.mock.calls[0]?.[0].data).toHaveProperty(
+        "templateDigest",
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+      );
+    }
+
+    expect(supabase.rpc).toEqual([]);
+  });
+
+  it.each([undefined, null, "", "2024-02-29"])(
+    "passes the supplied day %s to the article draft without choosing one",
+    async (articleDate) => {
+      const { create, status } = await respond({
+        body: {
+          starterKey: "article",
+          site: SEED_SITE,
+          title: "News",
+          slug: "news",
+          articleDate,
+        },
+      });
+
+      expect(status).toBe(200);
+      expect(create.mock.calls[0]?.[0].data.articleDate).toBe(articleDate);
+    },
+  );
 
   it("creates a pages draft with family, Site and starter through the actor port", async () => {
     const { status, body, create } = await respond({

@@ -6,10 +6,12 @@ import { LayoutTemplate } from "lucide-react";
 import { useId } from "react";
 
 import { StudioSelectField } from "./studio-flow-frame";
-import { PAGE_STARTERS } from "../../../cms/starters";
+import { STARTER_SEEDS } from "../../../cms/starters/catalog";
+import { isPageFamily } from "../../../cms/page-family";
+import type { PageFamily } from "../../../cms/page-family";
 import { Link } from "../routing";
 
-export type StudioPageFamily = "standard" | "missionary" | "project";
+export type StudioPageFamily = PageFamily;
 
 export type StudioTemplateDoc = {
   id: string;
@@ -24,9 +26,10 @@ export const STUDIO_PAGE_FAMILIES: Record<
   { label: string; description: string }
 > = {
   standard: {
-    label: "Standard page",
+    label: "Page",
     description: "About, events and campaign pages.",
   },
+  article: { label: "Article", description: "A dated story or news item." },
   missionary: {
     label: "Giving page",
     description: "A support page for one missionary.",
@@ -37,25 +40,17 @@ export const STUDIO_PAGE_FAMILIES: Record<
   },
 };
 
-export const STUDIO_PAGE_FAMILY_LIST: readonly StudioPageFamily[] = [
-  "standard",
-  "missionary",
-  "project",
-];
-
-function isStudioPageFamily(value: string): value is StudioPageFamily {
-  return value === "standard" || value === "missionary" || value === "project";
-}
+export { PAGE_FAMILIES as STUDIO_PAGE_FAMILY_LIST } from "../../../cms/page-family";
 
 export function pageFamilyLabel(family: string | undefined): string | null {
   if (!family) {
     return null;
   }
 
-  return isStudioPageFamily(family) ? STUDIO_PAGE_FAMILIES[family].label : null;
+  return isPageFamily(family) ? STUDIO_PAGE_FAMILIES[family].label : null;
 }
 
-export const STUDIO_TEMPLATES: readonly StudioTemplateDoc[] = PAGE_STARTERS.map(
+export const STUDIO_TEMPLATES: readonly StudioTemplateDoc[] = STARTER_SEEDS.map(
   (starter) => ({
     id: starter.key,
     name: starter.name,
@@ -131,10 +126,16 @@ export function StudioTemplateField({
       id={id}
       label="Template"
       disabled={disabled}
-      items={STUDIO_TEMPLATES.map((template) => ({
-        value: template.id,
-        label: template.name,
-      }))}
+      items={STUDIO_TEMPLATES.flatMap((template) =>
+        template.family === "article"
+          ? []
+          : [
+              {
+                value: template.id,
+                label: template.name,
+              },
+            ],
+      )}
       value={value}
       onValueChange={onValueChange}
       required

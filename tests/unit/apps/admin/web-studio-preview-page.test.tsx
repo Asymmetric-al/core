@@ -299,6 +299,13 @@ const FILLED_BLOCKS = {
     },
     expectText: ["Rich text heading", "Rich text body"],
   },
+  gallery: {
+    block: {
+      blockType: "gallery",
+      images: [{ media: media("School garden") }],
+    },
+    expectText: [],
+  },
   "media-feature": {
     block: {
       blockType: "media-feature",

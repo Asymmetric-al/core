@@ -30,6 +30,7 @@ import {
   FileText,
   HandHeart,
   LayoutTemplate,
+  Newspaper,
   Search,
   Target,
 } from "lucide-react";
@@ -58,10 +59,16 @@ import type { ComponentType, ReactNode } from "react";
 
 const CREATE_FLOWS = [
   {
-    title: "Standard page",
+    title: "New page",
     description: "About, events, campaigns",
     href: "/web-studio/pages/new-from-template",
     icon: FileText,
+  },
+  {
+    title: "New article",
+    description: "A dated story or news item",
+    href: "/web-studio/pages/new-from-template?template=article",
+    icon: Newspaper,
   },
   {
     title: "Giving page",
@@ -132,7 +139,7 @@ function CreateFlows() {
       <h2 id={headingId} className="text-base font-semibold">
         Create
       </h2>
-      <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-3 @3xl:grid-cols-4">
         {CREATE_FLOWS.map((flow) => (
           <li key={flow.href} className="flex">
             <Item

@@ -191,7 +191,96 @@ function rememberedCreate(deliver: (request: Request) => Promise<Response>) {
     });
 }
 
-describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates collection with three starters in code and adds the Site)", () => {
+describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates collection with starters in code and adds the Site)", () => {
+  it.each([
+    { title: "a dated article", chosen: "2024-02-29", sent: "2024-02-29" },
+    { title: "an article without a date", chosen: "", sent: null },
+  ])(
+    "starts $title without a template choice or a subject lookup",
+    async ({ chosen, sent }) => {
+      fixture.search = "template=article";
+      const { create, form, client } = renderFlow();
+      expect(screen.getByRole("heading", { name: "New article" })).toBeTruthy();
+      expect(screen.queryByRole("combobox", { name: "Template" })).toBeNull();
+      fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+        target: { value: "New school" },
+      });
+      const date = screen.getByLabelText<HTMLInputElement>("Article date");
+      expect([date.min, date.max]).toEqual(["0001-01-01", "9999-12-31"]);
+      fireEvent.change(date, { target: { value: chosen } });
+      await waitFor(() =>
+        expect(
+          screen
+            .getByRole("button", { name: "Create draft" })
+            .hasAttribute("disabled"),
+        ).toBe(false),
+      );
+
+      await act(async () => {
+        fireEvent.submit(form());
+      });
+      await waitFor(() => expect(create).toHaveBeenCalledOnce());
+      expect(
+        JSON.parse(z.string().parse(create.mock.calls[0]?.[1]?.body)),
+      ).toEqual({
+        site: SITE,
+        family: "article",
+        starterKey: "article",
+        title: "New school",
+        slug: "new-school",
+        articleDate: sent,
+      });
+      client.clear();
+    },
+  );
+
+  it("confirms the same dated article after sign-in even when its Site has left the list", async () => {
+    fixture.search = "template=article";
+    const { create, fetchMock, client } = renderFlow();
+
+    const deliver = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json({ id: SITE, collectionSlug: "pages" }),
+      );
+
+    create.mockImplementation(rememberedCreate(deliver));
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "New school" },
+    });
+    const date = screen.getByLabelText<HTMLInputElement>("Article date");
+    fireEvent.change(date, { target: { value: "2024-02-29" } });
+    const start = screen.getByRole("button", { name: "Create draft" });
+    await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(start);
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(date.disabled).toBe(true);
+    fetchMock.mockResolvedValueOnce(Response.json({ sites: [] }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+    });
+
+    await screen.findByText(/This organization has no Site/);
+    fireEvent.click(retry);
+    await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+    expect(deliver).toHaveBeenCalledTimes(2);
+    const [first, again] = deliver.mock.calls.map(([request]) => request);
+    assert(first && again);
+    const key = first.headers.get("x-asym-web-studio-save-key");
+    expect(key).toBeTruthy();
+    expect(again.headers.get("x-asym-web-studio-save-key")).toBe(key);
+    const original = await first.text();
+    expect(JSON.parse(original)).toMatchObject({
+      family: "article",
+      site: SITE,
+      articleDate: "2024-02-29",
+    });
+    await expect(again.text()).resolves.toBe(original);
+    client.clear();
+  });
+
   it("offers the three starters without loading a template list, and creates from the one chosen", async () => {
     const { create, fetchMock, form, client } = renderFlow();
     const template = screen.getByRole("combobox", { name: "Template" });
@@ -200,8 +289,8 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       (await screen.findAllByRole("option")).map(
         (option) => option.textContent,
       ),
-    ).toEqual(["Standard page", "Missionary giving page", "Project page"]);
-    fireEvent.click(screen.getByRole("option", { name: "Standard page" }));
+    ).toEqual(["Page", "Missionary giving page", "Project page"]);
+    fireEvent.click(screen.getByRole("option", { name: "Page" }));
     expect(
       fetchMock.mock.calls.some(([url]) => url.includes("page-templates")),
     ).toBe(false);
@@ -230,6 +319,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     assert.isDefined(firstCall);
     expect(JSON.parse(z.string().parse(firstCall[1]?.body))).toEqual({
       starterKey: "standard",
+      family: "standard",
       site: SITE,
       title: "Spring Gala",
       slug: "spring-gala",
@@ -578,9 +668,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     const submit = screen.getByRole("button", { name: "Create draft" });
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(true));
     fireEvent.click(template);
-    fireEvent.click(
-      await screen.findByRole("option", { name: "Standard page" }),
-    );
+    fireEvent.click(await screen.findByRole("option", { name: "Page" }));
     await waitFor(() => expect(submit.hasAttribute("disabled")).toBe(false));
     await act(async () => {
       fireEvent.submit(form());
@@ -940,6 +1028,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     assert.isDefined(siteCall);
     expect(JSON.parse(z.string().parse(siteCall[1]?.body))).toEqual({
       starterKey: "standard",
+      family: "standard",
       site: SITE,
       title: "About us",
       slug: "about-us",

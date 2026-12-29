@@ -14,6 +14,7 @@ export const PAGE_LAYOUT_BLOCK_SLUGS = {
   callToAction: "call-to-action",
   cards: "cards",
   faq: "faq",
+  gallery: "gallery",
   hero: "hero",
   impactStats: "impact-stats",
   mediaFeature: "media-feature",

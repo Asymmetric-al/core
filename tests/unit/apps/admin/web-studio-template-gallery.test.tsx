@@ -163,13 +163,13 @@ afterEach(() => {
   fixture.search = "";
 });
 
-describe("the starter gallery (D-18: WP6 part 2b replaces the page-templates collection, its thumbnails and New template with three starters in code)", () => {
+describe("the starter gallery (D-18: WP6 part 2b replaces the page-templates collection, its thumbnails and New template with four starters in code)", () => {
   it("lists the three starters as cards that start New page with the matching starter, loading nothing", async () => {
     await renderGallery();
     const cards = screen.getAllByRole("article");
     expect(
       cards.map((card) => within(card).getByRole("heading").textContent),
-    ).toEqual(["Standard page", "Missionary giving page", "Project page"]);
+    ).toEqual(["Page", "Article", "Missionary giving page", "Project page"]);
     expect(
       cards.map((card) =>
         within(card)
@@ -178,6 +178,7 @@ describe("the starter gallery (D-18: WP6 part 2b replaces the page-templates col
       ),
     ).toEqual([
       "/web-studio/pages/new-from-template?template=standard",
+      "/web-studio/pages/new-from-template?template=article",
       "/web-studio/pages/new-from-template?template=missionary-giving",
       "/web-studio/pages/new-from-template?template=project",
     ]);
