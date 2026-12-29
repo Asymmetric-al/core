@@ -5,7 +5,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
@@ -13,11 +13,20 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { isFinalAnswer } from "../command-keys";
 import { runDetached } from "../detached";
 import {
+  isTransientLoadFailure,
+  readKeptLoad,
+  useListLoadOptions,
+} from "../load-failure";
+import {
   isWorkerRecordNotSetUpError,
   readRouteRefusal,
 } from "../worker-record-state";
 
-import type { InfiniteData, Query } from "@tanstack/react-query";
+import type {
+  FetchNextPageOptions,
+  InfiniteData,
+  Query,
+} from "@tanstack/react-query";
 
 /**
  * Missionary "Partners" donor rows.
@@ -246,12 +255,18 @@ async function fetchMissionaryDonorRowsPage(
     });
   }
 
-  const body = partnersPageSchema.parse(await response.json());
+  const body = partnersPageSchema.safeParse(
+    await response.json().catch(() => null),
+  );
+
+  if (!body.success) {
+    throw new Error("Could not read your partners.", { cause: body.error });
+  }
 
   return {
-    donors: body.donors ?? [],
-    hasMore: body.hasMore ?? false,
-    nextOffset: body.nextOffset,
+    donors: body.data.donors ?? [],
+    hasMore: body.data.hasMore ?? false,
+    nextOffset: body.data.nextOffset,
   };
 }
 
@@ -260,8 +275,14 @@ export function useMissionaryDonorRows(
 ) {
   const client = useQueryClient();
 
+  const queryKey = useMemo(
+    () => ["donors", "missionary", missionaryId ?? null, "redacted"],
+    [missionaryId],
+  );
+
   const options = infiniteQueryOptions({
-    queryKey: ["donors", "missionary", missionaryId ?? null, "redacted"],
+    ...useListLoadOptions(queryKey),
+    queryKey,
     queryFn: ({ pageParam, signal }) =>
       fetchMissionaryDonorRowsPage(pageParam, signal),
     initialPageParam: 0,
@@ -273,17 +294,22 @@ export function useMissionaryDonorRows(
 
   const query = useInfiniteQuery(options);
 
+  const resetAfterRefusal = useCallback(
+    () => client.resetQueries({ queryKey, exact: true }),
+    [client, queryKey],
+  );
+
   const refetchInBackground = () =>
     client.infiniteQuery({ ...options, staleTime: 0 });
 
-  const pages = query.data?.pages;
+  const kept = readKeptLoad(query);
 
   const data = useMemo(
-    () => pages?.flatMap((page) => page.donors) ?? [],
-    [pages],
+    () => kept.data?.pages.flatMap((page) => page.donors) ?? [],
+    [kept.data],
   );
 
-  const roster = { queryKey: options.queryKey, exact: true };
+  const roster = { queryKey, exact: true };
 
   const findRoster = () =>
     client.getQueryCache().find<MissionaryDonorRowsPage, Error, RosterData>({
@@ -292,7 +318,7 @@ export function useMissionaryDonorRows(
     });
 
   const refreshing =
-    query.data && (query.isPaused || query.isFetching)
+    kept.data !== undefined && (query.isPaused || query.isFetching)
       ? findRoster()
       : undefined;
 
@@ -312,7 +338,12 @@ export function useMissionaryDonorRows(
     donorId: string,
     removed: boolean,
   ) {
-    if (!cached.state.data || isWorkerRecordNotSetUpError(cached.state.error)) {
+    if (
+      !cached.state.data ||
+      isWorkerRecordNotSetUpError(cached.state.error) ||
+      (cached.state.error !== null &&
+        !isTransientLoadFailure(cached.state.error))
+    ) {
       return;
     }
 
@@ -428,18 +459,24 @@ export function useMissionaryDonorRows(
     };
   }
 
-  async function loadMore() {
-    if (!query.hasNextPage || query.isFetchingNextPage) {
-      return;
-    }
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = query;
 
-    await query.fetchNextPage();
-  }
+  const loadMore = useCallback(
+    async (fetchOptions?: FetchNextPageOptions) => {
+      if (!hasNextPage || isFetchingNextPage) {
+        return;
+      }
+
+      await fetchNextPage(fetchOptions);
+    },
+    [fetchNextPage, hasNextPage, isFetchingNextPage],
+  );
 
   return {
     data,
-    hasMore: query.hasNextPage,
-    isLoadingMore: query.isFetchingNextPage,
+    pageCount: kept.data?.pages.length ?? 0,
+    hasMore: hasNextPage,
+    isLoadingMore: isFetchingNextPage,
     loadMore,
     beginUpdateRemoval,
     /**
@@ -448,10 +485,19 @@ export function useMissionaryDonorRows(
      * TanStack's `isLoading`, yet it has not answered.
      */
     isLoading: query.isLoading || (query.isPending && query.isPaused),
+    error: kept.loadError,
+    refreshError:
+      kept.refreshError ?? (interrupted ? query.failureReason : null),
     isRefreshPaused: interrupted,
-    error: query.error,
+    isLoadMoreError:
+      query.isFetchNextPageError ||
+      (interrupted &&
+        client.getQueryState(queryKey)?.fetchMeta?.fetchMore?.direction ===
+          "forward"),
+    isFetching: query.isFetching,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
+    resetAfterRefusal,
     refetchInBackground,
   };
 }

@@ -60,6 +60,12 @@ const WRITER_FORWARD =
 const WRITER_ROLLBACK =
   "supabase/migrations/rollback_20270357366000_al2671_worker_identity_writer.sql";
 
+const JOINERS_FORWARD =
+  "supabase/migrations/20270357366597_al620_name_joiners.sql";
+
+const JOINERS_ROLLBACK =
+  "supabase/migrations/rollback_20270357366597_al620_name_joiners.sql";
+
 const PUBLISH_NAMES =
   "supabase/migrations/20270143010000_wp5_expand_repoint_legacy_columns.sql";
 
@@ -984,6 +990,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("workers restricted before the rule", () => {
       it("the migration changes no worker, and every write that leaves the level and the alias alone still passes: a name edit, an unrelated update, do-not-publish and a lift; the worker is listed until the alias is changed or confirmed", () =>
         inSavepoint(async () => {
+          await db.query(migrationBody(JOINERS_ROLLBACK));
           await db.query(migrationBody(WRITER_ROLLBACK));
           await db.query(migrationBody(LATER_ROLLBACK));
           await db.query(migrationBody(ROLLBACK));
@@ -1018,6 +1025,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migrationBody(FORWARD));
           await db.query(migrationBody(LATER_FORWARD));
           await db.query(migrationBody(WRITER_FORWARD));
+          await db.query(migrationBody(JOINERS_FORWARD));
           await expect(
             Promise.all(seeded.map(({ party }) => partyRow(party))),
           ).resolves.toEqual(before);
@@ -1855,6 +1863,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(replaced.map((row) => row.definition)).not.toContain(null);
           expect(added.map((row) => row.definition)).not.toContain(null);
 
+          await db.query(migrationBody(JOINERS_ROLLBACK));
           await db.query(migrationBody(WRITER_ROLLBACK));
           await db.query(migrationBody(LATER_ROLLBACK));
           await db.query(migrationBody(ROLLBACK));
@@ -1896,6 +1905,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(migrationBody(FORWARD));
           await db.query(migrationBody(LATER_FORWARD));
           await db.query(migrationBody(WRITER_FORWARD));
+          await db.query(migrationBody(JOINERS_FORWARD));
           await expect(committed()).resolves.toBe(true);
           await expect(catalog(REPLACED)).resolves.toEqual(replaced);
           await expect(catalog(ADDED)).resolves.toEqual(added);
