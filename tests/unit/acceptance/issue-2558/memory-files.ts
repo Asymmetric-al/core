@@ -280,7 +280,7 @@ export function memoryFiles(
     args: Arguments,
     call: FileCall,
     file: FileRow,
-  ) => {
+  ): Promise<Json | undefined> => {
     const row = call.row();
     const operation = text.parse(args.p_operation_id);
     const separator = text.nullable().parse(args.p_separator);
@@ -292,7 +292,7 @@ export function memoryFiles(
 
     if (file.read_operation_id === operation) {
       if (sheet !== file.sheet || separator !== file.separator) {
-        return;
+        return undefined;
       }
 
       return {
