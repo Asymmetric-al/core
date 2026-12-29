@@ -97,6 +97,16 @@ export function renderPublicBlocks(
     }
 
     if (
+      options.preview &&
+      options.surface.renderFormPreview &&
+      isRawBlock(entry) &&
+      entry.blockType === "form"
+    ) {
+      rendered.push(options.surface.renderFormPreview(entry, key));
+      continue;
+    }
+
+    if (
       !isRawBlock(entry) ||
       !isPublicBlockType(entry.blockType) ||
       (entry.schemaVersion !== undefined && entry.schemaVersion !== 1)

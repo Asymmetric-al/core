@@ -37,6 +37,7 @@ import {
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 import { withOwnEditor } from "../../../../apps/admin/src/cms/own-editor";
+import { CreateRetryEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/CreateRetryEditView";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
@@ -71,9 +72,10 @@ function studioUser(): StudioUser {
   return { id: PERSON, collection: "users", email: "editor@example.org" };
 }
 
-type StudioCollection = "media" | "navigation" | "pages";
+type StudioCollection = "forms" | "media" | "navigation" | "pages";
 
 const FIELDS = {
+  forms: ["title"],
   media: ["alt", "credit"],
   navigation: ["label"],
   pages: ["title", "summary"],
@@ -105,6 +107,13 @@ payload.config = await buildConfig({
           validate: true,
         },
       },
+    },
+    {
+      slug: "forms",
+      admin: { useAsTitle: "title" },
+      fields: [textField("title", true)],
+      lockDocuments: false,
+      versions: false,
     },
     {
       slug: "navigation",
@@ -290,7 +299,7 @@ function studioNetwork() {
       const method = init?.method ?? request?.method ?? "GET";
       const headers = new Headers(init?.headers ?? request?.headers);
 
-      if (/\/api\/(pages|navigation)(\/|$)/.test(pathname)) {
+      if (/\/api\/(forms|pages|navigation)(\/|$)/.test(pathname)) {
         const save: Save = {
           ...(await readBody(
             new Request(
@@ -581,7 +590,12 @@ function MediaEditView(props: ComponentProps<typeof PagesNativeEditView>) {
   return <NativeCollectionEditView {...props} studioCollection="media" />;
 }
 
+function FormEditView(props: ComponentProps<typeof PagesNativeEditView>) {
+  return <CreateRetryEditView {...props} collection="forms" />;
+}
+
 const EDIT_VIEWS = {
+  forms: FormEditView,
   media: MediaEditView,
   navigation: NavigationNativeEditView,
   pages: PagesNativeEditView,
@@ -674,7 +688,7 @@ function Editor({
   return (
     <EntityVisibilityProvider
       visibleEntities={{
-        collections: ["media", "pages", "navigation"],
+        collections: ["forms", "media", "pages", "navigation"],
         globals: [],
       }}
     >

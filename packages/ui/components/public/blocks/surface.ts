@@ -3,6 +3,10 @@ import type { ReleaseImage } from "@asym/lib/cms/release-image";
 import type { ReactNode } from "react";
 
 export interface PublicBlockSurface {
+  renderFormPreview?: (
+    block: import("./block-data").RawBlock,
+    key: string,
+  ) => ReactNode;
   renderVideo?: (video: CmsVideo, key: string) => ReactNode;
   renderMedia: (input: {
     media: unknown;
