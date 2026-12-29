@@ -1,7 +1,11 @@
 import { registrationMail } from "./auth-mail";
 import { mailedLinkRoute } from "./link-request";
 import type { MailedLink, LinkMail } from "./link-request";
-import { admitLinkRecipient } from "../identity/protected-links";
+import { organizationNameFor } from "./organization-name";
+import {
+  admitLinkRecipient,
+  issueRegistrationLink,
+} from "../identity/protected-links";
 
 export const REGISTRATION_LINK_SECONDS = 30 * 60;
 
@@ -25,7 +29,15 @@ const REGISTRATION: MailedLink = {
       "registration",
       request.email,
     ),
-  mail: registrationMail,
+  issue: async ({ anchor, ...link }) =>
+    "site" in anchor
+      ? await issueRegistrationLink({ site: anchor.site, ...link })
+      : null,
+  mail: async ({ sender, tenantId }) => {
+    const name = await organizationNameFor(sender.fromName, tenantId);
+
+    return name === null ? null : (url) => registrationMail(name, url);
+  },
   answers: {
     sent: REGISTRATION_SENT,
     invalid: {

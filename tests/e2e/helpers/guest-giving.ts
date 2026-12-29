@@ -363,6 +363,30 @@ export async function removeGivingWorld(db: pg.Client, world: GivingWorld) {
   await removeTenants(db, [world.tenants.A, world.tenants.B]);
 }
 
+export async function withImportWorld(
+  db: pg.Client,
+  run: (world: GivingWorld, adminId: string) => Promise<void>,
+) {
+  const world = await createGivingWorld(db, journeyAccounts());
+  const adminId = randomUUID();
+
+  try {
+    await run(world, adminId);
+  } finally {
+    const posted = await db.query(
+      "SELECT 1 FROM public.posted_gifts WHERE tenant_id = $1 LIMIT 1",
+      [world.tenants.A],
+    );
+
+    if (posted.rowCount === 0) {
+      await removeGivingWorld(db, world);
+      await db.query("DELETE FROM auth.users WHERE id = $1", [adminId]);
+    } else {
+      await removeTenants(db, [world.tenants.B]);
+    }
+  }
+}
+
 const PROOF_TENANT = /^gg-([0-9a-f]{10})-(a|b)$/;
 
 export async function removeLeftWorlds(

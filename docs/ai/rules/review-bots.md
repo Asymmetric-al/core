@@ -115,11 +115,18 @@ findings, and they are not a review either.
    reached its limit, or when it has been silent or made no progress for 30
    minutes after both the required checks finished and its last update. Record
    that on the pull request.
+   `node scripts/verify/review-gate.mjs <number>` names what is missing, and
+   CI runs it again in the merge queue. It needs Codex's finished code review of
+   the exact head. If Codex failed or skipped it, comment `@codex review`. If
+   that fails too, have another agent review the head. Put
+   `Reviewed: <full commit>` on a line of its own in the description, with the
+   reviewer and the result below it. A pull request from a fork needs Codex.
 6. **If a finding arrives in the merge queue,** check it at once. Take the pull
    request out unless you can disprove the finding, reply and resolve before it
    merges.
 
-GitHub refuses to merge a pull request while a thread is open. A production
-release is pushed, so that does not cover it. GitHub also never checks that a
-reply is there, that its proof holds or that the fix it names is on the head.
-Whoever merges or releases does.
+GitHub refuses to merge a pull request while a thread is open. The merge queue
+also refuses one without that review, or with a bot's thread that nobody
+answered. A production release is pushed, so neither covers it. No check reads
+whether a proof holds, whether the fix it names is on the head, or whether a
+finding without a thread has an answer. Whoever merges or releases does.

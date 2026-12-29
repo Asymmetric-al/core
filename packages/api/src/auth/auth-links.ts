@@ -27,7 +27,7 @@ type JsonValue = z.output<typeof jsonValueSchema>;
 
 async function callProvider(
   path: string,
-  body: Record<string, string | boolean> | null,
+  body: Record<string, JsonValue> | null,
   visitor: string | null,
   method: "GET" | "POST" | "PUT" = "POST",
 ): Promise<{ status: number; json: JsonValue } | null> {
@@ -76,7 +76,11 @@ async function callProvider(
 }
 
 const refusedByProvider = (status: number) =>
-  status >= 400 && status < 500 && status !== 401 && status !== 429;
+  status >= 400 &&
+  status < 500 &&
+  status !== 401 &&
+  status !== 408 &&
+  status !== 429;
 
 const generatedLinkSchema = z.object({
   id: z.string().min(1),
@@ -237,12 +241,13 @@ export async function setLoginAddress(
 
 const loginConfirmationSchema = z.object({
   id: z.string(),
+  email: z.string().min(1).optional(),
   email_confirmed_at: z.string().min(1).nullish(),
 });
 
-export async function loginAwaitsConfirmation(
+async function readLogin(
   userId: string,
-): Promise<boolean | "unavailable"> {
+): Promise<z.infer<typeof loginConfirmationSchema> | "unavailable"> {
   if (!LOGIN_ID.test(userId)) {
     return "unavailable";
   }
@@ -260,9 +265,27 @@ export async function loginAwaitsConfirmation(
 
   const login = loginConfirmationSchema.safeParse(answer.json);
 
-  return login.success && login.data.id === userId
-    ? !login.data.email_confirmed_at
-    : "unavailable";
+  return login.success && login.data.id === userId ? login.data : "unavailable";
+}
+
+export async function loginAwaitsConfirmation(
+  userId: string,
+): Promise<boolean | "unavailable"> {
+  const login = await readLogin(userId);
+
+  return login === "unavailable" ? login : !login.email_confirmed_at;
+}
+
+export async function confirmedLoginAddress(
+  userId: string,
+): Promise<{ email: string | null } | "unavailable"> {
+  const login = await readLogin(userId);
+
+  if (login === "unavailable") {
+    return login;
+  }
+
+  return { email: login.email_confirmed_at ? (login.email ?? null) : null };
 }
 
 export function visitorForwardingFetch(
