@@ -31,6 +31,7 @@ import { PagesNativeEditView as PagesNativeEditView_d2240ecf8805c7d12a67f984df10
 import { StudioDocumentTab as StudioDocumentTab_267daf9b03f9c933ce8e6b3bd0d45b20 } from "../../../src/cms-ui/web-studio/shell/studio-document-tab.tsx";
 import { PagesNativeListView as PagesNativeListView_dab9c45d6a71ea658c503a573240982c } from "../../../src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx";
 import { StandardPageFromTemplateView as StandardPageFromTemplateView_49a7f949c7c0ce9ac71739fa03761464 } from "../../../src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx";
+import { NavigationItemsField as NavigationItemsField_5afe007d0e758901e48500f99222bf94 } from "../../../src/cms-ui/web-studio/navigation/document/NavigationItemsField.tsx";
 import { NavigationNativeEditView as NavigationNativeEditView_89733a0d11a108be918b6cb74b6e73aa } from "../../../src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx";
 import { NavigationNativeListView as NavigationNativeListView_2a580cedc1cf71d6ae56d8fa0fc5ec54 } from "../../../src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx";
 import { FormBuilder as FormBuilder_b8b4f8b8433adf8ab40d01b321474e96 } from "../../../src/cms-ui/web-studio/forms/FormBuilder.tsx";
@@ -123,6 +124,8 @@ export const importMap = {
     PagesNativeListView_dab9c45d6a71ea658c503a573240982c,
   "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView":
     StandardPageFromTemplateView_49a7f949c7c0ce9ac71739fa03761464,
+  "/src/cms-ui/web-studio/navigation/document/NavigationItemsField.tsx#NavigationItemsField":
+    NavigationItemsField_5afe007d0e758901e48500f99222bf94,
   "/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx#NavigationNativeEditView":
     NavigationNativeEditView_89733a0d11a108be918b6cb74b6e73aa,
   "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView":

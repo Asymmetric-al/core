@@ -119,6 +119,12 @@ export const Navigation: CollectionConfig = tenantScoped(
       },
       {
         name: "items",
+        admin: {
+          components: {
+            Field:
+              "/src/cms-ui/web-studio/navigation/document/NavigationItemsField.tsx#NavigationItemsField",
+          },
+        },
         type: "array",
         required: true,
         hooks: {

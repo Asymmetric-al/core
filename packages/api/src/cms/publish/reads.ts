@@ -446,3 +446,18 @@ export async function readBlockedPagePictures(
 
   return problems;
 }
+
+export async function readLiveMenuPlacements(
+  client: PublishReadClient,
+  input: { tenantId: string; siteId: string; pageId: string },
+) {
+  const { data, error } = await client
+    .rpc("web_studio_menu_placements", {
+      p_tenant_id: input.tenantId,
+      p_site_id: input.siteId,
+      p_page_doc_id: input.pageId,
+    })
+    .setHeader("x-asym-live-fund-links", "1");
+
+  return error ? null : (z.array(z.guid()).safeParse(data).data ?? null);
+}

@@ -148,6 +148,12 @@ function savedWithoutPage(items: MenuInput, id: string) {
   });
 }
 
+export function menuLimit(purpose: MenuPurpose, previousCount: number) {
+  return purpose === "primary"
+    ? Math.min(MAX_MENU_ITEMS, Math.max(MENU_LIMIT.primary, previousCount))
+    : MENU_LIMIT.footer;
+}
+
 export function checkMenu(
   purposeValue: MenuInput,
   values: MenuInput,
@@ -159,10 +165,7 @@ export function checkMenu(
   const items: DraftItem[] = [];
   const input = rows.safeParse(values);
 
-  const limit =
-    purpose === "primary"
-      ? Math.min(MAX_MENU_ITEMS, Math.max(MENU_LIMIT.primary, previousCount))
-      : MENU_LIMIT.footer;
+  const limit = menuLimit(purpose, previousCount);
 
   const destinations = new Map<string, string>();
   let button = false;

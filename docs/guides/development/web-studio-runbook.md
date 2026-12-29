@@ -464,6 +464,16 @@ each menu separately, or choose one to publish with a page. Publishing one
 leaves the other in place. A group holds up to eight links. One link at the
 top of the main menu can appear as a button.
 
+On a saved page, **Where visitors find this page** compares the menus that
+visitors see with the drafts on this website. **Show in the menu** takes you
+to an existing link. **Add to a menu** opens the menu with a new link. Save
+the menu to keep the change. Renaming the page leaves the menu label alone.
+Choose **Use the page’s title** to copy the latest title.
+
+Use the arrows to move an item, or move a link into or out of a group. When
+removing a group, choose whether to keep its links. **Undo removal** brings
+the group back. Save before publishing.
+
 When you take down a page or change it to Shared by link, visitors stop
 seeing links to it in either menu. A group disappears when it has no links
 left. Publishing the page as Listed brings the links back. Choose a page

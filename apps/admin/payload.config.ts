@@ -35,6 +35,7 @@ import {
   webStudioWithdrawEndpoint,
 } from "./src/cms/publish-endpoints";
 import { pictureEndpoint } from "./src/cms/picture-endpoint";
+import { webStudioMenuPlacementsEndpoint } from "./src/cms/menu-placements-endpoint";
 import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
 import { saveReceiptLoggingLevels } from "./src/cms/tenancy/save-receipt";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
@@ -143,6 +144,7 @@ export default buildConfig({
     webStudioPageBranchEndpoint,
     webStudioPagePublicationEndpoint,
     webStudioSitesEndpoint,
+    webStudioMenuPlacementsEndpoint,
   ],
   hooks: {
     // A Web Studio REST call the strategy signed nobody in for is answered

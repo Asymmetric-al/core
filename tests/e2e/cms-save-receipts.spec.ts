@@ -460,7 +460,10 @@ async function exerciseCreate(
     await title.fill(name);
 
     if (!isPage) {
-      await page.getByRole("button", { name: /Add Item/i }).click();
+      await page.getByRole("button", { name: "Add link", exact: true }).click();
+      const row = page.getByRole("group", { name: /^Link 1/ });
+      await row.getByRole("combobox", { name: "Destination" }).click();
+      await page.getByRole("option", { name: "Web address" }).click();
       await page
         .getByRole("textbox", { name: /^Label/ })
         .nth(1)
@@ -477,6 +480,9 @@ async function exerciseCreate(
     }
 
     if (pause && !isPage && !edit) {
+      await expect(
+        page.getByRole("button", { name: "Save", exact: true }),
+      ).toBeEnabled();
       await title.focus();
       await title.press("ControlOrMeta+s");
     } else {
@@ -517,7 +523,7 @@ async function exerciseCreate(
             page.locator(".doc-controls__controls").filter({ has: retry }),
           ).toHaveCSS("overflow", "visible");
           await page
-            .getByRole("button", { name: /Add Item/i })
+            .getByRole("button", { name: "Add link", exact: true })
             .click({ trial: true });
         }
 
