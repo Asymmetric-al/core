@@ -265,9 +265,16 @@ export function usePartyList(scope: PartyScope) {
     history: "push" | "replace" = "push",
   ) {
     setPosition({ address: null, start: null, known: [], basis });
-    runDetached(
-      write(views.delta({ ...state, ...next, after: null }), { history }),
-    );
+
+    const address =
+      next.search !== undefined &&
+      !next.filters &&
+      !next.sort &&
+      !views.fallback
+        ? { q: next.search.trim() || null, email: null, after: null }
+        : views.delta({ ...state, ...next, after: null });
+
+    runDetached(write(address, { history }));
   }
 
   function moveWindow(direction: "next" | "earlier") {

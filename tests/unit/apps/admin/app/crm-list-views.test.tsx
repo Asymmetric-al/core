@@ -646,6 +646,63 @@ describe("CRM saved view repairs", () => {
     },
   );
 
+  it.each([
+    { view: recentChurches, retry: false },
+    { view: recentChurches, retry: true },
+    { view: ownChurches, retry: false },
+    { view: ownChurches, retry: true },
+  ])(
+    "keeps the linked definition when only searching in $view.name (retry $retry)",
+    async ({ view, retry }) => {
+      const pending = Promise.withResolvers<Response>();
+      let fail = retry;
+
+      const stale = view.isSystem
+        ? ""
+        : "&filter=%7B%22and%22%3A%5B%5D%7D&sort=name:asc";
+
+      const address = `?view=${view.id}${stale}`;
+
+      mountList({
+        searchParams: address,
+        preferences: async () =>
+          fail ? Response.json({}, { status: 503 }) : await pending.promise,
+      });
+
+      await screen.findByText(retry ? /Couldn't load/ : "Loading views…");
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "smith" },
+      });
+      await waitFor(() =>
+        expect(new URLSearchParams(location.search).get("q")).toBe("smith"),
+      );
+      const loading = new URLSearchParams(location.search);
+
+      if (retry) {
+        fail = false;
+        fireEvent.click(screen.getByRole("button", { name: "Retry views" }));
+      }
+
+      pending.resolve(Response.json(baseChoices));
+      await screen.findByRole("button", { name: `List views: ${view.name}` });
+      expect(screen.queryByText("Changed")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      expect(screen.getByRole("searchbox")).toHaveProperty("value", "smith");
+      expect(
+        screen
+          .getByRole("columnheader", { name: /Updated/ })
+          .getAttribute("aria-sort"),
+      ).toBe("descending");
+      expect(
+        screen.queryAllByRole("button", { name: /Remove Status: Active/ }),
+      ).toHaveLength(view.isSystem ? 0 : 1);
+      expect(Object.fromEntries(loading)).toEqual({
+        ...Object.fromEntries(new URLSearchParams(address)),
+        q: "smith",
+      });
+    },
+  );
+
   it("warns before overwriting a saved view from a link until the first edit", async () => {
     const warning =
       "Showing unsaved changes from the link. Save replaces what's in My district now.";
@@ -657,6 +714,14 @@ describe("CRM saved view repairs", () => {
 
     await screen.findByText("Changed");
     expect(screen.getByText(warning)).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "smith" },
+    });
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).get("q")).toBe("smith"),
+    );
+    expect(screen.getByText(warning)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: /Remove Status: Active/ }),
     );
