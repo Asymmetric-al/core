@@ -2118,3 +2118,148 @@ test("follows an import after a change of access and expands a long file name", 
   await expect(button(page, "Add 3 people")).toBeVisible();
   await expect(page.getByText("Your request was sent.")).toHaveCount(0);
 });
+
+const FIRST_PERSON = "Grace Field";
+const SECOND_PERSON = "Maria Lopez";
+
+const useAs = (page: Page, field: string) =>
+  page.getByRole("radio", { name: `Use as ${field}`, exact: true });
+
+const saysSaved = (page: Page) =>
+  page.getByRole("status").filter({ hasText: "Your choices are saved." });
+
+const doneBy = (page: Page) =>
+  page.getByRole("list", { name: "Who did what", exact: true });
+
+const askedFor = (name: ServedImports["asked"][number]) =>
+  imports().asked.filter((asked) => asked === name).length;
+
+async function fromTop(page: Page, name: string) {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  await shot(page, name);
+}
+
+for (const width of [1280, 768, 390]) {
+  test(`keeps the choices of two people on one draft at ${width} px`, async ({
+    browser,
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const own = imports();
+    await own.seatAt(page, FIRST_PERSON);
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await giveFile(page, "people.csv", FILE);
+    await pressRadio(
+      page,
+      page.getByRole("radio", { name: "Row 2", exact: true }),
+    );
+    await expect(saysSaved(page)).toBeVisible();
+
+    const context = await browser.newContext({
+      viewport: { width, height: 800 },
+    });
+
+    await hideNextDevOverlay(context);
+    const second = await context.newPage();
+    await openAs(second, baseURL(), "manage", {
+      startedImport: own.startedImport(),
+    });
+    await own.seatAt(second, SECOND_PERSON);
+    await second.goto(page.url());
+    await expect(
+      second.getByRole("radio", { name: "Row 2", exact: true }),
+    ).toBeChecked();
+    await press(second, button(second, "Use this row"));
+    await expect(heading(second, "Confirm your columns")).toBeFocused();
+    await page.reload();
+    await expect(heading(page, "Confirm your columns")).toBeVisible();
+
+    const letGo = own.holdNext("PATCH columns");
+    await pressRadio(page, useAs(page, "First name"));
+    await expect.poll(() => askedFor("PATCH columns")).toBe(1);
+    await pressRadio(second, useAs(second, "Last name"));
+    await expect(saysSaved(second)).toBeVisible();
+    letGo();
+
+    await expect(
+      page.getByText(/^Maria Lopez changed this at \d{2}:\d{2}\.$/),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Your choices are still here, but they aren't saved."),
+    ).toBeVisible();
+    await expect(useAs(page, "First name")).toBeChecked();
+    await expect(useAs(page, "Last name")).toBeChecked();
+    await expect(useAs(second, "First name")).not.toBeChecked();
+    await expect(saysSaved(page)).toHaveCount(0);
+    await check(page);
+    await fromTop(page, `2566-late-${width}`);
+
+    await press(page, button(page, "Save my choices"));
+    await expect(saysSaved(page)).toBeVisible();
+    await expect(button(page, "Save my choices")).toHaveCount(0);
+    await expect(useAs(second, "First name")).toBeChecked();
+
+    await pressRadio(second, useAs(second, "Email"));
+    await expect(saysSaved(second)).toBeVisible();
+    await page.reload();
+
+    for (const field of ["First name", "Last name", "Email"]) {
+      await expect(useAs(page, field)).toBeChecked();
+    }
+
+    await leaveOutWithKeyboard(page, "Shoe size");
+    await expect(saysSaved(page)).toBeVisible();
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(button(page, "Add 3 people")).toBeVisible();
+    await expect(doneBy(page).getByRole("listitem")).toHaveCount(3);
+    await expect(doneBy(page)).toContainText(
+      `${FIRST_PERSON}: Checked the rows`,
+    );
+    await press(page, button(page, "Earlier steps"));
+    await expect(
+      page.getByRole("list", { name: "Earlier steps", exact: true }),
+    ).toContainText(`${SECOND_PERSON}: Confirmed the header row`);
+    await check(page);
+    await fromTop(page, `2566-steps-${width}`);
+
+    await second.reload();
+    await expect(button(second, "Add 3 people")).toBeVisible();
+    const checks = askedFor("POST plan");
+    await step(second, "Columns").getByRole("button").click();
+    await expect(heading(second, "Confirm your columns")).toBeFocused();
+    await press(second, button(second, "Check the rows"));
+    await expect(button(second, "Add 3 people")).toBeVisible();
+    expect(askedFor("POST plan")).toBe(checks);
+    await expect(second.getByText(/^Asym built this review again/)).toHaveCount(
+      0,
+    );
+
+    await step(second, "Columns").getByRole("button").click();
+    await expect(heading(second, "Confirm your columns")).toBeFocused();
+    await leaveOutWithKeyboard(second, "Email");
+    await expect(saysSaved(second)).toBeVisible();
+    await press(second, button(second, "Check the rows"));
+
+    const why = "Asym built this review again because the columns changed.";
+    await expect(second.getByText(why, { exact: true })).toBeVisible();
+    await expect(button(second, "Add 3 people")).toBeVisible();
+    await check(second);
+    await fromTop(second, `2566-again-${width}`);
+
+    await press(page, button(page, "Add 3 people"));
+    await expect(
+      page.getByText(/^Maria Lopez changed this at \d{2}:\d{2}\.$/),
+    ).toBeVisible();
+    await expect(page.getByText(why, { exact: true })).toBeVisible();
+    await expect(button(page, "Add 3 people")).toBeVisible();
+    await check(page);
+    await fromTop(page, `2566-late-confirm-${width}`);
+    expect(own.people.size).toBe(0);
+    expect(own.failures).toEqual([]);
+    await context.close();
+  });
+}
