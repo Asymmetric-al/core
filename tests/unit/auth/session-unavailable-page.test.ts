@@ -76,6 +76,11 @@ describe("a page load while the sign-in check has no answer", () => {
     ["a page of an organization", `/${TENANT}~hr/crm`, DOCUMENT],
     ["Web Studio's page", "/web-studio/collections/pages", DOCUMENT],
     ["Web Studio in an older browser", "/web-studio", { accept: "Text/HTML" }],
+    [
+      "a client that would rather have JSON but takes HTML",
+      "/account",
+      { accept: "application/json, text/html;q=0.001" },
+    ],
     ["a page whose name begins like an API", "/apiary", DOCUMENT],
   ] as const)("%s gets the page", async (_label, address, headers) => {
     await expect(answerOf(ask(address, headers))).resolves.toEqual(PAGE_ANSWER);
@@ -86,13 +91,13 @@ describe("a page load while the sign-in check has no answer", () => {
     const { body, documentElement, title } = page;
 
     expect(documentElement.lang).toBe("en");
-    expect(title).toBe("We can’t check your sign-in right now");
+    expect(title).toBe("We can’t open this page right now");
     expect(page.querySelectorAll("h1")).toHaveLength(1);
     expect(page.querySelectorAll("main")).toHaveLength(1);
     expect(
       [...page.querySelectorAll("main > *")].map((e) => e.textContent),
     ).toEqual([
-      "We can’t check your sign-in right now",
+      "We can’t open this page right now",
       "Wait a moment, then try again. Opening this page didn’t change anything you saved.",
       "Try again",
     ]);
@@ -128,7 +133,7 @@ describe("a page load while the sign-in check has no answer", () => {
       expect(
         [...page.querySelectorAll("main > *")].map((e) => e.textContent),
       ).toEqual([
-        "We can’t check your sign-in right now",
+        "We can’t open this page right now",
         "Wait a moment, then open your link again. This visit didn’t use it up.",
       ]);
       expect(page.querySelector("a")).toBeNull();
@@ -159,6 +164,18 @@ describe("a page load while the sign-in check has no answer", () => {
     );
 
     expect(new Set(nonces).size).toBe(2);
+  });
+
+  it("styles the card, the focus ring and a dark theme", async () => {
+    const { page } = await pageOf(ask("/account"));
+    const style = page.querySelector("style")?.textContent ?? "";
+    const [light, dark] = style.split("@media (prefers-color-scheme:dark)");
+
+    assert.isDefined(dark);
+    expect(light).toMatch(/--background:oklch\(0\.985 /);
+    expect(dark).toMatch(/^\{:root\{--background:oklch\(0\.145 /);
+    expect(style).toMatch(/main\{[^}]*max-width:400px/);
+    expect(style).toMatch(/:focus-visible\{outline:2px solid var\(--ring\)/);
   });
 
   it("answers HEAD with the page's headers and no body", async () => {
@@ -197,6 +214,8 @@ describe("every other request while the sign-in check has no answer", () => {
   it.each([
     ["an API path", "/api/admin/domains"],
     ["the API root", "/api"],
+    ["Web Studio's API root", "/web-studio/api"],
+    ["Eve's root", "/eve"],
     ["Web Studio's API", "/web-studio/api/pages"],
     ["Eve", "/eve/v1/session"],
     ["Eve under an organization's address", `/${TENANT}/eve/v1/session`],
@@ -221,6 +240,15 @@ describe("every other request while the sign-in check has no answer", () => {
     ["a client that takes anything", { accept: "*/*" }],
     ["a client that asks for JSON", { accept: "application/json" }],
     ["a client that says nothing", {}],
+    ["a client that refuses HTML", { accept: "text/html;q=0, */*" }],
+    [
+      "a client that refuses HTML with a decimal",
+      { accept: "application/json, text/html;q=0.0" },
+    ],
+    [
+      "a client that refuses HTML with three decimals",
+      { accept: "application/json, text/html;level=1 ; Q=0.000, */*;q=0.1" },
+    ],
   ] as const)("%s keeps the JSON", async (_label, headers) => {
     await expect(answerOf(ask("/account", headers))).resolves.toEqual(
       JSON_ANSWER,
@@ -228,11 +256,23 @@ describe("every other request while the sign-in check has no answer", () => {
   });
 
   it.each(["POST", "PUT", "PATCH", "DELETE"])(
-    "a %s keeps the JSON even from a document",
+    "a %s keeps the JSON even from a document or an older browser",
     async (method) => {
       await expect(
         answerOf(ask("/account", DOCUMENT, method)),
       ).resolves.toEqual(JSON_ANSWER);
+      await expect(
+        answerOf(ask("/account", { accept: BROWSER_ACCEPT }, method)),
+      ).resolves.toEqual(JSON_ANSWER);
+    },
+  );
+
+  it.each(["/api/admin/domains", "/web-studio/api/pages", "/eve/v1/session"])(
+    "a HEAD on %s keeps the JSON's headers",
+    async (address) => {
+      await expect(answerOf(ask(address, DOCUMENT, "HEAD"))).resolves.toEqual(
+        JSON_ANSWER,
+      );
     },
   );
 });
