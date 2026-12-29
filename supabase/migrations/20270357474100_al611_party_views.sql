@@ -170,9 +170,10 @@ BEGIN
      OR v_definition ->> 'viewType' IS DISTINCT FROM 'table'
      OR pg_catalog.jsonb_typeof(v_definition -> 'filters') IS DISTINCT FROM 'object'
      OR pg_catalog.jsonb_typeof(v_definition -> 'columns') IS DISTINCT FROM 'array'
+     OR (v_definition ? 'keepVisible' AND pg_catalog.jsonb_typeof(v_definition -> 'keepVisible') IS DISTINCT FROM 'array')
      OR pg_catalog.jsonb_typeof(v_definition -> 'sort') IS DISTINCT FROM 'array'
      OR pg_catalog.jsonb_array_length(v_definition -> 'sort') <> 1
-     OR v_definition - ARRAY['version','viewType','columns','filters','sort'] <> '{}'::jsonb THEN
+     OR v_definition - ARRAY['version','viewType','columns','filters','sort','keepVisible'] <> '{}'::jsonb THEN
     RAISE EXCEPTION 'invalid_view' USING ERRCODE = '22023';
   END IF;
   v_position := CASE WHEN p_settings ? 'position' THEN (p_settings ->> 'position')::integer ELSE v_row.position END;

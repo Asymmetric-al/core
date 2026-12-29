@@ -148,29 +148,27 @@ export function partyFilterFitsInUrl(filters: PartyFilters): boolean {
   return encoded.length <= PARTY_FILTER_URL_LIMIT;
 }
 
+const partyColumnSchema = z.enum([
+  ...sortableColumns,
+  "orgType",
+  "tags",
+  "email",
+  "phone",
+  "location",
+  "portal",
+  "worker",
+  "household",
+  "memberCount",
+  "contactCount",
+  "nextTaskSummary",
+]);
+
 export const partyDefinitionSchema = z.strictObject({
   version: z.literal(1),
   filters: partyFiltersSchema,
   sort: z.tuple([partySortSchema]),
-  columns: z
-    .array(
-      z.enum([
-        ...sortableColumns,
-        "orgType",
-        "tags",
-        "email",
-        "phone",
-        "location",
-        "portal",
-        "worker",
-        "household",
-        "memberCount",
-        "contactCount",
-        "nextTaskSummary",
-      ]),
-    )
-    .min(1)
-    .refine(uniqueValues),
+  columns: z.array(partyColumnSchema).min(1).refine(uniqueValues),
+  keepVisible: z.array(partyColumnSchema).refine(uniqueValues).optional(),
   viewType: z.enum(["table", "board"]),
 });
 

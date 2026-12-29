@@ -556,6 +556,39 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
       ).resolves.toMatchObject({ code: "22023", message: "invalid_view" });
     }));
 
+  it("keeps manual column choices on create, update and read", () =>
+    seeded(async (id, as) => {
+      const run = (sql: string) =>
+        as("authenticated", caller(id, "US", "mS", "TA"), sql);
+
+      const initial = partyDefinitionSchema.parse({
+        ...definition,
+        keepVisible: ["tags"],
+      });
+
+      const created = await run(
+        create(id.TA, "Manual", { definition: initial }),
+      );
+
+      expect(created.rows[0]?.settings).toEqual(initial);
+      const own = readText(readColumn(created.rows[0], "id"));
+      const updated = { ...definition, keepVisible: ["name", "tags"] };
+
+      const payload = JSON.stringify({
+        definition: updated,
+        expectedUpdatedAt: readText(readColumn(created.rows[0], "stamp")),
+      });
+
+      await expect(
+        run(
+          `select settings from public.update_crm_table_named_view('${id.TA}','crm.people','${own}',null,false,null,false,1,null,false,'${payload}',true)`,
+        ),
+      ).resolves.toMatchObject({ rows: [{ settings: updated }] });
+      await expect(
+        run(`select settings from ${table} where id='${own}'`),
+      ).resolves.toMatchObject({ rows: [{ settings: updated }] });
+    }));
+
   it("refuses definitions of the wrong shape on create and update", () =>
     seeded(async (id, as) => {
       const run = (sql: string) =>
@@ -571,6 +604,8 @@ describe.skipIf(!ADMIN_URL)("AL-611 saved staff views", () => {
         { ...definition, viewType: "list" },
         { ...definition, filters: [] },
         { ...definition, columns: {} },
+        { ...definition, keepVisible: "tags" },
+        { ...definition, keepVisible: null },
         { ...definition, sort: {} },
         { ...definition, sort: [] },
         { ...definition, sort: [definition.sort[0], definition.sort[0]] },

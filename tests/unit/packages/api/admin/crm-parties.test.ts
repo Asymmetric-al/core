@@ -31,6 +31,11 @@ const definition = {
 };
 
 describe("versioned CRM party definition", () => {
+  it("keeps the columns a person wants to see at any width", () => {
+    const saved = { ...definition, keepVisible: ["worker"] };
+    expect(partyDefinitionSchema.parse(saved)).toEqual(saved);
+  });
+
   it("keeps groups and admits exactly three levels and fifty predicates", () => {
     expect(partyDefinitionSchema.parse(definition)).toEqual(definition);
 
@@ -64,6 +69,9 @@ describe("versioned CRM party definition", () => {
     { sort: [{ ...sort, extra: "ignored" }] },
     { filters: { and: [portal], extra: "ignored" } },
     { filters: { or: [portal], extra: "ignored" } },
+    { keepVisible: ["worker", "worker"] },
+    { keepVisible: ["unknown"] },
+    { keepVisible: "worker" },
     { columns: [] },
     { columns: ["name", "name"] },
     { sort: [] },
