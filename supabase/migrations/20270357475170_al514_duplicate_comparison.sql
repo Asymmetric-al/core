@@ -34,8 +34,6 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql STABLE SECURITY INVOKER
 SET search_path = ''
--- Scope the scan's tenant setting to this call, including direct table reads.
-SET app.current_tenant_id = ''
 -- Reuse the per-pair lookups even when the list plans each filtered scan.
 SET plan_cache_mode = auto
 AS $$
@@ -44,6 +42,8 @@ DECLARE
   v_party uuid;
   v_next uuid;
   v_seen uuid[];
+  v_before text;
+  v_both_present boolean;
 BEGIN
   IF p_tenant_id IS NULL
      OR p_status IS DISTINCT FROM 'open'
@@ -111,18 +111,18 @@ BEGIN
 
   -- The selected staff assignment was checked above. Use the scan's
   -- person-state reader for the two survivors after following redirects.
+  v_before := pg_catalog.current_setting('app.current_tenant_id', true);
   PERFORM tenant_guard.enter(p_tenant_id);
-  IF 2 <> (
-    SELECT pg_catalog.count(*)
-      FROM public.parties AS p
-     WHERE p.tenant_id = p_tenant_id AND p.id IN (left_party_id, right_party_id)
-       AND p.merged_into_party_id IS NULL AND p.lifecycle_status <> 'archived'
-       AND private.crm_person_state(p_tenant_id, p.id) = 'present'
-  ) THEN
-    RETURN;
-  END IF;
+  SELECT pg_catalog.count(*) = 2 INTO v_both_present
+    FROM public.parties AS p
+   WHERE p.tenant_id = p_tenant_id AND p.id IN (left_party_id, right_party_id)
+     AND p.merged_into_party_id IS NULL AND p.lifecycle_status <> 'archived'
+     AND private.crm_person_state(p_tenant_id, p.id) = 'present';
+  PERFORM pg_catalog.set_config('app.current_tenant_id', COALESCE(v_before, ''), true);
 
-  RETURN NEXT;
+  IF v_both_present THEN
+    RETURN NEXT;
+  END IF;
 END;
 $$;
 REVOKE ALL ON FUNCTION private.crm_visible_duplicate_pair(uuid, text, uuid, uuid)

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
+import { callers } from "../issue-2677/private-reads-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2678/harness";
+import { createProviderSession } from "../shared/provider-session";
 import {
   createDonor,
   createPair,
@@ -281,6 +283,91 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate visibility and policy", () => {
             limit 11`,
       "administrator",
     );
+
+  it("installs the private reader without a custom tenant setting", () =>
+    setup(async () => {
+      const config = await db.query(
+        `select exists(
+           select from pg_proc as p, unnest(p.proconfig) as setting(value)
+            where p.oid = 'private.crm_visible_duplicate_pair(uuid,text,uuid,uuid)'::regprocedure
+              and setting.value like 'app.current_tenant_id=%'
+         ) as requires_superuser`,
+      );
+
+      expect(config.rows).toEqual([{ requires_superuser: false }]);
+    }));
+
+  it.each([true, false])(
+    "preserves the tenant setting across ordinary and read-only calls with visible=%s",
+    (visible) =>
+      setup(async () => {
+        const left = await createDonor(db);
+
+        const right = await createDonor(db, {
+          lifecycle: visible ? "active" : "archived",
+        });
+
+        const pair = await createPair(db, {
+          existingDonorId: left.donorId,
+          incomingDonorId: right.donorId,
+        });
+
+        const session = await createProviderSession(
+          db,
+          id.administrator,
+          tenant,
+        );
+
+        await db.query("set local role authenticated");
+        await db.query(
+          `select set_config('request.jwt.claims', $1, true),
+                  set_config('request.headers', $2, true)`,
+          [
+            JSON.stringify({
+              role: "authenticated",
+              sub: id.administrator,
+              session_id: session,
+            }),
+            JSON.stringify(callers.administrator.headers),
+          ],
+        );
+
+        const reads = {
+          list: pairsSql(),
+          comparison: `select pair from (${pairSql(pair)}) detail where pair is not null`,
+          table: `select id from public.donor_merge_candidates where id=${literal(pair)}::uuid`,
+          donor: pairsSql({ donorId: left.donorId }),
+          drawer: `select 1 where public.crm_duplicate_pair_visible(${literal(pair)}::uuid)`,
+        };
+
+        for (const readOnly of [false, true]) {
+          if (readOnly) {
+            await db.query("set transaction read only");
+          }
+
+          for (const before of ["", tenant]) {
+            for (const [name, sql] of Object.entries(reads)) {
+              await db.query(
+                "select set_config('app.current_tenant_id', $1, true)",
+                [before],
+              );
+
+              const result = await db.query(sql);
+              expect(result.rows, name).toHaveLength(visible ? 1 : 0);
+
+              const after = await db.query(
+                `select current_setting('app.current_tenant_id', true) as tenant,
+                        current_setting('transaction_read_only') as mode`,
+              );
+
+              expect(after.rows, name).toEqual([
+                { tenant: before, mode: readOnly ? "on" : "off" },
+              ]);
+            }
+          }
+        }
+      }),
+  );
 
   it.each([
     ["archived", false],
