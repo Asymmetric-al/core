@@ -13921,6 +13921,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "released_assignment_id": {
+        "type": "uuid",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_legal_holds": {
@@ -14027,6 +14037,16 @@
       "retention_class": {
         "type": "imports_migration_retention_class",
         "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "placed_assignment_id": {
+        "type": "uuid",
+        "nullable": true,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",

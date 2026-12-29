@@ -186,7 +186,7 @@ BEGIN
   v_ctx.actor_id := p_actor_user_id;
   v_ctx.tenant_id := p_tenant_id;
   v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
 
   SELECT i.*
     INTO v_import
@@ -261,7 +261,7 @@ BEGIN
   v_ctx.actor_id := p_actor_user_id;
   v_ctx.tenant_id := p_tenant_id;
   v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
 
   SELECT i.*
     INTO v_import
@@ -392,7 +392,7 @@ BEGIN
   v_ctx.actor_id := p_actor_user_id;
   v_ctx.tenant_id := p_tenant_id;
   v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
 
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
@@ -845,7 +845,7 @@ BEGIN
   v_ctx.actor_id := p_actor_user_id;
   v_ctx.tenant_id := p_tenant_id;
   v_ctx.assignment_id := p_membership_id;
-  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
 
   SELECT i.*
     INTO v_import
@@ -972,7 +972,7 @@ BEGIN
      AND i.id = v_request.subject_id::uuid
      AND i.confirmed_at IS NOT NULL;
 
-  v_proved := tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'imports.commit');
+  v_proved := tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'imports.run');
 
   SELECT i.*
     INTO import

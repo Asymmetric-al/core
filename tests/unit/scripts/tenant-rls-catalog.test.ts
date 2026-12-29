@@ -351,6 +351,64 @@ describe("WP4 command boundaries", () => {
     }
   });
 
+  it("admits only reviewed import readers with the exact assignment check", () => {
+    const name =
+      "tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)";
+
+    const body = `BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
+  PERFORM tenant_guard.require_import_reader(v_ctx);
+  RETURN NULL;
+END;`;
+
+    const helper = command(
+      "tenant_guard.require_import_reader(p_ctx tenant_guard.command_context)",
+      {
+        owner: "postgres",
+        definer: false,
+        service_role: false,
+        body: `BEGIN
+  IF (authz.assignment_capabilities(p_ctx.assignment_id) && ARRAY['imports.prepare', 'imports.view']) IS NOT TRUE THEN
+    RAISE EXCEPTION 'tenant_guard: the selected assignment does not hold the capability this command requires'
+      USING ERRCODE = '42501';
+  END IF;
+END;`,
+      },
+    );
+
+    const judge = (entry: string, sql: string, helpers: (typeof helper)[]) =>
+      codes(
+        evaluate([], listed(), [], [human(entry, { body: sql }), ...helpers]),
+      );
+
+    expect(judge(name, body, [helper])).toEqual([]);
+
+    for (const answer of [
+      judge(name, body, []),
+      judge(name, body, [
+        { ...helper, body: helper.body.replace("imports.view", "imports.run") },
+      ]),
+      judge(name, body.replace("PERFORM", "RETURN NULL; PERFORM"), [helper]),
+      judge(name, body.replace("reader(v_ctx)", "reader(other)"), [helper]),
+    ]) {
+      expect(answer).toContain(`COMMAND_CAPABILITY ${name}`);
+    }
+
+    expect(
+      judge(
+        name,
+        body.replace("END;", "EXCEPTION WHEN OTHERS THEN RETURN NULL; END;"),
+        [helper],
+      ),
+    ).toContain(`COMMAND_HUMAN_NO_PREAMBLE ${name}`);
+
+    const other = "tenant_guard.other(p_tenant_id uuid)";
+
+    expect(judge(other, body, [helper])).toContain(
+      `COMMAND_CAPABILITY ${other}`,
+    );
+  });
+
   it("does not exempt a changed assignment reader by name alone", () => {
     const name = "tenant_guard.resolve_command_assignment(p_tenant_id uuid)";
     expect(

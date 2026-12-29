@@ -42,19 +42,35 @@ export function migrationBody(file: string) {
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
   "20270357468200_al2569_review_and_filing.sql",
+  "20270357460700_al2543_import_rights.sql",
   "20270357460600_al2567_plan_edits.sql",
   "20270357460500_al2564_xlsx_files.sql",
   "20270357460400_al2576_every_end.sql",
 ];
 
-export const laterWorkflowReaders = {
-  back: LATER_WORKFLOW_READERS_NEWEST_FIRST.map((file) =>
-    migrationBody(`supabase/migrations/rollback_${file}`),
-  ).join("\n"),
-  forward: LATER_WORKFLOW_READERS_NEWEST_FIRST.toReversed()
+const undoAndRedo = (newestFirst: readonly string[]) => ({
+  back: newestFirst
+    .map((file) => migrationBody(`supabase/migrations/rollback_${file}`))
+    .join("\n"),
+  forward: newestFirst
+    .toReversed()
     .map((file) => migrationBody(`supabase/migrations/${file}`))
     .join("\n"),
-};
+});
+
+export const laterWorkflowReaders = undoAndRedo(
+  LATER_WORKFLOW_READERS_NEWEST_FIRST,
+);
+
+export function stepsAfter(file: string) {
+  const place = LATER_WORKFLOW_READERS_NEWEST_FIRST.indexOf(file);
+
+  if (place === -1) {
+    throw new Error(`${file} is not in the order of the import steps`);
+  }
+
+  return undoAndRedo(LATER_WORKFLOW_READERS_NEWEST_FIRST.slice(0, place));
+}
 
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */
 export function postAssert(file: string, tag: string) {

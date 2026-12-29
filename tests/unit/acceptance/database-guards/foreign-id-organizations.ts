@@ -1,3 +1,4 @@
+import { giveImportRights } from "../issue-2543/import-rights";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
@@ -2037,6 +2038,7 @@ async function seedOrganization(
   );
 
   const admin = await staff(db, side, "member_care");
+  await giveImportRights(db, admin.user, side.tenant);
   const operator = await staff(db, side, "admin");
   const colleague = await staff(db, side, "finance");
   const careColleague = await staff(db, side, "member_care");

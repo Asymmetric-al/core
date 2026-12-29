@@ -36,11 +36,7 @@ import { realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { addPerson, ownerWithin } from "../issue-2569/live-people";
 import { boundSources } from "../issue-2569/people";
-import {
-  grantImportsRun,
-  rowsPerTable,
-  tenantTables,
-} from "../issue-620/harness";
+import { rowsPerTable, tenantTables } from "../issue-620/harness";
 import { ADMIN_URL, connectImportSuite } from "../issue-2686/wp13-0-harness";
 import {
   applyUntilSettled,
@@ -217,7 +213,6 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
   };
 
   const sampleOrganization = async () => {
-    await grantImportsRun(db);
     const world = await realWorld(db);
     await turnOn(world);
     const { A: tenant } = world;

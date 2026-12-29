@@ -31,6 +31,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
+import { stepsAfter } from "../issue-2674/harness";
 import {
   fileOf,
   LISTED,
@@ -474,7 +475,7 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
 
       const names = async () =>
         (
-          await db.query(
+          await db.query<{ sheet_name: string | null }>(
             "select sheet_name from public.imports_migration_mapping_versions where import_id = $1",
             [record.id],
           )
@@ -485,14 +486,15 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
       const hold = holdOf(await holds.placeOn(record.id));
       await sweeps.sweep();
 
-      await expect(uploadRow(fileId)).resolves.toMatchObject({
+      const held = await uploadRow(fileId);
+      expect(held).toMatchObject({
         origin_import_id: record.id,
         retention_class: "import_file",
         sheets: LISTED,
-        header_reads: expect.arrayContaining([
-          expect.objectContaining({ cells: ["Members of the mission"] }),
-        ]),
       });
+      expect(held.header_reads).toContainEqual(
+        expect.objectContaining({ cells: ["Members of the mission"] }),
+      );
       await expect(names()).resolves.toEqual([
         { sheet_name: "Members 😀 2027" },
       ]);
@@ -576,10 +578,6 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
   });
 
   it("refuses its rollback over an Excel file, and else leaves nothing behind", async () => {
-    const corrections = migration(
-      "rollback_20270357460600_al2567_plan_edits.sql",
-    );
-
     const rollback = migration(`rollback_${FORWARD}`);
 
     const closed = async (expected: number) => {
@@ -615,7 +613,7 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
     await chosen();
 
     await undone(async () => {
-      await db.query(corrections);
+      await db.query(stepsAfter(FORWARD).back);
       await expect(db.query(rollback)).rejects.toThrow("AL-2564 is in use");
     });
 
@@ -624,10 +622,10 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
     }
 
     await undone(async () => {
-      await db.query(corrections);
+      await db.query(stepsAfter(FORWARD).back);
       await db.query("set local search_path = ''");
-      await closed(2);
       const whole = await names();
+      await closed(2);
       await db.query(rollback);
       await closed(1);
       const earlier = await names();

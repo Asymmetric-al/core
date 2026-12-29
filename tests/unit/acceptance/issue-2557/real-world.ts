@@ -11,6 +11,10 @@ import {
   TABLE,
 } from "../issue-2547/database-world";
 import type { Answer } from "../issue-2547/harness";
+import {
+  giveImportRights,
+  removeImportRights,
+} from "../issue-2543/import-rights";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
@@ -68,7 +72,13 @@ export async function addMember(
     kind = "staff",
     admin = false,
     active = true,
-  }: { kind?: string; admin?: boolean; active?: boolean } = {},
+    dataTools = admin,
+  }: {
+    kind?: string;
+    admin?: boolean;
+    active?: boolean;
+    dataTools?: boolean;
+  } = {},
 ): Promise<Member> {
   const user = randomUUID();
   await db.query("insert into auth.users (id) values ($1)", [user]);
@@ -86,6 +96,10 @@ export async function addMember(
     ],
   );
 
+  if (dataTools) {
+    await giveImportRights(db, user, tenant);
+  }
+
   return { user, tenant, assignment: idSchema.parse(rows[0]).id };
 }
 
@@ -94,6 +108,7 @@ export async function callAs(
   member: Member | string,
   name: string,
   args: Arguments,
+  schema = dataToolsTestSchema(name),
 ) {
   const { user, tenant, assignment }: Member =
     member instanceof Object ? member : { user: member, tenant: "" };
@@ -130,7 +145,7 @@ export async function callAs(
       .join(", ");
 
     const { rows } = await db.query(
-      `select ${dataToolsTestSchema(name)}.${name}(${names}) as data`,
+      `select ${schema}.${name}(${names}) as data`,
       Object.values(args).map((value) =>
         Array.isArray(value) ? JSON.stringify(value) : value,
       ),
@@ -635,6 +650,7 @@ export async function removeWorld(db: Client, { A, B, operatorId }: RealWorld) {
     "delete from authz.memberships where user_id = any ($1::uuid[])",
     [users],
   );
+  await removeImportRights(db);
   await db.query("delete from auth.users where id = any ($1::uuid[])", [users]);
   await db.query("delete from public.tenants where id = any ($1::uuid[])", [
     tenants,
