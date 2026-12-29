@@ -681,7 +681,7 @@ const proposed = async (
   source: CleanFile["source"],
   encoding: ImportTextOptions["encoding"],
 ): Promise<ImportTextResult<ImportTextSeparator | null>> =>
-  accepted.type === "xlsx"
+  accepted.type === "xlsx" || accepted.type === "zip"
     ? { ok: true, value: null }
     : await proposeSeparatorInParts(source(), {
         fileType: accepted.type,

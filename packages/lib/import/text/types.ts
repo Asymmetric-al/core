@@ -36,6 +36,22 @@ export interface ImportWorkbookBounds {
   readonly maxTextBytes: number;
 }
 
+export interface ImportArchiveEntryBounds {
+  readonly csv: number;
+  readonly tsv: number;
+  readonly txt: number;
+  readonly xlsx: number;
+}
+
+export interface ImportArchiveBounds {
+  readonly maxFileBytes: number;
+  readonly maxMembers: number;
+  readonly maxNameLength: number;
+  readonly maxExpandedBytes: number;
+  readonly maxExpansionRatio: number;
+  readonly entryMaxBytes: ImportArchiveEntryBounds;
+}
+
 export interface ImportTargetField {
   readonly key: string;
   readonly cardinality: "single" | "multiple";
@@ -49,6 +65,7 @@ export interface ImportTargetProfile {
   readonly fields: readonly ImportTargetField[];
   readonly bounds: ImportTextBounds;
   readonly workbook?: ImportWorkbookBounds | undefined;
+  readonly archive?: ImportArchiveBounds | undefined;
 }
 
 export interface PlanRevisions {
