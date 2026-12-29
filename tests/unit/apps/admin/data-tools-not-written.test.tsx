@@ -202,7 +202,7 @@ describe("#2560 what was not written, with the results", () => {
     await openReview(server);
 
     expect(itemsOf(NOT_WRITTEN)).toEqual([
-      "Not written from row 12 on: Last name. The person who confirmed this import can't edit it any more.",
+      "Not written from row 12 on: Last name. The person importing these rows couldn't edit this field.",
     ]);
   });
 });

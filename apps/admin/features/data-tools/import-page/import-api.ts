@@ -425,6 +425,9 @@ export const confirmImport = async (
     CHANGE_FAILED,
   );
 
+export const resumeImport = async ({ importId, ...edit }: Edit) =>
+  await post(`${importRoute(importId)}/resume`, { ...edit });
+
 export const endImport = async (
   importId: string,
   wish: NonNullable<ImportAnswer["end"]>["wish"],
@@ -462,6 +465,8 @@ export const endsTheUpload = (error: Error): boolean =>
 const OUT_OF_DATE: ReadonlySet<string | undefined> = new Set([
   "changed_elsewhere",
   "import_ended",
+  "already_running",
+  "rows_no_longer_kept",
   "import_has_started_saving",
 ]);
 

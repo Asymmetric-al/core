@@ -187,7 +187,7 @@ export const REASON_WORDS: Readonly<
     nextStep: "Decide if this is the same person.",
   },
   shared_mailbox: {
-    happened: "More than one person uses this email address.",
+    happened: "This email address is marked as shared.",
     nextStep: "Decide if this person is already in Asym.",
   },
   email_in_use: {
@@ -220,6 +220,20 @@ export const ADDITION_WORDS = {
     "This import brings no second person with this household ID, so it makes no household.",
   doNotContact: "This person asked not to be contacted. That stays as it is.",
 } as const;
+
+export const EMAIL_LEFT_OUT_WORDS = {
+  beforeChoice:
+    "If you add this person as new, the email address stays with the person who has it now.",
+  beforeGroupChoice:
+    "If you add someone as new, any email address already in Asym stays with its current holder.",
+  beforeConfirm:
+    "The email address stays with the person who has it now. This person is added without it.",
+  inResults:
+    "Added without the email address, which belongs to somebody already in Asym.",
+} as const;
+
+export const stepWithoutEmail = (nextStep: string) =>
+  `${nextStep} ${EMAIL_LEFT_OUT_WORDS.beforeGroupChoice}`;
 
 export const CORRECT_FOR_CHOICE =
   "To use this choice, correct the row in your file.";
@@ -290,9 +304,13 @@ export const END_WORDS = {
   },
 } as const;
 
+export const resumeNote = (remaining: number): string =>
+  `${remaining === 1 ? "1 row" : `${whole(remaining)} rows`} left. You’ll import ${remaining === 1 ? "it" : "them"} under your name.`;
+
 export const END_BUSY = {
   cancel: "Canceling…",
   stop: "Stopping…",
+  resume: "Continuing…",
 } as const;
 
 export const ENDED_WORDS = {
@@ -777,6 +795,7 @@ export const reversalUntil = (deadline: string) =>
 export const RESULT_WORDS = {
   progress: "Progress",
   results: "Results",
+  resume: "Go on with this import",
   added: "Added",
   notAdded: "Not added",
   filledIn: "Filled in",
@@ -1209,7 +1228,7 @@ export const rowsNotWritten = (count: number): string =>
 export const wasNotWritten = (field: string, firstRow?: number): string =>
   firstRow === undefined
     ? `Not written: ${field}. The person who confirmed this import can't edit it.`
-    : `Not written from row ${whole(firstRow)} on: ${field}. The person who confirmed this import can't edit it any more.`;
+    : `Not written from row ${whole(firstRow)} on: ${field}. The person importing these rows couldn't edit this field.`;
 
 export const columnSentence = (
   names: readonly string[],
@@ -1345,7 +1364,7 @@ export const permissionLost = (
   endedAt: Date | undefined,
   timeZone: string,
 ): string => {
-  const said = `Stopped: ${person ?? "the person who started it"} no longer has permission`;
+  const said = `This import stopped because ${person ?? "the person running it"} no longer had permission`;
 
   return endedAt === undefined
     ? `${said}.`

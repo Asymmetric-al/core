@@ -13,6 +13,7 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
+import { POST as resumeImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/resume/route";
 import { POST as confirmLetters } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
 import { POST as readFileAgain } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
 import {
@@ -99,6 +100,7 @@ const ROUTES = {
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
+  "POST resume": resumeImport,
   "GET outcomes": readOutcomes,
 } satisfies Readonly<Record<string, Route>>;
 
@@ -129,6 +131,7 @@ const routeName = z.enum([
   "GET problems",
   "POST confirm",
   "POST end",
+  "POST resume",
   "GET outcomes",
 ]);
 
@@ -276,6 +279,7 @@ export async function serveImports(
     persona: Persona,
     expiry?: { key: DataToolsKey; endsAt: Date },
   ) => {
+    const personId = s.world.personOf(TENANTS.demo);
     const { level, permissions } = PERSONAS[persona];
 
     const keys = [
@@ -287,11 +291,11 @@ export async function serveImports(
       persona,
       role:
         level && !expiry
-          ? s.permissions.grantLevel(PROFILE, level, terms)
+          ? s.permissions.grantLevel(personId, level, terms)
           : null,
       others: keys.map((key) =>
         s.permissions.grant(
-          PROFILE,
+          personId,
           key,
           expiry?.key === key ? { ...terms, endsAt: expiry.endsAt } : terms,
         ),
@@ -588,6 +592,11 @@ export async function serveImports(
     ...s,
     downloadAudits,
     limit,
+    asColleague: async () => {
+      revoke();
+      await s.handToColleague();
+      holder = grantsOf(holder.persona);
+    },
     seedList: listed.seed,
     rightsUnavailable: async () => {
       await showAs({ module: "unavailable" });

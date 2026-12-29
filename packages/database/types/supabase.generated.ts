@@ -8545,6 +8545,9 @@ export type Database = {
           profile_id: string | null;
           profile_version: string | null;
           replaced_counts: Json | null;
+          resume_chunk_shift: number | null;
+          resume_first_chunk: number | null;
+          resumed_by: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision: number | null;
           revision: number;
@@ -8621,6 +8624,9 @@ export type Database = {
           profile_id?: string | null;
           profile_version?: string | null;
           replaced_counts?: Json | null;
+          resume_chunk_shift?: number | null;
+          resume_first_chunk?: number | null;
+          resumed_by?: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
           revision?: number;
@@ -8696,6 +8702,9 @@ export type Database = {
           profile_id?: string | null;
           profile_version?: string | null;
           replaced_counts?: Json | null;
+          resume_chunk_shift?: number | null;
+          resume_first_chunk?: number | null;
+          resumed_by?: string | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
           revision?: number;
@@ -9352,8 +9361,10 @@ export type Database = {
       imports_migration_row_outcomes: {
         Row: {
           added_record_id: string | null;
+          chunk_key: number | null;
           environment: string;
           import_id: string;
+          left_out_fields: Json | null;
           outcome: string;
           reason_code: string | null;
           recorded_at: string;
@@ -9365,8 +9376,10 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           added_record_id?: string | null;
+          chunk_key?: number | null;
           environment: string;
           import_id: string;
+          left_out_fields?: Json | null;
           outcome: string;
           reason_code?: string | null;
           recorded_at?: string;
@@ -9377,8 +9390,10 @@ export type Database = {
         };
         Update: {
           added_record_id?: string | null;
+          chunk_key?: number | null;
           environment?: string;
           import_id?: string;
+          left_out_fields?: Json | null;
           outcome?: string;
           reason_code?: string | null;
           recorded_at?: string;
@@ -9460,6 +9475,7 @@ export type Database = {
           fitted_record_ids: string[] | null;
           household_key: string | null;
           import_id: string;
+          left_out_fields: Json | null;
           match_planned: string | null;
           matched_by: string | null;
           omitted_at_confirmation: boolean;
@@ -9486,6 +9502,7 @@ export type Database = {
           fitted_record_ids?: string[] | null;
           household_key?: string | null;
           import_id: string;
+          left_out_fields?: Json | null;
           match_planned?: string | null;
           matched_by?: string | null;
           omitted_at_confirmation?: boolean;
@@ -9511,6 +9528,7 @@ export type Database = {
           fitted_record_ids?: string[] | null;
           household_key?: string | null;
           import_id?: string;
+          left_out_fields?: Json | null;
           match_planned?: string | null;
           matched_by?: string | null;
           omitted_at_confirmation?: boolean;
@@ -25692,6 +25710,16 @@ export type Database = {
             };
             Returns: Json;
           };
+      resume_data_import: {
+        Args: {
+          p_expected_revision: number | null;
+          p_import_id: string | null;
+          p_left_out_fields: Json | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       resume_import: {
         Args: {
           p_batch_id: string | null;
@@ -28062,6 +28090,19 @@ export type Database = {
           title: string;
           withdrawn_at: string;
         }[];
+      };
+      write_imported_person: {
+        Args: {
+          p_acting_profile_id: string | null;
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_import_id: string | null;
+          p_plan_revision: number | null;
+          p_row_number: number | null;
+          p_separate_from: string[] | null;
+          p_values: Json | null;
+        };
+        Returns: Json;
       };
       write_missionary_task: {
         Args: {

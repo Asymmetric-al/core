@@ -74,6 +74,7 @@ const commands = {
   edit_import_problem_rows: prepare,
   confirm_data_import: run,
   end_data_import: run,
+  resume_data_import: run,
   read_data_import: read,
   read_data_import_file: read,
   read_data_import_plan: read,
@@ -126,7 +127,7 @@ const catalog = async (db: Client) => {
        and p.proname like '%import%'
        and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
        and p.proname not in ('commit_import','issue_import_upload','read_active_import','read_import_batch',
-           'resume_import','reverse_import','start_import_dry_run','create_imported_person','import_bank_statement')
+           'resume_import','reverse_import','start_import_dry_run','create_imported_person','write_imported_person','import_bank_statement')
   `);
 
   return z

@@ -551,10 +551,10 @@ describe("#2557 import routes", () => {
     const stopped = await noticeOf(first);
 
     expect(stopped.open).toMatch(
-      /^Stopped: Grace Field no longer has permission/u,
+      /^This import stopped because Grace Field no longer had permission/u,
     );
     expect(stopped.unnamed).toBe(
-      stopped.open?.replace("Grace Field", "the person who started it"),
+      stopped.open?.replace("Grace Field", "the person running it"),
     );
   });
 

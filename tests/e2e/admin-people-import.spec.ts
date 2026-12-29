@@ -696,6 +696,70 @@ test("reviews a repeated source ID and a decided New row on a phone", async ({
   expect(imports().failures).toEqual([]);
 });
 
+function sharedMailboxes(servedImport: ServedImports) {
+  knownPeople(servedImport);
+  servedImport.answers.validate = ({ separateFrom = [] }) => ({
+    outcome: "accepted",
+    changes: [],
+    ...(separateFrom.length > 0 && { leftOut: ["email"] }),
+  });
+}
+
+test("explains the shared email before changing either earlier decision to Add", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  sharedMailboxes(imports());
+  await startImport(page);
+  await giveFile(page, "people.csv", fileOf(["Mailbox", "Mailbox"]));
+  await confirmEach(page);
+  await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+
+  const cases = [
+    [2, "Leave out", /^Left out/],
+    [3, "Use the person in Asym", /^No change/],
+  ] as const;
+
+  for (const [row, name] of cases) {
+    const group = page.getByRole("group", {
+      name: `Your decision: Row ${row}`,
+    });
+
+    await press(page, group.getByRole("button", { name }));
+    await expect(heading(page, `Row ${row}`)).toHaveCount(0);
+  }
+
+  const warning =
+    "If you add this person as new, the email address stays with the person who has it now.";
+
+  for (const [row, name, label] of cases) {
+    await press(page, page.getByRole("link", { name: label }));
+    await expect(page.getByText(`Decision: ${name}`)).toBeVisible();
+    await expect(page.getByText(warning)).toBeVisible();
+    await expect(page.getByText(/This person is added without it/)).toHaveCount(
+      0,
+    );
+
+    const add = page
+      .getByRole("group", { name: `Change this decision: Row ${row}` })
+      .getByRole("button", { name: "Add as a new person" });
+
+    await expect(add).toHaveAccessibleDescription(warning);
+    await press(page, add);
+    await expect(heading(page, `Row ${row}`)).toHaveCount(0);
+  }
+
+  await press(page, page.getByRole("link", { name: /^New/ }));
+  await expect(page.getByText("Decision: Add as a new person")).toHaveCount(2);
+  await expect(page.getByText(warning)).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "The email address stays with the person who has it now. This person is added without it.",
+    ),
+  ).toHaveCount(2);
+  await check(page);
+});
+
 test("reviews with values hidden, beside a person nobody may open, and after a colleague's new check", async ({
   page,
 }) => {
@@ -1192,6 +1256,45 @@ for (const width of [1280, 320]) {
   });
 }
 
+test("a colleague can go on with a stopped import using the keyboard", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "people.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finishPart();
+  await press(page, button(page, "Stop after this batch"));
+  await expect(counted(page, "Added")).toHaveText("100");
+  const address = page.url();
+  const first = imports().caller().subject.personId;
+  await imports().asColleague();
+  expect(imports().caller().subject.personId).not.toBe(first);
+  await page.reload();
+
+  const resume = page.getByRole("button", {
+    name: "Go on with this import",
+    description: "50 rows left. You’ll import them under your name.",
+  });
+
+  await expect(resume).toBeVisible();
+  await picture(page, "staff-resume");
+  await press(page, resume);
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await imports().finish();
+  await expect(counted(page, "Added")).toHaveText("150");
+  await expect(resume).toHaveCount(0);
+  await expect(page).toHaveURL(address);
+  expect(imports().people.size).toBe(150);
+  expect(imports().asked.filter((name) => name === "POST resume")).toHaveLength(
+    1,
+  );
+  expect(imports().failures).toEqual([]);
+  await check(page);
+});
+
 test("says who lost the right to import, and keeps what was saved", async ({
   page,
 }) => {
@@ -1206,7 +1309,7 @@ test("says who lost the right to import, and keeps what was saved", async ({
 
   await expect(
     page.getByText(
-      /^Stopped: .+ no longer has permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
+      /^This import stopped because .+ no longer had permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
     ),
   ).toBeVisible();
   await expect(counted(page, "Added")).toHaveText("100");

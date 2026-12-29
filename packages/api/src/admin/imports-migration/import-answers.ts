@@ -298,6 +298,7 @@ export const importAnswer = z.object({
   filing: z.boolean().optional(),
   rowsUnsure: z.boolean().optional(),
   endUnchecked: z.boolean().optional(),
+  resume: z.object({ remaining: row }).nullish(),
   end: z
     .object({
       wish: z.enum(["cancel", "stop"]),
@@ -434,7 +435,9 @@ export const rowsAnswer = z.object({
         .optional(),
       changes: rowChanges,
       decision: decisionSchema.nullable(),
-      choices: z.array(offeredSchema).nullable(),
+      choices: z
+        .array(offeredSchema.extend({ noticeIfChosen: z.string().optional() }))
+        .nullable(),
       notPossible: z.array(offeredSchema.extend(adviceSchema.shape)).nullable(),
     }),
   ),

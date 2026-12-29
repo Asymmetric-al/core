@@ -985,6 +985,12 @@ export function describeReview(
           await s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
         );
         const [left] = await allRows(s, id, { group: "left_out" });
+        expect(left?.reason?.code).toBe("shared_mailbox");
+        expect(left?.notice).toBeUndefined();
+        expect(left?.choices).toContainEqual({
+          choice: "add_as_new",
+          label: "Add as a new person",
+        });
 
         saved(
           await s.commands.decideRow(
@@ -1489,7 +1495,7 @@ export function describeReview(
             row: 4,
             reason: {
               code: "shared_mailbox",
-              happened: "More than one person uses this email address.",
+              happened: "This email address is marked as shared.",
             },
           },
         ]);
@@ -1825,7 +1831,7 @@ export function describeReview(
         expect(page.reasons).toEqual([
           {
             code: "shared_mailbox",
-            happened: "More than one person uses this email address.",
+            happened: "This email address is marked as shared.",
             nextStep: "Decide if this person is already in Asym.",
             rows: 4,
             choices: choices(3, 3, 4),
