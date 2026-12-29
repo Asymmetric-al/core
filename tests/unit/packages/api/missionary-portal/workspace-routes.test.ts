@@ -303,6 +303,14 @@ function countedRange(req: Request, body: unknown) {
   return headers;
 }
 
+function sortedByUnselectedColumn(searchParams: URLSearchParams) {
+  const selected = searchParams.get("select")?.split(",") ?? ["*"];
+
+  return (searchParams.get("order")?.split(",") ?? [])
+    .map((clause) => clause.split(".")[0] ?? "")
+    .find((column) => !selected.includes("*") && !selected.includes(column));
+}
+
 async function workspaceReply(url: URL, req: Request) {
   const { pathname, searchParams } = url;
   const name = pathname.slice(pathname.lastIndexOf("/") + 1);
@@ -320,6 +328,18 @@ async function workspaceReply(url: URL, req: Request) {
   }
 
   dispatched.push(pathname);
+
+  const unselected = rpc ? sortedByUnselectedColumn(searchParams) : undefined;
+
+  if (unselected !== undefined) {
+    return Response.json(
+      {
+        code: "42703",
+        message: `column record.${unselected} does not exist`,
+      },
+      { status: 400 },
+    );
+  }
 
   const reply: { data: unknown; error: unknown; scalar?: boolean } = rpc
     ? fake.rpcReply(name, await req.json())

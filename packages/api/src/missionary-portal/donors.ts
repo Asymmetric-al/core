@@ -844,7 +844,7 @@ async function readPartnerPage(
 
   const donorsRes = await (view === "task-picker"
     ? partners.select(
-        "id, name, email, avatar_url, named_to_worker, donor_is_restricted_party, own_partner",
+        "place, id, name, email, avatar_url, named_to_worker, donor_is_restricted_party, own_partner",
       )
     : partners);
 
