@@ -354,14 +354,16 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
         },
       };
 
-      await expect(
-        as("authenticated", staff, query(org.tenant, "Staffname")),
-      ).resolves.toMatchObject({
-        code: null,
-        rows: expect.arrayContaining([
-          expect.objectContaining({ matched_by: "name" }),
-        ]),
-      });
+      const staffHit = await as(
+        "authenticated",
+        staff,
+        query(org.tenant, "Staffname"),
+      );
+
+      expect(staffHit.code).toBeNull();
+      expect(staffHit.rows).toContainEqual(
+        expect.objectContaining({ matched_by: "name" }),
+      );
 
       for (const term of ["Anonymousword", "981234"]) {
         await expect(
@@ -703,10 +705,14 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
       await db.query("update donors set email='gwendolyn' where id=$1", [
         id.dC,
       ]);
+
+      const starts = [id.pMA, id.pM2].toSorted().map((party_id) => ({
+        party_id,
+      }));
+
       await expect(search("Gwendolyn")).resolves.toMatchObject([
         { party_id: id.pDC, matched_by: "email" },
-        { display_name: expect.stringMatching(/^Gwendolyn /) },
-        { display_name: expect.stringMatching(/^Gwendolyn /) },
+        ...starts,
         { party_id: id.pD2 },
         { party_id: id.pDA },
       ]);
@@ -714,8 +720,7 @@ describe.skipIf(!ADMIN_URL)("AL-619 staff record search", () => {
         id.dC,
       ]);
       await expect(search("Gwendolyn")).resolves.toMatchObject([
-        { display_name: expect.stringMatching(/^Gwendolyn /) },
-        { display_name: expect.stringMatching(/^Gwendolyn /) },
+        ...starts,
         { party_id: id.pD2 },
         { party_id: id.pDA },
         { party_id: id.pDC },
