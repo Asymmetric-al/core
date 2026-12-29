@@ -49,7 +49,7 @@ const LEGAL_HOLD = "20270357365581_al2555_legal_hold.sql";
 const MATCHING = "20270357366524_al2569_matching.sql";
 const ADD_ONLY = "20270357366525_al2568_add_only.sql";
 const LIST_OUTCOMES = "20270357366526_al2568_imports_list_outcomes.sql";
-const IMPORT_FILES = "20270357460000_al2558_import_files.sql";
+const IMPORT_FILES = "20270357366599_al2558_import_files.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();

@@ -9966,7 +9966,7 @@
   {
     "file": "tests/unit/acceptance/issue-2569/live-matching.acceptance.test.ts",
     "scope": "test",
-    "line": 146,
+    "line": 153,
     "column": 7,
     "kind": "call",
     "name": "answering",
@@ -14224,6 +14224,24 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2685/payment-events-in-any-order.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 343,
+    "column": 19,
+    "kind": "call",
+    "name": "serviceClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2685/payment-events-in-any-order.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 580,
+    "column": 22,
+    "kind": "call",
+    "name": "serviceClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2685/payment-events-together.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 49,
@@ -14488,7 +14506,7 @@
   {
     "file": "tests/unit/acceptance/issue-620/create-person.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 737,
+    "line": 756,
     "column": 22,
     "kind": "call",
     "name": "clientOf",
@@ -14497,7 +14515,7 @@
   {
     "file": "tests/unit/acceptance/issue-620/harness.ts",
     "scope": "test",
-    "line": 246,
+    "line": 250,
     "column": 51,
     "kind": "call",
     "name": "caller",
@@ -16835,7 +16853,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 43,
+    "line": 44,
     "column": 19,
     "kind": "wrapper",
     "name": "answering",
@@ -16844,7 +16862,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 46,
+    "line": 47,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -16853,7 +16871,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 71,
+    "line": 72,
     "column": 30,
     "kind": "call",
     "name": "answering",
@@ -16862,7 +16880,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 110,
+    "line": 119,
     "column": 30,
     "kind": "call",
     "name": "answering",
@@ -16871,7 +16889,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 133,
+    "line": 142,
     "column": 30,
     "kind": "call",
     "name": "answering",
@@ -16880,7 +16898,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 151,
+    "line": 160,
     "column": 17,
     "kind": "call",
     "name": "answering",
@@ -16889,7 +16907,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 159,
+    "line": 168,
     "column": 24,
     "kind": "call",
     "name": "answering",
@@ -16898,7 +16916,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 172,
+    "line": 181,
     "column": 24,
     "kind": "call",
     "name": "answering",
@@ -16907,7 +16925,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 188,
+    "line": 197,
     "column": 24,
     "kind": "call",
     "name": "answering",
@@ -16916,7 +16934,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 201,
+    "line": 210,
     "column": 30,
     "kind": "call",
     "name": "answering",
@@ -16925,7 +16943,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 222,
+    "line": 231,
     "column": 17,
     "kind": "call",
     "name": "answering",
@@ -16934,8 +16952,8 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 232,
-    "column": 30,
+    "line": 242,
+    "column": 17,
     "kind": "call",
     "name": "answering",
     "database": "generated"
@@ -16943,7 +16961,7 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 253,
+    "line": 252,
     "column": 30,
     "kind": "call",
     "name": "answering",
@@ -16961,7 +16979,16 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 290,
+    "line": 293,
+    "column": 30,
+    "kind": "call",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
+    "scope": "test",
+    "line": 311,
     "column": 51,
     "kind": "call",
     "name": "answering",
@@ -16970,8 +16997,26 @@
   {
     "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
     "scope": "test",
-    "line": 295,
+    "line": 321,
+    "column": 19,
+    "kind": "call",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
+    "scope": "test",
+    "line": 328,
     "column": 24,
+    "kind": "call",
+    "name": "answering",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/crm-commands/create-person.test.ts",
+    "scope": "test",
+    "line": 337,
+    "column": 28,
     "kind": "call",
     "name": "answering",
     "database": "generated"
