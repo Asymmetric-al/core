@@ -363,6 +363,7 @@ const peopleSchema = z.object({
 const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
+  shown_status: z.enum(IMPORT_STATUSES),
   time_zone: z.string(),
   stopped_for: z.string().nullable(),
   waits_for: waitsForSchema.nullable(),
