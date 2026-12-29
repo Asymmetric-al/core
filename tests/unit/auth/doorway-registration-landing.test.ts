@@ -1,492 +1,27 @@
-import "next/dist/server/node-environment-baseline";
-import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
-import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
-import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
-import { createWorkStore } from "next/dist/server/async-storage/work-store";
-import { NextRequest } from "next/server";
 import {
-  afterEach,
-  assert,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { z } from "zod";
-import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
+  registrationFixture,
+  h,
+  USER,
+  HASH,
+  FRESH,
+  LINK,
+  WEAK,
+  STRONG,
+  provider,
+  act,
+  offeredForm,
+  authCookies,
+  authSetCookies,
+  landingCleared,
+  saves,
+} from "./doorway-registration-fixtures";
+import { assert, describe, expect, it } from "vitest";
 import {
   newLandingId,
   sealWithLanding,
 } from "../../../packages/api/src/auth/link-seal";
-import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-vi.hoisted(() => {
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-clear-key");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://clear.example.test");
-});
-
-const h = vi.hoisted(() => ({
-  jar: new Map<string, string>(),
-  timeline: new Array<string>(),
-  open: vi.fn<
-    () => Promise<{
-      status: "sealed" | "session";
-      recipientUserId: string;
-      sealed: Buffer | null;
-      awaitsConfirmation?: boolean;
-    }>
-  >(),
-  confirm: vi.fn<() => Promise<boolean>>(),
-  stash:
-    vi.fn<
-      typeof import("../../../packages/api/src/identity/protected-links").stashProtectedLandingSession
-    >(),
-  consume: vi.fn<() => Promise<boolean>>(),
-  advance: vi.fn(),
-  redeem:
-    vi.fn<
-      typeof import("../../../packages/api/src/auth/auth-links").redeemProviderToken
-    >(),
-  clear: vi.fn(),
-}));
-
-function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
-  const store = createRequestStoreForAPI(
-    request,
-    request.nextUrl,
-    { tags: [], expirationsByCacheKind: new Map() },
-    undefined,
-    undefined,
-    undefined,
-  );
-
-  const work = createWorkStore({
-    page: request.nextUrl.pathname,
-    buildId: "unit",
-    deploymentId: "",
-    previouslyRevalidatedTags: [],
-    renderOpts: {
-      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
-      cacheComponents: true,
-      validationLevel: "warning",
-      staticPageGenerationTimeout: 60,
-      experimental: {
-        authInterrupts: false,
-        useCacheTimeout: 60_000,
-        durableUseCacheEntries: false,
-      },
-      waitUntil: undefined,
-      onClose: vi.fn<(callback: () => void) => void>(),
-      onAfterTaskError: undefined,
-    },
-  });
-
-  return workAsyncStorage.run(work, () =>
-    workUnitAsyncStorage.run(store, async () => {
-      const response = await read();
-      h.jar.clear();
-
-      for (const entry of store.mutableCookies.getAll()) {
-        if (entry.value) {
-          h.jar.set(entry.name, entry.value);
-        }
-      }
-
-      return response;
-    }),
-  );
-}
-
-const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
-const SELECTOR = "s".repeat(43);
-
-const USER = {
-  id: "2d4c6b8a-0f1e-4d3c-9b2a-1e0f9d8c7b6a",
-  aud: "authenticated",
-  role: "authenticated",
-  email: "owner@example.test",
-  app_metadata: {},
-  user_metadata: {},
-  created_at: "2026-11-01T00:00:00Z",
-};
-
-const HASH = "pkce_7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
-
-const LINK = {
-  tenantId: TENANT,
-  nameGeneration: 7,
-  surface: "donor_account",
-  kind: "registration",
-  selector: SELECTOR,
-};
-
-const WEAK = "a refused phrase";
-const STRONG = "a far stronger phrase";
-const now = () => Math.floor(Date.now() / 1000);
-
-const part = (value: unknown) =>
-  Buffer.from(JSON.stringify(value)).toString("base64url");
-
-const jwt = (method: string) =>
-  [
-    part({ alg: "HS256", typ: "JWT" }),
-    part({
-      sub: USER.id,
-      email: USER.email,
-      aud: "authenticated",
-      role: "authenticated",
-      session_id: `s-${method}`,
-      exp: now() + 3600,
-      amr: [{ method, timestamp: now() }],
-    }),
-    "c2ln",
-  ].join(".");
-
-const unexpected: string[] = [];
-
-type Call = { method: string; url: string; body: string; auth: string };
-
-const passwordBody = z.object({ password: z.string() });
-
-const bytes = z
-  .string()
-  .regex(/^\\x(?:[0-9a-f]{2})+$/)
-  .transform((hex) => Buffer.from(hex.slice(2), "hex"));
-
-const landingArgs = {
-  p_selector: z.literal(SELECTOR),
-  p_surface: z.literal("donor_account"),
-  p_name_generation: z.literal(7),
-  p_landing_digest: bytes,
-  p_kind: z.literal("registration"),
-};
-
-const recipientArgs = {
-  ...landingArgs,
-  p_recipient_user_id: z.literal(USER.id),
-};
-
-async function landingRpc(url: string, body: string) {
-  const args: unknown = JSON.parse(body);
-
-  if (
-    url === "https://clear.example.test/rest/v1/rpc/advance_login_link_epoch" &&
-    z.strictObject({ p_user_id: z.literal(USER.id) }).safeParse(args).success
-  ) {
-    await h.advance();
-
-    return new Response(null, { status: 204 });
-  }
-
-  if (
-    url === "https://clear.example.test/rest/v1/rpc/open_protected_landing" &&
-    z.strictObject(landingArgs).safeParse(args).success
-  ) {
-    const opening = await h.open();
-
-    return Response.json({
-      status: opening.status,
-      recipient_user_id: opening.recipientUserId,
-      sealed_credential: opening.sealed?.toString("base64"),
-      awaits_confirmation: opening.awaitsConfirmation,
-    });
-  }
-
-  if (
-    url ===
-    "https://clear.example.test/rest/v1/rpc/stash_protected_landing_session"
-  ) {
-    const result = z
-      .strictObject({ ...recipientArgs, p_sealed_session: bytes })
-      .safeParse(args);
-
-    if (result.success) {
-      const row = result.data;
-
-      const written = await h.stash(
-        {
-          selector: row.p_selector,
-          surface: row.p_surface,
-          landingDigest: row.p_landing_digest,
-          nameGeneration: row.p_name_generation,
-        },
-        row.p_kind,
-        row.p_recipient_user_id,
-        row.p_sealed_session,
-      );
-
-      return Response.json({ status: written ? "stashed" : "refused" });
-    }
-  }
-
-  if (z.strictObject(recipientArgs).safeParse(args).success) {
-    if (
-      url === "https://clear.example.test/rest/v1/rpc/confirm_protected_landing"
-    ) {
-      return Response.json({
-        status: (await h.confirm()) ? "opened" : "refused",
-      });
-    }
-
-    if (
-      url === "https://clear.example.test/rest/v1/rpc/consume_protected_landing"
-    ) {
-      return Response.json({
-        status: (await h.consume()) ? "landed" : "refused",
-      });
-    }
-  }
-
-  unexpected.push(url);
-  throw new Error("Unexpected protected landing operation");
-}
-
-function provider(
-  refuse: string[] = [],
-  options: { down?: string[]; signInDown?: boolean } = {},
-) {
-  const calls: Call[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = input instanceof Request ? input.url : String(input);
-
-      const call = {
-        method: init?.method ?? "GET",
-        url,
-        body: z.string().parse(init?.body ?? ""),
-        auth: new Headers(init?.headers).get("authorization") ?? "",
-      };
-
-      if (
-        url ===
-          "https://clear.example.test/rest/v1/rpc/clear_sign_in_account" &&
-        call.method === "POST" &&
-        new Headers(init?.headers).get("apikey") === "fixture-clear-key"
-      ) {
-        const args = z
-          .strictObject({ p_account: z.string() })
-          .parse(JSON.parse(call.body));
-
-        await h.clear(args.p_account);
-
-        return new Response(null, { status: 204 });
-      }
-
-      if (
-        url.startsWith("https://clear.example.test/rest/v1/rpc/") &&
-        call.method === "POST" &&
-        new Headers(init?.headers).get("apikey") === "fixture-clear-key" &&
-        call.auth === "Bearer fixture-clear-key"
-      ) {
-        return await landingRpc(url, call.body);
-      }
-
-      calls.push(call);
-
-      if (
-        url === "https://doorway-fixture.supabase.co/auth/v1/verify" &&
-        call.method === "POST"
-      ) {
-        const body = z
-          .object({
-            type: z.enum(["recovery", "signup"]),
-            token_hash: z.string(),
-          })
-          .parse(JSON.parse(call.body));
-
-        const result = await h.redeem(
-          body.type,
-          body.token_hash,
-          new Headers(init?.headers).get("sb-forwarded-for"),
-        );
-
-        if (result === "refused") {
-          return Response.json({}, { status: 403 });
-        }
-
-        if (result === "unavailable") {
-          return Response.json({}, { status: 503 });
-        }
-
-        return Response.json({
-          access_token: result.accessToken,
-          refresh_token: result.refreshToken,
-          user: { id: result.userId },
-        });
-      }
-
-      if (url.endsWith("/auth/v1/user") && call.method === "GET") {
-        return Response.json(USER);
-      }
-
-      if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
-        const { password: typed } = passwordBody.parse(JSON.parse(call.body));
-        h.timeline.push(
-          typed === WEAK || typed === STRONG ? `save:${typed}` : "save:unkept",
-        );
-
-        if (refuse.includes(typed)) {
-          return Response.json(
-            { code: 422, error_code: "weak_password", msg: "weak" },
-            { status: 422 },
-          );
-        }
-
-        if (options.down?.includes(typed)) {
-          return Response.json({}, { status: 503 });
-        }
-
-        return Response.json(USER);
-      }
-
-      if (url.includes("/auth/v1/logout")) {
-        h.timeline.push("end");
-
-        return new Response(null, { status: 204 });
-      }
-
-      if (url.includes("grant_type=password")) {
-        h.timeline.push("sign-in");
-
-        if (options.signInDown) {
-          return Response.json({}, { status: 503 });
-        }
-
-        return Response.json({
-          access_token: jwt("password"),
-          token_type: "bearer",
-          expires_in: 3600,
-          expires_at: now() + 3600,
-          refresh_token: "fresh",
-          user: USER,
-        });
-      }
-
-      unexpected.push(url);
-      throw new Error("Unexpected auth provider request");
-    }),
-  );
-
-  return calls;
-}
-
-function context(landingId: string) {
-  return {
-    request: new Request("https://a.example.test/auth/link/x", {
-      method: "POST",
-      headers: { "x-forwarded-for": "198.51.100.40" },
-    }),
-    selector: SELECTOR,
-    path: `/auth/link/${SELECTOR}`,
-    recoveryPath: "/forgot-password",
-    tenantId: TENANT,
-    nameGeneration: 7,
-    surface: "donor_account" as const,
-    landingId,
-    csrf: "c".repeat(43),
-  };
-}
-
-const form = (password: string) =>
-  new URLSearchParams({ step: "password", password });
-
-function producer() {
-  const result = doorwayProducer("registration");
-  assert.isDefined(result);
-
-  return result;
-}
-
-function act(landingId: string, password: string) {
-  const result = producer();
-
-  const cookie = Array.from(h.jar, ([name, value]) => `${name}=${value}`).join(
-    "; ",
-  );
-
-  const request = new NextRequest("http://localhost:3000/auth/link/x", {
-    headers: { host: "localhost:3000", cookie },
-  });
-
-  return inRequest(request, () =>
-    result.act(context(landingId), form(password)),
-  );
-}
-
-const authCookies = () =>
-  [...h.jar.keys()].filter((name) => name.includes("auth-token"));
-
-const authSetCookies = (response: Response) =>
-  response.headers
-    .getSetCookie()
-    .filter((cookie) => /^sb-.*auth-token/.test(cookie));
-
-const landingCleared = (response: Response) =>
-  response.headers
-    .getSetCookie()
-    .some((cookie) => cookie.startsWith("asym_landing=;"));
-
-const saves = (calls: Call[]) =>
-  calls.flatMap((call) =>
-    call.method === "PUT"
-      ? [passwordBody.parse(JSON.parse(call.body)).password]
-      : [],
-  );
-
-beforeEach(() => {
-  const restorePublicEnv = stubSupabasePublicEnv(
-    "https://doorway-fixture.supabase.co",
-    "fixture-anon-key",
-  );
-
-  vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
-  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
-  vi.stubEnv("CORE_APP_BASE_PATH", "");
-  h.jar.clear();
-  h.timeline.length = 0;
-
-  for (const fn of [
-    h.open,
-    h.confirm,
-    h.stash,
-    h.consume,
-    h.advance,
-    h.redeem,
-    h.clear,
-  ]) {
-    fn.mockReset();
-  }
-
-  h.confirm.mockImplementation(async () => {
-    h.timeline.push("confirm");
-
-    return true;
-  });
-  h.consume.mockImplementation(async () => {
-    h.timeline.push("use");
-
-    return true;
-  });
-  h.stash.mockResolvedValue(true);
-  h.advance.mockResolvedValue(undefined);
-  h.clear.mockResolvedValue(undefined);
-  h.redeem.mockResolvedValue({
-    accessToken: jwt("otp"),
-    refreshToken: "otp-refresh",
-    userId: USER.id,
-  });
-
-  return restorePublicEnv;
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-  assert.deepEqual(unexpected.splice(0), []);
-});
+registrationFixture();
 
 describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step writes no session to the browser before the password stands", () => {
   it("answers a password the provider refuses with no session in the browser, having already replaced any earlier password with one nobody keeps; nothing is confirmed and the landing stays", async () => {
@@ -500,10 +35,8 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     });
     const response = await act(landing, WEAK);
     expect(response.status).toBe(422);
-    const [unkept, typed] = saves(calls);
-    expect(unkept).toHaveLength(64);
-    expect(unkept).not.toBe(WEAK);
-    expect(typed).toBe(WEAK);
+    expect(saves(calls)).toEqual([WEAK]);
+    expect(h.timeline.slice(0, 3)).toEqual(["reset", "mint", "verify"]);
     expect(h.confirm).not.toHaveBeenCalled();
     expect(h.consume).not.toHaveBeenCalled();
     expect(authCookies()).toEqual([]);
@@ -536,10 +69,12 @@ describe("AL-2671 N4 2b fix round F1 (ruling D4): a registration's landing step 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/donor-dashboard");
     expect(h.redeem).toHaveBeenCalledOnce();
-    expect(saves(calls)[1]).toBe(STRONG);
+    expect(saves(calls)).toEqual([STRONG]);
     expect(h.timeline).toEqual([
-      "save:unkept",
       `save:${STRONG}`,
+      "others",
+      "start",
+      "issue",
       "confirm",
       "use",
       "end",
@@ -575,6 +110,32 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     sealed: sealWithLanding(HASH, landing, LINK),
     awaitsConfirmation: true,
   });
+
+  it.each(["session", "recipient"])(
+    "refuses to continue after a lost receipt when the stored %s differs",
+    async (different) => {
+      const calls = provider();
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      h.stash.mockImplementationOnce(async (_key, _kind, _user, sealed) => {
+        h.open.mockResolvedValue({
+          status: "session",
+          recipientUserId:
+            different === "recipient" ? crypto.randomUUID() : USER.id,
+          sealed:
+            different === "session" ? Buffer.alloc(sealed.length) : sealed,
+        });
+        throw new Error("receipt lost");
+      });
+      h.stash.mockResolvedValueOnce(false);
+
+      expect((await act(landing, STRONG)).status).toBe(410);
+      expect(saves(calls)).toEqual([]);
+      expect(h.consume).not.toHaveBeenCalled();
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(authCookies()).toEqual([]);
+    },
+  );
 
   it.each([
     [422, [WEAK], []],
@@ -618,6 +179,8 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
         sealed: written,
       });
       provider();
+      expect(h.leases.size).toBe(outcome === 503 ? 1 : 0);
+      h.leases.clear();
       const retry = await act(landing, STRONG);
       expect(retry.status).toBe(303);
       expect(h.redeem).toHaveBeenCalledOnce();
@@ -712,6 +275,38 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     expect(h.stash).toHaveBeenCalledTimes(6);
   });
 
+  it("keeps the choice open when the session was stored but every reply was lost before a save", async () => {
+    const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    h.stash.mockRejectedValue(new Error("no reply"));
+    const stopped = await act(landing, STRONG);
+    expect(stopped.status).toBe(503);
+    expect(saves(calls)).toEqual([]);
+    expect(h.consume).not.toHaveBeenCalled();
+    expect(h.claim).not.toHaveBeenCalled();
+    expect(authCookies()).toEqual([]);
+    const written = h.stash.mock.calls[0];
+    assert.isDefined(written);
+
+    for (const attempt of h.stash.mock.calls) {
+      expect(attempt[3]).toEqual(written[3]);
+    }
+
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: written[3],
+    });
+    const choice = "the password I chose after the interruption";
+    const form = await offeredForm(stopped, landing, choice);
+    const finished = await act(landing, form);
+    expect(finished.status).toBe(303);
+    expect(saves(calls)).toEqual([choice]);
+    expect(h.consume).toHaveBeenCalledOnce();
+    expect(h.redeem).toHaveBeenCalledOnce();
+  });
+
   it("sends a person whose fresh sign-in fails after the save to sign in, with a sentence that the password was saved (item 39)", async () => {
     provider([], { signInDown: true });
     const landing = newLandingId();
@@ -725,5 +320,151 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     expect(landingCleared(response)).toBe(true);
     expect(h.consume).toHaveBeenCalledOnce();
     expect(authCookies()).toEqual([]);
+  });
+});
+
+describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
+  const sealedOpening = (landing: string) => ({
+    status: "sealed" as const,
+    recipientUserId: USER.id,
+    sealed: sealWithLanding(HASH, landing, LINK),
+    awaitsConfirmation: true,
+  });
+
+  it("replaces an earlier password before the address is confirmed, and ends every other session after the new password is saved and before the landing is used", async () => {
+    const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(303);
+    expect(h.redeem).toHaveBeenCalledWith("signup", FRESH, "198.51.100.40");
+    expect(h.timeline).toEqual([
+      "reset",
+      "mint",
+      "verify",
+      `save:${STRONG}`,
+      "others",
+      "start",
+      "issue",
+      "confirm",
+      "use",
+      "end",
+      "sign-in",
+    ]);
+
+    expect(calls.filter((call) => call.url.includes("/admin/users/"))).toEqual(
+      [],
+    );
+    expect(saves(calls)).toEqual([STRONG]);
+  });
+
+  it.each([408, 503])(
+    "keeps the landing when the provider answers %i while replacing the signup token, then finishes on retry",
+    async (mintFailure) => {
+      provider([], { mintFailure });
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const response = await act(landing, STRONG);
+      expect(response.status).toBe(503);
+      expect(landingCleared(response)).toBe(false);
+      expect(h.redeem).not.toHaveBeenCalled();
+      expect(h.timeline).toEqual(["reset"]);
+
+      provider();
+      expect((await act(landing, STRONG)).status).toBe(303);
+    },
+  );
+
+  it("leaves the password of a login that is already confirmed to the provider's own answer", async () => {
+    const calls = provider();
+    h.waiting = false;
+    h.redeem.mockResolvedValue("refused");
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(410);
+    expect(h.redeem).toHaveBeenCalledWith("signup", HASH, "198.51.100.40");
+    expect(h.timeline).toEqual(["verify"]);
+    expect(calls.filter((call) => call.method === "PUT")).toEqual([]);
+  });
+
+  it.each([401, 403, 404, 503])(
+    "keeps the landing and tries again when the provider answers %i while ending other sessions",
+    async (status) => {
+      const calls = provider();
+      h.othersStatus = status;
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      const response = await act(landing, STRONG);
+      expect(response.status).toBe(503);
+      expect(landingCleared(response)).toBe(false);
+      expect(authCookies()).toEqual([]);
+      expect(h.timeline).toContain("others");
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(h.advance).not.toHaveBeenCalled();
+      expect(h.confirm).not.toHaveBeenCalled();
+      expect(h.consume).not.toHaveBeenCalled();
+
+      const firstCall = h.stash.mock.calls[0];
+      assert.isDefined(firstCall);
+      h.open.mockResolvedValue({
+        status: "session",
+        recipientUserId: USER.id,
+        sealed: firstCall[3],
+      });
+      h.othersStatus = 204;
+
+      const wrong = await act(
+        landing,
+        await offeredForm(response, landing, WEAK),
+      );
+
+      expect(wrong.status).toBe(422);
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(h.confirm).not.toHaveBeenCalled();
+      expect(h.consume).not.toHaveBeenCalled();
+      expect(authCookies()).toEqual([]);
+
+      const retry = await act(
+        landing,
+        await offeredForm(wrong, landing, STRONG),
+      );
+
+      expect(retry.status).toBe(303);
+      expect(saves(calls)).toEqual([STRONG]);
+      expect(h.timeline.filter((step) => step === "others")).toHaveLength(4);
+      expect(h.redeem).toHaveBeenCalledOnce();
+      expect(h.consume).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("offers a retry on an opened page when ending other sessions fails", async () => {
+    const calls = provider();
+    h.waiting = false;
+    h.login.password = STRONG;
+    h.open.mockResolvedValue({
+      status: "open",
+      recipientUserId: USER.id,
+      sealed: null,
+    });
+    h.othersStatus = 403;
+    const landing = newLandingId();
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    expect(authCookies()).toEqual([]);
+    expect(h.claim).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+    h.othersStatus = 204;
+
+    const retry = await act(
+      landing,
+      await offeredForm(response, landing, STRONG),
+    );
+
+    expect(retry.status).toBe(303);
+    expect(saves(calls)).toEqual([]);
+    expect(h.redeem).not.toHaveBeenCalled();
+    expect(h.consume).toHaveBeenCalledOnce();
   });
 });

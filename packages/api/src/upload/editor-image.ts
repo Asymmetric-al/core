@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import type { ImageUploadDependencies } from "./image";
 import { assertUploadSession, readForm, validateImageFile } from "./image";
+import { logStagingFailure, rejectedUpload } from "./staging-failure-log";
 import { isEditorImagePurpose } from "../editor-images/key";
 import { commandClient } from "../posts/command-client";
 import { ApiHttpError, toErrorResponse } from "../shared/http-errors";
@@ -81,9 +82,10 @@ export async function uploadEditorImage(
         contentType: file.type,
         upsert: false,
       })
-      .catch(() => null);
+      .catch(rejectedUpload);
 
-    if (!staged || staged.error) {
+    if (staged.error) {
+      logStagingFailure("care", staged.error);
       throw new ApiHttpError(502, "Could not store the image.");
     }
 

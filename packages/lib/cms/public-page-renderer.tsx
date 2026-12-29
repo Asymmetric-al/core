@@ -1,3 +1,5 @@
+import { videoNode } from "@asym/database/cms-video";
+import type { CmsVideo } from "@asym/database/cms-video";
 import { custodyImagePath } from "@asym/database/media-address";
 import { Fragment } from "react";
 
@@ -173,6 +175,10 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
     );
 
   switch (node.type) {
+    case "video": {
+      return null;
+    }
+
     case "text": {
       return renderInlineText(node, key);
     }
@@ -295,6 +301,7 @@ function renderLexicalNode(node: LexicalNode, key: string): ReactNode {
 export function renderPublicCmsPageContent(
   content: LexicalRootContainer | null | undefined,
   pageId: string,
+  renderVideo?: (video: CmsVideo, key: string) => ReactNode,
 ): ReactNode[] | null {
   if (!isLexicalRootContainer(content)) {
     return null;
@@ -313,7 +320,19 @@ export function renderPublicCmsPageContent(
   }
 
   const rendered = children.flatMap((node, index) => {
-    const result = renderLexicalNode(node, `${pageId}-${index}`);
+    const key = `${pageId}-${index}`;
+
+    if (node.type === "video") {
+      const parsed = videoNode.safeParse(node);
+
+      if (!parsed.success || !renderVideo) {
+        return [];
+      }
+
+      return [renderVideo(parsed.data, key)];
+    }
+
+    const result = renderLexicalNode(node, key);
 
     return result !== null &&
       result !== undefined &&
