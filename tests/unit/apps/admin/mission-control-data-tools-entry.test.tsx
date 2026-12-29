@@ -152,34 +152,40 @@ describe("#2556 the entry in Mission Control", () => {
     ).toBeTruthy();
   });
 
-  it("stays quiet when Suspense reveals the page promptly", async () => {
-    vi.useFakeTimers();
+  it.each([350, 450, 550])(
+    "stays quiet when Suspense reveals the page at %i ms",
+    async (delay) => {
+      vi.useFakeTimers();
 
-    try {
-      const page = Promise.withResolvers<string>();
+      try {
+        const page = Promise.withResolvers<string>();
 
-      await act(async () => {
-        render(<Suspense fallback={<OpeningPage />}>{page.promise}</Suspense>, {
-          wrapper: OpeningStatus,
+        await act(async () => {
+          render(
+            <Suspense fallback={<OpeningPage />}>{page.promise}</Suspense>,
+            {
+              wrapper: OpeningStatus,
+            },
+          );
         });
-      });
 
-      expect(
-        screen.getByRole("status", { name: "Loading Data Tools…" }),
-      ).toBeTruthy();
-      await vi.advanceTimersByTimeAsync(350);
-      await act(async () => {
-        page.resolve("Ready");
-        await page.promise;
-      });
-      await vi.advanceTimersByTimeAsync(2000);
+        expect(
+          screen.getByRole("status", { name: "Loading Data Tools…" }),
+        ).toBeTruthy();
+        await vi.advanceTimersByTimeAsync(delay);
+        await act(async () => {
+          page.resolve("Ready");
+          await page.promise;
+        });
+        await vi.advanceTimersByTimeAsync(2000);
 
-      expect(screen.getByText("Ready")).toBeTruthy();
-      expect(screen.getByRole("status").textContent).toBe("");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+        expect(screen.getByText("Ready")).toBeTruthy();
+        expect(screen.getByRole("status").textContent).toBe("");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("announces once across consecutive fallbacks and again on a later visit", async () => {
     vi.useFakeTimers();
@@ -216,6 +222,7 @@ describe("#2556 the entry in Mission Control", () => {
       expect(spoken).toEqual(["Loading Data Tools…"]);
 
       view.rerender(<p>Ready</p>);
+      expect(live.textContent).toBe("");
       await vi.advanceTimersByTimeAsync(2000);
       view.rerender(<OpeningPage key="next" />);
       await vi.advanceTimersByTimeAsync(2000);

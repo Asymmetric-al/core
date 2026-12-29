@@ -21,13 +21,18 @@ export function OpeningStatus({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    const load = new AbortController();
+
     const timer = opening
-      ? setTimeout(() => announce(DATA_TOOLS_WORDS.loading), ANNOUNCE_AFTER_MS)
+      ? setTimeout(
+          () => announce(DATA_TOOLS_WORDS.loading, load.signal),
+          ANNOUNCE_AFTER_MS,
+        )
       : undefined;
 
     return () => {
       clearTimeout(timer);
-      announce("");
+      load.abort();
     };
   }, [announce, opening]);
 
