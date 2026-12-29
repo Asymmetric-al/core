@@ -330,5 +330,44 @@ describe.each([
         expect(response.headers.has("x-middleware-rewrite")).toBe(false);
       },
     );
+
+    it.each([
+      ["GET", "/account"],
+      ["GET", "/web-studio"],
+      ["HEAD", "/account"],
+    ] as const)(
+      "answers a %s that opens %s with a page, the same 503, and admits nothing",
+      async (method, path) => {
+        failSessionCheck();
+
+        const response = await gate(
+          new NextRequest(`http://admin.localhost${path}`, {
+            method,
+            headers: {
+              host: "admin.localhost",
+              "sec-fetch-dest": "document",
+              cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
+            },
+          }),
+        );
+
+        expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
+          p_tenant_id: null,
+          p_touch: false,
+        });
+        expect(response.status).toBe(503);
+        expect(response.headers.get("content-type")).toBe(
+          "text/html; charset=utf-8",
+        );
+        expect((await response.text()).includes("Try again")).toBe(
+          method === "GET",
+        );
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        expect(response.headers.has("set-cookie")).toBe(false);
+        expect(response.headers.has("x-middleware-next")).toBe(false);
+        expect(response.headers.has("x-middleware-rewrite")).toBe(false);
+        expect(session.signOut).not.toHaveBeenCalled();
+      },
+    );
   },
 );

@@ -285,41 +285,45 @@ test("reserves every high port of the stack, and closes a connection that alread
 const jobs = loadWorkflowJobs(".github/workflows/local-supabase.yml");
 const mailStep = "Run the auth email round trips";
 
-test("runs the seeded CMS journey once on the existing three app servers", async () => {
-  const spec = "tests/e2e/cms-local-happy-path.spec.ts";
+test.each(["cms-local-happy-path.spec.ts", "cms-scope.local.spec.ts"])(
+  "runs %s exactly once with real staff and the release server",
+  async (file) => {
+    const spec = `tests/e2e/${file}`;
 
-  const owners = MAIL_JOBS.flatMap((id) => {
-    const job = jobs[id];
-    assert.isDefined(job, id);
+    const owners = MAIL_JOBS.flatMap((id) => {
+      const job = jobs[id];
+      assert.isDefined(job, id);
 
-    return (job.steps ?? []).filter((step) =>
-      step.run?.split(/\s+/).includes(spec),
-    );
-  });
+      return (job.steps ?? []).filter((step) =>
+        step.run?.split(/\s+/).includes(spec),
+      );
+    });
 
-  expect(owners).toHaveLength(1);
-  expect(owners[0]?.env?.CMS_LOCAL_STRICT).toBe("1");
-  vi.stubEnv("CMS_LOCAL_STRICT", "1");
+    expect(owners).toHaveLength(1);
+    expect(owners[0]?.env?.CMS_LOCAL_STRICT).toBe("1");
+    vi.stubEnv("CMS_LOCAL_STRICT", "1");
 
-  try {
-    vi.resetModules();
+    try {
+      vi.resetModules();
 
-    const { default: config } =
-      await import("../../../playwright.auth-mail.config");
+      const { default: config } =
+        await import("../../../playwright.auth-mail.config");
 
-    const pattern = "**/cms-local-happy-path.spec.ts";
-    expect(config.testMatch).toContain(pattern);
-    expect(
-      config.projects
-        ?.filter((project) => ![project.testIgnore].flat().includes(pattern))
-        .map((project) => project.name),
-    ).toEqual(["auth-mail-admin"]);
-    expect(config.webServer).toHaveLength(3);
-  } finally {
-    vi.unstubAllEnvs();
-    vi.resetModules();
-  }
-});
+      const pattern = `**/${file}`;
+      expect(config.testMatch).toContain(pattern);
+      expect(
+        config.projects
+          ?.filter((project) => ![project.testIgnore].flat().includes(pattern))
+          .map((project) => project.name),
+      ).toEqual(["auth-mail-admin"]);
+      expect(config.webServer).toHaveLength(4);
+      expect(config.globalSetup).toBeTruthy();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  },
+);
 
 test("assigns every configured mail spec to exactly one of the independent mail jobs", () => {
   expect(

@@ -657,6 +657,43 @@ describe("AL-3702: the reports of the books kept in Asym", () => {
     expect(again.queryByText(/^0 gifts/u)).toBeNull();
   });
 
+  it("lists the same gaps for books approved at zero as for books opened with balances", async () => {
+    const listed = async (openingRecorded: boolean) => {
+      answers.gaps = json({ gaps: { ...GAPS, openingRecorded } });
+
+      const missing = await show().findByRole("region", {
+        name: "What this report may be missing",
+      });
+
+      await within(missing).findByText(/^3 gifts aren’t released/u);
+
+      const words = within(missing)
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent);
+
+      cleanup();
+      client.clear();
+
+      return words;
+    };
+
+    const withBalances = await listed(true);
+
+    await expect(listed(false)).resolves.toEqual(withBalances);
+  });
+
+  it("lists no gaps for books nobody approved, and says Asym doesn’t keep them", async () => {
+    answers.report = json({ state: "books_not_started" });
+    const view = show();
+    await expect(
+      view.findByText("Asym doesn’t keep these books"),
+    ).resolves.toBeTruthy();
+    expect(
+      view.queryByRole("region", { name: "What this report may be missing" }),
+    ).toBeNull();
+    expect(askedFor("/reports/gaps")).toEqual([]);
+  });
+
   it("says when entries came in since, and reads the report again when asked", async () => {
     answers.gaps = json({ gaps: { ...GAPS, entries: 11 } });
     const view = show("?through=2026-03-01");

@@ -141,6 +141,8 @@ export function runUnitTests(
 const isMain = invokedDirectly(import.meta.url);
 
 if (isMain) {
+  process.env.CORE_VITEST_WHOLE_SUITE = "1";
+
   process.exit(
     runUnitTests(process.platform, spawnSync, process.argv.slice(2)),
   );

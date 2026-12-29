@@ -241,3 +241,53 @@ export function createLocalPageLayout({ headline, mediaId, variant }) {
     },
   ];
 }
+
+export const CMS_SCOPE = {
+  locale: "en",
+  slug: "scope-story",
+  sites: {
+    A1: {
+      siteId: "5b53f899-8988-6455-fb3d-bb9fe896184c",
+      tenantId: SECOND_PUBLIC_TENANT_ID,
+      host: "harbor-light-mission.localhost",
+      marker: "HarborJuniper",
+      mediaId: "13440000-0000-4000-8000-000000000001",
+    },
+    A2: {
+      siteId: "fb579386-29aa-f665-03e5-84adfaaff133",
+      tenantId: SECOND_PUBLIC_TENANT_ID,
+      host: "scope-partners.localhost",
+      marker: "PartnersWillow",
+      mediaId: "13440000-0000-4000-8000-000000000002",
+    },
+    B1: {
+      siteId: "ffbeafc8-f85f-a2c9-5493-d62f5003e3b8",
+      tenantId: DEMO_PUBLIC_TENANT_ID,
+      host: "give-hope-demo.localhost",
+      marker: "HopeCypress",
+      mediaId: "13440000-0000-4000-8000-000000000003",
+    },
+  },
+  people: {
+    staffA: {
+      id: "33333333-3333-3333-3333-333333333333",
+      email: "admin@harborlight.test",
+      staff: [SECOND_PUBLIC_TENANT_ID],
+    },
+    staffB: {
+      id: DEMO_ADMIN_USER_ID,
+      email: DEMO_ADMIN_EMAIL,
+      staff: [DEMO_PUBLIC_TENANT_ID],
+    },
+    both: {
+      id: "13440000-0000-4000-8000-000000000004",
+      email: "studio-editor@harborlight.test",
+      staff: [SECOND_PUBLIC_TENANT_ID, DEMO_PUBLIC_TENANT_ID],
+    },
+    donor: {
+      id: "44444444-4444-4444-4444-444444444444",
+      email: "two-organizations@donors.test",
+      staff: [],
+    },
+  },
+};

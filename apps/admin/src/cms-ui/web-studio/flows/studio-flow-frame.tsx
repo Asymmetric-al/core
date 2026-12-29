@@ -40,6 +40,7 @@ export function StudioFlowFrame({
   children,
   error,
   cancelHref,
+  submitRef,
   submitLabel = "Create draft",
   pendingLabel = "Creating draft…",
   isSubmitting,
@@ -53,6 +54,7 @@ export function StudioFlowFrame({
   children: ReactNode;
   error: string | null;
   cancelHref: string;
+  submitRef?: React.Ref<HTMLButtonElement>;
   submitLabel?: string;
   pendingLabel?: string;
   isSubmitting: boolean;
@@ -101,6 +103,7 @@ export function StudioFlowFrame({
                   </Link>
                   <Button
                     type="submit"
+                    ref={submitRef}
                     disabled={!canSubmit || isSubmitting}
                     aria-busy={isSubmitting || undefined}
                   >

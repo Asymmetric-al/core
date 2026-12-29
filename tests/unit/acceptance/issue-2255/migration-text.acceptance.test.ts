@@ -239,7 +239,7 @@ describe("#2255 forward migration text", () => {
     ]);
   });
 
-  it("no other forward migration creates or alters these tables (redefinition scan, all forward files) (D-18, AL-2678: the account claim migration of WP5, which builds the claim, adds the token's proof columns and the claim commands to account_claim_requests and ends its requester read; it creates and drops neither table and leaves legacy_account_invitations alone; D-18, AL-2675: WP2c rest B's migration moves the same two staff reads to the staff-read helper, by ALTER POLICY, and touches nothing else of these tables; D-18, AL-2678 WP5 rest 2: the party-lock migration replaces the claim redemption, which reads and updates claim rows, and creates, drops or alters neither table; D-18, AL-2678 WP5 rest 2b: the claim-and-key-order migration replaces the claim redemption again, READ COMMITTED only, and creates, drops or alters neither table either; D-18, AL-2678 WP5 claim A: the claim's proof migration adds one column to account_claim_requests, the donor's address revision at the token step, grants the guard UPDATE of it, and replaces the three claim commands, which read and update claim rows; it creates and drops neither table, only its own private provenance table, and leaves legacy_account_invitations alone; AL-2671: the field policy migration only inserts rows into field_policies, where the tables are names in the data)", () => {
+  it("no other forward migration creates or alters these tables (redefinition scan, all forward files) (D-18, AL-2678: the account claim migration of WP5, which builds the claim, adds the token's proof columns and the claim commands to account_claim_requests and ends its requester read; it creates and drops neither table and leaves legacy_account_invitations alone; D-18, AL-2675: WP2c rest B's migration moves the same two staff reads to the staff-read helper, by ALTER POLICY, and touches nothing else of these tables; D-18, AL-2678 WP5 rest 2: the party-lock migration replaces the claim redemption, which reads and updates claim rows, and creates, drops or alters neither table; D-18, AL-2678 WP5 rest 2b: the claim-and-key-order migration replaces the claim redemption again, READ COMMITTED only, and creates, drops or alters neither table either; D-18, AL-2678 WP5 claim A: the claim's proof migration adds one column to account_claim_requests, the donor's address revision at the token step, grants the guard UPDATE of it, and replaces the three claim commands, which read and update claim rows; it creates and drops neither table, only its own private provenance table, and leaves legacy_account_invitations alone; AL-2671: the field policy migration only inserts rows into field_policies, where the tables are names in the data; AL-2671 FR-114: the imported donor's claim migration closes pending claims in one command, and creates, drops or alters neither table; AL-2671 FR-114: the registration link's claim migration reads claim rows in one command, and creates, drops or alters neither table)", () => {
     const re = new RegExp(`\\b(${TABLES.join("|")})\\b`, "i");
     const CLAIM_MIGRATION = /^\d{14}_account_claim_commands\.sql$/;
     const PARTY_LOCK_MIGRATION = /^\d{14}_wp5_rest2_party_lock\.sql$/;
@@ -249,12 +249,18 @@ describe("#2255 forward migration text", () => {
 
     const LINK_MIGRATION = /^\d{14}_wp5_claim_b_link\.sql$/;
     const SIGNUP_MIGRATION = /^\d{14}_wp5_claim_d_end_signup_membership\.sql$/;
+    const IMPORT_MIGRATION = /^\d{14}_al2671_imported_donor_claim\.sql$/;
+
+    const REGISTRATION_CLAIM_MIGRATION =
+      /^\d{14}_al2671_registration_link_claims_record\.sql$/;
 
     const functionChanges = [
       PARTY_LOCK_MIGRATION,
       CLAIM_ORDER_MIGRATION,
       LINK_MIGRATION,
       SIGNUP_MIGRATION,
+      IMPORT_MIGRATION,
+      REGISTRATION_CLAIM_MIGRATION,
     ];
 
     for (const replacing of functionChanges) {
