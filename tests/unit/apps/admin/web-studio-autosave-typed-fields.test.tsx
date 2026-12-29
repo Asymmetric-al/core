@@ -13,6 +13,7 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { UndoSectionRemoval } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/UndoSectionRemoval";
 import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
 import {
   keepSavedForm,
@@ -426,6 +427,53 @@ describe("FR-143: sections and rows changed while a save was on its way", () => 
       }
     },
   );
+
+  async function openWithUndo() {
+    const { state: fields } = await answerFormState({ data: page });
+    await openStudioEditor({
+      fields: {
+        ...fields,
+        summary: {
+          ...fields.summary,
+          customComponents: { Field: <UndoSectionRemoval /> },
+        },
+      },
+    });
+  }
+
+  it("ends the undo offer after a reorder", async () => {
+    await openWithUndo();
+    changeRows((form) => form.removeFieldRow({ path: "layout", rowIndex: 1 }));
+    expect(screen.getByRole("button", { name: "Undo removal" })).toBeTruthy();
+    changeRows((form) =>
+      form.moveFieldRow({ moveFromIndex: 1, moveToIndex: 0, path: "layout" }),
+    );
+    expect(screen.queryByRole("button", { name: "Undo removal" })).toBeNull();
+  });
+
+  it("undoes just the removed section, retaining its row identities and edits made after removal", async () => {
+    await openWithUndo();
+    const status = screen.getByRole("status", { name: "Section changes" });
+    expect(status.textContent).toBe("");
+    changeRows((form) => form.removeFieldRow({ path: "layout", rowIndex: 1 }));
+    expect(status.textContent).toBe("Section removed.");
+
+    const undo = screen.getByRole("button", {
+      name: "Undo removal",
+      description: "Section removed.",
+    });
+
+    expect(document.activeElement).toBe(undo);
+    edit("layout.0.headline", "A new headline");
+    fireEvent.click(undo);
+    expect(rowsOf("layout")).toEqual(["hero", "faq", "body"]);
+    expect(status.textContent).toBe("");
+    expect(status.isConnected).toBe(true);
+    expect(rowsOf("layout.1.items")).toEqual(["first", "second"]);
+    expect(valueOf("layout.1.items.1.answer")).toBe("Answer two");
+    expect(valueOf("layout.0.headline")).toBe("A new headline");
+    expect(screen.queryByRole("button", { name: "Undo removal" })).toBeNull();
+  });
 
   it("keeps a section added and filled in", async () => {
     await openPage();
