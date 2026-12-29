@@ -1,4 +1,4 @@
--- Rollback of 20270357366621_al2571_confirm_what_was_seen.sql.
+-- Rollback of 20270357366632_al2571_confirm_what_was_seen.sql.
 -- It refuses while rows are being checked and while a plan waits for Confirm: the earlier
 -- Confirm asks neither what the person saw nor how old the plan is. Roll the application
 -- back first, and run this before the rollback of
