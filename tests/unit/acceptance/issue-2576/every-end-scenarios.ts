@@ -1383,6 +1383,7 @@ export function describeEveryEnd(
 
         const giveUp = async (token: number | null) =>
           await world.work.rpc("give_up_import", {
+            p_expected_tenant_id: world.A,
             p_dispatch_request_id: request?.id,
             p_held_token: token,
           });
@@ -2007,6 +2008,48 @@ export function describeEveryEnd(
           });
         },
       );
+
+      it("ends, and frees the place, when the assignment ends just before a lost field is recorded", async () => {
+        const all = setting();
+        const { s } = all;
+
+        const id = await confirmFile(all, { added: 3, filledIn: 0, same: 0 });
+        const two = await confirmFile(all, SMALL);
+        s.answers.mayEdit = (field) =>
+          s.asked.length === 0 || field !== "employer";
+        let recordedLoss = false;
+
+        const endedFirst: WorkflowWorld = {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "record_import_lost_fields" && !recordedLoss) {
+              recordedLoss = true;
+              await world.endAssignment(world.A);
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        };
+
+        await expect(
+          run(all, firstEvent(all), endedFirst),
+        ).resolves.toMatchObject({
+          outcome: "stopped",
+          reason: "authority_lost",
+        });
+        expect(recordedLoss).toBe(true);
+        await s.handToColleague();
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "authority_lost",
+          refused: 0,
+        });
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "stopped",
+          reason: "authority_lost",
+        });
+      });
 
       it("does not count a receipt for a different matched person", async () => {
         const other = randomUUID();

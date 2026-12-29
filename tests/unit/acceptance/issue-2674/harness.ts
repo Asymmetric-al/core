@@ -40,6 +40,19 @@ export function migrationBody(file: string) {
   return m[1];
 }
 
+const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357460400_al2576_every_end.sql",
+];
+
+export const laterWorkflowReaders = {
+  back: LATER_WORKFLOW_READERS_NEWEST_FIRST.map((file) =>
+    migrationBody(`supabase/migrations/rollback_${file}`),
+  ).join("\n"),
+  forward: LATER_WORKFLOW_READERS_NEWEST_FIRST.toReversed()
+    .map((file) => migrationBody(`supabase/migrations/${file}`))
+    .join("\n"),
+};
+
 /** A migration's `DO $$` block whose first line is `-- post-assert: <tag>`, verbatim. */
 export function postAssert(file: string, tag: string) {
   const start = read(file).indexOf(`DO $$\n-- post-assert: ${tag}\n`);

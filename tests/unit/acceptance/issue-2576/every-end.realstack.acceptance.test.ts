@@ -120,11 +120,16 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
   };
 
   const press =
-    (member: Member, id: string, wish: string): Step =>
+    (
+      member: Member,
+      id: string,
+      wish: string,
+      operationId = randomUUID(),
+    ): Step =>
     async (client) =>
       await callAs(client, member, "end_data_import", {
         p_tenant_id: member.tenant,
-        p_operation_id: randomUUID(),
+        p_operation_id: operationId,
         p_import_id: id,
         p_wish: wish,
       });
@@ -152,8 +157,8 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     return z.array(z.object({ id: z.string() })).parse(rows);
   };
 
-  const requestOf = async (id: string) => {
-    const [request] = await requestsOf(id);
+  const requestOf = async (id: string, batch = 1) => {
+    const request = (await requestsOf(id))[batch - 1];
 
     if (request === undefined) {
       throw new Error("The import has no request");
@@ -161,6 +166,25 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
 
     return request.id;
   };
+
+  const confirming =
+    (
+      member: Member,
+      { id, revision }: { readonly id: string; readonly revision: number },
+      omitted: (number | string | null)[] = [],
+      operationId = randomUUID(),
+    ): Step =>
+    async (client) =>
+      await callAs(client, member, "confirm_data_import", {
+        p_tenant_id: member.tenant,
+        p_operation_id: operationId,
+        p_import_id: id,
+        p_plan_revision: 1,
+        p_expected_revision: revision,
+        p_may_wait: true,
+        p_left_out_fields: [],
+        p_omitted_rows: omitted,
+      });
 
   const running = async (count = 1) => {
     const world = await makeWorld();
@@ -171,19 +195,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
 
     for (let index = 0; index < count; index += 1) {
       const { id, revision } = await toReview(s);
-      await committed(
-        async (client) =>
-          await callAs(client, member, "confirm_data_import", {
-            p_tenant_id: member.tenant,
-            p_operation_id: randomUUID(),
-            p_import_id: id,
-            p_plan_revision: 1,
-            p_expected_revision: revision,
-            p_may_wait: true,
-            p_left_out_fields: [],
-            p_omitted_rows: [],
-          }),
-      );
+      await committed(confirming(member, { id, revision }));
       ids.push(id);
     }
 
@@ -192,15 +204,19 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     return { world, member, one, two };
   };
 
-  const claimed = async (world: RealWorld, id: string) => {
-    const request = await requestOf(id);
+  const claimed = async (
+    world: RealWorld,
+    id: string,
+    { size = 100, batch = 1 } = {},
+  ) => {
+    const request = await requestOf(id, batch);
 
     const { data } = z
       .object({ data: z.object({ fencing_token: z.number() }) })
       .parse(
         await world.work.rpc("claim_workflow_chunk", {
           ...claimArgs(world.A, request),
-          p_chunk_size: 100,
+          p_chunk_size: size,
         }),
       );
 
@@ -297,6 +313,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         if (path === "failed") {
           await committed(
             service("give_up_import", {
+              p_expected_tenant_id: world.A,
               p_dispatch_request_id: held.p_dispatch_request_id,
               p_held_token: held.p_fencing_token,
             }),
@@ -391,23 +408,24 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     const { id, revision } = await toReview(s, file, 1, columns);
 
     const confirm = async (omitted: (number | string | null)[]) =>
-      await committed(
-        async (client) =>
-          await callAs(client, member, "confirm_data_import", {
-            p_tenant_id: member.tenant,
-            p_operation_id: randomUUID(),
-            p_import_id: id,
-            p_plan_revision: 1,
-            p_expected_revision: revision,
-            p_may_wait: true,
-            p_left_out_fields: [],
-            p_omitted_rows: omitted,
-          }),
-      );
+      await committed(confirming(member, { id, revision }, omitted));
 
     for (const invalid of [[4], [null], [2, 2], ["2"], [2.5], [3]]) {
       await expect(confirm(invalid)).resolves.toMatchObject({ code: "22023" });
     }
+
+    people.know("Ben", { employer: "" });
+
+    const filled = csv([
+      { first_name: "Ana", employer: "Northside" },
+      { first_name: "Ben", employer: "Southside" },
+    ]);
+
+    const nothingLeft = await toReview(s, filled.file, 1, filled.columns);
+
+    await expect(
+      committed(confirming(member, nothingLeft, [2, 3])),
+    ).resolves.toMatchObject({ code: "22023" });
 
     await expect(confirm([2])).resolves.toMatchObject(recorded("importing"));
     await expect(confirm([2])).resolves.toMatchObject({
@@ -505,6 +523,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       expect(receipts.rows).toEqual(ownerFirst ? [{ saved: true }] : []);
       await committed(
         service("settle_import_stop", {
+          p_expected_tenant_id: world.A,
           ...held,
           p_is_sure: true,
           p_wrote_part: receipts.rows.length > 0,
@@ -544,6 +563,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     await db.query("rollback");
     await expect(
       asService(db, "stop_claimed_import", {
+        p_expected_tenant_id: world.A,
         ...held,
         p_code: "authority_lost",
       }),
@@ -554,6 +574,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     await expect(
       committed(
         service("stop_claimed_import", {
+          p_expected_tenant_id: world.A,
           ...next.held,
           p_code: "authority_lost",
         }),
@@ -562,6 +583,260 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     await expect(committed(ownerWrite(world, one, next.held))).resolves.toEqual(
       answered("refused"),
     );
+  });
+
+  it("changes nothing for a request of another organization", async () => {
+    const { world, member, one } = await running();
+    const { read, held } = await claimed(world, one);
+    await committed(read);
+
+    const refusedByAll = async () => {
+      const before = await storedImport(one);
+
+      for (const [name, more] of [
+        [
+          "give_up_import",
+          {
+            p_dispatch_request_id: held.p_dispatch_request_id,
+            p_held_token: held.p_fencing_token,
+          },
+        ],
+        ["stop_claimed_import", { ...held, p_code: "authority_lost" }],
+        [
+          "settle_import_stop",
+          { ...held, p_is_sure: true, p_wrote_part: false },
+        ],
+      ] as const) {
+        await expect(
+          committed(service(name, { p_expected_tenant_id: world.B, ...more })),
+          name,
+        ).resolves.toEqual(answered("unknown_anchor"));
+      }
+
+      await expect(storedImport(one)).resolves.toEqual(before);
+    };
+
+    await refusedByAll();
+    await committed(press(member, one, "stop"));
+    await committed(read);
+    await refusedByAll();
+  });
+
+  describe("one batch after the other", () => {
+    const NAMES = ["Ana", "Ben", "Cy"];
+
+    const confirmed = async (
+      kinds: readonly ("known" | "new" | "unsure")[],
+      { size, omitted = [] }: { size: number; omitted?: number[] },
+    ) => {
+      const world = await makeWorld();
+      await turnOn(world);
+      const s = stage(world);
+      const member = world.staffOf(world.A);
+      const people = knownPeople(s);
+      const other = people.know("Benedict");
+      const findMatch = s.answers.match;
+
+      for (const [index, kind] of kinds.entries()) {
+        if (kind === "known") {
+          people.know(NAMES[index] ?? "", { employer: "" });
+        }
+      }
+
+      s.answers.match = (origin) =>
+        kinds[origin.row - 2] === "unsure"
+          ? {
+              match: "uncertain",
+              reason: "uncertain_match",
+              record: { id: other, revision: "r1" },
+              fitted: [other],
+            }
+          : (findMatch?.(origin) ?? { match: "none" });
+
+      const { file, columns } = csv(
+        kinds.map((_, index) => ({
+          first_name: NAMES[index] ?? "",
+          employer: "Northside",
+        })),
+      );
+
+      const { id } = await toReview(s, file, 1, columns);
+
+      for (const [index, kind] of kinds.entries()) {
+        if (kind === "unsure") {
+          await s.commands.decideRow(s.caller(), {
+            operationId: randomUUID(),
+            importId: id,
+            planRevision: 1,
+            row: index + 2,
+            seenDecision: null,
+            choice: "add_as_new",
+          });
+        }
+      }
+
+      const seen = await s.queries.readImport(s.caller(), id);
+
+      if (seen.outcome === "refused") {
+        throw new Error(seen.code);
+      }
+
+      await expect(
+        committed(confirming(member, { id, revision: seen.revision }, omitted)),
+      ).resolves.toMatchObject(recorded("importing"));
+
+      const { read, held } = await claimed(world, id, { size });
+      await committed(read);
+
+      const record = async (row: number, more: JsonObject = {}) => {
+        await expect(
+          committed(
+            service("record_import_outcomes", {
+              ...held,
+              p_outcomes: [
+                {
+                  row_number: row,
+                  outcome: "added",
+                  reason_code: null,
+                  added_record_id: randomUUID(),
+                  ...more,
+                },
+              ],
+            }),
+          ),
+        ).resolves.toMatchObject(answered("recorded"));
+      };
+
+      const complete = async () => {
+        await expect(
+          committed(
+            service("complete_workflow_chunk", {
+              p_expected_tenant_id: world.A,
+              ...held,
+              p_result: { added: 1, notAdded: 0 },
+              p_has_next: true,
+            }),
+          ),
+        ).resolves.toMatchObject(answered("completed"));
+      };
+
+      return { world, member, id, held, record, complete };
+    };
+
+    it("refuses an owner's write in the next batch before its rows were handed out", async () => {
+      const { world, id, held, record, complete } = await confirmed(
+        ["new", "new"],
+        { size: 1 },
+      );
+
+      await record(2);
+      await complete();
+      const next = await claimed(world, id, { size: 1, batch: 2 });
+
+      expect(next.held.p_fencing_token).toBe(held.p_fencing_token);
+      await expect(
+        committed(ownerWrite(world, id, next.held)),
+      ).resolves.toEqual(answered("refused"));
+      await committed(next.read);
+      await expect(
+        committed(ownerWrite(world, id, next.held)),
+      ).resolves.toEqual(answered("held"));
+    });
+
+    it("leaves a given-up filing alone while a worker holds its lease", async () => {
+      const { world, held, record } = await confirmed(["unsure"], {
+        size: 100,
+      });
+
+      await record(2);
+      await world.work.setRequest(held.p_dispatch_request_id, {
+        status: "dead_letter",
+        lease_expires_at: null,
+      });
+
+      const giveUp = service("give_up_import", {
+        p_expected_tenant_id: world.A,
+        p_dispatch_request_id: held.p_dispatch_request_id,
+        p_held_token: null,
+      });
+
+      await expect(committed(giveUp)).resolves.toMatchObject(
+        answered("unchanged"),
+      );
+      await world.work.expireLeases();
+      await expect(committed(giveUp)).resolves.toMatchObject(
+        answered("given_up"),
+      );
+    });
+
+    it("needs attention when the only thing saved belongs to a person that was kept", async () => {
+      const { world, member, id, record } = await confirmed(
+        ["known", "known"],
+        { size: 1 },
+      );
+
+      await record(2, {
+        outcome: "kept",
+        added_record_id: null,
+        saved_with_kept: true,
+      });
+      await world.work.expireLeases();
+      await expect(committed(press(member, id, "stop"))).resolves.toMatchObject(
+        recorded("needs_attention"),
+      );
+    });
+
+    it("looks nothing up for a row that Confirm left out", async () => {
+      const { world, member, id, record } = await confirmed(
+        ["known", "known", "new"],
+        { size: 2, omitted: [2] },
+      );
+
+      await record(3, { outcome: "filled_in", added_record_id: null });
+      await world.work.expireLeases();
+      await expect(committed(press(member, id, "stop"))).resolves.toMatchObject(
+        recorded("needs_attention"),
+      );
+      await expect(storedImport(id)).resolves.toMatchObject({ finished: true });
+    });
+
+    it("files nothing more after the right is gone, with a batch still open", async () => {
+      const { world, id, record, complete } = await confirmed(
+        ["unsure", "new"],
+        { size: 1 },
+      );
+
+      await record(2);
+      await complete();
+      await expect(
+        committed(
+          service("stop_import_job", {
+            p_expected_tenant_id: world.A,
+            p_dispatch_request_id: await requestOf(id, 2),
+            p_code: "authority_lost",
+            p_only_waiting: false,
+          }),
+        ),
+      ).resolves.toMatchObject(answered("stopped"));
+    });
+  });
+
+  it("refuses an end under the operation of another step", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const member = world.staffOf(world.A);
+    const reviewed = await toReview(stage(world));
+    const operationId = randomUUID();
+    await committed(confirming(member, reviewed, [], operationId));
+    await expect(
+      committed(press(member, reviewed.id, "cancel", operationId)),
+    ).resolves.toMatchObject({
+      code: "22023",
+      message: "operation_id_is_used",
+    });
+    await expect(storedImport(reviewed.id)).resolves.toMatchObject({
+      status: "importing",
+    });
   });
 
   describe("two at the same moment", () => {
@@ -662,6 +937,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         await world.work.expireLeases();
 
         const giveUp = service("give_up_import", {
+          p_expected_tenant_id: world.A,
           p_dispatch_request_id: held.p_dispatch_request_id,
           p_held_token: held.p_fencing_token,
         });
@@ -696,6 +972,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         await committed(read);
 
         const giveUp = service("give_up_import", {
+          p_expected_tenant_id: world.A,
           p_dispatch_request_id: held.p_dispatch_request_id,
           p_held_token: held.p_fencing_token,
         });
@@ -875,6 +1152,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       await committed(press(member, one, "stop"));
       await expect(
         asService(db, "settle_import_stop", {
+          p_expected_tenant_id: world.A,
           ...held,
           p_is_sure: true,
           p_wrote_part: false,
@@ -885,6 +1163,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       });
       await expect(
         asService(db, "settle_import_stop", {
+          p_expected_tenant_id: world.A,
           ...held,
           p_is_sure: true,
           p_wrote_part: false,
@@ -1130,6 +1409,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       ] as const) {
         await expect(
           asService(db, name, {
+            p_expected_tenant_id: world.A,
             p_dispatch_request_id: randomUUID(),
             ...more,
           }),
