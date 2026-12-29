@@ -6,29 +6,85 @@ const LEAST = 24;
 const ASSISTANT_REQUEST =
   /\/eve\b|\/api\/(?:ai|chat|assistant)|gateway\.ai|anthropic|openai/i;
 
-const ASSISTANT_NAME = /\bEve\b|assistant/i;
+const ASSISTANT_NAME = /\b(?:Eve|AI)\b|assistant/i;
 
-export function watchAssistant(page: Page) {
+declare global {
+  interface Window {
+    noteName: (name: string) => void;
+  }
+}
+
+export async function watchAssistant(page: Page) {
   const asked: string[] = [];
+  const named = new Set<string>();
+
+  const note = (address: string) => {
+    if (ASSISTANT_REQUEST.test(address)) {
+      asked.push(address);
+    }
+  };
 
   page.on("request", (request) => {
-    if (ASSISTANT_REQUEST.test(request.url())) {
-      asked.push(request.url());
-    }
+    note(request.url());
+  });
+  page.on("websocket", (socket) => {
+    note(socket.url());
+  });
+
+  await page.exposeFunction("noteName", (name: string) => {
+    named.add(name);
+  });
+  await page.addInitScript(() => {
+    const pressed =
+      "a, button, summary, h1, h2, h3, h4, h5, h6, [role=button], [role=link], [role=tab], [role=menuitem]";
+
+    const known = new Set<string>();
+
+    const look = () => {
+      for (const element of document.querySelectorAll(
+        `${pressed}, section, aside, nav, form, dialog, iframe, input, textarea, [role], [aria-label], [aria-labelledby], [title]`,
+      )) {
+        const labels = element.getAttribute("aria-labelledby") ?? "";
+
+        for (const given of [
+          ...labels
+            .split(/\s+/)
+            .map(
+              (id) =>
+                document.querySelector(`[id="${CSS.escape(id)}"]`)?.textContent,
+            ),
+          ...["aria-label", "title", "placeholder"].map((attribute) =>
+            element.getAttribute(attribute),
+          ),
+          element.matches(pressed) ? element.textContent : null,
+        ]) {
+          const name = given?.trim() ?? "";
+
+          if (name !== "" && !known.has(name)) {
+            known.add(name);
+            window.noteName(name);
+          }
+        }
+      }
+    };
+
+    new MutationObserver(look).observe(document, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
   });
 
   return {
     asked,
-    offered: page
-      .getByRole("button", { name: ASSISTANT_NAME })
-      .or(page.getByRole("link", { name: ASSISTANT_NAME }))
-      .or(page.getByRole("complementary", { name: ASSISTANT_NAME }))
-      .or(page.getByRole("dialog", { name: ASSISTANT_NAME })),
+    named,
+    offered: () => [...named].filter((name) => ASSISTANT_NAME.test(name)),
   };
 }
 
 const smallTargets = async (page: Page) =>
-  await page.locator("main").evaluate((main, least) => {
+  await page.evaluate((least) => {
     const controls = [
       "a[href]",
       "button",
@@ -74,10 +130,19 @@ const smallTargets = async (page: Page) =>
       control.id === ""
         ? []
         : [
-            ...main.querySelectorAll(`label[for="${CSS.escape(control.id)}"]`),
+            ...document.querySelectorAll(
+              `label[for="${CSS.escape(control.id)}"]`,
+            ),
           ].map((label) => label.getBoundingClientRect());
 
-    const targets = [...main.querySelectorAll(controls)].flatMap((control) => {
+    const layers = `main, ${["listbox", "dialog", "alertdialog", "menu"].map((role) => `[role=${role}]`).join(",")}`;
+    const shown = document.querySelectorAll(layers);
+
+    const found = new Set(
+      [...shown].flatMap((root) => [...root.querySelectorAll(controls)]),
+    );
+
+    const targets = [...found].flatMap((control) => {
       if (!isOffered(control)) {
         return [];
       }
@@ -87,6 +152,7 @@ const smallTargets = async (page: Page) =>
       return [
         {
           control,
+          layer: control.closest(layers),
           box,
           large: [box, ...labelsOf(control)].some((each) => isLarge(each)),
           x: box.x + box.width / 2,
@@ -99,6 +165,7 @@ const smallTargets = async (page: Page) =>
       targets.some((other) => {
         if (
           other === target ||
+          other.layer !== target.layer ||
           other.control.contains(target.control) ||
           target.control.contains(other.control)
         ) {
@@ -138,12 +205,20 @@ const smallTargets = async (page: Page) =>
     };
   }, LEAST);
 
-export async function smallControls(page: Page): Promise<string[]> {
+export async function smallControls(
+  page: Page,
+  opened?: Locator,
+): Promise<string[]> {
   const given = page.viewportSize();
   const found: string[] = [];
 
   for (const width of [1280, 768, 320]) {
     await page.setViewportSize({ width, height: 800 });
+
+    if (opened !== undefined) {
+      await expect(opened, `open at ${width} px`).toBeVisible();
+    }
+
     const { measured, small } = await smallTargets(page);
 
     if (measured === 0) {
@@ -158,6 +233,37 @@ export async function smallControls(page: Page): Promise<string[]> {
   }
 
   return found;
+}
+
+export const controls = async (page: Page) =>
+  await page.evaluate(() => {
+    const found = document.querySelectorAll(
+      `main :is(a[href], button, input, select, textarea, summary, [contenteditable], [role=gridcell][tabindex], ${["button", "checkbox", "combobox", "link", "menuitem", "radio", "switch", "textbox"].map((role) => `[role=${role}]`).join(",")})`,
+    );
+
+    return [...found].flatMap((control) => {
+      if (
+        control.closest('nav[aria-label="Steps of this import"]') !== null ||
+        control.closest("[aria-hidden=true]") !== null ||
+        !control.checkVisibility()
+      ) {
+        return [];
+      }
+
+      const label = control.getAttribute("aria-labelledby") ?? "";
+
+      return [
+        control.getAttribute("aria-label") ??
+          document.querySelector(`[id="${CSS.escape(label)}"]`)?.textContent ??
+          control.textContent,
+      ];
+    });
+  });
+
+export async function expectNoErrorOn(control: Locator, says: RegExp) {
+  await expect(control).toBeVisible();
+  await expect(control).not.toHaveAttribute("aria-invalid", "true");
+  await expect(control).not.toHaveAccessibleDescription(says);
 }
 
 export async function expectErrorOn(control: Locator, says: RegExp) {

@@ -580,7 +580,7 @@ test.describe("Hide values", () => {
 test.describe("On every Data Tools address", () => {
   test("asks no assistant and offers none", async ({ page }) => {
     await openAs(page, baseURL(), "admin");
-    const { asked, offered } = watchAssistant(page);
+    const { asked, named, offered } = await watchAssistant(page);
 
     for (const address of ADDRESSES) {
       await page.goto(address);
@@ -590,9 +590,10 @@ test.describe("On every Data Tools address", () => {
         ),
       );
       await expect(sections(page)).toBeVisible();
-      await expect(offered).toHaveCount(0);
     }
 
+    expect([...named]).toContain("Hide values");
+    expect(offered()).toEqual([]);
     expect(asked).toEqual([]);
   });
 
