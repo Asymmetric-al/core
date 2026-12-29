@@ -41,8 +41,8 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
-  "20270357366645_al2564_xlsx_files.sql",
-  "20270357366644_al2576_every_end.sql",
+  "20270357366653_al2564_xlsx_files.sql",
+  "20270357366652_al2576_every_end.sql",
 ];
 
 export const laterWorkflowReaders = {
