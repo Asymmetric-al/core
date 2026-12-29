@@ -43,7 +43,7 @@ export function DownloadRows({
   const revision = view.plan?.revision;
   useEffect(() => () => active.current?.abort(), []);
 
-  if (!revision || !count || view.hidden || !view.prepared) {
+  if (revision === undefined || count === 0 || view.hidden || !view.prepared) {
     return null;
   }
 
@@ -81,7 +81,9 @@ export function DownloadRows({
         variant="outline"
         size="multiline"
         disabled={busy}
-        onClick={begin}
+        onClick={() => {
+          begin().catch(() => undefined);
+        }}
       >
         {busy ? CORRECTION_WORDS.preparingDownload : rowsDownload(count)}
       </Button>

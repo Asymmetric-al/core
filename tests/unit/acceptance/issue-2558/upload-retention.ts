@@ -231,13 +231,14 @@ export function describeUploadRetention(db: Client) {
           }
         }
 
-        const status = async () =>
-          (
-            await db.query(
-              "select answer from tenant_guard.sweep_answers($1,'imports',null,1,$2)",
-              [world.A, draft.id],
-            )
-          ).rows;
+        const status = async () => {
+          const { rows } = await db.query(
+            "select answer from tenant_guard.sweep_answers($1,'imports',null,1,$2)",
+            [world.A, draft.id],
+          );
+
+          return z.array(z.object({ answer: z.string() })).parse(rows);
+        };
 
         expect(await status()).toEqual([{ answer: "in_use" }]);
         await sweeps.startDeleting("import_draft");
