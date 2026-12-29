@@ -729,6 +729,12 @@ function typeInto(field: HTMLElement, text: string) {
 
 const donates = () => calls.filter((c) => c.url === "/api/donate");
 
+async function firstPaymentRead() {
+  await waitFor(() => expect(paymentReads).toHaveLength(1), { timeout: 5000 });
+
+  return paymentReads[0]?.body;
+}
+
 async function alerted() {
   return await waitFor(() => {
     const region = screen.getByRole("alert");
@@ -4770,6 +4776,14 @@ describe("the choice to give without a name travels with the gift (AL-2671)", ()
     fireEvent.click(await box());
     await waitForEnabledGive();
     fireEvent.click(giveButton());
+
+    const read = await firstPaymentRead();
+
+    expect(donates()).toHaveLength(1);
+    expect(read).toMatchObject({
+      key: donates()[0]?.body.key,
+      monthly: false,
+    });
     await screen.findByText("Your gift was received.");
     fireEvent.click(screen.getByRole("button", { name: "Give again" }));
     await expect(ticked()).resolves.toBe(true);
@@ -8912,7 +8926,11 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
         answers({ ...terms, wasAnonymous });
         visit(`${START}${search}`);
         await screen.findByTestId("payment-element");
-        await waitFor(() => expect(ticked()).resolves.toBe(start));
+        await screen.findByRole("checkbox", {
+          name: /anonymously/i,
+          checked: start,
+        });
+
         expect(here()).toBe(
           `${START}${search === "&anonymous=1" ? search : ""}`,
         );
@@ -9782,6 +9800,14 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     answers(terms);
     const first = open();
     await give();
+
+    const read = await firstPaymentRead();
+
+    expect(submissions()).toHaveLength(1);
+    expect(read).toMatchObject({
+      key: submissions()[0]?.body.key,
+      monthly: true,
+    });
     await screen.findByText("Your gift was received.");
     first.unmount();
     newPage();
