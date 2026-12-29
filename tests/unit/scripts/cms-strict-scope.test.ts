@@ -24,10 +24,10 @@ import StrictCmsReporter, {
 } from "../../../scripts/cms/lib/strict-reporter.mjs";
 import {
   checkCaseResults,
-  classifyEditorStall,
   requiredCases,
   runStrictCases,
 } from "../../../scripts/cms/lib/strict-cases.mjs";
+import { classifyEditorStall } from "../../e2e/helpers/cms-editor-stall";
 import {
   checkLedger,
   checkScopeRows,

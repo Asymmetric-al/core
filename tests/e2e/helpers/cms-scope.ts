@@ -13,11 +13,11 @@ import { z } from "zod";
 import { CMS_SCOPE } from "../../../scripts/cms/lib/local-data.mjs";
 import { executeSql, queryJson } from "../../../scripts/cms/lib/postgres.mjs";
 import { readScopeSites } from "../../../scripts/cms/lib/scope-sites.mjs";
-import { classifyEditorStall } from "../../../scripts/cms/lib/strict-cases.mjs";
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
 import { requireDisposableDatabase } from "../../../scripts/lib/environment-marker.mjs";
 import { adminBaseURL, donorBaseURL } from "../base-urls";
 import { waitForEditableField } from "./auth-mail";
+import { classifyEditorStall } from "./cms-editor-stall";
 import { localLogin } from "./cms-local-login";
 import { rawGet } from "./public-release";
 import {
