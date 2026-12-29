@@ -176,6 +176,7 @@ type Nullable<Fields, Value> = Record<keyof Fields, Value | null>;
 
 export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly edited_plan_revision?: number;
+  readonly edits_set_aside_revision?: number | null;
   readonly tenant_id: string;
   readonly file_id: string | null;
   readonly file_type: string | null;
@@ -984,6 +985,7 @@ function sourceOf({ row, mappings, plans }: Reviewed): Json {
 
   const usePrevious =
     previous &&
+    row.edits_set_aside_revision !== row.reviewed_plan_revision &&
     (previous.mapping === row.mapping_version ||
       madeFrom(previous.content).file_id !== row.file_id) &&
     hasCorrections(previous);

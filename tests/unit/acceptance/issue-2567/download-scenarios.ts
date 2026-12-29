@@ -369,7 +369,9 @@ export function downloadScenarios(open: () => Promise<World>) {
     }
 
     expect(cells.get("D9")?.value).toBe("00001234");
-    expect(cells.get("E2")?.value).toBe("Needs fixing");
+    expect(cells.get("E2")?.value).toBe(
+      "Last Name: A required value is missing. Email: One cell holds more than one email or phone number.",
+    );
     expect(cells.get("E9")?.value).toBe("Left out");
     expect(cells.get("E10")?.value).toBe("Held for review");
     expect(cells.get("D10")?.value).toBe("038");

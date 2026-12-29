@@ -1,4 +1,7 @@
-import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import {
+  CORRECTION_WORDS,
+  PAGE_WORDS,
+} from "@asym/api/admin/imports-migration/import-words";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -163,9 +166,7 @@ export function ResetEdits({
   return (
     <FieldLabel>
       <Checkbox checked={checked} onCheckedChange={onChange} />
-      Start again from the original file. I understand that saving these
-      settings will set aside all saved fixes and put excluded rows back for
-      review.
+      {CORRECTION_WORDS.startFromFile}
     </FieldLabel>
   );
 }

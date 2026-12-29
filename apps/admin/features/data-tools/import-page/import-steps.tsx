@@ -7,6 +7,7 @@ import type {
 import {
   ARRIVED_BEFORE_CANCEL,
   COLUMN_WORDS,
+  CORRECTION_WORDS,
   FILE_WORDS,
   PAGE_WORDS,
   REVIEW_WORDS,
@@ -988,8 +989,8 @@ export function ImportSteps({ importId, hidden }: ImportProps) {
   if (attempt === null) {
     return (
       <Notice
-        title="Your access to these rows changed."
-        nextStep="Refresh to check your access."
+        title={CORRECTION_WORDS.accessChanged}
+        nextStep={CORRECTION_WORDS.checkAccess}
       >
         <Button
           type="button"

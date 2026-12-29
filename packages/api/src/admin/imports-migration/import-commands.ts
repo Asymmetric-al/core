@@ -7,7 +7,12 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
-import { addressColumns, restrictionFor, restrictionKeys } from "./column-use";
+import {
+  addressColumns,
+  hiddenColumns,
+  restrictionFor,
+  restrictionKeys,
+} from "./column-use";
 import { LEFT_OUT_REASONS } from "./column-labels";
 import { matchHeaders, templateKey } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
@@ -86,6 +91,35 @@ export interface ImportCaller {
 
 export interface ReviewCaller extends ImportCaller {
   readonly assignment: ReviewPerson;
+}
+
+interface ColumnsOpened {
+  readonly owners: ImportOwners;
+  readonly found: { readonly mapping: ImportMapping | null };
+}
+
+async function columnRights(
+  { owners, found: { mapping } }: ColumnsOpened,
+  subject: AccessSubject,
+) {
+  const { fields } = await owners.peopleFields(subject);
+  const columns = mapping?.columns ?? [];
+
+  const locked = new Set(
+    (await lockedAmong(owners, subject, fields)).map(({ key }) => key),
+  );
+
+  const hidden = hiddenColumns(columns, fields, locked);
+
+  return {
+    hidden,
+    closed: new Set([
+      ...hidden,
+      ...columns.flatMap(({ column, field }) =>
+        field !== null && locked.has(field) ? [column] : [],
+      ),
+    ]),
+  };
 }
 
 export type CommandResult = Saved | Refused;
@@ -988,6 +1022,7 @@ export function createImportCommands({
         opened.found.import,
         opened.found.mapping,
         opened.request,
+        (await columnRights(opened, caller.subject)).hidden,
         audit,
         async () => await checkAccess(caller.subject, "imports.prepare"),
         signal,
@@ -1015,6 +1050,7 @@ export function createImportCommands({
         opened.found.import,
         opened.found.mapping,
         opened.request,
+        async () => (await columnRights(opened, caller.subject)).closed,
         async () => await checkAccess(caller.subject, "imports.prepare"),
         signal,
       );

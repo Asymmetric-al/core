@@ -107,6 +107,25 @@ export function restrictionFor(
     : undefined;
 }
 
+export function hiddenColumns(
+  columns: readonly ImportColumn[],
+  fields: readonly UsedField[],
+  locked: ReadonlySet<string>,
+): ReadonlySet<number> {
+  const restrictions = restrictionKeys(fields);
+
+  return new Set(
+    columns.flatMap((column) => {
+      const restriction = restrictionFor(column, restrictions);
+
+      return restriction !== undefined &&
+        (!restrictions.has(restriction) || locked.has(restriction))
+        ? [column.column]
+        : [];
+    }),
+  );
+}
+
 export const detailOf = ({ key, kind, partOf }: UsedField): string =>
   partOf ?? (isAddressKind(kind) ? DEFAULT_ADDRESS : key);
 

@@ -33,6 +33,7 @@ import {
 import { realWorld } from "../issue-2557/real-world";
 import { HEADER, knownPeople } from "../issue-2561/people";
 import { identifyingCells } from "./identifying-cells";
+import { problemRowScenarios } from "./problem-row-scenarios";
 import { remappingScenarios } from "./remapping-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -93,6 +94,7 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
   }, 60_000);
 
   downloadScenarios(async () => await realWorld(db));
+  problemRowScenarios(async () => await realWorld(db));
   identifyingCells(async () => await realWorld(db));
   remappingScenarios(async () => await realWorld(db));
 

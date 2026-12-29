@@ -1,4 +1,8 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import {
+  CORRECTION_WORDS,
+  rowsDownload,
+} from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect, useRef, useState } from "react";
 import { downloadRows, refusalOf } from "./import-api";
@@ -79,20 +83,18 @@ export function DownloadRows({
         disabled={busy}
         onClick={begin}
       >
-        {busy
-          ? "Preparing download…"
-          : `Download ${count.toLocaleString("en-US")} ${count === 1 ? "row" : "rows"}`}
+        {busy ? CORRECTION_WORDS.preparingDownload : rowsDownload(count)}
       </Button>
       <p className="text-sm text-muted-foreground">
         {group
-          ? "Only rows in this group."
-          : "Includes rows that need fixing, were left out or are held for review."}{" "}
-        The spreadsheet contains only file values and a reason for each row.
+          ? CORRECTION_WORDS.onlyThisGroup
+          : CORRECTION_WORDS.everyDownloadGroup}{" "}
+        {CORRECTION_WORDS.downloadHolds}
       </p>
       {problem ? (
         <Notice
-          title={refusal?.error ?? "The rows couldn’t be downloaded."}
-          nextStep={refusal?.nextStep ?? "Try the download again."}
+          title={refusal?.error ?? CORRECTION_WORDS.notDownloaded}
+          nextStep={refusal?.nextStep ?? CORRECTION_WORDS.downloadAgain}
         />
       ) : null}
     </div>

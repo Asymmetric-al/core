@@ -796,7 +796,7 @@ async function* correctedRows(
         }
 
         const unchanged = (column: number) =>
-          !applied.some((edit) => edit.column === column);
+          (cells[column - 1] ?? "") === (row.cells[column - 1] ?? "");
 
         rows.push({
           ...row,

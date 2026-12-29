@@ -80,7 +80,7 @@ function commandsIn(file: string, text: string): readonly string[] {
       (ts.isPropertyAssignment(node) &&
         !(
           file ===
-            "apps/admin/features/data-tools/import-page/problem-grid.tsx" &&
+            "apps/admin/features/data-tools/import-page/problem-cells.tsx" &&
           node.name.getText() === "enableRowDelete" &&
           node.initializer.kind === ts.SyntaxKind.FalseKeyword
         ) &&
@@ -162,7 +162,7 @@ describe("#2569 what an import can't do", () => {
 
     expect(
       refusedIn(
-        "apps/admin/features/data-tools/import-page/problem-grid.tsx",
+        "apps/admin/features/data-tools/import-page/problem-cells.tsx",
         "const config = {enableRowDelete:true}",
       ),
     ).toEqual(["enableRowDelete"]);

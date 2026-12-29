@@ -8460,6 +8460,7 @@ export type Database = {
           created_at: string;
           created_by: string;
           edited_plan_revision: number | null;
+          edits_set_aside_revision: number | null;
           environment: string;
           failed_start_token: number | null;
           file_bytes: number | null;
@@ -8532,6 +8533,7 @@ export type Database = {
           created_at?: string;
           created_by: string;
           edited_plan_revision?: number | null;
+          edits_set_aside_revision?: number | null;
           environment: string;
           failed_start_token?: number | null;
           file_bytes?: number | null;
@@ -8603,6 +8605,7 @@ export type Database = {
           created_at?: string;
           created_by?: string;
           edited_plan_revision?: number | null;
+          edits_set_aside_revision?: number | null;
           environment?: string;
           failed_start_token?: number | null;
           file_bytes?: number | null;

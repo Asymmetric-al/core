@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 
 import { importProfiles } from "@asym/lib/import/profiles";
-import { assertPlanCurrent } from "@asym/lib/import/text";
 import type { ImportPlanRow } from "@asym/lib/import/text";
 import { NonRetriableError } from "inngest";
 import { z } from "zod";
@@ -62,7 +61,7 @@ import type { GroupedRow } from "./plan-groups";
 import { changesToMake, restrictionsOf } from "./row-writes";
 import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
-import { currentStoredPlan, storedPlan } from "./stored-plan";
+import { editedStoredPlan, storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
@@ -525,7 +524,7 @@ async function stageFile(
   const original =
     source.edit_source === null
       ? undefined
-      : currentStoredPlan(source.edit_source);
+      : editedStoredPlan(source.edit_source);
 
   const replacement =
     original !== undefined && original.sourceRef !== source.file_id;
@@ -559,15 +558,6 @@ async function stageFile(
   }
 
   const { plan, rows } = planned.value;
-
-  if (
-    original &&
-    !replacement &&
-    (!assertPlanCurrent(original, plan).ok ||
-      original.rowCount !== plan.rowCount)
-  ) {
-    return { stopped: "check_out_of_date" };
-  }
 
   await keep();
 

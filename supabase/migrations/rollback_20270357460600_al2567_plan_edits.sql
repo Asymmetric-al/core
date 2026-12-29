@@ -1420,9 +1420,9 @@ DROP TABLE public.imports_migration_plan_edit_values;
 DROP TABLE public.imports_migration_plan_edits;
 DROP FUNCTION private.require_import_edit_values();
 DROP FUNCTION private.guard_import_plan_edit();
-ALTER TABLE public.imports_migration_imports DROP COLUMN edited_plan_revision;
+ALTER TABLE public.imports_migration_imports DROP COLUMN edited_plan_revision, DROP COLUMN edits_set_aside_revision;
 DELETE FROM public.field_policies
  WHERE record_type IN ('imports_migration_plan_edits','imports_migration_plan_edit_values')
-    OR (record_type = 'imports_migration_imports' AND field_key = 'edited_plan_revision');
+    OR (record_type = 'imports_migration_imports' AND field_key IN ('edited_plan_revision', 'edits_set_aside_revision'));
 NOTIFY pgrst, 'reload schema';
 COMMIT;

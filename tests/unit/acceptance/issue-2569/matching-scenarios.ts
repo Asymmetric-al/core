@@ -2204,6 +2204,43 @@ export function describeMatching(
           }),
         ).resolves.toEqual({ outcome: "refused", code: "import_not_found" });
       });
+
+      it("hides an unavailable restriction in every person's change preview", async () => {
+        const { s, known } = opened();
+        known.add("Cy", "cy@example.org");
+        known.add("Cyrus", "cy@example.org");
+        s.offer([
+          ...FIELDS,
+          {
+            key: "no_mail",
+            label: "No mail",
+            kind: "restriction",
+            cardinality: "single",
+            required: false,
+          },
+        ]);
+
+        const { id } = await toReview(
+          s,
+          "First name,Last Name,Email,Donor ID,No mail\nCy,Lind,cy@example.org,,yes",
+          1,
+          [...COLUMNS, { column: 5, field: "no_mail" }],
+          SOURCE,
+        );
+
+        const wanted = { group: "needs_decision" };
+        const visible = { changes: [{ label: "No mail", inYourFile: "yes" }] };
+        await expect(rowsIn(s, id, wanted)).resolves.toMatchObject([
+          { ...visible, matches: [visible, visible] },
+        ]);
+
+        s.answers.mayEdit = (field) => field !== "no_mail";
+        const rows = await rowsIn(s, id, wanted);
+        expect(rows).toMatchObject([
+          { changes: [], matches: [{ changes: [] }, { changes: [] }] },
+        ]);
+        expect(JSON.stringify(rows)).not.toContain("yes");
+      });
     });
   });
 }

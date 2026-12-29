@@ -222,6 +222,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
   totalSize,
   headerHeight,
   rowHeight,
+  isVirtual,
   rows,
   virtualRows,
   selectedRows,
@@ -234,6 +235,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
   totalSize: number;
   headerHeight: number;
   rowHeight: number;
+  isVirtual: boolean;
   rows: Row<TData>[];
   virtualRows: VirtualGridRow[];
   selectedRows: Set<number>;
@@ -276,7 +278,10 @@ function DataGridViewport<TData extends Record<string, unknown>>({
           )}
         </div>
 
-        <div className="relative" style={{ height: `${totalSize}px` }}>
+        <div
+          className="relative"
+          style={isVirtual ? { height: `${totalSize}px` } : undefined}
+        >
           {virtualRows.map((virtualRow) => {
             const row = rows[virtualRow.index];
 
@@ -289,14 +294,19 @@ function DataGridViewport<TData extends Record<string, unknown>>({
                 key={row.id}
                 role="row"
                 className={cn(
-                  "absolute top-0 left-0 flex border-b w-full",
+                  "flex border-b w-full",
+                  isVirtual && "absolute top-0 left-0",
                   "hover:bg-muted/20 transition-colors",
                   selectedRows.has(virtualRow.index) && "bg-primary/5",
                 )}
-                style={{
-                  height: rowHeight,
-                  transform: `translateY(${virtualRow.start}px)`,
-                }}
+                style={
+                  isVirtual
+                    ? {
+                        height: rowHeight,
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }
+                    : { minHeight: rowHeight }
+                }
               >
                 {row.getVisibleCells().map((cell) => (
                   <div
@@ -1011,6 +1021,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
         totalSize={totalVirtualSize}
         headerHeight={headerHeight}
         rowHeight={resolvedVirtualization.estimateSize}
+        isVirtual={isEnabled}
         rows={rows}
         virtualRows={virtualRows}
         selectedRows={selectedRows}

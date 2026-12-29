@@ -1,9 +1,17 @@
+import { doubtOf } from "@asym/lib/import/cells";
 import { writeWorkbook } from "@asym/lib/xlsx";
 import { z } from "zod";
 
 import type { ImportReview } from "../../identity/tenant-guard";
 import type { ImportMapping, ImportRecord } from "./import-records";
+import {
+  columnName,
+  GROUP_WORDS,
+  leftOutOfDownload,
+  problemWords,
+} from "./import-words";
 import { createReviewRecords, ROWS_AT_ONCE } from "./review-records";
+import type { ReviewRow, RowsWanted } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { identifier } from "./telemetry";
@@ -11,11 +19,107 @@ import type { ImportsOperationContext } from "./with-imports-operation";
 
 const groups = ["needs_fixing", "left_out", "held"] as const;
 
-const reasons = {
-  needs_fixing: "Needs fixing",
-  left_out: "Left out",
-  held: "Held for review",
-};
+const LONGEST_CELL = 32_767;
+
+const fitsCell = (value: string) =>
+  value.length <= LONGEST_CELL && !/\p{Surrogate}/u.test(value);
+
+function reasonFor(
+  { group, problems }: ReviewRow,
+  headings: ReadonlyMap<number, string>,
+  missing: readonly number[],
+) {
+  const headingOf = (column: number) =>
+    headings.get(column) ?? columnName(column);
+
+  const reasons = new Set(
+    missing.map((column) => leftOutOfDownload(headingOf(column))),
+  );
+
+  if (group !== "needs_fixing" || problems.length === 0) {
+    reasons.add(GROUP_WORDS[group]);
+  } else {
+    for (const problem of [...problems].sort((a, b) => a.column - b.column)) {
+      const heading = headingOf(problem.column);
+      reasons.add(`${heading}: ${problemWords(problem, heading).happened}`);
+    }
+  }
+
+  let written = "";
+
+  for (const reason of reasons) {
+    const next = written === "" ? reason : `${written} ${reason}`;
+
+    if (next.length > LONGEST_CELL) {
+      break;
+    }
+
+    written = next;
+  }
+
+  return written === "" ? GROUP_WORDS[group] : written;
+}
+
+const cellsOf = (row: ReviewRow) => row.file_cells ?? row.cells;
+
+async function columnsBeyond(
+  records: ReturnType<typeof createReviewRecords>,
+  wanted: Pick<RowsWanted, "importId" | "planRevision">,
+  selected: readonly (typeof groups)[number][],
+  headings: ReadonlyMap<number, string>,
+  check: () => Promise<Refused | undefined>,
+  signal?: AbortSignal,
+) {
+  const beyond = new Set<number>();
+
+  for (const group of selected) {
+    let afterRow = 0;
+
+    for (;;) {
+      signal?.throwIfAborted();
+
+      const refused = await check();
+
+      if (refused) {
+        return refused;
+      }
+
+      const page = await records.readRows({
+        ...wanted,
+        group,
+        problem: "extra_cell",
+        afterRow,
+        limit: ROWS_AT_ONCE,
+      });
+
+      if (page.outcome === "refused") {
+        return page;
+      }
+
+      for (const row of page.rows) {
+        for (const { column } of cellsOf(row)) {
+          if (!headings.has(column)) {
+            beyond.add(column);
+          }
+        }
+      }
+
+      const last = page.rows.at(-1);
+
+      if (last === undefined || page.rows.length < ROWS_AT_ONCE) {
+        break;
+      }
+
+      if (last.row <= afterRow) {
+        return refuse("changed_elsewhere");
+      }
+
+      afterRow = last.row;
+    }
+  }
+
+  return [...beyond].sort((a, b) => a - b);
+}
 
 export const downloadSchema = z.strictObject({
   importId: z.guid(),
@@ -32,6 +136,7 @@ export async function streamFileRows(
   record: ImportRecord,
   mapping: ImportMapping | null,
   request: z.output<typeof downloadSchema>,
+  hidden: ReadonlySet<number>,
   audit: ImportsOperationContext["audit"],
   check: () => Promise<Refused | undefined>,
   signal?: AbortSignal,
@@ -57,7 +162,37 @@ export async function streamFileRows(
   }
 
   const records = createReviewRecords(review, record.tenantId);
-  const columns = mapping.columns;
+  const { columns } = mapping;
+
+  const headings = new Map(
+    columns.map(({ column, header }) => [
+      column,
+      hidden.has(column) || !fitsCell(header) ? columnName(column) : header,
+    ]),
+  );
+
+  const withheld = new Set(
+    columns.flatMap(({ column, refused, found, rules }) =>
+      hidden.has(column) || refused || (found && doubtOf(found, rules))
+        ? [column]
+        : [],
+    ),
+  );
+
+  const more = await columnsBeyond(
+    records,
+    { importId, planRevision },
+    selected.filter((group) => group !== "held"),
+    headings,
+    check,
+    signal,
+  );
+
+  if ("outcome" in more) {
+    return more;
+  }
+
+  const beyond: readonly number[] = more;
 
   async function* rows() {
     for (const group of selected) {
@@ -95,18 +230,24 @@ export async function streamFileRows(
 
           afterRow = item.row;
 
+          const cells = cellsOf(item).filter(
+            ({ column }) => !withheld.has(column),
+          );
+
           const values = new Map(
-            (item.file_cells ?? item.cells).map((cell) => [
-              cell.column,
-              cell.value,
-            ]),
+            cells.flatMap(({ column, value }) =>
+              fitsCell(value) ? [[column, value] as const] : [],
+            ),
+          );
+
+          const missing = cells.flatMap(({ column, value }) =>
+            fitsCell(value) ? [] : [column],
           );
 
           yield [
-            ...columns.map(({ column, refused, found }) =>
-              refused || found?.doubt ? "" : (values.get(column) ?? ""),
-            ),
-            reasons[group],
+            ...columns.map(({ column }) => values.get(column) ?? ""),
+            ...beyond.map((column) => values.get(column) ?? ""),
+            reasonFor(item, headings, missing),
           ];
           remaining -= 1;
         }
@@ -118,7 +259,10 @@ export async function streamFileRows(
     {
       name: "Import rows",
       columns: [
-        ...columns.map(({ header }) => ({ header })),
+        ...columns.map(({ column }) => ({
+          header: headings.get(column) ?? columnName(column),
+        })),
+        ...beyond.map((column) => ({ header: columnName(column) })),
         { header: "Reason" },
       ],
       rows: rows(),

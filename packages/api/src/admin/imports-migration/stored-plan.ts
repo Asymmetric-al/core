@@ -84,6 +84,14 @@ export const storedPlan = (
     use,
   });
 
+const editedPlanSchema = z.object({
+  sourceRef: z.string(),
+  sourceDigest: z.string(),
+});
+
+export const editedStoredPlan = (content: string) =>
+  editedPlanSchema.safeParse(JSON.parse(content)).data;
+
 export const currentStoredPlan = (
   content: string,
 ): ImportStagedPlan | undefined =>

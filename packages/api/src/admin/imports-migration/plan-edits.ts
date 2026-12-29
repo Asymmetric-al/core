@@ -1,5 +1,5 @@
 import type { Json } from "@asym/database/types";
-import { holdsIdentifier } from "@asym/lib/import/cells";
+import { doubtOf, holdsIdentifier } from "@asym/lib/import/cells";
 import { importProfiles } from "@asym/lib/import/profiles";
 import { z } from "zod";
 
@@ -89,10 +89,11 @@ const allowed = (mapping: ImportMapping | null, column: number) =>
       item.column === column &&
       item.field !== null &&
       item.refused === undefined &&
-      (item.found === undefined || item.found.doubt === null),
+      (item.found === undefined ||
+        doubtOf(item.found, item.rules) === undefined),
   ) === true;
 
-const maximumBytes = 8 * 1024 * 1024;
+const maximumBytes = 8_388_608;
 
 function substitute(
   seen: string,
@@ -233,6 +234,7 @@ export async function editProblemRows(
   record: ImportRecord,
   mapping: ImportMapping | null,
   request: Request,
+  closedColumns: () => Promise<ReadonlySet<number>>,
   checkPrepare: CheckPrepare,
   signal?: AbortSignal,
 ): Promise<EditResult> {
@@ -243,11 +245,14 @@ export async function editProblemRows(
     return refuse("request_refused");
   }
 
-  if (
-    (action === "fix" || action === "replace") &&
-    !allowed(mapping, request.column)
-  ) {
-    return refuse("request_refused");
+  if (action === "fix" || action === "replace") {
+    if (!allowed(mapping, request.column)) {
+      return refuse("request_refused");
+    }
+
+    if ((await closedColumns()).has(request.column)) {
+      return refuse("access_refused");
+    }
   }
 
   let changes: Json;

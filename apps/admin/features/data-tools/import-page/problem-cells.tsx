@@ -1,4 +1,18 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import {
+  cellName,
+  cellsWillChange,
+  changedByColleague,
+  columnChoice,
+  CORRECTION_WORDS,
+  leaveOutAlike,
+  leaveOutRow,
+  replaceIn,
+  REVIEW_WORDS,
+  rowDetails,
+  rowsNowLeftOut,
+  tooManyToReplace,
+} from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -32,18 +46,18 @@ type Replace = Extract<RowEdit, { action: "replace" }>;
 
 function savedWords(action: RowEdit["action"], count: number) {
   if (action === "fix" || action === "replace") {
-    return "Fix saved. Check the rows again when you finish.";
+    return CORRECTION_WORDS.fixSaved;
   }
 
   if (action === "undo") {
-    return "Last fix undone.";
+    return CORRECTION_WORDS.fixUndone;
   }
 
   if (action === "restore") {
-    return "Row put back.";
+    return CORRECTION_WORDS.putBack;
   }
 
-  return count === 1 ? "One row left out." : `${count} rows left out.`;
+  return rowsNowLeftOut(count);
 }
 
 export function useRowEdits({
@@ -155,8 +169,8 @@ export function useRowEdits({
             });
             announce(
               result.overBudget
-                ? `${result.changed} cells match. Narrow the search to save this change.`
-                : `${result.changed} cells will change.`,
+                ? tooManyToReplace(result.changed)
+                : cellsWillChange(result.changed),
             );
 
             return result;
@@ -221,16 +235,16 @@ export function useRowEdits({
       {done ? <p className="text-sm font-medium">{done.said}</p> : null}
       {waiting && !change.isPending ? (
         <Notice
-          title="Your change was saved."
-          nextStep="Refresh to see the latest rows."
+          title={CORRECTION_WORDS.changeSaved}
+          nextStep={CORRECTION_WORDS.seeLatest}
         >
           <TryAgain query={{ refetch: refresh }} />
         </Notice>
       ) : null}
       {time ? (
         <Notice
-          title={`A colleague changed this import at ${new Date(time).toLocaleString()}.`}
-          nextStep="Check the latest rows before trying again."
+          title={changedByColleague(new Date(time).toLocaleString())}
+          nextStep={CORRECTION_WORDS.checkLatest}
         >
           <TryAgain query={{ refetch: refresh }} />
         </Notice>
@@ -275,7 +289,7 @@ export function useRowEdits({
           variant="outline"
           onClick={() => send({ action: "undo", undoOperationId: undo })}
         >
-          Undo last fix
+          {CORRECTION_WORDS.undoLast}
         </Button>
       ) : null}
     </>
@@ -296,13 +310,15 @@ type Repair = NonNullable<ReviewRow["repairs"]>[number] & {
   problem: string;
 };
 
-function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
-  const names = new Map(
-    cells
-      .filter((cell) => cell.value !== null)
-      .map((cell) => [cell.column, cell.label]),
-  );
-
+function FindAndReplace({
+  names,
+  first,
+  edits,
+}: {
+  names: ReadonlyMap<number, string>;
+  first: number | undefined;
+  edits: Edits;
+}) {
   const [selected, setSelected] = useState<number>();
   const [find, setFind] = useState("");
   const [replacement, setReplacement] = useState("");
@@ -312,7 +328,7 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
   const column =
     selected !== undefined && names.has(selected)
       ? selected
-      : names.keys().next().value;
+      : (first ?? names.keys().next().value);
 
   if (column === undefined) {
     return null;
@@ -337,22 +353,24 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
 
   const items = [...names].map(([value, label]) => ({
     value,
-    label: `${label} (column ${value})`,
+    label: columnChoice(label, value),
   }));
 
   return (
     <div
       role="group"
-      aria-label="Find and replace"
+      aria-label={CORRECTION_WORDS.findAndReplace}
       className="flex min-w-0 flex-col gap-3 rounded-xl border p-3"
     >
-      <p className="text-sm font-medium">Find and replace</p>
+      <p className="text-sm font-medium">{CORRECTION_WORDS.findAndReplace}</p>
       <p className="text-sm text-muted-foreground">
-        Search all problem cells in one column, including other pages.
+        {CORRECTION_WORDS.findWhere}
       </p>
       <div className="grid min-w-0 gap-3 sm:grid-cols-3">
         <div className="flex min-w-0 flex-col gap-2">
-          <FieldLabel htmlFor="repair-column">Column</FieldLabel>
+          <FieldLabel htmlFor="repair-column">
+            {CORRECTION_WORDS.column}
+          </FieldLabel>
           <Select
             items={items}
             value={column}
@@ -371,7 +389,7 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
           </Select>
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          <FieldLabel htmlFor="find-cell">Find</FieldLabel>
+          <FieldLabel htmlFor="find-cell">{CORRECTION_WORDS.find}</FieldLabel>
           <Input
             id="find-cell"
             value={find}
@@ -379,7 +397,9 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
           />
         </div>
         <div className="flex min-w-0 flex-col gap-2">
-          <FieldLabel htmlFor="replacement-cell">Replace with</FieldLabel>
+          <FieldLabel htmlFor="replacement-cell">
+            {CORRECTION_WORDS.replaceWith}
+          </FieldLabel>
           <Input
             id="replacement-cell"
             value={replacement}
@@ -390,11 +410,11 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
       <div className="flex flex-wrap items-center gap-3">
         <FieldLabel>
           <Checkbox checked={whole} onCheckedChange={setWhole} />
-          Whole cell
+          {CORRECTION_WORDS.wholeCell}
         </FieldLabel>
         <FieldLabel>
           <Checkbox checked={matchCase} onCheckedChange={setMatchCase} />
-          Match case
+          {CORRECTION_WORDS.matchCase}
         </FieldLabel>
         {count === undefined ? (
           <Button
@@ -403,15 +423,14 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
             variant="outline"
             onClick={() => edits.send(request)}
           >
-            Count changes
+            {CORRECTION_WORDS.countChanges}
           </Button>
         ) : null}
-        {count === 0 ? <p className="text-sm">No cells would change.</p> : null}
+        {count === 0 ? (
+          <p className="text-sm">{CORRECTION_WORDS.noChanges}</p>
+        ) : null}
         {hasChanges && edits.preview?.overBudget ? (
-          <p>
-            {count} cells match. This change is too large to save at once.
-            Narrow the search or split the file.
-          </p>
+          <p>{tooManyToReplace(count ?? 0)}</p>
         ) : null}
         {hasChanges && !edits.preview?.overBudget ? (
           <Button
@@ -419,7 +438,7 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
             disabled={edits.busy}
             onClick={() => edits.send({ ...request, preview: false })}
           >
-            Replace in {count} {count === 1 ? "cell" : "cells"}
+            {replaceIn(count ?? 0)}
           </Button>
         ) : null}
       </div>
@@ -428,9 +447,11 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
 }
 
 export function ProblemGrid({
+  names,
   rows,
   edits,
 }: {
+  names: ReadonlyMap<number, string>;
   rows: readonly ReviewRow[];
   edits: Edits;
 }) {
@@ -445,29 +466,29 @@ export function ProblemGrid({
   const columns: DataGridColumn<Repair>[] = [
     {
       id: "row",
-      header: "Row",
+      header: CORRECTION_WORDS.row,
       accessorKey: "row",
       editable: false,
       width: 72,
     },
     {
       id: "label",
-      header: "Column",
+      header: CORRECTION_WORDS.column,
       accessorKey: "label",
       editable: false,
       width: 144,
     },
     {
       id: "value",
-      header: "Value in your file",
+      header: CORRECTION_WORDS.valueInFile,
       accessorKey: "value",
       width: 218,
-      cellLabel: (cell) => `${cell.label}, row ${cell.row}`,
+      cellLabel: (cell) => cellName(cell.label, cell.row),
       canEdit: (cell) => cell.value !== null && !edits.busy,
     },
     {
       id: "problem",
-      header: "Problem",
+      header: REVIEW_WORDS.problem,
       accessorKey: "problem",
       editable: false,
       width: 350,
@@ -479,7 +500,7 @@ export function ProblemGrid({
     },
     {
       id: "exclude",
-      header: "Leave out",
+      header: CORRECTION_WORDS.leaveOut,
       accessorKey: "row",
       editable: false,
       width: 270,
@@ -492,14 +513,14 @@ export function ProblemGrid({
             disabled={edits.busy}
             onClick={() => edits.send({ action: "exclude", row: cell.row })}
           >
-            Leave out row {cell.row}
+            {leaveOutRow(cell.row)}
           </Button>
           <Button
             type="button"
             size="sm"
             variant="ghost"
             disabled={edits.busy}
-            aria-label={`All like this. Leave out all rows with this problem in ${cell.label}, column ${cell.column}`}
+            aria-label={leaveOutAlike(cell.label, cell.column)}
             onClick={() =>
               edits.send({
                 action: "excludeGroup",
@@ -508,7 +529,7 @@ export function ProblemGrid({
               })
             }
           >
-            All like this
+            {CORRECTION_WORDS.allLikeThis}
           </Button>
         </div>
       ),
@@ -517,19 +538,23 @@ export function ProblemGrid({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <FindAndReplace cells={cells} edits={edits} />
+      <FindAndReplace
+        names={names}
+        first={
+          cells.find(({ column, value }) => value !== null && names.has(column))
+            ?.column
+        }
+        edits={edits}
+      />
       <p className="text-sm text-muted-foreground">
-        Press Enter on a value to edit it. Press Enter to save or Escape to
-        cancel. “All like this” leaves out every row with that problem in the
-        same column. Open a row’s details below the grid to check the other
-        values and see how to fix it.
+        {CORRECTION_WORDS.gridHelp}
       </p>
       <DataGrid
         data={cells}
         columns={columns}
         className="min-w-0"
         config={{
-          label: "Problem cells",
+          label: CORRECTION_WORDS.problemCells,
           enableSelection: false,
           enableRowDelete: false,
           enableRowAdd: false,
@@ -568,7 +593,7 @@ export function ProblemGrid({
         {rows.map((row) => (
           <details key={row.row} className="rounded-xl border p-3">
             <summary className="cursor-pointer font-medium">
-              Row {row.row} details
+              {rowDetails(row.row)}
             </summary>
             <div className="mt-2 flex flex-col gap-2">
               {row.problems.map(({ label, happened, nextStep }, i) => (
