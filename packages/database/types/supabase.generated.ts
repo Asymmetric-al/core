@@ -8497,6 +8497,7 @@ export type Database = {
           not_filled_in_count: number;
           not_written_count: number;
           part_saved: boolean;
+          partly_saved_count: number;
           plan_revision: number | null;
           plan_sha256: string | null;
           plan_started_at: string | null;
@@ -8571,6 +8572,7 @@ export type Database = {
           not_filled_in_count?: number;
           not_written_count?: number;
           part_saved?: boolean;
+          partly_saved_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
           plan_started_at?: string | null;
@@ -8644,6 +8646,7 @@ export type Database = {
           not_filled_in_count?: number;
           not_written_count?: number;
           part_saved?: boolean;
+          partly_saved_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
           plan_started_at?: string | null;
@@ -26313,7 +26316,8 @@ export type Database = {
           p_expected_tenant_id: string;
           p_fencing_token: number | null;
           p_is_sure: boolean | null;
-          p_wrote_part: boolean | null;
+          p_part_rows: number | null;
+          p_unsure_rows: number | null;
         };
         Returns: Json;
       };

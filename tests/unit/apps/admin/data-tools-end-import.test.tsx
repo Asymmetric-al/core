@@ -162,7 +162,8 @@ describe("#2576 ending an import from its page", () => {
         rowsUnsure: true,
         summary: [
           { code: "added", label: "Added", count: 40 },
-          { code: "no_result", label: "No result", count: 60 },
+          { code: "partly_saved", label: "Partly saved", count: 1 },
+          { code: "no_result", label: "No result", count: 59 },
           { code: "not_reached", label: "Not reached", count: 50 },
         ],
         reversalDeadline: "4 Dec 2026, 10:42 Indochina Time",
@@ -171,16 +172,22 @@ describe("#2576 ending an import from its page", () => {
     await openReview(server);
     const results = screen.getByRole("region", { name: "Results" });
     expect(results.textContent).toContain("Not reached50");
-    expect(results.textContent).toContain("No result60");
-    expect(
-      screen
-        .getByText("No result")
-        .closest('[data-slot="metric-card"]')
-        ?.getAttribute("data-tone"),
-    ).toBe("attention");
+    expect(results.textContent).toContain("Partly saved1");
+    expect(results.textContent).toContain("No result59");
+
+    for (const label of ["Partly saved", "No result"]) {
+      expect(
+        screen
+          .getByText(label)
+          .closest('[data-slot="metric-card"]')
+          ?.getAttribute("data-tone"),
+        label,
+      ).toBe("attention");
+    }
+
     expect(
       screen.getByText(
-        "You can reverse this import until 4 Dec 2026, 10:42 Indochina Time",
+        "You can reverse this import until 4 Dec 2026, 10:42 Indochina Time.",
       ),
     ).toBeDefined();
   });

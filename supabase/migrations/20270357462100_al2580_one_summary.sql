@@ -1,11 +1,26 @@
--- AL-2580. Keep the count of unanswered writes when saving ends. Both reads use
--- the same import counters and finish instant, including after run staging is gone.
--- Lock order is unchanged: request, lease, organization, assignment, own import,
--- advisory lock. The finish trigger only reads the current batch under that lock.
--- ADD COLUMN takes ACCESS EXCLUSIVE on imports. Field policies take ROW EXCLUSIVE.
--- Recovery. A second run stops at ADD COLUMN no_result_count (42701). After commit this is true:
--- SELECT to_regprocedure('tenant_guard.import_results(public.imports_migration_imports)') IS NOT NULL;
--- Down: rollback_20270357462100_al2580_one_summary.sql before any unanswered writes are retained.
+-- EXPAND-EXCEPTION: settle_import_stop is dropped and made again in both schemas with the rows it counted in place of one flag, so that no way stays open that ends an import without them. The running release can't reach the old one: no kind of import is switched on for any organization and People import has no live owner (LIVE_IMPORT_OWNERS), so no import can be stopping. The REVOKEs clear default grants of the functions this file creates. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-2580
+-- AL-2580. The page and the list read one summary of the results: the same counters, the
+-- same finish time and the same reversal deadline, also after the staged rows are gone.
+--
+-- 1. no_result_count: rows of the last batch for which nobody can say whether they were written.
+--    partly_saved_count: rows without an outcome of which a part was saved.
+--    Every other row that was to be written and has no outcome was not reached.
+-- 2. settle_import_stop takes both numbers from the look-up, which knows them for each row.
+--    give_up_running_import counts the whole open batch, because its look-up failed.
+--    Both hand them to end_import in the import's row, and end_import to the trigger
+--    imports_migration_imports_retain_open_rows. It runs after imports_migration_imports_guard,
+--    which refuses every direct change of the two columns after Confirm.
+-- 3. read_data_imports works the results out for the rows of the page it shows. No filter
+--    and no order needs them.
+--
+-- Lock order is unchanged: request, lease, organization, assignment, own import, advisory lock.
+-- ADD COLUMN and ADD CONSTRAINT take ACCESS EXCLUSIVE on the imports until COMMIT. Both columns
+-- start at 0, so every stored row meets the constraint. Field policies take ROW EXCLUSIVE.
+--
+-- Recovery. A second run stops at ADD COLUMN no_result_count (42701) and changes nothing.
+-- This file has committed when this read-only check is true:
+--   SELECT to_regprocedure('tenant_guard.import_results(public.imports_migration_imports)') IS NOT NULL;
+-- Down: rollback_20270357462100_al2580_one_summary.sql, only while neither number is kept.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -13,22 +28,24 @@ SET LOCAL search_path = '';
 
 ALTER TABLE public.imports_migration_imports
   ADD COLUMN no_result_count integer NOT NULL DEFAULT 0,
-  ADD CONSTRAINT imports_migration_no_result_count CHECK (
-    no_result_count = 0 OR (
-      no_result_count > 0 AND finished_at IS NOT NULL
-      AND no_result_count <= coalesce(new_count, 0) + coalesce(update_count, 0)
-        - written_count - not_written_count - filled_in_count - not_filled_in_count - kept_outcome_count
-    )
-  ) NOT VALID;
+  ADD COLUMN partly_saved_count integer NOT NULL DEFAULT 0,
+  ADD CONSTRAINT imports_migration_imports_open_rows_check CHECK (
+    no_result_count >= 0 AND partly_saved_count >= 0
+    AND (no_result_count + partly_saved_count = 0 OR (
+      finished_at IS NOT NULL
+      AND no_result_count + partly_saved_count <= coalesce(new_count, 0) + coalesce(update_count, 0)
+        - written_count - not_written_count - filled_in_count - not_filled_in_count - kept_outcome_count))
+  );
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT 'imports_migration_imports', 'no_result_count', s.surface, false, false, false,
+SELECT 'imports_migration_imports', f.field_key, s.surface, false, false, false,
        'internal'::public.field_sensitivity_category
-  FROM pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS s (surface)
+  FROM pg_catalog.unnest(ARRAY['no_result_count', 'partly_saved_count']) AS f (field_key)
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS s (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
-CREATE OR REPLACE FUNCTION tenant_guard.import_unknown_count(p_import public.imports_migration_imports)
+CREATE FUNCTION tenant_guard.import_unknown_count(p_import public.imports_migration_imports)
  RETURNS integer
  LANGUAGE sql
  STABLE
@@ -67,28 +84,32 @@ AS $function$
   SELECT tenant_guard.import_unknown_count(p_import) > 0;
 $function$;
 
--- Run after imports_migration_imports_guard. The guard rejects direct changes to
--- this counter after Confirm. A sure lookup can rewind handed_out_to, so use
--- the original batch when the owner saved only part of a row.
-CREATE FUNCTION private.retain_import_unknown_count()
+-- end_import names the import and its two numbers for its own update only.
+CREATE FUNCTION private.retain_import_open_rows()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
+DECLARE
+  v_open jsonb := NULLIF(pg_catalog.current_setting('app.import_open_rows', true), '')::jsonb;
 BEGIN
-  IF NEW.importing_stopped = 'write_not_confirmed' OR NEW.part_saved THEN
-    NEW.no_result_count := tenant_guard.import_unknown_count(OLD);
+  IF v_open ->> 'import_id' = NEW.id::text THEN
+    NEW.no_result_count := (v_open ->> 'no_result')::integer;
+    NEW.partly_saved_count := (v_open ->> 'partly_saved')::integer;
   END IF;
+
   RETURN NEW;
 END;
 $$;
-ALTER FUNCTION private.retain_import_unknown_count() OWNER TO postgres;
-REVOKE ALL ON FUNCTION private.retain_import_unknown_count() FROM PUBLIC, anon, authenticated, service_role;
+ALTER FUNCTION private.retain_import_open_rows() OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.retain_import_open_rows() FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE TRIGGER imports_migration_imports_retain_unknown
+CREATE TRIGGER imports_migration_imports_retain_open_rows
   BEFORE UPDATE ON public.imports_migration_imports
   FOR EACH ROW WHEN (OLD.finished_at IS NULL AND NEW.finished_at IS NOT NULL)
-  EXECUTE FUNCTION private.retain_import_unknown_count();
+  EXECUTE FUNCTION private.retain_import_open_rows();
+ALTER TABLE public.imports_migration_imports
+  ENABLE ALWAYS TRIGGER imports_migration_imports_retain_open_rows;
 
 CREATE FUNCTION tenant_guard.import_saved_part(p_import public.imports_migration_imports)
 RETURNS boolean
@@ -108,6 +129,8 @@ ALTER FUNCTION tenant_guard.import_saved_part(public.imports_migration_imports) 
 REVOKE ALL ON FUNCTION tenant_guard.import_saved_part(public.imports_migration_imports) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.import_saved_part(public.imports_migration_imports) TO tenant_guard;
 
+-- The caller gives no_result_count and partly_saved_count in p_import. A row read from an
+-- import that isn't finished has 0 in both.
 CREATE OR REPLACE FUNCTION tenant_guard.end_import(p_import public.imports_migration_imports, p_code text, p_handed_out_to integer, p_wrote_part boolean)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -117,6 +140,7 @@ DECLARE
   v_code text := coalesce(p_code, p_import.importing_stopped);
   v_part boolean;
   v_written boolean;
+  v_ended boolean;
   v_chunk integer;
   v_request uuid;
   v_next uuid;
@@ -125,6 +149,10 @@ BEGIN
     OR tenant_guard.import_saved_part(p_import);
   v_written := v_part
     OR p_import.written_count + p_import.filled_in_count + p_import.kept_saved_count > 0;
+
+  PERFORM pg_catalog.set_config('app.import_open_rows', pg_catalog.jsonb_build_object(
+    'import_id', p_import.id, 'no_result', p_import.no_result_count,
+    'partly_saved', p_import.partly_saved_count)::text, true);
 
   UPDATE public.imports_migration_imports AS i
      SET status = CASE
@@ -145,8 +173,10 @@ BEGIN
      AND i.environment = p_import.environment
      AND i.id = p_import.id
      AND i.status IN ('waiting_to_start', 'importing', 'stopping');
+  v_ended := FOUND;
+  PERFORM pg_catalog.set_config('app.import_open_rows', '', true);
 
-  IF NOT FOUND THEN
+  IF NOT v_ended THEN
     RETURN NULL;
   END IF;
 
@@ -177,6 +207,154 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.give_up_running_import(p_import public.imports_migration_imports, OUT request_id uuid, OUT failure jsonb)
+ RETURNS record
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_unknown boolean;
+  v_code text;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  IF (p_import.status IN ('waiting_to_start', 'importing', 'stopping')) IS NOT TRUE
+     OR tenant_guard.import_has_open_request(p_import)
+     OR tenant_guard.import_is_being_written(p_import) THEN
+    RETURN;
+  END IF;
+
+  v_unknown := tenant_guard.import_has_unknown_rows(p_import);
+
+  IF p_import.look_up_requested OR NOT v_unknown THEN
+    v_code := CASE WHEN v_unknown THEN 'write_not_confirmed'
+                   WHEN p_import.status IN ('waiting_to_start', 'importing') THEN 'repeated_failure'
+                   ELSE p_import.importing_stopped END;
+    IF v_unknown THEN
+      p_import.no_result_count := tenant_guard.import_unknown_count(p_import);
+    END IF;
+    request_id := tenant_guard.end_import(p_import, v_code, p_import.handed_out_to, false);
+    IF v_code IN ('repeated_failure', 'write_not_confirmed') THEN
+      failure := pg_catalog.jsonb_build_object('import_id', p_import.id, 'code', v_code);
+    END IF;
+    RETURN;
+  END IF;
+
+  UPDATE public.imports_migration_imports AS i
+     SET status = 'stopping',
+         importing_stopped = coalesce(i.importing_stopped, 'repeated_failure'),
+         revision = i.revision + 1,
+         updated_at = pg_catalog.clock_timestamp()
+   WHERE i.tenant_id = p_import.tenant_id
+     AND i.environment = p_import.environment
+     AND i.id = p_import.id
+  RETURNING i.* INTO v_import;
+
+  request_id := tenant_guard.request_import_look_up(v_import);
+END;
+$function$;
+
+DROP FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, boolean);
+
+-- p_is_sure says that the look-up knows of every row whether it was written whole or not at all,
+-- or that a part of it was. p_unsure_rows are the rows nobody can say anything about.
+-- p_part_rows are the rows of which it saw a saved part, also when it can't say the rest.
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+DROP FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean);
+CREATE FUNCTION tenant_guard.settle_import_stop(p_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_is_sure boolean, p_unsure_rows integer, p_part_rows integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_open integer;
+  v_unknown boolean;
+  v_reason text;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  v_import := v_held.import;
+
+  IF v_held.outcome NOT IN ('held', 'authority_lost') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  IF v_import.status = 'stopping' THEN
+    v_from := ((v_held.lease).chunk_key::bigint - 1) * (v_held.lease).chunk_size;
+    v_open := tenant_guard.import_unknown_count(v_import);
+    v_unknown := v_open > 0;
+
+    IF v_import.writing_token IS NOT NULL THEN
+      RAISE EXCEPTION 'imports: close the batch before looking up writes' USING ERRCODE = '22023';
+    END IF;
+
+    IF p_is_sure IS TRUE AND v_unknown AND v_import.handed_out_to <> v_from + (v_held.lease).chunk_size THEN
+      RAISE EXCEPTION 'imports: the rows to look up are in another chunk' USING ERRCODE = '22023';
+    END IF;
+
+    IF (p_unsure_rows >= 0 AND p_part_rows >= 0
+        AND p_unsure_rows::bigint + p_part_rows <= v_open
+        AND CASE WHEN p_is_sure THEN p_unsure_rows = 0
+                 ELSE p_unsure_rows::bigint + p_part_rows > 0 END) IS NOT TRUE THEN
+      RAISE EXCEPTION 'imports: the counted rows do not fit the open batch' USING ERRCODE = '22023';
+    END IF;
+
+    v_import.no_result_count := p_unsure_rows;
+    v_import.partly_saved_count := p_part_rows;
+
+    PERFORM tenant_guard.end_import(
+      v_import,
+      CASE WHEN v_unknown AND p_is_sure IS NOT TRUE THEN 'write_not_confirmed' END,
+      CASE WHEN v_unknown AND p_is_sure IS TRUE THEN v_from::integer ELSE v_import.handed_out_to END,
+      p_part_rows > 0);
+  END IF;
+
+  SELECT i.importing_stopped
+    INTO v_reason
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_import.tenant_id
+     AND i.environment = v_import.environment
+     AND i.id = v_import.id;
+
+  RETURN pg_catalog.jsonb_build_object('outcome', 'settled', 'tenant_id', p_tenant_id, 'reason', v_reason,
+    'is_filing', tenant_guard.import_still_files_duplicates(p_tenant_id, v_import.id));
+END;
+$function$;
+REVOKE ALL ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, integer, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, integer, integer) TO service_role;
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION public.settle_import_stop(p_expected_tenant_id uuid, p_dispatch_request_id uuid, p_fencing_token bigint, p_is_sure boolean, p_unsure_rows integer, p_part_rows integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT r.tenant_id INTO v_tenant
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
+
+  IF v_tenant IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
+  END IF;
+
+  RETURN tenant_guard.settle_import_stop(v_tenant, p_dispatch_request_id, p_fencing_token, p_is_sure, p_unsure_rows, p_part_rows);
+END;
+$function$;
+ALTER FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, integer, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, integer, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, integer, integer) TO service_role;
+
 CREATE FUNCTION tenant_guard.import_results(i public.imports_migration_imports)
 RETURNS jsonb
 LANGUAGE sql
@@ -201,8 +379,9 @@ AS $$
       'left_out', coalesce(i.left_out_count, 0),
       'held', coalesce(i.held_count, 0),
       'waiting', CASE WHEN i.finished_at IS NULL THEN remaining ELSE 0 END,
+      'partly_saved', i.partly_saved_count,
       'no_result', i.no_result_count,
-      'not_reached', CASE WHEN i.finished_at IS NOT NULL THEN remaining - i.no_result_count ELSE 0 END)
+      'not_reached', CASE WHEN i.finished_at IS NOT NULL THEN remaining - i.partly_saved_count - i.no_result_count ELSE 0 END)
     END)
   FROM (SELECT coalesce(i.new_count, 0) + coalesce(i.update_count, 0)
                - i.written_count - i.not_written_count - i.filled_in_count
@@ -321,8 +500,7 @@ BEGIN
   WITH listed AS MATERIALIZED (
     SELECT i.id, i.kind, i.name, i.created_by, i.created_at, i.row_count,
            CASE WHEN i.status = 'ready_to_review' AND i.plan_revision IS NULL THEN 'checking_file'
-                ELSE i.status END AS status,
-           tenant_guard.import_results(i) AS results
+                ELSE i.status END AS status
       FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = v_ctx.tenant_id
        AND i.environment = private.imports_environment()
@@ -391,10 +569,14 @@ BEGIN
                         'status', p.status,
                         'started_by_name', s.name,
                         'created_at', p.created_at,
-                        'row_count', p.row_count) || p.results
+                        'row_count', p.row_count) || tenant_guard.import_results(i)
                       ORDER BY p.created_at DESC, p.id DESC), '[]'::jsonb)
                FROM shown AS p
-               JOIN starters AS s ON s.id = p.created_by))
+               JOIN starters AS s ON s.id = p.created_by
+               JOIN public.imports_migration_imports AS i
+                 ON i.tenant_id = v_ctx.tenant_id
+                AND i.environment = private.imports_environment()
+                AND i.id = p.id))
     INTO STRICT v_answer
     FROM asked AS a;
 

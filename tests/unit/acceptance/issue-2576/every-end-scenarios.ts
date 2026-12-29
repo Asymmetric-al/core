@@ -341,6 +341,171 @@ export function describeEveryEnd(
       all.box.events.push(...imports);
     };
 
+    describe("a batch that stops part way", () => {
+      const FULL = 100;
+      const REST = 50;
+
+      const withBatches = async (
+        all: Setting,
+        first: Readonly<Record<string, string>>,
+        next: Readonly<Record<string, string>>,
+      ) => {
+        const blank = { employer: "", no_mail: "", no_contact: "" };
+
+        const { file, columns } = csv([
+          { ...blank, ...first },
+          ...named("First", FULL - 1).map((name) => ({
+            ...blank,
+            first_name: name,
+          })),
+          { ...blank, ...next },
+          ...named("Next", REST - 1).map((name) => ({
+            ...blank,
+            first_name: name,
+          })),
+        ]);
+
+        const { id } = await toReview(all.s, file, 1, columns);
+        await confirmReview(all, id);
+        await run(all);
+
+        return id;
+      };
+
+      const dieAndStop = async (all: Setting, id: string) => {
+        await expect(run(all)).rejects.toThrow();
+        await press(all, id, "stop");
+        await takeUpAgain(all);
+        await drainAll(all);
+
+        return await resultsOf(all, id);
+      };
+
+      const noAdditions = ({ s }: Setting) => {
+        const answer = s.answers.next;
+
+        s.answers.next = (person) => {
+          if (person.origin.row > FULL + 1) {
+            throw new Error("The worker died");
+          }
+
+          return answer?.(person);
+        };
+      };
+
+      it("counts rows proved untouched as not reached after an earlier row was partly saved", async () => {
+        const all = setting();
+        all.people.know("Part");
+        noAdditions(all);
+        all.s.crm.hooks.answer = ({ port, request }) =>
+          port === "restrictPerson" && request.restriction === "no_contact"
+            ? { outcome: "refused", code: "restriction_not_saved" }
+            : undefined;
+
+        const id = await withBatches(
+          all,
+          { first_name: "Part", no_mail: "yes", no_contact: "yes" },
+          { first_name: "Next0" },
+        );
+
+        const { counts, deadline } = await dieAndStop(all, id);
+        expect(counts).toEqual({
+          added: FULL - 1,
+          not_added: 0,
+          not_filled_in: 1,
+          not_reached: REST,
+        });
+        expect(deadline).toBeTruthy();
+      });
+
+      it("counts one partly saved row apart from the untouched rows of its batch", async () => {
+        const all = setting();
+        const part = all.people.know("Part");
+        noAdditions(all);
+        all.s.crm.hooks.answer = ({ port }) => {
+          if (port === "fillInPerson") {
+            throw new Error("The worker died");
+          }
+        };
+
+        const id = await withBatches(
+          all,
+          { first_name: "First0" },
+          { first_name: "Part", employer: "Northside", no_mail: "yes" },
+        );
+
+        const { counts, deadline } = await dieAndStop(all, id);
+        expect(all.s.crm.personOf(part).restrictions).toContain("no_mail");
+        expect(counts).toEqual({
+          added: FULL,
+          not_added: 0,
+          partly_saved: 1,
+          not_reached: REST - 1,
+        });
+        expect(deadline).toBeTruthy();
+      });
+
+      it("counts only the row without an answer as no result", async () => {
+        const all = setting();
+        noAdditions(all);
+
+        const id = await withBatches(
+          all,
+          { first_name: "First0" },
+          { first_name: "Next0" },
+        );
+
+        all.s.answers.wrote = (identity) =>
+          identity.endsWith(`/row/${FULL + 2}`)
+            ? { outcome: "unknown" }
+            : undefined;
+
+        const { counts } = await dieAndStop(all, id);
+        expect(counts).toEqual({
+          added: FULL,
+          not_added: 0,
+          no_result: 1,
+          not_reached: REST - 1,
+        });
+      });
+
+      it("leaves a row that Confirm left out apart from rows without a result", async () => {
+        const all = setting();
+        all.people.know("Hidden");
+
+        const { file, columns } = csv(
+          ["Hidden", "Ana", "Ben"].map((name) => ({
+            first_name: name,
+            employer: "Northside",
+          })),
+        );
+
+        const { id } = await toReview(all.s, file, 1, columns);
+        all.people.hide("Hidden");
+        await confirmReview(all, id);
+
+        const failing = failingAt(
+          "record_import_outcomes",
+          "settle_import_stop",
+        );
+
+        await expect(
+          run(all, firstEvent(all), failing, LAST_ATTEMPT),
+        ).rejects.toThrow();
+        await expect(
+          run(all, firstEvent(all), failing, LAST_ATTEMPT),
+        ).rejects.toThrow();
+
+        const { counts } = await resultsOf(all, id);
+        expect(counts).toEqual({
+          added: 0,
+          not_added: 0,
+          no_result: 2,
+          not_reached: 1,
+        });
+      });
+    });
+
     const expectSignal = (all: Setting, id: string, outcome: string) => {
       expect(all.telemetry.captureMessage.mock.calls).toEqual([
         [
@@ -2066,6 +2231,9 @@ export function describeEveryEnd(
             "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
           );
           expect(rowsUnsure).toBe(true);
+          await expect(resultsOf(all, id)).resolves.toMatchObject({
+            counts: { added: 0, not_added: 0, partly_saved: 1 },
+          });
         },
       );
 

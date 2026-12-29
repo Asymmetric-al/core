@@ -145,8 +145,10 @@ function OutcomeRows({
 }
 
 function OtherRows({
+  title,
   groups,
 }: {
+  title: string;
   groups: NonNullable<ImportAnswer["summary"]>;
 }) {
   const id = useId();
@@ -158,7 +160,7 @@ function OtherRows({
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <h4 id={id} className="font-medium">
-        {RESULT_WORDS.others}
+        {title}
       </h4>
       <ul className="flex max-w-md flex-col divide-y text-sm">
         {groups.map(({ code, label, count }) => (
@@ -197,7 +199,10 @@ export function Results({
 
   const pending = summary.filter(
     ({ code }) =>
-      code === "waiting" || code === "not_reached" || code === "no_result",
+      code === "waiting" ||
+      code === "not_reached" ||
+      code === "partly_saved" ||
+      code === "no_result",
   );
 
   const finished =
@@ -269,7 +274,7 @@ export function Results({
                 [GROUP_WORDS.kept, outcomes.allKept],
               ] as const)),
           ...pending.map(({ code, label, count }) =>
-            code === "no_result"
+            code === "no_result" || code === "partly_saved"
               ? ([label, count, "attention"] as const)
               : ([label, count] as const),
           ),
@@ -309,7 +314,12 @@ export function Results({
           />
         </>
       )}
-      <OtherRows groups={others} />
+      <OtherRows
+        title={
+          updates === 0 ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates
+        }
+        groups={others}
+      />
     </div>
   );
 }

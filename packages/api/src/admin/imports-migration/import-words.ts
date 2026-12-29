@@ -767,7 +767,7 @@ export const FILING_WORDS =
   "The list of possible duplicates isn't finished yet. The people you added stay added.";
 
 export const reversalUntil = (deadline: string) =>
-  `You can reverse this import until ${deadline}`;
+  `You can reverse this import until ${deadline}.`;
 
 export const RESULT_WORDS = {
   progress: "Progress",
@@ -778,8 +778,10 @@ export const RESULT_WORDS = {
   notFilledIn: "Not filled in",
   waiting: "Still to do",
   notReached: "Not reached",
+  partlySaved: "Partly saved",
   noResult: "No result",
   others: "Rows this import didn't add",
+  othersWithUpdates: "Rows this import didn't add or change",
   showEach: "Show each row",
   hideEach: "Hide the rows",
 } as const;

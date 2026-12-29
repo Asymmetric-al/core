@@ -146,6 +146,27 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     });
   });
 
+  it.each([
+    ["people_import", true],
+    ["gift_file", true],
+    ["switch_run", false],
+  ] as const)(
+    "gives a finished %s with saved rows a reversal deadline: %s",
+    async (kind, hasDeadline) => {
+      const { world, seed } = await listRealWorld(db);
+      await seed({ kind, status: "done", rows: 1, added: 1 });
+      const answer = await shown(stage(world));
+
+      if ("outcome" in answer) {
+        throw new Error(answer.code);
+      }
+
+      const listed = requiredItem(answer.imports, 0);
+      expect(listed.finishedAt).toBeTruthy();
+      expect(listed.reversalDeadline !== null).toBe(hasDeadline);
+    },
+  );
+
   it("lists one saved fill-in as Filled in, including after its rows expire", async () => {
     const world = await realWorld(db);
     await turnOn(world);

@@ -78,7 +78,9 @@ const DETAILS: readonly {
   {
     id: "reversalDeadline",
     label: LIST_WORDS.reversalDeadline,
-    show: ({ reversalDeadline }) => reversalDeadline ?? LIST_WORDS.noDeadline,
+    show: ({ reversalDeadline, finishedAt }) =>
+      reversalDeadline ??
+      (finishedAt ? LIST_WORDS.noDeadline : LIST_WORDS.deadlineNotSet),
   },
 ];
 

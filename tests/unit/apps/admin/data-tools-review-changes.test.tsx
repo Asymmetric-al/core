@@ -995,6 +995,43 @@ describe("#2561 the results of a finished import", () => {
     );
   });
 
+  it.each([
+    [{ new: 2, kept: 3 }, 0, "Rows this import didn't add", ["Kept3"]],
+    [
+      { fill_in: 2, no_change: 4 },
+      2,
+      "Rows this import didn't add or change",
+      ["No change4"],
+    ],
+  ] as const)(
+    "list the rows that stayed as they were: %o",
+    async (groups, updates, title, listed) => {
+      const labels = { kept: "Kept", no_change: "No change" };
+
+      const view = importWith(groups, {
+        status: { code: "done", label: "Done" },
+        confirmed: true,
+        summary: Object.entries(labels).flatMap(([code, label]) => {
+          const count = new Map(Object.entries(groups)).get(code);
+
+          return count === undefined ? [] : [{ code, label, count }];
+        }),
+      });
+
+      server.shows({
+        ...view,
+        plan: view.plan && { ...view.plan, updates },
+      });
+      await openReview(server);
+
+      expect(
+        within(screen.getByRole("region", { name: title }))
+          .getAllByRole("listitem")
+          .map(({ textContent }) => textContent),
+      ).toEqual(listed);
+    },
+  );
+
   it("list nothing when every row is added", async () => {
     server.shows(
       importWith(

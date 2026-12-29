@@ -13790,6 +13790,16 @@
         "public": "---",
         "export": "---"
       },
+      "partly_saved_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "filing_stopped": {
         "type": "text",
         "nullable": true,

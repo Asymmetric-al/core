@@ -545,10 +545,10 @@ for (const width of [1280, 320]) {
     await expect(
       page.getByText("5 of 5 rows finished", { exact: true }),
     ).toBeVisible();
-    await expect(counted(page, "Still to do")).toHaveText("0");
+    await expect(counted(page, "Still to do")).toHaveCount(0);
 
     const others = page.getByRole("region", {
-      name: "Rows this import didn't add",
+      name: "Rows this import didn't add or change",
     });
 
     await expect(others.getByRole("listitem")).toHaveText([

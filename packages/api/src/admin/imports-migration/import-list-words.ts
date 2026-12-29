@@ -26,6 +26,7 @@ export const OTHER_OUTCOME_WORDS = [
   ["left_out", GROUP_WORDS.left_out],
   ["held", GROUP_WORDS.held],
   ["waiting", RESULT_WORDS.waiting],
+  ["partly_saved", RESULT_WORDS.partlySaved],
   ["no_result", RESULT_WORDS.noResult],
   ["not_reached", RESULT_WORDS.notReached],
 ] as const;
@@ -52,7 +53,8 @@ export const LIST_WORDS = {
   reversalDeadline: "Reversal deadline",
   notCounted: "Not counted yet",
   noOutcomes: "None yet",
-  noDeadline: "Not set yet",
+  deadlineNotSet: "Not set yet",
+  noDeadline: "No deadline",
   noStarterName: "Name not available",
   statusNotKnown: "Status not known",
   loading: "Loading your imports…",

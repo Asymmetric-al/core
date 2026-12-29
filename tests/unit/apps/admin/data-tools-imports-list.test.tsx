@@ -203,6 +203,25 @@ describe("the Imports list page", () => {
     }
   });
 
+  it.each([
+    [null, "Not set yet"],
+    ["2026-11-04T03:42:00Z", "No deadline"],
+  ])(
+    "says why there is no reversal deadline, finished at %s",
+    async (finishedAt, words) => {
+      reply = () =>
+        Response.json({
+          ...LIST,
+          imports: [{ ...ROW, finishedAt, reversalDeadline: null }],
+        });
+      await open();
+
+      expect(
+        within(screen.getByRole("table", { name: "Imports" })).getByText(words),
+      ).toBeTruthy();
+    },
+  );
+
   it("shows every column on a narrow screen too", async () => {
     narrow(true);
     await open();

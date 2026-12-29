@@ -202,6 +202,7 @@ interface Row extends PlannedImport {
   readonly finished_at: string | null;
   readonly handed_out_to: number;
   readonly no_result_count: number;
+  readonly partly_saved_count: number;
   readonly look_up_requested: boolean;
   readonly part_saved: boolean;
 }
@@ -255,8 +256,11 @@ const summaryOf = (stored: Stored) => {
             no_change: row.no_change_count ?? 0,
             held: row.held_count ?? 0,
             waiting: finished ? 0 : open,
+            partly_saved: row.partly_saved_count,
             no_result: row.no_result_count,
-            not_reached: finished ? open - row.no_result_count : 0,
+            not_reached: finished
+              ? open - row.partly_saved_count - row.no_result_count
+              : 0,
           },
   };
 };
@@ -684,9 +688,9 @@ export function memoryWorld(
     stored: Stored,
     code: string | null = stored.row.importing_stopped,
     handedOutTo = stored.row.handed_out_to,
-    wrotePart = false,
+    { unsureRows = 0, partRows = 0 } = {},
   ) => {
-    const partSaved = wrotePart || savedPart(stored);
+    const partSaved = partRows > 0 || savedPart(stored);
 
     stored.row = {
       ...stored.row,
@@ -694,10 +698,8 @@ export function memoryWorld(
       part_saved: partSaved,
       importing_stopped: code,
       handed_out_to: handedOutTo,
-      no_result_count:
-        code === "write_not_confirmed" || wrotePart
-          ? await unknownCount(stored)
-          : 0,
+      no_result_count: unsureRows,
+      partly_saved_count: partRows,
       finished_at: new Date().toISOString(),
       revision: stored.row.revision + 1,
     };
@@ -810,7 +812,8 @@ export function memoryWorld(
       return undefined;
     }
 
-    const isUnknown = await hasUnknownRows(stored);
+    const unsureRows = await unknownCount(stored);
+    const isUnknown = unsureRows > 0;
 
     if (isUnknown && !row.look_up_requested) {
       beginStop(stored, row.importing_stopped ?? "repeated_failure");
@@ -821,7 +824,12 @@ export function memoryWorld(
     const other =
       row.status === "importing" ? "repeated_failure" : row.importing_stopped;
 
-    return await endImport(stored, isUnknown ? "write_not_confirmed" : other);
+    return await endImport(
+      stored,
+      isUnknown ? "write_not_confirmed" : other,
+      undefined,
+      { unsureRows },
+    );
   };
 
   const closeGivenUp = async (
@@ -1843,9 +1851,19 @@ export function memoryWorld(
     if (name === "settle_import_stop") {
       if (isStopping) {
         const isSure = z.boolean().parse(args.p_is_sure);
-        const isUnknown = await hasUnknownRows(stored);
+        const unsureRows = whole.parse(args.p_unsure_rows);
+        const partRows = whole.parse(args.p_part_rows);
+        const openRows = await unknownCount(stored);
+        const isUnknown = openRows > 0;
+        const counted = unsureRows + partRows;
 
-        if (isSure && isUnknown && stored.row.handed_out_to !== from + size) {
+        if (
+          (isSure && isUnknown && stored.row.handed_out_to !== from + size) ||
+          unsureRows < 0 ||
+          partRows < 0 ||
+          counted > openRows ||
+          (isSure ? unsureRows > 0 : counted === 0)
+        ) {
           return { code: "22023", message: "refused" };
         }
 
@@ -1853,7 +1871,7 @@ export function memoryWorld(
           stored,
           isUnknown && !isSure ? "write_not_confirmed" : undefined,
           isUnknown && isSure ? from : undefined,
-          z.boolean().parse(args.p_wrote_part),
+          { unsureRows, partRows },
         );
       }
 
@@ -2414,6 +2432,7 @@ export function memoryWorld(
           finished_at: null,
           handed_out_to: 0,
           no_result_count: 0,
+          partly_saved_count: 0,
           look_up_requested: false,
           part_saved: false,
         },
