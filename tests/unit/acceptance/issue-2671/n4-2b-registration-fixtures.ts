@@ -1,3 +1,4 @@
+import { readPasswordForm } from "../../auth/doorway-password-form";
 import {
   authRequest,
   captureAuthMail,
@@ -294,6 +295,20 @@ export function registrationStack() {
   const land = (who: Browser, link: Link, password: string) =>
     post(who, link, { step: "password", password });
 
+  async function submitPassword(
+    who: Browser,
+    link: Link,
+    response: Response,
+    password: string,
+  ) {
+    const path = `${base}/auth/link/${link.selector}`;
+    const csrf = who.cookies.get(csrfCookie);
+    assert.isDefined(csrf);
+    const fields = await readPasswordForm(response, path, csrf, password);
+
+    return await post(who, link, Object.fromEntries(fields));
+  }
+
   async function signsIn(email: string, password: string) {
     const client = createSupabase<Database>(API, ANON, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -438,6 +453,7 @@ export function registrationStack() {
     links,
     press,
     land,
+    submitPassword,
     signsIn,
     linkStatus,
     squatted,

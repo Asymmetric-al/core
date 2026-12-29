@@ -9,6 +9,7 @@ const ANSWER_LIMIT_MS = 10_000;
 const SAVE_LIMIT_MS = 15_000;
 
 export interface LoginReservation {
+  passwordChosen: boolean | null;
   keep: () => Promise<boolean>;
   saveStarted: () => void;
   saveAnswered: () => void;
@@ -62,6 +63,7 @@ export async function reserveLogin(
   let saving = false;
 
   return {
+    passwordChosen: lease.passwordChosen,
     async keep() {
       const askedAt = performance.now();
 

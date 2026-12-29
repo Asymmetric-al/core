@@ -127,7 +127,21 @@ New registration messages and their pages MUST name the organization and both pu
 
 - **GIVEN** the password was saved and the step stopped before the claim
 - **WHEN** the person tries again on the same page with the password they chose
-- **THEN** the step finishes and the record is linked
+- **THEN** the step finishes and the record is linked if it still qualifies
+
+#### Scenario: Registration stops after saving the password
+
+- **GIVEN** the provider accepted the password and either refused to end the other sessions or the claim and confirmation services were both unavailable
+- **WHEN** the person submits a different password on the returned form
+- **THEN** the password stays unchanged, the browser receives no session, no record is linked and the form remains available
+- **AND** the original password can finish the registration on that page once the services recover, with one use of the link and no second email
+
+#### Scenario: The password service’s reply is lost
+
+- **GIVEN** a registration or new invitation is waiting on a password save whose outcome is unknown
+- **WHEN** the reservation expires and the person submits the form again
+- **THEN** a password that was saved must be verified and cannot be replaced on that page
+- **AND** if no password was saved, the person can still choose one even after unrelated changes to the login
 
 ### Requirement: An Administrator Confirms The Addresses Of A Whole Import
 

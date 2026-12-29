@@ -1283,7 +1283,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 222,
+    "line": 173,
     "column": 23,
     "kind": "wrapper",
     "name": "visitorClient",
@@ -1292,7 +1292,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 223,
+    "line": 174,
     "column": 3,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1301,7 +1301,16 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 638,
+    "line": 583,
+    "column": 3,
+    "kind": "wrapper",
+    "name": "verifyChosen",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-password.ts",
+    "scope": "production",
+    "line": 589,
     "column": 20,
     "kind": "call",
     "name": "visitorClient",
@@ -1310,7 +1319,16 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 691,
+    "line": 648,
+    "column": 26,
+    "kind": "call",
+    "name": "verifyChosen",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-password.ts",
+    "scope": "production",
+    "line": 684,
     "column": 27,
     "kind": "call",
     "name": "createClient",
@@ -1319,10 +1337,19 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 850,
+    "line": 834,
     "column": 22,
     "kind": "call",
     "name": "createAnonymousClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-password.ts",
+    "scope": "production",
+    "line": 866,
+    "column": 28,
+    "kind": "call",
+    "name": "verifyChosen",
     "database": "generated"
   },
   {
@@ -10560,7 +10587,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration-fixtures.ts",
     "scope": "test",
-    "line": 298,
+    "line": 313,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
@@ -10570,7 +10597,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration-fixtures.ts",
     "scope": "test",
-    "line": 330,
+    "line": 345,
     "column": 26,
     "kind": "factory",
     "name": "createClient",
@@ -10580,7 +10607,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 53,
+    "line": 54,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
@@ -10590,7 +10617,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 283,
+    "line": 401,
     "column": 23,
     "kind": "factory",
     "name": "createClient",
@@ -10600,7 +10627,7 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 294,
+    "line": 412,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
@@ -14818,7 +14845,7 @@
   {
     "file": "tests/unit/auth/doorway-invitation.test.ts",
     "scope": "test",
-    "line": 185,
+    "line": 188,
     "column": 11,
     "kind": "factory",
     "name": "createClient",

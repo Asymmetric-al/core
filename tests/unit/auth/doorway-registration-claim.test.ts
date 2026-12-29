@@ -165,7 +165,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
   it.each([false, true])(
     "lets the donor retry from the offered form if the claim and confirmation are down (page text down: %s)",
     async (textDown) => {
-      provider();
+      const calls = provider();
       vi.spyOn(console, "error").mockReturnValue(undefined);
       h.claim.mockImplementation(DOWN);
 
@@ -198,8 +198,19 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
         : stopped;
 
       expect(page.status).toBe(textDown ? 200 : 503);
-      const fields = await offeredForm(page, landing, STRONG);
+      const wrong = await act(landing, await offeredForm(page, landing, WEAK));
+      expect(wrong.status).toBe(422);
+      expect(landingCleared(wrong)).toBe(false);
+      expect(authSetCookies(wrong)).toEqual([]);
+      expect(authCookies()).toEqual([]);
+      expect(saves(calls)).toEqual([STRONG]);
+      expect(h.login.password).toBe(STRONG);
+      expect(h.consume).not.toHaveBeenCalled();
+      expect(h.claim).toHaveBeenCalledTimes(textDown ? 0 : 1);
+      const fields = await offeredForm(wrong, landing, STRONG);
       expect((await act(landing, fields)).status).toBe(303);
+      expect(saves(calls)).toEqual([STRONG]);
+      expect(h.timeline.filter((entry) => entry === "redeem")).toHaveLength(1);
       expect(h.consume).toHaveBeenCalledOnce();
       expect(h.redeem).toHaveBeenCalledOnce();
     },
@@ -263,6 +274,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
   it("finishes a retry on a page an earlier try has opened: it signs in with the password already chosen, claims and uses the link", async () => {
     const calls = provider();
     h.waiting = false;
+    h.login.password = STRONG;
     h.claim.mockImplementation(answers());
     h.open.mockResolvedValue(opened());
     const response = await act(newLandingId(), STRONG);
@@ -285,6 +297,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
   it("returns to the waiting gift from the retry that finishes the account", async () => {
     provider();
     h.waiting = false;
+    h.login.password = STRONG;
     h.open.mockResolvedValue(opened());
     const response = await act(newLandingId(), STRONG, GIFT);
     expect(response.headers.get("location")).toBe(
@@ -310,6 +323,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
   it("asks again on an opened page when the password is not the one already chosen, and changes nothing", async () => {
     const calls = provider();
     h.waiting = false;
+    h.login.password = STRONG;
     h.open.mockResolvedValue(opened());
     const response = await act(newLandingId(), WEAK);
     expect(response.status).toBe(422);
@@ -324,6 +338,7 @@ describe("AL-2671 FR-114: the registration link also adds the giving history", (
   it("keeps an opened page for a retry while the sign-in service is down", async () => {
     provider([], { signInDown: true });
     h.waiting = false;
+    h.login.password = STRONG;
     h.open.mockResolvedValue(opened());
     const response = await act(newLandingId(), STRONG);
     expect(response.status).toBe(503);

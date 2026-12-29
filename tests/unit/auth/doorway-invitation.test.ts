@@ -11,6 +11,7 @@ import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { readPasswordForm } from "./doorway-password-form";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   assert,
@@ -47,7 +48,7 @@ const h = vi.hoisted(() => ({
   open: vi.fn(),
   confirm: vi.fn(),
   consume: vi.fn(),
-  stash: vi.fn(),
+  stash: vi.fn<typeof Links.stashProtectedLandingSession>(),
   advance: vi.fn(),
   take: vi.fn<() => Promise<string | null>>(),
   reset: vi.fn<typeof Links.resetUnconfirmedLogin>(),
@@ -334,7 +335,13 @@ beforeEach(() => {
         assert.equal(userId, USER.id);
         const token = await h.take();
 
-        return token ? { account: `login-password:${userId}`, token } : null;
+        return token
+          ? {
+              account: `login-password:${userId}`,
+              token,
+              passwordChosen: h.verified.updateUser.mock.calls.length > 0,
+            }
+          : null;
       },
       extendLinkIssuanceLease: h.keep,
       releaseLinkIssuanceLease: h.release,
@@ -624,6 +631,51 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/admin");
+  });
+
+  it("offers a new invitee the saved-password form after the other sessions could not be ended", async () => {
+    h.open.mockResolvedValue(opening(true));
+    h.endOthers.mockResolvedValue({ error: { status: 403 } });
+    const ctx = context();
+    const password = "a long new phrase";
+
+    const stopped = await producer().act(
+      ctx,
+      form({ step: "password", password }),
+    );
+
+    expect(stopped.status).toBe(503);
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+    const saved = h.stash.mock.calls[0];
+    assert.isDefined(saved);
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: saved[3],
+    });
+    h.endOthers.mockResolvedValue({ error: null });
+
+    const wrong = await producer().act(
+      ctx,
+      await readPasswordForm(stopped, ctx.path, CSRF, "a different phrase"),
+    );
+
+    expect(wrong.status).toBe(422);
+    expect(h.accept).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+    expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+
+    const finished = await producer().act(
+      ctx,
+      await readPasswordForm(wrong, ctx.path, CSRF, password),
+    );
+
+    expect(finished.status).toBe(303);
+    expect(h.verified.updateUser).toHaveBeenCalledOnce();
+    expect(h.accept).toHaveBeenCalledOnce();
+    expect(h.consume).toHaveBeenCalledOnce();
+    expect(h.redeem).toHaveBeenCalledOnce();
   });
 
   it("leaves an invitation open when the verified session has no access token", async () => {

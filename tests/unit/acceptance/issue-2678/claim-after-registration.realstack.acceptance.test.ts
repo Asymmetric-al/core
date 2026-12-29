@@ -593,6 +593,53 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it.each(["commit", "rollback"])(
+      "waits for the earlier password save to %s before telling the retry whether a password stands",
+      async (outcome) => {
+        const admin = new Client({ connectionString: ADMIN_URL });
+        const saving = new Client({ connectionString: ADMIN_URL });
+        const retrying = new Client({ connectionString: ADMIN_URL });
+        const user = randomUUID();
+        await admin.connect();
+
+        try {
+          await admin.query(
+            "insert into auth.users (id, email, email_confirmed_at, encrypted_password) values ($1, $2, now(), '')",
+            [user, `claim-resume-${user}@example.test`],
+          );
+          await saving.connect();
+          await retrying.connect();
+          const writer = await backendPid(saving);
+          const reader = await backendPid(retrying);
+          await saving.query("begin");
+          await saving.query(
+            "update auth.users set encrypted_password = 'chosen' where id = $1",
+            [user],
+          );
+          await retrying.query("begin");
+          await retrying.query("set local role service_role");
+
+          const reserved = retrying.query(
+            "select public.reserve_login_finish($1) as r",
+            [user],
+          );
+
+          await waitsOn(admin, reader, writer);
+          await saving.query(outcome);
+          const { rows } = await reserved;
+          expect(readRow(readColumn(rows[0], "r")).passwordChosen).toBe(
+            outcome === "commit",
+          );
+          await retrying.query("rollback");
+        } finally {
+          await saving.end().catch(() => undefined);
+          await retrying.end().catch(() => undefined);
+          await admin.query("delete from auth.users where id = $1", [user]);
+          await admin.end();
+        }
+      },
+    );
+
     it("reserves a login for thirty seconds from the first moment, for one request at a time and for the service key alone", () =>
       inCase(async () => {
         const reserve = async (role = "service_role") => {
@@ -610,6 +657,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const held = readRow(await reserve());
+        expect(held.passwordChosen).toBe(false);
 
         const { rows } = await db.query(
           "select extract(epoch from expires_at - clock_timestamp())::float8 as seconds from private.link_issuance_leases where token = $1",
@@ -635,7 +683,32 @@ describe.skipIf(!ADMIN_URL)(
           {},
           `select public.release_link_issuance_lease(${lease})`,
         );
-        await expect(reserve()).resolves.not.toBeNull();
+
+        const release = async (token: unknown) => {
+          await act(
+            "service_role",
+            {},
+            `select public.release_link_issuance_lease('${readText(held.account)}', '${readText(token)}')`,
+          );
+        };
+
+        for (const [confirmed, stored, expected] of [
+          [true, "", false],
+          [false, "earlier", null],
+          [true, "chosen", true],
+        ] as const) {
+          await db.query(
+            "update auth.users set encrypted_password = $1, email_confirmed_at = case when $2 then now() end, updated_at = clock_timestamp() where id = $3",
+            [stored, confirmed, id.U],
+          );
+          const next = readRow(await reserve());
+          expect(next).toEqual({
+            account: held.account,
+            token: readText(next.token),
+            passwordChosen: expected,
+          });
+          await release(next.token);
+        }
       }));
 
     it("keeps to the link's own organization", () =>

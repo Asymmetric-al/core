@@ -10,6 +10,7 @@ import {
   provider,
   act,
   landingCleared,
+  offeredForm,
 } from "./doorway-registration-fixtures";
 import {
   afterEach,
@@ -166,7 +167,7 @@ describe("AL-2671: two submissions for one login", () => {
       return { answered, first, landing, save };
     }
 
-    it("gives the save up after 15 seconds and asks a second try to wait; once the reservation has run out, the second try's password is the one that stays", async () => {
+    it("gives the save up after 15 seconds and asks a second try to wait; once the reservation runs out, a completed save permits only the original password", async () => {
       provider();
       const { answered, first, landing, save } = await firstTry(STRONG);
       await vi.advanceTimersByTimeAsync(14_999);
@@ -182,10 +183,27 @@ describe("AL-2671: two submissions for one login", () => {
       expect(gaveUp.status).toBe(503);
       expect(landingCleared(gaveUp)).toBe(false);
       await vi.advanceTimersByTimeAsync(15_000);
-      expect((await act(landing, OTHER)).status).toBe(303);
+
+      const different = await act(
+        landing,
+        await offeredForm(gaveUp, landing, OTHER),
+      );
+
+      expect(different.status).toBe(422);
+      expect(h.consume).not.toHaveBeenCalled();
+      expect(h.claim).not.toHaveBeenCalled();
+
+      const retry = await act(
+        landing,
+        await offeredForm(different, landing, STRONG),
+      );
+
+      expect(retry.status).toBe(303);
       save.resume();
       await vi.advanceTimersByTimeAsync(0);
-      expect(h.login.password).toBe(OTHER);
+      expect(h.login.password).toBe(STRONG);
+      expect(writes()).toEqual(["reset", `save:${STRONG}`]);
+      expect(h.consume).toHaveBeenCalledOnce();
     });
 
     it("writes nothing over a second try's password when the first save stood still longer than the reservation", async () => {
@@ -265,23 +283,44 @@ describe("AL-2671: two submissions for one login", () => {
     });
 
     it.each([
-      ["an outage", { down: [STRONG] }],
-      ["a request time-out", { timedOut: [STRONG] }],
-      ["another login", { stranger: [STRONG] }],
+      ["an outage", { down: [STRONG] }, false],
+      ["a request time-out", { timedOut: [STRONG] }, false],
+      ["another login", { stranger: [STRONG] }, true],
     ])(
       "holds the login after a save answered with %s until the reservation has run out",
-      async (_what, options) => {
+      async (_what, options, saved) => {
         provider([], options);
         const landing = newLandingId();
         h.open.mockResolvedValue(sealedOpening(landing));
-        expect((await act(landing, STRONG)).status).toBe(503);
+        const stopped = await act(landing, STRONG);
+        expect(stopped.status).toBe(503);
         reopen();
         await vi.advanceTimersByTimeAsync(29_000);
         expect((await act(landing, OTHER)).status).toBe(409);
         expect(h.timeline).not.toContain(`save:${OTHER}`);
         await vi.advanceTimersByTimeAsync(1000);
-        expect((await act(landing, OTHER)).status).toBe(303);
-        expect(h.login.password).toBe(OTHER);
+
+        const retry = await act(
+          landing,
+          await offeredForm(stopped, landing, OTHER),
+        );
+
+        expect(retry.status).toBe(saved ? 422 : 303);
+        expect(h.consume).toHaveBeenCalledTimes(saved ? 0 : 1);
+        expect(h.claim.mock.calls).toEqual(saved ? [] : [["start"], ["issue"]]);
+
+        const done = saved
+          ? await act(landing, await offeredForm(retry, landing, STRONG))
+          : retry;
+
+        expect(done.status).toBe(303);
+        expect(writes()).toEqual(
+          saved
+            ? ["reset", `save:${STRONG}`]
+            : ["reset", `save:${STRONG}`, `save:${OTHER}`],
+        );
+        expect(h.consume).toHaveBeenCalledOnce();
+        expect(h.login.password).toBe(saved ? STRONG : OTHER);
         expect(h.leases.size).toBe(0);
       },
     );

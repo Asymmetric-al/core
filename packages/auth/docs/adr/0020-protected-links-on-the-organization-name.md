@@ -160,10 +160,9 @@ person meets changes: the provider's mail, the browser's sign-up,
    asked and again when the link is stored; the provider's sign-up token is
    made with a random password no one keeps, and a confirmed address gets no
    token and no mail. Pressing the link proves the mailbox; the landing step
-   asks for the password. It then replaces whatever password the unconfirmed
-   login held with one no one keeps, before the provider confirms the address.
-   The provider drops its sign-up token when it takes that password, so the step
-   makes a fresh one and redeems it. It saves the password typed there, ends
+   asks for the password. It clears the unconfirmed login’s earlier password,
+   makes a fresh sign-up token and redeems it to confirm the address.
+   It saves the password typed there, ends
    every other session of the login, uses the landing and signs the person in.
    So a squatter's earlier password never works on a confirmed address, also
    when the step stops halfway or the typed password is refused, and a landing
@@ -179,7 +178,8 @@ person meets changes: the provider's mail, the browser's sign-up,
    named both purposes. A link without that record finishes the account alone,
    and its page says only that. The server must accept the request to end
    other sessions before the landing proceeds. A refusal leaves the link
-   available for another try and gives the browser no session.
+   available for another try and gives the browser no session. The page
+   offers the password form again, including for a new invitee.
    After saving the password and ending those sessions, the step opens a
    claim as the new login, gets its token
    against the still open landing (`public.issue_account_claim_after_link`) and
@@ -494,10 +494,28 @@ saved, the step holds the login (`public.reserve_login_finish`), for thirty
 seconds at a time from the first moment. Another
 submission for that login, from the registration or from an invitation, gets
 the page again with "We’re still finishing your account. Try again in a
-moment." and uses nothing. Adding a giving history from
-a claim link ends the login's other sessions first, in the same way. An access
-token already handed out stays readable by the Data API until it expires, at
-most an hour.
+moment." and uses nothing.
+
+The server keeps the verified session on the landing before it saves a
+password. If the database reply is lost, it can recognize its own write
+by reading the same sealed session for the same person on that landing.
+
+If Auth refuses a password, the person can choose another. If its answer
+is lost, the reservation lasts until it expires. On the next attempt the
+database waits for any earlier write on the login and tells the server
+whether the confirmed login has a password. The server receives no password
+or hash from the database. Changes to the login’s name or update time have
+no bearing on that answer.
+
+If no password was saved, the person can still choose one. Otherwise the
+form verifies the chosen password with Auth, whether the landing still
+holds the session or was already confirmed. A different password changes
+nothing and the person can try the form again. The same rule applies to
+a new invitee.
+
+Adding a giving history from a claim link ends the login's other sessions
+first, in the same way. An access token already handed out stays readable
+by the Data API until it expires, at most an hour.
 
 Asking to change the sign-in e-mail ends the login's other pending links too,
 since it advances the epoch. While one member's request to a new address

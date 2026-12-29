@@ -356,18 +356,28 @@ AS $$
 DECLARE
   v_account CONSTANT TEXT := 'login-password:' || p_user_id;
   v_token UUID;
+  v_password_chosen BOOLEAN;
 BEGIN
   v_token := public.take_link_issuance_lease(v_account);
   IF v_token IS NULL THEN
     RETURN NULL;
   END IF;
-  PERFORM public.extend_link_issuance_lease(v_account, v_token, 30);
-  RETURN pg_catalog.jsonb_build_object('account', v_account, 'token', v_token);
+  -- Reset empties the password before confirmation. On a retained session,
+  -- wait for any earlier save and check only whether Auth now holds a password.
+  SELECT NULLIF(u.encrypted_password, '') IS NOT NULL INTO v_password_chosen
+    FROM auth.users AS u
+   WHERE u.id = p_user_id AND u.email_confirmed_at IS NOT NULL
+     FOR SHARE;
+  IF NOT public.extend_link_issuance_lease(v_account, v_token, 30) THEN
+    RETURN NULL;
+  END IF;
+  RETURN pg_catalog.jsonb_build_object(
+    'account', v_account, 'token', v_token, 'passwordChosen', v_password_chosen);
 END;
 $$;
 
 COMMENT ON FUNCTION public.reserve_login_finish(UUID) IS
-  'Reserves a login for the one request that finishes it, for thirty seconds from the start, on the link issuance lease; answers the lease''s account and token, or nothing while another request holds it (AL-2671 FR-114).';
+  'Reserves a login for the one request that finishes it, for thirty seconds from the start, on the link issuance lease; answers the account, token and whether the confirmed login has a password (null before confirmation), or nothing while another request holds it (AL-2671 FR-114).';
 REVOKE ALL ON FUNCTION public.reserve_login_finish(UUID)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.reserve_login_finish(UUID) TO service_role;

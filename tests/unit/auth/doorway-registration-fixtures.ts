@@ -4,8 +4,8 @@ import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-asyn
 import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
 import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { NextRequest } from "next/server";
-import { JSDOM } from "jsdom";
-import { afterEach, assert, beforeEach, expect, vi } from "vitest";
+import { readPasswordForm } from "./doorway-password-form";
+import { afterEach, assert, beforeEach, vi } from "vitest";
 import { z } from "zod";
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -202,7 +202,11 @@ function reserveRpc() {
   const token = crypto.randomUUID();
   h.leases.set(LOGIN_LEASE, { token, until: Date.now() + LEASE_MS });
 
-  return Response.json({ account: LOGIN_LEASE, token });
+  return Response.json({
+    account: LOGIN_LEASE,
+    token,
+    passwordChosen: h.waiting ? null : h.login.password !== "",
+  });
 }
 
 async function resetRpc() {
@@ -554,6 +558,8 @@ function provider(
         h.timeline.push(typed.length === 64 ? "save:unkept" : `save:${typed}`);
 
         if (options.same?.includes(typed)) {
+          h.login.password = typed;
+
           return Response.json(
             { code: 422, error_code: "same_password", msg: "same" },
             { status: 422 },
@@ -621,7 +627,7 @@ function provider(
 
         const { password: typed } = passwordBody.parse(JSON.parse(call.body));
 
-        if (typed === WEAK) {
+        if (typed !== h.login.password) {
           return Response.json(
             { code: 400, error_code: "invalid_credentials", msg: "invalid" },
             { status: 400 },
@@ -682,41 +688,9 @@ async function offeredForm(
   landing: string,
   password?: string,
 ) {
-  const { window } = new JSDOM(await response.text());
+  const { path, csrf } = context(landing);
 
-  try {
-    const form = window.document.querySelector("form");
-    assert.isNotNull(form);
-    expect(form.method).toBe("post");
-    expect(form.getAttribute("action")).toBe(context(landing).path);
-
-    const button = form.querySelector<HTMLButtonElement>(
-      "button[type=submit]:enabled",
-    );
-
-    assert.isNotNull(button);
-
-    const field = form.querySelector<HTMLInputElement>(
-      'input[type="password"]:enabled',
-    );
-
-    if (password === undefined) {
-      expect(field).toBeNull();
-    } else {
-      assert.isNotNull(field);
-      field.value = password;
-    }
-
-    const fields = new URLSearchParams();
-    new window.FormData(form, button).forEach((value, name) => {
-      fields.append(name, z.string().parse(value));
-    });
-    expect(fields.get("csrf")).toBe(context(landing).csrf);
-
-    return fields;
-  } finally {
-    window.close();
-  }
+  return await readPasswordForm(response, path, csrf, password);
 }
 
 function act(landingId: string, input: string | URLSearchParams, entry = "") {

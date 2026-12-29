@@ -9,6 +9,7 @@ import {
   STRONG,
   provider,
   act,
+  offeredForm,
   authCookies,
   authSetCookies,
   landingCleared,
@@ -109,6 +110,32 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     sealed: sealWithLanding(HASH, landing, LINK),
     awaitsConfirmation: true,
   });
+
+  it.each(["session", "recipient"])(
+    "refuses to continue after a lost receipt when the stored %s differs",
+    async (different) => {
+      const calls = provider();
+      const landing = newLandingId();
+      h.open.mockResolvedValue(sealedOpening(landing));
+      h.stash.mockImplementationOnce(async (_key, _kind, _user, sealed) => {
+        h.open.mockResolvedValue({
+          status: "session",
+          recipientUserId:
+            different === "recipient" ? crypto.randomUUID() : USER.id,
+          sealed:
+            different === "session" ? Buffer.alloc(sealed.length) : sealed,
+        });
+        throw new Error("receipt lost");
+      });
+      h.stash.mockResolvedValueOnce(false);
+
+      expect((await act(landing, STRONG)).status).toBe(410);
+      expect(saves(calls)).toEqual([]);
+      expect(h.consume).not.toHaveBeenCalled();
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(authCookies()).toEqual([]);
+    },
+  );
 
   it.each([
     [422, [WEAK], []],
@@ -248,6 +275,38 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
     expect(h.stash).toHaveBeenCalledTimes(6);
   });
 
+  it("keeps the choice open when the session was stored but every reply was lost before a save", async () => {
+    const calls = provider();
+    const landing = newLandingId();
+    h.open.mockResolvedValue(sealedOpening(landing));
+    h.stash.mockRejectedValue(new Error("no reply"));
+    const stopped = await act(landing, STRONG);
+    expect(stopped.status).toBe(503);
+    expect(saves(calls)).toEqual([]);
+    expect(h.consume).not.toHaveBeenCalled();
+    expect(h.claim).not.toHaveBeenCalled();
+    expect(authCookies()).toEqual([]);
+    const written = h.stash.mock.calls[0];
+    assert.isDefined(written);
+
+    for (const attempt of h.stash.mock.calls) {
+      expect(attempt[3]).toEqual(written[3]);
+    }
+
+    h.open.mockResolvedValue({
+      status: "session",
+      recipientUserId: USER.id,
+      sealed: written[3],
+    });
+    const choice = "the password I chose after the interruption";
+    const form = await offeredForm(stopped, landing, choice);
+    const finished = await act(landing, form);
+    expect(finished.status).toBe(303);
+    expect(saves(calls)).toEqual([choice]);
+    expect(h.consume).toHaveBeenCalledOnce();
+    expect(h.redeem).toHaveBeenCalledOnce();
+  });
+
   it("sends a person whose fresh sign-in fails after the save to sign in, with a sentence that the password was saved (item 39)", async () => {
     provider([], { signInDown: true });
     const landing = newLandingId();
@@ -332,7 +391,7 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
   it.each([401, 403, 404, 503])(
     "keeps the landing and tries again when the provider answers %i while ending other sessions",
     async (status) => {
-      provider();
+      const calls = provider();
       h.othersStatus = status;
       const landing = newLandingId();
       h.open.mockResolvedValue(sealedOpening(landing));
@@ -354,10 +413,58 @@ describe("AL-2671: an unfinished earlier sign-up leaves nothing behind", () => {
         sealed: firstCall[3],
       });
       h.othersStatus = 204;
-      const retry = await act(landing, STRONG);
+
+      const wrong = await act(
+        landing,
+        await offeredForm(response, landing, WEAK),
+      );
+
+      expect(wrong.status).toBe(422);
+      expect(h.claim).not.toHaveBeenCalled();
+      expect(h.confirm).not.toHaveBeenCalled();
+      expect(h.consume).not.toHaveBeenCalled();
+      expect(authCookies()).toEqual([]);
+
+      const retry = await act(
+        landing,
+        await offeredForm(wrong, landing, STRONG),
+      );
+
       expect(retry.status).toBe(303);
+      expect(saves(calls)).toEqual([STRONG]);
+      expect(h.timeline.filter((step) => step === "others")).toHaveLength(4);
       expect(h.redeem).toHaveBeenCalledOnce();
       expect(h.consume).toHaveBeenCalledOnce();
     },
   );
+
+  it("offers a retry on an opened page when ending other sessions fails", async () => {
+    const calls = provider();
+    h.waiting = false;
+    h.login.password = STRONG;
+    h.open.mockResolvedValue({
+      status: "open",
+      recipientUserId: USER.id,
+      sealed: null,
+    });
+    h.othersStatus = 403;
+    const landing = newLandingId();
+    const response = await act(landing, STRONG);
+    expect(response.status).toBe(503);
+    expect(landingCleared(response)).toBe(false);
+    expect(authCookies()).toEqual([]);
+    expect(h.claim).not.toHaveBeenCalled();
+    expect(h.consume).not.toHaveBeenCalled();
+    h.othersStatus = 204;
+
+    const retry = await act(
+      landing,
+      await offeredForm(response, landing, STRONG),
+    );
+
+    expect(retry.status).toBe(303);
+    expect(saves(calls)).toEqual([]);
+    expect(h.redeem).not.toHaveBeenCalled();
+    expect(h.consume).toHaveBeenCalledOnce();
+  });
 });

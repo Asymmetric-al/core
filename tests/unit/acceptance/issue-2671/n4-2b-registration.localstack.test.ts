@@ -35,6 +35,7 @@ describe.skipIf(!READY)(
       links,
       press,
       land,
+      submitPassword,
       signsIn,
       linkStatus,
       squatted,
@@ -248,6 +249,123 @@ describe.skipIf(!READY)(
       assert.equal(rowCount, 1);
     }
 
+    it.each(["before", "after"])(
+      "(g) a reply lost %s saving the password leaves only the right next step, even after login bookkeeping",
+      async (when) => {
+        const email = `d4-unknown-${randomUUID()}@example.test`;
+        await ask(email);
+        const [link] = links(email);
+        assert.isDefined(link);
+        const owner = browser();
+        expect((await press(owner, link)).status).toBe(200);
+        const first = phrase();
+        const second = phrase();
+        const provider = globalThis.fetch;
+        const committed = when === "after";
+        let writes = 0;
+        let saved = false;
+        let stopped: Response;
+
+        try {
+          globalThis.fetch = async (input, init) => {
+            const request = new Request(input, init);
+
+            if (
+              request.method === "PUT" &&
+              new URL(request.url).pathname === "/auth/v1/user"
+            ) {
+              writes += 1;
+
+              if (committed) {
+                const answer = await provider(input, init);
+                saved = answer.ok;
+              }
+
+              return Response.json({ message: "interrupted" }, { status: 503 });
+            }
+
+            return await provider(input, init);
+          };
+
+          stopped = await land(owner, link, first);
+        } finally {
+          globalThis.fetch = provider;
+        }
+
+        expect(writes).toBe(1);
+        expect(saved).toBe(committed);
+        expect(stopped.status).toBe(503);
+        expect(authCookies(owner)).toEqual([]);
+        await expect(linkStatus(link)).resolves.toBe("redeemed");
+
+        const touched = await f.admin.query(
+          `update auth.users u set updated_at = clock_timestamp()
+             from public.protected_action_links l
+            where l.selector = $1 and u.id = l.recipient_user_id and u.email_confirmed_at is not null
+            returning nullif(u.encrypted_password, '') is not null as chosen`,
+          [link.selector],
+        );
+
+        expect(touched.rows).toEqual([{ chosen: committed }]);
+        const busy = await submitPassword(owner, link, stopped, second);
+        expect(busy.status).toBe(409);
+        await reservationRunsOut(email);
+        const retry = await submitPassword(owner, link, busy, second);
+        expect(retry.status).toBe(committed ? 422 : 303);
+
+        expect(authCookies(owner).length === 0).toBe(committed);
+
+        const finished = committed
+          ? await submitPassword(owner, link, retry, first)
+          : retry;
+
+        expect(finished.status).toBe(303);
+        await expect(signsIn(email, second)).resolves.toBe(!committed);
+        await expect(signsIn(email, first)).resolves.toBe(committed);
+        await expect(linkStatus(link)).resolves.toBe("landed");
+        expect(links(email)).toHaveLength(1);
+      },
+    );
+
+    it("(g) if the session was kept but the database reply was lost, the person can finish on the same page", async () => {
+      const email = `d4-reply-${randomUUID()}@example.test`;
+      await ask(email);
+      const [link] = links(email);
+      assert.isDefined(link);
+      const owner = browser();
+      expect((await press(owner, link)).status).toBe(200);
+      const chosen = phrase();
+      const provider = globalThis.fetch;
+      let lost = false;
+
+      try {
+        globalThis.fetch = async (input, init) => {
+          const url = new URL(new Request(input, init).url);
+          const answer = await provider(input, init);
+
+          if (
+            !lost &&
+            url.pathname.endsWith("/rpc/stash_protected_landing_session")
+          ) {
+            lost = answer.ok;
+
+            return Response.json({ message: "reply lost" }, { status: 503 });
+          }
+
+          return answer;
+        };
+
+        expect((await land(owner, link, chosen)).status).toBe(303);
+      } finally {
+        globalThis.fetch = provider;
+      }
+
+      expect(lost).toBe(true);
+      await expect(signsIn(email, chosen)).resolves.toBe(true);
+      await expect(linkStatus(link)).resolves.toBe("landed");
+      expect(links(email)).toHaveLength(1);
+    });
+
     it("(g) an unfinished earlier sign-up leaves nothing behind, also when the landing stops halfway: its password never works on the confirmed address, and a session from before the new password ends", async () => {
       const email = `d4-g-${randomUUID()}@example.test`;
       const earlier = phrase();
@@ -407,6 +525,74 @@ describe.skipIf(!READY)(
 
       expect(locked.rowCount).toBe(1);
     }
+
+    it.each(["claim and confirmation", "other sessions"])(
+      "(i) AL-2671 FR-114: when %s fail, the returned form accepts only the saved password",
+      async (failure) => {
+        const email = `d4-retry-${randomUUID()}@example.test`;
+        const donor = await giverDonor(email);
+        await ask(email);
+        const [link] = links(email);
+        assert.isDefined(link);
+        const owner = browser();
+        expect((await press(owner, link)).status).toBe(200);
+        const chosen = phrase();
+        const wrong = phrase();
+        const provider = globalThis.fetch;
+        const interrupted = new Set<string>();
+        let stopped: Response;
+
+        try {
+          globalThis.fetch = async (input, init) => {
+            const url = new URL(new Request(input, init).url);
+
+            const refuse =
+              failure === "other sessions"
+                ? url.pathname.endsWith("/logout") &&
+                  url.searchParams.get("scope") === "others"
+                : url.pathname.endsWith("/rpc/start_account_claim") ||
+                  url.pathname.endsWith("/rpc/confirm_protected_landing");
+
+            if (refuse) {
+              interrupted.add(url.pathname);
+
+              return Response.json(
+                { message: "unavailable" },
+                {
+                  status: failure === "other sessions" ? 403 : 503,
+                },
+              );
+            }
+
+            return await provider(input, init);
+          };
+
+          stopped = await land(owner, link, chosen);
+        } finally {
+          globalThis.fetch = provider;
+        }
+
+        expect(stopped.status).toBe(503);
+        expect(interrupted.size).toBe(failure === "other sessions" ? 1 : 2);
+        await expect(linkStatus(link)).resolves.toBe("redeemed");
+        expect(authCookies(owner)).toEqual([]);
+        await expect(recordsOf(email)).resolves.toEqual([]);
+
+        const denied = await submitPassword(owner, link, stopped, wrong);
+        expect(denied.status).toBe(422);
+        expect(authCookies(owner)).toEqual([]);
+        await expect(recordsOf(email)).resolves.toEqual([]);
+        await expect(linkStatus(link)).resolves.toBe("redeemed");
+
+        const finished = await submitPassword(owner, link, denied, chosen);
+        expect(finished.status).toBe(303);
+        await expect(recordsOf(email)).resolves.toEqual([donor]);
+        await expect(linkStatus(link)).resolves.toBe("landed");
+        await expect(signsIn(email, wrong)).resolves.toBe(false);
+        await expect(signsIn(email, chosen)).resolves.toBe(true);
+        expect(links(email)).toHaveLength(1);
+      },
+    );
 
     it.each([
       "the donor record",
@@ -590,6 +776,60 @@ describe.skipIf(!READY)(
     });
 
     describe("Joining by invitation", () => {
+      it("a new invitee can retry from the returned form with the saved password if ending other sessions failed", async () => {
+        await asStaff(async () => {
+          const email = `d4-retry-inv-${randomUUID()}@example.test`;
+          const invitation = await invited(email, { admin: true });
+          const link = invitation.link();
+          const invitee = browser();
+          expect((await press(invitee, link)).status).toBe(200);
+          const chosen = phrase();
+          const wrong = phrase();
+          const provider = globalThis.fetch;
+          let stopped: Response;
+          let refused = false;
+
+          try {
+            globalThis.fetch = async (input, init) => {
+              const url = new URL(new Request(input, init).url);
+
+              if (
+                url.pathname.endsWith("/logout") &&
+                url.searchParams.get("scope") === "others"
+              ) {
+                refused = true;
+
+                return Response.json({ message: "refused" }, { status: 403 });
+              }
+
+              return await provider(input, init);
+            };
+
+            stopped = await land(invitee, link, chosen);
+          } finally {
+            globalThis.fetch = provider;
+          }
+
+          expect(refused).toBe(true);
+          expect(stopped.status).toBe(503);
+          expect(authCookies(invitee)).toEqual([]);
+          await expect(membershipOf(email)).resolves.toBe(0);
+          const denied = await submitPassword(invitee, link, stopped, wrong);
+          expect(denied.status).toBe(422);
+          expect(authCookies(invitee)).toEqual([]);
+          await expect(invitationStatus(invitation.selector)).resolves.toBe(
+            "issued",
+          );
+          await expect(membershipOf(email)).resolves.toBe(0);
+          const joined = await submitPassword(invitee, link, denied, chosen);
+          expect(joined.status).toBe(303);
+          expect(joined.headers.get("location")).toBe("/admin");
+          await expect(membershipOf(email)).resolves.toBe(1);
+          await expect(signsIn(email, wrong)).resolves.toBe(false);
+          await expect(signsIn(email, chosen)).resolves.toBe(true);
+        });
+      });
+
       it("(F1, case 1) an administrator's invitation to a squatted address: a password the provider refuses grants no membership and leaves no session, the squatter's password no longer signs in, and a stronger password joins and signs in", async () => {
         await asStaff(async () => {
           const email = `d4-inv-${randomUUID()}@example.test`;

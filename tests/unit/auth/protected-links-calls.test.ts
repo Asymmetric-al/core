@@ -312,11 +312,21 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
       token: "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
     };
 
-    admin.answer = lease;
-    await expect(reserveLoginFinish("ada")).resolves.toEqual(lease);
+    for (const passwordChosen of [true, false, null]) {
+      admin.answer = { ...lease, passwordChosen };
+      await expect(reserveLoginFinish("ada")).resolves.toEqual(admin.answer);
+    }
+
+    for (const invalid of [lease, { ...lease, passwordChosen: "no" }]) {
+      admin.answer = invalid;
+      await expect(reserveLoginFinish("ada")).rejects.toBeInstanceOf(
+        ProtectedLinksUnavailableError,
+      );
+    }
+
     admin.answer = null;
     await expect(reserveLoginFinish("ada")).resolves.toBeNull();
-    admin.answer = { ...lease, token: "not-a-token" };
+    admin.answer = { ...lease, passwordChosen: false, token: "not-a-token" };
     await expect(reserveLoginFinish("ada")).rejects.toBeInstanceOf(
       ProtectedLinksUnavailableError,
     );

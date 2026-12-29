@@ -913,6 +913,7 @@ export async function takeLinkIssuanceLease(
 const loginLeaseSchema = z.strictObject({
   account: z.string().min(1),
   token: z.string().regex(LEASE_TOKEN),
+  passwordChosen: z.boolean().nullable(),
 });
 
 export async function reserveLoginFinish(
