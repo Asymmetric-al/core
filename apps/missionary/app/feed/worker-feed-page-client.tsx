@@ -672,12 +672,16 @@ function useDeleteFocusReturn(vm: ReturnType<typeof useWorkerFeedPageView>) {
 }
 
 function deleteDescription(pending: Post | null) {
-  if (pending?.status === "draft") {
+  if (!pending) {
+    return "Deleting an update is permanent.";
+  }
+
+  if (pending.status === "draft") {
     return "The draft will be gone for good.";
   }
 
   const readers =
-    pending && normalizeVisibility(pending.visibility) === "partners"
+    normalizeVisibility(pending.visibility) === "partners"
       ? "People who have given to you and approved followers"
       : "Supporters";
 
@@ -696,7 +700,7 @@ function DeleteUpdateDialog({
 
   return (
     <AlertDialog
-      open={pending !== null}
+      open={pending !== null || vm.isDeleting || vm.deleteError !== null}
       onOpenChange={(open, details) => {
         if (open) {
           return;

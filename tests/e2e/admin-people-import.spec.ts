@@ -1051,12 +1051,19 @@ test("lets a second import wait for the first, and starts it by itself", async (
   await press(page, button(page, "Add 1 person"));
 
   const waits = page.getByText(/^Waiting to start, after .* People import/);
+  const hide = page.getByRole("switch", { name: "Hide values" });
 
   await expect(waits).toBeVisible();
+  await expect(waits).toContainText("Grace Field's People import");
   await expect(button(page, "Add 1 person")).toHaveCount(0);
   await checkEachWidth(page, 1280);
+  await hide.click();
+  await expect(waits).toContainText("another person's People import");
   await page.reload();
   await expect(waits).toBeVisible();
+  await expect(waits).toContainText("another person's People import");
+  await hide.click();
+  await expect(waits).toContainText("Grace Field's People import");
 
   await imports().finishPart();
   await imports().finishPart();
@@ -2036,9 +2043,10 @@ for (const width of [1280, 768, 320]) {
     await page.keyboard.press("Control+a");
     await page.keyboard.type("ana@example.org");
     await page.keyboard.press("Enter");
-    await expect(
-      page.getByRole("gridcell", { name: "ana@example.org" }),
-    ).toBeFocused();
+    const savedCell = page.getByRole("gridcell", { name: "ana@example.org" });
+    await expect(savedCell).toBeFocused();
+    await expect(savedCell).toBeInViewport({ ratio: 1 });
+    await shot(page, `saved-cell-${width}`);
     await tabTo(page, page.getByRole("textbox", { name: "Find", exact: true }));
     await page.keyboard.type("@b@");
     await tabTo(page, page.getByRole("textbox", { name: "Replace with" }));

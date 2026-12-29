@@ -484,6 +484,30 @@ describe("admin/crm/table-preferences/service", () => {
     expect(rpcCalls).toHaveLength(1);
   });
 
+  it("answers a refused preference save with 403 and no database text (#2421)", async () => {
+    const sessionClient = createFakeSupabaseClient(async () =>
+      Response.json(
+        {
+          code: "42501",
+          message: "Forbidden: CRM table preferences require a profile.",
+        },
+        { status: 403 },
+      ),
+    );
+
+    await expect(
+      saveCrmUserTablePreference({
+        sessionClient,
+        tenantId: "tenant-1",
+        tableId: "crm.giftHistory",
+        settingsPatch: { columns: { designation: false } },
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: "You do not have permission to change CRM table preferences.",
+    });
+  });
+
   it("stores delegated default managers on the tenant default record", async () => {
     const { rowsByTable, rpcCalls, sessionClient } = createSupabaseStub({
       session: { profileId: "super-admin-1", isSuperAdmin: true },

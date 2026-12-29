@@ -1,6 +1,19 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-25
+Last updated: 2026-12-29
+
+## Founder decisions in OpenSpec — 2026-12-29
+
+Routed the three decision skills through the [decision guide](../../openspec/project.md#decision-guide).
+Updated the examples for complete delivery, whole-task AI evaluation and
+challenging improvements. Skill inventory and invocation settings are unchanged.
+
+## Core decision skills — 2026-12-29
+
+Added `design-principles`, `project-goals` and `empirical-research` as
+Core-authored, independently discoverable skills. The inventory moves from
+204 to 207 canonical and 283 to 286 per client. The 232 lock entries and
+historical baseline stay unchanged. See [sources and trials](decision-skill-trials.md).
 
 ## Live skill tests in every T3 Code agent — 2026-12-25
 

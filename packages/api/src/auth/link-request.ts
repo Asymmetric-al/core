@@ -107,6 +107,8 @@ function defaultLinkMail(): LinkMail {
   return { authMailConsent, deliverAuthMail };
 }
 
+type LinkText = (url: string) => AuthMail;
+
 export interface MailedLink {
   kind: "recovery" | "registration";
   tokenKind: ProviderTokenKind;
@@ -115,7 +117,8 @@ export interface MailedLink {
   needsEntrySite: boolean;
   keepsEntryGift: boolean;
   admit: (request: LinkRequest) => Promise<boolean>;
-  mail: (organization: string | null, url: string) => AuthMail;
+  issue?: typeof issueProtectedLink;
+  mail: (request: LinkRequest) => LinkText | Promise<LinkText | null>;
   answers: {
     sent: { ok: true; message: string };
     invalid: Refusal;
@@ -132,6 +135,12 @@ async function issueAndSend(
   dispatch: LinkMail,
   holdForSend: () => Promise<boolean>,
 ): Promise<string> {
+  const mailTo = await link.mail(request);
+
+  if (mailTo === null) {
+    return "unavailable";
+  }
+
   const token = await generateProviderToken(
     link.tokenKind,
     request.email,
@@ -153,7 +162,8 @@ async function issueAndSend(
     verifierDigest: verifierDigest(selector, verifier),
   };
 
-  const issueLink = dispatch.issueProtectedLink ?? issueProtectedLink;
+  const issueLink =
+    dispatch.issueProtectedLink ?? link.issue ?? issueProtectedLink;
 
   const issued = await issueLink({
     anchor: request.anchor,
@@ -194,7 +204,7 @@ async function issueAndSend(
         requestId: randomUUID(),
         recipient: { kind: "login", id: token.userId, email: token.email },
       },
-      link.mail(request.sender.fromName, url),
+      mailTo(url),
       { selector },
     );
 

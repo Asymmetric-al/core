@@ -24,6 +24,7 @@ const unexpected: string[] = [];
 const store = vi.hoisted(() => ({
   press: vi.fn(),
   read: vi.fn(),
+  confirmation: vi.fn(),
   origin: vi.fn(),
 }));
 
@@ -112,6 +113,10 @@ beforeEach(() => {
         if (query.url === `${base}read_protected_landing`) {
           return Response.json(await store.read(args));
         }
+
+        if (query.url === `${base}open_login_confirmation`) {
+          return Response.json(await store.confirmation(args));
+        }
       }
 
       unexpected.push(query.url);
@@ -132,6 +137,7 @@ beforeEach(() => {
   });
   store.press.mockResolvedValue({ status: "refused" });
   store.read.mockResolvedValue({ status: "gone" });
+  store.confirmation.mockResolvedValue({ status: "refused" });
 });
 
 afterEach(() => {
@@ -175,6 +181,7 @@ describe("AL-2671 A-G9: the doorway's form CSRF value must equal its CSRF cookie
       );
       expect(store.origin).not.toHaveBeenCalled();
       expect(store.press).not.toHaveBeenCalled();
+      expect(store.confirmation).not.toHaveBeenCalled();
     },
   );
 
@@ -194,6 +201,7 @@ describe("AL-2671 A-G9: the doorway's form CSRF value must equal its CSRF cookie
       expect(response.status).toBe(403);
       expect(store.origin).not.toHaveBeenCalled();
       expect(store.read).not.toHaveBeenCalled();
+      expect(store.confirmation).not.toHaveBeenCalled();
     },
   );
 
@@ -210,6 +218,7 @@ describe("AL-2671 A-G9: the doorway's form CSRF value must equal its CSRF cookie
     expect(response.status).toBe(410);
     expect(store.origin).toHaveBeenCalledWith(selector);
     expect(store.press).toHaveBeenCalledOnce();
+    expect(store.confirmation).not.toHaveBeenCalled();
   });
 
   it("passes a landing step whose form value equals its cookie on to the landing read", async () => {
@@ -223,6 +232,9 @@ describe("AL-2671 A-G9: the doorway's form CSRF value must equal its CSRF cookie
     );
 
     expect(response.status).toBe(410);
-    expect(store.read).toHaveBeenCalledOnce();
+    expect(store.read).toHaveBeenCalledTimes(2);
+    expect(store.confirmation).toHaveBeenCalledOnce();
+    expect(store.confirmation.mock.calls[0]).toEqual(store.read.mock.calls[0]);
+    expect(store.read.mock.calls[1]).toEqual(store.read.mock.calls[0]);
   });
 });
