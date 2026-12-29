@@ -59,10 +59,12 @@ async function renderStats(
     total_given: index === 0 ? 2_487_700 : 0,
   }));
 
-  const failing = portal();
+  let portalResponse = portal();
 
   const client = servePartners("stats", rows, (request) =>
-    failing && request === "/api/missionary/portal" ? failing : undefined,
+    portalResponse && request === "/api/missionary/portal"
+      ? portalResponse
+      : undefined,
   );
 
   client.setQueryDefaults(["missionary", "portal"], {
@@ -70,7 +72,7 @@ async function renderStats(
     retry: false,
   });
 
-  if (!failing) {
+  if (!portalResponse) {
     client.setQueryData(["missionary", "portal"], {
       support: currencyState.support,
     });
@@ -86,6 +88,13 @@ async function renderStats(
     ),
   );
   await screen.findByText("15");
+
+  return {
+    client,
+    setPortalResponse: (next: Promise<Response> | null) => {
+      portalResponse = next;
+    },
+  };
 }
 
 afterEach(cleanup);
@@ -231,5 +240,30 @@ describe("Partners summary", () => {
     const loadingIcon = loadingMonthly.querySelector("svg");
     expect(loadingIcon).toBeTruthy();
     expect(loadingIcon?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("withholds stale monthly support when the portal snapshot fails to refresh (REQ28-Q08)", async () => {
+    const { client, setPortalResponse } = await renderStats();
+
+    expect(
+      screen.getByRole("button", { name: /Monthly partners/ }).textContent,
+    ).toContain("$706.67 a month committed");
+
+    setPortalResponse(
+      Promise.resolve(Response.json({ error: "Fixture" }, { status: 500 })),
+    );
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["missionary", "portal"] });
+    });
+
+    const monthly = await screen.findByRole("button", {
+      name: /Monthly partners Unavailable/,
+    });
+
+    expect(monthly.textContent).toContain(
+      "We couldn’t load your monthly partners.",
+    );
+    expect(monthly.textContent).not.toContain("$706.67");
   });
 });

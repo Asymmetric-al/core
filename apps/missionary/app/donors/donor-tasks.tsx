@@ -32,6 +32,7 @@ import {
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { useLoadRetry } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { format, formatDistanceToNow } from "date-fns";
 import {
@@ -45,7 +46,6 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
-import { TaskRefreshNotice } from "../../components/task-refresh-notice";
 import { TASK_TYPE_CONFIG } from "./donors-model";
 import { fadeInUp } from "./donors-page-motion";
 
@@ -366,6 +366,17 @@ export function DonorTasksView({
   const deleteReturnFocus = React.useRef<HTMLElement | null>(null);
   const cancelDeleteRef = React.useRef<HTMLButtonElement | null>(null);
   const addTaskRef = React.useRef<HTMLButtonElement | null>(null);
+  const loadRetryButton = React.useRef<HTMLButtonElement | null>(null);
+
+  const retryTasks = React.useCallback(() => refresh("join"), [refresh]);
+
+  const { failureView, ...loadRetry } = useLoadRetry({
+    retryRef: loadRetryButton,
+    error,
+    loading,
+    onRetry: retryTasks,
+    landing: () => addTaskRef.current,
+  });
 
   const activeTasks = openTasks?.tasks ?? NO_TASKS;
   const completedTasks = completed?.tasks ?? NO_TASKS;
@@ -538,7 +549,33 @@ export function DonorTasksView({
 
   let tasksBody: React.ReactNode;
 
-  if (loading && (!hasLists || source.sessionPending || source.changing)) {
+  if (loadRetry.error) {
+    tasksBody = (
+      <div ref={failureView} className="flex flex-wrap items-center gap-2">
+        <p
+          key={loadRetry.failedRetries}
+          role="alert"
+          className="text-sm text-destructive"
+        >
+          Couldn’t load tasks for {donorName}.
+        </p>
+        <Button
+          ref={loadRetryButton}
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={loadRetry.retrying}
+          focusableWhenDisabled
+          onClick={loadRetry.retry}
+        >
+          {loadRetry.retrying ? "Trying again…" : "Try again"}
+        </Button>
+      </div>
+    );
+  } else if (
+    loading &&
+    (!hasLists || source.sessionPending || source.changing)
+  ) {
     tasksBody = (
       <div className="space-y-3">
         {Array.from({ length: 3 }).map((_, index) => (
@@ -554,24 +591,6 @@ export function DonorTasksView({
             </div>
           </div>
         ))}
-      </div>
-    );
-  } else if (error) {
-    tasksBody = (
-      <div className="flex flex-wrap items-center gap-2">
-        <p role="alert" className="text-sm text-destructive">
-          Couldn’t load tasks for {donorName}.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            refresh().catch(() => undefined);
-          }}
-        >
-          Try again
-        </Button>
       </div>
     );
   } else if (activeTasks.length === 0 && completedTasks.length === 0) {
@@ -692,7 +711,6 @@ export function DonorTasksView({
         />
       </motion.div>
 
-      <TaskRefreshNotice source={source} landingRef={addTaskRef} />
       {tasksBody}
       <AlertDialog
         open={taskToDelete !== null && hasLists && !paused}
