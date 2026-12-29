@@ -9,7 +9,7 @@ const THREADS = `query($owner: String!, $name: String!, $number: Int!, $endCurso
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     reviewThreads(first: 50, after: $endCursor) {
       pageInfo { hasNextPage endCursor }
-      nodes { isResolved comments(first: 100) { nodes { url author { __typename } } } }
+      nodes { isResolved comments(first: 1) { nodes { url } } }
     }
   } }
 }`;
@@ -51,7 +51,12 @@ function readPullRequest(number) {
       "--jq",
       '.[] | select(.user.login == "chatgpt-codex-connector[bot]") | .body | tojson',
     ),
-    threads: readWithRetries(
+    comments: readWithRetries(
+      `repos/${REPO}/pulls/${number}/comments?per_page=100`,
+      "--jq",
+      ".[] | { id, answers: .in_reply_to_id, author: .user.type, url: .html_url } | tojson",
+    ),
+    openThreads: readWithRetries(
       "graphql",
       "-f",
       `query=${THREADS}`,
@@ -62,7 +67,7 @@ function readPullRequest(number) {
       "-F",
       `number=${number}`,
       "--jq",
-      ".data.repository.pullRequest.reviewThreads.nodes[] | { resolved: .isResolved, url: .comments.nodes[0].url, authors: [.comments.nodes[].author.__typename] } | tojson",
+      ".data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not) | .comments.nodes[0].url | tojson",
     ),
   };
 }
@@ -74,10 +79,16 @@ function codexFinished(comment, head) {
   return review?.commit_sha === head && review.status === "completed";
 }
 
-function problems({ head, description, codex, threads }) {
+function problems({ head, description, codex, comments, openThreads }) {
   const reviewed =
     description.split(/\r?\n/u).includes(`Reviewed: ${head}`) ||
     codex.some((comment) => codexFinished(comment, head));
+
+  const answered = new Set(
+    comments
+      .filter(({ author }) => author === "User")
+      .map(({ answers }) => answers),
+  );
 
   return [
     ...(reviewed
@@ -85,15 +96,11 @@ function problems({ head, description, codex, threads }) {
       : [
           `No finished AI review of ${head}. Comment "@codex review" and wait, or have another agent review this commit and put "Reviewed: ${head}" on a line of its own in the pull request description, with who reviewed it and the result below it.`,
         ]),
-    ...threads
-      .filter(({ resolved }) => !resolved)
-      .map(({ url }) => `Open review thread: ${url}`),
-    ...threads
+    ...openThreads.map((url) => `Open review thread: ${url}`),
+    ...comments
       .filter(
-        ({ resolved, authors }) =>
-          resolved &&
-          authors[0] === "Bot" &&
-          !authors.some((author) => author === "User"),
+        ({ id, answers, author }) =>
+          author === "Bot" && !answers && !answered.has(id),
       )
       .map(({ url }) => `Bot finding without a reply: ${url}`),
   ];

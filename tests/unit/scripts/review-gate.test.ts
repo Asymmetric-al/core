@@ -26,6 +26,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     graphql) file=threads ;;
     repos/*/pulls/42) file=pull ;;
+    repos/*/pulls/42/comments*) file=review-comments ;;
     repos/*/issues/42/comments*) file=comments ;;
     --jq) filter=$2; shift ;;
   esac
@@ -75,19 +76,22 @@ function gate(pull: Pull, args = ["42"], extra: Record<string, string> = {}) {
     comments: [
       { user: { login: pull.login ?? CODEX }, body: pull.codex ?? completed },
     ],
+    "review-comments": (pull.threads ?? []).flatMap(({ authors }, thread) =>
+      authors.map((type, index) => ({
+        id: 100 * thread + index + 1,
+        in_reply_to_id: index === 0 ? undefined : 100 * thread + 1,
+        user: { type },
+        html_url: "https://github.com/thread",
+      })),
+    ),
     threads: {
       data: {
         repository: {
           pullRequest: {
             reviewThreads: {
-              nodes: (pull.threads ?? []).map(({ resolved, authors }) => ({
+              nodes: (pull.threads ?? []).map(({ resolved }) => ({
                 isResolved: resolved,
-                comments: {
-                  nodes: authors.map((type) => ({
-                    url: "https://github.com/thread",
-                    author: { __typename: type },
-                  })),
-                },
+                comments: { nodes: [{ url: "https://github.com/thread" }] },
               })),
             },
           },
@@ -205,7 +209,12 @@ describe("review gate", () => {
     ],
     [
       "a bot's finding was resolved without a reply",
-      { threads: [{ resolved: true, authors: ["Bot", "Bot"] }] },
+      {
+        threads: [
+          { resolved: true, authors: ["Bot", "User"] },
+          { resolved: true, authors: ["Bot", "Bot"] },
+        ],
+      },
       "Bot finding without a reply: https://github.com/thread",
     ],
     ["GitHub stays down", { outages: 99 }, "HTTP 502"],
