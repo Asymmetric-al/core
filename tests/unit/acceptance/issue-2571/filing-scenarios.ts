@@ -240,7 +240,9 @@ export function describeFiling(makeWorld: () => Promise<World>, db: Client) {
       const { s, first, second, confirm, run } = await setup(world, 1, true);
 
       const reasons = async (id: string) => {
-        const { rows } = await db.query(
+        const { rows } = await db.query<
+          Record<"staging" | "upload", string | null>
+        >(
           `select a.kept_because as staging, b.kept_because as upload
              from tenant_guard.list_sweep_artifacts($1, 'imports', null, 1, $2) as a
              join public.imports_migration_uploads as u
