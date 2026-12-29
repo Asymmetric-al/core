@@ -21,6 +21,7 @@ import {
 } from "@testing-library/react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
@@ -124,6 +125,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+
+  for (const region of document.querySelectorAll("[data-ui-sdk-announcer]")) {
+    region.remove();
+  }
+
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
 });
@@ -134,12 +140,41 @@ const names = (root: HTMLElement) =>
     .map((link) => link.textContent);
 
 describe("#2556 the entry in Mission Control", () => {
-  it("announces Data Tools while the page is opening, before an import is known", () => {
+  it("names Data Tools while the page is opening, before an import is known", () => {
     render(<OpeningPage />);
 
     expect(
       screen.getByRole("status", { name: "Loading Data Tools…" }),
     ).toBeTruthy();
+  });
+
+  it("updates the same polite region only if the page is still opening", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const quick = render(<OpeningPage />);
+
+      const region = document.querySelector(
+        '[role="status"][aria-live="polite"]',
+      );
+
+      expect(region?.textContent).toBe("");
+      quick.unmount();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(region?.textContent).toBe("");
+
+      render(
+        <StrictMode>
+          <OpeningPage />
+        </StrictMode>,
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(region?.isConnected).toBe(true);
+      expect(region?.textContent).toBe("Loading Data Tools…");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("puts one entry right after Admin in System, with no pages under it", () => {
