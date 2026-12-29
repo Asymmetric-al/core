@@ -1,3 +1,4 @@
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
@@ -93,6 +94,9 @@ const button = (page: Page, name: string) =>
 
 const radio = (page: Page, name: string) =>
   main(page).getByRole("radio", { name, exact: true });
+
+const nameField = (page: Page) =>
+  main(page).getByRole("textbox", { name: "Import name", exact: true });
 
 const words = (page: Page, text: string) =>
   main(page).getByText(text, { exact: true });
@@ -384,6 +388,81 @@ test("takes a person who may only prepare to Review with the keyboard, and says 
   expect(own.asked).not.toContain("POST confirm");
 });
 
+for (const width of [1280, 768, 390]) {
+  test(`#2580 renames an import with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const own = await serve(page);
+    await startImport(page);
+    const address = page.url();
+    const { name } = own.startedImport();
+    const newName = `Familie Müller, ${"spring letter ".repeat(6)}2027`;
+
+    const looks = async (picture: string) => {
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+
+      const { violations } = await new AxeBuilder({ page })
+        .include("main")
+        .analyze();
+
+      expect(violations).toEqual([]);
+      await page.screenshot({
+        path: test.info().outputPath(`${picture}-${width}.png`),
+      });
+    };
+
+    await press(page, button(page, "Rename import"));
+    await expect(nameField(page)).toBeFocused();
+    await expect(nameField(page)).toHaveValue(name);
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Enter");
+    await expectErrorOn(nameField(page), /^A name is needed\.$/);
+    await expect(nameField(page)).toBeFocused();
+    await expect(heading(page, name)).toBeVisible();
+    expect(own.asked).not.toContain("POST name");
+    await looks("name-needed");
+
+    await page.keyboard.type(newName);
+    await expectNoErrorOn(nameField(page), /A name is needed/);
+    await page.keyboard.press("Enter");
+    await expect(heading(page, newName)).toBeVisible();
+    await expect(nameField(page)).toHaveCount(0);
+    await expect(button(page, "Rename import")).toBeFocused();
+    await expect(
+      page.getByRole("status").filter({ hasText: "The new name is saved." }),
+    ).toHaveCount(1);
+    await expect(
+      main(page).getByText(/^Renamed by Grace Field, \d+ \w+ \d{4}, /),
+    ).toBeVisible();
+    await expect(
+      main(page).getByText("Started by Grace Field", { exact: true }),
+    ).toBeVisible();
+    await looks("name-saved");
+
+    await own.become("view");
+    await page.goto(address);
+    await expect(heading(page, newName)).toBeVisible();
+    await expect(main(page).getByText(/^Renamed by Grace Field/)).toBeVisible();
+    await expect(button(page, "Rename import")).toHaveCount(0);
+
+    await own.become("manage");
+    await page.goto(address);
+    await expect(button(page, "Rename import")).toBeVisible();
+    await hideValues(page).click();
+    await expect(heading(page, "Import name hidden")).toBeVisible();
+    await expect(button(page, "Rename import")).toHaveCount(0);
+    expect(await page.content()).not.toContain("Müller");
+    expect(await page.content()).not.toContain("Grace Field");
+  });
+}
+
 test("keeps values hidden on the Import page and on the list until the person shows them", async ({
   page,
 }) => {
@@ -528,6 +607,10 @@ async function visitEachStep(
   await look("New import with a kind");
 
   await startImport(page);
+  await button(page, "Rename import").click();
+  await expect(nameField(page)).toBeVisible();
+  await look("the name of an import");
+  await button(page, "Cancel").click();
   await input(page).setInputFiles(csv("people.pdf", PEOPLE));
   await expect(button(page, "Choose a file")).toHaveAccessibleDescription(
     /We can't read this type of file\./,
@@ -724,7 +807,11 @@ test("ties what is wrong with a file to the file, with one next step", async ({
     "The File safety check found something harmful in this file.Choose another file.",
   );
   await expect(harmful.locator("xpath=following-sibling::*")).toHaveCount(0);
-  expect(await controls(page)).toEqual([...AROUND_IT, "Choose another file"]);
+  expect(await controls(page)).toEqual([
+    ...AROUND_IT,
+    "Rename import",
+    "Choose another file",
+  ]);
   await expect(words(page, "people.csv")).toBeVisible();
   await expect(step(page, "File")).toContainText("Needs fixing");
 });

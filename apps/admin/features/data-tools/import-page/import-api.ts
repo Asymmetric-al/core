@@ -259,6 +259,15 @@ export const readOutcomes = async (
 export const startImport = async (kind: string, operationId: string) =>
   await post(`${ROUTE}/imports`, { kind, operationId });
 
+export const renameImport = async (
+  importId: string,
+  body: {
+    readonly operationId: string;
+    readonly expectedVersion: number;
+    readonly name: string;
+  },
+) => await post(`${importRoute(importId)}/name`, body);
+
 const fileRoute = (
   importId: string,
   query: Readonly<Record<string, string>> = {},

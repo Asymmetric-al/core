@@ -19,6 +19,7 @@ import {
   PUT as nextPart,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as sendHeaderRow } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
+import { POST as renameImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
 import { GET as readRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
 import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/decisions/route";
@@ -89,6 +90,7 @@ const ROUTES = {
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
+  "POST name": renameImport,
   "GET outcomes": readOutcomes,
 } satisfies Readonly<Record<string, Route>>;
 
@@ -117,6 +119,7 @@ const routeName = z.enum([
   "GET problems",
   "POST confirm",
   "POST end",
+  "POST name",
   "GET outcomes",
 ]);
 
