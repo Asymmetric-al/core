@@ -676,6 +676,23 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   const isFetch = (request: Request) =>
     ["fetch", "xhr"].includes(request.resourceType());
 
+  const icon = (url: URL) =>
+    url.origin === origin && url.pathname === "/icon.svg";
+
+  const icons = new WeakMap<Request, string>();
+
+  const captureIcon = async (route: Route) => {
+    const response = await route.fetch({ maxRedirects: 0 });
+
+    try {
+      icons.set(route.request(), await response.text());
+      await route.fulfill({ response });
+    } finally {
+      await response.dispose();
+    }
+  };
+
+  await page.route(icon, captureIcon);
   const inFlight = new Set<Request>();
   const documents = trackOpenDocument<Request>();
   const reads: Promise<ReceivedBody>[] = [];
@@ -723,6 +740,14 @@ async function switchRecordingResponses(page: Page, tenant: string) {
     const request = response.request();
     const url = new URL(response.url());
     const label = `${request.method()} ${url.pathname}${url.search}`;
+
+    const iconBody = icons.get(request);
+
+    if (iconBody !== undefined) {
+      bodies.push({ url: label, status, text: iconBody });
+
+      return;
+    }
 
     if (isFetch(request) && !documents.isFromOpenDocument(request)) {
       reads.push(
@@ -824,6 +849,7 @@ async function switchRecordingResponses(page: Page, tenant: string) {
       page.off("requestfailed", onEnded);
       page.off("response", onResponse);
       page.off("framenavigated", onNavigated);
+      await page.unroute(icon, captureIcon);
 
       return bodies;
     },
