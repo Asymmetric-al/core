@@ -298,7 +298,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
     await expect(
       db.query(
         migrationBody(
-          "supabase/migrations/rollback_20270357460700_al2543_import_rights.sql",
+          "supabase/migrations/rollback_20270357366647_al2543_import_rights.sql",
         ),
       ),
     ).rejects.toThrow("A Legal hold records a member assignment");
