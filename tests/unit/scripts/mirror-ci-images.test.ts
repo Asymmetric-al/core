@@ -129,7 +129,11 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
     const result = spawnSync("node", [SCRIPT, listFile], {
       encoding: "utf-8",
       env: {
-        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+        PATH: [
+          bin,
+          path.dirname(process.execPath),
+          process.env.PATH ?? "",
+        ].join(path.delimiter),
         HOME: root,
         STUB_STATE: stateFile,
         REGISTRY_USER: "github-actions",

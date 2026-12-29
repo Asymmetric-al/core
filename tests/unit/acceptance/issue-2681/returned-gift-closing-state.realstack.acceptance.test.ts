@@ -68,6 +68,8 @@ const DISPUTE_OBSERVATION =
   "20270311160000_al3339_reconcile_dispute_observation.sql";
 
 const DISPUTE_OBSERVATION_ROLLBACK = `rollback_${DISPUTE_OBSERVATION}`;
+const MESSAGE_READS = "20270357366591_al2671_message_history_reads.sql";
+const MESSAGE_READS_ROLLBACK = `rollback_${MESSAGE_READS}`;
 
 const migrationSql = (name: string) =>
   readFileSync(
@@ -1343,6 +1345,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
+        await db.query(migrationSql(MESSAGE_READS_ROLLBACK));
         await db.query(migrationSql(REFUND_TOTALS_ROLLBACK));
         await db.query(migrationSql(STATUS_PRIORITY_ROLLBACK));
         await db.query(migrationSql(DISPUTE_OBSERVATION_ROLLBACK));
@@ -1376,6 +1379,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migrationSql(DISPUTE_OBSERVATION));
         await db.query(migrationSql(STATUS_PRIORITY));
         await db.query(migrationSql(REFUND_TOTALS));
+        await db.query(migrationSql(MESSAGE_READS));
         await expect(catalog()).resolves.toEqual(forward);
       }));
 
