@@ -8,7 +8,9 @@ import {
   rulesSchema,
 } from "./column-schemas";
 import type { SentRules } from "./column-schemas";
-import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import { COLUMN_MODES, LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import type { ColumnMode } from "./column-labels";
+import { columnModesSchema, withModes } from "./column-modes";
 import { historySchema } from "./import-history";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
@@ -115,6 +117,7 @@ const importSchema = z
     importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
     source_namespace_id: z.guid().nullish(),
     file_choice: fileChoiceSchema.nullish(),
+    column_modes: columnModesSchema.nullish(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -179,6 +182,7 @@ const importSchema = z
     stopped: row.importing_stopped ?? undefined,
     sourceNamespaceId: row.source_namespace_id ?? undefined,
     fileChoice: row.file_choice ?? undefined,
+    columnModes: row.column_modes ?? [],
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;
@@ -198,6 +202,7 @@ const columnSchema = z.object({
   fromAddressService: z.boolean().optional(),
   rules: rulesSchema.optional(),
   found: findingsSchema.optional(),
+  mode: z.enum(COLUMN_MODES).optional(),
 });
 
 export type ImportColumn = Readonly<z.output<typeof columnSchema>>;
@@ -342,6 +347,7 @@ const REFUSALS = {
   rows_no_longer_kept: "rows_no_longer_kept",
   column_closed: "access_refused",
   name_needed: "name_needed",
+  column_always_used: "column_always_used",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -362,6 +368,7 @@ const refusedSchema = z.object({
     "rows_no_longer_kept",
     "column_closed",
     "name_needed",
+    "column_always_used",
   ]),
 });
 
@@ -406,21 +413,33 @@ const peopleSchema = z.object({
   source_conflict: z.boolean().optional(),
 });
 
-const confirmationMapping = z.strictObject({
-  confirmed: z.boolean(),
-  columns: z.array(
-    z.strictObject({
-      field: z.string().nullable(),
-      override: z
-        .strictObject({
-          column: z.int().positive(),
-          at: z.iso.datetime({ offset: true }),
-          yours: z.boolean(),
-        })
-        .optional(),
-    }),
-  ),
-});
+const confirmationMapping = z
+  .strictObject({
+    confirmed: z.boolean(),
+    columns: z.array(
+      z.strictObject({
+        field: z.string().nullable(),
+        mode: z.literal("ignore").optional(),
+        override: z
+          .strictObject({
+            column: z.int().positive(),
+            at: z.iso.datetime({ offset: true }),
+            yours: z.boolean(),
+          })
+          .optional(),
+      }),
+    ),
+  })
+  .transform(({ confirmed, columns }) => ({
+    confirmed,
+    columns: columns.map((column, index) => ({
+      ...column,
+      column: index + 1,
+      header: "",
+      empty: false,
+      proposed: null,
+    })),
+  }));
 
 const dateOfDiscard = z.iso.datetime({ offset: true }).nullish();
 
@@ -482,11 +501,21 @@ const foundSchema = z
       ]),
     ),
   })
-  .transform(({ mapping, ...rest }) => ({
-    ...rest,
-    mapping: mapping !== null && "version" in mapping ? mapping : null,
-    confirmationMapping: mapping,
-  }));
+  .transform(({ mapping, ...rest }) => {
+    const prepared =
+      mapping !== null && "version" in mapping
+        ? {
+            ...mapping,
+            columns: withModes(mapping.columns, rest.import.columnModes),
+          }
+        : null;
+
+    return {
+      ...rest,
+      mapping: prepared,
+      confirmationMapping: prepared ?? mapping,
+    };
+  });
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
 
@@ -555,7 +584,7 @@ const sentColumns = (
   remembered?: RememberedVersion,
   mappingOnly = false,
 ) => {
-  const columns = z.json().parse(given);
+  const columns = z.json().parse(given.map(({ mode: _, ...column }) => column));
 
   return areChoices || resetEdits || mappingOnly || remembered !== undefined
     ? {
@@ -669,6 +698,29 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
           await client.rpc(
             "request_data_import_plan",
             rpcArgs("request_data_import_plan", edit(target)),
+          ),
+        ),
+      ),
+
+    chooseMode: async (
+      target: EditTarget,
+      choice: {
+        readonly planRevision: number;
+        readonly column: number;
+        readonly mode: ColumnMode;
+      },
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "set_data_import_column_mode",
+            rpcArgs("set_data_import_column_mode", {
+              ...edit(target),
+              p_plan_revision: choice.planRevision,
+              p_column: choice.column,
+              p_mode: choice.mode,
+            }),
           ),
         ),
       ),

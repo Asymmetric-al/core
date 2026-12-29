@@ -11,6 +11,12 @@ import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import { risksRestriction } from "./column-labels";
 import {
+  columnsToRead,
+  columnsToWrite,
+  ignoredColumns,
+  withModes,
+} from "./column-modes";
+import {
   columnUseOf,
   hasAddress,
   restrictionFor,
@@ -38,7 +44,13 @@ import type {
   RecordVersion,
   ValidationAnswer,
 } from "./import-owners";
-import { openPlanChunk, readPlanJob, stopPlan } from "./import-plan-records";
+import {
+  effectsToMatch,
+  openPlanChunk,
+  readPlanJob,
+  sourceIdOf,
+  stopPlan,
+} from "./import-plan-records";
 import type {
   ChunkRow,
   FileRow,
@@ -212,7 +224,7 @@ const inOrder = <Answer>(
   );
 };
 
-const valuesOf = ({ effects }: ChunkRow) =>
+const valuesOf = (effects: ChunkRow["effects"]) =>
   effects.map(({ column: _, ...value }) => value);
 
 interface ChunkToGroup {
@@ -237,8 +249,8 @@ async function groupRows(
     source: namespace,
     people: rows.map((staged) => ({
       row: staged.row,
-      sourceId: staged.source_id ?? undefined,
-      values: valuesOf(staged),
+      sourceId: sourceIdOf(staged),
+      values: valuesOf(effectsToMatch(staged)),
     })),
   });
 
@@ -310,7 +322,7 @@ async function groupRows(
         ? [
             {
               row: staged.row,
-              values: valuesOf(staged),
+              values: valuesOf(staged.effects),
               separateFrom: fittedBy(match).map(({ id }) => id),
               ...emailMatchOf(match),
             },
@@ -341,7 +353,7 @@ async function groupRows(
         : [
             {
               row: staged.row,
-              values: valuesOf(staged),
+              values: valuesOf(staged.effects),
               record,
               ...emailMatch,
             },
@@ -528,7 +540,10 @@ async function stageFile(
     }
   }
 
-  const use = columnUseOf(source.mapping.columns, catalog.fields);
+  const { fields } = catalog;
+  const columns = withModes(source.mapping.columns, source.column_modes ?? []);
+  const ignored = ignoredColumns(columns, fields);
+  const use = columnUseOf(columnsToWrite(columns, fields), fields);
 
   if (use === undefined) {
     return { stopped: "address_source_needed" };
@@ -558,7 +573,14 @@ async function stageFile(
   const planned = await planFile(
     file,
     source.mapping,
-    reviewOf(source.mapping, catalog, source.option_choices),
+    reviewOf(
+      {
+        version: source.mapping.version,
+        columns: columnsToRead(columns, fields),
+      },
+      catalog,
+      source.option_choices,
+    ),
     original ? () => readEdits(work, records, keep) : undefined,
     replacement,
   );
@@ -583,7 +605,7 @@ async function stageFile(
   const opened = await usable(
     work,
     await records.open(
-      storedPlan(plan, source.decisions_from, use, planned.hasEdits),
+      storedPlan(plan, source.decisions_from, use, ignored, planned.hasEdits),
     ),
   );
 
@@ -596,11 +618,11 @@ async function stageFile(
   }
 
   const idIn = (
-    { effects }: ImportPlanRow,
+    effects: ImportPlanRow["effects"],
     wanted: "household_id" | "source_id",
   ) => {
     const keys = new Set(
-      use.fields.flatMap(({ key, kind }) => (kind === wanted ? [key] : [])),
+      fields.flatMap(({ key, kind }) => (kind === wanted ? [key] : [])),
     );
 
     return effects.find(({ field }) => keys.has(field))?.value.trim();
@@ -611,7 +633,15 @@ async function stageFile(
   );
 
   const fileRow = (content: ImportPlanRow): FileRow => {
-    const householdId = idIn(content, "household_id");
+    const effects = content.effects.filter(
+      ({ column }) => !ignored.includes(column),
+    );
+
+    const matching = content.effects.filter(({ column }) =>
+      ignored.includes(column),
+    );
+
+    const householdId = idIn(effects, "household_id");
 
     const groups = (content.file_cells ?? content.cells ?? []).flatMap(
       ({ column, field, value }) =>
@@ -621,12 +651,16 @@ async function stageFile(
     );
 
     return {
-      content,
+      content: { ...content, effects },
+      matching:
+        matching.length === 0
+          ? undefined
+          : { sourceId: idIn(matching, "source_id"), effects: matching },
       ...(groups.length > 0 && { optionGroups: Object.fromEntries(groups) }),
       contentKey: contentKey(content, use),
-      fromAddressService: bringsServiceAddress(use, content.effects),
-      restrictions: restrictionsOf(use, content.effects),
-      sourceId: idIn(content, "source_id"),
+      fromAddressService: bringsServiceAddress(use, effects),
+      restrictions: restrictionsOf(use, effects),
+      sourceId: idIn(effects, "source_id"),
       householdKey:
         householdId === undefined ? undefined : digestOf(householdId),
     };
@@ -818,7 +852,7 @@ export function createImportPlanJob({
             return endedPart(chunk, actingPerson);
           }
 
-          const named = chunk.rows.some(({ source_id: id }) => id !== null)
+          const named = chunk.rows.some((row) => sourceIdOf(row) !== undefined)
             ? await usable(work, await records.readSources())
             : { source: undefined };
 

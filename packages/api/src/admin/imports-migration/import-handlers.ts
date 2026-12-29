@@ -286,6 +286,7 @@ function shownImport(
     whatChanged,
     overrides,
     leftOut,
+    columnModes,
     notWritten,
     cannotConfirm,
     confirmNote,
@@ -310,6 +311,10 @@ function shownImport(
       reason: shown(override.reason),
     })),
     leftOut: leftOut.map((column) => ({
+      ...column,
+      header: shown(column.header),
+    })),
+    columnModes: columnModes.map((column) => ({
       ...column,
       header: shown(column.header),
     })),
@@ -498,6 +503,7 @@ export function createImportHandlers({
   const change =
     (
       command:
+        | "chooseMode"
         | "chooseValue"
         | "confirmColumns"
         | "confirmHeader"
@@ -665,6 +671,7 @@ export function createImportHandlers({
     chooseValue: change("chooseValue"),
     saveColumns: change("saveColumns"),
     saveFileChoice: change("saveFileChoice"),
+    mode: change("chooseMode"),
 
     async problems(asked: ImportRequest): Promise<NextResponse> {
       const page = await queries.readProblems(asked, {

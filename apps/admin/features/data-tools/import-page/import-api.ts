@@ -1,4 +1,7 @@
-import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
+import type {
+  ColumnMode,
+  LeftOutReason,
+} from "@asym/api/admin/imports-migration/column-labels";
 import {
   confirmedAnswer,
   editedAnswer,
@@ -452,6 +455,15 @@ export const saveRowPick = async (
   { importId, ...edit }: Edit,
   picked: { readonly headerRow?: number; readonly separator?: Separator },
 ) => await patch(`${importRoute(importId)}/header-row`, { ...edit, ...picked });
+
+export const chooseMode = async (
+  { importId, ...edit }: Edit,
+  choice: {
+    readonly planRevision: number;
+    readonly column: number;
+    readonly mode: ColumnMode;
+  },
+) => await post(`${importRoute(importId)}/mode`, { ...edit, ...choice });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });

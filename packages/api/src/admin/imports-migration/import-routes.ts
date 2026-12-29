@@ -146,6 +146,15 @@ export const saveFileChoice = withImportsOperation(
     }),
 );
 
+export const mode = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().mode({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const plan = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().plan({

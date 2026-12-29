@@ -15,6 +15,10 @@ export const LEFT_OUT_REASONS = [
 
 export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number];
 
+export const COLUMN_MODES = ["fill_empty", "ignore"] as const;
+
+export type ColumnMode = (typeof COLUMN_MODES)[number];
+
 const YES = new Set(["yes", "y", "true", "1", "x"]);
 
 export const isYes = (value: string): boolean =>

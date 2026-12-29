@@ -32,6 +32,7 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { POST as discardImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/discard/route";
 import { POST as renameImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
+import { POST as chooseMode } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/mode/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
 import {
   GET as readValues,
@@ -107,6 +108,7 @@ const ROUTES = {
   "POST header-row": sendHeaderRow,
   "PATCH columns": keepColumns,
   "POST columns": sendColumns,
+  "POST mode": chooseMode,
   "POST plan": checkRows,
   "GET values": readValues,
   "PATCH values": chooseValue,
@@ -144,6 +146,7 @@ const routeName = z.enum([
   "POST header-row",
   "PATCH columns",
   "POST columns",
+  "POST mode",
   "POST plan",
   "GET values",
   "PATCH values",

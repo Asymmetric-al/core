@@ -4,6 +4,7 @@ import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
+import { columnModesSchema } from "./column-modes";
 import { columnUseSchema } from "./column-use";
 import { readJobFile } from "./import-file-records";
 import {
@@ -51,6 +52,7 @@ const sourceSchema = z.object({
     )
     .optional(),
   mapping: mappingSchema,
+  column_modes: columnModesSchema.nullable(),
 });
 
 const editsSchema = z.object({
@@ -68,6 +70,8 @@ const editsSchema = z.object({
   ),
 });
 
+const effectsSchema = z.array(valueSchema.extend({ column: row }));
+
 const rowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -84,7 +88,10 @@ const rowsSchema = z.object({
       row,
       source_id: z.string().nullable(),
       household_rows: count,
-      effects: z.array(valueSchema.extend({ column: row })),
+      effects: effectsSchema,
+      matching: z
+        .object({ source_id: z.string().nullable(), effects: effectsSchema })
+        .nullish(),
     }),
   ),
 });
@@ -123,6 +130,12 @@ export type PlanSource = PlanChunk["source"];
 export interface FileRow {
   readonly optionGroups?: Readonly<Record<string, string>>;
   readonly content: ImportPlanRow;
+  readonly matching:
+    | {
+        readonly sourceId: string | undefined;
+        readonly effects: ImportPlanRow["effects"];
+      }
+    | undefined;
   readonly sourceId: string | undefined;
   readonly contentKey: string;
   readonly fromAddressService: boolean;
@@ -135,10 +148,21 @@ export interface RecordedRow {
   readonly group: GroupedRow;
 }
 
+export const sourceIdOf = ({ source_id: id, matching }: ChunkRow) =>
+  id ?? matching?.source_id ?? undefined;
+
+export const effectsToMatch = ({ effects, matching }: ChunkRow) =>
+  matching
+    ? [...effects, ...matching.effects].sort(
+        (left, right) => left.column - right.column,
+      )
+    : effects;
+
 function problemsOf(
-  { effects }: ChunkRow,
+  staged: ChunkRow,
   fields: readonly string[],
 ): readonly Json[] {
+  const effects = effectsToMatch(staged);
   const refused = effects.filter(({ field }) => fields.includes(field));
 
   return (refused.length === 0 ? effects.slice(0, 1) : refused).map(
@@ -312,6 +336,12 @@ export function openPlanChunk(
                   restrictions: staged.restrictions,
                   ...(staged.fromAddressService && {
                     address_from_service: true,
+                  }),
+                  ...(staged.matching && {
+                    matching: {
+                      source_id: staged.matching.sourceId ?? null,
+                      effects: staged.matching.effects,
+                    },
                   }),
                 },
                 source_id: staged.sourceId ?? null,

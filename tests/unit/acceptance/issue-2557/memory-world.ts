@@ -286,6 +286,19 @@ const summaryOf = (stored: Stored) => {
   };
 };
 
+const mappedSchema = z.looseObject({
+  confirmed: z.boolean(),
+  columns: z.array(
+    z.looseObject({
+      column: z.number(),
+      field: z.string().nullable(),
+      restrictionField: z.string().optional(),
+    }),
+  ),
+});
+
+const NOT_MAPPED = { confirmed: false, columns: [] };
+
 interface Stored extends Reviewed {
   resumeFirst?: number;
   resumeShift?: number;
@@ -2871,6 +2884,84 @@ export function memoryWorld(
     );
   };
 
+  const modeReceipts = new Map<string, string>();
+
+  const setMode = (
+    args: Arguments,
+    stored: Stored,
+    operation: string,
+  ): Json | undefined => {
+    const { row, mappings } = stored;
+
+    const choice = JSON.stringify([
+      row.id,
+      userOf(row.tenant_id),
+      args.p_expected_revision,
+      args.p_plan_revision,
+      args.p_column,
+      args.p_mode,
+    ]);
+
+    if (steps.has(operation)) {
+      return modeReceipts.get(operation) === choice
+        ? answer("existing", stored)
+        : undefined;
+    }
+
+    const number = whole.parse(args.p_column);
+    const mode = z.enum(["fill_empty", "ignore"]).parse(args.p_mode);
+
+    const columns = mappedSchema.parse(
+      mappings[(row.mapping_version ?? 0) - 1] ?? NOT_MAPPED,
+    );
+
+    const chosen = columns.confirmed
+      ? columns.columns.find(({ column }) => column === number)
+      : undefined;
+
+    if (
+      row.revision !== args.p_expected_revision ||
+      row.plan_revision === null ||
+      row.plan_revision !== args.p_plan_revision ||
+      row.checking_revision !== null ||
+      row.confirmed_at !== null ||
+      chosen === undefined ||
+      chosen.field === null
+    ) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (mode === "ignore" && chosen.restrictionField !== undefined) {
+      return { outcome: "column_always_used" };
+    }
+
+    const known = (row.column_modes ?? []).filter(({ column, field }) =>
+      columns.columns.some(
+        (each) => each.column === column && each.field === field,
+      ),
+    );
+
+    const isIgnored = known.some(({ column }) => column === number);
+
+    if (isIgnored === (mode === "ignore")) {
+      return answer("existing", stored);
+    }
+
+    const kept = known.filter(({ column }) => column !== number);
+
+    const next =
+      mode === "ignore"
+        ? [...kept, { column: number, field: chosen.field, mode }]
+        : kept;
+
+    modeReceipts.set(operation, choice);
+
+    return change(stored, operation, "columns_confirmed", {
+      column_modes: next.length === 0 ? null : next,
+      edited_plan_revision: row.plan_revision,
+    });
+  };
+
   const historyOf = (stored: Stored, viewer: string): Json => {
     const { row } = stored;
 
@@ -3181,6 +3272,7 @@ export function memoryWorld(
           file_bytes: null,
           mapping_version: null,
           source_namespace_id: null,
+          column_modes: null,
           ...NO_PLAN,
           ...NOT_PLANNED,
           ...NO_CHECK,
@@ -3379,6 +3471,10 @@ export function memoryWorld(
 
     if (name === "resume_data_import") {
       return await resume(tenant, args, stored, operation);
+    }
+
+    if (name === "set_data_import_column_mode") {
+      return setMode(args, stored, operation);
     }
 
     if (name !== "confirm_data_import" && steps.get(operation) !== undefined) {

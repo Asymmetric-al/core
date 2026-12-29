@@ -5,6 +5,7 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
+import { columnsToWrite } from "./column-modes";
 import {
   detailOf,
   hiddenColumns,
@@ -13,6 +14,7 @@ import {
   readAs,
 } from "./column-use";
 import {
+  columnModesView,
   idReport,
   leftOutView,
   mappingView,
@@ -20,6 +22,7 @@ import {
   protectedIn,
 } from "./column-views";
 import type {
+  ColumnModeView,
   IdReportView,
   LeftOutView,
   MappingView,
@@ -506,6 +509,7 @@ export interface ImportView {
   readonly rowsUnsure: boolean;
   readonly overrides: readonly OverrideView[];
   readonly leftOut: readonly LeftOutView[];
+  readonly columnModes: readonly ColumnModeView[];
   readonly notWritten: readonly {
     readonly field: string;
     readonly happened: string;
@@ -1832,7 +1836,10 @@ export function createImportQueries({
       };
     }
 
-    const mapped = new Set(mapping.columns.map(({ field }) => field));
+    const mapped = new Set(
+      columnsToWrite(mapping.columns, fields).map(({ field }) => field),
+    );
+
     const used = fields.filter(({ key }) => mapped.has(key));
     const locked = await lockedAmong(owners, subject, used);
     const needed = locked.filter(({ required }) => required);
@@ -1852,6 +1859,21 @@ export function createImportQueries({
       fields,
       locked,
     };
+  };
+
+  const modesFor = async (
+    subject: AccessSubject,
+    mapping: NonNullable<FoundImport["confirmationMapping"]>,
+    viewer: Parameters<typeof columnModesView>[3],
+  ) => {
+    if (owners === undefined) {
+      return [];
+    }
+
+    const { fields } = await owners.peopleFields(subject);
+    const locked = await lockedAmong(owners, subject, fields);
+
+    return columnModesView(mapping, fields, locked, viewer);
   };
 
   const preparedFor = async (
@@ -2269,6 +2291,16 @@ export function createImportQueries({
           : [],
       leftOut:
         mapping === null || !prepares ? [] : leftOutView(mapping, prepares),
+      columnModes:
+        found.confirmationMapping === null ||
+        plan === undefined ||
+        discarded ||
+        !(prepares || run.allowed)
+          ? []
+          : await modesFor(subject, found.confirmationMapping, {
+              seesFile: prepares && !hidden,
+              isOpen: !confirmed,
+            }),
       notWritten: left.notWritten,
       cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
       prepared,

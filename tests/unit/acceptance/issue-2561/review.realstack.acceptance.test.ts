@@ -954,6 +954,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_received_bytes: 0,
         p_file_sha256: "0".repeat(64),
         p_generation: "1",
+        p_column: 1,
+        p_mode: "ignore",
       }),
     );
 
@@ -981,6 +983,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "request_data_import_file_read",
       "request_data_import_plan",
       "resume_data_import",
+      "set_data_import_column_mode",
       "stage_data_import_rows",
       "start_data_import",
       "start_data_import_upload",

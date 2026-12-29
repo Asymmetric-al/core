@@ -13,7 +13,8 @@ import {
   restrictionFor,
   restrictionKeys,
 } from "./column-use";
-import { LEFT_OUT_REASONS } from "./column-labels";
+import { COLUMN_MODES, LEFT_OUT_REASONS } from "./column-labels";
+import { alwaysUsed, columnsToWrite } from "./column-modes";
 import { rememberedColumns } from "./remembered-columns";
 import { matchHeaders, templateKey } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
@@ -127,6 +128,7 @@ async function columnRights(
   const hidden = hiddenColumns(columns, fields, locked);
 
   return {
+    fields,
     hidden,
     closed: new Set([
       ...hidden,
@@ -233,6 +235,13 @@ const savedColumnsSchema = columnsSchema
   .refine(({ columns, source }) => columns.length > 0 || source !== undefined);
 
 const planSchema = z.strictObject(edit);
+
+const modeSchema = z.strictObject({
+  ...edit,
+  planRevision: z.int32().positive(),
+  column: z.int32().positive(),
+  mode: z.enum(COLUMN_MODES),
+});
 
 const decisionFields = {
   operationId: z.guid(),
@@ -603,7 +612,9 @@ export function createImportCommands({
     const { fields } = await ports.peopleFields(subject);
 
     const mapped = new Set(
-      found.confirmationMapping?.columns.map(({ field }) => field),
+      columnsToWrite(found.confirmationMapping?.columns ?? [], fields).map(
+        ({ field }) => field,
+      ),
     );
 
     const used = fields.filter(({ key }) => mapped.has(key));
@@ -1163,6 +1174,43 @@ export function createImportCommands({
             headerRow,
             separator,
           });
+    },
+
+    async chooseMode(
+      caller: ImportCaller,
+      given: Json,
+    ): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        modeSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { request, records, found } = opened;
+      const { closed, fields } = await columnRights(opened, caller.subject);
+
+      if (closed.has(request.column)) {
+        return refuse("access_refused");
+      }
+
+      const chosen = found.mapping?.columns.find(
+        ({ column }) => column === request.column,
+      );
+
+      if (
+        request.mode === "ignore" &&
+        chosen !== undefined &&
+        alwaysUsed(chosen, fields) !== undefined
+      ) {
+        return refuse("column_always_used");
+      }
+
+      return await records.chooseMode(request, request);
     },
 
     async buildPlan(caller: ImportCaller, given: Json): Promise<JobResult> {

@@ -183,6 +183,13 @@ type Nullable<Fields, Value> = Record<keyof Fields, Value | null>;
 export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly edited_plan_revision?: number;
   readonly edits_set_aside_revision?: number | null;
+  readonly column_modes:
+    | {
+        readonly column: number;
+        readonly field: string;
+        readonly mode: string;
+      }[]
+    | null;
   readonly tenant_id: string;
   readonly file_id: string | null;
   readonly file_type: string | null;
@@ -1061,6 +1068,7 @@ function sourceOf({ row, mappings, plans }: Reviewed): Json {
     decisions_from: row.reviewed_plan_revision,
     option_choices: optionChoices(mappings[(row.mapping_version ?? 0) - 1]),
     mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
+    column_modes: row.column_modes,
   };
 }
 
@@ -1156,6 +1164,7 @@ export function planChunk(
                           source_id: staged.source_id,
                           household_rows: rowsInHousehold(plan, staged),
                           effects: staged.content.effects,
+                          matching: staged.content.matching ?? null,
                         },
                       ]
                     : [],

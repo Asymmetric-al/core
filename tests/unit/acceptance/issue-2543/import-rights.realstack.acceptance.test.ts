@@ -64,6 +64,7 @@ const commands = {
   read_data_import_first_rows: prepare,
   record_data_import_value: prepare,
   record_data_import_columns: prepare,
+  set_data_import_column_mode: prepare,
   request_data_import_plan: prepare,
   open_data_import_plan: prepare,
   stage_data_import_rows: prepare,
@@ -231,6 +232,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_source_system: "sitestacker",
         p_installation: "Main-01",
         p_mode: "live",
+        "set_data_import_column_mode.p_mode": "ignore",
         p_review_on: dayFromNow(90),
         p_reason: "litigation",
         p_scope: "import",
@@ -250,7 +252,10 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
 
     for (const { name, args } of await catalog(db)) {
       const values = Object.fromEntries(
-        args.map((key) => [key, input.get(key) ?? null]),
+        args.map((key) => [
+          key,
+          input.get(`${name}.${key}`) ?? input.get(key) ?? null,
+        ]),
       );
 
       const answer = args.includes("p_membership_id")

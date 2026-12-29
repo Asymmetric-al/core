@@ -234,6 +234,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/imports/[importId]/header-row`          | Node.js (no `runtime` segment export) | Caller-session header row, saved and confirmed (`withImportsOperation`)     |
 | admin      | `/api/admin/data-tools/imports/[importId]/columns`             | Node.js (no `runtime` segment export) | Caller-session column choices, saved and confirmed (`withImportsOperation`) |
 | admin      | `/api/admin/data-tools/imports/[importId]/values`              | Node.js (no `runtime` segment export) | Save an option choice for a column (`withImportsOperation`)                 |
+| admin      | `/api/admin/data-tools/imports/[importId]/mode`                | Node.js (no `runtime` segment export) | Caller-session choice for one column (`withImportsOperation`)               |
 | admin      | `/api/admin/data-tools/imports/[importId]/plan`                | Node.js (no `runtime` segment export) | Caller-session check of the rows (`withImportsOperation`)                   |
 | admin      | `/api/admin/data-tools/imports/[importId]/problems`            | Node.js (no `runtime` segment export) | Caller-session rows that need fixing (`withImportsOperation`)               |
 | admin      | `/api/admin/data-tools/imports/[importId]/rows`                | Node.js (no `runtime` segment export) | Caller-session rows of one review group (`withImportsOperation`)            |

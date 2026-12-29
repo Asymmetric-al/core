@@ -1036,6 +1036,8 @@ function OpenImport({
             behind={behind}
             onRowAccess={onRowAccess}
             outOfDate={outOfDate}
+            failed={change.isError}
+            sending={change.isPending ? change.variables.same : undefined}
             onCheck={checkAgain}
             onReplace={replace}
           />

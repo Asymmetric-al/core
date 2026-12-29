@@ -12,6 +12,8 @@ import type {
 } from "@asym/lib/import/cells";
 
 import { rememberedColumns } from "./remembered-columns";
+import type { ColumnMode } from "./column-labels";
+import { alwaysUsed, findsPeople, modeOf } from "./column-modes";
 import { findingsOf } from "./column-rules";
 import {
   hiddenColumns,
@@ -34,6 +36,7 @@ import {
   doubtfulColumn,
   idsWithoutZeros,
   LEFT_OUT_WORDS,
+  MODE_NOTES,
   paddedNumbers,
   refusedColumn,
   REPAIR_WORDS,
@@ -74,7 +77,7 @@ export interface RulesView {
 
 export interface ColumnView extends Omit<
   ImportColumn,
-  "found" | "refused" | "rules" | "restrictionField"
+  "found" | "mode" | "refused" | "rules" | "restrictionField"
 > {
   readonly restriction?: string | null | undefined;
   readonly refused?: Advice | undefined;
@@ -159,6 +162,58 @@ export const leftOutView = (
           },
         ];
   });
+
+export interface ColumnModeView {
+  readonly column: number;
+  readonly header: string | null;
+  readonly label: string;
+  readonly mode: ColumnMode;
+  readonly mayChoose: boolean;
+  readonly note: string | null;
+}
+
+export function columnModesView(
+  { columns, confirmed }: Pick<ImportMapping, "columns" | "confirmed">,
+  fields: readonly PeopleField[],
+  locked: readonly Pick<PeopleField, "key">[],
+  {
+    seesFile,
+    isOpen,
+  }: { readonly seesFile: boolean; readonly isOpen: boolean },
+): readonly ColumnModeView[] {
+  const closed = new Set(locked.map(({ key }) => key));
+  const hidden = hiddenColumns(columns, fields, closed);
+
+  return columns.flatMap((stored) => {
+    const { column, header, field: key } = stored;
+    const field = fields.find((each) => each.key === key);
+
+    if (!confirmed || field === undefined || hidden.has(column)) {
+      return [];
+    }
+
+    const always = alwaysUsed(stored, fields);
+    const mode = modeOf(stored, fields);
+
+    const note =
+      always ??
+      (mode === "ignore" && findsPeople(stored, fields)
+        ? "still_finds"
+        : undefined);
+
+    return [
+      {
+        column,
+        header: seesFile ? header : null,
+        label: field.label,
+        mode,
+        mayChoose:
+          isOpen && seesFile && always === undefined && !closed.has(field.key),
+        note: note === undefined ? null : MODE_NOTES[note],
+      },
+    ];
+  });
+}
 
 export const overridesView = (
   mapping: FoundImport["confirmationMapping"],
@@ -263,6 +318,7 @@ export function mappingView(
         found: _,
         rules: __,
         restrictionField: ___,
+        mode: ____,
         refused,
         ...column
       } = stored;

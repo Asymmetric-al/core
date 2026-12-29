@@ -2,6 +2,8 @@ import { CELL_RULES_VERSION } from "@asym/lib/import/cells";
 import type { ImportStagedPlan } from "@asym/lib/import/text";
 import { z } from "zod";
 
+import { COLUMN_MODES } from "./column-labels";
+import type { ColumnMode } from "./column-labels";
 import type { ColumnUse } from "./column-use";
 import { rulesSchema } from "./column-schemas";
 import { SEPARATORS } from "./import-records";
@@ -73,6 +75,7 @@ export const storedPlan = (
   plan: ImportStagedPlan,
   decisionsFrom: number | null,
   use: ColumnUse,
+  ignored: readonly number[] = [],
   hasEdits = false,
 ): string =>
   JSON.stringify({
@@ -81,6 +84,12 @@ export const storedPlan = (
     rulesVersion: CELL_RULES_VERSION,
     decisionsFrom,
     ...(hasEdits && { hasEdits }),
+    ...(ignored.length > 0 && {
+      columnModes: ignored.map((column) => ({
+        column,
+        mode: "ignore" satisfies ColumnMode,
+      })),
+    }),
     use,
   });
 
@@ -91,6 +100,19 @@ const editedPlanSchema = z.object({
 
 export const editedStoredPlan = (content: string) =>
   editedPlanSchema.safeParse(JSON.parse(content)).data;
+
+const modesSchema = z.object({
+  columnModes: z
+    .array(z.object({ column: z.int().positive(), mode: z.enum(COLUMN_MODES) }))
+    .default([]),
+});
+
+export const ignoredInPlan = (content: string): readonly number[] =>
+  modesSchema
+    .parse(JSON.parse(content))
+    .columnModes.flatMap(({ column, mode }) =>
+      mode === "ignore" ? [column] : [],
+    );
 
 export const currentStoredPlan = (
   content: string,

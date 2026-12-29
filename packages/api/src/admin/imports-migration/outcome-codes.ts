@@ -310,6 +310,11 @@ export const OUTCOMES = {
     reason: "A restriction must stay with its own field.",
     nextStep: "Ask someone who can edit that field to confirm it in Columns.",
   },
+  column_always_used: {
+    status: 409,
+    reason: "A restriction or a required field can't be ignored.",
+    nextStep: "Keep this column on Fill empty only.",
+  },
   restriction_blank: {
     status: 409,
     reason: "Treating this text as blank could hide a restriction.",

@@ -411,6 +411,8 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "record_data_import_columns.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "set_data_import_column_mode.operation_id":
+      "public.imports_migration_import_steps:operation_id",
     "finish_data_import_plan.operation_id":
       "public.imports_migration_import_steps:operation_id",
     "request_data_import_plan.operation_id":
@@ -785,6 +787,8 @@ const VALUES = new Map<string, Json>(
     "sealed_care_intakes.closed": false,
     "set_assignment_legal_entity.scope": "legal_entity",
     "set_contribution_approval_policy.mode": "separation_of_duties",
+    "set_data_import_column_mode.column": 1,
+    "set_data_import_column_mode.mode": "ignore",
     "set_deductibility_default.policy": "fully_deductible",
     "set_eve_retention_hold.scope_type": "artifact",
     "set_legal_entity_tax_time_zone.time_zone": "America/Chicago",

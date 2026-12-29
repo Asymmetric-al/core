@@ -1,4 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
@@ -1164,6 +1166,166 @@ for (const width of [1280, 320]) {
     expect(imports().failures).toEqual([]);
   });
 }
+
+async function ignoreAsColleague(page: Page, position: number) {
+  const importId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  const { commands, caller, queries } = imports();
+  const seen = await queries.readImport(caller(), importId);
+
+  if (seen.outcome === "refused" || seen.plan === undefined) {
+    throw new Error("The import has no checked rows.");
+  }
+
+  await commands.chooseMode(caller(), {
+    operationId: randomUUID(),
+    importId,
+    expectedRevision: seen.revision,
+    planRevision: seen.plan.revision,
+    column: position,
+    mode: "ignore",
+  });
+}
+
+for (const width of [1280, 390]) {
+  test(`#2575 fills in only what is empty, or ignores a column, with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await page.setViewportSize({ width, height: 800 });
+    const people = peopleInAsym(imports());
+    const ana = people.know("Ana", { employer: "Staff entry" });
+    const ben = people.know("Ben");
+
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      addressFile([
+        {
+          first_name: "Ana",
+          employer: "Northside",
+          tag: "Spring",
+          no_mail: "",
+        },
+        { first_name: "Ben", employer: "Northside", tag: "", no_mail: "" },
+        { first_name: "Cy", employer: "Southside", tag: "", no_mail: "yes" },
+      ]).file,
+    );
+    await confirmEach(page);
+
+    const columns = page.getByRole("region", {
+      name: "What we do with each column",
+    });
+
+    const choiceFor = (name: string, mode: string) =>
+      columns
+        .getByRole("radiogroup", { name, exact: true })
+        .getByRole("radio", { name: mode, exact: true });
+
+    const employer = "Employer Use as Employer";
+    const tag = "Tag Use as Tag";
+    const start = "Add 1 person and update 2";
+
+    await expect(columns.getByRole("radiogroup")).toHaveCount(2);
+    await expect(choiceFor(employer, "Fill empty only")).toBeChecked();
+    await expect(choiceFor(tag, "Fill empty only")).toBeChecked();
+    await expect(
+      columns.getByText("A restriction in your file is always used."),
+    ).toBeVisible();
+    await expect(
+      columns.getByText(
+        "Every new person needs this field, so it's always used.",
+      ),
+    ).toBeVisible();
+    await expect(button(page, start)).toBeVisible();
+    await picture(page, "modes");
+    await page.setViewportSize({ width, height: 800 });
+
+    await pressRadio(page, choiceFor(employer, "Ignore"));
+    await expect(
+      page.getByText(
+        "Something changed since the last check. Check the rows again to see the new numbers.",
+      ),
+    ).toBeVisible();
+    await expect(choiceFor(employer, "Ignore")).toBeFocused();
+    await expect(choiceFor(employer, "Ignore")).toBeChecked();
+    await expect(button(page, start)).toHaveCount(0);
+    await picture(page, "mode-chosen");
+    await page.setViewportSize({ width, height: 800 });
+
+    await press(page, button(page, "Check the rows again"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(groupCount(page, "Will be filled in")).toContainText("1");
+    await expect(groupCount(page, "No change")).toContainText("1");
+    await press(page, page.getByRole("link", { name: /^New/ }));
+
+    await expect(page.getByRole("heading", { name: "Row 4" })).toBeVisible();
+    await expect(page.getByText("Southside")).toHaveCount(0);
+    await checkEachWidth(page, width);
+
+    await press(page, button(page, "Add 1 person and update 1"));
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(
+      page.getByText("2 of 2 rows finished", { exact: true }),
+    ).toBeVisible();
+
+    const { crm } = imports();
+    expect(crm.personOf(ana).fields.get("employer")?.value).toBe("Staff entry");
+    expect(crm.personOf(ben).fields.get("employer")).toBeUndefined();
+    expect(JSON.stringify(crm.asked)).not.toMatch(/Northside|Southside/u);
+    expect(crm.outbox).toEqual([]);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("#2575 refuses a choice on an old page, keeps the colleague's choice and never offers one for a restriction", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const people = peopleInAsym(imports());
+  people.know("Ana");
+
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    addressFile([
+      {
+        first_name: "Ana",
+        employer: "Northside",
+        tag: "Spring",
+        no_mail: "yes",
+      },
+    ]).file,
+  );
+  await confirmEach(page);
+
+  const group = (name: string) =>
+    page.getByRole("radiogroup", { name, exact: true });
+
+  const employer = group("Employer Use as Employer");
+  const tag = group("Tag Use as Tag");
+  await expect(tag).toBeVisible();
+
+  await ignoreAsColleague(page, 2);
+
+  await tag.getByRole("radio", { name: "Ignore" }).click();
+  await expect(
+    page.getByText("Something here changed after you opened this page."),
+  ).toBeVisible();
+  await expect(employer.getByRole("radio", { name: "Ignore" })).toBeChecked();
+  await expect(
+    tag.getByRole("radio", { name: "Fill empty only" }),
+  ).toBeChecked();
+  await expect(group("No mail Use as No mail")).toHaveCount(0);
+
+  await tag.getByRole("radio", { name: "Ignore" }).click();
+  await expect(tag.getByRole("radio", { name: "Ignore" })).toBeChecked();
+  await button(page, "Check the rows again").click();
+  await expect(groupCount(page, "Will be filled in")).toContainText("1");
+  expect(imports().failures).toEqual([]);
+});
 
 const EVERY_QUESTION = [
   "Export of May,,,,",

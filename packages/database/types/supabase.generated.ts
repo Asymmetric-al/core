@@ -8486,6 +8486,7 @@ export type Database = {
       imports_migration_import_steps: {
         Row: {
           actor_id: string | null;
+          column_mode_choice: Json | null;
           environment: string;
           import_id: string;
           operation_id: string;
@@ -8498,6 +8499,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           actor_id?: string | null;
+          column_mode_choice?: Json | null;
           environment: string;
           import_id: string;
           operation_id: string;
@@ -8509,6 +8511,7 @@ export type Database = {
         };
         Update: {
           actor_id?: string | null;
+          column_mode_choice?: Json | null;
           environment?: string;
           import_id?: string;
           operation_id?: string;
@@ -8540,6 +8543,7 @@ export type Database = {
           checking_revision: number | null;
           checking_started_at: string | null;
           checking_stopped: string | null;
+          column_modes: Json | null;
           confirmed_at: string | null;
           confirmed_by: string | null;
           created_at: string;
@@ -8620,6 +8624,7 @@ export type Database = {
           checking_revision?: number | null;
           checking_started_at?: string | null;
           checking_stopped?: string | null;
+          column_modes?: Json | null;
           confirmed_at?: string | null;
           confirmed_by?: string | null;
           created_at?: string;
@@ -8699,6 +8704,7 @@ export type Database = {
           checking_revision?: number | null;
           checking_started_at?: string | null;
           checking_stopped?: string | null;
+          column_modes?: Json | null;
           confirmed_at?: string | null;
           confirmed_by?: string | null;
           created_at?: string;
@@ -26437,6 +26443,18 @@ export type Database = {
             };
             Returns: Json;
           };
+      set_data_import_column_mode: {
+        Args: {
+          p_column: number | null;
+          p_expected_revision: number | null;
+          p_import_id: string | null;
+          p_mode: string | null;
+          p_operation_id: string | null;
+          p_plan_revision: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       set_deductibility_default: {
         Args: {
           p_legal_entity_id: string | null;

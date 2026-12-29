@@ -15,6 +15,7 @@ const REPEATS = 3;
 const FIRST_WAIT_MS = 500;
 
 const FIELD_REFUSALS: ReadonlySet<string | undefined> = new Set([
+  "column_always_used",
   "field_not_editable",
   "nothing_editable",
   "required_field_not_editable",

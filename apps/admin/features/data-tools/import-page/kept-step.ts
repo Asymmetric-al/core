@@ -814,11 +814,13 @@ export function useKeptStep(view: ImportAnswer | undefined) {
 
   const place = placeOf(view, at, savedIn, row?.isHeld === true);
 
-  if (
-    place === "columns" &&
-    (at?.place !== "columns" || (at.revision < savedIn && savedIn <= revision))
-  ) {
+  const hasMovedOn =
+    at?.place === "columns" && at.revision < savedIn && savedIn <= revision;
+
+  if (place === "columns" && (at?.place !== "columns" || hasMovedOn)) {
     setAt({ place, revision });
+  } else if (hasMovedOn) {
+    setAt(undefined);
   }
 
   const ownSave: (after: number) => void = setSavedIn;

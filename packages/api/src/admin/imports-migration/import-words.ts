@@ -6,7 +6,7 @@ import type {
   RefusedColumn,
 } from "@asym/lib/import/cells";
 
-import type { ColumnLabel, LeftOutReason } from "./column-labels";
+import type { ColumnLabel, ColumnMode, LeftOutReason } from "./column-labels";
 import { NAME_LENGTH } from "./import-name";
 import type {
   DuplicateKind,
@@ -57,6 +57,24 @@ export const LABEL_WORDS: Readonly<Record<ColumnLabel, string>> = {
   suggested: "Suggested — review required",
   chosen: "Chosen by you",
 };
+
+export const MODE_NAMES: Readonly<Record<ColumnMode, string>> = {
+  fill_empty: "Fill empty only",
+  ignore: "Ignore",
+};
+
+export const MODE_WORDS = {
+  heading: "What we do with each column",
+  hint: "“Fill empty only” fills in what is missing in Asym. What is there already stays. A blank cell never changes anything.",
+  saved: "Choice saved. Check the rows again when you finish.",
+} as const;
+
+export const MODE_NOTES = {
+  required: "Every new person needs this field, so it's always used.",
+  restriction: "A restriction in your file is always used.",
+  still_finds:
+    "We still use it to find people who are already in Asym, but don't save it.",
+} as const;
 
 export const LEFT_OUT_WORDS: Readonly<
   Record<LeftOutReason | "empty" | "refused", string>
@@ -723,6 +741,8 @@ export const REVIEW_WORDS = {
   rows: "Rows in your file",
   fixInFile: "Fix problem cells here or correct your file and choose it again.",
   notYet: "You can't start this import yet.",
+  checkFirst:
+    "Something changed since the last check. Check the rows again to see the new numbers.",
   noRun: "You don't have permission to start this import.",
   noRunNextStep: "Ask a person who may start imports.",
   endUnchecked: "We couldn't check if you may cancel or stop this import.",

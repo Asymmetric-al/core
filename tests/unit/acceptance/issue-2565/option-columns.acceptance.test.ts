@@ -7,7 +7,13 @@ import { createPeopleImportJob } from "../../../../packages/api/src/admin/import
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { drain } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
-import { pressConfirm } from "../issue-2557/harness";
+import {
+  checkRows,
+  pressConfirm,
+  readImport,
+  saved,
+  target,
+} from "../issue-2557/harness";
 import {
   cellWorld,
   checkedWith,
@@ -130,6 +136,55 @@ describe("#2565 checking a mapped code column", () => {
     expect(JSON.stringify(await s.world.recorded())).not.toContain(
       "Every month",
     );
+  });
+
+  it("uses neither the option match nor a missing choice while the column is ignored, then restores both", async () => {
+    const s = await withChoices("freq_m");
+
+    const initial = await checkedWith(
+      s,
+      "Name,Frequency\nAna,Monthly\nBen,Yearly\nCy,Unknown",
+      matches,
+    );
+
+    const setMode = async (mode: "fill_empty" | "ignore") => {
+      const current = await readImport(s, initial.id);
+
+      const changed = saved(
+        await s.commands.chooseMode(s.caller(), {
+          ...target(current),
+          planRevision: current.plan?.revision,
+          column: 2,
+          mode,
+        }),
+      );
+
+      return await checkRows(s, target(changed));
+    };
+
+    expect(initial.plan).toMatchObject({ new: 2, needsFixing: 1 });
+    const first = s.matched.length;
+    expect((await setMode("ignore")).plan).toMatchObject({
+      new: 3,
+      needsFixing: 0,
+    });
+    expect(s.matched.slice(first).map(({ values }) => values)).toEqual([
+      [{ field: "name", value: "Ana" }],
+      [{ field: "name", value: "Ben" }],
+      [{ field: "name", value: "Cy" }],
+    ]);
+    const again = s.matched.length;
+    expect((await setMode("fill_empty")).plan).toMatchObject({
+      new: 2,
+      needsFixing: 1,
+    });
+    expect(s.matched.slice(again).map(({ values }) => values)).toEqual([
+      [
+        { field: "name", value: "Ana" },
+        { field: "frequency", value: "freq_m" },
+      ],
+      [{ field: "name", value: "Ben" }],
+    ]);
   });
 
   it("writes only the chosen ID after another rename, and no default on blanks or a value left out", async () => {
