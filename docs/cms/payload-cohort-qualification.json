@@ -130,7 +130,9 @@
   },
   "advisories": {
     "checked": "2026-12-29",
-    "disposition": "kept with the release"
+    "source": "https://github.com/payloadcms/payload/security/advisories",
+    "disposition": "Every published notice for this version was compared with the features and access rules of Web Studio. Nothing is open for the features in use.",
+    "readAgain": "Before an upgrade, before turning on a feature that tests/unit/cms/payload-configuration-contract.test.ts keeps switched off, and at the release freeze."
   },
   "qualification": {
     "version": "4.0.0-beta.9",
