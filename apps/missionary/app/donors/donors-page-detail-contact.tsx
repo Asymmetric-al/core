@@ -30,6 +30,8 @@ import {
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
+import type { Donor } from "./donor-types";
+
 const CONTACT_COLOR_CLASSES = {
   blue: {
     surface: "bg-accent text-primary",
@@ -453,9 +455,9 @@ function DonorPersonalDetails({
   );
 }
 
-export function DonorsPageDetailContact() {
+export function DonorsPageDetailContact({ donor }: { donor?: Donor }) {
   const view = useDonorsPageViewFields();
-  const { selected: selectedDonor } = view.donors;
+  const selectedDonor = donor ?? view.donors.selected;
   const { editDialog } = view;
   const { copyToClipboard, formatAddress } = view.actions;
 

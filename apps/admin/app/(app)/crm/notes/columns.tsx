@@ -77,7 +77,11 @@ export function CrmNoteLinkedRecord({ note }: { note: CrmNoteRow }) {
 }
 
 /** Restricted notes are admin-only; standard notes carry no badge. */
-export function CrmNoteRestrictedBadge({ note }: { note: CrmNoteRow }) {
+export function CrmNoteRestrictedBadge({
+  note,
+}: {
+  note: Pick<CrmNoteRow, "visibility">;
+}) {
   return note.visibility === "restricted" ? (
     <Badge variant="warning">Restricted</Badge>
   ) : null;

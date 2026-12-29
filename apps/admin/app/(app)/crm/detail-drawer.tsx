@@ -78,6 +78,7 @@ import {
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
+import { CrmNoteRestrictedBadge } from "./notes/columns";
 import { isFiniteNumber, runDetached } from "../_lib/route-guards";
 import { RecurringCommitmentsPanel } from "../contributions/recurring-commitments-panel";
 
@@ -102,6 +103,8 @@ type DrawerTimelineEntry = {
   occurredAt: string;
   dateKind?: CrmDonorDetailResponse["timeline"][number]["dateKind"];
   title: string;
+  authorName?: CrmDonorDetailResponse["timeline"][number]["authorName"];
+  visibility: CrmDonorDetailResponse["timeline"][number]["visibility"];
 };
 
 function DetailDrawerTitleLine({
@@ -605,7 +608,9 @@ function DetailDrawerTimeline({
                 <p className="text-sm font-medium text-foreground">
                   {entry.title}
                 </p>
+                <CrmNoteRestrictedBadge note={entry} />
                 <span className="text-xs text-muted-foreground tabular-nums">
+                  {entry.authorName ? `${entry.authorName} · ` : null}
                   {entry.dateKind === "started" && entry.occurredAt
                     ? "Started "
                     : null}
@@ -1064,6 +1069,7 @@ export function RecordDrawer({
       id: activity.id,
       occurredAt: activity.date,
       title: activity.title,
+      visibility: "standard",
     }));
 
   const timeline = [...entries].sort(

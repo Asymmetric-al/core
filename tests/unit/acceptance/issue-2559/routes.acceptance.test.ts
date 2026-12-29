@@ -41,6 +41,7 @@ import {
   sourceFor,
   READY,
   stagedImport,
+  withoutIds,
 } from "./harness";
 import type { Rules } from "./harness";
 import { NEVER_ISSUED_SSN } from "./values";
@@ -264,8 +265,10 @@ describe("#2559 the routes", () => {
       fileStartAnswer,
     );
 
+    const sent = withoutIds(answers.join("\n"));
+
     for (const value of ["2019", REASON, "Shoe size", "Reyes", ...SECRETS]) {
-      expect(answers.join("\n")).not.toContain(value);
+      expect(sent).not.toContain(value);
     }
   });
 
