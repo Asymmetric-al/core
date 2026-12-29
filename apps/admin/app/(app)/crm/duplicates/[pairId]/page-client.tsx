@@ -20,17 +20,24 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import { AlertCircle, ArrowLeft, Users } from "lucide-react";
 import { useParams } from "next/navigation";
+import { useQueryStates } from "nuqs";
 import type { ReactNode } from "react";
 import { CRM_DUPLICATES_PAGE_META } from "@/components/table-page-meta";
 import { runDetached } from "../../../_lib/route-guards";
 import { crmPanelError } from "../../crm-display";
 import { DuplicatePairComparison } from "../duplicate-pair-comparison";
-import { DuplicateComparisonSkeleton } from "../duplicates-shared";
+import {
+  buildDuplicatesListHref,
+  DuplicateComparisonSkeleton,
+  duplicateFilterParsers,
+} from "../duplicates-shared";
 
 export default function CrmDuplicatePairPageClient() {
   const params = useParams<{ pairId?: string }>();
+  const [filters] = useQueryStates(duplicateFilterParsers);
   const pairId = params.pairId ?? null;
   const query = useCrmDuplicatePair(pairId);
+  const backHref = buildDuplicatesListHref(filters);
 
   const isUnavailable =
     query.error !== null &&
@@ -99,7 +106,7 @@ export default function CrmDuplicatePairPageClient() {
       density={CRM_DUPLICATES_PAGE_META.density}
       actions={
         <TenantLink
-          href="/crm/duplicates"
+          href={backHref}
           className={cn(
             buttonVariants({ variant: "outline", size: "sm" }),
             "min-h-9 gap-1.5",

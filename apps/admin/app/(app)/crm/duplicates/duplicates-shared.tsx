@@ -5,7 +5,68 @@ import type {
 } from "@asym/database/types";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { parseAsStringLiteral } from "nuqs";
 import type { ComponentProps } from "react";
+
+export const CONFIDENCE_PARAM_VALUES = [
+  "all",
+  "high",
+  "possible",
+  "low",
+] as const;
+
+export const KIND_PARAM_VALUES = ["all", "person", "org", "unknown"] as const;
+
+export type ConfidenceOption = (typeof CONFIDENCE_PARAM_VALUES)[number];
+
+export type KindOption = (typeof KIND_PARAM_VALUES)[number];
+
+export const duplicateFilterParsers = {
+  confidence: parseAsStringLiteral(CONFIDENCE_PARAM_VALUES),
+  kind: parseAsStringLiteral(KIND_PARAM_VALUES),
+};
+
+export interface DuplicateListFilters {
+  confidence?: ConfidenceOption | null;
+  kind?: KindOption | null;
+}
+
+function buildFilterQueryString(filters: DuplicateListFilters): string {
+  const params = new URLSearchParams();
+
+  if (
+    filters.confidence &&
+    CONFIDENCE_PARAM_VALUES.includes(filters.confidence)
+  ) {
+    params.set("confidence", filters.confidence);
+  }
+
+  if (
+    filters.kind &&
+    filters.kind !== "all" &&
+    KIND_PARAM_VALUES.includes(filters.kind)
+  ) {
+    params.set("kind", filters.kind);
+  }
+
+  return params.toString();
+}
+
+export function buildDuplicatesListHref(filters: DuplicateListFilters): string {
+  const query = buildFilterQueryString(filters);
+
+  return query ? `/crm/duplicates?${query}` : "/crm/duplicates";
+}
+
+export function buildDuplicatePairHref(
+  pairId: string,
+  filters: DuplicateListFilters,
+): string {
+  const base = `/crm/duplicates/${encodeURIComponent(pairId)}`;
+  const query = buildFilterQueryString(filters);
+
+  return query ? `${base}?${query}` : base;
+}
 
 type BadgeVariant = ComponentProps<typeof Badge>["variant"];
 

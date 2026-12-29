@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 import { runDetached } from "../detached";
@@ -33,6 +33,11 @@ export const ADMIN_CRM_DUPLICATES_QUERY_KEY = [
   "admin",
   "crm",
   "duplicates",
+] as const;
+
+export const ADMIN_CRM_DUPLICATES_LIST_QUERY_KEY = [
+  ...ADMIN_CRM_DUPLICATES_QUERY_KEY,
+  "list",
 ] as const;
 
 export const ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY = [
@@ -145,7 +150,7 @@ export function useCrmDuplicatePairs(query: DuplicatePairsListQuery) {
   const result = useInfiniteQuery({
     ...useListLoadOptions(ADMIN_CRM_DUPLICATES_QUERY_KEY),
     enabled: query.enabled ?? true,
-    queryKey: [...ADMIN_CRM_DUPLICATES_QUERY_KEY, "list", normalizedKey],
+    queryKey: [...ADMIN_CRM_DUPLICATES_LIST_QUERY_KEY, normalizedKey],
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam, signal }) =>
       await fetchDuplicatePairsPage(normalizedKey, pageParam, signal),
@@ -237,9 +242,33 @@ function isFinalPairError(error: Error): boolean {
 }
 
 export function useCrmDuplicatePair(pairId: string | null) {
-  const { queryHash } = useQueryClient().defaultQueryOptions({
+  const queryClient = useQueryClient();
+
+  const { queryHash } = queryClient.defaultQueryOptions({
     queryKey: ADMIN_CRM_DUPLICATES_QUERY_KEY,
   });
+
+  useEffect(() => {
+    const onFocus = () => {
+      if (pairId) {
+        runDetached(
+          queryClient.invalidateQueries({
+            queryKey: [...ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY, pairId],
+          }),
+        );
+      }
+    };
+
+    if (pairId) {
+      window.addEventListener("focus", onFocus);
+    }
+
+    return () => {
+      if (pairId) {
+        window.removeEventListener("focus", onFocus);
+      }
+    };
+  }, [pairId, queryClient]);
 
   return useQuery({
     meta: { withdrawWithList: queryHash },
@@ -247,12 +276,29 @@ export function useCrmDuplicatePair(pairId: string | null) {
     retry: (failureCount, error) =>
       !isFinalPairError(error) && failureCount < 3,
     queryKey: [...ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY, pairId],
-    queryFn: ({ signal }) =>
-      pairId === null
-        ? Promise.reject(new Error("No pair selected."))
-        : fetchDuplicatePair(pairId, signal),
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      if (pairId === null) {
+        throw new Error("No pair selected.");
+      }
+
+      try {
+        return await fetchDuplicatePair(pairId, signal);
+      } catch (error) {
+        if (error instanceof Error && readErrorStatus(error) === 404) {
+          runDetached(
+            queryClient.invalidateQueries({
+              queryKey: ADMIN_CRM_DUPLICATES_LIST_QUERY_KEY,
+              refetchType: "all",
+            }),
+          );
+        }
+
+        throw error;
+      }
+    },
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -321,7 +367,7 @@ export function useRunCrmDuplicateScan() {
 
         if (added > 0) {
           await queryClient.invalidateQueries({
-            queryKey: ADMIN_CRM_DUPLICATES_QUERY_KEY,
+            queryKey: ADMIN_CRM_DUPLICATES_LIST_QUERY_KEY,
           });
         }
       }

@@ -177,7 +177,10 @@ function makePairDetail(
 function wrap(
   ui: React.ReactNode,
   searchParams = "",
-  onUrlUpdate?: (event: { queryString: string }) => void,
+  onUrlUpdate?: (event: {
+    queryString: string;
+    options: { history: "push" | "replace" };
+  }) => void,
 ) {
   return render(
     <AppRouterContext.Provider value={router}>
@@ -600,8 +603,8 @@ describe("CrmDuplicatesPageClient list page", () => {
     });
   });
 
-  it("opens on All when no high-confidence pair exists and writes ?confidence=all", async () => {
-    const queryStrings: string[] = [];
+  it("opens on All when no high-confidence pair exists using replace, while filter presses use push and carry filters into Compare links", async () => {
+    const updates: { queryString: string; history: "push" | "replace" }[] = [];
 
     const fetchMock = vi.fn(async (input: string) => {
       const url = new URL(input, "http://localhost");
@@ -622,7 +625,10 @@ describe("CrmDuplicatesPageClient list page", () => {
 
     vi.stubGlobal("fetch", fetchMock);
     wrap(<CrmDuplicatesPageClient />, "", (event) => {
-      queryStrings.push(event.queryString);
+      updates.push({
+        queryString: event.queryString,
+        history: event.options.history,
+      });
     });
 
     await waitFor(() => {
@@ -630,15 +636,56 @@ describe("CrmDuplicatesPageClient list page", () => {
     });
 
     expect(screen.getByText("Same name and phone")).toBeTruthy();
+    expect(screen.getByText("Casey Brooks").className).toContain(
+      "wrap-anywhere",
+    );
+    expect(screen.getByText("Casey Brooks").className).not.toContain(
+      "truncate",
+    );
+
     await waitFor(() => {
       expect(
-        queryStrings.some((value) => value.includes("confidence=all")),
+        updates.some(
+          (entry) =>
+            entry.queryString.includes("confidence=all") &&
+            entry.history === "replace",
+        ),
       ).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Possible$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Organizations$/i }));
+
+    await waitFor(() => {
+      expect(
+        updates.some(
+          (entry) =>
+            entry.queryString.includes("confidence=possible") &&
+            entry.history === "push",
+        ),
+      ).toBe(true);
+      expect(
+        updates.some(
+          (entry) =>
+            entry.queryString.includes("kind=org") && entry.history === "push",
+        ),
+      ).toBe(true);
+    });
+
+    await waitFor(() => {
+      const compareLink = screen.getByRole("link", {
+        name: /Compare Casey Brooks and Casey J\. Brooks/i,
+      });
+
+      expect(compareLink.getAttribute("href")).toBe(
+        `/crm/duplicates/${PAIR_B}?confidence=possible&kind=org`,
+      );
     });
   });
 
-  it("loads the next page with Show more using the keyset cursor and shows empty state copy", async () => {
+  it("loads the next page with Show more using the keyset cursor and distinguishes filtered vs unfiltered empty states", async () => {
     const requestedUrls: string[] = [];
+    const updates: { queryString: string; history: "push" | "replace" }[] = [];
 
     const fetchMock = vi.fn(async (input: string) => {
       requestedUrls.push(input);
@@ -671,7 +718,12 @@ describe("CrmDuplicatesPageClient list page", () => {
     });
 
     vi.stubGlobal("fetch", fetchMock);
-    wrap(<CrmDuplicatesPageClient />, "?confidence=all");
+    wrap(<CrmDuplicatesPageClient />, "?confidence=all", (event) => {
+      updates.push({
+        queryString: event.queryString,
+        history: event.options.history,
+      });
+    });
 
     await waitFor(() => {
       expect(screen.getByText("Jordan Hale")).toBeTruthy();
@@ -690,15 +742,23 @@ describe("CrmDuplicatesPageClient list page", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Low$/i }));
 
     await waitFor(() => {
-      expect(screen.getByText("No possible duplicates.")).toBeTruthy();
+      expect(screen.getByText("No pairs match these filters.")).toBeTruthy();
     });
+    expect(screen.queryByText("No possible duplicates.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /clear filters/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Jordan Hale")).toBeTruthy();
+    });
+    expect(updates.at(-1)?.history).toBe("push");
   });
 
-  it("reports Search now outcomes in plain words for filed, none, busy, and unavailable", async () => {
+  it("reports Search now outcomes including crowded contact details and Access required on 403", async () => {
     let scanResponse: Response = Response.json({
       filed: { high: 1, possible: 2, low: 0 },
       more: true,
-      crowded: 0,
+      crowded: 3,
     });
 
     const scanMethods: (string | undefined)[] = [];
@@ -731,7 +791,7 @@ describe("CrmDuplicatesPageClient list page", () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          "Found 3 possible duplicates (1 high, 2 possible, 0 low). More records are still being checked.",
+          "Found 3 possible duplicates (1 high, 2 possible, 0 low). More records are still being checked. 3 contact details shared by more than 50 people were left out.",
         ),
       ).toBeTruthy();
     });
@@ -739,12 +799,14 @@ describe("CrmDuplicatesPageClient list page", () => {
     scanResponse = Response.json({
       filed: { high: 0, possible: 0, low: 0 },
       more: false,
-      crowded: 0,
+      crowded: 1,
     });
     fireEvent.click(searchBtn);
     await waitFor(() => {
       expect(
-        screen.getByText("No new possible duplicates found."),
+        screen.getByText(
+          "No new possible duplicates found. 1 contact detail shared by more than 50 people was left out.",
+        ),
       ).toBeTruthy();
     });
 
@@ -796,31 +858,63 @@ describe("CrmDuplicatesPageClient list page", () => {
       ).toBeTruthy();
     });
 
-    expect(scanMethods).toEqual([
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-      "POST",
-    ]);
+    scanResponse = Response.json({ error: "Forbidden" }, { status: 403 });
+    fireEvent.click(searchBtn);
+    await waitFor(() => {
+      expect(screen.getByText("Access required")).toBeTruthy();
+      expect(
+        screen.getByText(
+          "Your account doesn't have staff access to this organization's CRM. Ask an administrator for access.",
+        ),
+      ).toBeTruthy();
+    });
+    expect(screen.queryByText(/Try again/i)).toBeNull();
+
+    expect(scanMethods).toHaveLength(8);
   });
 });
 
 describe("CrmDuplicatePairPageClient detail page and CRM navigation", () => {
-  it("shows a neutral unavailable state on 404 with a link back to /crm/duplicates", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        Response.json(
-          { error: "Possible duplicate pair not found." },
-          { status: 404 },
-        ),
-      ),
-    );
+  it("shows a neutral unavailable state on 404, keeps known filter params on Back, and refetches the cached list", async () => {
+    let listRequests = 0;
+    let pairStatus = 200;
 
-    wrap(<CrmDuplicatePairPageClient />);
+    const fetchMock = vi.fn(async (input: string) => {
+      if (input.includes(`/api/admin/crm/duplicates/${PAIR_A}`)) {
+        if (pairStatus === 404) {
+          return Response.json(
+            { error: "Possible duplicate pair not found." },
+            { status: 404 },
+          );
+        }
+
+        return Response.json(makePairDetail());
+      }
+
+      listRequests += 1;
+
+      return Response.json({
+        rows: [sampleSummaryHigh],
+        hasMore: false,
+        nextCursor: null,
+        limit: 25,
+      } satisfies DuplicatePairsPage);
+    });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const firstList = wrap(<CrmDuplicatesPageClient />, "?confidence=all");
+    await waitFor(() => {
+      expect(screen.getByText("Jordan Hale")).toBeTruthy();
+    });
+    expect(listRequests).toBe(1);
+    firstList.unmount();
+
+    pairStatus = 404;
+    wrap(
+      <CrmDuplicatePairPageClient />,
+      "?confidence=possible&kind=org&unknown=ignored",
+    );
 
     await waitFor(() => {
       expect(
@@ -832,7 +926,55 @@ describe("CrmDuplicatePairPageClient detail page and CRM navigation", () => {
       name: /back to possible duplicates/i,
     });
 
+    expect(back.getAttribute("href")).toBe(
+      "/crm/duplicates?confidence=possible&kind=org",
+    );
+
+    await waitFor(() => {
+      expect(listRequests).toBe(2);
+    });
+  });
+
+  it("drops unknown filter words from Back link and refetches pair on open and window focus", async () => {
+    let pairRequests = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        pairRequests += 1;
+
+        return Response.json(makePairDetail());
+      }),
+    );
+
+    const first = wrap(
+      <CrmDuplicatePairPageClient />,
+      "?confidence=bogus&kind=invalid",
+    );
+
+    await waitFor(() => {
+      expect(pairRequests).toBe(1);
+    });
+
+    const back = screen.getByRole("link", {
+      name: /back to possible duplicates/i,
+    });
+
     expect(back.getAttribute("href")).toBe("/crm/duplicates");
+
+    first.unmount();
+
+    wrap(<CrmDuplicatePairPageClient />);
+
+    await waitFor(() => {
+      expect(pairRequests).toBe(2);
+    });
+
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => {
+      expect(pairRequests).toBe(3);
+    });
   });
 
   it("places Duplicates next to Relationships in CrmNavigation and marks it current on both list and detail routes", () => {

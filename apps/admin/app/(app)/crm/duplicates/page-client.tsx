@@ -35,7 +35,7 @@ import {
 } from "@asym/ui/components/shadcn/toggle-group";
 import { cn } from "@asym/ui/lib/utils";
 import { AlertCircle, ArrowRight, Search, Users } from "lucide-react";
-import { parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useQueryStates } from "nuqs";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { CRM_DUPLICATES_PAGE_META } from "@/components/table-page-meta";
@@ -46,23 +46,19 @@ import {
   crmPanelError,
   crmRefreshNotice,
   formatCrmDate,
+  isCrmPermissionError,
 } from "../crm-display";
 import {
+  buildDuplicatePairHref,
   DuplicateConfidenceBadge,
+  duplicateFilterParsers,
   DuplicatesListSkeleton,
 } from "./duplicates-shared";
-
-const CONFIDENCE_PARAM_VALUES = ["all", "high", "possible", "low"] as const;
-const KIND_PARAM_VALUES = ["all", "person", "org", "unknown"] as const;
-
-type ConfidenceOption = (typeof CONFIDENCE_PARAM_VALUES)[number];
-
-type KindOption = (typeof KIND_PARAM_VALUES)[number];
-
-const duplicateFilterParsers = {
-  confidence: parseAsStringLiteral(CONFIDENCE_PARAM_VALUES),
-  kind: parseAsStringLiteral(KIND_PARAM_VALUES),
-};
+import type {
+  ConfidenceOption,
+  DuplicateListFilters,
+  KindOption,
+} from "./duplicates-shared";
 
 const CONFIDENCE_OPTIONS: readonly {
   value: ConfidenceOption;
@@ -91,16 +87,33 @@ function formatScanMessage(outcome: DuplicateScanOutcome): string {
   }
 
   const total = outcome.filed.high + outcome.filed.possible + outcome.filed.low;
+  const parts: string[] = [];
 
   if (total === 0) {
-    return outcome.more
-      ? "No new possible duplicates found yet. More records are still being checked."
-      : "No new possible duplicates found.";
+    parts.push(
+      outcome.more
+        ? "No new possible duplicates found yet. More records are still being checked."
+        : "No new possible duplicates found.",
+    );
+  } else {
+    parts.push(
+      `Found ${total} possible ${total === 1 ? "duplicate" : "duplicates"} (${outcome.filed.high} high, ${outcome.filed.possible} possible, ${outcome.filed.low} low).`,
+    );
+
+    if (outcome.more) {
+      parts.push("More records are still being checked.");
+    }
   }
 
-  const base = `Found ${total} possible ${total === 1 ? "duplicate" : "duplicates"} (${outcome.filed.high} high, ${outcome.filed.possible} possible, ${outcome.filed.low} low).`;
+  if (outcome.crowded > 0) {
+    parts.push(
+      outcome.crowded === 1
+        ? "1 contact detail shared by more than 50 people was left out."
+        : `${outcome.crowded} contact details shared by more than 50 people were left out.`,
+    );
+  }
 
-  return outcome.more ? `${base} More records are still being checked.` : base;
+  return parts.join(" ");
 }
 
 function formatSideKind(side: DuplicatePairSummary["left"]): string {
@@ -113,7 +126,13 @@ function formatSideKind(side: DuplicatePairSummary["left"]): string {
   return kindLabel;
 }
 
-function DuplicatePairCard({ row }: { row: DuplicatePairSummary }) {
+function DuplicatePairCard({
+  row,
+  filters,
+}: {
+  row: DuplicatePairSummary;
+  filters: DuplicateListFilters;
+}) {
   const foundOn = formatCrmDate(row.foundAt);
 
   return (
@@ -129,18 +148,18 @@ function DuplicatePairCard({ row }: { row: DuplicatePairSummary }) {
         </div>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <div className="min-w-0">
-            <p className="truncate font-medium text-foreground">
+            <p className="wrap-anywhere font-medium text-foreground">
               {row.left.displayName}
             </p>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="wrap-anywhere text-xs text-muted-foreground">
               {formatSideKind(row.left)}
             </p>
           </div>
           <div className="min-w-0">
-            <p className="truncate font-medium text-foreground">
+            <p className="wrap-anywhere font-medium text-foreground">
               {row.right.displayName}
             </p>
-            <p className="truncate text-xs text-muted-foreground">
+            <p className="wrap-anywhere text-xs text-muted-foreground">
               {formatSideKind(row.right)}
             </p>
           </div>
@@ -157,15 +176,14 @@ function DuplicatePairCard({ row }: { row: DuplicatePairSummary }) {
       </div>
       <div className="flex shrink-0 items-center sm:self-center">
         <TenantLink
-          href={`/crm/duplicates/${encodeURIComponent(row.pairId)}`}
+          href={buildDuplicatePairHref(row.pairId, filters)}
           className={cn(
             buttonVariants({ variant: "outline", size: "sm" }),
             "min-h-9 w-full justify-center gap-1.5 sm:w-auto",
           )}
         >
-          Compare
+          Compare{" "}
           <span className="sr-only">
-            {" "}
             {row.left.displayName} and {row.right.displayName}
           </span>
           <ArrowRight aria-hidden="true" className="size-3.5" />
@@ -178,7 +196,12 @@ function DuplicatePairCard({ row }: { row: DuplicatePairSummary }) {
 export default function CrmDuplicatesPageClient() {
   const [params, setParams] = useQueryStates(duplicateFilterParsers);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
-  const [scanError, setScanError] = useState<string | null>(null);
+
+  const [scanError, setScanError] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
+
   const announceStatus = useStatusAnnouncer();
 
   const probingInitialConfidence = params.confidence === null;
@@ -240,7 +263,7 @@ export default function CrmDuplicatesPageClient() {
       selected === "possible" ||
       selected === "low"
     ) {
-      runDetached(setParams({ confidence: selected }));
+      runDetached(setParams({ confidence: selected }, { history: "push" }));
     }
   };
 
@@ -253,7 +276,12 @@ export default function CrmDuplicatesPageClient() {
       selected === "org" ||
       selected === "unknown"
     ) {
-      runDetached(setParams({ kind: selected === "all" ? null : selected }));
+      runDetached(
+        setParams(
+          { kind: selected === "all" ? null : selected },
+          { history: "push" },
+        ),
+      );
     }
   };
 
@@ -265,11 +293,22 @@ export default function CrmDuplicatesPageClient() {
       const message = formatScanMessage(outcome);
       setScanMessage(message);
       announceStatus(message);
-    } catch {
-      const message = "Couldn't run duplicate search. Try again.";
+    } catch (error) {
+      const failure =
+        error instanceof Error && isCrmPermissionError(error)
+          ? {
+              title: "Access required",
+              message:
+                "Your account doesn't have staff access to this organization's CRM. Ask an administrator for access.",
+            }
+          : {
+              title: "Duplicate search failed",
+              message: "Couldn't run duplicate search. Try again.",
+            };
+
       setScanMessage(null);
-      setScanError(message);
-      announceStatus(message);
+      setScanError(failure);
+      announceStatus(failure.message);
     }
   };
 
@@ -292,6 +331,11 @@ export default function CrmDuplicatesPageClient() {
     (list.isLoading && list.rows.length === 0 && !list.loadError);
 
   const hasActiveFilter = activeConfidence !== "all" || activeKind !== "all";
+
+  const currentFilters: DuplicateListFilters = {
+    confidence: activeConfidence,
+    kind: activeKind,
+  };
 
   let listContent: ReactNode;
 
@@ -320,10 +364,14 @@ export default function CrmDuplicatesPageClient() {
             <EmptyMedia variant="icon">
               <Users aria-hidden="true" />
             </EmptyMedia>
-            <EmptyTitle>No possible duplicates.</EmptyTitle>
+            <EmptyTitle>
+              {hasActiveFilter
+                ? "No pairs match these filters."
+                : "No possible duplicates."}
+            </EmptyTitle>
             <EmptyDescription>
               {hasActiveFilter
-                ? "No open pairs match the current filters."
+                ? "Clear the filters to see all open duplicate pairs."
                 : "Open duplicate pairs will appear here when found."}
             </EmptyDescription>
           </EmptyHeader>
@@ -333,10 +381,15 @@ export default function CrmDuplicatesPageClient() {
                 variant="outline"
                 size="sm"
                 onClick={() =>
-                  runDetached(setParams({ confidence: "all", kind: null }))
+                  runDetached(
+                    setParams(
+                      { confidence: "all", kind: null },
+                      { history: "push" },
+                    ),
+                  )
                 }
               >
-                Show all
+                Clear filters
               </Button>
             </EmptyContent>
           ) : null}
@@ -351,7 +404,11 @@ export default function CrmDuplicatesPageClient() {
       >
         <ul className="flex flex-col gap-3">
           {list.rows.map((row) => (
-            <DuplicatePairCard key={row.pairId} row={row} />
+            <DuplicatePairCard
+              key={row.pairId}
+              row={row}
+              filters={currentFilters}
+            />
           ))}
         </ul>
         {list.hasMore ? (
@@ -454,8 +511,8 @@ export default function CrmDuplicatesPageClient() {
         {scanError ? (
           <Alert variant="destructive">
             <AlertCircle aria-hidden="true" />
-            <AlertTitle>Duplicate search failed</AlertTitle>
-            <AlertDescription>{scanError}</AlertDescription>
+            <AlertTitle>{scanError.title}</AlertTitle>
+            <AlertDescription>{scanError.message}</AlertDescription>
           </Alert>
         ) : null}
 
