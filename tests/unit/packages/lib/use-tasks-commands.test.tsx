@@ -351,10 +351,10 @@ test("acts on the version of the row that is shown, not of a view nobody has ope
   expect(result.current.tasks).toEqual([]);
 });
 
-test("a repeated change does not give a card the version of a change it has not shown", async () => {
+test("a replay shows only the acknowledged version and a failed refresh hides the card", async () => {
   const task = makeTask({ id: "replayed", title: "As shown" });
   const { server, result } = await shown([task], BOARD);
-  server.read = () => Response.json({ error: "Not now" }, { status: 503 });
+  server.holdReads = true;
   server.write = () => {
     throw new TypeError("Failed to fetch");
   };
@@ -362,25 +362,43 @@ test("a repeated change does not give a card the version of a change it has not 
   await act(async () => {
     await expect(result.current.completeTask("replayed")).resolves.toBe(false);
   });
+  await waitFor(() => expect(server.heldReads).toHaveLength(1));
 
-  server.write = () =>
-    saved(
-      {
-        ...task,
-        title: "Changed elsewhere",
-        status: "completed",
-        row_version: 3,
-      },
-      2,
-    );
+  const newer = makeTask({
+    id: "replayed",
+    title: "Changed elsewhere",
+    status: "completed",
+    row_version: 3,
+  });
+
+  server.write = () => saved(newer, 2);
   await act(async () => {
     await expect(result.current.completeTask("replayed")).resolves.toBe(true);
   });
-  expect(result.current.tasks[0]).toMatchObject({
-    title: "As shown",
-    status: "completed",
-    row_version: 2,
-  });
+  await waitFor(() => expect(server.heldReads).toHaveLength(2));
+  expect(server.keys[0]).toMatch(UUID);
+  expect(server.keys[1]).toBe(server.keys[0]);
+  expect(server.writes[1]?.body).toMatchObject({ expectedVersion: 1 });
+  await waitFor(() =>
+    expect(result.current.tasks[0]).toMatchObject({
+      title: "As shown",
+      status: "completed",
+      row_version: 2,
+    }),
+  );
+
+  server.heldReads[1]?.answer(
+    Response.json({ error: "Not now" }, { status: 503 }),
+  );
+  await waitFor(() => expect(result.current.error).toBe("Not now"));
+  expect(result.current.tasks).toEqual([]);
+  expect(result.current.view).toBeUndefined();
+  expect(result.current.refreshError).toBeNull();
+
+  server.holdReads = false;
+  server.tasks = [newer];
+  await act(() => result.current.refresh());
+  await waitFor(() => expect(result.current.tasks[0]).toMatchObject(newer));
 });
 
 test.each([
