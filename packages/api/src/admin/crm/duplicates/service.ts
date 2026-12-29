@@ -55,15 +55,12 @@ const rawAddressSchema = z
 
 const rawGivingSchema = z
   .object({
-    gift_count: z.number().int().nonnegative(),
-    gift_count_more: z.boolean(),
     totals_by_currency: z.array(
       z.object({
         currency: nullableString,
         lifetime_cents: z.number().int(),
       }),
     ),
-    first_gift_on: nullableString,
     last_gift_on: nullableString,
   })
   .nullable();
@@ -206,13 +203,10 @@ function toSideDetail(
     giving:
       canReadGiving && side.giving
         ? {
-            giftCount: side.giving.gift_count,
-            giftCountMore: side.giving.gift_count_more,
             totalsByCurrency: side.giving.totals_by_currency.map((entry) => ({
               currency: entry.currency,
               lifetimeCents: entry.lifetime_cents,
             })),
-            firstGiftOn: side.giving.first_gift_on,
             lastGiftOn: side.giving.last_gift_on,
           }
         : null,

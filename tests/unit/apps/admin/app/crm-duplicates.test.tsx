@@ -132,13 +132,10 @@ function makePairDetail(
       createdAt: "2026-01-10T00:00:00.000Z",
       updatedAt: "2026-12-18T00:00:00.000Z",
       giving: {
-        giftCount: 2,
-        giftCountMore: false,
         totalsByCurrency: [
           { currency: "CAD", lifetimeCents: 2500 },
           { currency: "USD", lifetimeCents: 5000 },
         ],
-        firstGiftOn: "2026-02-01",
         lastGiftOn: "2026-11-20",
       },
     },
@@ -164,10 +161,7 @@ function makePairDetail(
       createdAt: "2026-06-15T00:00:00.000Z",
       updatedAt: "2026-12-19T00:00:00.000Z",
       giving: {
-        giftCount: 100,
-        giftCountMore: true,
         totalsByCurrency: [{ currency: "USD", lifetimeCents: 12_000 }],
-        firstGiftOn: null,
         lastGiftOn: "2026-12-10",
       },
     },
@@ -335,6 +329,8 @@ describe("DuplicatePairComparison shared component", () => {
     ]);
     expect(headLinks[0]?.innerHTML).toContain("wrap-anywhere");
     expect(headLinks[0]?.innerHTML).not.toContain("truncate");
+    expect(screen.getByText("100+")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
   });
 
   it("renders the unknown-kind row for left only, right only, and both sides from server kindUnknown", () => {
@@ -441,10 +437,7 @@ describe("DuplicatePairComparison shared component", () => {
         createdAt: "2026-01-10T00:00:00.000Z",
         updatedAt: "2026-11-18T00:00:00.000Z",
         giving: {
-          giftCount: 2,
-          giftCountMore: false,
           totalsByCurrency: [{ currency: "USD", lifetimeCents: 5000 }],
-          firstGiftOn: null,
           lastGiftOn: "2026-10-15",
         },
       },
@@ -480,10 +473,7 @@ describe("DuplicatePairComparison shared component", () => {
         createdAt: "2026-06-15T00:00:00.000Z",
         updatedAt: "2026-12-19T00:00:00.000Z",
         giving: {
-          giftCount: 100,
-          giftCountMore: true,
           totalsByCurrency: [{ currency: "USD", lifetimeCents: 12_000 }],
-          firstGiftOn: null,
           lastGiftOn: "2026-12-10",
         },
       },
@@ -652,27 +642,21 @@ describe("DuplicatePairComparison shared component", () => {
     expect(readCells(/^Portal login/i).right).not.toContain("Yes");
   });
 
-  it("uses plain copy without workshop terms for the missing first gift date when canReadGiving is true", () => {
-    const base = makePairDetail();
+  it("compares totals and last gift without gift count or first gift rows and uses plain copy below the grid", () => {
+    const { container } = wrap(
+      <DuplicatePairComparison pair={makePairDetail()} />,
+    );
 
-    const noFirstGift = makePairDetail({
-      canReadGiving: true,
-      left: {
-        ...base.left,
-        giving: base.left.giving
-          ? { ...base.left.giving, firstGiftOn: null }
-          : null,
-      },
-      right: {
-        ...base.right,
-        giving: base.right.giving
-          ? { ...base.right.giving, firstGiftOn: null }
-          : null,
-      },
-    });
+    const showAll = screen.queryByRole("button", { name: "Show all fields" });
 
-    const { container } = wrap(<DuplicatePairComparison pair={noFirstGift} />);
+    if (showAll) {
+      fireEvent.click(showAll);
+    }
+
+    expect(screen.queryByText("Number of gifts")).toBeNull();
     expect(screen.queryByRole("rowheader", { name: /first gift/i })).toBeNull();
+    expect(screen.getByText("Totals by currency")).toBeTruthy();
+    expect(screen.getByText("Last gift")).toBeTruthy();
     expect(
       screen.getByText("The date of the first gift isn't shown yet."),
     ).toBeTruthy();

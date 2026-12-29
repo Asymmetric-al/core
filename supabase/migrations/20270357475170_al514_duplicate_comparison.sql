@@ -670,8 +670,6 @@ BEGIN
       v_rec := public.staff_crm_person_record(v_side_donor.id, 100);
       IF v_rec IS NOT NULL THEN
         v_giving := pg_catalog.jsonb_build_object(
-          'gift_count', pg_catalog.jsonb_array_length(COALESCE(v_rec -> 'gifts', '[]'::jsonb)),
-          'gift_count_more', COALESCE((v_rec ->> 'gifts_truncated')::boolean, FALSE),
           'totals_by_currency', COALESCE((
             SELECT pg_catalog.jsonb_agg(
                      pg_catalog.jsonb_build_object(
@@ -682,7 +680,6 @@ BEGIN
                    )
               FROM pg_catalog.jsonb_array_elements(COALESCE(v_rec -> 'by_currency', '[]'::jsonb)) AS entry(value)
           ), '[]'::jsonb),
-          'first_gift_on', NULL,
           'last_gift_on', v_rec ->> 'last_gift_on'
         );
       END IF;

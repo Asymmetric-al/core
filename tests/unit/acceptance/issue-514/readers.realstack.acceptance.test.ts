@@ -266,16 +266,13 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
             has_login: z.boolean(),
             origin: z.string().nullable(),
             giving: z
-              .object({
-                gift_count: z.number(),
-                gift_count_more: z.boolean(),
+              .strictObject({
                 totals_by_currency: z.array(
                   z.object({
                     currency: z.string().nullable(),
                     lifetime_cents: z.number(),
                   }),
                 ),
-                first_gift_on: z.string().nullable(),
                 last_gift_on: z.string().nullable(),
               })
               .nullable(),
@@ -306,13 +303,10 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       expect(withGiving.left.has_login).toBe(true);
       expect(withGiving.left.origin).toBe("staff");
       expect(withGiving.left.giving).toEqual({
-        gift_count: 2,
-        gift_count_more: false,
         totals_by_currency: [
           { currency: "cad", lifetime_cents: 2500 },
           { currency: "usd", lifetime_cents: 5000 },
         ],
-        first_gift_on: null,
         last_gift_on: "2026-11-20",
       });
       expect(withGiving.right.kind_unknown).toBe(true);
@@ -356,6 +350,57 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       expect(withoutGiving.right.giving).toBeNull();
       expect(withoutGiving.left.current_relationships_count).toBe(2);
       await expect(givingReads()).resolves.toEqual(before);
+    }));
+
+  it("reports only settled totals and the last gift even beyond the history limit", () =>
+    setup(async () => {
+      const failed = await createDonor(db);
+      const mixed = await createDonor(db);
+
+      const pairId = await createPair(db, {
+        existingDonorId: failed.donorId,
+        incomingDonorId: mixed.donorId,
+      });
+
+      await db.query(
+        `insert into public.donations (tenant_id, donor_id, amount, currency, status, intake_format, gift_date)
+         values ($1, $2, 5000, 'usd', 'failed', 'legacy_header', '2026-01-01'),
+                ($1, $3, 2000, 'usd', 'completed', 'legacy_header', '2026-01-03'),
+                ($1, $3, 3000, 'usd', 'pending', 'legacy_header', '2026-01-04')`,
+        [tenant, failed.donorId, mixed.donorId],
+      );
+
+      const giving = () =>
+        read(`select pair->'left'->'giving' as failed, pair->'right'->'giving' as mixed
+              from (${pairSql(pairId)}) compared`);
+
+      const empty = { totals_by_currency: [], last_gift_on: null };
+      await expect(giving()).resolves.toEqual([
+        {
+          failed: empty,
+          mixed: {
+            totals_by_currency: [{ currency: "usd", lifetime_cents: 2000 }],
+            last_gift_on: "2026-01-03",
+          },
+        },
+      ]);
+
+      await db.query(
+        `insert into public.donations (tenant_id, donor_id, amount, currency, status, intake_format, gift_date)
+         select $1, $2, 100, 'usd', 'completed', 'legacy_header', date '2026-02-01' + n
+         from generate_series(0, 99) as n`,
+        [tenant, mixed.donorId],
+      );
+
+      await expect(giving()).resolves.toEqual([
+        {
+          failed: empty,
+          mixed: {
+            totals_by_currency: [{ currency: "usd", lifetime_cents: 12_000 }],
+            last_gift_on: "2026-05-11",
+          },
+        },
+      ]);
     }));
 
   it("caps current relationship count at 100+ via crm_relationship_list", () =>

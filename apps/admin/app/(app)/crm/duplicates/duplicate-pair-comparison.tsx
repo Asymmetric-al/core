@@ -145,26 +145,6 @@ function renderGivingTotalsCell(side: DuplicatePairSideDetail): ReactNode {
   );
 }
 
-function renderFirstGiftCell(side: DuplicatePairSideDetail): ReactNode {
-  if (side.giving?.firstGiftOn) {
-    return (
-      <span className="tabular-nums">
-        {formatCrmDate(side.giving.firstGiftOn) ?? <CrmEmptyValue />}
-      </span>
-    );
-  }
-
-  if (side.giving?.giftCountMore) {
-    return (
-      <span className="text-xs text-muted-foreground">
-        Not shown (more than 100 gifts; current reader returns the latest 100)
-      </span>
-    );
-  }
-
-  return <CrmEmptyValue />;
-}
-
 function renderTextValue(value: string | null | undefined): ReactNode {
   const trimmed = value?.trim();
 
@@ -378,17 +358,7 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
   );
 
   if (pair.canReadGiving) {
-    const leftCount = `${left.giving?.giftCount ?? 0}${left.giving?.giftCountMore ? "+" : ""}`;
-    const rightCount = `${right.giving?.giftCount ?? 0}${right.giving?.giftCountMore ? "+" : ""}`;
-
     rows.push(
-      {
-        key: "gift-count",
-        label: "Number of gifts",
-        status: leftCount === rightCount ? "matches" : "differs",
-        left: <span className="tabular-nums">{leftCount}</span>,
-        right: <span className="tabular-nums">{rightCount}</span>,
-      },
       {
         key: "gift-totals",
         label: "Totals by currency",
@@ -399,37 +369,17 @@ function buildComparisonRows(pair: DuplicatePairDetail): ComparisonFieldRow[] {
         left: renderGivingTotalsCell(left),
         right: renderGivingTotalsCell(right),
       },
+      {
+        key: "last-gift",
+        label: "Last gift",
+        status: compareSimpleValues(
+          formatCrmDate(left.giving?.lastGiftOn),
+          formatCrmDate(right.giving?.lastGiftOn),
+        ),
+        left: renderDateValue(left.giving?.lastGiftOn),
+        right: renderDateValue(right.giving?.lastGiftOn),
+      },
     );
-
-    if (
-      (left.giving?.firstGiftOn ?? null) !== null ||
-      (right.giving?.firstGiftOn ?? null) !== null
-    ) {
-      rows.push({
-        key: "first-gift",
-        label: "First gift",
-        status:
-          (left.giving?.firstGiftOn ?? null) !==
-            (right.giving?.firstGiftOn ?? null) ||
-          Boolean(left.giving?.giftCountMore) !==
-            Boolean(right.giving?.giftCountMore)
-            ? "differs"
-            : "matches",
-        left: renderFirstGiftCell(left),
-        right: renderFirstGiftCell(right),
-      });
-    }
-
-    rows.push({
-      key: "last-gift",
-      label: "Last gift",
-      status: compareSimpleValues(
-        formatCrmDate(left.giving?.lastGiftOn),
-        formatCrmDate(right.giving?.lastGiftOn),
-      ),
-      left: renderDateValue(left.giving?.lastGiftOn),
-      right: renderDateValue(right.giving?.lastGiftOn),
-    });
   }
 
   return rows;
@@ -821,7 +771,6 @@ export function DuplicatePairComparison({
           </Button>
         </div>
       ) : null}
-
       {pair.canReadGiving ? (
         <p className="text-xs text-muted-foreground">
           The date of the first gift isn&apos;t shown yet.

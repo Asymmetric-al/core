@@ -57,10 +57,7 @@ export const duplicateGivingTotalSchema = z.strictObject({
 });
 
 export const duplicateSideGivingSchema = z.strictObject({
-  giftCount: z.number().int().nonnegative(),
-  giftCountMore: z.boolean(),
   totalsByCurrency: z.array(duplicateGivingTotalSchema),
-  firstGiftOn: nullableText,
   lastGiftOn: nullableText,
 });
 

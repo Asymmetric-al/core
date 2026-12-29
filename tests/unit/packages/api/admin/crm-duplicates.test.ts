@@ -93,13 +93,10 @@ const detailPayload = {
     created_at: "2026-01-10T00:00:00.000Z",
     updated_at: "2026-12-18T00:00:00.000Z",
     giving: {
-      gift_count: 2,
-      gift_count_more: false,
       totals_by_currency: [
         { currency: "cad", lifetime_cents: 2500 },
         { currency: "usd", lifetime_cents: 5000 },
       ],
-      first_gift_on: null,
       last_gift_on: "2026-11-20",
     },
   },
@@ -125,10 +122,7 @@ const detailPayload = {
     created_at: "2026-06-15T00:00:00.000Z",
     updated_at: "2026-12-19T00:00:00.000Z",
     giving: {
-      gift_count: 0,
-      gift_count_more: false,
       totals_by_currency: [],
-      first_gift_on: null,
       last_gift_on: null,
     },
   },
@@ -383,10 +377,13 @@ describe("duplicate comparison service and routes", () => {
       zip: "78701",
       country: null,
     });
-    expect(pair.left.giving?.totalsByCurrency).toEqual([
-      { currency: "cad", lifetimeCents: 2500 },
-      { currency: "usd", lifetimeCents: 5000 },
-    ]);
+    expect(pair.left.giving).toEqual({
+      lastGiftOn: "2026-11-20",
+      totalsByCurrency: [
+        { currency: "cad", lifetimeCents: 2500 },
+        { currency: "usd", lifetimeCents: 5000 },
+      ],
+    });
     expect(pair.right.kindUnknown).toBe(true);
     expect(pair.right.currentRelationshipsCount).toBe(100);
     expect(pair.right.currentRelationshipsMore).toBe(true);
