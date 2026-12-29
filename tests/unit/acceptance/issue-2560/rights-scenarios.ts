@@ -551,6 +551,7 @@ export function describeRights(
               planRevision: 1,
               row: 2,
               seenDecision: null,
+              recordId: first,
               choice: "use_match",
             }),
           );
@@ -563,8 +564,8 @@ export function describeRights(
             {
               row: 2,
               decision: { choice: "use_match" },
-              fits: expect.any(String),
-              changes: expect.any(Array),
+              fits: expect.any(String) as unknown,
+              changes: expect.any(Array) as unknown,
             },
           ]);
 
@@ -1439,7 +1440,7 @@ export function describeRights(
           notWritten: expect.arrayContaining([
             expect.objectContaining({ field: "employer" }),
             expect.objectContaining({ field: "tag" }),
-          ]),
+          ]) as unknown,
         });
 
         await expect(

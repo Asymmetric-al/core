@@ -18,10 +18,15 @@ export type Sights = ReadonlyMap<string, RecordSight>;
 export async function readSights(
   owners: Pick<ImportOwners, "sightOf"> | undefined,
   viewer: AccessSubject,
-  rows: readonly Pick<ReviewRow, "record_id">[],
+  rows: readonly Pick<ReviewRow, "record_id" | "match_options">[],
 ): Promise<Sights> {
   const ids = [
-    ...new Set(rows.flatMap(({ record_id: id }) => (id === null ? [] : [id]))),
+    ...new Set(
+      rows.flatMap(({ record_id: id, match_options: options }) => [
+        ...(id === null ? [] : [id]),
+        ...(options ?? []).map((option) => option.record_id),
+      ]),
+    ),
   ];
 
   if (ids.length === 0 || owners === undefined) {

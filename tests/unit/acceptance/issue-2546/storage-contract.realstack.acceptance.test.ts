@@ -70,6 +70,7 @@ const PLAN_OF_ONE = {
   needs_fixing_count: "0",
 } as const;
 
+const REVIEW_AND_FILING = "20270357468200_al2569_review_and_filing.sql";
 const PLAN_EDITS = "20270357460600_al2567_plan_edits.sql";
 const XLSX_FILES = "20270357460500_al2564_xlsx_files.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
@@ -1473,6 +1474,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       };
 
       await check(8);
+      await db.query(batch(`rollback_${REVIEW_AND_FILING}`));
       await db.query(batch(`rollback_${PLAN_EDITS}`));
       await db.query(batch(`rollback_${XLSX_FILES}`));
       await db.query(batch(`rollback_${EVERY_END}`));
@@ -1492,11 +1494,13 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(EVERY_END));
       await db.query(batch(XLSX_FILES));
       await db.query(batch(PLAN_EDITS));
+      await db.query(batch(REVIEW_AND_FILING));
       await check(8);
     });
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${REVIEW_AND_FILING}`));
       await db.query(batch(`rollback_${PLAN_EDITS}`));
       await db.query(batch(`rollback_${XLSX_FILES}`));
       await db.query(batch(`rollback_${EVERY_END}`));
@@ -1564,6 +1568,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(EVERY_END));
       await db.query(batch(XLSX_FILES));
       await db.query(batch(PLAN_EDITS));
+      await db.query(batch(REVIEW_AND_FILING));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);
@@ -1646,6 +1651,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         const names = Object.keys(columns);
         const values = Object.values(columns);
 
+        await db.query(batch(`rollback_${REVIEW_AND_FILING}`));
         await db.query(batch(`rollback_${PLAN_EDITS}`));
         await db.query(batch(`rollback_${XLSX_FILES}`));
         await db.query(batch(`rollback_${EVERY_END}`));
@@ -1702,6 +1708,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
     ] as const)(
       "the rollback of the one heavy job refuses a confirmed import in %s",
       async (status, stopped) => {
+        await db.query(batch(`rollback_${REVIEW_AND_FILING}`));
         await db.query(batch(`rollback_${PLAN_EDITS}`));
         await db.query(batch(`rollback_${XLSX_FILES}`));
         await db.query(batch(`rollback_${EVERY_END}`));
@@ -1723,6 +1730,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
     it.each(["importing", "done", "needs_attention"])(
       "the one heavy job migration refuses an earlier confirmed import in %s without changes",
       async (status) => {
+        await db.query(batch(`rollback_${REVIEW_AND_FILING}`));
         await db.query(batch(`rollback_${PLAN_EDITS}`));
         await db.query(batch(`rollback_${XLSX_FILES}`));
         await db.query(batch(`rollback_${EVERY_END}`));
@@ -1745,6 +1753,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
     it.each([null, "authority_lost"])(
       "the fire-time rollback refuses while an import is importing (stopped: %s)",
       async (stopped) => {
+        await db.query(batch(`rollback_${REVIEW_AND_FILING}`));
         await db.query(batch(`rollback_${PLAN_EDITS}`));
         await db.query(batch(`rollback_${XLSX_FILES}`));
         await db.query(batch(`rollback_${EVERY_END}`));

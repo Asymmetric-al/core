@@ -22,6 +22,7 @@ import { drain } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
+  checkRows,
   readImport,
   stage,
   startCheck,
@@ -430,6 +431,109 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
       },
       expect.objectContaining({ code: "55000" }),
     ]);
+  });
+
+  const undoReview = async () => {
+    const down = readFileSync(
+      "supabase/migrations/rollback_20270357468200_al2569_review_and_filing.sql",
+      "utf-8",
+    );
+
+    return await refusedWith(
+      async () =>
+        await db.query(
+          down.slice(
+            down.indexOf("LOCK TABLE"),
+            down.indexOf("CREATE OR REPLACE"),
+          ),
+        ),
+    );
+  };
+
+  it("keeps the reason for a lost filing right and releases the place", async () => {
+    const { world, addBoth, run, during } = await started();
+    const id = await addBoth();
+
+    await run(
+      during("read_import_unfiled_duplicates", async () => {
+        await world.endAssignment(world.A);
+      }),
+    );
+
+    await expect(
+      db.query(
+        `select filing_stopped, filing_given_up, tenant_guard.import_still_files_duplicates(tenant_id,id) as busy
+         from ${IMPORTS} where id = $1`,
+        [id],
+      ),
+    ).resolves.toMatchObject({
+      rows: [
+        {
+          filing_stopped: "authority_lost",
+          filing_given_up: true,
+          busy: false,
+        },
+      ],
+    });
+    await expect(undoReview()).resolves.toBe("55000");
+  });
+
+  it("accepts only a person fitted to this row of the current plan", async () => {
+    const { s, world, review, other } = await started();
+    const second = randomUUID();
+    const elsewhere = randomUUID();
+    const foreign = world.personOf(world.B);
+    s.answers.find = ({ values }) => ({
+      found: "several_people",
+      records: (values.some(({ value }) => value === "ben@example.org")
+        ? [other, second]
+        : [elsewhere, randomUUID()]
+      ).map((id, index) => ({
+        id,
+        revision: `r${index + 1}`,
+        firstName: "differs" as const,
+      })),
+    });
+    const { id } = await review();
+    const { assignmentId, userId } = world.assignmentOf(world.A);
+    await checkRows(s, target(await readImport(s, id)));
+
+    const choose = async (
+      recordId: string | null,
+      revision = 2,
+      bulk = false,
+    ) =>
+      await asService(db, "decide_import_review_rows", {
+        p_membership_id: assignmentId,
+        p_actor_user_id: userId,
+        p_operation_id: randomUUID(),
+        p_import_id: id,
+        p_plan_revision: revision,
+        p_choice: "use_match",
+        p_reason_code: "uncertain_match",
+        p_rows: recordId === null ? [3] : [{ row: 3, record_id: recordId }],
+        p_seen_decision: null,
+        p_skip_changed: bulk,
+      });
+
+    const refused = { data: { outcome: "changed_elsewhere" } };
+    await expect(choose(foreign)).resolves.toMatchObject(refused);
+    await expect(choose(elsewhere)).resolves.toMatchObject(refused);
+    await expect(choose(second, 1)).resolves.toMatchObject(refused);
+    await expect(choose(null)).resolves.toMatchObject(refused);
+    await expect(choose(second, 2, true)).resolves.toMatchObject(refused);
+    await expect(choose(second)).resolves.toMatchObject({
+      data: { outcome: "recorded", decided: 1 },
+    });
+    await expect(
+      db.query(
+        `select record_id, record_revision from ${STAGED} where import_id = $1 and row_number = 3 and plan_revision = 2`,
+        [id],
+      ),
+    ).resolves.toMatchObject({
+      rows: [{ record_id: second, record_revision: "r2" }],
+    });
+    await expect(undoReview()).resolves.toBe("55000");
   });
 
   it("keeps the people a row fitted as the check found them, whole or not at all", async () => {

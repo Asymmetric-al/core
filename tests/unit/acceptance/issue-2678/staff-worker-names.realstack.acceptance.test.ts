@@ -10,7 +10,7 @@ import {
   readRows,
   readText,
 } from "../../../fixtures/pg-results";
-import { migrationBody } from "../issue-2674/harness";
+import { laterWorkflowReaders, migrationBody } from "../issue-2674/harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, asRole } from "./harness";
 import { withAccents } from "../shared/with-accents";
 
@@ -711,6 +711,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await during(
         async () => {
+          await db.query(laterWorkflowReaders.back);
+
           for (const later of LATER_PAGES) {
             await db.query(migrationBody(`${MIG}/rollback_${later}`));
           }

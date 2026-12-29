@@ -696,6 +696,123 @@ export function describeMatching(
         ]);
       });
 
+      it("uses only the chosen person's changes and revision, including on a new check", async () => {
+        const found = opened();
+        const { s, known } = found;
+        const first = known.add("Cy", "cy@example.org");
+        const second = known.add("Cyrus", "cy@example.org");
+        const find = s.answers.find;
+        s.answers.find = (person) => {
+          const answer = find?.(person);
+
+          return answer?.found === "several_people"
+            ? {
+                ...answer,
+                records: answer.records.map((record) =>
+                  record.id === second ? { ...record, revision: "r2" } : record,
+                ),
+              }
+            : (answer ?? { found: "nobody" });
+        };
+
+        s.answers.validate = ({ record }) => ({
+          outcome: "accepted",
+          changes:
+            record?.id === second
+              ? [{ field: "last_name", kept: false, result: "Lind" }]
+              : [],
+        });
+        const { id, revision } = await review(s, THREE);
+        const ask = { importId: id, planRevision: 1, choice: "use_match" };
+        await expect(
+          s.commands.decideReason(s.caller(), {
+            ...ask,
+            operationId: randomUUID(),
+            reason: "uncertain_match",
+            seenRevision: revision,
+          }),
+        ).resolves.toMatchObject({ decided: 0, notPossible: 1 });
+
+        const choose = async (recordId?: string) =>
+          await s.commands.decideRow(s.caller(), {
+            ...ask,
+            operationId: randomUUID(),
+            row: 4,
+            seenDecision: null,
+            ...(recordId && { recordId }),
+          });
+
+        await expect(choose()).resolves.toMatchObject({ outcome: "refused" });
+        await expect(choose(randomUUID())).resolves.toMatchObject({
+          outcome: "refused",
+        });
+        const wanted = { group: "needs_decision" };
+        await expect(rowsIn(s, id, wanted)).resolves.toMatchObject([
+          {
+            matches: [
+              { id: first, record: `Person ${first}` },
+              { id: second, record: `Person ${second}` },
+            ],
+          },
+        ]);
+        const sight = s.answers.sight;
+        s.answers.sight = (person, viewer) =>
+          person === second
+            ? { sight: "hidden" }
+            : (sight?.(person, viewer) ?? { sight: "hidden" });
+        expect(JSON.stringify(await rowsIn(s, id, wanted))).not.toContain(
+          second,
+        );
+        await expect(choose(second)).resolves.toMatchObject({
+          outcome: "refused",
+        });
+        s.answers.sight = sight;
+        await expect(choose(second)).resolves.toMatchObject({
+          outcome: "recorded",
+        });
+        await checkRows(s, target(await readImport(s, id)));
+        await expect(
+          rowsIn(s, id, { group: "fill_in" }),
+        ).resolves.toMatchObject([
+          {
+            row: 4,
+            match: { record: `Person ${second}` },
+            decision: { choice: "use_match" },
+          },
+        ]);
+        const fill = vi.spyOn(s.owners, "fillInPerson");
+        await runImport(found, id);
+        expect(fill).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            record: { id: second, revision: "r2" },
+            additions: [expect.objectContaining({ field: "last_name" })],
+          }),
+        );
+      });
+
+      it("drops a chosen match when another person fits on a new check", async () => {
+        const { s, known } = opened();
+        known.add("Cy", "cy@example.org");
+        const second = known.add("Cyrus", "cy@example.org");
+        const { id } = await review(s, THREE);
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            importId: id,
+            planRevision: 1,
+            row: 4,
+            choice: "use_match",
+            operationId: randomUUID(),
+            seenDecision: null,
+            recordId: second,
+          }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+        known.add("C", "cy@example.org");
+        await checkRows(s, target(await readImport(s, id)));
+        await expect(countsOf(s, id)).resolves.toMatchObject({
+          needs_decision: 1,
+        });
+      });
+
       it("leaves a row that fits several people to a member", async () => {
         const found = opened();
         const { s, known } = found;
@@ -1991,33 +2108,55 @@ export function describeMatching(
         await expect(world.duplicates(id)).resolves.toEqual([]);
       });
 
-      it("files nothing more once the assignment has ended, and says it is unfinished", async () => {
-        const found = await undecided();
-        const { s, id } = found;
+      it.each([
+        "read_import_unfiled_duplicates",
+        "record_import_duplicates",
+        "permission",
+      ])(
+        "explains why filing stopped after losing access at %s",
+        async (point) => {
+          const found = await undecided();
+          const { s, id } = found;
 
-        await runImport(found, id, {
-          work: {
-            ...world.work,
-            rpc: async (name, args) => {
-              if (name === "read_import_unfiled_duplicates") {
-                await world.endAssignment(world.A);
-              }
+          await runImport(found, id, {
+            work: {
+              ...world.work,
+              rpc: async (name, args) => {
+                if (name === point) {
+                  await world.endAssignment(world.A);
+                }
 
-              return await world.work.rpc(name, args);
+                if (
+                  point === "permission" &&
+                  name === "read_import_unfiled_duplicates"
+                ) {
+                  s.take("imports.run");
+                }
+
+                return await world.work.rpc(name, args);
+              },
             },
-          },
-        });
+          });
 
-        expect(s.filed).toEqual([]);
-        await s.handToColleague();
-        await expect(view(s, id)).resolves.toMatchObject({
-          filing: false,
-          notice: expect.stringContaining(
-            "possible duplicates wasn't finished",
-          ) as unknown,
-          outcomes: { written: 2 },
-        });
-      });
+          expect(s.filed).toHaveLength(
+            point === "record_import_duplicates" ? 1 : 0,
+          );
+
+          if (point === "permission") {
+            s.limit("imports.run", new Date("2027-05-02T00:00:00Z"));
+          } else {
+            await s.handToColleague();
+          }
+
+          await expect(view(s, id)).resolves.toMatchObject({
+            filing: false,
+            notice: expect.stringContaining(
+              "possible duplicates wasn't finished because",
+            ) as unknown,
+            outcomes: { written: 2 },
+          });
+        },
+      );
     });
 
     describe("what stays private", () => {

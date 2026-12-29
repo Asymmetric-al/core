@@ -351,6 +351,18 @@ export type ProblemsAnswer = z.output<typeof problemsAnswer>;
 
 const notOpenSchema = z.object({ rows: count, label: z.string() });
 
+const rowChanges = z
+  .array(
+    z.object({
+      label: z.string(),
+      now: z.string().nullable(),
+      inYourFile: z.string().nullable(),
+      result: z.string().nullable(),
+      note: z.string().nullable(),
+    }),
+  )
+  .nullable();
+
 export const rowsAnswer = z.object({
   cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
@@ -380,17 +392,18 @@ export const rowsAnswer = z.object({
         .object({ record: z.string(), how: z.string().nullable() })
         .nullable(),
       fits: z.string().optional(),
-      changes: z
+      matches: z
         .array(
           z.object({
-            label: z.string(),
-            now: z.string().nullable(),
-            inYourFile: z.string().nullable(),
-            result: z.string().nullable(),
-            note: z.string().nullable(),
+            id: z.guid(),
+            record: z.string(),
+            chosen: z.boolean(),
+            restricted: z.boolean(),
+            changes: rowChanges,
           }),
         )
-        .nullable(),
+        .optional(),
+      changes: rowChanges,
       decision: decisionSchema.nullable(),
       choices: z.array(offeredSchema).nullable(),
       notPossible: z.array(offeredSchema.extend(adviceSchema.shape)).nullable(),

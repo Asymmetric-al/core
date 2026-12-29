@@ -649,7 +649,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
               match: "uncertain",
               reason: "uncertain_match",
               record: { id: other, revision: "r1" },
-              fitted: [other],
+              fitted: [{ id: other, revision: "r1" }],
             }
           : (findMatch?.(origin) ?? { match: "none" });
 

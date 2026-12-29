@@ -358,11 +358,21 @@ function shownImport(
   };
 }
 
+const shownChanges = (changes: RowsView["rows"][number]["changes"]) =>
+  changes?.map(({ label, now, inYourFile, result, note }) => ({
+    label,
+    now: now ?? null,
+    inYourFile: inYourFile ?? null,
+    result: result ?? null,
+    note: note ?? null,
+  })) ?? null;
+
 const shownRow =
   (hidden: boolean) =>
   ({
     cells,
     repairs,
+    matches,
     match,
     changes,
     reason,
@@ -381,18 +391,21 @@ const shownRow =
       hidden || match === undefined
         ? null
         : { record: match.record, how: match.how ?? null },
-    changes:
-      hidden || changes === undefined
-        ? null
-        : changes.map(({ label, now, inYourFile, result, note }) => ({
-            label,
-            now: now ?? null,
-            inYourFile: inYourFile ?? null,
-            result: result ?? null,
-            note: note ?? null,
-          })),
+    ...(!hidden &&
+      matches && {
+        matches: matches.map(({ changes: differences, ...person }) => ({
+          ...person,
+          changes: shownChanges(differences),
+        })),
+      }),
+    changes: hidden ? null : shownChanges(changes),
     decision: decision ?? null,
-    choices: choices === undefined ? null : [...choices],
+    choices:
+      choices === undefined
+        ? null
+        : choices.filter(
+            ({ choice }) => !hidden || !matches || choice !== "use_match",
+          ),
     notPossible: notPossible === undefined ? null : [...notPossible],
   });
 

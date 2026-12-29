@@ -13770,6 +13770,16 @@
         "public": "---",
         "export": "---"
       },
+      "filing_stopped": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "filing_given_up": {
         "type": "boolean",
         "nullable": false,

@@ -74,6 +74,13 @@ const stagedSchema = z.array(
   }),
 );
 
+const matchOption = z.object({
+  record_id: text,
+  record_revision: text,
+  match_planned: text,
+  changes: z.array(z.json()),
+});
+
 const recordedSchema = z.array(
   z.object({
     row_number: whole,
@@ -87,6 +94,7 @@ const recordedSchema = z.array(
       .transform((ids) =>
         ids === null || ids === undefined ? null : [...new Set(ids)].toSorted(),
       ),
+    match_options: z.array(matchOption).optional(),
     matched_by: text.nullable(),
     match_planned: text.nullable(),
     changes: z.array(z.json()).nullable(),
@@ -412,19 +420,36 @@ export function decide(
   const { row, plans, decisions } = reviewed;
   const revision = row.plan_revision ?? 0;
   const plan = plans.get(revision);
-  const numbers = z.array(whole).parse(args.p_rows);
+
+  const selected = z
+    .tuple([z.object({ row: whole, record_id: text })])
+    .safeParse(args.p_rows).data?.[0];
+
+  const numbers = selected ? [selected.row] : z.array(whole).parse(args.p_rows);
   const choice = text.parse(args.p_choice);
 
   const found = numbers.flatMap((number) => {
     const staged = plan?.rows.get(number);
 
+    const option = staged?.match_options?.find(
+      (item) => item.record_id === selected?.record_id,
+    );
+
+    const multiple = (staged?.fitted_record_ids?.length ?? 0) > 1;
+
     return staged !== undefined &&
+      (selected
+        ? choice === "use_match" &&
+          args.p_skip_changed === false &&
+          multiple &&
+          option !== undefined
+        : choice !== "use_match" || !multiple) &&
       staged.reason_code === args.p_reason_code &&
       staged.refused_choice !== choice &&
       (choice !== "use_match" || staged.record_id !== null) &&
       (lastDecision(reviewed, revision, number)?.revision ?? null) ===
         args.p_seen_decision
-      ? [{ number, staged }]
+      ? [{ number, staged, option }]
       : [];
   });
 
@@ -437,7 +462,11 @@ export function decide(
     return undefined;
   }
 
-  for (const { number, staged } of found) {
+  for (const { number, staged, option } of found) {
+    if (option) {
+      Object.assign(staged, option);
+    }
+
     staged.decision = choice;
     staged.planned = decidedAs(choice, staged);
     decisions.push({
@@ -699,6 +728,8 @@ export function rowsOf(
         problems: staged.content.problems,
         reason_code: staged.reason_code,
         record_id: staged.record_id,
+        multiple: (staged.fitted_record_ids?.length ?? 0) > 1,
+        match_options: staged.match_options ?? [],
         matched_by: staged.matched_by,
         match_planned: staged.match_planned,
         changes: staged.changes,
@@ -743,7 +774,10 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
       const excluded = reviewed.excluded.has(number);
       const { address_from_service: address } = staged.content;
 
+      const multiple = (staged.fitted_record_ids?.length ?? 0) > 1;
+
       const key = JSON.stringify([
+        multiple,
         id,
         reason,
         refusedChoice,
@@ -752,6 +786,7 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
       ]);
 
       records.set(key, {
+        multiple,
         excluded,
         record_id: id,
         reason_code: reason,
@@ -778,6 +813,7 @@ interface Held {
 const refused = (message: string): Answer => ({ code: "22023", message });
 
 interface Carried {
+  readonly option?: z.output<typeof matchOption> | undefined;
   readonly choice: string;
   readonly actorId: string;
   readonly from: number;
@@ -805,8 +841,6 @@ function carriedChoice(
       (!sameFile || earlier.content.ordinal === staged.content.ordinal) &&
       earlier.content_key === staged.content_key &&
       earlier.reason_code === given.reason_code &&
-      earlier.record_id === given.record_id &&
-      earlier.record_revision === given.record_revision &&
       isDeepStrictEqual(earlier.fitted_record_ids, given.fitted_record_ids),
   );
 
@@ -823,7 +857,18 @@ function carriedChoice(
     choice === undefined ||
     choice === null ||
     choice === given.refused_choice ||
-    before.some(({ decision }) => decision !== choice) ||
+    before.some(
+      ({ decision, record_id: id, record_revision: revision }) =>
+        decision !== choice ||
+        id !== first?.record_id ||
+        !(
+          (id === given.record_id && revision === given.record_revision) ||
+          given.match_options?.some(
+            (item) =>
+              item.record_id === id && item.record_revision === revision,
+          )
+        ),
+    ) ||
     before.length < same.length
   ) {
     return null;
@@ -836,7 +881,11 @@ function carriedChoice(
       revision === from && number === earlier?.content.ordinal,
   );
 
-  return { choice, actorId: made?.actor_id ?? "", from };
+  const option = given.match_options?.find(
+    (item) => item.record_id === earlier?.record_id,
+  );
+
+  return { choice, actorId: made?.actor_id ?? "", from, option };
 }
 
 function recordRows(
@@ -881,10 +930,10 @@ function recordRows(
     } = wanted;
 
     const carried = carriedChoice(reviewed, staged, wanted, plan);
-    Object.assign(staged, match);
+    Object.assign(staged, match, carried?.option);
     staged.decision = carried?.choice ?? null;
     staged.planned =
-      carried === null ? planned : decidedAs(carried.choice, match);
+      carried === null ? planned : decidedAs(carried.choice, staged);
 
     if (recordId !== null && recordRevision !== null) {
       plan.held.push({
@@ -926,7 +975,8 @@ function recordRows(
 export const hasCorrections = (plan: Plan) =>
   [...plan.rows.values()].some(
     ({ content }) =>
-      content.correction?.excluded || content.correction?.applied?.length,
+      content.correction?.excluded === true ||
+      (content.correction?.applied?.length ?? 0) > 0,
   );
 
 function sourceOf({ row, mappings, plans }: Reviewed): Json {

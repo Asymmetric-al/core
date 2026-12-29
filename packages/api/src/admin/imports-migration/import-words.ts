@@ -642,6 +642,7 @@ export const COLUMN_WORDS = {
 } as const;
 
 export const REVIEW_WORDS = {
+  choosePerson: "Choose a person",
   counts: "What this import will do",
   notWrittenFields: "Fields that aren't written",
   leftOutColumns: "Columns left out",
@@ -703,6 +704,9 @@ export const DUPLICATE_WORDS: Readonly<
     nextStep: "Look at both records",
   },
 };
+
+export const FILING_ACCESS_LOST =
+  "The list of possible duplicates wasn't finished because the person who confirmed this import lost access. The people you added stay added.";
 
 export const FILING_UNFINISHED =
   "The list of possible duplicates wasn't finished. The people you added stay added.";

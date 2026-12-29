@@ -91,7 +91,11 @@ const givenUpSchema = z.object({
 
 export const changesSchema = z.array(
   z.discriminatedUnion("kept", [
-    z.object({ field: z.string(), kept: z.literal(true) }),
+    z.object({
+      field: z.string(),
+      kept: z.literal(true),
+      alreadyRestricted: z.literal(true).optional(),
+    }),
     z.object({
       field: z.string(),
       kept: z.literal(false),

@@ -2299,7 +2299,7 @@ export function describeEveryEnd(
                 match: "uncertain",
                 reason: "uncertain_match",
                 record: { id: other, revision: "r1" },
-                fitted: [other],
+                fitted: [{ id: other, revision: "r1" }],
               }
             : { match: "none" };
 
@@ -2529,6 +2529,17 @@ export function describeEveryEnd(
           expect(all.s.filed).toEqual([]);
           await all.s.handToColleague();
           await unfinished(all, id);
+
+          if (when === "after the last row") {
+            await expect(
+              all.s.queries.readImport(all.s.caller(), id),
+            ).resolves.toMatchObject({
+              notice: expect.stringMatching(
+                /possible duplicates wasn't finished because .*lost access/i,
+              ) as unknown,
+            });
+          }
+
           expect(all.telemetry.captureMessage).not.toHaveBeenCalled();
           const next = await confirmFile(all, SMALL);
           await expect(endOf(all, next)).resolves.toMatchObject({
@@ -2615,7 +2626,10 @@ export function describeEveryEnd(
                   match: "uncertain",
                   reason: "uncertain_match",
                   record: { id: primary, revision: "r1" },
-                  fitted: [primary, other],
+                  fitted: [primary, other].map((id) => ({
+                    id,
+                    revision: "r1",
+                  })),
                 }
               : { match: "none" };
 
@@ -2634,6 +2648,7 @@ export function describeEveryEnd(
               planRevision: 1,
               row: 2,
               seenDecision: null,
+              ...(choice === "use_match" && { recordId: primary }),
               choice,
             }),
           ).resolves.toMatchObject({ outcome: "recorded" });

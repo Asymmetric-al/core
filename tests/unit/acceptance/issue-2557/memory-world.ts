@@ -208,6 +208,7 @@ interface Row extends PlannedImport {
 interface Stored extends Reviewed {
   failedStartToken?: number;
   filingGivenUp?: boolean;
+  filingStopped?: "authority_lost";
   row: Row;
   confirmedRevision?: number;
   readonly mappings: { [key: string]: Json }[];
@@ -679,6 +680,17 @@ export function memoryWorld(
   ): Promise<RequestRow | undefined> => {
     const { row } = stored;
 
+    if (
+      code === "authority_lost" &&
+      ENDED.has(row.status) &&
+      !stored.filingGivenUp &&
+      unfiledOf(stored).length > 0 &&
+      row.importing_stopped !== code
+    ) {
+      stored.filingGivenUp = true;
+      stored.filingStopped = code;
+    }
+
     if (!["waiting_to_start", "importing"].includes(row.status)) {
       return undefined;
     }
@@ -694,8 +706,11 @@ export function memoryWorld(
     return isWritten ? undefined : await requestLookUp(stored);
   };
 
-  const failureOf = ({ row, filingGivenUp }: Stored) => {
-    const code = filingGivenUp ? "repeated_failure" : row.importing_stopped;
+  const failureOf = ({ row, filingGivenUp, filingStopped }: Stored) => {
+    const code =
+      filingGivenUp && !filingStopped
+        ? "repeated_failure"
+        : row.importing_stopped;
 
     return row.finished_at !== null &&
       (code === "repeated_failure" || code === "write_not_confirmed")
@@ -920,6 +935,7 @@ export function memoryWorld(
           plan_revision: stored.row.plan_revision,
           waiting,
           unfinished: unfiled.length > 0,
+          filing_stopped: stored.filingStopped ?? null,
           unfiled: unfiled.flatMap(({ row }) =>
             wanted.includes(row) ? [row] : [],
           ),
@@ -966,7 +982,7 @@ export function memoryWorld(
         import: { ...stored.row },
         decided,
         changed: decided,
-        ...(operationRevision && { operationRevision }),
+        ...(operationRevision !== undefined && { operationRevision }),
       },
     });
 
@@ -1276,6 +1292,10 @@ export function memoryWorld(
     }
 
     const hasRight = isProved(row.acting_assignment_id);
+
+    if (!hasRight && ENDED.has(row.status)) {
+      await askToStop(stored, "authority_lost");
+    }
 
     if (
       ENDED.has(row.status) &&

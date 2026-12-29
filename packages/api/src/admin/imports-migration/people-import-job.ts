@@ -695,6 +695,15 @@ export function createPeopleImportJob({
     });
 
     if (authority === "lost") {
+      await usable(
+        work,
+        await runImportsStep(
+          facts,
+          async () => await records.stop("authority_lost"),
+          telemetry,
+        ),
+      );
+
       return { more: false };
     }
 
@@ -946,7 +955,20 @@ export function createPeopleImportJob({
       }
 
       if (state === "stopping" || state === "filing") {
-        return await carrier.boundaryCheck(ref, client);
+        const boundary = await carrier.boundaryCheck(ref, client);
+
+        if (
+          state === "filing" &&
+          "reason" in boundary &&
+          boundary.reason === "authority_lost"
+        ) {
+          await step(
+            checked,
+            async () => await stopImport(client, ref, "authority_lost"),
+          );
+        }
+
+        return boundary;
       }
 
       const isWaiting = state === "waiting";

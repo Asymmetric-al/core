@@ -25,7 +25,13 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asServiceWithin } from "../issue-2547/database-world";
 import { clientOf, drain } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
-import { readImport, stage, toReview, turnOn } from "../issue-2557/harness";
+import {
+  pressConfirm,
+  readImport,
+  stage,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import { realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { addPerson, ownerWithin } from "../issue-2569/live-people";
@@ -222,7 +228,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
         name: "Sam Cole",
         email: "sam@example.org",
       }),
-    ];
+    ] as const;
 
     await addPerson(db, tenant, {
       name: "Mary Smith",
@@ -252,11 +258,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
       (await readImport(s, importId)).plan?.groups;
 
     const confirm = async (importId: string) => {
-      const confirmed = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId,
-        planRevision: 1,
-      });
+      const confirmed = await pressConfirm(s, importId);
 
       if (confirmed.outcome === "refused") {
         return confirmed.code;
@@ -279,6 +281,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
           row,
           seenDecision: null,
           choice,
+          ...(row === SAM && { recordId: sams[1] }),
         })
       ).outcome;
 

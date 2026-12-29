@@ -251,7 +251,7 @@ export type MatchAnswer =
       readonly reason: MatchReason;
       readonly by?: "source_id" | undefined;
       readonly record?: RecordVersion | undefined;
-      readonly fitted?: readonly string[] | undefined;
+      readonly fitted?: readonly RecordVersion[] | undefined;
     }
   | { readonly match: "left_out" };
 
@@ -275,7 +275,11 @@ export interface PersonToValidate {
 }
 
 export type FieldChange =
-  | { readonly field: string; readonly kept: true }
+  | {
+      readonly field: string;
+      readonly kept: true;
+      readonly alreadyRestricted?: true | undefined;
+    }
   | {
       readonly field: string;
       readonly kept: false;
@@ -283,7 +287,11 @@ export type FieldChange =
     };
 
 export type ValidationAnswer =
-  | { readonly outcome: "accepted"; readonly changes: readonly FieldChange[] }
+  | {
+      readonly outcome: "accepted";
+      readonly changes: readonly FieldChange[];
+      readonly existingRestrictions?: readonly string[] | undefined;
+    }
   | { readonly outcome: "refused"; readonly fields: readonly string[] };
 
 export type RecordSight =

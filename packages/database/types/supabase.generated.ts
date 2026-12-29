@@ -8468,6 +8468,7 @@ export type Database = {
           file_sha256: string | null;
           file_type: string | null;
           filing_given_up: boolean;
+          filing_stopped: string | null;
           fill_in_count: number | null;
           filled_in_count: number;
           finished_at: string | null;
@@ -8539,6 +8540,7 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string | null;
           filing_given_up?: boolean;
+          filing_stopped?: string | null;
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
@@ -8609,6 +8611,7 @@ export type Database = {
           file_sha256?: string | null;
           file_type?: string | null;
           filing_given_up?: boolean;
+          filing_stopped?: string | null;
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;

@@ -76,6 +76,7 @@ import {
   FILE_STOPPED_WORDS,
   DUPLICATE_WORDS,
   DUPLICATE_UNFINISHED,
+  FILING_ACCESS_LOST,
   FILING_UNFINISHED,
   FILING_WORDS,
   GROUP_WORDS,
@@ -123,7 +124,7 @@ import {
   seesMatch,
 } from "./record-sight";
 import type { DuplicateSight, Sights } from "./record-sight";
-import { choicesOf, createReviewRecords } from "./review-records";
+import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
 import { newMainValues } from "./row-writes";
 import { refuse } from "./source-binding-ports";
@@ -508,6 +509,13 @@ export interface RowView {
   readonly match:
     | { readonly record: string; readonly how: string | undefined }
     | undefined;
+  readonly matches?: readonly {
+    readonly id: string;
+    readonly record: string;
+    readonly chosen: boolean;
+    readonly changes: RowView["changes"];
+    readonly restricted: boolean;
+  }[];
   readonly fits: string | undefined;
   readonly changes:
     | readonly {
@@ -1018,7 +1026,7 @@ function reasonsOf(
                   ...offered(choice),
                   rows: count(
                     found.filter((record) =>
-                      choicesOf(record).includes(choice),
+                      groupChoices(record).includes(choice),
                     ),
                   ),
                 }))
@@ -1044,6 +1052,40 @@ function rowView(
   const offers = reason !== null && mayDecide;
   const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
 
+  const matches =
+    offers && row.multiple
+      ? (row.match_options ?? []).flatMap((option) => {
+          const sight = sights.get(option.record_id);
+
+          if (sight?.sight !== "seen") {
+            return [];
+          }
+
+          const candidate = { ...row, ...option, group: option.match_planned };
+
+          return [
+            {
+              id: option.record_id,
+              record: sight.label,
+              chosen:
+                decision === "use_match" && row.record_id === option.record_id,
+              restricted: isRestricted(candidate, sights),
+              changes:
+                seesCells && !withheld
+                  ? changesOf(
+                      candidate,
+                      sights,
+                      fields,
+                      locked,
+                      blockingFields(candidate, [...fields.values()], locked)
+                        .length > 0,
+                    )
+                  : undefined,
+            },
+          ];
+        })
+      : undefined;
+
   const labelOf = (field: string | null, column: number) =>
     (field === null ? undefined : fields.get(field)?.label) ??
     columnName(column);
@@ -1063,7 +1105,7 @@ function rowView(
     ? [WITHHELD_ROW_WORDS]
     : [
         ...(without === undefined ? [] : [without]),
-        ...(comparesMatch && isRestricted(row, sights)
+        ...(comparesMatch && !matches && isRestricted(row, sights)
           ? [ADDITION_WORDS.doNotContact]
           : []),
         ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields, locked)
@@ -1115,6 +1157,7 @@ function rowView(
         : undefined,
     notice: row.group === "held" ? HELD_ROW_WORDS : notice,
     match: matchOf(row, sights),
+    ...(matches && { matches }),
     fits: people > 1 ? peopleFit(people) : undefined,
     changes:
       seesCells && comparesMatch && !withheld
@@ -1124,7 +1167,11 @@ function rowView(
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
         : undefined,
-    choices: offers ? choicesOf(row).map(offered) : undefined,
+    choices: offers
+      ? choicesOf(row)
+          .filter((choice) => choice !== "use_match" || matches?.length !== 0)
+          .map(offered)
+      : undefined,
     notPossible: offers ? notPossibleIn(row, fields) : undefined,
   };
 }
@@ -1336,7 +1383,7 @@ export function createImportQueries({
       time_zone: zone,
     }: FoundImport,
     asked: {
-      readonly filing: boolean | "unfinished";
+      readonly filing: boolean | "unfinished" | "authority_lost";
       readonly mayPrepare: boolean;
     },
   ): Promise<string | undefined> => {
@@ -1357,7 +1404,11 @@ export function createImportQueries({
     }
 
     const words =
-      asked.filing === "unfinished" ? FILING_UNFINISHED : FILING_WORDS;
+      asked.filing === true
+        ? FILING_WORDS
+        : { authority_lost: FILING_ACCESS_LOST, unfinished: FILING_UNFINISHED }[
+            asked.filing
+          ];
 
     return notice === undefined ? words : `${notice} ${words}`;
   };
@@ -1392,7 +1443,7 @@ export function createImportQueries({
   const filingState = async (
     { subject, assignment }: ReviewCaller,
     { id, status, written }: ImportRecord,
-  ): Promise<boolean | "unfinished" | Refused> => {
+  ): Promise<boolean | "unfinished" | "authority_lost" | Refused> => {
     if (
       written === 0 ||
       !["done", "needs_attention", "stopped", "failed"].includes(status)
@@ -1409,7 +1460,9 @@ export function createImportQueries({
       return found;
     }
 
-    return found.unfinished ? "unfinished" : found.waiting;
+    return (
+      found.filing_stopped ?? (found.unfinished ? "unfinished" : found.waiting)
+    );
   };
 
   const duplicatesOf = async (
@@ -1833,7 +1886,12 @@ export function createImportQueries({
         ? undefined
         : await decide(subject, { key: "imports.run" });
 
-    if (filing !== true && filing !== false && filing !== "unfinished") {
+    if (
+      filing !== true &&
+      filing !== false &&
+      filing !== "unfinished" &&
+      filing !== "authority_lost"
+    ) {
       return filing;
     }
 

@@ -124,6 +124,7 @@ export function useDecisions({
     row: ReviewRow,
     { choice, label }: Offered,
     search: string,
+    recordId?: string,
   ) => {
     if (change.isPending) {
       return;
@@ -134,7 +135,7 @@ export function useDecisions({
     hold();
     setLast({ group: row.group, row: row.row });
     change.mutate({
-      same: `row/${planRevision}/${row.row}/${choice}/${seenDecision}`,
+      same: `row/${planRevision}/${row.row}/${choice}/${seenDecision}/${recordId ?? ""}`,
       carryOut: async (operationId) => {
         try {
           const saved = await decideRows(view.id, {
@@ -143,6 +144,7 @@ export function useDecisions({
             choice,
             row: row.row,
             seenDecision,
+            recordId,
           });
 
           await takeOut((each) => each.row === row.row);

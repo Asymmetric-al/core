@@ -53,7 +53,7 @@ import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch } from "./record-sight";
 import { planRefusal } from "./plan-currency";
-import { choicesOf, createReviewRecords } from "./review-records";
+import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import {
@@ -175,6 +175,7 @@ const rowDecisionSchema = z.strictObject({
   ...decisionFields,
   row: z.int32().positive(),
   seenDecision: z.int32().positive().nullable(),
+  recordId: z.guid().optional(),
 });
 
 const reasonDecisionSchema = z.strictObject({
@@ -1058,6 +1059,17 @@ export function createImportCommands({
           read.rows,
         );
 
+        if (
+          decision.recordId !== undefined &&
+          (decision.choice !== "use_match" ||
+            !wanted?.match_options?.some(
+              ({ record_id: id }) =>
+                id === decision.recordId && sights.get(id)?.sight === "seen",
+            ))
+        ) {
+          return refuse("changed_elsewhere");
+        }
+
         return wanted?.row === row && seesMatch(wanted, sights)
           ? wanted
           : refuse("changed_elsewhere");
@@ -1071,6 +1083,9 @@ export function createImportCommands({
 
       if (
         wanted.reason_code === null ||
+        (wanted.multiple &&
+          decision.choice === "use_match" &&
+          decision.recordId === undefined) ||
         !choicesOf(wanted).includes(decision.choice)
       ) {
         return refuse("changed_elsewhere");
@@ -1164,7 +1179,7 @@ export function createImportCommands({
         );
 
         const rows = undecided
-          .filter((row) => choicesOf(row).includes(choice))
+          .filter((row) => groupChoices(row).includes(choice))
           .map(({ row }) => row);
 
         notPossible += undecided.length - rows.length;

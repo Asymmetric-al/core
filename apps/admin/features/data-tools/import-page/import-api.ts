@@ -218,7 +218,11 @@ export type DecisionAsked = {
   readonly planRevision: number;
   readonly choice: Offered["choice"];
 } & (
-  | { readonly row: number; readonly seenDecision: number | null }
+  | {
+      readonly row: number;
+      readonly seenDecision: number | null;
+      readonly recordId?: string | undefined;
+    }
   | { readonly reason: string; readonly seenRevision: number }
 );
 
@@ -488,10 +492,12 @@ export async function downloadRows(
   });
 
   if (!response.ok) {
-    return await writeRouteNoContent(
+    await writeRouteNoContent(
       async () => await Promise.resolve(response),
       CHANGE_FAILED,
     );
+
+    return;
   }
 
   const file = await response.blob();

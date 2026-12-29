@@ -149,6 +149,17 @@ function storedRow({ staged, group }: RecordedRow): Json {
     record_id: record?.id ?? null,
     record_revision: record?.revision ?? null,
     fitted_record_ids: "fitted" in group ? [...group.fitted] : null,
+    ...(group.planned === "needs_decision" &&
+      group.options && {
+        match_options: group.options.map(
+          ({ record: option, matchPlanned, changes }) => ({
+            record_id: option.id,
+            record_revision: option.revision,
+            match_planned: matchPlanned,
+            changes: changes.map((change) => ({ ...change })),
+          }),
+        ),
+      }),
     matched_by: "by" in group ? group.by : null,
     match_planned: matched?.matchPlanned ?? null,
     changes: matched?.changes.map((change) => ({ ...change })) ?? null,

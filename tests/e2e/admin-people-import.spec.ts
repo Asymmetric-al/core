@@ -568,19 +568,69 @@ function peopleWithTwoMatchesForBen() {
   const first = people.know("Benedict");
   const second = people.know("Bennet");
   const { answers } = imports();
-  const { match } = answers;
+  const { match, sight } = answers;
+  answers.sight = (id, viewer) => {
+    const seen = sight?.(id, viewer);
+
+    return seen?.sight === "seen" && (id === first || id === second)
+      ? { ...seen, label: id === first ? "Benedict" : "Bennet" }
+      : (seen ?? { sight: "hidden" });
+  };
+
   answers.match = (person) =>
     person.row === 3
       ? {
           match: "uncertain",
           reason: "uncertain_match",
           record: { id: first, revision: "r1" },
-          fitted: [first, second],
+          fitted: [first, second].map((id) => ({ id, revision: "r1" })),
         }
       : (match?.(person) ?? { match: "none" });
 
   return people;
 }
+
+test("chooses the second person with the keyboard at 320 px and hides both names", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  await page.setViewportSize({ width: 320, height: 800 });
+  peopleWithTwoMatchesForBen();
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    addressFile([
+      { first_name: "Ana", employer: "North" },
+      { first_name: "Ben", employer: "West" },
+    ]).file,
+  );
+  await chooseColumns(page);
+  await press(page, button(page, "Check the rows"));
+  await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+  const hide = page.getByRole("switch", { name: "Hide values" });
+  const choose = button(page, "Use the person in Asym");
+  await expect(choose).toHaveAttribute("aria-disabled", "true");
+  await press(page, hide, "Space");
+  await expect(
+    page.getByRole("radiogroup", { name: /Choose a person/ }),
+  ).toHaveCount(0);
+  await expect(choose).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(/Benedict|Bennet/);
+  await press(page, hide, "Space");
+  await pressRadio(
+    page,
+    page.getByRole("radio", { name: "Bennet", exact: true }),
+  );
+  await check(page);
+  await press(page, choose);
+  await press(page, page.getByRole("link", { name: /^Will be filled in/ }));
+  await expect(
+    page.getByRole("radio", { name: "Bennet", exact: true }),
+  ).toBeChecked();
+  await check(page);
+  expect(imports().failures).toEqual([]);
+});
 
 test("reviews a repeated source ID and a decided New row on a phone", async ({
   page,
@@ -604,6 +654,10 @@ test("reviews a repeated source ID and a decided New row on a phone", async ({
     .fill("SiteStacker");
   await button(page, "Check the rows").click();
   await page.getByRole("link", { name: /^Needs your decision/ }).click();
+  await pressRadio(
+    page,
+    page.getByRole("radio", { name: "Benedict", exact: true }),
+  );
   await expect(heading(page, "If you use the person in Asym")).toBeVisible();
   await button(page, "Add as a new person").click();
   await expect(
