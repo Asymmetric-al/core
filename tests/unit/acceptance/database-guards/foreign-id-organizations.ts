@@ -1005,7 +1005,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       incoming_donor_id: rows.get("duplicate partner donor")?.id,
       confidence: "possible",
       status: "open",
-      signals: ["people_search", "same_phone"],
+      signals: JSON.stringify(["people_search", "same_phone"]),
     }),
     "public.donor_merge_redirects": () => ({ merged_donor_id: randomUUID() }),
     "public.eve_action_approvals": ({ marker }) => ({ target_key: marker }),
