@@ -14145,7 +14145,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 246,
+    "line": 250,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -14154,7 +14154,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 338,
+    "line": 344,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
@@ -14164,7 +14164,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 395,
+    "line": 401,
     "column": 3,
     "kind": "wrapper",
     "name": "sessionOf",
@@ -14173,7 +14173,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 396,
+    "line": 402,
     "column": 21,
     "kind": "call",
     "name": "createBearerSessionClient",
@@ -14182,7 +14182,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 407,
+    "line": 413,
     "column": 34,
     "kind": "call",
     "name": "sessionOf",

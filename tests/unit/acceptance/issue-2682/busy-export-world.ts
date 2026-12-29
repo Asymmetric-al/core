@@ -1,7 +1,6 @@
 import { withRequestStore } from "../../../../packages/api/tests/unit/next-request-store";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { setTimeout as pause } from "node:timers/promises";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -41,7 +40,7 @@ import { existingDonor, uniqueEmail } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side } from "../issue-2681/wp8a-rest2a-harness";
 import { accepted, SENDER } from "../issue-2681/wp8b-3-p3-harness";
 import { proveOnlyProviderSession } from "../shared/provider-session";
-import { workLog } from "./at-the-same-time";
+import { askWhileHeld, gate, workLog } from "./at-the-same-time";
 import { sampleOrganization } from "./sample-organization";
 
 vi.hoisted(() => {
@@ -68,7 +67,7 @@ const {
 
 export const WITHOUT_A_STACK = url === "" && required !== "1";
 
-export async function localConnection() {
+async function connect() {
   assert.isTrue(
     isLoopbackDatabaseUrl(connectionString),
     "the database is on this machine",
@@ -76,6 +75,12 @@ export async function localConnection() {
 
   const client = new Client({ connectionString });
   await client.connect();
+
+  return client;
+}
+
+export async function localConnection() {
+  const client = await connect();
   onTestFinished(() => client.end());
 
   return client;
@@ -103,32 +108,16 @@ export async function askBehind<T>(
   ask: () => Promise<T>,
   holdOnMs = 0,
 ) {
-  const answer = ask();
-  let answered = false;
-  let waited = false;
-
-  const settle = async () => {
-    await Promise.allSettled([answer]);
-    answered = true;
-  };
-
-  const settled = settle();
-
-  try {
-    await vi.waitUntil(
-      async () => {
-        waited = !answered && (await holdsUpARequest(db, holder));
-
-        return answered || waited;
+  return await askWhileHeld(
+    {
+      holdsUsUp: () => holdsUpARequest(db, holder),
+      letGo: async () => {
+        await holder.query("rollback");
       },
-      { interval: 5, timeout: 30_000 },
-    );
-    await pause(waited ? holdOnMs : 0);
-  } finally {
-    await Promise.all([holder.query("rollback"), settled]);
-  }
-
-  return { waited, answer: await answer };
+    },
+    ask,
+    { holdOnMs },
+  );
 }
 
 export const OLD_SYSTEM = "old_system";
@@ -204,6 +193,7 @@ export function fakeMail(client: AdminSupabaseClient, tenant: string) {
 
 function watchNetwork(home: string) {
   const send = globalThis.fetch;
+  const { enter, close } = gate();
   const listening = new AsyncLocalStorage<(string | null)[]>();
 
   const watched: typeof fetch = async (input, init) => {
@@ -215,19 +205,33 @@ function watchNetwork(home: string) {
 
     const upstreamMs = listening.getStore() ?? [];
     const place = upstreamMs.push(null) - 1;
-    const answer = await send(input, { ...init, redirect: "error" });
+
+    const answer = await enter((over) =>
+      send(input, {
+        ...init,
+        redirect: "error",
+        signal: AbortSignal.any([over, init?.signal ?? over]),
+      }),
+    );
+
     upstreamMs[place] = answer.headers.get("x-kong-upstream-latency");
 
     return answer;
   };
 
   vi.stubGlobal("fetch", watched);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
 
-  return async <T>(ask: () => Promise<T>) => {
-    const upstreamMs: (string | null)[] = [];
-    const answer = await listening.run(upstreamMs, ask);
+  return {
+    close,
+    measured: async <T>(ask: () => Promise<T>) => {
+      const upstreamMs: (string | null)[] = [];
+      const answer = await listening.run(upstreamMs, ask);
 
-    return { answer, upstreamMs };
+      return { answer, upstreamMs };
+    },
   };
 }
 
@@ -248,11 +252,14 @@ export async function busyExportWorld(plan: {
   const service = client;
   const db = await localConnection();
 
+  const { close, measured } = watchNetwork(new URL(url).origin);
+
   onTestFinished(async () => {
-    vi.unstubAllGlobals();
+    await close();
+    await db.end();
 
     if (seeded.tenants.length > 0) {
-      await endClean(db);
+      await endClean(await connect());
     }
   });
 
@@ -300,8 +307,6 @@ export async function busyExportWorld(plan: {
 
   await db.query("commit");
 
-  const measured = watchNetwork(new URL(url).origin);
-
   const { data: made } = await service
     .from("tenants")
     .select("id")
@@ -317,16 +322,17 @@ export async function busyExportWorld(plan: {
   const worker = workerImports(service);
 
   async function signIn(side: Side): Promise<Clerk> {
+    const user = randomUUID();
     const login = { email: uniqueEmail("clerk"), password: randomUUID() };
+    seeded.users.push(user);
 
-    const created = await service.auth.admin.createUser({
+    const { error } = await service.auth.admin.createUser({
       ...login,
+      id: user,
       email_confirm: true,
     });
 
-    assert.isNotNull(created.data.user);
-    const user = created.data.user.id;
-    seeded.users.push(user);
+    assert.isNull(error);
     await db.query("delete from authz.memberships where user_id = $1", [user]);
 
     const membership = await db.query(
