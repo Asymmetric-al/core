@@ -537,7 +537,7 @@ test("long relationship details open at the title and scroll to Close on a small
   const name = "Maya Chen";
 
   const detail =
-    "Chiang Mai, Mae Hong Son, Chiang Rai, Lampang, Lamphun, Phayao, Phrae, Nan and Uttaradit provinces in northern Thailand";
+    "Chiang Mai, Mae Hong Son, Chiang Rai, Lampang, Lamphun, Phayao, Phrae, Nan and Uttaradit provinces in northern Thailand, supporting regional church planting, local leadership training, community literacy programs, and year-round pastoral care visits across mountain and valley congregations";
 
   const rows = initial.rows.map((row) => ({
     ...row,
