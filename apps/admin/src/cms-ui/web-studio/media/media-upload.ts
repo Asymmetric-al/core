@@ -513,11 +513,16 @@ export async function finishUpload(
   done();
 
   if (!finalized) {
+    const delayed = timeout.aborted && !options?.signal?.aborted;
+
     return {
+      checkStatus: delayed,
       ok: false,
       stage: "finalize",
       assetId,
-      message: `The image could not be checked. ${NO_CONNECTION}`,
+      message: delayed
+        ? "This is taking longer than usual."
+        : `The image could not be checked. ${NO_CONNECTION}`,
     };
   }
 

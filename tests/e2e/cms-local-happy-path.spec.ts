@@ -207,7 +207,9 @@ async function beginUpload(
       .setInputFiles(image, { timeout: 5000 });
   }).toPass({ timeout: 120_000 });
   await dialog.getByLabel("Alt text").fill(alt);
-  await dialog.getByRole("button", { name: "Upload", exact: true }).click();
+  await dialog
+    .getByRole("button", { name: "Upload", exact: true })
+    .press("Enter");
 
   return dialog;
 }
@@ -991,10 +993,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await stopUnfinishedUploads(page);
       await page.setViewportSize({ width: 320, height: 740 });
 
-      const advance = async (assetId: string, action: string) => {
+      const advance = async (assetId: string, action: string, attempt = 1) => {
         const result = await db.query(
-          "select public.cms_media_preparation(tenant_id,asset_id,actor_id,assignment_id,$2,1,$3) as result from private.cms_media_intakes where asset_id=$1",
-          [assetId, action, { reason: "service" }],
+          "select public.cms_media_preparation(tenant_id,asset_id,actor_id,assignment_id,$2,$4,$3) as result from private.cms_media_intakes where asset_id=$1",
+          [assetId, action, { reason: "service" }, attempt],
         );
 
         return z
@@ -1054,6 +1056,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
       });
 
       await expect(heading).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Check again" }),
+      ).toBeFocused();
       await page.reload();
 
       const control = page.getByRole("button", {
@@ -1064,9 +1069,13 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await control.focus();
       await page.keyboard.press("Enter");
       await expect(heading).toBeVisible();
-      await expect(dialog.getByRole("status")).toContainText(
-        "Preparing your picture since",
-      );
+
+      const status = dialog
+        .getByRole("region")
+        .filter({ hasText: alt })
+        .getByRole("status");
+
+      await expect(status).toContainText("Preparing your picture since");
       await expect(dialog.getByText(alt)).toBeVisible();
       await expect(
         dialog.getByRole("button", { name: "Try again" }),
@@ -1076,13 +1085,44 @@ test.describe("@cms-local strict local CMS happy path", () => {
       expect(failed.status).toBe("retry");
       const retry = dialog.getByRole("button", { name: "Try again" });
       await expect(retry).toBeFocused();
-      await expect(dialog.getByRole("status")).toContainText("on our side");
+      await expect(status).toContainText("on our side");
       expect(
         await dialog.evaluate(
           (element) => element.scrollWidth <= element.clientWidth + 1,
         ),
       ).toBe(true);
       await page.screenshot({ path: info.outputPath("retry.png") });
+
+      await page.route(
+        "**/api/cms/media/finalize",
+        async (route) => {
+          expect(route.request().postDataJSON()).toEqual({ assetId: id });
+          await advance(id, "begin", 2);
+          const second = await advance(id, "fail", 2);
+          expect(second.status).toBe("retry");
+          await route.fulfill({
+            status: 409,
+            json: {
+              asset: {
+                id,
+                status: "retry",
+                reason: "service",
+                since: new Date().toISOString(),
+                next: "finish",
+              },
+            },
+          });
+        },
+        { times: 1 },
+      );
+
+      const refreshed = page.waitForResponse((response) =>
+        response.url().endsWith("/api/cms/media/status"),
+      );
+
+      await page.keyboard.press("Enter");
+      await refreshed;
+      await expect(retry).toBeFocused({ timeout: 5000 });
 
       const registration = page.waitForResponse((response) =>
         response.url().endsWith("/web-studio/api/web-studio/media/register"),
@@ -1099,7 +1139,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
         [id],
       );
 
-      expect(proof.rows).toEqual([{ attempt_no: 2, verified: true }]);
+      expect(proof.rows).toEqual([{ attempt_no: 3, verified: true }]);
     } finally {
       release.resolve(true);
       await db.end();

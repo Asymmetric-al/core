@@ -88,6 +88,9 @@ const FIELDS: Field[] = ["file", "alt", "credit", "folder"];
 
 const NOT_UPLOADED = "We couldn’t confirm the upload. Check again.";
 
+const isResult = (entry: RecoveryEntry) =>
+  entry.next === "choose" || entry.next === "support";
+
 const trimmedOrNull = (value: string) => {
   const text = value.trim();
 
@@ -169,6 +172,7 @@ export function MediaUploadButton({
   const controller = useRef<AbortController | null>(null);
   const revision = useRef(0);
   const knownOlderImages = useRef(new Set<string>());
+  const dismissed = useRef(new Set<string>());
 
   const refresh = useCallback(
     async (waiting: Pending[] = [], asked?: string) => {
@@ -197,13 +201,23 @@ export function MediaUploadButton({
             setFailure(gone.message);
           }
 
-          setEntries(uploads);
+          setEntries(
+            uploads.filter(
+              (entry) =>
+                !isResult(entry) || !dismissed.current.has(entry.assetId),
+            ),
+          );
           setUnavailable(false);
           setPending((items) =>
             items.flatMap((item) => {
               const entry = find(item.assetId);
 
-              if (isGone(item) || entry?.registered || entry?.next === "none") {
+              if (
+                isGone(item) ||
+                entry?.registered ||
+                entry?.next === "none" ||
+                (entry && isResult(entry))
+              ) {
                 return [];
               }
 
@@ -231,7 +245,14 @@ export function MediaUploadButton({
 
     const check = () => recheck();
 
-    const initial = window.setTimeout(check, 0);
+    const beforeOpening = revision.current;
+
+    const initial = window.setTimeout(() => {
+      if (revision.current === beforeOpening) {
+        check();
+      }
+    }, 0);
+
     window.addEventListener("online", check);
     window.addEventListener("focus", check);
 
@@ -281,10 +302,11 @@ export function MediaUploadButton({
     : entries.find((entry) => entry.operationId === key);
 
   if (key !== null && own) {
-    if (own.next === "none" && own.status !== "added") {
+    setSent({ operationId: key, file });
+
+    if (isResult(own) || (own.next === "none" && own.status !== "added")) {
       setKey(null);
     } else {
-      setSent({ operationId: key, file });
       emptyForm();
     }
   }
@@ -300,12 +322,15 @@ export function MediaUploadButton({
         !showsForm && entries.some((entry) => entry.assetId === item.assetId),
     )?.message;
 
+  const continuing = entries.filter((entry) => !isResult(entry));
+  const choose = entries.some((item) => item.next === "choose");
+
   const unfinished =
-    offline.length + entries.filter((entry) => entry.next !== "none").length;
+    offline.length + continuing.filter((entry) => entry.next !== "none").length;
 
   const showPending =
     operation !== "upload" &&
-    (offline.length > 0 || entries.length > 0) &&
+    (offline.length > 0 || continuing.length > 0) &&
     !showsForm;
 
   const refusal = useRefusalFocus<HTMLDivElement>(
@@ -315,16 +340,19 @@ export function MediaUploadButton({
 
   const dismissResults = () => {
     const finished = entries.filter(
-      (item) => item.status === "added" && item.next === "none",
+      (item) =>
+        isResult(item) ||
+        (showPending && item.status === "added" && item.next === "none"),
     );
 
-    if (!showPending || finished.length === 0) {
+    if (finished.length === 0) {
       return;
     }
 
     revision.current++;
 
     for (const item of finished) {
+      dismissed.current.add(item.assetId);
       forgetUpload(item.operationId);
     }
 
@@ -592,7 +620,9 @@ export function MediaUploadButton({
           return;
         }
 
-        if (!next) {
+        if (next) {
+          runDetached(refresh(pending));
+        } else {
           dismissResults();
           reset();
         }
@@ -652,52 +682,33 @@ export function MediaUploadButton({
             </Alert>
           ) : null}
           {showPending ? (
-            <>
-              {entries.map((item) => (
-                <UploadRecovery
-                  key={item.assetId}
-                  item={item}
-                  busy={busy}
-                  retainedFile={
-                    sent && item.operationId === sent.operationId
-                      ? sent.file
-                      : null
-                  }
-                  continueUpload={(details, selected) =>
-                    runDetached(resume(item, details, selected))
-                  }
-                  stop={() => runDetached(abandon(item))}
-                  check={() => runDetached(refresh(pending))}
-                />
-              ))}
-              {offline.map((item, index) => (
-                <Alert
-                  key={item.assetId}
-                  ref={!problem && index === 0 ? refusal : undefined}
-                  variant="destructive"
-                  tabIndex={index === 0 ? -1 : undefined}
-                >
-                  <AlertTitle>Finish adding this stored image</AlertTitle>
-                  <AlertDescription>
-                    <p className="wrap-anywhere" id={item.assetId}>
-                      {item.details.alt}
-                    </p>
-                    <p>{item.message}</p>
-                    <Button
-                      type="button"
-                      disabled={busy}
-                      aria-describedby={item.assetId}
-                      onClick={() => runDetached(retry(item))}
-                    >
-                      {operation === item.assetId ? (
-                        <Spinner aria-hidden="true" />
-                      ) : null}
-                      {operation === item.assetId ? "Adding…" : "Try again"}
-                    </Button>
-                  </AlertDescription>
-                </Alert>
-              ))}
-            </>
+            offline.map((item, index) => (
+              <Alert
+                key={item.assetId}
+                ref={!problem && index === 0 ? refusal : undefined}
+                variant="destructive"
+                tabIndex={index === 0 ? -1 : undefined}
+              >
+                <AlertTitle>Finish adding this stored image</AlertTitle>
+                <AlertDescription>
+                  <p className="wrap-anywhere" id={item.assetId}>
+                    {item.details.alt}
+                  </p>
+                  <p>{item.message}</p>
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    aria-describedby={item.assetId}
+                    onClick={() => runDetached(retry(item))}
+                  >
+                    {operation === item.assetId ? (
+                      <Spinner aria-hidden="true" />
+                    ) : null}
+                    {operation === item.assetId ? "Adding…" : "Try again"}
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ))
           ) : (
             <>
               <div className="flex flex-col gap-2">
@@ -742,6 +753,26 @@ export function MediaUploadButton({
               </div>
             </>
           )}
+          {entries
+            .filter((item) => showPending || isResult(item))
+            .map((item) => (
+              <UploadRecovery
+                key={item.assetId}
+                item={item}
+                busy={busy}
+                active={operation === item.assetId}
+                retainedFile={
+                  sent && item.operationId === sent.operationId
+                    ? sent.file
+                    : null
+                }
+                continueUpload={(details, selected) =>
+                  runDetached(resume(item, details, selected))
+                }
+                stop={() => runDetached(abandon(item))}
+                check={() => runDetached(refresh(pending))}
+              />
+            ))}
           <DialogFooter>
             {busy && progress === "Sending the image…" ? (
               <Button
@@ -758,23 +789,31 @@ export function MediaUploadButton({
             >
               Cancel
             </DialogClose>
-            {showPending ? (
+            {showPending || choose ? (
               <Button
                 type="button"
                 disabled={busy}
                 key="another"
-                variant={unfinished ? "outline" : "default"}
+                variant={!showPending || unfinished ? "outline" : "default"}
                 onClick={() => {
                   dismissResults();
+
+                  if (!showPending) {
+                    document
+                      .querySelector<HTMLElement>(`[id="${fileId}"]`)
+                      ?.focus();
+
+                    return;
+                  }
+
                   reset();
                   setUploadAnother(true);
                 }}
               >
-                {entries.some((item) => item.next === "choose")
-                  ? "Choose another picture"
-                  : "Upload another image"}
+                {choose ? "Choose another picture" : "Upload another image"}
               </Button>
-            ) : (
+            ) : null}
+            {showPending ? null : (
               <Button type="submit" disabled={busy}>
                 {busy ? <Spinner aria-hidden="true" /> : null}
                 {busy ? "Uploading…" : "Upload"}

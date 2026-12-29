@@ -104,24 +104,114 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     localStorage.clear();
   };
 
-  it("asks for missing alt text before resuming a picture sent before receipts", async () => {
-    adapter.read.mockResolvedValue([
-      {
+  it("checks again on each open even if the previous answer was a retry", async () => {
+    const retry = {
+      ...receipt,
+      status: "retry",
+      reason: "service",
+      next: "finish",
+    } as const;
+
+    adapter.read.mockResolvedValue([retry]);
+    openUpload();
+    await screen.findByText("Try again");
+
+    for (const status of ["delayed", "ready"] as const) {
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      adapter.read.mockResolvedValue([
+        { ...receipt, status, next: status === "ready" ? "library" : "finish" },
+      ]);
+      fireEvent.click(screen.getByRole("button", { name: /Upload image/ }));
+      await screen.findByText(
+        status === "ready"
+          ? "Finish adding"
+          : "This is taking longer than usual.",
+      );
+    }
+
+    expect(adapter.read).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ["failed", "choose"],
+    ["expired", "choose"],
+    ["support", "support"],
+  ] as const)(
+    "shows a %s result alongside the form until dismissed without counting it as unfinished",
+    async (status, next) => {
+      const rejected = {
         ...receipt,
-        status: "retry",
-        reason: "service",
-        next: "finish",
-        details: null,
-      },
+        status,
+        next,
+        reason: status === "failed" ? "output_size" : null,
+      } as const;
+
+      adapter.read.mockResolvedValue([rejected]);
+      openUpload();
+      await screen.findByText("The river");
+      expect(
+        screen.queryByRole("button", { name: /unfinished/, hidden: true }),
+      ).toBeNull();
+      expect(screen.getByLabelText("Image file")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      fireEvent.click(screen.getByRole("button", { name: "Upload image" }));
+      await waitFor(() => expect(adapter.read).toHaveBeenCalledTimes(2));
+      expect(screen.queryByText("The river")).toBeNull();
+      expect(screen.getByLabelText("Image file")).toBeTruthy();
+    },
+  );
+
+  it("shows the smaller picture advice for oversized prepared bytes", async () => {
+    adapter.read.mockResolvedValue([
+      { ...receipt, status: "failed", reason: "output_size", next: "choose" },
     ]);
     openUpload();
-    const submit = await screen.findByRole("button", { name: "Try again" });
-    expect(submit.hasAttribute("disabled")).toBe(true);
-    fireEvent.change(screen.getByLabelText("Alt text for this image"), {
-      target: { value: "River crossing" },
-    });
-    expect(submit.hasAttribute("disabled")).toBe(false);
+    await expect(
+      screen.findByText(
+        "This picture is too large after we prepare it. Choose a smaller one.",
+      ),
+    ).resolves.toBeTruthy();
   });
+
+  it.each([
+    ["preparing", "check", "Check again"],
+    ["failed", "choose", "We couldn’t use this image"],
+    ["support", "support", "This keeps failing on our side"],
+  ] as const)(
+    "moves focus from the submitted form to its own new card for %s",
+    async (status, next, name) => {
+      openUpload();
+      await waitFor(() => expect(adapter.read).toHaveBeenCalledOnce());
+      adapter.upload.mockImplementationOnce(async (_file, details, options) => {
+        adapter.read.mockResolvedValue([
+          {
+            ...receipt,
+            details,
+            operationId: options?.operationId ?? null,
+            status,
+            next,
+            since: receipt.startedAt,
+          },
+        ]);
+
+        return {
+          ok: false,
+          stage: "finalize",
+          assetId: ASSET,
+          checkStatus: true,
+          message: "Preparing",
+        };
+      });
+      fill();
+      const submit = screen.getByRole("button", { name: "Upload" });
+      submit.focus();
+      fireEvent.click(submit);
+      const role = status === "preparing" ? "button" : "heading";
+      const target = await screen.findByRole(role, { name });
+      expect(document.activeElement).toBe(target);
+    },
+  );
 
   it("shows when preparation started and moves focus to retry when our attempt fails", async () => {
     const since = new Date().toISOString();
@@ -569,7 +659,7 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     const { uploaded, answer } = await openWhileChecking();
     failedUpload("finalize", "Image exceeds 25 megapixel limit", {
       status: "failed",
-      next: "none",
+      next: "choose",
     });
     adapter.upload.mockResolvedValueOnce({ ok: true, id: ASSET });
     fill({ alt: "A new well" });
@@ -703,14 +793,16 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     await screen.findByText("Waiting for your image");
     fireEvent(window, new Event("focus"));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    later.resolve([{ ...receipt, status: "uploaded", next: "finish" }]);
+    const arrived = { ...receipt, status: "uploaded", next: "finish" } as const;
+    adapter.read.mockResolvedValue([arrived]);
+    later.resolve([arrived]);
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Upload image (1 unfinished)",
       }),
     );
     await screen.findByText("Your image arrived");
-    expect(adapter.read).toHaveBeenCalledTimes(2);
+    expect(adapter.read).toHaveBeenCalledTimes(3);
   });
 
   it("can confirm an existing library record without resending the image", async () => {

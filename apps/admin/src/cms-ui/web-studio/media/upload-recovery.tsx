@@ -29,6 +29,8 @@ const states = {
 const reasons = {
   type: "The image type doesn’t match the file you chose.",
   size: "The image size doesn’t match the file you chose.",
+  output_size:
+    "This picture is too large after we prepare it. Choose a smaller one.",
   source: "We received a different file.",
   invalid: "The file may be incomplete or damaged.",
   unsupported: "We can only use JPEG, PNG or WebP pictures.",
@@ -38,25 +40,13 @@ const reasons = {
   abandoned: "The image won’t be added.",
 };
 
-function actionLabel(status: RecoveryEntry["status"]) {
-  if (status === "delayed") {
-    return "Check again";
-  }
-
-  if (status === "retry") {
-    return "Try again";
-  }
-
-  if (status === "waiting") {
-    return "Send again";
-  }
-
-  if (status === "added") {
-    return "Confirm addition";
-  }
-
-  return status === "conflict" ? "Keep library details" : "Finish adding";
-}
+const actions: Partial<Record<RecoveryEntry["status"], string>> = {
+  delayed: "Check again",
+  retry: "Try again",
+  waiting: "Send again",
+  added: "Confirm addition",
+  conflict: "Keep library details",
+};
 
 function DetailText({ details }: { details: MediaDetails }) {
   return (
@@ -71,6 +61,7 @@ function DetailText({ details }: { details: MediaDetails }) {
 export function UploadRecovery({
   item,
   retainedFile,
+  active,
   busy,
   continueUpload,
   stop,
@@ -79,6 +70,7 @@ export function UploadRecovery({
   item: RecoveryEntry;
   retainedFile?: File | null;
   busy: boolean;
+  active: boolean;
   continueUpload: (details: MediaDetails, file: File | null) => void;
   stop: () => void;
   check: () => void;
@@ -89,15 +81,13 @@ export function UploadRecovery({
   const [alt, setAlt] = useState("");
   const [confirm, setConfirm] = useState(false);
   const file = chosen ?? retainedFile ?? null;
-  const waiting = item.status === "waiting" && !!item.details;
+  const waiting = item.status === "waiting";
   const stopped = item.status === "deleted" && item.reason !== "abandoned";
 
   const canContinue =
     waiting || item.next === "finish" || item.next === "library";
 
-  const canStop =
-    !!item.operationId &&
-    (item.status === "waiting" || item.status === "uploaded");
+  const canStop = !!item.operationId && (waiting || item.status === "uploaded");
 
   const title = stopped ? "This image was deleted" : states[item.status];
 
@@ -106,10 +96,17 @@ export function UploadRecovery({
   const stopButton = useRef<HTMLButtonElement>(null);
   const proceed = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const previous = useRef({ confirm, status: item.status, retainedFile });
+
+  const previous = useRef({
+    confirm,
+    status: item.status,
+    retainedFile,
+    active: !!retainedFile,
+  });
 
   useLayoutEffect(() => {
     if (
+      (previous.current.active && !busy) ||
       previous.current.status !== item.status ||
       (previous.current.retainedFile && !retainedFile)
     ) {
@@ -118,8 +115,8 @@ export function UploadRecovery({
       (confirm ? keep : stopButton).current?.focus();
     }
 
-    previous.current = { confirm, status: item.status, retainedFile };
-  }, [confirm, item.status, retainedFile]);
+    previous.current = { confirm, status: item.status, retainedFile, active };
+  }, [active, busy, confirm, item.status, retainedFile]);
 
   const details = item.details ?? {
     alt: alt.trim(),
@@ -195,7 +192,7 @@ export function UploadRecovery({
       {canStop && item.resumeUntil ? (
         <p>Continue by {new Date(item.resumeUntil).toLocaleString()}.</p>
       ) : null}
-      {canContinue && !item.details ? (
+      {item.status === "ready" && !item.details ? (
         <>
           <Label htmlFor={fileId}>Alt text for this image</Label>
           <Input
@@ -217,12 +214,10 @@ export function UploadRecovery({
             aria-describedby={label}
             onClick={() => continueUpload(details, file)}
           >
-            {actionLabel(item.status)}
+            {actions[item.status] ?? "Finish adding"}
           </Button>
         ) : null}
-        {item.status === "unknown" ||
-        item.status === "preparing" ||
-        (item.status === "waiting" && !item.details) ? (
+        {item.status === "unknown" || item.status === "preparing" ? (
           <Button type="button" ref={proceed} disabled={busy} onClick={check}>
             Check again
           </Button>

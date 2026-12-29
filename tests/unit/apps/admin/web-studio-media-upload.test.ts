@@ -20,6 +20,7 @@ import { z } from "zod";
 import {
   containMediaFile,
   deleteMediaFile,
+  finishUpload,
   mediaAddress,
   readUploads,
   rememberUpload,
@@ -294,6 +295,33 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
     expect(result.message).toMatch(/file name/);
     expect(result.stage).toBe("start");
     expect(request).not.toHaveBeenCalled();
+  });
+
+  it("checks the receipt instead of blaming the connection after the 125 second wait", async () => {
+    const stop = new AbortController();
+
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(stop.signal);
+
+    mediaRequests.mockImplementationOnce(async () => {
+      stop.abort();
+      throw new DOMException("Timed out", "TimeoutError");
+    });
+
+    try {
+      await expect(finishUpload(ASSET, details)).resolves.toMatchObject({
+        ok: false,
+        stage: "finalize",
+        assetId: ASSET,
+        checkStatus: true,
+        message: "This is taking longer than usual.",
+      });
+      expect(timeout).toHaveBeenCalledWith(125_000);
+      expect(documentFetch).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it("never adds a picture to the library while another attempt is preparing it", async () => {
