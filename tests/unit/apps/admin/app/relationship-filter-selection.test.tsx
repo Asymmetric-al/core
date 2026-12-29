@@ -821,20 +821,92 @@ test("drops record, search, type and paging from the address when switching to C
   }
 });
 
-test("shows Unknown type for an unrecognized type parameter instead of echoing address words", async () => {
-  show(page(null, []), "type=Account+locked:+call+555+0100");
-  await expect(
-    screen.findByText("Try another name or relationship type."),
-  ).resolves.toBeTruthy();
+const mentorship = { ...row, type_key: "mentors", type_label: "Mentorship" };
 
-  const typeFilter = screen.getByRole("combobox", {
-    name: "Relationship type",
-  });
+function typeFilter() {
+  return screen.getByRole("combobox", { name: "Relationship type" });
+}
 
-  expect(typeFilter.textContent).toContain("Unknown type");
+test.each([
+  ["Giving support", support],
+  ["Mentorship", mentorship],
+] as const)(
+  "keeps the picked type %s while its list loads",
+  async (label, edge) => {
+    const pending = Promise.withResolvers<Response>();
+    const back = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.includes("type=unlisted")) {
+        return back.promise;
+      }
+
+      return path.includes("type=")
+        ? await pending.promise
+        : Response.json(page(first, [edge]));
+    });
+    const view = render(workspace(`party=${first}`));
+    await screen.findByRole("table");
+    fireEvent.click(typeFilter());
+    const option = await screen.findByRole("option", { name: label });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+
+    await screen.findByText("Loading relationships…");
+    expect(typeFilter().textContent).toContain(label);
+    pending.resolve(Response.json(page(first, [edge])));
+    await screen.findByRole("table");
+    expect(typeFilter().textContent).toContain(label);
+
+    view.rerender(workspace(`party=${first}&type=unlisted`));
+    await screen.findByText("Loading relationships…");
+    expect(
+      changed.mock.calls.map(([event]) => event.searchParams.get("type")),
+    ).toEqual([edge.type_key]);
+    expect(typeFilter().textContent).toContain("Loading type…");
+    back.resolve(Response.json(page(first, [])));
+    await screen.findByText("Try another name or relationship type.");
+    expect(typeFilter().textContent).toContain("Unknown type");
+  },
+);
+
+test("waits for a type label from a link and never echoes the address on Back", async () => {
+  const linked = Promise.withResolvers<Response>();
+  const back = Promise.withResolvers<Response>();
+  vi.stubGlobal("fetch", (path: string) =>
+    path.includes("type=mentors") ? linked.promise : back.promise,
+  );
+  const view = render(workspace("type=mentors"));
+  expect(typeFilter().textContent).toContain("Loading type…");
+  linked.resolve(Response.json(page(null, [mentorship])));
+  await screen.findByRole("table");
+  expect(typeFilter().textContent).toContain("Mentorship");
+
+  view.rerender(workspace("type=Account+locked:+call+555+0100"));
+  await screen.findByText("Loading relationships…");
+  expect(typeFilter().textContent).toContain("Loading type…");
+  expect(document.body.textContent).not.toContain("Account locked");
+  back.resolve(Response.json(page(null, [])));
+  await screen.findByText("Try another name or relationship type.");
+  expect(typeFilter().textContent).toContain("Unknown type");
   expect(document.body.textContent).not.toContain("Account locked");
   expect(document.body.textContent).not.toContain("555 0100");
 });
+
+test.each([
+  ["supports", "Giving support", "Giving support"],
+  ["unlisted", "Loading type…", "Unknown type"],
+])(
+  "labels %s while loading and after an error",
+  async (key, loading, failed) => {
+    const pending = Promise.withResolvers<Response>();
+    vi.stubGlobal("fetch", () => pending.promise);
+    render(workspace(`type=${key}`));
+    expect(typeFilter().textContent).toContain(loading);
+    pending.resolve(new Response("", { status: 400 }));
+    await screen.findByRole("alert");
+    expect(typeFilter().textContent).toContain(failed);
+  },
+);
 
 test("shows neighbour error copy, hides toolbar on 404 and 403, and Retry and Reset list work", async () => {
   vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));

@@ -29,7 +29,7 @@ import {
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { ArrowLeft, ArrowRight, Network } from "lucide-react";
 import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { workersHref } from "@/features/mission-control/workers/worker-view";
 import { runDetached } from "../../_lib/route-guards";
@@ -153,7 +153,7 @@ function Choice({
       <SelectTrigger aria-label={label} className="max-w-full">
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent key={value}>
         {Object.entries(options).map(([key, title]) => (
           <SelectItem key={key} value={key}>
             {title}
@@ -302,6 +302,10 @@ export default function Graph() {
     history: "push",
   });
 
+  const [pickedTypes, setPickedTypes] = useState(
+    () => new Map<string, string>(),
+  );
+
   const { party, q, type, state, sort, dir, after } = filters;
   const params = new URLSearchParams({ state, sort, dir });
 
@@ -354,7 +358,7 @@ export default function Graph() {
     Object.entries({ all: "All types", ...relationshipFilterLabels }),
   );
 
-  if (giving) {
+  if (giving || type === "supports") {
     options.set("supports", "Giving support");
   }
 
@@ -365,7 +369,10 @@ export default function Graph() {
   }
 
   if (type && !options.has(type)) {
-    options.set(type, "Unknown type");
+    options.set(
+      type,
+      loading ? (pickedTypes.get(type) ?? "Loading type…") : "Unknown type",
+    );
   }
 
   const empty = emptyCopy({ hasFilter, onlyAfter, state, party, giving });
@@ -459,11 +466,19 @@ export default function Graph() {
             label="Relationship type"
             value={type ?? "all"}
             options={Object.fromEntries(options)}
-            change={(value) =>
+            change={(value) => {
+              const label = options.get(value);
+
+              if (label) {
+                setPickedTypes((previous) =>
+                  new Map(previous).set(value, label),
+                );
+              }
+
               runDetached(
                 write({ type: value === "all" ? null : value, after: null }),
-              )
-            }
+              );
+            }}
           />
           <Choice
             label="Sort relationships"
