@@ -995,7 +995,7 @@ describe("duplicate comparison uses the shared rule and remembers opened records
       .getByRole("rowheader", { name: /^Name/i })
       .closest('[role="row"]');
 
-    assert.isNotNull(nameRow);
+    assert(nameRow instanceof HTMLElement);
     const leftNameCell = within(nameRow).getAllByRole("gridcell")[0];
     assert.isDefined(leftNameCell);
     const leftNameLink = within(leftNameCell).getByRole("link");
@@ -1091,9 +1091,14 @@ describe("recent records flow into the palette and stay scoped by user and organ
             <FreshPalette
               role="admin"
               capabilities={["admin.crm.manage"]}
-              onNavigate={vi.fn()}
+              onNavigate={vi.fn<(href: string) => void>()}
             />
-            {rowToOpen ? <FreshPartyGrid list={list} onOpen={vi.fn()} /> : null}
+            {rowToOpen ? (
+              <FreshPartyGrid
+                list={list}
+                onOpen={vi.fn<(id: string) => void>()}
+              />
+            ) : null}
           </>
         );
       }
