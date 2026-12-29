@@ -189,6 +189,40 @@ const inTable = (page: Page, name: string) =>
 const onCard = (page: Page, name: string) =>
   main(page).getByRole("term").filter({ hasText: name }).first();
 
+const headingFits = (heading: Locator) =>
+  heading.evaluate(
+    (node) =>
+      new Promise<boolean>((resolve) => {
+        const observer = new IntersectionObserver(([entry]) => {
+          observer.disconnect();
+
+          if (!entry) {
+            resolve(false);
+
+            return;
+          }
+
+          const { boundingClientRect: cell, intersectionRect: visible } = entry;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const text = range.getBoundingClientRect();
+
+          resolve(
+            Math.round(cell.width - visible.width) === 0 &&
+              Math.round(cell.height - visible.height) === 0 &&
+              text.width > 0 &&
+              text.height > 0 &&
+              text.left >= visible.left &&
+              text.right <= visible.right &&
+              text.top >= visible.top &&
+              text.bottom <= visible.bottom,
+          );
+        });
+
+        observer.observe(node);
+      }),
+  );
+
 for (const [width, size, columnOf] of [
   [1280, "100%", inTable],
   [768, "100%", inTable],
@@ -223,7 +257,9 @@ for (const [width, size, columnOf] of [
     for (const name of COLUMNS) {
       const column = columnOf(page, name);
       await column.scrollIntoViewIfNeeded();
-      await expect(column).toBeInViewport({ ratio: 1 });
+      await expect
+        .poll(() => headingFits(column), { message: name })
+        .toBe(true);
     }
 
     expect(await squeezed(page)).toBe(0);

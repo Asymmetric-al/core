@@ -1,5 +1,6 @@
 "use client";
 
+import { readKeptLoad } from "@asym/database/load-failure";
 import { SEALED_CARE_REVIEW_FIRST } from "@asym/database/sealed-care";
 import type {
   SealedCareCase,
@@ -25,7 +26,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useId, useState } from "react";
+import {
+  focusOn,
+  pageHeading,
+  useFocusHandoff,
+  useLoadRetry,
+} from "@asym/ui/hooks";
+import { useCallback, useId, useRef, useState } from "react";
 
 import {
   useSealedCarePeople,
@@ -48,12 +55,14 @@ function CareRoleSelect({
   label,
   value,
   disabled,
+  readOnly = false,
   onChange,
 }: {
   id?: string;
   label: string;
   value: SealedCareRole;
   disabled: boolean;
+  readOnly?: boolean;
   onChange: (careRole: SealedCareRole) => void;
 }) {
   return (
@@ -61,8 +70,9 @@ function CareRoleSelect({
       items={CARE_ROLE_LABELS}
       value={value}
       disabled={disabled}
+      readOnly={readOnly}
       onValueChange={(next) => {
-        if (next) {
+        if (next && !readOnly) {
           onChange(next);
         }
       }}
@@ -167,45 +177,113 @@ function PersonControls({
 
 function AddPerson({ caseId }: { caseId: string }) {
   const id = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
   const candidates = useSealedCarePeople(caseId);
   const { pending, change } = usePersonChange(caseId);
   const [userId, setUserId] = useState<string | null>(null);
   const [careRole, setCareRole] = useState<SealedCareRole>("carer");
-  const people = candidates.data?.people ?? [];
 
-  const items = people.map(({ user_id: value, name: label }) => ({
-    value,
-    label,
-  }));
+  const landInSection = useCallback(
+    () =>
+      containerRef.current?.querySelector<HTMLElement>(`[id="${id}-person"]`) ??
+      containerRef.current?.querySelector<HTMLElement>(
+        "[data-slot='add-person-empty']",
+      ) ??
+      retryRef.current ??
+      pageHeading(containerRef.current),
+    [id],
+  );
 
-  if (candidates.isPending) {
+  const {
+    error: retryError,
+    retrying,
+    retry,
+    failureView,
+  } = useLoadRetry({
+    error: candidates.error,
+    loading: candidates.isFetching,
+    onRetry: () => candidates.refetch({ cancelRefetch: false }),
+    landing: landInSection,
+    retryRef,
+    resetKey: caseId,
+  });
+
+  const formHandoff = useFocusHandoff(
+    () =>
+      focusOn(retryRef.current) ||
+      focusOn(
+        containerRef.current?.querySelector<HTMLElement>(
+          "[data-slot='add-person-empty']",
+        ),
+      ) ||
+      focusOn(pageHeading(containerRef.current)),
+  );
+
+  const { data, loadError, refreshError } = readKeptLoad({
+    data: candidates.data,
+    error: candidates.isPending ? retryError : candidates.error,
+  });
+
+  const people = data?.people ?? [];
+  const chosen = people.find((person) => person.user_id === userId);
+  const rechecking = candidates.fetchStatus !== "idle";
+  const blocked = pending || rechecking;
+
+  if (userId !== null && !chosen) {
+    setUserId(null);
+    setCareRole("carer");
+  }
+
+  if (candidates.isPending && !retryError) {
     return null;
   }
 
-  if (candidates.isError) {
+  if (loadError || refreshError) {
     return (
-      <p role="alert" className="text-sm">
-        Couldn’t load the people you can add.{" "}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            candidates.refetch().catch(globalThis.reportError);
-          }}
+      <div ref={containerRef}>
+        <p
+          key="add-person-error"
+          ref={failureView}
+          role="alert"
+          className="text-sm"
         >
-          Try again
-        </Button>
-      </p>
+          {refreshError
+            ? "The list may be out of date. Retry to check who you can add."
+            : "Couldn’t load the people you can add."}{" "}
+          <Button
+            ref={retryRef}
+            variant="outline"
+            size="sm"
+            disabled={pending || retrying || rechecking}
+            focusableWhenDisabled
+            onClick={retry}
+          >
+            {refreshError ? "Retry" : "Try again"}
+          </Button>
+        </p>
+      </div>
     );
   }
 
   if (people.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">
-        There is nobody else with Member Care access to add.
-      </p>
+      <div ref={containerRef}>
+        <p
+          key="add-person-empty"
+          data-slot="add-person-empty"
+          className="text-sm text-muted-foreground"
+        >
+          There is nobody else with Member Care access to add.
+        </p>
+      </div>
     );
   }
+
+  const items = people.map(({ user_id: value, name: label }) => ({
+    value,
+    label,
+  }));
 
   const add = async (person: string) => {
     if (await change(person, careRole, "Person added")) {
@@ -214,53 +292,73 @@ function AddPerson({ caseId }: { caseId: string }) {
   };
 
   return (
-    <form
-      className="flex flex-col gap-3 rounded-lg border p-3"
-      onSubmit={(event) => {
-        event.preventDefault();
+    <div ref={containerRef}>
+      <form
+        key="add-person-form"
+        ref={formHandoff}
+        className="flex flex-col gap-3 rounded-lg border p-3"
+        onSubmit={(event) => {
+          event.preventDefault();
 
-        if (userId !== null) {
-          add(userId).catch(globalThis.reportError);
-        }
-      }}
-    >
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-person`}>Add somebody</Label>
-        <Select<string>
-          items={items}
-          value={userId}
-          disabled={pending}
-          onValueChange={setUserId}
-        >
-          <SelectTrigger id={`${id}-person`} aria-label="Add somebody">
-            <SelectValue placeholder="Choose a person" />
-          </SelectTrigger>
-          <SelectContent>
-            {items.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-role`}>Role on this case</Label>
-        <CareRoleSelect
-          id={`${id}-role`}
-          label="Role on this case"
-          value={careRole}
-          disabled={pending}
-          onChange={setCareRole}
-        />
-        <p className="text-sm text-muted-foreground">{CARE_ROLE_HINT}</p>
-      </div>
-      <div>
-        <Button type="submit" size="sm" disabled={pending || userId === null}>
-          {pending ? "Adding…" : "Add to case"}
-        </Button>
-      </div>
-    </form>
+          if (chosen && !blocked) {
+            add(chosen.user_id).catch(globalThis.reportError);
+          }
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-person`}>Add somebody</Label>
+          <Select<string>
+            items={items}
+            value={userId}
+            disabled={pending}
+            readOnly={rechecking}
+            onValueChange={(next) => {
+              if (!blocked) {
+                setUserId(next);
+              }
+            }}
+          >
+            <SelectTrigger id={`${id}-person`} aria-label="Add somebody">
+              <SelectValue placeholder="Choose a person" />
+            </SelectTrigger>
+            <SelectContent>
+              {items.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-role`}>Role on this case</Label>
+          <CareRoleSelect
+            id={`${id}-role`}
+            label="Role on this case"
+            value={careRole}
+            disabled={pending}
+            readOnly={rechecking}
+            onChange={(next) => {
+              if (!blocked) {
+                setCareRole(next);
+              }
+            }}
+          />
+          <p className="text-sm text-muted-foreground">{CARE_ROLE_HINT}</p>
+        </div>
+        <div>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={pending || !chosen}
+            aria-disabled={rechecking || undefined}
+            aria-busy={rechecking || undefined}
+          >
+            {pending ? "Adding…" : "Add to case"}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -326,7 +424,7 @@ export function CasePeople({ sealed }: { sealed: SealedCareCase }) {
         {awaitsReview ? (
           <p className="text-sm">{SEALED_CARE_REVIEW_FIRST}</p>
         ) : null}
-        {leads ? <AddPerson caseId={sealed.id} /> : null}
+        {leads ? <AddPerson key={sealed.id} caseId={sealed.id} /> : null}
       </div>
     </CaseCard>
   );

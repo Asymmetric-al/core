@@ -97,14 +97,18 @@ const refusedStatus = z.looseObject({ status: z.literal(403) });
 function countsState({
   data,
   error,
+  fetchStatus,
   isError,
+  isFetched,
   isFetching,
 }: ReturnType<typeof useMissionaryTaskCounts>): TaskCountsState {
-  if (!isError) {
+  const pausedRefresh = isFetched && fetchStatus === "paused";
+
+  if (!isError && !pausedRefresh) {
     return data ?? "loading";
   }
 
-  if (isFetching) {
+  if (isFetching && fetchStatus !== "paused") {
     return "loading";
   }
 
@@ -454,6 +458,8 @@ function useOneAtATime() {
 }
 
 const DAY_VIEWS: ReadonlySet<TaskQuery["view"]> = new Set(["overdue", "today"]);
+
+const PAUSED_TASKS_ERROR = new Error("Could not refresh tasks.");
 
 function useTaskSource(
   query: TaskQuery,
@@ -830,52 +836,129 @@ function useTaskSource(
     [alsoRequest, cache, refuse, request],
   );
 
-  const reading =
-    signedIn &&
-    (main.isPending || (also !== null && second.isPending) || refreshing > 0);
+  const mainPaused = main.data !== undefined && main.fetchStatus === "paused";
 
-  const loading = authLoading || (reading && !refusalStands);
+  const secondPaused =
+    also !== null &&
+    second.data !== undefined &&
+    second.fetchStatus === "paused";
 
   const mainFailure = readLoadFailure(
-    main.error ?? main.data?.refreshError ?? null,
+    main.error ??
+      main.data?.refreshError ??
+      (mainPaused ? PAUSED_TASKS_ERROR : null),
     {
-      hasRows: main.data !== undefined,
+      hasRows: false,
     },
   );
 
   const secondFailure =
     also === null
       ? { blocking: null, retained: null }
-      : readLoadFailure(second.error ?? second.data?.refreshError ?? null, {
-          hasRows: second.data !== undefined,
-        });
+      : readLoadFailure(
+          second.error ??
+            second.data?.refreshError ??
+            (secondPaused ? PAUSED_TASKS_ERROR : null),
+          {
+            hasRows: false,
+          },
+        );
 
   const blockingFailure = mainFailure.blocking ?? secondFailure.blocking;
 
-  const countsFailure = readLoadFailure(totals.error ?? null, {
-    hasRows: totals.data !== undefined,
-  });
+  const [withheldMain, setWithheldMain] = useState<{
+    read: number;
+    errorAt: number;
+    error: Error;
+  } | null>(null);
 
-  const retainedFailure =
-    mainFailure.retained ?? secondFailure.retained ?? countsFailure.retained;
+  const [withheldSecond, setWithheldSecond] = useState<{
+    read: number;
+    errorAt: number;
+    error: Error;
+  } | null>(null);
+
+  const mainSettled =
+    main.isSuccess && !main.isFetching && !main.isPlaceholderData;
+
+  const secondSettled =
+    also === null ||
+    (second.isSuccess && !second.isFetching && !second.isPlaceholderData);
+
+  if (mainFailure.blocking !== null) {
+    if (
+      !main.isFetching &&
+      (withheldMain === null ||
+        withheldMain.error !== mainFailure.blocking ||
+        withheldMain.errorAt !== main.errorUpdatedAt)
+    ) {
+      setWithheldMain({
+        read: Math.max(cache.newestRead(), main.data?.read ?? 0),
+        errorAt: main.errorUpdatedAt,
+        error: mainFailure.blocking,
+      });
+    }
+  } else if (
+    withheldMain !== null &&
+    blockingFailure === null &&
+    mainSettled &&
+    secondSettled &&
+    (main.data?.read ?? 0) > withheldMain.read
+  ) {
+    setWithheldMain(null);
+  }
+
+  if (secondFailure.blocking !== null) {
+    if (
+      !second.isFetching &&
+      (withheldSecond === null ||
+        withheldSecond.error !== secondFailure.blocking ||
+        withheldSecond.errorAt !== second.errorUpdatedAt)
+    ) {
+      setWithheldSecond({
+        read: Math.max(cache.newestRead(), second.data?.read ?? 0),
+        errorAt: second.errorUpdatedAt,
+        error: secondFailure.blocking,
+      });
+    }
+  } else if (
+    withheldSecond !== null &&
+    blockingFailure === null &&
+    mainSettled &&
+    secondSettled &&
+    (second.data?.read ?? 0) > withheldSecond.read
+  ) {
+    setWithheldSecond(null);
+  }
+
+  const hideViews =
+    blockingFailure !== null ||
+    withheldMain !== null ||
+    withheldSecond !== null;
+
+  const awaitingFreshView = hideViews && blockingFailure === null;
+
+  const reading =
+    signedIn &&
+    (main.isPending ||
+      (also !== null && second.isPending) ||
+      refreshing > 0 ||
+      awaitingFreshView);
+
+  const loading = authLoading || (reading && !refusalStands);
 
   return {
-    view: main.data,
-    secondView: second.data,
-    changing: main.isPlaceholderData,
-    counts:
-      countsFailure.retained && totals.data ? totals.data : countsState(totals),
+    view: hideViews ? undefined : main.data,
+    secondView: hideViews ? undefined : second.data,
+    changing: !hideViews && main.isPlaceholderData,
+    counts: countsState(totals),
     loading,
-    refreshPending:
-      loading || (countsFailure.retained !== null && totals.isFetching),
+    refreshPending: loading,
     accessRefused:
       readRefusalKind(mainFailure.blocking) !== null ||
       readRefusalKind(secondFailure.blocking) !== null,
     error: loading ? null : (blockingFailure?.message ?? null),
-    refreshError:
-      blockingFailure || refusalStands || !signedIn
-        ? null
-        : (retainedFailure?.message ?? null),
+    refreshError: null,
     notSetUp: refusalStands,
     unavailable: !authLoading && !signedIn,
     sessionPending: authLoading,

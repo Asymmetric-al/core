@@ -34,6 +34,9 @@ describe("cms:qualify's exit status, which CI takes as evidence that the pooling
 
     await main(["--database=r4_never_created", "--transaction-pooler"]);
 
+    expect(written.mock.calls.map(([text]) => text)).toContainEqual(
+      expect.stringMatching(/Implementation review by \d{4}-\d{2}-\d{2}/),
+    );
     expect(written.mock.calls.map(([text]) => text)).toContain(
       "\n0 passed, 1 failed, 0 skipped\n",
     );
