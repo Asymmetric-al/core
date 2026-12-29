@@ -212,6 +212,40 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       }
     }));
 
+  it("checks the surviving kind for a legacy redirect with a different original kind", () =>
+    setup(async () => {
+      const original = await createDonor(db);
+      const current = await createDonor(db, { kind: "org" });
+      const other = await createDonor(db);
+
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        "insert into public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id) values ($1,$2,$3)",
+        [tenant, original.donorId, current.donorId],
+      );
+      await db.query("set local session_replication_role = origin");
+
+      const pair = await createPair(db, {
+        existingDonorId: other.donorId,
+        incomingDonorId: original.donorId,
+      });
+
+      for (const donorId of [null, original.donorId]) {
+        await expect(
+          read(pairsSql({ donorId, kinds: ["org"] })),
+        ).resolves.toMatchObject([
+          {
+            pair_id: pair,
+            right_donor_id: current.donorId,
+            right_party_kind: "org",
+          },
+        ]);
+        await expect(
+          read(pairsSql({ donorId, kinds: ["unknown"] })),
+        ).resolves.toEqual([]);
+      }
+    }));
+
   it("uses the party list names on both sides even when the party name is blank", () =>
     setup(async () => {
       const left = await createDonor(db, { name: "Donor A" });

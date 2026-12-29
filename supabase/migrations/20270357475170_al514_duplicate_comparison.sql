@@ -36,6 +36,8 @@ LANGUAGE plpgsql STABLE SECURITY INVOKER
 SET search_path = ''
 -- Scope the scan's tenant setting to this call, including direct table reads.
 SET app.current_tenant_id = ''
+-- Reuse the per-pair lookups even when the list plans each filtered scan.
+SET plan_cache_mode = auto
 AS $$
 DECLARE
   v_donor uuid;
@@ -207,14 +209,14 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = ''
-SET plan_cache_mode = auto
+SET plan_cache_mode = force_custom_plan
+SET cursor_tuple_fraction = 0.001
 SET jit = off
 AS $$
 DECLARE
   v_tiers text[] := ARRAY['high', 'possible', 'low'];
   v_tier_idx smallint;
   v_tier text;
-  v_cur refcursor;
   v_cand record;
   v_vis record;
   v_left record;
@@ -292,132 +294,63 @@ BEGIN
           ON m.tenant_id = p_tenant_id AND m.surviving_donor_id = t.id
     )
     SELECT ARRAY(SELECT t.id FROM tree AS t) INTO v_family;
-
-    FOR v_cand IN
-      WITH scoped AS (
-        SELECT c.id, c.tenant_id, c.status, c.existing_donor_id, c.incoming_donor_id,
-               c.confidence,
-               CASE c.confidence WHEN 'high' THEN 1::smallint WHEN 'possible' THEN 2::smallint ELSE 3::smallint END AS rank,
-               c.signals, c.created_at
-          FROM public.donor_merge_candidates AS c
-         WHERE c.tenant_id = p_tenant_id
-           AND c.status = 'open'
-           AND c.incoming_donor_id IS NOT NULL
-           AND (c.existing_donor_id = ANY(v_family) OR c.incoming_donor_id = ANY(v_family))
-           AND (p_confidence IS NULL OR c.confidence = ANY(p_confidence))
-      )
-      SELECT s.*
-        FROM scoped AS s
-       WHERE p_after_rank IS NULL
-          OR s.rank > p_after_rank
-          OR (s.rank = p_after_rank AND (s.created_at, s.id) < (p_after_created_at, p_after_id))
-       ORDER BY s.rank ASC, s.created_at DESC, s.id DESC
-    LOOP
-      SELECT v.left_donor_id, v.left_party_id, v.right_donor_id, v.right_party_id
-        INTO v_vis
-        FROM private.crm_visible_duplicate_pair(
-          v_cand.tenant_id,
-          v_cand.status,
-          v_cand.existing_donor_id,
-          v_cand.incoming_donor_id
-        ) AS v;
-      CONTINUE WHEN NOT FOUND;
-
-      SELECT authz.staff_party_name(
-               p.display_name,
-               p.public_alias,
-               p.security_level
-             ) AS shown_name,
-             p.party_kind,
-             o.org_type
-        INTO v_left
-        FROM public.donors AS d
-        JOIN public.parties AS p ON p.tenant_id = d.tenant_id AND p.id = d.party_id
-        LEFT JOIN public.org_profiles AS o ON o.tenant_id = p.tenant_id AND o.id = p.id
-       WHERE d.tenant_id = p_tenant_id AND d.id = v_vis.left_donor_id;
-
-      SELECT authz.staff_party_name(
-               p.display_name,
-               p.public_alias,
-               p.security_level
-             ) AS shown_name,
-             p.party_kind,
-             o.org_type
-        INTO v_right
-        FROM public.donors AS d
-        JOIN public.parties AS p ON p.tenant_id = d.tenant_id AND p.id = d.party_id
-        LEFT JOIN public.org_profiles AS o ON o.tenant_id = p.tenant_id AND o.id = p.id
-       WHERE d.tenant_id = p_tenant_id AND d.id = v_vis.right_donor_id;
-
-      IF p_kinds IS NOT NULL
-         AND NOT (COALESCE(v_left.party_kind, 'unknown') = ANY(p_kinds)
-                  OR COALESCE(v_right.party_kind, 'unknown') = ANY(p_kinds)) THEN
-        CONTINUE;
-      END IF;
-
-      pair_id := v_cand.id;
-      confidence := v_cand.confidence;
-      confidence_rank := v_cand.rank;
-      signals := v_cand.signals;
-      found_at := v_cand.created_at;
-      left_donor_id := v_vis.left_donor_id;
-      left_party_id := v_vis.left_party_id;
-      left_display_name := v_left.shown_name;
-      left_party_kind := v_left.party_kind;
-      left_org_type := v_left.org_type;
-      right_donor_id := v_vis.right_donor_id;
-      right_party_id := v_vis.right_party_id;
-      right_display_name := v_right.shown_name;
-      right_party_kind := v_right.party_kind;
-      right_org_type := v_right.org_type;
-      RETURN NEXT;
-
-      v_count := v_count + 1;
-      IF v_count >= p_limit + 1 THEN
-        RETURN;
-      END IF;
-    END LOOP;
-
-    RETURN;
   END IF;
 
-  -- Walk the three confidence ranks in fixed priority order using the partial
-  -- btree index on (tenant_id, confidence, created_at DESC, id DESC) so each
-  -- page reads only the rows needed to fill p_limit + 1 visible entries.
-  -- Separate cursor queries avoid an OR clause that would defeat Index Cond
-  -- pushdown under a cached generic plan.
+  -- Only the private rule can admit a row. Discard impossible rows cheaply
+  -- before invoking it. One-hop convergence is sufficient to rule out a pair.
+  -- Only prefilter kinds when neither side redirects. The surviving kinds
+  -- can differ from the originals, so always check them after resolution.
+  -- Keep the keyset scan ordered and stop after the lookahead row.
   FOR v_tier_idx IN 1..3 LOOP
     v_tier := v_tiers[v_tier_idx];
     CONTINUE WHEN p_confidence IS NOT NULL AND NOT (v_tier = ANY(p_confidence));
     CONTINUE WHEN p_after_rank IS NOT NULL AND v_tier_idx < p_after_rank;
-
-    IF p_after_rank IS NOT NULL AND v_tier_idx = p_after_rank THEN
-      OPEN v_cur FOR
-        SELECT c.id, c.tenant_id, c.status, c.existing_donor_id, c.incoming_donor_id,
-               c.confidence, c.signals, c.created_at
-          FROM public.donor_merge_candidates AS c
-         WHERE c.tenant_id = p_tenant_id
-           AND c.status = 'open'
-           AND c.incoming_donor_id IS NOT NULL
-           AND c.confidence = v_tier
-           AND (c.created_at, c.id) < (p_after_created_at, p_after_id)
-         ORDER BY c.created_at DESC, c.id DESC;
-    ELSE
-      OPEN v_cur FOR
-        SELECT c.id, c.tenant_id, c.status, c.existing_donor_id, c.incoming_donor_id,
-               c.confidence, c.signals, c.created_at
-          FROM public.donor_merge_candidates AS c
-         WHERE c.tenant_id = p_tenant_id
-           AND c.status = 'open'
-           AND c.incoming_donor_id IS NOT NULL
-           AND c.confidence = v_tier
-         ORDER BY c.created_at DESC, c.id DESC;
-    END IF;
-
+    FOR v_cand IN
+      SELECT c.*
+        FROM (
+          SELECT q.id, q.tenant_id, q.status, q.existing_donor_id,
+                 q.incoming_donor_id, q.confidence, q.signals, q.created_at
+            FROM public.donor_merge_candidates AS q
+           WHERE q.tenant_id = p_tenant_id
+             AND q.status = 'open' AND q.incoming_donor_id IS NOT NULL
+             AND q.confidence = v_tier
+             AND (v_family IS NULL OR q.existing_donor_id = ANY(v_family)
+                                   OR q.incoming_donor_id = ANY(v_family))
+             AND (p_after_rank IS DISTINCT FROM v_tier_idx
+                  OR (q.created_at, q.id) < (p_after_created_at, p_after_id))
+           ORDER BY q.created_at DESC, q.id DESC
+           OFFSET 0
+        ) AS c
+        CROSS JOIN LATERAL (
+          SELECT (SELECT m.surviving_donor_id
+                    FROM public.donor_merge_redirects AS m
+                   WHERE m.tenant_id = c.tenant_id AND m.merged_donor_id = c.existing_donor_id) AS left_next,
+                 (SELECT m.surviving_donor_id
+                    FROM public.donor_merge_redirects AS m
+                   WHERE m.tenant_id = c.tenant_id AND m.merged_donor_id = c.incoming_donor_id) AS right_next
+           OFFSET 0
+        ) AS redirect
+        CROSS JOIN LATERAL (
+          SELECT 1
+            FROM public.donors AS ld
+            JOIN public.parties AS lp
+              ON lp.tenant_id = ld.tenant_id AND lp.id = ld.party_id
+            JOIN public.donors AS rd
+              ON rd.tenant_id = ld.tenant_id AND rd.id = c.incoming_donor_id
+            JOIN public.parties AS rp
+              ON rp.tenant_id = rd.tenant_id AND rp.id = rd.party_id
+           WHERE ld.tenant_id = c.tenant_id AND ld.id = c.existing_donor_id
+             AND lp.security_level IN ('standard', 'sensitive')
+             AND rp.security_level IN ('standard', 'sensitive')
+             AND (p_kinds IS NULL OR redirect.left_next IS NOT NULL OR redirect.right_next IS NOT NULL
+                  OR COALESCE(lp.party_kind, 'unknown') = ANY(p_kinds)
+                  OR COALESCE(rp.party_kind, 'unknown') = ANY(p_kinds))
+           OFFSET 0
+        ) AS eligible
+       WHERE COALESCE(redirect.left_next, c.existing_donor_id)
+          <> COALESCE(redirect.right_next, c.incoming_donor_id)
+       ORDER BY c.created_at DESC, c.id DESC
     LOOP
-      FETCH v_cur INTO v_cand;
-      EXIT WHEN NOT FOUND;
-
       SELECT v.left_donor_id, v.left_party_id, v.right_donor_id, v.right_party_id
         INTO v_vis
         FROM private.crm_visible_duplicate_pair(
@@ -436,10 +369,9 @@ BEGIN
              p.party_kind,
              o.org_type
         INTO v_left
-        FROM public.donors AS d
-        JOIN public.parties AS p ON p.tenant_id = d.tenant_id AND p.id = d.party_id
+        FROM public.parties AS p
         LEFT JOIN public.org_profiles AS o ON o.tenant_id = p.tenant_id AND o.id = p.id
-       WHERE d.tenant_id = p_tenant_id AND d.id = v_vis.left_donor_id;
+       WHERE p.tenant_id = p_tenant_id AND p.id = v_vis.left_party_id;
 
       SELECT authz.staff_party_name(
                p.display_name,
@@ -449,10 +381,9 @@ BEGIN
              p.party_kind,
              o.org_type
         INTO v_right
-        FROM public.donors AS d
-        JOIN public.parties AS p ON p.tenant_id = d.tenant_id AND p.id = d.party_id
+        FROM public.parties AS p
         LEFT JOIN public.org_profiles AS o ON o.tenant_id = p.tenant_id AND o.id = p.id
-       WHERE d.tenant_id = p_tenant_id AND d.id = v_vis.right_donor_id;
+       WHERE p.tenant_id = p_tenant_id AND p.id = v_vis.right_party_id;
 
       IF p_kinds IS NOT NULL
          AND NOT (COALESCE(v_left.party_kind, 'unknown') = ANY(p_kinds)
@@ -479,12 +410,9 @@ BEGIN
 
       v_count := v_count + 1;
       IF v_count >= p_limit + 1 THEN
-        CLOSE v_cur;
         RETURN;
       END IF;
     END LOOP;
-
-    CLOSE v_cur;
   END LOOP;
 END;
 $$;

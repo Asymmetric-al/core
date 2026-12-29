@@ -23,7 +23,7 @@ const planJsonSchema = z.object({
 describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
   const { db, read, setup } = duplicatesWorld();
 
-  it("keeps list and single reads bounded by the page at 20,000 open pairs and 100,000 people across two organizations", async () => {
+  it("bounds dense pages, absent kinds and single reads at 20,000 open pairs and 100,000 people across two organizations", async () => {
     try {
       await setup(async () => {
         await db.query("set local session_replication_role = replica");
@@ -112,6 +112,7 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
         const pgrstList = (payload: {
           p_tenant_id: string;
           p_limit: number;
+          p_kinds?: string[];
           p_after_rank?: number;
           p_after_created_at?: string;
           p_after_id?: string;
@@ -195,6 +196,17 @@ describe.skipIf(!ADMIN_URL)("AL-514 PostgREST-form scale plans", () => {
           (deepResult?.Plan["Shared Read Blocks"] ?? 0);
 
         expect(deepBlocks).toBeLessThan(10_000);
+
+        const [absentRow] = await read(
+          pgrstList({ p_tenant_id: tenant, p_kinds: ["org"], p_limit: 50 }),
+        );
+
+        const [absent] = planJsonSchema.parse(absentRow)["QUERY PLAN"];
+        expect(absent?.Plan["Actual Rows"]).toBe(0);
+        expect(
+          (absent?.Plan["Shared Hit Blocks"] ?? 0) +
+            (absent?.Plan["Shared Read Blocks"] ?? 0),
+        ).toBeLessThan(500_000);
 
         const samplePairId = String(firstPage[0]?.pair_id);
 
