@@ -21580,6 +21580,25 @@ export type Database = {
         };
         Returns: Json;
       };
+      crm_task_rows: {
+        Args: { p_tenant_id: string; p_term?: string | null };
+        Returns: {
+          assigned_to_me: boolean;
+          created_at: string;
+          due_at: string;
+          first_seen_at: string;
+          is_assigned: boolean;
+          issue_type: string;
+          last_seen_at: string;
+          status: string;
+          summary: string;
+          task_id: string;
+          tenant_id: string;
+          updated_at: string;
+          urgency: string;
+          urgency_rank: number;
+        }[];
+      };
       current_assignment_legal_entities: {
         Args: Record<PropertyKey, never>;
         Returns: string[];
