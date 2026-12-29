@@ -212,7 +212,13 @@ person meets changes: the provider's mail, the browser's sign-up,
    invitation accepted as that login with the organization named
    (`accept_membership_invitation`, the accept route's own call) and the landing
    confirmed and used. A refused password or invitation grants nothing and
-   leaves no session in the browser. For an existing login, Continue binds the
+   leaves no session in the browser. When the step stops between confirming and
+   using the landing, the same form can be sent again: a new person signs in
+   with the password they chose, any other password is asked for again, and an
+   existing login signed in there goes on to its home. Nothing is saved or
+   accepted a second time, so a membership ended since stays ended. An opened
+   landing is proof enough, because an invitation's landing is confirmed only
+   after its acceptance. For an existing login, Continue binds the
    link only when that login is signed in, and the landing step then only asks
    it to accept; its password is never touched. A membership the login already
    holds is refused, not taken as an acceptance.
