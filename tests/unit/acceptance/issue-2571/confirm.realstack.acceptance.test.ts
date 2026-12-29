@@ -15,6 +15,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { giveImportRights } from "../issue-2543/import-rights";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asServiceWithin, LEDGER } from "../issue-2547/database-world";
 import { drain } from "../issue-2547/harness";
@@ -100,7 +101,12 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
     await Promise.all([db.end(), first.end(), second.end()]);
   });
 
-  describeConfirm("the shared scenarios", makeWorld);
+  describeConfirm("the shared scenarios", makeWorld, async (world) => {
+    await giveImportRights(db, world.assignmentOf(world.A).userId, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+  });
 
   const reviewed = async (kinds: readonly KindName[]) => {
     const world = await makeWorld();
@@ -111,6 +117,66 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
 
     return { world, s, id, revision, member: world.staffOf(world.A) };
   };
+
+  it("View and Run without Prepare receives only check facts", async () => {
+    const { world, id, member, revision } = await reviewed(["Fresh"]);
+    await giveImportRights(db, member.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    const who = { staffOf: world.A };
+    const targetImport = { p_tenant_id: world.A, p_import_id: id };
+    const summary = await world.backend(who, "read_data_import", targetImport);
+
+    const file = await world.backend(
+      who,
+      "read_data_import_file",
+      targetImport,
+    );
+
+    const plan = await world.backend(who, "read_data_import_plan", {
+      ...targetImport,
+      p_plan_revision: 1,
+    });
+
+    for (const detail of [summary, file, plan]) {
+      expect(detail).toMatchObject({ data: { outcome: "found" } });
+      expect(JSON.stringify(detail)).not.toMatch(
+        /people of may|Shoe size|First name|Reyes|Fresh2x|file.example.org|"header"|"examples"/,
+      );
+    }
+
+    const start = {
+      ...targetImport,
+      p_operation_id: randomUUID(),
+      p_plan_revision: 1,
+      p_expected_revision: revision,
+      p_may_wait: true,
+      p_left_out_fields: [],
+    };
+
+    const end = {
+      ...targetImport,
+      p_operation_id: randomUUID(),
+      p_wish: "stop",
+    };
+
+    for (const outcome of ["recorded", "existing"]) {
+      await expect(
+        world.backend(who, "confirm_data_import", start),
+      ).resolves.toMatchObject({
+        data: { outcome, import: { file_name: null } },
+      });
+    }
+
+    for (const outcome of ["recorded", "existing"]) {
+      await expect(
+        world.backend(who, "end_data_import", end),
+      ).resolves.toMatchObject({
+        data: { outcome, import: { file_name: null } },
+      });
+    }
+  });
 
   const confirm =
     (member: Member, id: string, revision: number, plan = 1): Step =>

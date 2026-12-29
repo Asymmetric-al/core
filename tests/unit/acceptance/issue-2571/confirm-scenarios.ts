@@ -37,6 +37,7 @@ const ENDS = new Date("2027-06-30T10:00:00.000Z");
 export function describeConfirm(
   title: string,
   makeWorld: () => Promise<World> | World,
+  restrictToRun?: (world: World) => Promise<void>,
 ) {
   describe(title, () => {
     let world: World;
@@ -1166,5 +1167,76 @@ export function describeConfirm(
 
       return page.rows;
     };
+
+    describe("View and Run without Prepare", () => {
+      const runner = async () => {
+        const ready = await reviewed(["Fresh"]);
+        ready.s.take("imports.prepare");
+        await restrictToRun?.(world);
+
+        return ready;
+      };
+
+      it("checks the file and agreed fields before starting and can stop", async () => {
+        const { s, id } = await runner();
+        s.answers.mayEdit = (field) => field !== "email";
+        await expect(pressConfirm(s, id, { planRevision: 2 })).resolves.toEqual(
+          CHANGED,
+        );
+        s.say("checking");
+        await expect
+          .soft(pressConfirm(s, id))
+          .resolves.toEqual(refused("file_being_checked"));
+        s.say("clean");
+        vi.spyOn(s.owners.custody, "verdict").mockResolvedValueOnce({
+          state: "clean",
+          sizeBytes: Buffer.byteLength(fileOf(["Fresh"])),
+          digest: "b".repeat(64),
+          generation: "another",
+        });
+        await expect
+          .soft(pressConfirm(s, id))
+          .resolves.toEqual(refused("file_not_safe"));
+        await expect(pressConfirm(s, id)).resolves.toEqual(CHANGED);
+        const shown = await view(s, id);
+        expect(shown).toMatchObject({
+          prepared: undefined,
+          notWritten: [{ field: "email" }],
+        });
+        expect(JSON.stringify(shown)).not.toMatch(
+          /people of may|Shoe size|First name|Reyes|Fresh2x|file.example.org/,
+        );
+        const answer = await pressConfirm(s, id, { notWritten: ["email"] });
+        expect(answer).toMatchObject({ started: true });
+
+        const ended = await s.commands.end(s.caller(), {
+          importId: id,
+          operationId: randomUUID(),
+          wish: "stop",
+        });
+
+        expect(ended).toMatchObject({ outcome: "recorded" });
+      });
+
+      it("refuses a replaced mapping or earlier plan without Prepare", async () => {
+        const { s, id, record } = await reviewed(["Fresh"]);
+        const later = await checkRows(s, target(record));
+        saved(await confirmHeader(s, later, 1));
+        s.take("imports.prepare");
+        await restrictToRun?.(world);
+        await expect(
+          pressConfirm(s, id, {
+            planRevision: 1,
+            expectedRevision: record.revision,
+          }),
+        ).resolves.toEqual(CHANGED);
+      });
+
+      it("refuses a changed catalogue without requesting a check", async () => {
+        const { s, id } = await runner();
+        s.changeCatalog();
+        await expect(pressConfirm(s, id)).resolves.toEqual(OUT_OF_DATE);
+      });
+    });
   });
 }
