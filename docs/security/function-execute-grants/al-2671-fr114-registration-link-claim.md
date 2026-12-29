@@ -14,7 +14,7 @@
 | `tenant_guard.login_confirmation(uuid, text, text, bytea, bigint, uuid, uuid)`                | DEFINER  | `tenant_guard` (owner), `service_role` |
 | `private.login_confirmation_attempt(uuid, uuid, uuid)`                                        | DEFINER  | `postgres` (owner), `tenant_guard`     |
 
-Migration `20270357366614_al2671_registration_link_claims_record.sql` adds all eleven. The server calls `public.issue_account_claim_after_link` with the service key after the registration landing has saved the password. The command checks the open link’s kind, organization, surface, host, generation, recipient, confirmed address and login epoch. The email must have named giving history. A token can be issued only for an eligible pending claim. The login itself redeems it through `public.redeem_account_claim`.
+Migration `20270357366622_al2671_registration_link_claims_record.sql` adds all eleven. The server calls `public.issue_account_claim_after_link` with the service key after the registration landing has saved the password. The command checks the open link’s kind, organization, surface, host, generation, recipient, confirmed address and login epoch. The email must have named giving history. A token can be issued only for an eligible pending claim. The login itself redeems it through `public.redeem_account_claim`.
 
 The service receives the organization ID and whether the token was issued. If no token was issued and a match still qualifies, the service also receives `retry: true` so it can keep the landing open. This check grants no access. Each retry runs the claim checks again. The signed-in command `start_account_claim` still gives the same receipt whether or not it opened a claim.
 

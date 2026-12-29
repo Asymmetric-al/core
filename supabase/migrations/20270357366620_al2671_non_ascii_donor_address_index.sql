@@ -7,7 +7,7 @@
 -- without blocking writes to donors; the drop first clears an invalid index that an
 -- interrupted build left, so a fresh dispatch builds it again (docs/ops/release-job.md,
 -- step Migrate). Never mark this version applied while the index has indisvalid = false.
--- Down: rollback_20270357366612_al2671_non_ascii_donor_address_index.sql
+-- Down: rollback_20270357366620_al2671_non_ascii_donor_address_index.sql
 
 DROP INDEX CONCURRENTLY IF EXISTS public.donors_non_ascii_address_idx;
 CREATE INDEX CONCURRENTLY donors_non_ascii_address_idx
