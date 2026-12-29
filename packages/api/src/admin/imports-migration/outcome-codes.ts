@@ -452,14 +452,14 @@ const FRESH_PROOF_HEADERS = { "x-asym-fresh-proof": "required" };
 export function refusal(
   code: OutcomeCode,
   present?: SafeOutcome["present"],
-  maxRows?: number,
+  rowLimit?: number,
 ): ApiHttpError {
   const { status, reason, nextStep } = OUTCOMES[code];
 
   return new ApiHttpError(
     status,
-    code === "rows_exceeded" && maxRows !== undefined
-      ? rowLimitReason(maxRows)
+    code === "rows_exceeded" && rowLimit !== undefined
+      ? rowLimitReason(rowLimit)
       : reason,
     code === "identity_check_needed" ? FRESH_PROOF_HEADERS : undefined,
     undefined,
