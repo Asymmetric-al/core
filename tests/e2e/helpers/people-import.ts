@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
+import { POST as downloadRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/download/route";
 import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import { POST as endImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/end/route";
@@ -40,6 +41,7 @@ import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migr
 import { createImportPlanJob } from "../../../packages/api/src/admin/imports-migration/import-plan-job";
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
+import { runWithOperationResources } from "../../../packages/api/src/shared/with-operation";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
 import {
@@ -82,6 +84,7 @@ const ROUTES = {
   "GET rows": readRows,
   "POST decisions": decideRows,
   "POST edits": editRows,
+  "POST download": downloadRows,
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "POST end": endImport,
@@ -109,6 +112,7 @@ const routeName = z.enum([
   "GET rows",
   "POST decisions",
   "POST edits",
+  "POST download",
   "GET problems",
   "POST confirm",
   "POST end",
@@ -315,8 +319,38 @@ export async function serveImports(
     dispatch: box.dispatcher,
   };
 
-  const ask = async (route: Route, request: NextRequest) =>
-    await runWithImportPorts(ports, async () => await route(request));
+  const downloadAudits: unknown[] = [];
+
+  const ask = async (route: Route, request: NextRequest) => {
+    const run = () =>
+      runWithImportPorts(ports, async () => await route(request));
+
+    if (route !== downloadRows) {
+      return await run();
+    }
+
+    return await runWithOperationResources(
+      {
+        createAuditLogger: ({ userId }) => ({
+          logExport: (action, resource, resourceId, facts) => {
+            downloadAudits.push({
+              userId,
+              action,
+              resource,
+              resourceId,
+              facts,
+            });
+
+            return Promise.resolve();
+          },
+        }),
+        getAdminClient: () => {
+          throw new Error("The workbook must use the request's access.");
+        },
+      },
+      run,
+    );
+  };
 
   const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
@@ -485,6 +519,7 @@ export async function serveImports(
 
   return {
     ...s,
+    downloadAudits,
     limit,
     seedList: listed.seed,
     rightsUnavailable: async () => {

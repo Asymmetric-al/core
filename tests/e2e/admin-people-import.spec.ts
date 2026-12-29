@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
@@ -20,7 +21,7 @@ import {
   people as sheetPeople,
   rowsOf as sheetRows,
 } from "../unit/acceptance/issue-2564/harness";
-import { workbook } from "../unit/acceptance/issue-2087/harness";
+import { rowsOf, workbook } from "../unit/acceptance/issue-2087/harness";
 import {
   FIELDS as FIELDS_WITH_ID,
   fileOf as fileWithIds,
@@ -1119,6 +1120,59 @@ test("checks the rows again when the check is too old, and says what changed", a
   await own.finish();
   await expect(counted(page, "Added")).toHaveText("1");
   expect(own.failures).toEqual([]);
+});
+
+test("downloads only the file's left-out and held rows from Results", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  knownPeople(imports());
+  await startImport(page);
+  await giveFile(page, "people.csv", fileOf(["Fresh", "Gone", "Held"]));
+  await confirmEach(page);
+  await button(page, "Add 1 person").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await imports().finish();
+  await expect(counted(page, "Added")).toHaveText("1");
+
+  const others = page.getByRole("region", {
+    name: "Rows this import didn't add",
+    exact: true,
+  });
+
+  await expect(others.getByRole("listitem")).toHaveText([
+    "Left out1",
+    "Held for review1",
+  ]);
+
+  const download = button(page, "Download 2 rows");
+
+  const [file] = await Promise.all([
+    page.waitForEvent("download", { timeout: 30_000 }),
+    download.click(),
+  ]);
+
+  expect(file.suggestedFilename()).toBe("import-rows.xlsx");
+
+  const rows = await rowsOf(await readFile(await file.path()));
+
+  expect(rows.map((row) => row.cells)).toEqual([
+    ["Gone3x", "Reyes", "gone3x@file.example.org", "38", "Left out"],
+    ["Held4x", "Reyes", "held4x@file.example.org", "38", "Held for review"],
+  ]);
+  expect(imports().downloadAudits).toEqual([
+    {
+      userId: "11111111-1111-1111-1111-111111111111",
+      action: "import_rows_downloaded",
+      resource: "import",
+      resourceId: imports().startedImport().id,
+      facts: { rowCount: 2, heldCount: 1, planRevision: 1 },
+    },
+  ]);
+  await page.getByRole("switch", { name: "Hide values" }).click();
+  await expect(heading(page, "Import name hidden")).toBeVisible();
+  await expect(download).toHaveCount(0);
+  expect(imports().failures).toEqual([]);
 });
 
 test("offers no Confirm while a row needs fixing, and takes another file", async ({
