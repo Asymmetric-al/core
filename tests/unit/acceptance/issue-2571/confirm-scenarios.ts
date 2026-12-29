@@ -34,6 +34,32 @@ const OUT_OF_DATE = refused("check_out_of_date");
 
 const ENDS = new Date("2027-06-30T10:00:00.000Z");
 
+export const callerAfter = (
+  s: Stage,
+  name: RpcFunctionName,
+  event: () => Promise<void>,
+): ReturnType<Stage["caller"]> => {
+  const caller = s.caller();
+  let waiting = true;
+
+  const client: typeof caller.client = {
+    rpc: (called, args) => {
+      const call = async () => {
+        if (called === name && waiting) {
+          waiting = false;
+          await event();
+        }
+
+        return await caller.client.rpc(called, args);
+      };
+
+      return call();
+    },
+  };
+
+  return { ...caller, client };
+};
+
 export function describeConfirm(
   title: string,
   makeWorld: () => Promise<World> | World,
@@ -128,32 +154,6 @@ export function describeConfirm(
 
       await sendJob(job, s.planBox.dispatcher);
       await drain(world.work, s.planJob, s.planBox);
-    };
-
-    const callerAfter = (
-      s: Stage,
-      name: RpcFunctionName,
-      event: () => Promise<void>,
-    ): ReturnType<Stage["caller"]> => {
-      const caller = s.caller();
-      let waiting = true;
-
-      const client: typeof caller.client = {
-        rpc: (called, args) => {
-          const call = async () => {
-            if (called === name && waiting) {
-              waiting = false;
-              await event();
-            }
-
-            return await caller.client.rpc(called, args);
-          };
-
-          return call();
-        },
-      };
-
-      return { ...caller, client };
     };
 
     const confirmDirectly = async (
@@ -1206,8 +1206,29 @@ export function describeConfirm(
         expect(JSON.stringify(shown)).not.toMatch(
           /people of may|Shoe size|First name|Reyes|Fresh2x|file.example.org/,
         );
-        const answer = await pressConfirm(s, id, { notWritten: ["email"] });
-        expect(answer).toMatchObject({ started: true });
+
+        const press = {
+          operationId: randomUUID(),
+          expectedRevision: shown.revision,
+          notWritten: ["email"],
+        };
+
+        for (const outcome of ["recorded", "existing"]) {
+          await expect(pressConfirm(s, id, press)).resolves.toMatchObject({
+            outcome,
+            started: true,
+            job: {
+              subject: { type: "import", id },
+              facts: { planRevision: 1, actorId: world.personOf(world.A) },
+            },
+          });
+        }
+
+        await expect.soft(view(s, id)).resolves.toMatchObject({
+          confirmed: true,
+          prepared: undefined,
+          notWritten: [{ field: "email" }],
+        });
 
         const ended = await s.commands.end(s.caller(), {
           importId: id,

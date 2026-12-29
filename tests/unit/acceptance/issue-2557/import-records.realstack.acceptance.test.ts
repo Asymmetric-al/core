@@ -29,6 +29,7 @@ import {
   callAs,
   codeOf,
   committedRows,
+  FOLLOWED_IMPORT,
   realWorld,
   RECORDS,
   removeWorld,
@@ -1122,43 +1123,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     expect
       .soft(Object.keys(details.data.import).sort())
-      .toEqual([
-        "checking_revision",
-        "checking_started_at",
-        "checking_stopped",
-        "confirmed_at",
-        "edited_plan_revision",
-        "fill_in_count",
-        "filled_in_count",
-        "finished_at",
-        "handed_out_to",
-        "held_count",
-        "id",
-        "importing_stopped",
-        "kept_count",
-        "kept_outcome_count",
-        "kept_saved_count",
-        "kind",
-        "left_out_count",
-        "moved_to_kept_count",
-        "name",
-        "needs_decision_count",
-        "needs_fixing_count",
-        "new_count",
-        "no_change_count",
-        "not_filled_in_count",
-        "not_written_count",
-        "part_saved",
-        "plan_revision",
-        "replaced_counts",
-        "revision",
-        "row_count",
-        "status",
-        "tenant_id",
-        "update_count",
-        "updated_at",
-        "written_count",
-      ]);
+      .toEqual(FOLLOWED_IMPORT);
     expect.soft(summary).toMatchObject({ data: { left_out_fields: [] } });
     await expect
       .soft(
@@ -1205,20 +1170,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       "imports.run",
     ]);
     const runner = await read("read_data_import");
-    expect.soft(runner).toMatchObject({ data: { left_out_fields: [] } });
-
-    const slim = z.object({
-      data: z.object({
-        mapping: z.strictObject({
-          confirmed: z.literal(true),
-          columns: z
-            .array(z.strictObject({ field: z.string().nullable() }))
-            .min(1),
-        }),
-      }),
-    });
-
-    expect.soft(slim.safeParse(runner).success).toBe(true);
+    expect
+      .soft(runner)
+      .toMatchObject({ data: { left_out_fields: [], mapping: null } });
     await expect
       .soft(read("read_data_import_plan", { p_plan_revision: 1 }))
       .resolves.toEqual({ data: { outcome: "found", content: null } });
