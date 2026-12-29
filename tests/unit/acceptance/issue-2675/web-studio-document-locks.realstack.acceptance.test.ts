@@ -497,6 +497,54 @@ describe.skipIf(!ADMIN_URL)(
       await expect(locksOn(documentOfA)).resolves.toEqual([]);
     });
 
+    const editorRequests =
+      (person: Editor, page: string) =>
+      async (name: "call" | "left", order: number) =>
+        await createPayloadRequest({
+          payload,
+          req: {
+            headers: new Headers({
+              [`x-asym-web-studio-editor-${name}`]: `${page}:${order}`,
+            }),
+            user: person,
+          },
+        });
+
+    it("a late tab close with an or group leaves the reopened document locked", async () => {
+      const page = randomUUID();
+      const request = editorRequests(editorA2, page);
+
+      const open = async (order: number) =>
+        await webStudioFormState({
+          ...formStateArgs(editorA2, documentOfA),
+          req: await request("call", order),
+        });
+
+      const close = async (order: number) =>
+        await payload.delete({
+          collection: LOCKS,
+          overrideAccess: false,
+          req: await request("left", order),
+          where: {
+            "document.relationTo": { equals: "navigation" },
+            "document.value": { equals: documentOfA.id },
+            or: [{ "user.value": { equals: editorA2.id } }],
+          },
+        });
+
+      await open(1);
+      await open(3);
+      const reopened = await locksOn(documentOfA);
+      expect(reopened.map((row) => row.user_id)).toEqual([editorA2.id]);
+      await close(2);
+      await expect(locksOn(documentOfA)).resolves.toEqual(reopened);
+      await close(4);
+      await expect(locksOn(documentOfA)).resolves.toEqual([]);
+      await payload.kv.delete(
+        `left-editor:${editorA2.id}:navigation:${documentOfA.id}:${page}`,
+      );
+    });
+
     it("a check still under way when its tab is closed leaves no lock behind, and stops nobody else's (FR-183)", async () => {
       const { withOrganizationLocks } =
         await import("../../../../apps/admin/src/cms/document-locks");
@@ -505,27 +553,13 @@ describe.skipIf(!ADMIN_URL)(
         await import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/buildFormState.js");
 
       const page = randomUUID();
-
-      const requestOf = async (
-        person: Editor,
-        name: "call" | "left",
-        nth: number,
-      ) =>
-        await createPayloadRequest({
-          payload,
-          req: {
-            headers: new Headers({
-              [`x-asym-web-studio-editor-${name}`]: `${page}:${nth}`,
-            }),
-            user: person,
-          },
-        });
+      const requestOf = editorRequests(editorA2, page);
 
       const closeTab = async (nth: number) =>
         await payload.delete({
           collection: LOCKS,
           overrideAccess: false,
-          req: await requestOf(editorA2, "left", nth),
+          req: await requestOf("left", nth),
           where: {
             "document.relationTo": { equals: "navigation" },
             "document.value": { equals: documentOfA.id },
@@ -536,7 +570,7 @@ describe.skipIf(!ADMIN_URL)(
       const check = async (nth: number, meanwhile = async () => {}) => {
         const args = {
           ...formStateArgs(editorA2, documentOfA),
-          req: await requestOf(editorA2, "call", nth),
+          req: await requestOf("call", nth),
         };
 
         await withOrganizationLocks(async (asked: typeof args) => {
