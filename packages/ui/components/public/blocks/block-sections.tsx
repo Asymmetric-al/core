@@ -1,10 +1,9 @@
-import {
-  isLexicalObject,
-  renderPublicCmsPageContent,
-} from "@asym/lib/cms/public-page-renderer";
+import { isLexicalObject } from "@asym/lib/cms/public-page-renderer";
 
+import { renderPageProse } from "./page-prose";
 import type {
   CallToActionBlockData,
+  CardsBlockData,
   FaqBlockData,
   HeroBlockData,
   ImpactStatsBlockData,
@@ -61,12 +60,13 @@ export function HeroSection({
 
 export function RichTextSection({
   data,
+  surface,
   blockKey,
 }: PublicBlockSectionProps<RichTextBlockData>) {
   const content = data.body;
 
   const body = isLexicalObject(content)
-    ? renderPublicCmsPageContent(content, blockKey)
+    ? renderPageProse(content, blockKey, surface.renderVideo)
     : null;
 
   return (
@@ -148,10 +148,84 @@ export function CallToActionSection({
   );
 }
 
+export function CardsSection({
+  data,
+  surface,
+  blockKey,
+}: PublicBlockSectionProps<CardsBlockData>) {
+  const Title = data.heading ? "h3" : "h2";
+
+  return (
+    <section className="flex min-w-0 flex-col gap-4 wrap-anywhere">
+      {data.heading ? (
+        <h2 dir="auto" className="text-2xl font-semibold tracking-tight">
+          {data.heading}
+        </h2>
+      ) : null}
+      {data.introduction ? (
+        <p dir="auto" className="text-muted-foreground">
+          {data.introduction}
+        </p>
+      ) : null}
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {data.items.map((item, index) => (
+          <li
+            key={`${blockKey}-card-${index}`}
+            className="flex min-w-0 flex-col items-start gap-3 rounded-lg border border-border bg-card p-6"
+          >
+            <Title dir="auto" className="text-xl font-semibold tracking-tight">
+              {item.title}
+            </Title>
+            <p
+              dir="auto"
+              className="flex-1 whitespace-pre-line text-muted-foreground"
+            >
+              {item.text}
+            </p>
+            {item.action
+              ? surface.renderAction({ ...item.action, emphasis: "secondary" })
+              : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function FaqSection({
   data,
   blockKey,
 }: PublicBlockSectionProps<FaqBlockData>) {
+  if (data.current) {
+    return (
+      <section className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-6 wrap-anywhere">
+        {data.heading ? (
+          <h2 dir="auto" className="text-2xl font-semibold tracking-tight">
+            {data.heading}
+          </h2>
+        ) : null}
+        <div className="divide-y divide-border">
+          {data.items.map((item, index) => (
+            <details key={`${blockKey}-question-${index}`}>
+              <summary
+                dir="auto"
+                className="cursor-pointer py-3 font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {item.question}
+              </summary>
+              <p
+                dir="auto"
+                className="pb-4 whitespace-pre-line text-muted-foreground"
+              >
+                {item.answer}
+              </p>
+            </details>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="rounded-lg border border-border bg-card p-6">
       {data.heading ? (
@@ -179,6 +253,38 @@ export function ImpactStatsSection({
   data,
   blockKey,
 }: PublicBlockSectionProps<ImpactStatsBlockData>) {
+  if (data.current) {
+    return (
+      <section className="flex min-w-0 flex-col gap-4 rounded-lg border border-border bg-card p-6 wrap-anywhere">
+        {data.heading ? (
+          <h2 dir="auto" className="text-2xl font-semibold tracking-tight">
+            {data.heading}
+          </h2>
+        ) : null}
+        <dl className="grid gap-4 sm:grid-cols-3">
+          {data.items.map((item, index) => (
+            <div
+              key={`${blockKey}-stat-${index}`}
+              className="flex min-w-0 flex-col gap-1"
+            >
+              <dt dir="auto" className="text-sm font-medium">
+                {item.label}
+              </dt>
+              <dd dir="auto" className="text-3xl font-semibold">
+                {item.value}
+              </dd>
+              {item.description ? (
+                <dd dir="auto" className="text-sm text-muted-foreground">
+                  {item.description}
+                </dd>
+              ) : null}
+            </div>
+          ))}
+        </dl>
+      </section>
+    );
+  }
+
   return (
     <section className="rounded-lg border border-border bg-card p-6">
       {data.heading ? (
