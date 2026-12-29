@@ -264,6 +264,80 @@ test("does not restore withheld stale tasks when changing a filter during an out
   expect(screen.queryByText("Call partner")).toBeNull();
 });
 
+test("does not resurface earlier unfiltered tasks when changing search after a filtered outage (REQ28-Q08)", async () => {
+  const pending = Promise.withResolvers<TaskAnswer>();
+  let answer: TaskAnswer | Promise<TaskAnswer> = taskList([task]);
+  const read = vi.fn(() => answer);
+  serveTasks(read);
+
+  await renderLoaded(<TasksPage />);
+  await screen.findByText("Call partner");
+
+  const search = screen.getByPlaceholderText<HTMLInputElement>("Search tasks…");
+
+  answer = failure("Server error");
+  fireEvent.change(search, { target: { value: "a" } });
+  await screen.findByText("We couldn’t load your tasks");
+  expect(screen.queryByText("Call partner")).toBeNull();
+
+  answer = pending.promise;
+  const callsBeforeSecondSearch = read.mock.calls.length;
+  fireEvent.change(search, { target: { value: "ab" } });
+
+  await waitFor(() =>
+    expect(read).toHaveBeenCalledTimes(callsBeforeSecondSearch + 1),
+  );
+  expect(screen.queryByText("Call partner")).toBeNull();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  expect(screen.queryByText("No matching tasks")).toBeNull();
+
+  await act(async () =>
+    pending.resolve(taskList([{ ...task, id: "task-2", title: "Found ab" }])),
+  );
+
+  await screen.findByText("Found ab");
+  expect(screen.queryByText("Call partner")).toBeNull();
+});
+
+test("does not resurface earlier unfiltered tasks when clearing search after a filtered outage (REQ28-Q08)", async () => {
+  const pending = Promise.withResolvers<TaskAnswer>();
+  let answer: TaskAnswer | Promise<TaskAnswer> = taskList([task]);
+  const read = vi.fn(() => answer);
+  serveTasks(read);
+
+  await renderLoaded(<TasksPage />);
+  await screen.findByText("Call partner");
+
+  const search = screen.getByPlaceholderText<HTMLInputElement>("Search tasks…");
+
+  answer = failure("Server error");
+  fireEvent.change(search, { target: { value: "a" } });
+  await screen.findByText("We couldn’t load your tasks");
+  expect(screen.queryByText("Call partner")).toBeNull();
+
+  answer = pending.promise;
+  const callsBeforeClear = read.mock.calls.length;
+  fireEvent.change(search, { target: { value: "" } });
+
+  expect(screen.queryByText("Call partner")).toBeNull();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  expect(screen.queryByText("No matching tasks")).toBeNull();
+
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(callsBeforeClear + 1));
+  expect(screen.queryByText("Call partner")).toBeNull();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  expect(screen.queryByText("No matching tasks")).toBeNull();
+
+  await act(async () =>
+    pending.resolve(
+      taskList([{ ...task, id: "task-3", title: "Fresh unfiltered task" }]),
+    ),
+  );
+
+  await screen.findByText("Fresh unfiltered task");
+  expect(screen.queryByText("Call partner")).toBeNull();
+});
+
 test("keeps the loaded empty board during the first manual refresh", async () => {
   const pending = Promise.withResolvers<TaskAnswer>();
 
