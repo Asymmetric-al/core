@@ -70,6 +70,7 @@ export function SheetPicker({
           ref={sheets}
           aria-labelledby={`${id}-sheets`}
           aria-describedby={about === "" ? undefined : about}
+          aria-invalid={missing ? true : undefined}
           value={chosen === undefined ? null : `${chosen}`}
           onValueChange={(value: string) => {
             onChoose(Number(value));

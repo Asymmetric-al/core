@@ -410,6 +410,7 @@ export function HeaderRow({
                   aria-describedby={
                     missing ? `${id}-note ${id}-missing` : `${id}-note`
                   }
+                  aria-invalid={missing ? true : undefined}
                   value={headerRow === undefined ? null : `${headerRow}`}
                   onValueChange={(value: string) => {
                     onKeep({
