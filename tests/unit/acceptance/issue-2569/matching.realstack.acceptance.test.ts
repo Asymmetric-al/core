@@ -435,7 +435,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
 
   const undoReview = async () => {
     const down = readFileSync(
-      "supabase/migrations/rollback_20270357468200_al2569_review_and_filing.sql",
+      "supabase/migrations/rollback_20270357366645_al2569_review_and_filing.sql",
       "utf-8",
     );
 

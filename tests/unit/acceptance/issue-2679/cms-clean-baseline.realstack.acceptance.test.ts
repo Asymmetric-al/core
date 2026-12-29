@@ -37,6 +37,7 @@ const TARGET_TABLES = [
   "payload_preferences",
   "payload_preferences_rels",
   "principal_links",
+  "save_receipts",
   "site_presentations",
   "site_presentations_rels",
 ];
@@ -92,7 +93,7 @@ function createDatabase(label: string, template?: string) {
   const name = `al2679_${label}_${randomBytes(4).toString("hex")}`;
   psql(
     ADMIN_URL,
-    `CREATE DATABASE ${name}${template ? ` TEMPLATE ${template}` : ""};`,
+    `CREATE DATABASE ${name}${template ? ` TEMPLATE ${template}` : " TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'en-US' LC_COLLATE 'en_US.UTF-8' LC_CTYPE 'en_US.UTF-8'"};`,
   );
   databases.push(name);
 
@@ -370,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(gates.ok, gates.report).toBe(true);
 
       const after = ledger(upgraded.url);
-      expect(after).toHaveLength(6);
+      expect(after).toHaveLength(7);
       expect(
         after
           .slice(0, 5)
@@ -384,7 +385,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       expect(readRequiredRow(after[5]).name).toBe(SIXTH);
       const ids = after.map((row) => row.id);
-      expect(new Set(ids).size).toBe(6);
+      expect(new Set(ids).size).toBe(after.length);
 
       for (const id of ids) {
         expect(id).toMatch(

@@ -215,3 +215,79 @@ claims there (status `expired`, `resolved_at` set) after locking them without
 waiting, so a login holds at most one open claim in an organization; a start
 that meets another of the login's starts under way, or an open claim the
 token step holds, records `claim_already_open` and opens nothing.
+
+## Since a donor can claim an imported record (AL-2671 FR-114)
+
+`20270357366624_al2671_imported_donor_claim.sql` lets an administrator confirm,
+for a whole import, that its addresses came from the donors.
+
+- `private.import_address_confirmations` holds one row for each import: the
+  statement (`donor_addresses_v1`), who made it, under which assignment and
+  when, and the same three facts for its withdrawal. A new confirmation after a
+  withdrawal replaces the row; every reason stays in `audit_logs`
+  (`import.addresses_confirmed`, `import.addresses_withdrawn`).
+- `tenant_guard.confirm_import_addresses(tenant, batch, action, reason)` is the
+  only writer. It needs a tenant administrator's staff assignment with
+  `imports.commit`. A confirmation needs an import that is being written or is
+  committed and that nobody began to reverse. A withdrawal is always accepted.
+- `private.donor_email_provenance` does not change: an imported address stays
+  `unproven`. `private.account_claim_donor` and `private.account_claim_donor_by_id`
+  report it as `staff` while `private.import_address_confirmed(tenant, donor)`
+  is true. Start, token step and redemption each read it, so a withdrawal or the
+  start of a reversal refuses a link that is still open.
+- It is true only for an active, unarchived, unrestricted individual whose
+  address is still the one the import wrote (revision 1) and is not a shared
+  mailbox name (`private.is_shared_mailbox_name`: `office`, `info`, `giving` and
+  the like, and reserved example domains).
+- An import can omit the donor type. Confirmation of an address never assigns
+  a party kind. A recorded organization or household is ineligible even when
+  the donor type defaulted to individual. Recording that fact stops a pending
+  claim at issue or redemption. It leaves completed claims alone.
+- It is false for an address that another person of the organization also uses:
+  somebody recorded in `public.crm_shared_mailboxes`, or a second donor whose
+  address is the same once hidden characters are removed
+  (`private.crm_email_key`). The second look reads the partial index
+  `public.donors_non_ascii_address_idx`, because two different addresses with one
+  key are possible only when one of them holds a character outside U+0021 to
+  U+007E. A merged record counts for its survivor. Because every step reads it,
+  a link that is already sent stops working as soon as such a person is recorded.
+- A confirmation links nobody and sends nothing. A claim that finished stays
+  after a withdrawal.
+- A withdrawal also closes the pending claims of donors who came from that
+  import (`donors.import_batch_id`) and whose address nothing else proves
+  (`status = 'expired'`), locked in id order after the import's row, so
+  confirming the import again does not revive a link sent before. Claims of
+  donors from another import stay as they are.
+
+`20270357366625_al2671_registration_link_claims_record.sql` lets the link that
+finishes a new account prove the claim as well, for any donor record the claim
+rules allow.
+
+- `tenant_guard.issue_account_claim_after_link` gives a pending claim its token
+  only while the same login holds the open landing of its registration link to
+  the same address in the same organization. It uses
+  `tenant_guard.issue_account_claim_token`, so every check of the token step
+  stays, and `redeem_account_claim` still links.
+- It gives none unless `protected_action_links.names_giving_history` is true for
+  that link: its mail named the account and the giving history.
+  `public.issue_registration_link` sets it. A link from before the change, or
+  one the older `issue_site_protected_link` stores, finishes the account alone,
+  and its page says only that; the donor can still ask for a claim link.
+- It answers only whether a token was issued. The service key alone may call it.
+- `public.reset_unconfirmed_login` takes the password, the names and the picture
+  from a login that still awaits its confirmation, in `auth.users` and in its
+  profile, before the address is confirmed. It asks and changes under the lock
+  of the login's row, so it changes nothing for a confirmed login, however late
+  the call arrives.
+- `private.login_confirmation_attempts` holds one reserved signup attempt per
+  login. It stores the login ID, link ID, start and confirmation deadline.
+  It holds no credential. RLS is enabled and forced. The browser roles and
+  service role have no table privileges. Removing the login or link removes
+  the row. A newer attempt replaces it.
+- `tenant_guard.login_confirmation` requires the original live landing, including
+  the same invitation if any. The private helper verifies the login reservation
+  and an unconfirmed login with no password before recording the attempt. A
+  retry requires confirmation within that reservation, a provider sign-in and
+  no password. Storing the session changes the seal and ends this path. A
+  rollback waits for writers and refuses to remove a live attempt on the first
+  seal, even if the registration did not name giving history.

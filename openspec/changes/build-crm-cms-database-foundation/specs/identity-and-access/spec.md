@@ -61,6 +61,112 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-fff227477a6c
 - **THEN** the database refuses both
 - **AND** row isolation between tenants inside `cms` remains the responsibility of Payload's access functions, tested with two tenants
 
+### Requirement: An Imported Donor Claims Their Record Only After An Administrator Confirmed The Import's Addresses
+
+A donor with an eligible imported record MUST be able to claim it by proving control of the imported mailbox with a one-time link while an administrator's confirmation of the import's addresses is in force. Without that confirmation, or if the address or record fails the claim rules, the system MUST refuse the claim. Confirmation alone MUST NOT link a login.
+
+#### Scenario: An imported donor claims their record
+
+- **GIVEN** an administrator confirmed the addresses of a committed import and the donor's record and address qualify for a claim
+- **WHEN** a person signed in with a donor's imported address asks for their giving history and opens the link sent to that address
+- **THEN** their login is linked to the imported record and they see its gifts, marked as recorded outside Asym
+- **AND** no message left Core before they asked
+
+#### Scenario: Nobody confirmed the import
+
+- **WHEN** a person asks for the record of an import whose addresses nobody confirmed
+- **THEN** no link is made and the record stays unlinked
+- **AND** the answer is the same as for a confirmed import and for an address nobody holds
+
+#### Scenario: The confirmation is withdrawn while a link is open
+
+- **GIVEN** a donor of a confirmed import holds an unused link
+- **WHEN** an administrator withdraws the confirmation, or starts to reverse the import, and the donor then opens the link
+- **THEN** the link is refused and nothing is linked
+- **AND** a claim that finished before stays as it is
+- **AND** an unused link of a donor from another confirmed import still works
+
+### Requirement: The Link That Finishes A New Donor Account Also Adds The Giving History
+
+New registration messages and their pages MUST name the organization and both purposes, finishing the account and adding eligible giving history. They MUST NOT say whether a record exists. A one-time registration link whose message named both purposes MUST also claim any eligible donor record under the same rules as a separate claim link, without a second message. An older link whose message named the account alone MUST finish only the account. Its page MUST NOT offer or imply a claim.
+
+#### Scenario: The person who confirms the address decides what the account holds
+
+- **GIVEN** an earlier sign-up for the address was never finished
+- **WHEN** the person who received the link finishes the account
+- **THEN** no password and no name from the earlier sign-up remains
+
+#### Scenario: Auth confirms the address before the session can be kept
+
+- **GIVEN** a donor submitted the password form on the original live landing
+- **AND** Auth confirmed the new login during its reservation but the session could not be stored
+- **WHEN** the donor sends the form again, even if the previous response never arrived
+- **THEN** the same landing can finish the still-passwordless login without a second email
+- **AND** no password is saved until the verified session is kept
+- **AND** the claim runs only for the original eligible record and cannot link it twice
+
+#### Scenario: A new donor finishes their account
+
+- **GIVEN** a donor without a login whose record can be claimed with their address and a registration message naming both purposes
+- **WHEN** they open the registration link and choose a password
+- **THEN** their account is finished and linked to that record
+- **AND** they received one message
+
+#### Scenario: No record can be claimed
+
+- **WHEN** a person finishes their account and no record can be claimed with their address
+- **THEN** the account is finished with the same answer and nothing is linked
+- **AND** a person who came from a gift returns to it
+
+#### Scenario: The message named the account alone
+
+- **GIVEN** a registration link sent before its message named the giving history
+- **WHEN** the person finishes their account with it
+- **THEN** the page names the account alone, the account is finished and nothing is linked
+- **AND** they can still ask for a claim link
+
+#### Scenario: Two submissions overlap
+
+- **GIVEN** one submission is finishing a login
+- **WHEN** a second one for the same login arrives, from the registration or from an invitation
+- **THEN** it is asked to try again and uses nothing
+- **AND** the password chosen in the first one signs in
+
+#### Scenario: The step stopped after the link was opened
+
+- **GIVEN** the password was saved and the step stopped before the claim
+- **WHEN** the person tries again on the same page with the password they chose
+- **THEN** the step finishes and the record is linked if it still qualifies
+
+#### Scenario: Registration stops after saving the password
+
+- **GIVEN** the provider accepted the password and either refused to end the other sessions or the claim and confirmation services were both unavailable
+- **WHEN** the person submits a different password on the returned form
+- **THEN** the password stays unchanged, the browser receives no session, no record is linked and the form remains available
+- **AND** the original password can finish the registration on that page once the services recover, with one use of the link and no second email
+
+#### Scenario: The password service’s reply is lost
+
+- **GIVEN** a registration or new invitation is waiting on a password save whose outcome is unknown
+- **WHEN** the reservation expires and the person submits the form again
+- **THEN** a password that was saved must be verified and cannot be replaced on that page
+- **AND** if no password was saved, the person can still choose one even after unrelated changes to the login
+
+### Requirement: An Administrator Confirms The Addresses Of A Whole Import
+
+A tenant administrator who holds the import capability MUST confirm the addresses of a whole import with a reason, and the database MUST audit it and read it when a claim is asked for, when its link is made and when the link is used. It MUST NOT link a login, send a message or change a donor's record, and it MUST NOT count for an address that is not one person's or that changed after the import.
+
+#### Scenario: Someone who may not confirm tries to
+
+- **WHEN** a person without the import capability, an administrator of another organization, or a support grant sends the confirmation
+- **THEN** the database refuses it and writes neither a confirmation nor an audit row
+
+#### Scenario: The address is not one person's
+
+- **GIVEN** the addresses of an import are confirmed
+- **WHEN** a request names a shared mailbox such as an office address, an address that another person of the organization also uses, an organization's record, an archived person, or an address that changed after the import
+- **THEN** no link is made
+
 ### Requirement: An Open Page Ends With The Assignment It Was Rendered For
 
 An open page of Mission Control, the missionary workspace or Web Studio MUST stop showing its content within 3 seconds, while it is visible and the server answers within half a second, of the end of the assignment it was rendered for, or of its person's loss of the tenant administrator flag.
