@@ -207,6 +207,28 @@ migration heads, then stages, health-checks and promotes each affected app; see
 
 The exact live required-check sets are recorded only in § Branch protection.
 
+### A stalled checkout
+
+`actions/checkout` tries a failed fetch three times, but it waits without
+end for one that is only slow. A checkout with the full history normally takes
+under a minute. Between 25 and 29 December 2026 some took 19 to 50 minutes,
+until the job reached its time limit: seven runs on `develop` and in the merge
+queue, and one pull request (AL-3618). The log shows `git fetch` running with
+no output, so it does not show whether the server or the download was slow.
+
+Each job that fetches the full history therefore sets
+`GIT_HTTP_LOW_SPEED_LIMIT` and `GIT_HTTP_LOW_SPEED_TIME`. Git ends a transfer
+that stays below 1 MB/s for two minutes, and the action tries again on a new
+connection. When all three attempts are that slow, the job fails within about
+seven minutes, or at its own time limit, and the log names the reason.
+
+The `migrate` jobs do not set them and can still stall, because
+`tests/unit/helpers/workflow-yaml.ts` pins the names their environment may
+hold. Neither does `affected-database`, which must prepare its database with
+the same steps. `release.yml` does not set them either.
+`tests/unit/workflows/stalled-checkout.test.ts` finds the jobs by their
+checkout and fails when another one leaves the limits out.
+
 ### Bun toolchain
 
 - **Pinned version:** root `package.json` `packageManager` and `.bun-version` (currently `bun@1.5.0`, stable only — never canary).
