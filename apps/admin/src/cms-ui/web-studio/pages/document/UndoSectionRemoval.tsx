@@ -95,13 +95,8 @@ export function UndoSectionRemoval() {
 
   return (
     <div className={offered ? "flex items-center gap-2 py-2" : undefined}>
-      <span
-        id={statusId}
-        role="status"
-        aria-label="Section changes"
-        className="text-sm"
-      >
-        {offered ? "Section removed." : ""}
+      <span role="status" aria-label="Section changes" className="text-sm">
+        <span id={statusId}>{offered ? "Section removed." : ""}</span>
       </span>
       {offered && (
         <Button
