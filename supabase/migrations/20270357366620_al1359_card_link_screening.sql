@@ -1,7 +1,27 @@
--- Rollback of 20270357366601_al1359_card_link_screening.sql (AL-1359).
--- Restores the body from 20261202011100_wp7_3_publish_commands.sql, which reads
--- an address in a section's list as plain words. Take back the release that
--- publishes Cards sections first. It can run more than once.
+-- AL-1359: an address inside a section's list is read as an address.
+--
+-- A Cards section keeps its links one level deeper than the other sections, in
+-- its items. private.walk_screened_json chose how to read a text by the label
+-- of the section's own field, so an address in a list was read as plain words.
+-- A text under one of the four address keys now goes through
+-- private.screened_address_lines, as every other link does, and is reported as
+-- the link address.
+--
+-- Only the body changes. The signature, owner, volatility, search path and
+-- grants stay the same, and no table, row, index or policy changes. No released
+-- page holds a Cards section yet, so nothing is read again.
+-- Grants: docs/security/function-execute-grants/al-1359-card-addresses.md.
+--
+-- Recovery. This transaction replaces one function body. A second run has the
+-- same effect. This read-only check returns true after commit:
+-- Check begins
+-- SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_proc
+--                 WHERE oid = pg_catalog.to_regprocedure('private.walk_screened_json(text,integer,text,jsonb)')
+--                   AND pg_catalog.strpos(prosrc, 'ELSIF p_key IN (''primaryCtaHref'', ''buttonHref'', ''href'', ''url'')') > 0)
+--     AS committed;
+-- Check ends
+--
+-- Down: rollback_20270357366620_al1359_card_link_screening.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -35,6 +55,10 @@ BEGIN
       IF p_label IN ('page address', 'link address', 'navigation links') THEN
         RETURN QUERY
           SELECT p_label, p_ord, al.line
+            FROM private.screened_address_lines(p_val #>> '{}') AS al(line);
+      ELSIF p_key IN ('primaryCtaHref', 'buttonHref', 'href', 'url') THEN
+        RETURN QUERY
+          SELECT 'link address'::TEXT, 9::INTEGER, al.line
             FROM private.screened_address_lines(p_val #>> '{}') AS al(line);
       ELSE
         v_folded := private.fold_name_for_screening(p_val #>> '{}');
