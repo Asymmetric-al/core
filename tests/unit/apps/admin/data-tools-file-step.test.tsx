@@ -1280,6 +1280,7 @@ describe("#2558 a file that is there", () => {
       );
       await pass();
       const previews = requests("GET file").length;
+      expect(requests("GET")).toHaveLength(row ? 1 : 2);
       const refresh = Promise.withResolvers<Response>();
       once("GET", async () => await refresh.promise);
       once(row ? "POST header-row" : "POST file/read", () => {
@@ -1309,7 +1310,7 @@ describe("#2558 a file that is there", () => {
 
       await press(row ? "Use this row" : "Read the file with this separator");
       expect(requests("GET file")).toHaveLength(previews);
-      expect(requests("GET")).toHaveLength(2);
+      expect(requests("GET")).toHaveLength(row ? 2 : 3);
       expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
       refresh.resolve(Response.json(view));
       await pass();
