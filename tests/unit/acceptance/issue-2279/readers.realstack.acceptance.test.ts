@@ -25,6 +25,8 @@ const readers = {
     "Import comparison keeps the original blank-name fallback for existing rows.",
   "private.fill_party_kinds: organization, organization, type":
     "Backfill uses historical evidence and skips reversible imports.",
+  "private.import_address_confirmed: calls crm_people_at_email, type":
+    "Imported donor claim confirmation excludes non-individual donors and shared email addresses.",
   "private.import_create_person_or_fund: type": "Imports write a donor type.",
   "private.insert_crm_donor: type":
     "CRM inserts a donor with a compatible type.",
