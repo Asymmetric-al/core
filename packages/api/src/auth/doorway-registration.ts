@@ -42,7 +42,6 @@ export const registrationProducer = passwordLandingProducer({
   button: "Create account",
   passwordLabel: "Password",
   replaceEarlierPassword: true,
-  resumesOpened: true,
   async tokenOf(credential, visitor, replacedFor) {
     if (!replacedFor) {
       return credential;

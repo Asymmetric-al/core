@@ -79,7 +79,6 @@ export interface PasswordLanding {
   passwordLabel?: string;
   checkHeldRecovery?: boolean;
   replaceEarlierPassword?: boolean;
-  resumesOpened?: boolean;
   tokenOf: (
     credential: string,
     visitor: string | null,
@@ -547,8 +546,6 @@ export function passwordLandingProducer(
     password: string,
     credential: string | null,
     confirmed: boolean,
-    login: LoginReservation | null,
-    limit: SaveLimit,
   ): Promise<Response> {
     const held: Session = {
       client: browser,
@@ -569,19 +566,7 @@ export function passwordLandingProducer(
       return refused(context);
     }
 
-    const saved = await savePassword(
-      browser,
-      password,
-      person.id,
-      login,
-      limit,
-    );
-
-    if (saved === "lost") {
-      return await stillFinishing(context);
-    }
-
-    const { data, error } = saved;
+    const { data, error } = await browser.auth.updateUser({ password });
 
     if (error) {
       const reason = refusalOfSave(error);
@@ -613,10 +598,8 @@ export function passwordLandingProducer(
     visitor: string | null,
     recipientUserId: string,
     password: string,
-    reservation: LoginReservation | null,
-    limit: SaveLimit,
   ): Promise<Response> {
-    if (!spec.resumesOpened) {
+    if (!spec.replaceEarlierPassword) {
       return await finishHeld(
         context,
         browser,
@@ -624,8 +607,6 @@ export function passwordLandingProducer(
         password,
         null,
         true,
-        reservation,
-        limit,
       );
     }
 
@@ -690,8 +671,6 @@ export function passwordLandingProducer(
         visitor,
         opening.recipientUserId,
         password,
-        login,
-        limit,
       );
     }
 
@@ -746,8 +725,6 @@ export function passwordLandingProducer(
             password,
             credential,
             false,
-            login,
-            limit,
           );
         }
       }

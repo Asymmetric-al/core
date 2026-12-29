@@ -89,6 +89,7 @@ const h = vi.hoisted(() => ({
     getUser: vi.fn(),
     updateUser: vi.fn(),
     signOut: vi.fn(),
+    signInWithPassword: vi.fn(),
   },
   auth: {
     setSession: vi.fn(),
@@ -447,6 +448,18 @@ beforeEach(() => {
       return { error: null };
     },
   );
+  h.verified.signInWithPassword.mockImplementation(
+    async ({ password }: { password: string }) => {
+      h.order.push("sign-in");
+
+      return password === "a long new phrase"
+        ? { data: { user: USER }, error: null }
+        : {
+            data: { user: null },
+            error: { status: 400, code: "invalid_credentials" },
+          };
+    },
+  );
   h.login.mockReturnValue(Response.json({ id: USER.id }));
   sessionUser = null;
   h.auth.getUser.mockImplementation(async () => ({
@@ -762,46 +775,31 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect(h.release).toHaveBeenCalledWith(`login-password:${USER.id}`, LEASE);
   });
 
-  it.each([
-    ["the first save", "sealed"],
-    ["the save of a page opened before", "open"],
-  ])(
-    "gives the login back after %s when the provider refuses the password, and keeps it reserved when the result isn't known",
-    async (_what, status) => {
-      const { client, open } =
-        status === "open"
-          ? {
-              client: h.auth,
-              open: { status: "open", recipientUserId: USER.id },
-            }
-          : { client: h.verified, open: opening(true) };
+  it("gives the login back when the provider refuses the password, and keeps it reserved when the result isn't known", async () => {
+    h.open.mockResolvedValue(opening(true));
 
-      h.open.mockResolvedValue(open);
-      h.auth.getUser.mockResolvedValue({ data: { user: USER }, error: null });
+    const answer = (error: Partial<AuthError>) =>
+      h.verified.updateUser.mockResolvedValueOnce({
+        data: { user: null },
+        error,
+      });
 
-      const answer = (error: Partial<AuthError>) =>
-        client.updateUser.mockResolvedValueOnce({
-          data: { user: null },
-          error,
-        });
+    const submit = async () => {
+      h.release.mockClear();
 
-      const submit = async () => {
-        h.release.mockClear();
+      const { status: code } = await producer().act(
+        context(),
+        form({ step: "password", password: "a long new phrase" }),
+      );
 
-        const { status: code } = await producer().act(
-          context(),
-          form({ step: "password", password: "a long new phrase" }),
-        );
+      return { code, releases: h.release.mock.calls.length };
+    };
 
-        return { code, releases: h.release.mock.calls.length };
-      };
-
-      answer({ status: 422, code: "weak_password" });
-      await expect(submit()).resolves.toEqual({ code: 422, releases: 1 });
-      answer({ status: 0, name: "AuthRetryableFetchError" });
-      await expect(submit()).resolves.toEqual({ code: 503, releases: 0 });
-    },
-  );
+    answer({ status: 422, code: "weak_password" });
+    await expect(submit()).resolves.toEqual({ code: 422, releases: 1 });
+    answer({ status: 0, name: "AuthRetryableFetchError" });
+    await expect(submit()).resolves.toEqual({ code: 503, releases: 0 });
+  });
 
   it("asks a login that another page has finished meanwhile to accept, or to sign in first, and keeps the invitation", async () => {
     h.open.mockResolvedValue(opening(false));
@@ -911,6 +909,116 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
     expect(down.headers.getSetCookie()).toEqual([]);
     expect(h.accept).not.toHaveBeenCalled();
     expect(h.confirm).not.toHaveBeenCalled();
+  });
+
+  describe("when the answer was lost and the same form is sent again", () => {
+    const opened = { status: "open", recipientUserId: USER.id };
+
+    const again = (fields: Record<string, string>) =>
+      producer().act(context(), form(fields));
+
+    beforeEach(() => {
+      h.open.mockResolvedValue(opened);
+      h.login.mockReturnValue(
+        Response.json({
+          id: USER.id,
+          email: USER.email,
+          email_confirmed_at: "2026-11-01T00:00:00Z",
+        }),
+      );
+    });
+
+    afterEach(() => {
+      for (const change of [
+        h.accept,
+        h.confirm,
+        h.auth.updateUser,
+        h.verified.updateUser,
+      ]) {
+        assert.equal(change.mock.calls.length, 0);
+      }
+    });
+
+    it.each([
+      ["no session", null],
+      ["the session of the invited person", USER],
+      ["someone else's session", SOMEONE],
+    ])(
+      "signs a new person in with the password they chose and goes on, in a browser with %s",
+      async (_what, someone) => {
+        sessionUser = someone;
+
+        const response = await again({
+          step: "password",
+          password: "a long new phrase",
+        });
+
+        expect(response.status).toBe(303);
+        expect(response.headers.get("location")).toBe("/admin");
+        expect(h.order).toEqual(["sign-in", "others", "use"]);
+        expect(h.auth.signInWithPassword).toHaveBeenCalledWith({
+          email: USER.email,
+          password: "a long new phrase",
+        });
+      },
+    );
+
+    it("asks for the chosen password when another one is sent, and keeps the landing", async () => {
+      sessionUser = USER;
+
+      const response = await again({
+        step: "password",
+        password: "another long phrase",
+      });
+
+      expect(response.status).toBe(422);
+      await expect(response.text()).resolves.toContain(
+        "Enter the password you chose a moment ago.",
+      );
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(h.order).toEqual(["sign-in"]);
+      expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+    });
+
+    it("takes an existing login signed in here on to the workspace", async () => {
+      sessionUser = USER;
+
+      const response = await again({ step: "accept" });
+
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe("/admin");
+      expect(h.order).toEqual(["use"]);
+    });
+
+    it.each([
+      ["nobody", null, "Sign in to accept your invitation"],
+      ["someone else", SOMEONE, OTHER_ACCOUNT_TITLE],
+    ])(
+      "asks an existing login to sign in first when %s is signed in here, and shows it the button when it is back",
+      async (_what, someone, title) => {
+        sessionUser = someone;
+        const response = await again({ step: "accept" });
+
+        expect(response.status).toBe(401);
+        await expect(response.text()).resolves.toContain(title);
+        expect(response.headers.getSetCookie()).toEqual([]);
+        expect(h.order).toEqual([]);
+
+        sessionUser = USER;
+        const back = await producer().landing(context());
+        expect(back.form).toMatchObject({ step: "accept" });
+      },
+    );
+
+    it("asks for the password on the opened page while nobody is signed in, and says so when the session cannot be read", async () => {
+      const page = await producer().landing(context());
+      expect(page.form).toMatchObject({ step: "password" });
+
+      h.auth.getUser.mockResolvedValue(SESSION_DOWN);
+      const down = await producer().landing(context());
+      expect(down.title).toBe("We can’t open this link right now");
+      expect((await again({ step: "accept" })).status).toBe(503);
+    });
   });
 
   it("refuses a landing the store refuses", async () => {

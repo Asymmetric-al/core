@@ -1031,5 +1031,87 @@ describe.skipIf(!READY)(
         vi.stubEnv("CORE_APP_BASE_PATH", "");
       }
     });
+
+    it("(m) AL-2671: an invitation that was accepted before its answer was lost takes the same form again: only the password chosen then signs in, nothing is accepted twice, and a membership ended since stays ended", async () => {
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      base = "/admin";
+      role = "staff";
+
+      const acceptances = async (email: string) =>
+        readInteger(
+          readRow(
+            (
+              await f.admin.query(
+                `select count(*)::int as n from public.audit_logs a join auth.users u on u.id = a.user_id
+                  where u.email = $1 and a.action = 'membership_invitation_accepted'`,
+                [email],
+              )
+            ).rows[0],
+          ).n,
+        );
+
+      async function acceptedWithoutAnswer() {
+        const email = `d4-m-${randomUUID()}@example.test`;
+        const { selector, link } = await invited(email);
+        const mailed = link();
+        const invitee = browser();
+        expect((await press(invitee, mailed)).status).toBe(200);
+        const chosen = phrase();
+        const provider = globalThis.fetch;
+        globalThis.fetch = async (input, init) =>
+          /\/rpc\/(consume_protected_landing|advance_login_link_epoch)$/.test(
+            new URL(new Request(input, init).url).pathname,
+          )
+            ? Response.json({ message: "down" }, { status: 503 })
+            : await provider(input, init);
+
+        try {
+          expect((await land(invitee, mailed, chosen)).status).toBe(503);
+        } finally {
+          globalThis.fetch = provider;
+        }
+
+        await expect(linkStatus(mailed)).resolves.toBe("opened");
+        await expect(invitationStatus(selector)).resolves.toBe("accepted");
+        await expect(membershipOf(email)).resolves.toBe(1);
+        expect(authCookies(invitee)).toEqual([]);
+
+        return { email, mailed, invitee, chosen };
+      }
+
+      try {
+        const { email, mailed, invitee, chosen } =
+          await acceptedWithoutAnswer();
+
+        const other = phrase();
+        expect((await land(invitee, mailed, other)).status).toBe(422);
+        expect(authCookies(invitee)).toEqual([]);
+        const joined = await land(invitee, mailed, chosen);
+        expect(joined.status).toBe(303);
+        expect(joined.headers.get("location")).toBe("/admin");
+        expect(authCookies(invitee)).not.toEqual([]);
+        await expect(linkStatus(mailed)).resolves.toBe("landed");
+        await expect(membershipOf(email)).resolves.toBe(1);
+        await expect(acceptances(email)).resolves.toBe(1);
+        await expect(signsIn(email, chosen)).resolves.toBe(true);
+        await expect(signsIn(email, other)).resolves.toBe(false);
+
+        const ended = await acceptedWithoutAnswer();
+        await f.admin.query(
+          `update authz.memberships m set is_active = false, revoked_at = now()
+             from auth.users u where u.id = m.user_id and u.email = $1`,
+          [ended.email],
+        );
+        expect(
+          (await land(ended.invitee, ended.mailed, ended.chosen)).status,
+        ).toBe(303);
+        await expect(membershipOf(ended.email)).resolves.toBe(0);
+        await expect(acceptances(ended.email)).resolves.toBe(1);
+      } finally {
+        base = "";
+        role = "donor";
+        vi.stubEnv("CORE_APP_BASE_PATH", "");
+      }
+    });
   },
 );

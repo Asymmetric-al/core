@@ -123,13 +123,16 @@ const newPerson = passwordLandingProducer({
 
     return token?.tokenHash ?? null;
   },
-  afterSave: (context, client, _person, credential) =>
-    accept(context, client, readInvitation(credential)),
+  afterSave: async (context, client, _person, credential) =>
+    credential === null
+      ? null
+      : await accept(context, client, readInvitation(credential)),
 });
 
 type Route =
   | { to: "refused" }
   | { to: "new" }
+  | { to: "accepted"; recipientUserId: string }
   | { to: "existing"; recipientUserId: string; sealed: Buffer };
 
 async function routeOf(context: DoorwayContext): Promise<Route> {
@@ -137,6 +140,10 @@ async function routeOf(context: DoorwayContext): Promise<Route> {
 
   if (opening.status === "refused") {
     return { to: "refused" };
+  }
+
+  if (opening.status === "open") {
+    return { to: "accepted", recipientUserId: opening.recipientUserId };
   }
 
   if (opening.status === "sealed" && !opening.awaitsConfirmation) {
@@ -232,6 +239,53 @@ async function askExisting(
     : doorwayResponse(notInviteeView(person, context), { status: 401 });
 }
 
+async function goHome(
+  context: DoorwayContext,
+  recipientUserId: string,
+): Promise<Response> {
+  let used = false;
+
+  try {
+    used = await consumeProtectedLanding(
+      landingKey(context),
+      KIND,
+      recipientUserId,
+    );
+  } catch {
+    used = false;
+  }
+
+  if (!used) {
+    console.error("[auth] invitation_landing_not_consumed");
+
+    try {
+      await advanceLoginLinkEpoch(recipientUserId);
+    } catch {
+      console.error("[auth] invitation_epoch_not_advanced");
+    }
+  }
+
+  return doorwayRedirect(defaultHome(context.surface), [
+    clearLanding(context.path),
+    sharedOriginChanged(),
+  ]);
+}
+
+async function resumeAccepted(
+  context: DoorwayContext,
+  recipientUserId: string,
+): Promise<Response> {
+  const person = await signedInPerson();
+
+  if (person === "unavailable") {
+    return doorwayUnavailable(context.recoveryPath);
+  }
+
+  return person?.id === recipientUserId
+    ? await goHome(context, recipientUserId)
+    : doorwayResponse(notInviteeView(person, context), { status: 401 });
+}
+
 async function acceptExisting(
   context: DoorwayContext,
   route: Extract<Route, { to: "existing" }>,
@@ -269,11 +323,14 @@ async function acceptExisting(
     return stop;
   }
 
-  const key = landingKey(context);
   let confirmed: boolean;
 
   try {
-    confirmed = await confirmProtectedLanding(key, KIND, route.recipientUserId);
+    confirmed = await confirmProtectedLanding(
+      landingKey(context),
+      KIND,
+      route.recipientUserId,
+    );
   } catch {
     return doorwayUnavailable(context.recoveryPath);
   }
@@ -282,28 +339,7 @@ async function acceptExisting(
     return doorwayRefused(context);
   }
 
-  let used = false;
-
-  try {
-    used = await consumeProtectedLanding(key, KIND, route.recipientUserId);
-  } catch {
-    used = false;
-  }
-
-  if (!used) {
-    console.error("[auth] invitation_landing_not_consumed");
-
-    try {
-      await advanceLoginLinkEpoch(route.recipientUserId);
-    } catch {
-      console.error("[auth] invitation_epoch_not_advanced");
-    }
-  }
-
-  return doorwayRedirect(defaultHome(context.surface), [
-    clearLanding(context.path),
-    sharedOriginChanged(),
-  ]);
+  return await goHome(context, route.recipientUserId);
 }
 
 export const invitationProducer: DoorwayProducer = {
@@ -326,8 +362,12 @@ export const invitationProducer: DoorwayProducer = {
       return unavailableView(context.recoveryPath);
     }
 
-    return person?.id === route.recipientUserId
-      ? acceptView(context, error)
+    if (person?.id === route.recipientUserId) {
+      return acceptView(context, error);
+    }
+
+    return route.to === "accepted"
+      ? await newPerson.landing(context, error)
       : notInviteeView(person, context);
   },
   async act(context, form) {
@@ -337,7 +377,11 @@ export const invitationProducer: DoorwayProducer = {
       return doorwayRefused(context);
     }
 
-    if (route.to === "new") {
+    if (route.to === "accepted" && form.get("step") === "accept") {
+      return await resumeAccepted(context, route.recipientUserId);
+    }
+
+    if (route.to !== "existing") {
       return await newPerson.act(context, form);
     }
 

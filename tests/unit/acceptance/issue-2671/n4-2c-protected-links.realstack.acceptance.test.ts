@@ -317,6 +317,20 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({
           status: "sealed",
         });
+        await confirm(ownLink, theirs, CORE, ["invitation", other.user]);
+        await expect(
+          open(ownLink, theirs, CORE, ["invitation"]),
+        ).resolves.toEqual({
+          status: "open",
+          recipient_user_id: other.user,
+        });
+        await admin.query(
+          "update public.membership_invitations set status = 'revoked', accepted_at = null, revoked_at = now() where selector = $1",
+          [own],
+        );
+        await expect(
+          open(ownLink, theirs, CORE, ["invitation"]),
+        ).resolves.toEqual(refused);
       });
 
       it("caps an invitation link's expiry by its own invitation and issues only for that organization's invitation of that address and role (item 42)", async () => {
