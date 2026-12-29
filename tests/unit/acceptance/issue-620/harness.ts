@@ -12,6 +12,7 @@ import { callAs, realWorld } from "../issue-2557/real-world";
 import type { Member, RealWorld } from "../issue-2557/real-world";
 
 export const AUDIT = "public.crm_audit_events";
+export const AUDIT_VALUES = "private.crm_audit_values";
 export const RECEIPTS = "public.crm_person_receipts";
 export const DONORS = "public.donors";
 export const PARTIES = "public.parties";
@@ -69,6 +70,7 @@ export async function countsOf(db: Client, tenant: string) {
     `select (select count(*)::int from ${PARTIES} where tenant_id = $1) as parties,
             (select count(*)::int from ${DONORS} where tenant_id = $1) as donors,
             (select count(*)::int from ${AUDIT} where tenant_id = $1) as audits,
+            (select count(*)::int from ${AUDIT_VALUES} where tenant_id = $1) as snapshots,
             (select count(*)::int from ${RECEIPTS} where tenant_id = $1) as receipts`,
     [tenant],
   );
@@ -78,6 +80,7 @@ export async function countsOf(db: Client, tenant: string) {
       parties: z.number(),
       donors: z.number(),
       audits: z.number(),
+      snapshots: z.number(),
       receipts: z.number(),
     })
     .parse(rows[0]);
@@ -87,6 +90,7 @@ export const peopleCount = (count: number) => ({
   parties: count,
   donors: count,
   audits: count,
+  snapshots: count,
   receipts: count,
 });
 

@@ -57,6 +57,7 @@ import {
 } from "./people";
 import type { KindName } from "./people";
 import { describeReview } from "./review-scenarios";
+import { pendingDataToolsWrappers } from "../shared/data-tools-commands";
 import { withAccents } from "../shared/with-accents";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -782,7 +783,13 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     for (const schema of ["public", "tenant_guard"]) {
       expect(
         functions.filter((fn) => fn.schema === schema).map((fn) => fn.name),
-      ).toEqual(expected);
+      ).toEqual(
+        schema === "public"
+          ? expected.filter(
+              (name) => !pendingDataToolsWrappers.has(`public.${name}`),
+            )
+          : expected,
+      );
     }
 
     for (const { schema, name, args } of functions) {

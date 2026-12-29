@@ -20,10 +20,8 @@ REVOKE EXECUTE ON FUNCTION
   public.confirm_data_import_file_encoding(uuid, uuid, uuid),
   public.count_data_import_people(uuid, uuid, jsonb),
   public.end_data_import(uuid, uuid, uuid, text),
-  public.finish_data_import_plan(uuid, uuid, uuid, integer),
   public.finish_data_import_upload(uuid, uuid, uuid, text, text),
   public.list_imports_source_namespaces(uuid),
-  public.open_data_import_plan(uuid, uuid, uuid, integer, text),
   public.place_import_legal_hold(uuid, uuid, text, uuid, text, date),
   public.read_data_import(uuid, uuid),
   public.read_data_import_file(uuid, uuid),
@@ -36,13 +34,11 @@ REVOKE EXECUTE ON FUNCTION
   public.read_imports_source_namespace(uuid, uuid),
   public.read_imports_switches(uuid),
   public.record_data_import_columns(uuid, uuid, uuid, integer, integer, text, text, jsonb, boolean, uuid),
-  public.record_data_import_file(uuid, uuid, uuid, integer, uuid, text, text, bigint),
   public.record_data_import_upload_part(uuid, uuid, uuid, bigint, bigint),
   public.register_imports_source_namespace(uuid, text, text, text),
   public.release_import_legal_hold(uuid, uuid, uuid, text),
   public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text, integer),
   public.request_data_import_plan(uuid, uuid, uuid, integer),
-  public.stage_data_import_rows(uuid, uuid, integer, integer, jsonb),
   public.start_data_import(uuid, uuid, text),
   public.start_data_import_upload(uuid, uuid, uuid, integer, text, text, bigint, text, text)
 FROM authenticated;
@@ -65,6 +61,9 @@ DECLARE
   v_write CONSTANT text := v_open || E'\n  ' || v_lock;
   v_reader CONSTANT text := $sql$v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
   PERFORM tenant_guard.require_import_reader(v_ctx);$sql$;
+  v_reader_lock CONSTANT text := $sql$PERFORM tenant_guard.lock_live_assignment(v_ctx,
+    CASE WHEN 'imports.prepare' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))
+         THEN 'imports.prepare' ELSE 'imports.view' END);$sql$;
   v_switches CONSTANT text := $sql$v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
   IF (authz.assignment_capabilities(v_ctx.assignment_id) && ARRAY[
     'imports.view', 'imports.prepare', 'imports.run', 'imports.replace_values',
@@ -97,9 +96,9 @@ BEGIN
       ('tenant_guard.finish_data_import_plan(uuid,uuid,uuid,integer)', v_write, replace(v_write, 'imports.commit', 'imports.prepare')),
       ('tenant_guard.register_imports_source_namespace(uuid,text,text,text)', v_write, replace(v_write, 'imports.commit', 'imports.prepare')),
       ('tenant_guard.decide_import_review_rows(uuid,uuid,uuid,uuid,uuid,integer,text,text,jsonb,integer,boolean)', v_lock, replace(v_lock, 'imports.commit', 'imports.prepare')),
-      ('tenant_guard.read_import_review_rows(uuid,uuid,uuid,uuid,integer,text,text,text,text,text,integer,integer)', v_lock, replace(v_lock, 'imports.commit', 'imports.prepare')),
-      ('tenant_guard.read_import_review_records(uuid,uuid,uuid,uuid,integer,text,text)', v_lock, replace(v_lock, 'imports.commit', 'imports.prepare')),
-      ('tenant_guard.read_import_duplicates(uuid,uuid,uuid,uuid,jsonb)', v_lock, replace(v_lock, 'imports.commit', 'imports.prepare')),
+      ('tenant_guard.read_import_review_rows(uuid,uuid,uuid,uuid,integer,text,text,text,text,text,integer,integer)', v_lock, v_reader_lock),
+      ('tenant_guard.read_import_review_records(uuid,uuid,uuid,uuid,integer,text,text)', v_lock, v_reader_lock),
+      ('tenant_guard.read_import_duplicates(uuid,uuid,uuid,uuid,jsonb)', v_lock, v_reader_lock),
       ('tenant_guard.edit_import_problem_rows(uuid,uuid,uuid,uuid,uuid,integer,integer,text,jsonb)', v_lock, replace(v_lock, 'imports.commit', 'imports.prepare')),
       ('tenant_guard.record_export_audit(uuid,uuid,uuid,text,text,text,jsonb,text,text)', v_download, replace(v_download, 'imports.commit', 'imports.prepare')),
       ('tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb,jsonb)', v_write, replace(v_write, 'imports.commit', 'imports.run')),
