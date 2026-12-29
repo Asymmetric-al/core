@@ -21,7 +21,7 @@
 --     AS committed;
 -- Check ends
 --
--- Down: rollback_20270357480200_al1359_card_link_screening.sql.
+-- Down: rollback_20270357366601_al1359_card_link_screening.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
