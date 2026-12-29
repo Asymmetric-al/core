@@ -1,4 +1,4 @@
--- Rollback of 20270357516000_al2899_case_files.sql.
+-- Rollback of 20270357366621_al2899_case_files.sql.
 -- Refuses while an upload or a kept file of a sealed case exists: a kept file
 -- cannot be deleted, and nothing else says which case it belongs to.
 
