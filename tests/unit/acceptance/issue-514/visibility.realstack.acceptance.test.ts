@@ -48,6 +48,52 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate visibility and policy", () => {
     };
   }
 
+  it("lists sensitive people on either side of a pair", () =>
+    setup(async () => {
+      const left = await createDonor(db, { securityLevel: "sensitive" });
+      const right = await createDonor(db, { securityLevel: "sensitive" });
+
+      const pair = await createPair(db, {
+        existingDonorId: left.donorId,
+        incomingDonorId: right.donorId,
+      });
+
+      await expect(read(pairsSql())).resolves.toMatchObject([
+        {
+          pair_id: pair,
+          left_donor_id: left.donorId,
+          right_donor_id: right.donorId,
+        },
+      ]);
+    }));
+
+  it("filters by the surviving kind when the left record redirects", () =>
+    setup(async () => {
+      const original = await createDonor(db);
+      const survivor = await createDonor(db, { kind: "org" });
+      const right = await createDonor(db);
+
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        "insert into public.donor_merge_redirects (tenant_id, merged_donor_id, surviving_donor_id) values ($1,$2,$3)",
+        [tenant, original.donorId, survivor.donorId],
+      );
+      await db.query("set local session_replication_role = origin");
+
+      const pair = await createPair(db, {
+        existingDonorId: original.donorId,
+        incomingDonorId: right.donorId,
+      });
+
+      await expect(read(pairsSql({ kinds: ["org"] }))).resolves.toMatchObject([
+        {
+          pair_id: pair,
+          left_donor_id: survivor.donorId,
+          left_party_kind: "org",
+        },
+      ]);
+    }));
+
   it("hides every ineligible pair identically to an unknown id across list, single reader, table, and helper", () =>
     setup(async () => {
       const unknownId = randomUUID();

@@ -503,6 +503,66 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       await expect(givingReads()).resolves.toEqual(before);
     }));
 
+  it.each(["protected", "ended"])(
+    "omits a %s household from the comparison",
+    (state) =>
+      setup(async () => {
+        const left = await createDonor(db);
+        const right = await createDonor(db);
+        const home = await household(db, tenant);
+
+        if (state === "protected") {
+          await db.query(
+            "update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = 'Hidden household' where tenant_id = $1 and id = $2",
+            [tenant, home],
+          );
+        }
+
+        await db.query(
+          `insert into public.household_members (tenant_id, household_id, member_party_id, role, started_at, ended_at)
+         values ($1, $2, $3, 'child', now() - interval '2 days', case when $4 then now() - interval '1 day' end)`,
+          [tenant, home, left.partyId, state === "ended"],
+        );
+
+        const pair = await createPair(db, {
+          existingDonorId: left.donorId,
+          incomingDonorId: right.donorId,
+        });
+
+        await expect(read(pairSql(pair))).resolves.toMatchObject([
+          { pair: { left: { donor_id: left.donorId, household: null } } },
+        ]);
+      }),
+  );
+
+  it("reports Last changed from whichever of the party and donor was updated last", () =>
+    setup(async () => {
+      const left = await createDonor(db);
+      const right = await createDonor(db);
+
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        "update public.parties set updated_at = '2026-03-01' where tenant_id = $1 and id in ($2, $3)",
+        [tenant, left.partyId, right.partyId],
+      );
+      await db.query(
+        "update public.donors set updated_at = case when id = $2 then timestamptz '2026-02-01' else timestamptz '2026-04-01' end where tenant_id = $1 and id in ($2, $3)",
+        [tenant, left.donorId, right.donorId],
+      );
+      await db.query("set local session_replication_role = origin");
+
+      const pair = await createPair(db, {
+        existingDonorId: left.donorId,
+        incomingDonorId: right.donorId,
+      });
+
+      await expect(
+        read(`select (pair #>> '{left,updated_at}')::timestamptz = timestamptz '2026-03-01' as party_latest,
+                     (pair #>> '{right,updated_at}')::timestamptz = timestamptz '2026-04-01' as donor_latest
+                from (${pairSql(pair)}) compared`),
+      ).resolves.toEqual([{ party_latest: true, donor_latest: true }]);
+    }));
+
   it("reports only settled totals and the last gift even beyond the history limit", () =>
     setup(async () => {
       const failed = await createDonor(db);
