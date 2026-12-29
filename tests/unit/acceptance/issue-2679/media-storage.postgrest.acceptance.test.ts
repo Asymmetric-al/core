@@ -2431,6 +2431,47 @@ describe.skipIf(!required && !configured)(
       }
     });
 
+    async function finishDuringPreparation(
+      stagingPath: string,
+      finish: () => Promise<Response>,
+    ) {
+      const reading = Promise.withResolvers<true>();
+      const resume = Promise.withResolvers<true>();
+      const transport = globalThis.fetch;
+
+      vi.stubGlobal(
+        "fetch",
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const address = new URL(input instanceof Request ? input.url : input);
+
+          if (
+            address.pathname.endsWith(`/${stagingPath}`) &&
+            (init?.method ?? "GET") === "GET"
+          ) {
+            reading.resolve(true);
+            await resume.promise;
+          }
+
+          return await transport(input, init);
+        },
+      );
+
+      const first = finish();
+      const timeout = setTimeout(() => resume.resolve(true), 10_000);
+
+      try {
+        await Promise.race([reading.promise, first]);
+        const second = await finish();
+        resume.resolve(true);
+
+        return { winner: await first, second };
+      } finally {
+        clearTimeout(timeout);
+        resume.resolve(true);
+        vi.unstubAllGlobals();
+      }
+    }
+
     it("proves idempotent finalize across all objects, brand-new concurrent finalize, surviving shared bytes on delete, and mid-finalize tombstone key retention (1031, W6-R15)", async () => {
       const jpg = await createDirtyJpeg(800, 600, { r: 30, g: 90, b: 170 });
 
@@ -2536,22 +2577,21 @@ describe.skipIf(!required && !configured)(
           }),
         );
 
-      const replies = await Promise.all([finishRace(), finishRace()]);
-      expect(
-        replies.map((response) => response.status).sort((a, b) => a - b),
-      ).toEqual([200, 202]);
-
-      const winner = replies.find((response) => response.status === 200);
-
-      if (!winner) {
-        throw new Error("Missing ready reply");
-      }
+      const { winner, second } = await finishDuringPreparation(
+        startRace.stagingPath,
+        finishRace,
+      );
 
       const { asset: race1 } = await readyResponse.parseAsync(
         await winner.json(),
       );
 
       await trackAssetKeys(race1);
+      expect(winner.status).toBe(200);
+      expect(second.status).toBe(202);
+      await expect(second.json()).resolves.toMatchObject({
+        asset: { id: startRace.assetId, status: "preparing" },
+      });
       expect(race1.status).toBe("ready");
       expect(race1.masterKey).not.toBe(fin1.asset.masterKey);
 
