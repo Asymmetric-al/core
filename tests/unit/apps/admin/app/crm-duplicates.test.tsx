@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import type {
   DuplicatePairDetail,
@@ -211,6 +212,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  getQueryClient().setDefaultOptions({
+    queries: {
+      retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30_000),
+    },
+  });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -375,7 +381,7 @@ describe("DuplicatePairComparison shared component", () => {
     expect(screen.getAllByText(UNKNOWN_KIND_COPY)).toHaveLength(2);
   });
 
-  it("omits every giving row and mention when canReadGiving is false", () => {
+  it("omits every giving row and mention when canReadGiving is false even after showing all fields", () => {
     const base = makePairDetail();
 
     const withoutGiving = makePairDetail({
@@ -388,6 +394,12 @@ describe("DuplicatePairComparison shared component", () => {
       <DuplicatePairComparison pair={withoutGiving} />,
     );
 
+    const showAll = screen.queryByRole("button", { name: "Show all fields" });
+
+    if (showAll) {
+      fireEvent.click(showAll);
+    }
+
     const fullText = container.textContent ?? "";
 
     expect(fullText).not.toMatch(/number of gifts/i);
@@ -396,6 +408,248 @@ describe("DuplicatePairComparison shared component", () => {
     expect(fullText).not.toMatch(/last gift/i);
     expect(fullText).not.toContain("$50.00");
     expect(fullText).not.toContain("$120.00");
+  });
+
+  it("renders distinct left and right values in every row, head links, street2, same-currency totals, and portal login", () => {
+    const pair = makePairDetail({
+      left: {
+        donorId: LEFT_DONOR,
+        partyId: LEFT_PARTY,
+        displayName: "Left Person Alpha",
+        kind: "org",
+        kindUnknown: false,
+        orgType: "church",
+        lifecycleStatus: "active",
+        email: "left-only@example.test",
+        phone: "+1-555-010-1001",
+        mobile: "+1-555-010-1002",
+        workPhone: "+1-555-010-1003",
+        address: {
+          street: "100 Left Blvd",
+          street2: "Suite 200",
+          city: "Austin",
+          state: "TX",
+          zip: "78701",
+          country: "USA",
+        },
+        website: "https://left.example.test",
+        household: { partyId: HOME_PARTY, name: "Left Household" },
+        currentRelationshipsCount: 4,
+        currentRelationshipsMore: false,
+        hasLogin: true,
+        origin: "staff",
+        createdAt: "2026-01-10T00:00:00.000Z",
+        updatedAt: "2026-11-18T00:00:00.000Z",
+        giving: {
+          giftCount: 2,
+          giftCountMore: false,
+          totalsByCurrency: [{ currency: "USD", lifetimeCents: 5000 }],
+          firstGiftOn: null,
+          lastGiftOn: "2026-10-15",
+        },
+      },
+      right: {
+        donorId: RIGHT_DONOR,
+        partyId: RIGHT_PARTY,
+        displayName: "Right Person Beta",
+        kind: "person",
+        kindUnknown: false,
+        orgType: null,
+        lifecycleStatus: "lapsed",
+        email: "right-only@example.test",
+        phone: "+1-555-019-2001",
+        mobile: "+1-555-019-2002",
+        workPhone: "+1-555-019-2003",
+        address: {
+          street: "200 Right Ave",
+          street2: "Apt 4B",
+          city: "Dallas",
+          state: "TX",
+          zip: "75201",
+          country: "Canada",
+        },
+        website: "https://right.example.test",
+        household: {
+          partyId: "51400000-0000-4000-8000-000000000032",
+          name: "Right Household",
+        },
+        currentRelationshipsCount: 100,
+        currentRelationshipsMore: true,
+        hasLogin: false,
+        origin: "import",
+        createdAt: "2026-06-15T00:00:00.000Z",
+        updatedAt: "2026-12-19T00:00:00.000Z",
+        giving: {
+          giftCount: 100,
+          giftCountMore: true,
+          totalsByCurrency: [{ currency: "USD", lifetimeCents: 12_000 }],
+          firstGiftOn: null,
+          lastGiftOn: "2026-12-10",
+        },
+      },
+    });
+
+    const { container } = wrap(<DuplicatePairComparison pair={pair} />);
+
+    const headLinks = [
+      ...container.querySelectorAll<HTMLAnchorElement>(
+        '[role="columnheader"] a',
+      ),
+    ];
+
+    expect(headLinks.map((link) => link.getAttribute("href"))).toEqual([
+      `/crm?donor=${LEFT_DONOR}`,
+      `/crm?donor=${RIGHT_DONOR}`,
+    ]);
+    expect(headLinks.map((link) => link.textContent?.trim())).toEqual([
+      "Left Person Alpha",
+      "Right Person Beta",
+    ]);
+
+    const readCells = (label: RegExp) => {
+      const row = getComparisonRow(label);
+      const leftCell = row.querySelector<HTMLElement>('[data-compare-col="0"]');
+
+      const rightCell = row.querySelector<HTMLElement>(
+        '[data-compare-col="1"]',
+      );
+
+      if (!leftCell || !rightCell) {
+        throw new TypeError(`Missing cells for ${label.source}.`);
+      }
+
+      return { row, left: leftCell.textContent, right: rightCell.textContent };
+    };
+
+    const expectations: {
+      label: RegExp;
+      leftIncludes: string[];
+      rightIncludes: string[];
+      badge: string;
+    }[] = [
+      {
+        label: /^Name/i,
+        leftIncludes: ["Left Person Alpha"],
+        rightIncludes: ["Right Person Beta"],
+        badge: "Differs",
+      },
+      {
+        label: /^Kind/i,
+        leftIncludes: ["Organization"],
+        rightIncludes: ["Person"],
+        badge: "Differs",
+      },
+      {
+        label: /^Organization type/i,
+        leftIncludes: ["Church"],
+        rightIncludes: ["Not set"],
+        badge: "Only one has it",
+      },
+      {
+        label: /^Lifecycle/i,
+        leftIncludes: ["Active"],
+        rightIncludes: ["Lapsed"],
+        badge: "Differs",
+      },
+      {
+        label: /^Email/i,
+        leftIncludes: ["left-only@example.test"],
+        rightIncludes: ["right-only@example.test"],
+        badge: "Differs",
+      },
+      {
+        label: /^Phone numbers/i,
+        leftIncludes: ["+1-555-010-1001", "+1-555-010-1002", "+1-555-010-1003"],
+        rightIncludes: [
+          "+1-555-019-2001",
+          "+1-555-019-2002",
+          "+1-555-019-2003",
+        ],
+        badge: "Differs",
+      },
+      {
+        label: /^Postal address/i,
+        leftIncludes: ["100 Left Blvd", "Suite 200", "Austin, TX 78701", "USA"],
+        rightIncludes: [
+          "200 Right Ave",
+          "Apt 4B",
+          "Dallas, TX 75201",
+          "Canada",
+        ],
+        badge: "Differs",
+      },
+      {
+        label: /^Website/i,
+        leftIncludes: ["https://left.example.test"],
+        rightIncludes: ["https://right.example.test"],
+        badge: "Differs",
+      },
+      {
+        label: /^Household/i,
+        leftIncludes: ["Left Household"],
+        rightIncludes: ["Right Household"],
+        badge: "Differs",
+      },
+      {
+        label: /^Current relationships/i,
+        leftIncludes: ["4", "View relationships"],
+        rightIncludes: ["100+", "View relationships"],
+        badge: "Differs",
+      },
+      {
+        label: /^Portal login/i,
+        leftIncludes: ["Yes"],
+        rightIncludes: ["No"],
+        badge: "Differs",
+      },
+      {
+        label: /^Made by/i,
+        leftIncludes: ["Staff"],
+        rightIncludes: ["Import"],
+        badge: "Differs",
+      },
+      {
+        label: /^Created/i,
+        leftIncludes: ["Jan 10, 2026"],
+        rightIncludes: ["Jun 15, 2026"],
+        badge: "Differs",
+      },
+      {
+        label: /^Last changed/i,
+        leftIncludes: ["Nov 18, 2026"],
+        rightIncludes: ["Dec 19, 2026"],
+        badge: "Differs",
+      },
+      {
+        label: /^Totals by currency/i,
+        leftIncludes: ["USD", "$50.00"],
+        rightIncludes: ["USD", "$120.00"],
+        badge: "Differs",
+      },
+      {
+        label: /^Last gift/i,
+        leftIncludes: ["Oct 15, 2026"],
+        rightIncludes: ["Dec 10, 2026"],
+        badge: "Differs",
+      },
+    ];
+
+    for (const item of expectations) {
+      const { row, left, right } = readCells(item.label);
+      expect(within(row).getByText(item.badge)).toBeTruthy();
+
+      for (const expected of item.leftIncludes) {
+        expect(left).toContain(expected);
+      }
+
+      for (const expected of item.rightIncludes) {
+        expect(right).toContain(expected);
+      }
+    }
+
+    expect(readCells(/^Email/i).right).not.toContain("left-only@example.test");
+    expect(readCells(/^Portal login/i).left).not.toContain("No");
+    expect(readCells(/^Portal login/i).right).not.toContain("Yes");
   });
 
   it("uses plain copy without workshop terms for the missing first gift date when canReadGiving is true", () => {
@@ -872,9 +1126,145 @@ describe("CrmDuplicatesPageClient list page", () => {
 
     expect(scanMethods).toHaveLength(8);
   });
+
+  it("refetches the duplicates list after Search now files new pairs", async () => {
+    let listRequests = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes("/api/admin/crm/duplicates/scan")) {
+          return Response.json({
+            filed: { high: 1, possible: 0, low: 0 },
+            more: false,
+            crowded: 0,
+          });
+        }
+
+        listRequests += 1;
+
+        return Response.json({
+          rows:
+            listRequests === 1
+              ? [sampleSummaryHigh]
+              : [sampleSummaryHigh, sampleSummaryPossible],
+          hasMore: false,
+          nextCursor: null,
+          limit: 25,
+        } satisfies DuplicatePairsPage);
+      }),
+    );
+
+    wrap(<CrmDuplicatesPageClient />, "?confidence=all");
+
+    await waitFor(() => {
+      expect(screen.getByText("Jordan Hale")).toBeTruthy();
+    });
+    expect(screen.queryByText("Casey Brooks")).toBeNull();
+    expect(listRequests).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /search now/i }));
+
+    await waitFor(() => {
+      expect(listRequests).toBe(2);
+      expect(screen.getByText("Casey Brooks")).toBeTruthy();
+    });
+  });
+
+  it("stays on High when the first answer fails instead of moving to All", async () => {
+    getQueryClient().setDefaultOptions({ queries: { retryDelay: 0 } });
+    const updates: string[] = [];
+    let failFirst = true;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        const url = new URL(input, "http://localhost");
+        expect(url.searchParams.get("confidence")).toBe("high");
+
+        if (failFirst) {
+          return Response.json({ error: "Internal error" }, { status: 500 });
+        }
+
+        return Response.json({
+          rows: [sampleSummaryHigh],
+          hasMore: false,
+          nextCursor: null,
+          limit: 25,
+        } satisfies DuplicatePairsPage);
+      }),
+    );
+
+    wrap(<CrmDuplicatesPageClient />, "", (event) => {
+      updates.push(event.queryString);
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Couldn't load possible duplicates"),
+      ).toBeTruthy();
+    });
+
+    expect(
+      screen
+        .getByRole("button", { name: /^High$/i })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(updates.some((qs) => qs.includes("confidence=all"))).toBe(false);
+
+    failFirst = false;
+    fireEvent.click(screen.getByRole("button", { name: /^Retry$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Jordan Hale")).toBeTruthy();
+    });
+  });
 });
 
 describe("CrmDuplicatePairPageClient detail page and CRM navigation", () => {
+  it("withdraws cached pair data when the duplicates list receives a 403 refusal", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string) => {
+        if (input.includes(`/api/admin/crm/duplicates/${PAIR_A}`)) {
+          return Response.json(makePairDetail());
+        }
+
+        return Response.json({ error: "Forbidden" }, { status: 403 });
+      }),
+    );
+
+    const pairView = wrap(<CrmDuplicatePairPageClient />);
+
+    await waitFor(() => {
+      expect(
+        getQueryClient().getQueryData([
+          ...ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY,
+          PAIR_A,
+        ]),
+      ).toBeDefined();
+    });
+
+    const listView = wrap(<CrmDuplicatesPageClient />, "?confidence=all");
+
+    await waitFor(() => {
+      expect(screen.getByText("Access required")).toBeTruthy();
+    });
+
+    await waitFor(() => {
+      expect(
+        getQueryClient().getQueryData([
+          ...ADMIN_CRM_DUPLICATE_PAIR_QUERY_KEY,
+          PAIR_A,
+        ]),
+      ).toBeUndefined();
+      expect(screen.queryByText("Jordan Hale")).toBeNull();
+    });
+
+    listView.unmount();
+    pairView.unmount();
+  });
+
   it("shows a neutral unavailable state on 404, keeps known filter params on Back, and refetches the cached list", async () => {
     let listRequests = 0;
     let pairStatus = 200;
