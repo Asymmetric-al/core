@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
 
@@ -21,6 +22,7 @@ const EXACT =
   /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:beta|rc|canary)\.(?:0|[1-9]\d*))?$/u;
 
 const pins = z.record(z.string(), z.string());
+const published = pins.refine((values) => Object.keys(values).length > 0);
 const object = z.record(z.string(), z.json());
 const text = z.string().trim().min(1);
 
@@ -54,7 +56,14 @@ const evidence = z.object({
     migrationGuide: text,
     commit: text,
   }),
-  npm: z.object({ version: text, integrity: pins }),
+  npm: z.object({
+    version: text,
+    integrity: pins,
+    deprecated: z.literal(false),
+    stableV4: z.boolean(),
+    distTags: published,
+    nodeEngines: published,
+  }),
   qualification: z.object({
     version: text,
     passed: z.int().positive(),
@@ -238,7 +247,10 @@ function patchProblem({ lock, patchFiles, record }, files, version, names) {
   }
 }
 
-function qualificationProblem({ record }, version, locked) {
+const fromAdmin = createRequire(path.join(repoRoot, ADMIN));
+const semver = fromAdmin("next/dist/compiled/semver");
+
+function qualificationProblem({ record, runtime }, version, locked) {
   const review = evidence.safeParse(record);
 
   if (!review.success) {
@@ -249,6 +261,18 @@ function qualificationProblem({ record }, version, locked) {
 
   if (npm.version !== version || qualification.version !== version) {
     return `Update npm evidence and repeat qualification for Payload ${version} before recording it.`;
+  }
+
+  if (npm.stableV4 && version.includes("-")) {
+    return "Review npm.stableV4 and qualify a stable release before using this prerelease.";
+  }
+
+  const engines = { ...npm.nodeEngines, "package.json": runtime.nodeRange };
+
+  for (const [name, range] of Object.entries(engines)) {
+    if (!semver.satisfies(runtime.node, range)) {
+      return `Node ${runtime.node} is outside ${name}'s range, set .node-version to match ${range}.`;
+    }
   }
 
   for (const [slot, entry] of locked) {

@@ -270,6 +270,45 @@ describe("Payload at implementation start", () => {
   });
 });
 
+describe("qualification evidence", () => {
+  it.each<[string, boolean | Record<string, string>]>([
+    ["deprecated", true],
+    ["stableV4", true],
+    ["distTags", {}],
+    ["nodeEngines", {}],
+  ])("refuses inconsistent npm.%s", (key, value) => {
+    const repo = structuredClone(repository);
+    fields(repo, "npm")[key] = value;
+    expect(inspectPayloadCohort(repo).problems).toEqual([]);
+    expect(problemsWhenWriting(repo)).toContain(key);
+    expect(inspectPayloadCohort(repo, { release: true }).problems).toEqual([
+      expect.stringContaining(key),
+    ]);
+  });
+
+  it("compares Node against every published range including disjunctions", () => {
+    const repo = structuredClone(repository);
+    const npm = fields(repo, "npm");
+    npm.nodeEngines = { payload: ">=20", [ui]: "^24.22.3 || >=26.13.1" };
+    repo.runtime.nodeRange = ">=20";
+    repo.runtime.node = "26.13.0";
+    expect(inspectPayloadCohort(repo).problems).toEqual([]);
+    expect(problemsWhenWriting(repo)).toContain(ui);
+    expect(
+      inspectPayloadCohort(repo, { release: true }).problems.join(" "),
+    ).toContain(ui);
+    repo.runtime.node = "26.13.1";
+    expect(problemsWhenWriting(repo)).toBe("");
+  });
+
+  it("keeps the repository Node requirement even where the packages allow more", () => {
+    const repo = structuredClone(repository);
+    repo.runtime.nodeRange = ">=24.22.3 <25";
+    repo.runtime.node = "26.13.1";
+    expect(problemsWhenWriting(repo)).toContain("package.json");
+  });
+});
+
 describe("renewing only local evidence", () => {
   it("ignores unrelated lock changes", () => {
     const repo = structuredClone(repository);
