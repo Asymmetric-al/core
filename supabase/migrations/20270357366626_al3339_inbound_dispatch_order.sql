@@ -264,6 +264,14 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   PERFORM tenant_guard.lock_support_handover(p_tenant_id, TRUE);
+  -- A route that is saved or turned back on during delivery has no row to
+  -- lock below. Share the lock that both changes take alone. Take it before
+  -- the message lock, as a route save does.
+  IF p_check_saved_route THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+      pg_catalog.hashtextextended('support.inbound-route-save/' || p_tenant_id::text, 0)
+    );
+  END IF;
   IF tenant_guard.inbound_email_dispatch_state(
     p_tenant_id, p_inbound_email_id, p_dispatch_request_id
   ) ->> 'outcome' IS DISTINCT FROM 'current' THEN
@@ -550,6 +558,16 @@ BEGIN
     v_actor_profile,
     pg_catalog.clock_timestamp(),
     CASE WHEN p_is_active IS FALSE THEN 'inbound_route_disabled' ELSE 'inbound_route_updated' END,$after$),
+      ('tenant_guard.support_update_inbound_route(uuid,uuid,text,boolean)'::regprocedure,
+       $before$  v_now := pg_catalog.now();
+  UPDATE public.support_inbound_routes AS r$before$,
+       $after$  -- Wait for deliveries that have already checked the active routes.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('support.inbound-route-save/' || v_ctx.tenant_id::text, 0)
+  );
+
+  v_now := pg_catalog.now();
+  UPDATE public.support_inbound_routes AS r$after$),
       ('tenant_guard.support_save_inbound_route_and_resume(uuid,uuid,text,text,text,boolean)'::regprocedure,
        $before$  EXCEPTION WHEN unique_violation THEN
     UPDATE public.support_inbound_routes AS r$before$,
