@@ -468,7 +468,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     expect(rows).toEqual([
       { holder: "anon", callable: 0, exposed: 0, functions: 48 },
-      { holder: "authenticated", callable: 48, exposed: 24, functions: 48 },
+      { holder: "authenticated", callable: 44, exposed: 20, functions: 48 },
       { holder: "service_role", callable: 0, exposed: 0, functions: 48 },
     ]);
   });

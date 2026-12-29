@@ -8,11 +8,11 @@
 | `public.count_data_import_people(uuid, uuid, jsonb)`                                                                    | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.edit_import_problem_rows(uuid, uuid, uuid, uuid, integer, integer, text, jsonb)`                                | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.end_data_import(uuid, uuid, uuid, text)`                                                                        | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.finish_data_import_plan(uuid, uuid, uuid, integer)`                                                             | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.finish_data_import_plan(uuid, uuid, uuid, integer)`                                                             | INVOKER  | `postgres` (owner)                      |
 | `public.finish_data_import_upload(uuid, uuid, uuid, text, text)`                                                        | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.list_import_legal_holds(uuid)`                                                                                  | INVOKER  | `postgres` (owner)                      |
 | `public.list_imports_source_namespaces(uuid)`                                                                           | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.open_data_import_plan(uuid, uuid, uuid, integer, text)`                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.open_data_import_plan(uuid, uuid, uuid, integer, text)`                                                         | INVOKER  | `postgres` (owner)                      |
 | `public.place_import_legal_hold(uuid, uuid, text, uuid, text, date)`                                                    | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.read_data_import(uuid, uuid)`                                                                                   | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.read_data_import_file(uuid, uuid)`                                                                              | INVOKER  | `postgres` (owner), `authenticated`     |
@@ -26,13 +26,13 @@
 | `public.read_imports_source_namespace(uuid, uuid)`                                                                      | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.read_imports_switches(uuid)`                                                                                    | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.record_data_import_columns(uuid, uuid, uuid, integer, integer, text, text, jsonb, boolean, uuid)`               | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.record_data_import_file(uuid, uuid, uuid, integer, uuid, text, text, bigint)`                                   | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.record_data_import_file(uuid, uuid, uuid, integer, uuid, text, text, bigint)`                                   | INVOKER  | `postgres` (owner)                      |
 | `public.record_data_import_upload_part(uuid, uuid, uuid, bigint, bigint)`                                               | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.register_imports_source_namespace(uuid, text, text, text)`                                                      | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.release_import_legal_hold(uuid, uuid, uuid, text)`                                                              | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, integer, text, integer)`                         | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.request_data_import_plan(uuid, uuid, uuid, integer)`                                                            | INVOKER  | `postgres` (owner), `authenticated`     |
-| `public.stage_data_import_rows(uuid, uuid, integer, integer, jsonb)`                                                    | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.stage_data_import_rows(uuid, uuid, integer, integer, jsonb)`                                                    | INVOKER  | `postgres` (owner)                      |
 | `public.start_data_import(uuid, uuid, text)`                                                                            | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.start_data_import_upload(uuid, uuid, uuid, integer, text, text, bigint, text, text)`                            | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.cancel_data_import_upload(uuid, uuid, uuid)`                                                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
@@ -79,6 +79,6 @@
 | `tenant_guard.start_data_import(uuid, uuid, text)`                                                                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.start_data_import_upload(uuid, uuid, uuid, integer, text, text, bigint, text, text)`                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
 
-Migration `20270357460700_al2543_import_rights.sql` restores signed-in execution on 30 public wrappers. Their guards check the selected assignment for the [right for that step](../tenant-guard.md#command-lane). The guard alone may call the new reader check. The five delegated review commands remain server-only: the server may now call the correction of problem rows, and the worker may read the corrected cells under its lease. The record of a row download asks for Prepare, like the review it is taken from. File and plan workers recheck Prepare and the import worker rechecks Run.
+Migration `20270357460700_al2543_import_rights.sql` restores signed-in execution on 26 public wrappers. Four stay closed (`record_data_import_file`, `open_data_import_plan`, `stage_data_import_rows`, `finish_data_import_plan`): the background jobs replaced them, and with them a person could write a plan that no file and no check stands behind. Their guards check the selected assignment for the [right for that step](../tenant-guard.md#command-lane). The guard alone may call the new reader check. The five delegated review commands remain server-only: the server may now call the correction of problem rows, and the worker may read the corrected cells under its lease. The three review reads accept View or Prepare, as the page does, and check that again under the lock. The record of a row download asks for Prepare, like the review it is taken from. File and plan workers recheck Prepare and the import worker rechecks Run.
 
 The member placing or releasing a Legal hold needs Run the Switch. Each append-only fact records the assignment alongside the actor and time. The list checks the same permission in the guard. Its public wrapper stays owner-only until a restricted-read audit can record each use. The first importer keeps `imports.commit`. This migration changes no role bundle.
