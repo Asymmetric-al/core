@@ -92,7 +92,8 @@ $$;
 REVOKE ALL ON FUNCTION public.crm_duplicate_scans_due(integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.crm_duplicate_scans_due(integer) TO service_role;
 
-GRANT SELECT (tenant_id, id, legal_name) ON public.org_profiles TO tenant_guard;
+-- tenant_guard already holds SELECT on public.org_profiles (tenant_id, id, legal_name)
+-- from 20270357472110_al570_organization_commands.sql.
 GRANT SELECT (tenant_id, merged_donor_id, surviving_donor_id) ON public.donor_merge_redirects TO tenant_guard;
 GRANT SELECT (tenant_id, existing_donor_id, incoming_donor_id, status, confidence),
       INSERT (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)

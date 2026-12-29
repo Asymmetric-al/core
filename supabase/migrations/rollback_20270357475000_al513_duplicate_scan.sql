@@ -36,7 +36,6 @@ DROP TABLE private.crm_duplicate_scans;
 DROP POLICY tenant_guard_isolation ON public.donor_merge_candidates;
 DROP POLICY tenant_guard_isolation ON public.donor_merge_redirects;
 ALTER TABLE public.crm_shared_mailboxes DROP COLUMN separate_from;
-REVOKE SELECT (tenant_id, id, legal_name) ON public.org_profiles FROM tenant_guard;
 REVOKE SELECT (tenant_id, merged_donor_id, surviving_donor_id) ON public.donor_merge_redirects FROM tenant_guard;
 REVOKE SELECT (tenant_id, existing_donor_id, incoming_donor_id, status, confidence),
        INSERT (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
