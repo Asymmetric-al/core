@@ -86,11 +86,17 @@ const PASSED = "Choose a time that hasn’t passed.";
 function chosenTime(value: string) {
   const at = new Date(value);
 
-  return Number.isNaN(at.getTime()) ||
-    !/^\d{4}-/u.test(value) ||
-    at.getUTCFullYear() > 9999
-    ? undefined
-    : at;
+  const [year, month, day, hour, minute] = value.split(/[-T:]/u).map(Number);
+
+  return /^\d{4}-/u.test(value) &&
+    at.getUTCFullYear() <= 9999 &&
+    at.getFullYear() === year &&
+    at.getMonth() + 1 === month &&
+    at.getDate() === day &&
+    at.getHours() === hour &&
+    at.getMinutes() === minute
+    ? at
+    : undefined;
 }
 
 function timeProblem(input: HTMLInputElement | null | undefined) {
@@ -98,9 +104,13 @@ function timeProblem(input: HTMLInputElement | null | undefined) {
     return "Enter a complete date and time or clear the field.";
   }
 
-  return input?.value && !chosenTime(input.value)
-    ? "Enter a valid date and time with a four-digit year."
-    : null;
+  if (!input?.value || chosenTime(input.value)) {
+    return null;
+  }
+
+  return /^\d{4}-/u.test(input.value)
+    ? "Choose a time that exists in your time zone."
+    : "Enter a valid date and time with a four-digit year.";
 }
 
 const NAMED_LEVELS = new Set<Worker["securityLevel"]>([
@@ -140,7 +150,7 @@ function useSave(
   const readAgain = () =>
     readOwnListAgain(queryClient, supportPeopleQueryKey(supportAssignmentId));
 
-  const { mutate, error, isPending } = useMutation({
+  const { mutate, error, isPending, variables } = useMutation({
     mutationFn: ({ change }: Saving) => {
       const content = JSON.stringify(change);
 
@@ -173,7 +183,11 @@ function useSave(
   });
 
   return {
-    error,
+    errorFor: (change: SupportPersonChange | null) =>
+      unconfirmed ||
+      JSON.stringify(variables?.change) === JSON.stringify(change)
+        ? error
+        : null,
     isPending,
     unconfirmed,
     askedAt: (change: SupportPersonChange | null) =>
@@ -293,7 +307,7 @@ function FormShell<Name extends string>({
       <ProblemSummary
         ref={summary}
         problems={problems}
-        failure={save.error}
+        failure={save.errorFor(change)}
         titles={{
           refused:
             retry && problems.length === 0 ? MAY_BE_SAVED : "It wasn’t saved",
@@ -325,6 +339,14 @@ function FormShell<Name extends string>({
   );
 }
 
+interface TimeFieldProps {
+  problem: string | undefined;
+  value: string;
+  readOnly: boolean;
+  onChange: (value: string) => void;
+  ref: RefObject<HTMLInputElement | null>;
+}
+
 function TimeField({
   label,
   description,
@@ -333,15 +355,7 @@ function TimeField({
   readOnly,
   onChange,
   ref,
-}: {
-  label: string;
-  description: string;
-  problem: string | undefined;
-  value: string;
-  readOnly?: boolean;
-  onChange: (value: string) => void;
-  ref: RefObject<HTMLInputElement | null>;
-}) {
+}: TimeFieldProps & { label: string; description: string }) {
   return (
     <LabeledField label={label} description={description} error={problem}>
       <Input
@@ -355,13 +369,7 @@ function TimeField({
   );
 }
 
-function StartField(props: {
-  problem: string | undefined;
-  value: string;
-  readOnly?: boolean;
-  onChange: (value: string) => void;
-  ref: RefObject<HTMLInputElement | null>;
-}) {
+function StartField(props: TimeFieldProps) {
   return (
     <TimeField
       label="Starts"
@@ -653,6 +661,7 @@ function AssociateForm({
             ref={startField}
             problem={problemOf("starts")}
             value={starts}
+            readOnly={save.isPending}
             onChange={setStarts}
           />
         </>
@@ -721,7 +730,6 @@ function EndForm({
   );
 
   const [ends, setEnds] = useState("");
-  const [openedAt] = useState(() => Date.now());
   const save = useSave({ supportAssignmentId, onSaved }, person.name);
   const endsAt = chosenTime(ends);
 
@@ -869,6 +877,7 @@ function EndForm({
               aria-invalid={problemOf("reason") !== undefined}
               aria-describedby={problemOf("reason") && `${id}-reason-problem`}
               value={reason}
+              readOnly={save.isPending}
               onValueChange={(next) => {
                 const chosen =
                   supportAssociationEndReasonSchema.safeParse(next);
@@ -895,12 +904,9 @@ function EndForm({
             ref={endField}
             label="Ends"
             problem={problemOf("ends")}
-            description={
-              start > openedAt
-                ? "In your own time zone. Leave it empty and it won’t start."
-                : "In your own time zone. Leave it empty to end it now."
-            }
+            description="In your own time zone. Leave it empty to end an active association now or cancel one that hasn’t started."
             value={ends}
+            readOnly={save.isPending}
             onChange={setEnds}
           />
           <p>An end can only be moved to an earlier time.</p>

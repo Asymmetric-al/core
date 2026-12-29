@@ -186,6 +186,8 @@ afterEach(() => {
   cleanup();
   client.clear();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 function answerTo(url: string) {
@@ -325,11 +327,7 @@ async function openEnd(association: Partial<Association>, name: string) {
 const tick = (panel: Panel, name: string) =>
   fireEvent.click(panel.getByRole("checkbox", { name }));
 
-function problemOf(control: HTMLElement) {
-  if (control.getAttribute("aria-invalid") !== "true") {
-    return null;
-  }
-
+function descriptionOf(control: HTMLElement) {
   return (control.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .map(
@@ -339,6 +337,12 @@ function problemOf(control: HTMLElement) {
     .join(" ");
 }
 
+function problemOf(control: HTMLElement) {
+  return control.getAttribute("aria-invalid") === "true"
+    ? descriptionOf(control)
+    : null;
+}
+
 async function openAdd(view: View) {
   const panel = await openPeople(view);
   await panel.findByText("Nobody has been added yet");
@@ -346,6 +350,36 @@ async function openAdd(view: View) {
   await panel.findByRole("form", { name: "Add a person" });
 
   return panel;
+}
+
+async function openTimedForm(action: string) {
+  people = () =>
+    says(
+      peoplePage([
+        person(2, "Blake Reed", takesPart()),
+        person(3, "Casey Smith"),
+      ]),
+    );
+  const view = show();
+  const panel = await openPeople(view);
+  await panel.findByRole("button", { name: "Associate Casey Smith" });
+  const ending = action === "End association";
+
+  if (action === "Save") {
+    press(panel, "Add a person");
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+  } else if (ending) {
+    press(panel, "End association of Blake Reed");
+    fireEvent.click(panel.getByRole("radio", { name: "Recorded in error" }));
+  } else {
+    press(panel, "Associate Casey Smith");
+  }
+
+  const field = panel.getByLabelText(ending ? "Ends" : "Starts");
+  assert(field instanceof HTMLInputElement);
+
+  return { panel, field, ending };
 }
 
 describe("AL-1137: who takes part and who may look", () => {
@@ -576,10 +610,10 @@ describe("AL-1137: who takes part and who may look", () => {
     ).toBeTruthy();
     expect(
       form.getByText(
-        "In your own time zone. Leave it empty and it won’t start.",
+        "In your own time zone. Leave it empty to end an active association now or cancel one that hasn’t started.",
       ),
     ).toBeTruthy();
-    expect(form.queryByText(/end it now/u)).toBeNull();
+
     fireEvent.click(form.getByRole("radio", { name: "Recorded in error" }));
     fireEvent.change(form.getByLabelText("Ends"), {
       target: { value: "2098-01-01T09:00" },
@@ -599,6 +633,31 @@ describe("AL-1137: who takes part and who may look", () => {
       ),
     );
     expect(document.body.textContent).not.toContain("has ended");
+  });
+
+  it("explains both empty end outcomes when the start passes with the form open", async () => {
+    const now = vi
+      .spyOn(Date, "now")
+      .mockReturnValue(Date.parse("2099-01-01T10:00Z"));
+
+    const form = await openEnd(
+      { startsAt: "2099-01-01T10:05:00Z" },
+      "End association",
+    );
+
+    fireEvent.click(form.getByRole("radio", { name: "Recorded in error" }));
+    now.mockReturnValue(Date.parse("2099-01-01T10:10Z"));
+    expect(descriptionOf(form.getByLabelText("Ends"))).toBe(
+      "In your own time zone. Leave it empty to end an active association now or cancel one that hasn’t started.",
+    );
+    save = () => says(saved({ association: "ended" }));
+    press(form, "End association");
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "The association of Avery Stone has ended.",
+      ),
+    );
+    expect(sent[0]).not.toHaveProperty("endsAt");
   });
 
   it("says that it won’t start when the end typed is the planned start itself", async () => {
@@ -774,33 +833,7 @@ describe("AL-1137: who takes part and who may look", () => {
   it.each(["Save", "Associate", "End association"])(
     "rejects a partial date on %s and accepts a deliberately empty date",
     async (action) => {
-      people = () =>
-        says(
-          peoplePage([
-            person(2, "Blake Reed", takesPart()),
-            person(3, "Casey Smith"),
-          ]),
-        );
-      const view = show();
-      const panel = await openPeople(view);
-      await panel.findByRole("button", { name: "Associate Casey Smith" });
-      const ending = action === "End association";
-
-      if (action === "Save") {
-        press(panel, "Add a person");
-        await pick(view, "Avery Stone");
-        tick(panel, ASSOCIATED);
-      } else if (ending) {
-        press(panel, "End association of Blake Reed");
-        fireEvent.click(
-          panel.getByRole("radio", { name: "Recorded in error" }),
-        );
-      } else {
-        press(panel, "Associate Casey Smith");
-      }
-
-      const field = panel.getByLabelText(ending ? "Ends" : "Starts");
-      assert(field instanceof HTMLInputElement);
+      const { panel, field, ending } = await openTimedForm(action);
 
       const incomplete = vi
         .spyOn(field.validity, "badInput", "get")
@@ -829,6 +862,68 @@ describe("AL-1137: who takes part and who may look", () => {
       expect(sent[0]).not.toHaveProperty(ending ? "endsAt" : "startsAt");
     },
   );
+
+  it.each(["Save", "Associate", "End association"])(
+    "rejects a skipped local time on %s and accepts the next valid hour",
+    async (action) => {
+      vi.stubEnv("TZ", "America/New_York");
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-03-13T12:00Z"));
+      const { panel, field, ending } = await openTimedForm(action);
+      fireEvent.change(field, { target: { value: "2027-03-14T02:30" } });
+      press(panel, action);
+      expect(problemOf(field)).toBe(
+        "Choose a time that exists in your time zone.",
+      );
+      expect(sent).toEqual([]);
+      fireEvent.change(field, { target: { value: "2027-03-14T03:30" } });
+      press(panel, action);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.[ending ? "endsAt" : "startsAt"]).toBe(
+        "2027-03-14T07:30:00.000Z",
+      );
+    },
+  );
+
+  it.each(["Associate", "End association"])(
+    "locks the time while %s is saving, then permits corrections",
+    async (action) => {
+      const { panel, field } = await openTimedForm(action);
+      const answer = Promise.withResolvers<Response>();
+      save = () => answer.promise;
+      field.focus();
+      press(panel, action);
+      await panel.findByText("Saving…");
+      expect(field.readOnly).toBe(true);
+      expect(field.disabled).toBe(false);
+      expect(document.activeElement).toBe(field);
+      answer.resolve(
+        Response.json({ error: "Try a different time." }, { status: 409 }),
+      );
+      await panel.findByText("Try a different time.");
+      expect(field.readOnly).toBe(false);
+      fireEvent.change(field, { target: { value: "2099-03-14T03:30" } });
+      expect(panel.queryByText("Try a different time.")).toBeNull();
+    },
+  );
+
+  it("locks the end reason through the list refresh and clears its refusal on a new choice", async () => {
+    const { panel } = await openTimedForm("End association");
+    const reading = Promise.withResolvers<Response>();
+    people = () => reading.promise;
+    save = () => says({ error: "Choose another reason." }, 409);
+    press(panel, "End association");
+    await panel.findByText("Saving…");
+    const other = panel.getByRole("radio", { name: "No longer takes part" });
+    fireEvent.click(other);
+    expect(other.getAttribute("aria-checked")).toBe("false");
+    reading.resolve(
+      Response.json(peoplePage([person(2, "Blake Reed", takesPart())])),
+    );
+    await panel.findByText("Choose another reason.");
+    fireEvent.click(other);
+    expect(other.getAttribute("aria-checked")).toBe("true");
+    expect(panel.queryByText("Choose another reason.")).toBeNull();
+  });
 
   it("marks a missing reason and a wrong end at their own controls", async () => {
     const form = await openEnd({}, "End association");
@@ -1117,6 +1212,22 @@ describe("AL-1137: who takes part and who may look", () => {
     press(panel, "Save");
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]?.commandId).not.toBe(sent[0]?.commandId);
+  });
+
+  it("clears a refusal only once the submitted draft changes", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, MAY_USE);
+    save = () => says({ code: "no_login", error: "Sign-in required." }, 409);
+    press(panel, "Save");
+    await panel.findByText("Sign-in required.");
+    await readMissionariesAgain();
+    expect(panel.getByText("Sign-in required.")).toBeTruthy();
+    tick(panel, MAY_USE);
+    tick(panel, ASSOCIATED);
+    expect(panel.queryByText("Sign-in required.")).toBeNull();
+    expect(panel.queryByText("It wasn’t saved")).toBeNull();
   });
 
   it("leaves the focus in the password question, then on Save to try again", async () => {
