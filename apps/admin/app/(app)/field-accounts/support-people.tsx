@@ -209,7 +209,7 @@ function PersonItem({
   );
 }
 
-function usePeople(supportAssignmentId: string) {
+function usePeople(supportAssignmentId: string, onPageDenied: () => void) {
   const client = useQueryClient();
   const items = useRef<HTMLDivElement>(null);
   const [askingForMore, setAskingForMore] = useState(false);
@@ -270,6 +270,7 @@ function usePeople(supportAssignmentId: string) {
     const denied = more.data?.pages.at(-1) === null;
 
     if (denied) {
+      onPageDenied();
       client.setQueryData(supportPeopleQueryKey(supportAssignmentId), {
         pageParams: [FIRST_PAGE],
         pages: [null],
@@ -362,6 +363,11 @@ export function SupportPeople({
   const [form, setForm] = useState<PersonForm | null>(null);
   const [notice, setNotice] = useState("");
 
+  const discardDetails = () => {
+    setForm(null);
+    setNotice("");
+  };
+
   const {
     items,
     query,
@@ -371,11 +377,10 @@ export function SupportPeople({
     askingForMore,
     moreDisabled,
     showMore,
-  } = usePeople(supportAssignmentId);
+  } = usePeople(supportAssignmentId, discardDetails);
 
   if (noAccess && (form || notice)) {
-    setForm(null);
-    setNotice("");
+    discardDetails();
   }
 
   const openForm: OpenForm = (event, next) => {

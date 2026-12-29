@@ -1974,6 +1974,27 @@ describe("AL-1137: who takes part and who may look", () => {
     },
   );
 
+  it("discards the open form when a denied page is immediately followed by a new list", async () => {
+    people = () => says(peoplePage([person(1, "Avery Stone", mayUse)], true));
+    const view = show();
+    const panel = await openPeople(view);
+    await panel.findByRole("listitem");
+    press(panel, "Withdraw access of Avery Stone");
+    await panel.findByRole("form");
+
+    people = (query) =>
+      query.has("before")
+        ? says({ error: "x" }, 403)
+        : says(peoplePage([person(2, "Blake Reed")]));
+    press(panel, "Show more people");
+    await waitFor(() =>
+      expect(panel.getByRole("listitem").textContent).toContain("Blake Reed"),
+    );
+    expect(panel.queryByRole("form")).toBeNull();
+    expect(view.container.textContent).not.toContain("Avery Stone");
+    expect(sent).toEqual([]);
+  });
+
   it("drops a named receipt on denial and stays closed across a failed refresh", async () => {
     people = () => says(peoplePage([person(1, "Avery Stone")]));
     const view = show();
