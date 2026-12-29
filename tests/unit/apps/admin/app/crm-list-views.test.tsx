@@ -239,6 +239,47 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it.each([false, true])(
+    "keeps focus through Retry views while typing is %s",
+    async (typing) => {
+      const pending = Promise.withResolvers<Response>();
+      let attempts = 0;
+      mountList({
+        preferences: async () => {
+          attempts += 1;
+
+          return attempts === 1
+            ? Response.json({}, { status: 503 })
+            : await pending.promise;
+        },
+      });
+
+      const retry = await screen.findByRole("button", { name: "Retry views" });
+      retry.focus();
+      fireEvent.click(retry);
+      await screen.findByText("Loading views…");
+      expect(document.activeElement).toBe(retry);
+      const input = screen.getByRole("searchbox");
+
+      if (typing) {
+        input.focus();
+        fireEvent.change(input, { target: { value: "ann" } });
+      }
+
+      pending.resolve(Response.json(baseChoices));
+      await screen.findByRole("button", { name: /List views/ });
+      expect(document.activeElement).toBe(typing ? input : trigger());
+
+      if (typing) {
+        fireEvent.change(document.activeElement ?? document.body, {
+          target: { value: "anna smith" },
+        });
+      }
+
+      expect(input).toHaveProperty("value", typing ? "anna smith" : "");
+    },
+  );
+
   it("sends one inline save for two clicks before the next render", async () => {
     const pending = Promise.withResolvers<Response>();
 

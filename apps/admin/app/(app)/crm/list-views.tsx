@@ -189,7 +189,10 @@ export function ListViews({ model }: { model: ListViewsState }) {
   useEffect(() => {
     if (data && shown && focusTriggerOnLoad.current) {
       focusTriggerOnLoad.current = false;
-      trigger.current?.focus();
+
+      if (document.activeElement === document.body) {
+        trigger.current?.focus();
+      }
     }
   }, [data, shown]);
 
@@ -206,25 +209,23 @@ export function ListViews({ model }: { model: ListViewsState }) {
   if (!data || !shown || !first) {
     return (
       <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
-        {query.isPending ? (
-          <span role="status">Loading views…</span>
-        ) : (
-          <>
-            <span role="status">{loadError}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={query.isFetching}
-              focusableWhenDisabled
-              onClick={() => {
-                focusTriggerOnLoad.current = true;
-                runDetached(query.refetch());
-              }}
-            >
-              Retry views
-            </Button>
-          </>
-        )}
+        <span role="status">
+          {query.isPending ? "Loading views…" : loadError}
+        </span>
+        {query.errorUpdateCount > 0 ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={query.isFetching}
+            focusableWhenDisabled
+            onClick={() => {
+              focusTriggerOnLoad.current = true;
+              runDetached(query.refetch());
+            }}
+          >
+            Retry views
+          </Button>
+        ) : null}
       </div>
     );
   }
