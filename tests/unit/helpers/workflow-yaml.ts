@@ -807,7 +807,7 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
     },
     "name:Verify RLS catalog gate (real stack)": {
       index: 21,
-      run: "bun x vitest run tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts",
+      run: "bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2253/rls-catalog-gate.realstack.acceptance.test.ts tests/unit/acceptance/issue-2266/authz-catalog-gate.realstack.acceptance.test.ts",
       env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
     },
   },

@@ -257,11 +257,14 @@ function runVerifier(
 
   const listed = readDeniedTables().map((entry) => entry.table);
 
-  const tenantTable = (table: string, policies: number) => ({
-    table,
+  const tenantTable = (name: string, policies: number) => ({
+    schema: name.includes(".") ? name.split(".")[0] : "public",
+    table: name.split(".").at(-1),
     tenant: true,
     rls: true,
-    force: mode !== "rls-gate-drift" || table !== "donors",
+    force:
+      (mode !== "rls-gate-drift" || name !== "donors") &&
+      (mode !== "rls-gate-authz-drift" || name !== "authz.memberships"),
     policies,
     owner: "postgres",
     owner_bypass: true,
@@ -274,9 +277,15 @@ function runVerifier(
   );
 
   const gate = {
+    cms: [
+      { kind: "schema", name: "cms", owner: "cms_owner" },
+      { kind: "role", name: "cms_owner", bypass: false },
+      { kind: "role", name: "cms_runtime", bypass: false },
+    ],
     tables: [
       ...listed.map((table: string) => tenantTable(table, 0)),
       tenantTable("donors", 2),
+      tenantTable("authz.memberships", 4),
     ],
     tenant_delete_violations: [],
     tenant_keys: [],
@@ -833,7 +842,7 @@ describe(suite, () => {
       );
 
       const gateLine = result.stdout.indexOf(
-        `PASS: tenant RLS catalog gate: ${LISTED + 1} tenant tables enabled and forced (1 with policies, ${LISTED} listed deny-by-default, 0 stale)`,
+        `PASS: tenant RLS catalog gate: ${LISTED + 2} tenant tables enabled and forced (2 with policies, ${LISTED} listed deny-by-default, 0 stale)`,
       );
 
       expect(
@@ -922,6 +931,7 @@ describe(suite, () => {
     ["policy-drift", "ROW_DRIFT donations|stripe_refund_ids|"],
     ["column-drift", "UNCLASSIFIED donors.uncensused_test_column"],
     ["query-failure", "Injected census query failure"],
+    ["rls-gate-authz-drift", "FORCE_MISSING authz.memberships"],
     ["rls-gate-drift", "FORCE_MISSING donors"],
     ["rls-gate-malformed", "printed no snapshot"],
   ])(
