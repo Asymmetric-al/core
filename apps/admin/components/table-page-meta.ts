@@ -16,6 +16,13 @@ export const CRM_PAGE_META: TablePageMeta = {
   density: "compact",
 };
 
+export const CRM_TASKS_PAGE_META: TablePageMeta = {
+  title: "Tasks",
+  description:
+    "Review open CRM work assigned to you or across your organization.",
+  density: "compact",
+};
+
 export const CRM_NOTES_PAGE_META: TablePageMeta = {
   title: "CRM notes",
   description:

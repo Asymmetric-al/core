@@ -22,13 +22,20 @@ const routes = [
   ["Churches", "/crm/churches"],
   ["Organizations", "/crm/organizations"],
   ["Households", "/crm/households"],
+  ["Tasks", "/crm/tasks"],
 ] as const;
 
 const search = (page: Page) =>
   page.getByRole("searchbox", { name: "Search CRM records" });
 
+const taskSearch = (page: Page) =>
+  page.getByRole("searchbox", { name: "Search CRM tasks" });
+
 const list = (page: Page) =>
   page.getByRole("region", { name: "CRM records", exact: true });
+
+const taskList = (page: Page) =>
+  page.getByRole("region", { name: "CRM tasks", exact: true });
 
 const navigation = (page: Page) =>
   page.getByRole("navigation", { name: "CRM lists" });
@@ -49,6 +56,24 @@ function localStack() {
   return env;
 }
 
+function routeRegion(page: Page, name: string) {
+  return name === "Tasks" ? taskList(page) : list(page);
+}
+
+async function expectRouteRowVisible(
+  page: Page,
+  name: string,
+  taskSummary: string,
+) {
+  const region = routeRegion(page, name);
+
+  await expect(
+    name === "Tasks"
+      ? region.getByText(taskSummary, { exact: true })
+      : region.locator("[data-grid-row-primary]").first(),
+  ).toBeVisible();
+}
+
 async function chooseList(page: Page, name: string) {
   await navigation(page).getByRole("link", { name, exact: true }).click();
   await expect(
@@ -57,7 +82,12 @@ async function chooseList(page: Page, name: string) {
   await expect(
     navigation(page).getByRole("link", { name, exact: true }),
   ).toHaveAttribute("aria-current", "page");
-  await expect(list(page).getByText(/^\d+\+? records?$/)).toBeVisible();
+
+  await expect(
+    name === "Tasks"
+      ? page.getByRole("button", { name: /List views: (My|All) tasks/ })
+      : list(page).getByText(/^\d+\+? records?$/),
+  ).toBeVisible();
 }
 
 test.describe("CRM lists on the caller’s session", () => {
@@ -76,6 +106,7 @@ test.describe("CRM lists on the caller’s session", () => {
       ...routes.map(([, path]) => `/${DEMO}${path}`),
       "/api/admin/crm/parties",
       "/api/admin/crm/parties/facets",
+      "/api/admin/crm/tasks",
     ]);
   });
 
@@ -220,6 +251,13 @@ test.describe("CRM lists on the caller’s session", () => {
       "href",
       new RegExp(`^/${DEMO}/crm/relationships[?]party=`),
     );
+    await chooseList(page, "Tasks");
+    expect(await sameNavigation()).toBe(true);
+    await expect(page).toHaveURL(
+      (url) => url.pathname === `/${DEMO}/crm/tasks`,
+    );
+    await expect(taskSearch(page)).toBeVisible();
+    await expect(page.getByRole("button", { name: /board/i })).toHaveCount(0);
     expect(documents).toEqual([]);
     expect(donor).toBeTruthy();
     await page.goto(`/${DEMO}/crm/households?donor=${donor}`);
@@ -874,68 +912,322 @@ test.describe("CRM lists on the caller’s session", () => {
     }
   });
 
+  test("shows My tasks and All tasks on /crm/tasks with shareable literal filters, role boundaries and organization isolation", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const env = localStack();
+
+    const colleagueStaff = await createPerson(
+      env,
+      "crm-tasks-staff",
+      [DEMO, SECOND].map((tenantId) => ({
+        tenantId,
+        role: "staff" as const,
+        staffRole: "development" as const,
+        admin: false,
+      })),
+    );
+
+    const colleague = await browser.newPage({ baseURL });
+    const token = randomUUID().slice(0, 8);
+    const literalSummary = `Receipt 100% check (batch, #42) ${token}`;
+    const unassignedSummary = `Unassigned gift check ${token}`;
+    const secondOrgSummary = `Second org task ${token}`;
+    const taskMineId = randomUUID();
+    const taskAllId = randomUUID();
+    const taskSecondId = randomUUID();
+    const itemMineId = randomUUID();
+    const itemAllId = randomUUID();
+    const itemSecondId = randomUUID();
+
+    try {
+      await withOwner(env, async (db) => {
+        const ownerProfile = await db.query<{ id: string }>(
+          `select p.id
+             from public.profiles p
+             join auth.users u on u.id = p.user_id
+            where u.email = $1`,
+          [SEEDED.owner.email],
+        );
+
+        const colleagueProfile = await db.query<{ id: string }>(
+          `select id from public.profiles where user_id = $1`,
+          [colleagueStaff.userId],
+        );
+
+        const ownerProfileId = ownerProfile.rows[0]?.id;
+        const colleagueProfileId = colleagueProfile.rows[0]?.id;
+
+        if (!ownerProfileId || !colleagueProfileId) {
+          throw new Error("Missing seeded or test profile for CRM tasks test.");
+        }
+
+        await db.query(
+          `insert into public.mission_control_tasks(id, tenant_id, title, description, source_module, issue_type, status, urgency, assignee_profile_id)
+           values
+             ($1, $2, $3, 'Internal secret evt_123', 'payments', 'payment_dispute', 'in_progress', 'critical', $4),
+             ($5, $2, $6, 'Internal secret pi_456', 'receipts', 'receipt_failed', 'open', 'high', null),
+             ($7, $8, $9, 'Internal secret acct_789', 'receipts', 'receipt_failed', 'open', 'critical', $10)`,
+          [
+            taskMineId,
+            DEMO,
+            literalSummary,
+            ownerProfileId,
+            taskAllId,
+            unassignedSummary,
+            taskSecondId,
+            SECOND,
+            secondOrgSummary,
+            colleagueProfileId,
+          ],
+        );
+
+        await db.query(
+          `insert into public.mission_control_attention_items(id, tenant_id, task_id, dedupe_key, issue_type, urgency, status, summary, details)
+           values
+             ($1, $2, $3, $4, 'payment_dispute', 'critical', 'open', $5, '{"secret":"hidden"}'::jsonb),
+             ($6, $2, $7, $8, 'receipt_failed', 'high', 'open', $9, '{"secret":"hidden"}'::jsonb),
+             ($10, $11, $12, $13, 'receipt_failed', 'critical', 'open', $14, '{"secret":"hidden"}'::jsonb)`,
+          [
+            itemMineId,
+            DEMO,
+            taskMineId,
+            `crm-tasks-e2e-mine-${token}`,
+            literalSummary,
+            itemAllId,
+            taskAllId,
+            `crm-tasks-e2e-all-${token}`,
+            unassignedSummary,
+            itemSecondId,
+            SECOND,
+            taskSecondId,
+            `crm-tasks-e2e-second-${token}`,
+            secondOrgSummary,
+          ],
+        );
+      });
+
+      await owner(page);
+      await page.goto(`/${DEMO}/crm/tasks`);
+      const viewButton = page.getByRole("button", { name: /List views:/ });
+      await expect(viewButton).toHaveText("My tasks");
+      await expect(
+        taskList(page).getByText(literalSummary, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        taskList(page).getByText(unassignedSummary, { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        taskList(page).getByText(secondOrgSummary, { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        taskList(page).getByRole("columnheader", { name: /Record/ }),
+      ).toHaveCount(0);
+
+      await viewButton.click();
+      await page.getByRole("menuitemradio", { name: /All tasks/ }).click();
+      await expect(viewButton).toHaveText("All tasks");
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("view") === "all",
+      );
+      await expect(
+        taskList(page).getByText(literalSummary, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        taskList(page).getByText(unassignedSummary, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        taskList(page).getByText(secondOrgSummary, { exact: true }),
+      ).toHaveCount(0);
+
+      await taskSearch(page).fill(literalSummary);
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("q") === literalSummary,
+      );
+      await filters(page).click();
+      await page
+        .getByRole("group", { name: "Urgency", exact: true })
+        .getByText("Critical", { exact: true })
+        .click();
+      await filters(page).click();
+      await expect(
+        page.getByRole("button", { name: "Remove Urgency: Critical" }),
+      ).toBeVisible();
+
+      await page.getByRole("button", { name: "Columns", exact: true }).click();
+      await page
+        .getByRole("menuitemcheckbox", { name: "Record", exact: true })
+        .click();
+      await page.keyboard.press("Escape");
+      await expect(
+        taskList(page).getByRole("columnheader", { name: /Record/ }),
+      ).toBeVisible();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("columns") === "party",
+      );
+
+      await page.reload();
+      await expect(taskSearch(page)).toHaveValue(literalSummary);
+      await expect(
+        taskList(page).getByText(literalSummary, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        taskList(page).getByRole("columnheader", { name: /Record/ }),
+      ).toBeVisible();
+      await expect(page.getByText("Internal secret")).toHaveCount(0);
+
+      await signIn(colleague, colleagueStaff.email, colleagueStaff.password);
+      await colleague.goto(`/${DEMO}/crm/tasks?view=all`);
+      await expect(
+        taskList(colleague).getByText(unassignedSummary, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        taskList(colleague).getByText(literalSummary, { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        taskList(colleague).getByText(secondOrgSummary, { exact: true }),
+      ).toHaveCount(0);
+
+      await colleague.goto(`/${SECOND}/crm/tasks`);
+      await expect(
+        taskList(colleague).getByText(secondOrgSummary, { exact: true }),
+      ).toBeVisible();
+      await expect(
+        taskList(colleague).getByText(unassignedSummary, { exact: true }),
+      ).toHaveCount(0);
+    } finally {
+      await colleague.close();
+      await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.mission_control_attention_items where id = any($1::uuid[])",
+          [[itemMineId, itemAllId, itemSecondId]],
+        );
+        await db.query(
+          "delete from public.mission_control_tasks where id = any($1::uuid[])",
+          [[taskMineId, taskAllId, taskSecondId]],
+        );
+      });
+      await deletePerson(env, colleagueStaff);
+    }
+  });
+
   test("CRM accessibility on each route, desktop table, tablet and phone cards", async ({
     page,
   }) => {
     test.setTimeout(720_000);
-    await owner(page);
-    await page.goto(`/${DEMO}/crm`);
+    const env = localStack();
+    const token = randomUUID().slice(0, 8);
+    const a11yTaskId = randomUUID();
+    const a11yItemId = randomUUID();
+    const a11ySummary = `Follow up donor update ${token}`;
 
-    for (const [name] of routes) {
-      await chooseList(page, name);
-      await expect(
-        page.getByRole("button", { name: /List views/ }),
-      ).toBeVisible();
-
-      for (const width of [390, 820, 1440]) {
-        await page.setViewportSize({ width, height: 900 });
-        await expect(
-          list(page).getByRole(width === 390 ? "list" : "table"),
-        ).toBeVisible();
-        await expect(
-          list(page).locator("[data-grid-row-primary]").first(),
-        ).toBeVisible();
-        expect(
-          await page.evaluate(() => document.documentElement.scrollWidth),
-        ).toBeLessThanOrEqual(width);
-      }
-
-      await filters(page).click();
-
-      for (const [width, theme] of [
-        [1440, "light"],
-        [390, "light"],
-        [1440, "dark"],
-      ] as const) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.emulateMedia({ colorScheme: theme });
-        await page.evaluate(
-          (dark) => document.documentElement.classList.toggle("dark", dark),
-          theme === "dark",
+    try {
+      await withOwner(env, async (db) => {
+        const ownerProfile = await db.query<{ id: string }>(
+          `select p.id
+             from public.profiles p
+             join auth.users u on u.id = p.user_id
+            where u.email = $1`,
+          [SEEDED.owner.email],
         );
+
+        const ownerProfileId = ownerProfile.rows[0]?.id;
+
+        if (!ownerProfileId) {
+          throw new Error("Missing owner profile for CRM tasks a11y scan.");
+        }
+
+        await db.query(
+          `insert into public.mission_control_tasks(id, tenant_id, title, description, source_module, issue_type, status, urgency, assignee_profile_id)
+           values ($1, $2, $3, 'Internal description', 'receipts', 'receipt_failed', 'open', 'high', $4)`,
+          [a11yTaskId, DEMO, a11ySummary, ownerProfileId],
+        );
+
+        await db.query(
+          `insert into public.mission_control_attention_items(id, tenant_id, task_id, dedupe_key, issue_type, urgency, status, summary)
+           values ($1, $2, $3, $4, 'receipt_failed', 'high', 'open', $5)`,
+          [
+            a11yItemId,
+            DEMO,
+            a11yTaskId,
+            `crm-tasks-a11y-${token}`,
+            a11ySummary,
+          ],
+        );
+      });
+
+      await owner(page);
+      await page.goto(`/${DEMO}/crm`);
+
+      for (const [name] of routes) {
+        const region = routeRegion(page, name);
+        await chooseList(page, name);
         await expect(
-          list(page).getByRole(width === 390 ? "list" : "table"),
+          page.getByRole("button", { name: /List views/ }),
         ).toBeVisible();
 
-        const { violations } = await new AxeBuilder({ page })
-          .include("main")
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-          .analyze();
+        for (const width of [390, 820, 1440]) {
+          await page.setViewportSize({ width, height: 900 });
+          await expect(
+            region.getByRole(width === 390 ? "list" : "table"),
+          ).toBeVisible();
+          await expectRouteRowVisible(page, name, a11ySummary);
 
-        expect(
-          violations.map((v) => ({
-            id: v.id,
-            targets: v.nodes.map((n) => n.target),
-          })),
-          `${name} at ${width}px in ${theme} mode`,
-        ).toEqual([]);
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(width);
+        }
+
+        await filters(page).click();
+
+        for (const [width, theme] of [
+          [1440, "light"],
+          [390, "light"],
+          [1440, "dark"],
+        ] as const) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.emulateMedia({ colorScheme: theme });
+          await page.evaluate(
+            (dark) => document.documentElement.classList.toggle("dark", dark),
+            theme === "dark",
+          );
+          await expect(
+            region.getByRole(width === 390 ? "list" : "table"),
+          ).toBeVisible();
+
+          const { violations } = await new AxeBuilder({ page })
+            .include("main")
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+            .analyze();
+
+          expect(
+            violations.map((v) => ({
+              id: v.id,
+              targets: v.nodes.map((n) => n.target),
+            })),
+            `${name} at ${width}px in ${theme} mode`,
+          ).toEqual([]);
+        }
+
+        await page.emulateMedia({ colorScheme: "light" });
+        await page.evaluate(() =>
+          document.documentElement.classList.remove("dark"),
+        );
+        await filters(page).click();
       }
-
-      await page.emulateMedia({ colorScheme: "light" });
-      await page.evaluate(() =>
-        document.documentElement.classList.remove("dark"),
-      );
-      await filters(page).click();
+    } finally {
+      await withOwner(env, async (db) => {
+        await db.query(
+          "delete from public.mission_control_attention_items where id = $1",
+          [a11yItemId],
+        );
+        await db.query(
+          "delete from public.mission_control_tasks where id = $1",
+          [a11yTaskId],
+        );
+      });
     }
   });
 });

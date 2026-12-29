@@ -7,6 +7,7 @@ import { CRM_LISTS } from "./list-routes";
 
 const links = [
   ...Object.values(CRM_LISTS),
+  { title: "Tasks", href: "/crm/tasks" },
   { title: "Relationships", href: "/crm/relationships" },
   { title: "Notes", href: "/crm/notes" },
 ];

@@ -134,6 +134,13 @@ export const navigation: NavItem[] = [
         keywords: ["family", "families"],
       },
       {
+        id: "crm-tasks",
+        title: "Tasks",
+        href: "/crm/tasks",
+        requiredCapability: "admin.crm.manage",
+        keywords: ["work queue", "my tasks", "all tasks", "follow-ups"],
+      },
+      {
         id: "crm-notes",
         title: "Notes",
         href: "/crm/notes",

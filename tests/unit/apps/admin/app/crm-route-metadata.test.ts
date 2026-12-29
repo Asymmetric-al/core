@@ -25,6 +25,27 @@ test.each([
   expect(source).not.toContain('"use client"');
 });
 
+test("keeps the crm/tasks heading and title together outside the query boundary with zero route-segment config", () => {
+  const source = readFileSync(
+    new URL(
+      "../../../../../apps/admin/app/(app)/crm/tasks/page.tsx",
+      import.meta.url,
+    ),
+    "utf-8",
+  );
+
+  expect(source).toContain(
+    "export const metadata: Metadata = { title: CRM_TASKS_PAGE_META.title };",
+  );
+  expect(source).toMatch(
+    /CRM_TASKS_PAGE_META[\s\S]*<PageShell[\s\S]*<Suspense[\s\S]*<CrmTasksPageClient/,
+  );
+  expect(source).not.toContain('"use client"');
+  expect(source).not.toMatch(
+    /export\s+const\s+(dynamic|revalidate|fetchCache|runtime|dynamicParams|preferredRegion|maxDuration)\b/,
+  );
+});
+
 test.each(["all", "people", "churches", "organizations", "households"])(
   "keeps the %s heading and title together outside the query boundary",
   (scope) => {
