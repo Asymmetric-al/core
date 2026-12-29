@@ -76,7 +76,7 @@ export function fixedParts(sheets: readonly WorkbookSheet[]): ZipEntry[] {
     ),
     part(
       "xl/workbook.xml",
-      `<workbook xmlns="${MAIN_NAMESPACE}" xmlns:r="${RELATION}"><sheets>${listed.join("")}</sheets></workbook>`,
+      `<workbook xmlns="${MAIN_NAMESPACE}" xmlns:r="${RELATION}"><bookViews><workbookView/></bookViews><sheets>${listed.join("")}</sheets></workbook>`,
     ),
     part(
       "xl/_rels/workbook.xml.rels",
