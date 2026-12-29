@@ -1,10 +1,11 @@
 import { memoryWorld } from "../issue-2557/memory-world";
 import { cellWorld } from "../issue-2559/harness";
+import { longWorkbook } from "../issue-2564/harness";
 import { describeDirectUpload } from "./direct-scenarios";
 import { describeFileStep } from "./file-scenarios";
 import { describeTogether } from "./together-scenarios";
 
-describeFileStep("#2558 the File step", () => memoryWorld());
+describeFileStep("#2558 the File step", () => memoryWorld(), longWorkbook());
 
 describeDirectUpload("#2558 a file goes straight to its store", () =>
   memoryWorld(),

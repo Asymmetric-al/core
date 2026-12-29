@@ -60,6 +60,28 @@ describe("#2558 the limit of one row", () => {
     },
   );
 
+  it.each([0, 1, 2])(
+    "counts four data rows with header at %i and refuses a fifth",
+    async (headerRow) => {
+      const profile = { ...staff, bounds: { ...staff.bounds, maxRows: 4 } };
+      const options = { ...comma, headerRow };
+      const above = ["List,May", "First,Last"].slice(2 - headerRow).join("\n");
+
+      const file = (count: number) =>
+        sourceOf(`${above ? `${above}\n` : ""}${"Ana,Reyes\n".repeat(count)}`);
+
+      for (const count of [4, 5]) {
+        const expected =
+          count === 4 ? { ok: true } : { ok: false, code: "rows_exceeded" };
+
+        expect(readText(file(count), options, profile)).toMatchObject(expected);
+        await expect(
+          collect(file(count), options, profile, 8),
+        ).resolves.toMatchObject(expected);
+      }
+    },
+  );
+
   it.each(["opening-lines", "bank-statement"] as const)(
     "holds a headerless %s file to the same limit in parts",
     async (name) => {

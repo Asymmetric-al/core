@@ -30,6 +30,7 @@ import {
   openCleanFile,
   PROFILE,
   readHeadings,
+  tooManyRows,
 } from "./import-files";
 import type { CleanFile } from "./import-files";
 import { withJob, withNextJob } from "./import-job-request";
@@ -442,7 +443,7 @@ export function createImportCommands({
       return refuse("changed_elsewhere");
     }
 
-    return await openCleanFile(ports, stored.file, fields);
+    return await openCleanFile(ports, stored.file, fields, undefined, profiles);
   };
 
   const isCurrent = async (
@@ -464,7 +465,7 @@ export function createImportCommands({
       return file.code;
     }
 
-    const unread = notReadYet(file.stored);
+    const unread = notReadYet(file);
 
     if (unread !== undefined) {
       return unread.code;
@@ -715,7 +716,7 @@ export function createImportCommands({
         return file;
       }
 
-      const unread = notReadYet(file.stored);
+      const unread = notReadYet(file);
 
       if (unread !== undefined) {
         return unread;
@@ -743,7 +744,9 @@ export function createImportCommands({
       }
 
       if ("code" in below) {
-        return refuse(below.code);
+        return below.code === "rows_exceeded"
+          ? tooManyRows(file)
+          : refuse(below.code);
       }
 
       if (below.rowCount === 0) {
@@ -980,7 +983,7 @@ export function createImportCommands({
 
         const file = await currentFile(caller, opened, []);
 
-        const refused = "outcome" in file ? file : notReadYet(file.stored);
+        const refused = "outcome" in file ? file : notReadYet(file);
 
         if (refused !== undefined) {
           return refused;

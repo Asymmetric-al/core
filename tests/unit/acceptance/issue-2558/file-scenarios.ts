@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import {
+  createImportProfiles,
+  importProfiles,
+} from "@asym/lib/import/profiles";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -71,9 +75,40 @@ async function* broken(content: Uint8Array) {
   throw new Error("connection lost");
 }
 
+function smallFileStage(world: World) {
+  const s = stage(world);
+  const { versions } = importProfiles;
+  const now = importProfiles.current("staff-import");
+
+  const small = {
+    ...now,
+    version: "small",
+    bounds: { ...now.bounds, maxRows: 4 },
+  };
+
+  const profiles = createImportProfiles([...versions, small]);
+
+  const later = createImportProfiles([
+    ...versions,
+    small,
+    { ...now, version: "later" },
+  ]);
+
+  s.commands = createImportCommands({ ...s.ports, profiles });
+  s.fileJob = createImportFileJob({ ...s.ports, profiles: later });
+  s.queries = createImportQueries({ ...s.ports, profiles: later });
+
+  const publish = () => {
+    s.commands = createImportCommands({ ...s.ports, profiles: later });
+  };
+
+  return { s, publish };
+}
+
 export function describeFileStep(
   title: string,
   makeWorld: () => Promise<World> | World,
+  longWorkbook?: Uint8Array,
 ) {
   describe(title, () => {
     let world: World;
@@ -330,7 +365,9 @@ export function describeFileStep(
               sizeBytes: given.sizeBytes ?? FILE.length,
               profile: {
                 id: given.id ?? "staff-import",
-                version: given.version ?? "3",
+                version:
+                  given.version ??
+                  importProfiles.current("staff-import").version,
               },
             },
           );
@@ -646,6 +683,91 @@ export function describeFileStep(
         ).resolves.toEqual(refused("import_not_found"));
         expect(s.calls).toEqual([]);
       });
+
+      it("counts only the rows below the chosen header and accepts exactly the limit", async () => {
+        const { s, publish } = smallFileStage(world);
+
+        const sent = accepted(
+          await upload(
+            s,
+            await start(s),
+            `List,May\nFirst name,Last name\n${"Ana,Reyes\n".repeat(4)}`,
+          ),
+        );
+
+        publish();
+        await expect(confirmHeader(s, sent.import, 1)).resolves.toEqual({
+          outcome: "refused",
+          code: "rows_exceeded",
+          maxRows: 4,
+        });
+        expect(
+          (await viewOf(s, sent.import.id)).prepared?.mapping,
+        ).toBeUndefined();
+        saved(await confirmHeader(s, sent.import, 2));
+        await expect(fileOf(s, sent.import.id)).resolves.toMatchObject({
+          summary: { rows: 4 },
+        });
+      });
+
+      it.each([
+        ["csv", "Ana,Reyes\n".repeat(16)],
+        ["tsv", "Ana\tReyes\n".repeat(16)],
+        ["txt", "Ana,Reyes\n".repeat(16)],
+        ...(longWorkbook ? [["xlsx", longWorkbook] as const] : []),
+      ] as const)(
+        "refuses too many rows in %s under the saved limit without keeping a partial read",
+        async (fileType, content) => {
+          const { s, publish } = smallFileStage(world);
+
+          const sent = accepted(
+            await sendFile(
+              s,
+              {
+                ...target(await start(s)),
+                fileName: `people.${fileType}`,
+                fileType,
+              },
+              content,
+            ),
+          );
+
+          publish();
+          await readSentFile(s, sent);
+
+          if (fileType === "txt") {
+            await readWith(s, sent.import, ",");
+          }
+
+          const view = await viewOf(s, sent.import.id);
+          expect(view.plan).toBeUndefined();
+          expect(view.prepared?.mapping).toBeUndefined();
+          expect(view.prepared?.file).toMatchObject({
+            state: "stopped",
+            otherSeparator: false,
+            readAgain: false,
+            summary: undefined,
+            letters: undefined,
+            advice: {
+              happened: "This file has more than 4 rows below the header row.",
+              nextStep:
+                "Split the list into smaller files without splitting up households.",
+            },
+          });
+          await expect(
+            s.queries.readFileStart(s.caller(), {
+              ...previewOf(sent.import),
+              expectedRevision: view.revision,
+            }),
+          ).resolves.toMatchObject({
+            outcome: "refused",
+            code: "rows_exceeded",
+          });
+          await expect(confirmHeader(s, sent.import, 1)).resolves.toMatchObject(
+            { outcome: "refused" },
+          );
+        },
+      );
 
       it("shows the first rows of a file with a very wide header", async () => {
         const s = stage(world);
