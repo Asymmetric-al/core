@@ -1,7 +1,7 @@
 -- AL-2569. Choose a person from a checked row and explain a stopped filing.
 -- Recovery. A second run stops at ADD COLUMN (42701). After commit this returns true:
 -- SELECT EXISTS (SELECT FROM pg_catalog.pg_attribute WHERE attrelid = 'public.imports_migration_imports'::regclass AND attname = 'filing_stopped' AND NOT attisdropped);
--- Down: rollback_20270357366645_al2569_review_and_filing.sql before recording choices or a lost right.
+-- Down: rollback_20270357366648_al2569_review_and_filing.sql before recording choices or a lost right.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

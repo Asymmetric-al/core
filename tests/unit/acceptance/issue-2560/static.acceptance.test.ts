@@ -15,7 +15,7 @@ import {
 import { expectRealstackStep } from "../shared/realstack-step";
 import { checked, columnsStage, named, preparedOf, TEMPLATE } from "./harness";
 
-const NAME = "20270357366640_al2560_columns_step.sql";
+const NAME = "20270357366641_al2560_columns_step.sql";
 
 const HEAVY_JOB = "20270357366639_al2571_one_heavy_job.sql";
 const CONFIRM = "20270357366638_al2571_confirm_what_was_seen.sql";
