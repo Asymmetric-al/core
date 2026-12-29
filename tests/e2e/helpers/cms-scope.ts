@@ -22,6 +22,7 @@ import { localLogin } from "./cms-local-login";
 import { rawGet } from "./public-release";
 import {
   chooseNamedOrganization,
+  NO_IDLE_CONNECTION,
   webStudioScope,
   writeHeaders,
 } from "./web-studio";
@@ -96,6 +97,7 @@ export async function signInToStudio(page: Page, person: Person) {
   expect((await response).status()).toBe(200);
 
   const session = await page.request.get(`${adminBaseURL}/api/auth/session`, {
+    headers: NO_IDLE_CONNECTION,
     maxRedirects: 0,
   });
 
@@ -143,6 +145,7 @@ export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
     params.set("where[id][in]", allSites.map((site) => site[key]).join(","));
 
     const response = await page.request.get(`${api}/${collection}?${params}`, {
+      headers: NO_IDLE_CONNECTION,
       maxRedirects: 0,
     });
 
@@ -171,6 +174,7 @@ export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
     });
 
     const response = await page.request.get(`${api}/pages?${params}`, {
+      headers: NO_IDLE_CONNECTION,
       maxRedirects: 0,
     });
 
@@ -402,7 +406,7 @@ function requestPublish(
   versionUpdatedAt: string,
 ) {
   return page.request.post(publish, {
-    headers,
+    headers: { ...headers, ...NO_IDLE_CONNECTION },
     maxRedirects: 0,
     data: {
       siteId: site.siteId,
@@ -416,7 +420,7 @@ function requestPublish(
 export async function publishInitial(page: Page, site: Site) {
   const current = await page.request.get(
     `${api}/pages/${site.pageId}?draft=true&depth=0`,
-    { maxRedirects: 0 },
+    { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
   );
 
   expect(current.status()).toBe(200);
@@ -633,6 +637,7 @@ export async function expectSameAbsence(
   ] as const) {
     const open = (page: Page, docId: string) =>
       page.request.get(`${api}/${collection}/${docId}?draft=true&depth=0`, {
+        headers: NO_IDLE_CONNECTION,
         maxRedirects: 0,
       });
 
@@ -648,7 +653,7 @@ export async function expectSameAbsence(
   const search = (page: Page, summary: string) =>
     page.request.get(
       `${api}/pages?draft=true&depth=0&where[summary][equals]=${summary}`,
-      { maxRedirects: 0 },
+      { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
     );
 
   const found = await search(owner, site.marker);
@@ -823,7 +828,7 @@ export async function expectStaleTabRefused(
     `${api}/pages/${site.pageId}?autosave=true&depth=0&draft=true`,
     {
       data: { title },
-      headers: staleHeaders,
+      headers: { ...staleHeaders, ...NO_IDLE_CONNECTION },
       maxRedirects: 0,
     },
   );
@@ -878,7 +883,7 @@ export async function expectNoCarryOver(
 
   const preferences = await page.request.get(
     `${api}/payload-preferences?limit=100&depth=0`,
-    { maxRedirects: 0 },
+    { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
   );
 
   expect(preferences.status()).toBe(200);
@@ -943,7 +948,7 @@ export async function revokeForSave(page: Page, site: Site) {
 
   const opened = await page.request.get(
     `${api}/pages/${site.pageId}?draft=true&depth=0`,
-    { maxRedirects: 0 },
+    { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },
   );
 
   expect(opened.status()).toBe(200);
@@ -969,7 +974,7 @@ export async function revokeForSave(page: Page, site: Site) {
   const save = (id: string) =>
     page.request.patch(`${api}/pages/${id}?autosave=true&depth=0&draft=true`, {
       data: { title },
-      headers,
+      headers: { ...headers, ...NO_IDLE_CONNECTION },
       maxRedirects: 0,
     });
 
@@ -1011,7 +1016,7 @@ export async function revokeForSave(page: Page, site: Site) {
 
     const readRefused = await page.request.get(
       `${api}/pages/${site.pageId}?draft=true&depth=0`,
-      { headers, maxRedirects: 0 },
+      { headers: { ...headers, ...NO_IDLE_CONNECTION }, maxRedirects: 0 },
     );
 
     expect(readRefused.headers()["x-asym-web-studio-refusal"]).toBe(
