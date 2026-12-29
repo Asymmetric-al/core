@@ -3,7 +3,7 @@
 -- authenticated-only RESTRICTIVE policy on public.donor_merge_candidates.
 -- Locks. public.donor_merge_candidates is a small child table; the new partial
 -- index covers the open keyset order without rewriting existing rows.
--- Recovery. A second run stops at CREATE FUNCTION private.crm_visible_duplicate_pair
+-- Recovery. A second run stops at CREATE FUNCTION private.crm_person_state_for_party
 -- (42723). This file committed if true:
 --   SELECT pg_catalog.to_regprocedure('public.crm_duplicate_pair(uuid,uuid)') IS NOT NULL
 --      AND EXISTS (
@@ -16,6 +16,46 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
+
+-- Both callers check the tenant before reading this state. Keep the search
+-- command's entry guard while letting the staff readers stay read-only.
+CREATE FUNCTION private.crm_person_state_for_party(p_tenant_id uuid, p_party_id uuid)
+RETURNS text
+LANGUAGE sql STABLE SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT CASE
+           WHEN EXISTS (
+             SELECT FROM public.donor_merge_redirects AS m
+              WHERE m.tenant_id = p_tenant_id AND m.merged_donor_id = d.id
+           ) THEN 'merged'
+           WHEN p.import_archived_at IS NOT NULL OR d.status = 'archived' THEN 'archived'
+           ELSE 'present'
+         END
+    FROM public.parties AS p
+    LEFT JOIN public.donors AS d ON d.tenant_id = p.tenant_id AND d.party_id = p.id
+   WHERE p.tenant_id = p_tenant_id
+     AND p.id = p_party_id;
+$$;
+REVOKE ALL ON FUNCTION private.crm_person_state_for_party(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.crm_person_state(p_tenant_id uuid, p_party_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF (NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::uuid = p_tenant_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'crm_person_state: the transaction did not enter this organization'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN private.crm_person_state_for_party(p_tenant_id, p_party_id);
+END;
+$$;
 
 -- A pair is visible only when it is open, the caller can read both original and
 -- both surviving donors, none of them is protected, and the survivors are distinct
@@ -42,8 +82,6 @@ DECLARE
   v_party uuid;
   v_next uuid;
   v_seen uuid[];
-  v_before text;
-  v_both_present boolean;
 BEGIN
   IF p_tenant_id IS NULL
      OR p_status IS DISTINCT FROM 'open'
@@ -109,18 +147,13 @@ BEGIN
     RETURN;
   END IF;
 
-  -- The selected staff assignment was checked above. Use the scan's
-  -- person-state reader for the two survivors after following redirects.
-  v_before := pg_catalog.current_setting('app.current_tenant_id', true);
-  PERFORM tenant_guard.enter(p_tenant_id);
-  SELECT pg_catalog.count(*) = 2 INTO v_both_present
-    FROM public.parties AS p
-   WHERE p.tenant_id = p_tenant_id AND p.id IN (left_party_id, right_party_id)
-     AND p.merged_into_party_id IS NULL AND p.lifecycle_status <> 'archived'
-     AND private.crm_person_state(p_tenant_id, p.id) = 'present';
-  PERFORM pg_catalog.set_config('app.current_tenant_id', COALESCE(v_before, ''), true);
-
-  IF v_both_present THEN
+  IF 2 = (
+    SELECT pg_catalog.count(*)
+      FROM public.parties AS p
+     WHERE p.tenant_id = p_tenant_id AND p.id IN (left_party_id, right_party_id)
+       AND p.merged_into_party_id IS NULL AND p.lifecycle_status <> 'archived'
+       AND private.crm_person_state_for_party(p_tenant_id, p.id) = 'present'
+  ) THEN
     RETURN NEXT;
   END IF;
 END;

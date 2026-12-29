@@ -660,12 +660,28 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
                 ) as roles
            from pg_proc p
            join pg_namespace n on n.oid = p.pronamespace
-          where (n.nspname = 'private' and p.proname = 'crm_visible_duplicate_pair')
+          where (n.nspname = 'private' and p.proname in ('crm_person_state', 'crm_person_state_for_party', 'crm_visible_duplicate_pair'))
              or (n.nspname = 'public' and p.proname in ('crm_duplicate_pair_visible', 'crm_duplicate_pairs', 'crm_duplicate_pair'))
           order by 1`,
       );
 
       expect(rows).toEqual([
+        {
+          name: "private.crm_person_state",
+          prosecdef: true,
+          provolatile: "s",
+          owner: "postgres",
+          pinned: true,
+          roles: ["tenant_guard"],
+        },
+        {
+          name: "private.crm_person_state_for_party",
+          prosecdef: false,
+          provolatile: "s",
+          owner: "postgres",
+          pinned: true,
+          roles: [],
+        },
         {
           name: "private.crm_visible_duplicate_pair",
           prosecdef: false,
