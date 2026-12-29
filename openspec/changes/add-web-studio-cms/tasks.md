@@ -319,7 +319,8 @@ generation compiler and head in 2.5 and 2.6 are the later target.
       migrations, Tenant/access/editor/public/a11y/capacity/backup/recovery
       proof and requalification triggers.
   - [x] 9.6.1 At implementation start, bind the packages, lock entries, patch,
-        runtime, generated files, migrations and local qualification result in
+        runtime, import map, types digest, migrations and local qualification
+        result in
         `docs/cms/payload-cohort-qualification.json` (AL-1341). Release-freeze
         evidence and production approval remain open under #1362.
 - [ ] 9.7 Prove exact nonproduction/disposable scope and perform the D35 read-

@@ -97,6 +97,10 @@ function postgresImage() {
   return job?.match(image)?.[1] ?? "";
 }
 
+function patchKey(file) {
+  return path.basename(file, ".patch").replace(/%2f|\+/iu, "/");
+}
+
 export function readPayloadCohort() {
   const paths = ["*package.json", "*.patch"];
   const args = ["ls-files", "-coz", "--exclude-standard", "--", ...paths];
@@ -113,7 +117,7 @@ export function readPayloadCohort() {
 
     if (name === "package.json") {
       manifests[file] = JSON.parse(read(file));
-    } else if (/^(@payloadcms%2f|payload@).*\.patch$/iu.test(name)) {
+    } else if (SELECTOR.test(patchKey(file))) {
       patchFiles[file] = sha256(read(file));
     }
   }
@@ -219,9 +223,7 @@ function patchProblem({ lock, patchFiles, record }, files, version, names) {
       return `Payload patch ${key} targets a different version, retarget it to a locked package.`;
     }
 
-    const name = path.basename(file).replace(/%2f/iu, "/");
-
-    if (!patchFiles[file] || name !== `${key}.patch`) {
+    if (!patchFiles[file] || patchKey(file) !== key) {
       return `Restore the patch file for ${key} or update its registration.`;
     }
 

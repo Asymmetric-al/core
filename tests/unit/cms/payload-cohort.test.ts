@@ -255,6 +255,19 @@ describe("Payload at implementation start", () => {
     expect(problemsWhenWriting(repo)).toContain("unregistered patch");
   });
 
+  it.each(["%2F", "%2f", "+"])(
+    "recognizes %s in a scoped patch name",
+    (separator) => {
+      const repo = structuredClone(repository);
+      const key = `@payloadcms/drizzle@${version}`;
+      const file = `patches/@payloadcms${separator}drizzle@${version}.patch`;
+      repo.patchFiles = { [file]: "digest" };
+      required(repo.manifests[root]?.patchedDependencies)[key] = file;
+      required(repo.lock.patchedDependencies)[key] = file;
+      expect(problemsWhenWriting(repo)).toBe("");
+    },
+  );
+
   it("checks the registry integrity before refreshing lock evidence", () => {
     const repo = structuredClone(repository);
     required(repo.lock.packages[ui])[3] = "changed";
@@ -324,6 +337,14 @@ describe("renewing only local evidence", () => {
     ]);
   });
 
+  it("ignores and preserves additional input fields on renewal", () => {
+    const repo = structuredClone(repository);
+    fields(repo, "inputs").extra = "preserve";
+    expect(inspectPayloadCohort(repo, { release: true }).problems).toEqual([]);
+    const renewed = inspectPayloadCohort(repo, { write: true });
+    expect(renewed.record.inputs).toMatchObject({ extra: "preserve" });
+  });
+
   it("preserves reviewed evidence when refreshing the map", () => {
     const repo = { ...repository, importMapSha256: "changed" };
     const renewed = inspectPayloadCohort(repo, { write: true });
@@ -333,6 +354,7 @@ describe("renewing only local evidence", () => {
     expect(record.patchReview).toEqual(repository.record.patchReview);
     expect(record.npm).toEqual(repository.record.npm);
     expect(record.qualification).toEqual(repository.record.qualification);
+    expect(record.advisories).toEqual(repository.record.advisories);
     expect(
       inspectPayloadCohort({ ...repo, record }, { release: true }).problems,
     ).toEqual([]);
