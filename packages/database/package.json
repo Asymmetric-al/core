@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./supabase/anonymous": {
+      "types": "./supabase/anonymous.ts",
+      "default": "./supabase/anonymous.ts"
+    },
     "./supabase/server": {
       "types": "./supabase/server.ts",
       "default": "./supabase/server.ts"
@@ -190,6 +194,7 @@
     "@tanstack/react-table": "9.3.1",
     "next": "16.5.0",
     "react": "19.3.1",
+    "server-only": "0.0.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
