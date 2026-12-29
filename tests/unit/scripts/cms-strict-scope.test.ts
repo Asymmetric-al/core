@@ -411,6 +411,7 @@ type ReportedCase = {
   project: string;
   status: string;
   reloads?: number;
+  skippedStep?: boolean;
 };
 
 function recordWithReporter(
@@ -445,6 +446,14 @@ function recordWithReporter(
         },
         {
           status: item.status,
+          steps: item.skippedStep
+            ? [
+                {
+                  annotations: [],
+                  steps: [{ annotations: [{ type: "skip" }], steps: [] }],
+                },
+              ]
+            : [],
           annotations: Array.from({ length: item.reloads ?? 0 }, () => ({
             type: "reload",
             description: "unhydrated",
@@ -620,6 +629,14 @@ test("runStrictCases prints second loads on success and fails closed on missing,
   ).toThrow("crashed");
 
   for (const [label, expectedError, mutate] of [
+    [
+      "skipped step in a passing case",
+      "was skipped",
+      (rows: typeof allPassed) =>
+        rows.map((row) =>
+          row.file === scopeFile ? { ...row, skippedStep: true } : row,
+        ),
+    ],
     [
       "skipped",
       "was skipped",

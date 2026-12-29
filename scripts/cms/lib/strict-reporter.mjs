@@ -4,6 +4,14 @@ import path from "node:path";
 export const happyFile = "cms-local-happy-path.spec.ts";
 export const scopeFile = "cms-scope.local.spec.ts";
 
+function hasSkippedStep(steps) {
+  return steps.some(
+    (step) =>
+      step.annotations.some((annotation) => annotation.type === "skip") ||
+      hasSkippedStep(step.steps),
+  );
+}
+
 export default class StrictCmsReporter {
   results = [];
 
@@ -21,7 +29,10 @@ export default class StrictCmsReporter {
         file,
         title: test.title,
         project: test.parent.project()?.name,
-        status: result.status,
+        status:
+          result.status === "passed" && hasSkippedStep(result.steps)
+            ? "skipped"
+            : result.status,
         reloads,
       });
     }
