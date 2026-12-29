@@ -48,6 +48,7 @@ const active: Status = {
   created_at: "2026-12-22T10:00:00Z",
   legal_entities: {},
   reversal: null,
+  addresses: null,
 };
 
 interface Command {
@@ -177,6 +178,46 @@ test.each(commands)(
       },
     });
     expect(JSON.stringify(send.mock.calls)).not.toMatch(/Dana|1050|old-crm/);
+  },
+);
+
+test.each(["confirm", "withdraw"])(
+  "passes %s of an import's addresses to the command and starts no work",
+  async (p_action) => {
+    const command: Command = {
+      method: "confirm_import_addresses",
+      args: { p_batch_id, p_reason, p_action },
+      status: {
+        ...active,
+        addresses: { confirmed_at: "2026-12-24T10:00:00Z", withdrawn_at: null },
+      },
+    };
+
+    rpc.mockResolvedValueOnce({ data: command.status, error: null });
+    const response = await run(command);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(command.status);
+    expect(rpc).toHaveBeenCalledWith("confirm_import_addresses", command.args);
+    await runLater();
+    expect(send).not.toHaveBeenCalled();
+  },
+);
+
+test.each<[string, object]>([
+  ["an unknown action", { p_batch_id, p_reason, p_action: "send" }],
+  ["an empty reason", { p_batch_id, p_reason: " ", p_action: "confirm" }],
+  [
+    "another key",
+    { p_batch_id, p_reason, p_action: "confirm", p_tenant_id: p_batch_id },
+  ],
+])(
+  "refuses a confirmation with %s before the command",
+  async (_label, args) => {
+    const response = await run({ method: "confirm_import_addresses", args });
+
+    expect(response.status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
   },
 );
 

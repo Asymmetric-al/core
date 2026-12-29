@@ -902,7 +902,7 @@ function isConfirmationRead(site: Site): boolean {
   if (
     site.file !== AUTH_LINKS ||
     !site.what.startsWith("the provider's user endpoint") ||
-    !insideFunction(site.node, "loginAwaitsConfirmation")
+    !insideFunction(site.node, "readLogin")
   ) {
     return false;
   }

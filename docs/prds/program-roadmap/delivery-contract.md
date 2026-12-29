@@ -8,6 +8,8 @@ Adopted 2026-09-22; planning and required future acceptance, not executed runtim
 
 #### Before implementation
 
+For fixes and features, use the [OpenSpec decision guide](../../../openspec/project.md#decision-guide) to place the work in the full roadmap. Check downstream needs before choosing what to reuse or build. Keep the agreed capability complete and leave later capabilities with their owners.
+
 Read the phase's current PRD/OpenSpec and accepted owner decisions, relevant tickets and nearest `AGENTS.md`. Classify existing code as a durable pattern, useful precedent, temporary bridge, implementation accident or source conflict before reuse. A familiar route or schema is evidence, not proof that the target behavior is complete. Do not reticket or reopen Phases 1–26 to absorb later scope.
 
 For each consuming capability, record the actual owner/command, exact subject and scope, required version, current permission, input/output meaning, classification, effect identity, failure/unknown behavior, evidence and safe recovery. Proposed module/table/API names are orientation until reconciled with the repository. No missing source is replaced by a locally invented authority or an unlabelled provider fallback.

@@ -1,0 +1,150 @@
+{
+  "stage": "implementation-start",
+  "checkedAt": "2026-12-29T03:54:24+07:00",
+  "decision": "Keep the qualified local pin while the newer beta needs editor and menu migration work. No stable v4 was published.",
+  "residualRiskOwner": "platform owner",
+  "reviewDate": "2027-02-26",
+  "reviewScope": "Implementation start only. Recheck on this date or at release freeze, whichever comes first.",
+  "productionApproval": "open",
+  "releaseFreeze": "#1362 must repeat discovery, prefer supported stable v4 and qualify the exact candidate before the owner decides.",
+  "open": "Production approval, prerelease expiry, tenant and privacy review, editor and public journeys, accessibility, capacity, cost, backup, restore and recovery.",
+  "requalifyWhen": "The cohort, patch, runtime, generated files, schema, migrations or release candidate changes.",
+  "inputs": {
+    "version": "4.0.0-beta.9",
+    "channel": "beta",
+    "directPackages": [
+      "@payloadcms/db-postgres",
+      "@payloadcms/email-resend",
+      "@payloadcms/next",
+      "@payloadcms/richtext-lexical",
+      "@payloadcms/ui",
+      "payload"
+    ],
+    "lockedPackages": [
+      "@payloadcms/db-postgres",
+      "@payloadcms/drizzle",
+      "@payloadcms/email-resend",
+      "@payloadcms/graphql",
+      "@payloadcms/next",
+      "@payloadcms/richtext-lexical",
+      "@payloadcms/translations",
+      "@payloadcms/ui",
+      "payload"
+    ],
+    "lockSha256": "d4a9028cb58f7dae1c634adc93cfde5afca6569742aee1bb6557fda73062f656",
+    "patches": {
+      "@payloadcms/drizzle@4.0.0-beta.9": {
+        "file": "apps/admin/patches/@payloadcms%2Fdrizzle@4.0.0-beta.9.patch",
+        "sha256": "cc478481007f602f9a2db1ce92a0022ed389974d395ebfef1548e3776479914e"
+      }
+    },
+    "runtime": {
+      "node": "24.22.3",
+      "nodeRange": ">=24.22.3 <25",
+      "bun": "1.5.0",
+      "packageManager": "bun@1.5.0",
+      "next": "16.5.0",
+      "react": "19.3.1",
+      "reactDom": "19.3.1",
+      "postgres": "ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
+    },
+    "importMapSha256": "82a1b41ecc32543000fd49299ffae43ecc980cb34584c4f242c7c97f419bc3a6",
+    "migrations": {
+      "20260515_173042_init_payload_cms.json": "572476112d9c121992c515761cf4d63acacb45ff5ee65ade0a0471161aec1c96",
+      "20260515_173042_init_payload_cms.ts": "75c02a0894fb298ed87094d6a66c6faa4822dafefb9169e0f22fdebe695aa69c",
+      "20261022_002409_payload_v4_sizes_to_variants.json": "4c3695c93841051b89ef7d2c8ff52b59860a92f026cfd9c654ad5bc288e3c9c1",
+      "20261022_002409_payload_v4_sizes_to_variants.ts": "ff2cef8da12eddb735b28d5e120185e5ec966d4b1a2e4ffc3d7cc3423936877a",
+      "20261022_002412_payload_v4_public_beta_metadata.json": "2f2d69451b25474ec6db5bd2c86e3550e0842457b5d18210c138a0f0d6f47fe8",
+      "20261022_002412_payload_v4_public_beta_metadata.ts": "94a8123cad5579f0604f2e9ef7033905f42fe15d196f29f0b21e1fcff57fde08",
+      "20261117_040437_payload_v4_beta_9_upload_state.json": "0efa51243b13f37fd3ec68e76c251aa04196fe612865e5c27a43eec10e2e8133",
+      "20261117_040437_payload_v4_beta_9_upload_state.ts": "004602810ad97edc3b09152c5269996e1cf6194ae08e95f19570581d99a6ad38",
+      "20261117_082928_cms_runtime_ledger_read_only.json": "0712ccd9bd0c5d9c17e0fe51f60df1813b8110a21c6ff94c93e895900c528c0d",
+      "20261117_082928_cms_runtime_ledger_read_only.ts": "552820dc52c765823f9f723b7920becd04fbd2001dd37112e223bb75463fb75f",
+      "20261125_120829_clean_baseline.json": "d36ad0053fce5055d5fc06f564f3d403c608c63950609dd4f763ed47f2b57b12",
+      "20261125_120829_clean_baseline.ts": "fc2ff1c512371777e237d41ab2873db6ff9c5d13bc76cba094fa2838fd35fff5",
+      "20261228_151623_save_receipts.json": "b6004d335ff5c139c27fe04d342bbb1380290ae83208eae21009f2eeb7436357",
+      "20261228_151623_save_receipts.ts": "f2b394f5c372096c4c4a59510628292c52bcf12dfb44e7dfd7fb77b7b65025d8",
+      "index.ts": "e5e07da8db3978c7199f95160e3d9ea6bb741bf578946583bc714c2173ab4b5e"
+    }
+  },
+  "patchReview": {
+    "@payloadcms/drizzle@4.0.0-beta.9": {
+      "upstreamIssue": "https://github.com/payloadcms/payload/issues/16483",
+      "status": "open",
+      "test": "tests/unit/cms/payload-drizzle-uuid-patch.test.ts",
+      "removeWhen": "An unpatched version accepts our PostgreSQL UUIDs and passes the UUID cases and cms:qualify."
+    }
+  },
+  "npm": {
+    "registry": "https://registry.npmjs.org",
+    "version": "4.0.0-beta.9",
+    "distTags": {
+      "payload-1": "1.15.12",
+      "payload-2": "2.32.3",
+      "internal-debug": "3.81.0-internal-debug.1a0f4d0",
+      "beta": "4.0.0-beta.15",
+      "latest": "3.97.0",
+      "internal": "4.0.0-internal.660afe2",
+      "canary": "4.0.0-canary.20261228"
+    },
+    "stableV4": false,
+    "license": "MIT",
+    "deprecated": false,
+    "tarball": "https://registry.npmjs.org/{package}/-/{unscopedName}-{version}.tgz",
+    "attestations": "Each package lists two registry signatures and SLSA v1 provenance. All nine tarball digests match npm and the provenance subjects, and all nine statements name the GitHub commit below.",
+    "nodeEngines": {
+      "@payloadcms/email-resend": "^24.22.3 || >=26.13.1",
+      "@payloadcms/next": "^24.22.3 || >=26.13.1",
+      "@payloadcms/richtext-lexical": "^24.22.3 || >=26.13.1",
+      "@payloadcms/ui": "^24.22.3 || >=26.13.1",
+      "payload": "^24.22.3 || >=26.13.1"
+    },
+    "publishedAt": {
+      "@payloadcms/db-postgres": "2026-11-13T18:34:25.088Z",
+      "@payloadcms/drizzle": "2026-11-13T18:37:43.732Z",
+      "@payloadcms/email-resend": "2026-11-13T18:34:37.018Z",
+      "@payloadcms/graphql": "2026-11-13T18:34:04.805Z",
+      "@payloadcms/next": "2026-11-13T18:35:15.921Z",
+      "@payloadcms/richtext-lexical": "2026-11-13T18:35:30.763Z",
+      "@payloadcms/translations": "2026-11-13T18:34:20.884Z",
+      "@payloadcms/ui": "2026-11-13T18:37:01.102Z",
+      "payload": "2026-11-13T18:36:36.378Z"
+    },
+    "integrity": {
+      "@payloadcms/db-postgres": "sha512-92uj+Rxf1qM3jurz1rSkstY5TDNSB29Tr4CnUsjCU48Vksk240Q96L0VhUjj7uwC/5XXzoLXrkgZvaKh7f1r+g==",
+      "@payloadcms/drizzle": "sha512-djEa9hHghKjly82ZSuuuoDfs3AZptAoMIMKPYcIZ8O4ZgdfSYHCdJCyKBB40o/IFsJpzm3ev7Cryh4P6s2aTFw==",
+      "@payloadcms/email-resend": "sha512-JxvG0r/zsSiwcHVN2AODIXVfq94TK01VZA4JQCMZ29bzZTvS/zQQHKHw4myWuihdxBE3ERHWwDAWYeupasp28A==",
+      "@payloadcms/graphql": "sha512-0hd1aQbqPLiLCzECyuKv77FjXsM0mFYVQDWWZThkiuZRbbsKtV9N5BRjLWZ/KopjTkhmAR4s3msqeoIbwXtBsg==",
+      "@payloadcms/next": "sha512-zqxsRpVi+Gh70ZPsXwvqBygvv1qkCOcWuZT8eA5RoWpY03u7aTyz/C2SfW06pmEF1VeUgvWvaOeV1ChP7ff4/g==",
+      "@payloadcms/richtext-lexical": "sha512-iYC0654NiC5Xq4CAHxebkcVjebhXwQNMSdrFxsN56MlrvtzeF4DfEvFuBJKDZiMoCC++S8qUA0kyMl0Yy+iYWQ==",
+      "@payloadcms/translations": "sha512-QkRO8TFCs+sV/IEsnPAost1Zfn5TvQeljFD9KmU55gBgx9FSE1F3cPMzKzDFtcNvRgoGMM30zgUhBcC9wH4Hhg==",
+      "@payloadcms/ui": "sha512-YCEc23rSlDcHlNg4O1jjBdLZl6V1yuWwaZIIUgIaH6GdXJ7lmtsQBxm+L2wl8DgEB7MYmHW99VKvcxrG/Tabcg==",
+      "payload": "sha512-bpn8FQpsZJhxtSF672PCI1blIwpc92GHqKDx1NfHNDDANoccSMiKSgwAPeFtRHiElt3lnx28cyVI55Wfge+Mwg=="
+    }
+  },
+  "github": {
+    "release": "https://github.com/payloadcms/payload/releases/tag/v4.0.0-beta.9",
+    "publishedAt": "2026-11-13T18:42:11Z",
+    "commit": "430939a861a5cea0ac0f1c095eb44e6952201d71",
+    "source": "https://github.com/payloadcms/payload/blob/v4.0.0-beta.9/packages/payload/package.json",
+    "migrationGuide": "https://github.com/payloadcms/payload/blob/v4.0.0-beta.9/docs/migration-guide/v4.mdx",
+    "latestBeta": "https://github.com/payloadcms/payload/releases/tag/v4.0.0-beta.15"
+  },
+  "advisories": {
+    "checked": "2026-12-29",
+    "source": "https://github.com/payloadcms/payload/security/advisories",
+    "disposition": "Every published notice for this version was compared with the features and access rules of Web Studio. Nothing is open for the features in use.",
+    "readAgain": "Before an upgrade, before turning on a feature that tests/unit/cms/payload-configuration-contract.test.ts keeps switched off, and at the release freeze."
+  },
+  "qualification": {
+    "version": "4.0.0-beta.9",
+    "date": "2026-12-29",
+    "command": "bun run cms:qualify -- --database=payload_qualification --transaction-pooler",
+    "database": "Disposable local PostgreSQL with PgBouncer 1.26.2",
+    "passed": 24,
+    "failed": 0,
+    "skipped": 0,
+    "generated": "Frozen install, unchanged import map and two identical generations of the types.",
+    "typesSha256": "c966ebeac5a5bf57cd72b3d6a9bbc020b7ff337c8c33548a3f9aaf02d2998715"
+  }
+}
