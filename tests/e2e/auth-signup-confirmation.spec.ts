@@ -248,6 +248,9 @@ test("AL-2671 FR-114: a giver without an account finishes it with one mailed lin
     ).toBeVisible();
     await page.getByLabel("Password").fill("one link is enough");
     await page.getByRole("button", { name: "Create account" }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: /^Welcome back/ }),
+    ).toBeVisible();
     await expect(page).toHaveURL(`${origin}/donor-dashboard`);
     await expect(
       ownerIds(
