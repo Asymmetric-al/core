@@ -18,6 +18,7 @@ import { NuqsTestingAdapter } from "../../../../../apps/admin/node_modules/nuqs/
 import type { OnUrlUpdateFunction } from "../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import CrmLoading from "../../../../../apps/admin/app/(app)/crm/loading";
+import { buildCrmLinks } from "../../../../../apps/admin/features/support-hub/components/detail/conversation-crm-links";
 import {
   partyRow,
   partyQuery,
@@ -516,6 +517,45 @@ const choices = {
 };
 
 const switcher = () => screen.getByRole("button", { name: /List views/ });
+
+test("Find in CRM finds an archived person even with an active personal default", async () => {
+  const email = "ada+contact@example.org";
+
+  const address = new URL(
+    buildCrmLinks(null, email)[0]?.href ?? "",
+    location.origin,
+  );
+
+  const archived = { ...partyRow, email, lifecycleStatus: "archived" };
+  show(
+    [],
+    address.search,
+    "all",
+    async (params) =>
+      Response.json({
+        rows:
+          params.get("q") === email && params.get("filter") === '{"and":[]}'
+            ? [archived]
+            : [],
+        hasMore: false,
+        nextCursor: null,
+        limit: 50,
+      }),
+    undefined,
+    async () =>
+      Response.json({
+        ...choices,
+        tableId: "crm.records",
+        views: [
+          { ...builtIn, name: "Active records" },
+          { ...privateView, definition: builtIn.definition },
+        ],
+      }),
+  );
+  await screen.findByRole("button", { name: /List views/ });
+  await expect(screen.findByText(archived.displayName)).resolves.toBeTruthy();
+  expect(screen.getByRole("searchbox")).toHaveProperty("value", email);
+});
 
 test("applies only the caller's default within the church scope, including order and columns", async () => {
   const request = show(
