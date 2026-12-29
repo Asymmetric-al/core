@@ -3,6 +3,7 @@ import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announ
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useId, useEffect, useRef, useState } from "react";
 
+import { displayFileName } from "./display-file-name";
 import { FileLetters, FileSummary } from "./file-summary";
 import { HeaderRow } from "./header-row";
 import { confirmLetters, readFileAgain } from "./import-api";
@@ -14,7 +15,13 @@ import type { PreparedFile, PreparedStepProps } from "./step-props";
 
 const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-function FileName({ name, visible }: { name: string; visible: boolean }) {
+function FileName({
+  name: rawName,
+  visible,
+}: {
+  name: string;
+  visible: boolean;
+}) {
   const [full, setFull] = useState(false);
   const id = useId();
 
@@ -22,23 +29,14 @@ function FileName({ name, visible }: { name: string; visible: boolean }) {
     return FILE_WORDS.hiddenName;
   }
 
+  const name = displayFileName(rawName);
   const letters = [...segments.segment(name)].map((part) => part.segment);
-  const long = letters.length > 32;
 
-  const foreign =
-    /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(name);
-
-  if (!long && !foreign) {
+  if (letters.length <= 32) {
     return <bdi>{name}</bdi>;
   }
 
-  const suffix = name.slice(name.lastIndexOf("."));
-
-  const prefix = letters
-    .slice(0, long ? 18 : Math.max(0, letters.length - suffix.length - 2))
-    .join("");
-
-  const short = `${prefix}…${suffix}`;
+  const short = `${letters.slice(0, 18).join("")}…${letters.slice(-10).join("")}`;
 
   return (
     <>

@@ -1473,7 +1473,9 @@ describe("#2558 a file that is there", () => {
     });
     await press("Read the file again");
     expect(
-      requests("POST file/read").map(({ body }) => JSON.parse(body)),
+      requests("POST file/read").map(({ body }) =>
+        z.json().parse(JSON.parse(body)),
+      ),
     ).toMatchObject([{ readRevision: 7 }]);
     expect(screen.getByText("Unicode (UTF-8)")).toBeDefined();
     expect(screen.queryByText(OUTCOMES.changed_elsewhere.reason)).toBeNull();
@@ -1566,8 +1568,23 @@ describe("#2558 a file that is there", () => {
     },
   );
 
+  it.each(["名簿.csv", "ก.csv", "Анна.csv"])(
+    "keeps the whole short name %s",
+    async (name) => {
+      view = withFile({ name });
+      await open();
+      expect(screen.getByText(name)).toBeDefined();
+    },
+  );
+
+  it("removes direction marks and line breaks from a file name", async () => {
+    view = withFile({ name: "people\u202Evsc.exe\n.csv" });
+    await open();
+    expect(screen.getByText("peoplevsc.exe.csv")).toBeDefined();
+  });
+
   it.each([
-    "รายชื่อเดือนพฤษภาคม.csv",
+    "รายชื่อเดือนพฤษภาคม-รายชื่อเดือนพฤษภาคม-รายชื่อเดือนพฤษภาคม.csv",
     "people-of-the-spring-conference-in-may-2026.csv",
   ])("shortens %s until the reader asks for the whole name", async (name) => {
     view = withFile({ name });
