@@ -45,7 +45,7 @@ export type FileTransferPort = {
 
 export type FileTransferWords = {
   progressLabel: string;
-  resume: string;
+  resume: (cause: unknown) => string | null;
   moving: (progress: FileTransferProgress) => string;
   disconnected: (progress: FileTransferProgress) => string;
   reconnected: (progress: FileTransferProgress) => string;
@@ -73,13 +73,17 @@ export type FileDropZoneWords = {
   remove: string;
   chosen: (fileName: string) => string;
   removed: (fileName: string) => string;
-  refused: (refusals: readonly FileRefusal[]) => string;
+  refused: (
+    refusals: readonly FileRefusal[],
+    isAnotherTaken: boolean,
+  ) => string;
 };
 
 type TransferStatus = {
   state: "moving" | "disconnected" | "finished" | "failed";
   progress: FileTransferProgress;
   text: string;
+  resume: string | null;
 };
 
 type Attempt = {
@@ -148,8 +152,12 @@ function useFileTransfer(
     const isCurrent = () =>
       attempt.current === running && !running.controller.signal.aborted;
 
-    const show = (state: TransferStatus["state"], text: string) => {
-      setStatus({ state, progress: running.progress, text });
+    const show = (
+      state: TransferStatus["state"],
+      text: string,
+      resume: string | null = null,
+    ) => {
+      setStatus({ state, progress: running.progress, text, resume });
     };
 
     attempt.current = running;
@@ -172,7 +180,7 @@ function useFileTransfer(
           }
         },
         onConnectionLost: () => {
-          if (!isCurrent() || running.disconnected) {
+          if (!isCurrent()) {
             return;
           }
 
@@ -200,7 +208,7 @@ function useFileTransfer(
 
       attempt.current = null;
       const text = words.failed(error);
-      show("failed", text);
+      show("failed", text, words.resume(error));
       announce(text);
     }
   };
@@ -274,18 +282,18 @@ function TransferView({
         />
         <span className="min-w-0 wrap-anywhere">{status.text}</span>
       </p>
-      {status.state === "failed" ? (
+      {status.resume ? (
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          size="multiline"
           className="self-start"
           onClick={() => {
             view.current?.focus();
             onResume();
           }}
         >
-          {words.resume}
+          {status.resume}
         </Button>
       ) : null}
     </div>
@@ -326,6 +334,7 @@ export function FileDropZone({
   const announce = useStatusAnnouncer();
   const { status, start, resume, stop } = useFileTransfer(transfer, announce);
   const [file, setFile] = useState<File | null>(null);
+  const isTaken = useRef(false);
   const [refusal, setRefusal] = useState({ turn: 0, text: "" });
 
   const changeFile = (next: File | null) => {
@@ -357,6 +366,10 @@ export function FileDropZone({
       name={name}
       announcement={() => null}
       onValueChange={([next]) => {
+        isTaken.current = next !== undefined;
+        queueMicrotask(() => {
+          isTaken.current = false;
+        });
         changeFile(next ?? null);
       }}
       onReject={(rejected) => {
@@ -366,6 +379,7 @@ export function FileDropZone({
             fileSize: refused.size,
             reasons,
           })),
+          isTaken.current,
         );
 
         setRefusal(({ turn }) => ({ turn: turn + 1, text }));

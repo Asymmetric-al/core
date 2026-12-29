@@ -43,8 +43,8 @@ const ROLLBACK =
 const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 
 const DISPATCH_MIGRATIONS = [
-  "20270357366592_al3339_inbound_dispatch_order.sql",
-  "20270357366593_al3339_inbound_staff_recovery.sql",
+  "20270357366626_al3339_inbound_dispatch_order.sql",
+  "20270357366627_al3339_inbound_staff_recovery.sql",
 ];
 
 async function rollBackDispatch(db: Client) {

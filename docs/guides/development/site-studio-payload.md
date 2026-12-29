@@ -94,6 +94,8 @@ bun run cms:importmap
 
 `cms:importmap` runs Payload generation and post-processes **every** existing Payload import map under `apps/admin/app/(payload)/` — today `web-studio/importMap.js` and, if present, legacy `admin/importMap.js` — for eslint, typed export, and formatting consistency.
 
+`bunx vitest run tests/unit/cms/payload-generated-files.test.ts` shows whether the committed files still match the configuration. It makes the import map, a migration and the types again in a temporary folder, without a database, and fails when the import map differs, when a collection changed without its migration, or when Web Studio does not compile with the generated types. It runs in the merge queue, and on a pull request that changes what these files are made from.
+
 ### CMS smoke E2E and native shell
 
 `bun run test:e2e:smoke:cms` sets **`CMS_WEB_STUDIO_NATIVE_PAGES=true`** for the Playwright process so native Web Studio assertions in `tests/e2e/cms-web-studio-native.spec.ts` match the intended rollout (native editorial shell on by default).
@@ -244,7 +246,6 @@ Each editorial collection can be disabled independently:
 export CMS_WEB_STUDIO_NATIVE_PAGES=false
 export CMS_WEB_STUDIO_NATIVE_NAVIGATION=false
 export CMS_WEB_STUDIO_NATIVE_MEDIA=false
-bun run cms:importmap
 ```
 
 Then redeploy. Disabled collections fall back to stock Payload list/edit views while the rest of Web Studio remains native.
@@ -253,9 +254,9 @@ This is an **editor UI fallback only**. For a D21-adopted cohort it must not
 change the Public Ministry Surface Authority Head, restore the legacy public
 reader, republish raw Payload documents, or bypass any D1-D20 command.
 
-For import-map-only repairs, prefer `bun run cms:importmap` without
-`NODE_ENV=test` so the command sees `.env.local` and the same plugin/env shape as
-local development.
+The committed import map includes every native view: run `bun run cms:importmap`
+with no `CMS_WEB_STUDIO_NATIVE_*` variable set (and without `NODE_ENV=test` so
+`.env.local` loads as in local development).
 
 For a runtime/schema rollback, follow the [operations runbook's public-v4
 migration boundary](web-studio-runbook.md#public-v4-migration-and-rollback-boundary).

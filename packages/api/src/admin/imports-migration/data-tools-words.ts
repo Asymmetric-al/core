@@ -1,3 +1,8 @@
+export const SIGNED_OUT = {
+  happened: "You're signed out.",
+  nextStep: "Sign in again.",
+} as const;
+
 export const DATA_TOOLS_WORDS = {
   name: "Data Tools",
   sections: "Data Tools sections",

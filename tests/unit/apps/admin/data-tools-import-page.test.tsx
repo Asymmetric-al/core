@@ -31,6 +31,7 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { openUploadScope, readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -70,13 +71,17 @@ const DRAFT: ImportAnswer = {
 
 const WITH_FILE: ImportAnswer = {
   ...DRAFT,
-  prepared: { file: { name: FILE_NAME }, mapping: null, fields: FIELDS },
+  prepared: {
+    file: readFile({ name: FILE_NAME }),
+    mapping: null,
+    fields: FIELDS,
+  },
 };
 
 const WITH_COLUMNS: ImportAnswer = {
   ...DRAFT,
   prepared: {
-    file: { name: FILE_NAME },
+    file: readFile({ name: FILE_NAME }),
     fields: FIELDS,
     mapping: {
       headerRow: 1,
@@ -116,7 +121,15 @@ const refuse = (code: OutcomeCode) => {
 type Reply = () => Response | Promise<Response>;
 
 let replies: Map<string, Reply>;
-let asked: { readonly address: string; readonly body: unknown }[];
+
+let asked: {
+  readonly address: string;
+  readonly body: {
+    readonly query: Readonly<Record<string, string>>;
+    readonly sent: BodyInit | null | undefined;
+  };
+}[];
+
 let spoken: string[];
 let observer: MutationObserver;
 
@@ -168,7 +181,8 @@ const giveFile = async () => {
   await pass();
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  await openUploadScope();
   vi.useFakeTimers();
   replies = new Map();
   asked = [];
@@ -215,7 +229,6 @@ describe("#2557 Hide values on the File step", () => {
     await giveFile();
 
     expect(screen.getByText("File name hidden")).toBeDefined();
-    expect(screen.getByRole("button", { name: "Use this file" })).toBeDefined();
     expect(document.documentElement.outerHTML).not.toContain("Families");
     expect(spoken.join(" ")).not.toContain("Families");
   });
@@ -355,11 +368,10 @@ describe("#2557 the Columns step", () => {
     await pass();
     await press("Choose another file");
     await giveFile();
-    await press("Use this file");
 
-    expect(asked.find(({ address }) => address === "POST file")).toMatchObject({
-      body: { query: { expectedRevision: "4" } },
-    });
+    const started = asked.find(({ address }) => address === "POST file");
+
+    expect(started?.body.sent).toContain('"expectedRevision":4');
   });
 
   it("ties the error to each column without a choice", async () => {
@@ -395,7 +407,7 @@ describe("#2568 where the addresses of a file come from", () => {
   } => ({
     ...DRAFT,
     prepared: {
-      file: { name: FILE_NAME },
+      file: readFile({ name: FILE_NAME }),
       fields: [...FIELDS.slice(0, 1), STREET],
       mapping: {
         headerRow: 1,
@@ -569,15 +581,31 @@ describe("#2568 the results of an import that updates people", () => {
 
 describe("#2557 the rows of the file", () => {
   it("offers no row to use before the separator is known", async () => {
-    shows(WITH_FILE);
+    shows({
+      ...WITH_FILE,
+      prepared: {
+        file: readFile({
+          state: "separator_needed",
+          otherSeparator: true,
+          separator: null,
+          summary: null,
+          advice: {
+            happened: OUTCOMES.separator_needed.reason,
+            nextStep: OUTCOMES.separator_needed.nextStep,
+          },
+        }),
+        mapping: null,
+        fields: FIELDS,
+      },
+    });
     showsFile({ separator: null, rows: [] });
     await open();
 
     expect(
-      screen.getByText(
+      screen.getAllByText(
         "We couldn't tell what separates the values in this file.",
       ),
-    ).toBeDefined();
+    ).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Use this row" })).toBeNull();
     expect(screen.queryByText("This file has no rows to add.")).toBeNull();
   });
@@ -610,7 +638,7 @@ describe("#2557 the rows of the file", () => {
 
     showsFile({ separator: ";", rows: [{ row: 1, cells: ["b"], count: 1 }] });
     await press("Try again");
-    expect(screen.getByRole("radio", { name: "Row 1" })).toBeDefined();
+    expect(screen.getByText("b")).toBeDefined();
     expect(asked.at(-1)).toMatchObject({ body: { query: { separator: ";" } } });
   });
 });

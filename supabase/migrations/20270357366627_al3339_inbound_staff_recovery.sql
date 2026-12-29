@@ -17,12 +17,12 @@
 --  );
 -- Check ends
 -- Grants: docs/security/function-execute-grants/al-3339-inbound-staff-recovery.md.
--- Down: rollback_20270357366593_al3339_inbound_staff_recovery.sql.
+-- Down: rollback_20270357366627_al3339_inbound_staff_recovery.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- The ownership query from 366592. The worker and both staff operations
+-- The ownership query from 366626. The worker and both staff operations
 -- must agree on the dispatch, including while handoff is unacknowledged.
 CREATE FUNCTION tenant_guard.inbound_processing_dispatch(
   p_tenant_id uuid, p_inbound_email_id uuid, p_linked_id uuid

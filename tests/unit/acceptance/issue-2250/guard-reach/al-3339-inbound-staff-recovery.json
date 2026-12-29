@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-3339 (20270357366593_al3339_inbound_staff_recovery.sql) shares the current processing dispatch selection across the existing worker and staff retry commands. The helper uses only the caller's table privileges and is executable only by its owner and the guard."
+    "AL-3339 (20270357366627_al3339_inbound_staff_recovery.sql) shares the current processing dispatch selection across the existing worker and staff retry commands. The helper uses only the caller's table privileges and is executable only by its owner and the guard."
   ],
   "entries": [
     "tenant_guard.inbound_processing_dispatch(uuid,uuid,uuid) EXECUTE"

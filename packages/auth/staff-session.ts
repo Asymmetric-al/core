@@ -22,6 +22,7 @@ import { safeNextParam } from "./demo-login";
 import { isObjectValue, isText } from "./guards";
 import { withinPublicReadDeadline } from "./release-admission";
 import { requestOrigin } from "./request-headers";
+import { isPageLoad, sessionUnavailablePage } from "./session-unavailable-page";
 
 interface Rpc {
   rpc: (
@@ -187,11 +188,13 @@ function loginLocation({ headers, nextUrl }: NextRequest): URL {
   return location;
 }
 
-export function sessionUnavailable(): NextResponse {
-  return NextResponse.json(
-    { code: "SESSION_UNAVAILABLE" },
-    { status: 503, headers: SESSION_CACHE_HEADERS },
-  );
+export function sessionUnavailable(request: NextRequest): NextResponse {
+  return isPageLoad(request)
+    ? sessionUnavailablePage(request)
+    : NextResponse.json(
+        { code: "SESSION_UNAVAILABLE" },
+        { status: 503, headers: SESSION_CACHE_HEADERS },
+      );
 }
 
 async function endedQuietly(
@@ -228,7 +231,7 @@ export async function staffSessionRefusal(
   }
 
   if (decision.state === "unavailable") {
-    return sessionUnavailable();
+    return sessionUnavailable(request);
   }
 
   const response = options.api

@@ -64,8 +64,12 @@ function MoveForm({
 }) {
   const inboxes = useSupportInboxes();
   const detail = useSupportConversation(conversation.id);
+  const [openedDuringRefresh] = useState(detail.isRefreshing);
   const [sourceInboxId] = useState(conversation.inboxId);
   const [confirmedInbox, setConfirmedInbox] = useState<string | null>(null);
+
+  const sourceVerified =
+    detail.isReady && (!openedDuringRefresh || detail.isFetchedAfterMount);
 
   const resolved =
     conversation.status === "resolved" ||
@@ -91,8 +95,9 @@ function MoveForm({
 
   const canMove = (destinationId: string, reason: string) =>
     !move.isPending &&
+    !move.isSuccess &&
     !inboxes.isError &&
-    !detail.isError &&
+    sourceVerified &&
     source?.id === sourceInboxId &&
     destinations.some((inbox) => inbox.id === destinationId) &&
     moveReason.safeParse(reason).success &&
@@ -148,12 +153,32 @@ function MoveForm({
     }
   };
 
+  if (openedDuringRefresh && !sourceVerified && move.isIdle && !held) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>Move to inbox</DialogTitle>
+          <DialogDescription>
+            {detail.isRefreshing
+              ? "Checking the current inbox…"
+              : "Couldn’t verify the current inbox."}
+          </DialogDescription>
+        </DialogHeader>
+        {!detail.isRefreshing && (
+          <Button type="button" variant="outline" onClick={readAgain}>
+            Read again
+          </Button>
+        )}
+      </>
+    );
+  }
+
   const header = (
     <DialogHeader>
       <DialogTitle>Move to inbox</DialogTitle>
       <DialogDescription>
         <span className="wrap-anywhere">
-          {source && !inboxes.isError
+          {sourceVerified && source && !inboxes.isError
             ? `Current inbox: ${source.name} (${source.inboundAddress})`
             : unavailable}
         </span>

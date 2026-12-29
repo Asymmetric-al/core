@@ -47,7 +47,7 @@ const NOT_A_TENANT_READER = new Set([
   "update_own_profile true",
   "record_mail_communication true",
   "crm_duplicate_donors true",
-  "crm_note_author_names true",
+  "crm_note_author_names false",
 ]);
 
 function profilesTenantIdReads(source: string): string[] {
@@ -567,10 +567,10 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(profilesTenantIdReads(String(mailSource))).toEqual([]);
 
       const noteAuthorNamesSrc = await one(
-        "SELECT prosrc FROM pg_proc WHERE oid='authz.crm_note_author_names()'::regprocedure",
+        "SELECT prosrc FROM pg_proc WHERE oid='private.crm_note_author_names(uuid,uuid[])'::regprocedure",
       );
 
-      expect(String(noteAuthorNamesSrc)).toMatch(/\bn\.tenant_id\b/);
+      expect(String(noteAuthorNamesSrc)).toMatch(/\ba\.tenant_id\b/);
       expect(profilesTenantIdReads(String(noteAuthorNamesSrc))).toEqual([]);
 
       const deriveRunSummaryTenantSrc = await one(

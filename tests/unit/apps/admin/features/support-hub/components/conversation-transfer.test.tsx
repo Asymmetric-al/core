@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
+import { useSelectedSupportConversation } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation";
 import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
 import {
@@ -464,6 +465,145 @@ describe("Transfer to Member Care & Seal", () => {
     await act(async () =>
       list.resolve(Response.json({ conversations: [supportConversation] })),
     );
+  });
+});
+
+describe("a transfer whose answer was lost", () => {
+  const input = { conversationId: supportConversation.id };
+
+  function openConversation() {
+    const { client, fetchSupport, staffWrapper } = supportQueries();
+    const write = pendingSupportResponse();
+    const detail = pendingSupportResponse();
+
+    client.setQueryData(keys.conversations, {
+      conversations: [supportConversation, other],
+    });
+    client.setQueryData(detailRead.queryKey, supportConversation);
+    client.setQueryData(keys.messages(input.conversationId), [message]);
+    fetchSupport.mockImplementation(async (path) => {
+      if (path === `${base}/transfer`) {
+        return await write.promise;
+      }
+
+      if (path === base) {
+        return (await detail.promise).clone();
+      }
+
+      return Response.json({ conversations: [other] });
+    });
+
+    const { result, rerender } = renderHook(
+      (open: boolean) => ({
+        list: useSupportConversations(),
+        selected: useSelectedSupportConversation(
+          open ? input.conversationId : null,
+        ),
+        transfer: useTransferSupportConversation(),
+      }),
+      { wrapper: staffWrapper, initialProps: true },
+    );
+
+    const loseAnswer = async () => {
+      await act(async () =>
+        write.resolve(Response.json({ error: "Unavailable" }, { status: 502 })),
+      );
+      await waitFor(() => expect(result.current.list.data).toEqual([other]));
+    };
+
+    return { client, result, rerender, detail, fetchSupport, loseAnswer };
+  }
+
+  it("holds the transfer after the inbox answers until the open conversation refuses the read", async () => {
+    const { result, client, fetchSupport, detail, loseAnswer } =
+      openConversation();
+
+    act(() => result.current.transfer.mutate(input));
+    await waitFor(() => expect(transfers(fetchSupport)).toHaveLength(1));
+    await loseAnswer();
+    expect(result.current.transfer.heldFor(input)).toBe(true);
+
+    await act(async () => detail.resolve(gone()));
+    await waitFor(() =>
+      expect(result.current.selected.detail.isTransferred).toBe(true),
+    );
+    expect(client.getQueryData(detailRead.queryKey)).toBeUndefined();
+    expect(
+      client.getQueryData(keys.messages(input.conversationId)),
+    ).toBeUndefined();
+    await waitFor(() =>
+      expect(result.current.transfer.heldFor(input)).toBe(false),
+    );
+  });
+
+  it("releases the transfer when a refusal clears the open conversation", async () => {
+    const { client, result, detail, loseAnswer } = openConversation();
+
+    act(() => result.current.transfer.mutate(input));
+    await loseAnswer();
+    expect(result.current.transfer.heldFor(input)).toBe(true);
+
+    await act(async () => detail.resolve(denied()));
+    await waitFor(() =>
+      expect(result.current.selected.detail.isError).toBe(true),
+    );
+    expect(client.getQueryData(detailRead.queryKey)).toBeUndefined();
+    await waitFor(() =>
+      expect(result.current.transfer.heldFor(input)).toBe(false),
+    );
+  });
+
+  async function reopenWithPendingRead(answer: Response) {
+    const view = openConversation();
+    const { result, rerender, fetchSupport, loseAnswer } = view;
+    const old = pendingSupportResponse();
+
+    act(() => result.current.transfer.mutate(input));
+    await waitFor(() => expect(transfers(fetchSupport)).toHaveLength(1));
+    rerender(false);
+    fetchSupport.mockImplementationOnce(async () => await old.promise);
+    rerender(true);
+    await waitFor(() => expect(fetchSupport.mock.calls.at(-1)?.[0]).toBe(base));
+    await loseAnswer();
+    await act(async () => old.resolve(answer));
+    await waitFor(() =>
+      expect(
+        fetchSupport.mock.calls.filter(([path]) => path === base),
+      ).toHaveLength(2),
+    );
+
+    return view;
+  }
+
+  it("holds a reopened conversation when a read started before the lost answer refuses access", async () => {
+    const { client, result, detail } = await reopenWithPendingRead(denied());
+
+    expect(client.getQueryData(detailRead.queryKey)).toBeUndefined();
+    expect(result.current.transfer.heldFor(input)).toBe(true);
+
+    await act(async () => detail.resolve(denied()));
+    await waitFor(() =>
+      expect(result.current.transfer.heldFor(input)).toBe(false),
+    );
+    expect(client.getQueryData(detailRead.queryKey)).toBeUndefined();
+  });
+
+  it("does not accept a reopened conversation’s unfinished read from before the lost answer", async () => {
+    const { result, detail } = await reopenWithPendingRead(
+      Response.json({ conversation: supportConversation }),
+    );
+
+    expect(result.current.transfer.heldFor(input)).toBe(true);
+
+    const updated = { ...supportConversation, subject: "Still in Support" };
+
+    await act(async () =>
+      detail.resolve(Response.json({ conversation: updated })),
+    );
+    await waitFor(() =>
+      expect(result.current.transfer.heldFor(input)).toBe(false),
+    );
+    expect(result.current.selected.detail.data?.subject).toBe(updated.subject);
   });
 });
 

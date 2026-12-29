@@ -2305,3 +2305,67 @@ describe("support inbox: Try again across a slow retry", () => {
     expect(focused()?.textContent).toMatch(/^All/);
   });
 });
+
+test.each(["focus", "reconnect"] as const)(
+  "shows a move made during absence even when an earlier detail poll is pending on %s",
+  async (event) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const row = conversation("one", "Receipt question", 0, { messageCount: 0 });
+    initial = { selectedConversationId: row.id };
+    fixture.rows = [row];
+    renderInbox();
+    const path = "/api/admin/support/conversations/one";
+    const old = pendingSupportResponse();
+    const readBefore = vi.fn(() => old.promise);
+    requests.fetchSupport.mockImplementation(async (url, init) =>
+      url === path ? await readBefore() : await answer(url, init),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(readBefore).toHaveBeenCalledOnce();
+
+    if (event === "focus") {
+      focusManager.setFocused(false);
+    } else {
+      fireEvent(window, new Event("offline"));
+    }
+
+    const move = {
+      id: "move-1",
+      conversationId: row.id,
+      source: "Donor care",
+      destination: "Receipts",
+      reason: "Review payment",
+      postedAt: row.lastMessageAt,
+    };
+
+    const moved = { ...row, inboxId: "inbox-2" };
+    fixture.rows = [moved];
+
+    const readAfter = vi.fn(() =>
+      Response.json({ conversation: { ...moved, moves: [move] } }),
+    );
+
+    requests.fetchSupport.mockImplementation(async (url, init) =>
+      url === path ? readAfter() : await answer(url, init),
+    );
+    await act(async () => {
+      if (event === "focus") {
+        focusManager.setFocused(true);
+      } else {
+        fireEvent(window, new Event("online"));
+      }
+    });
+    await act(async () => old.resolve(Response.json({ conversation: row })));
+    await screen.findByText(move.reason);
+    expect(readAfter).toHaveBeenCalledOnce();
+    expect(requests.client.getQueryData(keys.conversations)).toMatchObject({
+      conversations: [{ inboxId: moved.inboxId }],
+    });
+    expect(
+      requests.client.getQueryData(keys.conversation(row.id)),
+    ).toMatchObject({
+      inboxId: moved.inboxId,
+      moves: [move],
+    });
+  },
+);
