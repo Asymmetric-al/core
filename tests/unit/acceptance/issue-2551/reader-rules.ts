@@ -143,10 +143,21 @@ function numberIn(node: ts.Node): number | undefined {
     : undefined;
 }
 
+const isNameLength = (node: ts.Node) =>
+  ts.isVariableDeclaration(node) &&
+  ts.isIdentifier(node.name) &&
+  node.name.text.endsWith("_NAME_LIMIT") &&
+  node.initializer !== undefined &&
+  ts.isNumericLiteral(node.initializer);
+
 const numbersIn = bySource((file, text) => {
   const found = new Set<number>();
 
   const visit = (node: ts.Node) => {
+    if (isNameLength(node)) {
+      return;
+    }
+
     const value = numberIn(node);
 
     if (value !== undefined) {
