@@ -9,8 +9,7 @@ import {
   LIST_WORDS,
   LISTED_KIND_WORDS,
   momentIn,
-  OTHER_OUTCOME_WORDS,
-  OUTCOME_WORDS,
+  resultOf,
   statusLabel,
 } from "./import-list-words";
 import { createImportQueries } from "./import-queries";
@@ -42,6 +41,7 @@ const listedSchema = z.object({
       created_at: z.string(),
       row_count: count.nullable(),
       outcomes: z.record(z.string(), count).nullable(),
+      finished_at: z.string().nullish(),
       reversal_deadline: z.string().nullable(),
     }),
   ),
@@ -60,22 +60,7 @@ const rowOf = (
   startedBy: row.started_by_name ?? LIST_WORDS.noStarterName,
   when: momentIn(row.created_at, timeZone),
   rows: row.row_count,
-  outcomes: [
-    ...OUTCOME_WORDS.flatMap(([code, label]) => {
-      const counted = row.outcomes?.[code];
-
-      return counted === undefined ? [] : [{ code, label, count: counted }];
-    }),
-    ...OTHER_OUTCOME_WORDS.flatMap(([code, label]) => {
-      const counted = row.outcomes?.[code] ?? 0;
-
-      return counted === 0 ? [] : [{ code, label, count: counted }];
-    }),
-  ],
-  reversalDeadline:
-    row.reversal_deadline === null
-      ? null
-      : momentIn(row.reversal_deadline, timeZone),
+  ...resultOf(row, timeZone),
 });
 
 const filtersOf = (

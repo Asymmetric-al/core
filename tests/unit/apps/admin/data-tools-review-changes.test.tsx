@@ -957,11 +957,18 @@ describe("#2561 the results of a finished import", () => {
   it("count the rows it adds, and list the rows it didn't add", async () => {
     server.shows(
       importWith(
-        { new: 2, fill_in: 1, no_change: 1, held: 1200 },
+        { new: 2, left_out: 1, no_change: 1, held: 1200 },
         {
           status: { code: "needs_attention", label: "Needs attention" },
           confirmed: true,
           outcomes: { ...NO_OUTCOMES, written: 2, notWritten: 0 },
+          summary: [
+            { code: "added", label: "Added", count: 2 },
+            { code: "not_added", label: "Not added", count: 0 },
+            { code: "no_change", label: "No change", count: 1 },
+            { code: "left_out", label: "Left out", count: 1 },
+            { code: "held", label: "Held for review", count: 1200 },
+          ],
         },
       ),
     );
@@ -982,9 +989,9 @@ describe("#2561 the results of a finished import", () => {
       within(others)
         .getAllByRole("listitem")
         .map(({ textContent }) => textContent),
-    ).toEqual(["Will be filled in1", "No change1", "Held for review1,200"]);
-    expect(screen.getByLabelText("Results").textContent).toContain(
-      "Still to do0",
+    ).toEqual(["No change1", "Left out1", "Held for review1,200"]);
+    expect(screen.getByLabelText("Results").textContent).not.toContain(
+      "Still to do",
     );
   });
 

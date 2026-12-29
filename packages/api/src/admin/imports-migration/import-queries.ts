@@ -32,6 +32,7 @@ import type {
   MadeDecision,
   ReviewCaller,
 } from "./import-commands";
+import { resultOf } from "./import-list-words";
 import { createFileRecords } from "./import-file-records";
 import type { FileSheet, StoredFile } from "./import-file-records";
 import { holdsSheets, openCleanFile, readFileStart } from "./import-files";
@@ -407,6 +408,9 @@ export interface ImportView {
     readonly label: string;
     readonly rows: number;
   }[];
+  readonly summary: ReturnType<typeof resultOf>["outcomes"];
+  readonly finishedAt: string | null;
+  readonly reversalDeadline: string | null;
   readonly outcomes: {
     readonly written: number;
     readonly notWritten: number;
@@ -785,11 +789,6 @@ function fileView(
         : { samples: file.samples ?? [] },
   };
 }
-
-const keptRows = ({ plan, keptOutcomes }: ImportRecord): number =>
-  plan === undefined
-    ? 0
-    : plan.groups.kept - (plan.updates - plan.groups.fill_in) + keptOutcomes;
 
 const shownStatus = ({ status, plan }: ImportRecord): ImportRecord["status"] =>
   status === "ready_to_review" && plan === undefined ? "checking_file" : status;
@@ -1937,6 +1936,11 @@ export function createImportQueries({
       return filing;
     }
 
+    const results = resultOf(
+      { ...found, finished_at: record.endedAt },
+      found.time_zone,
+    );
+
     const prepared = prepares
       ? {
           ...(await preparedFor(subject, record, mapping)),
@@ -1973,13 +1977,20 @@ export function createImportQueries({
               label: GROUP_WORDS[group],
               rows: plan.groups[group],
             })),
+      summary: results.outcomes,
+      finishedAt: results.finishedAt,
+      reversalDeadline: results.reversalDeadline,
       outcomes: {
-        written: record.written,
-        notWritten: record.notWritten,
-        filledIn: record.filledIn,
-        notFilledIn: record.notFilledIn,
+        written: found.outcomes?.added ?? 0,
+        notWritten: found.outcomes?.not_added ?? 0,
+        filledIn: found.outcomes?.filled_in ?? 0,
+        notFilledIn: found.outcomes?.not_filled_in ?? 0,
         kept: record.keptOutcomes,
-        allKept: keptRows(record),
+        allKept:
+          found.outcomes?.kept ??
+          (plan === undefined
+            ? 0
+            : plan.groups.kept - (plan.updates - plan.groups.fill_in)),
       },
       whatChanged: changedIn(record),
       confirm: start?.confirm,

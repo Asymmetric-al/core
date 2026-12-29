@@ -201,9 +201,65 @@ interface Row extends PlannedImport {
   readonly started_at: string | null;
   readonly finished_at: string | null;
   readonly handed_out_to: number;
+  readonly no_result_count: number;
   readonly look_up_requested: boolean;
   readonly part_saved: boolean;
 }
+
+const savedPart = (stored: Stored) =>
+  [...stored.outcomes.values()].some(
+    ({ outcome, reason_code: reason }) =>
+      outcome === "not_filled_in" &&
+      (reason === "restriction_partly_saved" || reason === "row_unfinished"),
+  );
+
+const summaryOf = (stored: Stored) => {
+  const { row } = stored;
+
+  const open =
+    (row.new_count ?? 0) +
+    (row.update_count ?? 0) -
+    row.written_count -
+    row.not_written_count -
+    row.filled_in_count -
+    row.not_filled_in_count -
+    row.kept_outcome_count;
+
+  const finished = row.finished_at !== null;
+
+  const saved =
+    row.part_saved ||
+    savedPart(stored) ||
+    row.written_count + row.filled_in_count + row.kept_saved_count > 0;
+
+  return {
+    finished_at: row.finished_at,
+    reversal_deadline:
+      row.finished_at && saved
+        ? new Date(Date.parse(row.finished_at) + 30 * 86_400_000).toISOString()
+        : null,
+    outcomes:
+      row.confirmed_at === null
+        ? null
+        : {
+            added: row.written_count,
+            not_added: row.not_written_count,
+            filled_in: row.filled_in_count,
+            not_filled_in: row.not_filled_in_count,
+            kept:
+              (row.kept_count ?? 0) -
+              (row.update_count ?? 0) +
+              (row.fill_in_count ?? 0) +
+              row.kept_outcome_count,
+            left_out: row.left_out_count ?? 0,
+            no_change: row.no_change_count ?? 0,
+            held: row.held_count ?? 0,
+            waiting: finished ? 0 : open,
+            no_result: row.no_result_count,
+            not_reached: finished ? open - row.no_result_count : 0,
+          },
+  };
+};
 
 interface Stored extends Reviewed {
   failedStartToken?: number;
@@ -478,7 +534,7 @@ export function memoryWorld(
     );
   };
 
-  const hasUnknownRows = async ({
+  const unknownCount = async ({
     row,
     plans,
     outcomes,
@@ -487,15 +543,18 @@ export function memoryWorld(
     const size = (await chunkSizeOf(row.id)) ?? 0;
     const planned = plans.get(row.plan_revision ?? 0)?.rows.values() ?? [];
 
-    return [...planned].some(
+    return [...planned].filter(
       (staged) =>
         isToWrite(staged) &&
         !omittedRows.has(staged.content.ordinal) &&
         staged.position <= row.handed_out_to &&
         staged.position > row.handed_out_to - size &&
         !outcomes.has(staged.content.ordinal),
-    );
+    ).length;
   };
+
+  const hasUnknownRows = async (stored: Stored) =>
+    (await unknownCount(stored)) > 0;
 
   const oldestWaiting = (tenant: string) =>
     turns.find(
@@ -627,14 +686,7 @@ export function memoryWorld(
     handedOutTo = stored.row.handed_out_to,
     wrotePart = false,
   ) => {
-    const partSaved =
-      wrotePart ||
-      [...stored.outcomes.values()].some(
-        ({ outcome, reason_code: reason }) =>
-          outcome === "not_filled_in" &&
-          (reason === "restriction_partly_saved" ||
-            reason === "row_unfinished"),
-      );
+    const partSaved = wrotePart || savedPart(stored);
 
     stored.row = {
       ...stored.row,
@@ -642,6 +694,10 @@ export function memoryWorld(
       part_saved: partSaved,
       importing_stopped: code,
       handed_out_to: handedOutTo,
+      no_result_count:
+        code === "write_not_confirmed" || wrotePart
+          ? await unknownCount(stored)
+          : 0,
       finished_at: new Date().toISOString(),
       revision: stored.row.revision + 1,
     };
@@ -2229,6 +2285,7 @@ export function memoryWorld(
       return {
         outcome: "found",
         import: { ...row },
+        ...summaryOf(stored),
         time_zone: "Asia/Bangkok",
         stopped_for:
           row.importing_stopped === "authority_lost" ? "Grace Field" : null,
@@ -2287,6 +2344,34 @@ export function memoryWorld(
     const tenant = text.parse(args.p_tenant_id);
     const operation = text.safeParse(args.p_operation_id).data ?? "";
 
+    if (name === "read_data_imports") {
+      const listed = [...imports.values()].filter(
+        ({ row }) => row.tenant_id === tenant,
+      );
+
+      return {
+        outcome: "found",
+        tenant_id: tenant,
+        time_zone: "Asia/Bangkok",
+        any: listed.length > 0,
+        total: listed.length,
+        page: 1,
+        kinds: ["people_import"],
+        statuses: [],
+        people: [],
+        imports: listed.map((entry) => ({
+          id: entry.row.id,
+          kind: entry.row.kind,
+          name: entry.row.name,
+          status: entry.row.status,
+          started_by_name: null,
+          created_at: "2026-11-04T03:42:00Z",
+          row_count: entry.row.row_count,
+          ...summaryOf(entry),
+        })),
+      };
+    }
+
     if (name === "start_data_import") {
       const kind = text.parse(args.p_kind);
 
@@ -2328,6 +2413,7 @@ export function memoryWorld(
           started_at: null,
           finished_at: null,
           handed_out_to: 0,
+          no_result_count: 0,
           look_up_requested: false,
           part_saved: false,
         },

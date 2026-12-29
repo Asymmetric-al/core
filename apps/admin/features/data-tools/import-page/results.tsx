@@ -4,6 +4,7 @@ import {
   RESULT_WORDS,
   REVIEW_WORDS,
   rowsFinished,
+  reversalUntil,
 } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
@@ -143,7 +144,11 @@ function OutcomeRows({
   );
 }
 
-function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
+function OtherRows({
+  groups,
+}: {
+  groups: NonNullable<ImportAnswer["summary"]>;
+}) {
   const id = useId();
 
   if (groups.length === 0) {
@@ -156,10 +161,12 @@ function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
         {RESULT_WORDS.others}
       </h4>
       <ul className="flex max-w-md flex-col divide-y text-sm">
-        {groups.map(({ group, label, rows }) => (
-          <li key={group} className="flex justify-between gap-4 py-2">
+        {groups.map(({ code, label, count }) => (
+          <li key={code} className="flex justify-between gap-4 py-2">
             <span className="min-w-0 wrap-anywhere">{label}</span>
-            <span className="tabular-nums">{rows.toLocaleString("en-US")}</span>
+            <span className="tabular-nums">
+              {count.toLocaleString("en-US")}
+            </span>
           </li>
         ))}
       </ul>
@@ -178,11 +185,19 @@ export function Results({
   const updates = plan?.updates ?? 0;
   const rows = (plan?.new ?? 0) + updates;
 
-  const others = view.groups.filter(
-    ({ group, rows: count }) =>
-      count > 0 &&
-      group !== "new" &&
-      (updates === 0 || (group !== "fill_in" && group !== "kept")),
+  const summary = view.summary ?? [];
+
+  const others = summary.filter(
+    ({ code }) =>
+      code === "no_change" ||
+      code === "left_out" ||
+      code === "held" ||
+      (updates === 0 && code === "kept"),
+  );
+
+  const pending = summary.filter(
+    ({ code }) =>
+      code === "waiting" || code === "not_reached" || code === "no_result",
   );
 
   const finished =
@@ -211,16 +226,12 @@ export function Results({
     }
   }, [announce, spoken, stage]);
 
-  const unsure = view.rowsUnsure === true;
-  const leftAtEnd = unsure ? RESULT_WORDS.noResult : RESULT_WORDS.notReached;
-
-  if (endedEarly && finished === 0 && !unsure) {
-    return <p className="max-w-2xl">{notice}</p>;
-  }
-
   return (
     <div className="flex max-w-2xl flex-col gap-6">
       {notice === null ? null : <p>{notice}</p>}
+      {view.reversalDeadline ? (
+        <p>{reversalUntil(view.reversalDeadline)}</p>
+      ) : null}
       {view.endUnchecked ? (
         <div className="text-sm">
           <p className="font-medium">{REVIEW_WORDS.endUnchecked}</p>
@@ -236,13 +247,15 @@ export function Results({
           change={change}
         />
       )}
-      <div className="flex flex-col gap-2">
-        <Progress
-          aria-label={RESULT_WORDS.progress}
-          value={rows === 0 ? 0 : (finished / rows) * 100}
-        />
-        <p className="text-sm">{progress}</p>
-      </div>
+      {endedEarly && finished === 0 ? null : (
+        <div className="flex flex-col gap-2">
+          <Progress
+            aria-label={RESULT_WORDS.progress}
+            value={rows === 0 ? 0 : (finished / rows) * 100}
+          />
+          <p className="text-sm">{progress}</p>
+        </div>
+      )}
       <Counts
         label={RESULT_WORDS.results}
         counts={[
@@ -255,7 +268,11 @@ export function Results({
                 [RESULT_WORDS.notFilledIn, outcomes.notFilledIn, "attention"],
                 [GROUP_WORDS.kept, outcomes.allKept],
               ] as const)),
-          [endedEarly ? leftAtEnd : RESULT_WORDS.waiting, rows - finished],
+          ...pending.map(({ code, label, count }) =>
+            code === "no_result"
+              ? ([label, count, "attention"] as const)
+              : ([label, count] as const),
+          ),
         ]}
       />
       <OutcomeRows

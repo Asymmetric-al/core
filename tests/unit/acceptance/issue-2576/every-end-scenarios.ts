@@ -3,6 +3,14 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
+import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
+import { wantedIn } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
+import {
+  nameSheetRow,
+  readSheet,
+  rowsOf,
+  uploadWorkbook,
+} from "../issue-2564/harness";
 import { PERSON_REFUSALS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type { FoundWrite } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
@@ -170,6 +178,134 @@ export function describeEveryEnd(
 
     const drainAll = async ({ job, box }: Setting) =>
       await drain(world.work, job, box);
+
+    const resultsOf = async ({ s }: Setting, id: string) => {
+      const view = await s.queries.readImport(s.caller(), id);
+
+      if (view.outcome === "refused") {
+        throw new Error(view.code);
+      }
+
+      const list = await createImportsList(s.ports).read(
+        s.caller(),
+        wantedIn(new URLSearchParams()),
+      );
+
+      if ("outcome" in list) {
+        throw new Error(list.code);
+      }
+
+      const listed = list.imports.find((item) => item.id === id);
+      expect(view.summary).toEqual(listed?.outcomes);
+      expect(listed?.finishedAt).toBe(view.finishedAt);
+      expect(listed?.reversalDeadline).toBe(view.reversalDeadline);
+      expect(view.summary.reduce((sum, item) => sum + item.count, 0)).toBe(
+        view.plan?.rows,
+      );
+
+      return {
+        counts: Object.fromEntries(
+          view.summary.map(({ code, count }) => [code, count]),
+        ),
+        finishedAt: view.finishedAt,
+        deadline: view.reversalDeadline,
+      };
+    };
+
+    it("keeps one result per corrected, excluded and held workbook row on replay", async () => {
+      const all = setting();
+      const { s, people } = all;
+      people.know("Hidden");
+      people.hide("Hidden");
+
+      const rows = rowsOf([
+        ["First name", "Employer"],
+        [null, "North"],
+        [null, "West"],
+        ["Hidden", "South"],
+      ]);
+
+      const file = await uploadWorkbook(s, {
+        sheets: [{ name: "People", rows }],
+      });
+
+      const read = saved(await readSheet(s, file, 1));
+      const header = saved(await nameSheetRow(s, read, 1, 1));
+
+      const mapped = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(header),
+          columns: csv([{ first_name: "", employer: "" }]).columns,
+        }),
+      );
+
+      const checked = await checkRows(s, target(mapped));
+
+      const fixed = saved(
+        await s.commands.editRows(s.caller(), {
+          ...target(checked),
+          planRevision: 1,
+          action: "fix",
+          row: 2,
+          column: 1,
+          seen: "",
+          value: "Ana",
+        }),
+      );
+
+      const excluded = saved(
+        await s.commands.editRows(s.caller(), {
+          ...target(fixed),
+          planRevision: 1,
+          action: "exclude",
+          row: 3,
+        }),
+      );
+
+      const { id, plan } = await checkRows(s, target(excluded));
+      expect(plan?.groups).toMatchObject({ new: 1, left_out: 1, held: 1 });
+      await confirmReview(all, id);
+      const event = firstEvent(all);
+      await run(all, event);
+      await drainAll(all);
+      const before = await resultsOf(all, id);
+      expect(before.counts).toEqual({
+        added: 1,
+        not_added: 0,
+        left_out: 1,
+        held: 1,
+      });
+      expect(before.finishedAt).toBeTruthy();
+      expect(before.deadline).toBeTruthy();
+      await run(all, event);
+      s.take("imports.prepare");
+      s.take("imports.run");
+      await expect(resultsOf(all, id)).resolves.toEqual(before);
+      expect(s.asked.map(({ origin }) => origin.row)).toEqual([2]);
+    });
+
+    it("separates unanswered writes from later batches after a lost receipt", async () => {
+      const all = setting();
+      const id = await confirmFile(all, { added: 105, filledIn: 0, same: 6 });
+      await expect(
+        run(
+          all,
+          firstEvent(all),
+          failingAt("record_import_outcomes"),
+          LAST_ATTEMPT,
+        ),
+      ).rejects.toThrow();
+      all.s.answers.wrote = () => ({ outcome: "unknown" });
+      await drainAll(all);
+      const result = await resultsOf(all, id);
+      expect(result.counts).toEqual({
+        added: 0,
+        not_added: 0,
+        no_change: 6,
+        no_result: 100,
+        not_reached: 5,
+      });
+    });
 
     const failingAt = (...failing: readonly string[]): WorkflowWorld => ({
       ...world.work,

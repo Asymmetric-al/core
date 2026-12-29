@@ -1101,6 +1101,8 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
           "status = 'importing', importing_stopped = null, finished_at = null",
           "status = 'stopping', finished_at = null",
           "status = 'done', importing_stopped = null",
+          "no_result_count = 1",
+          "finished_at = finished_at + interval '1 hour'",
         ]) {
           await db.query("savepoint moved");
           await expect(

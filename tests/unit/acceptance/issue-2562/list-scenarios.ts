@@ -331,20 +331,32 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
       ).toBe(true);
     });
 
-    it("counts no outcomes before a confirmed import starts writing", async () => {
+    it("accounts for all confirmed rows without claiming a write before saving starts", async () => {
       const { seed, show } = await opened();
       await seed(
         { status: "waiting_to_start", rows: 2, kept: 1 },
         { status: "stopped", rows: 2, leftOut: 1 },
       );
 
-      for (const [code, label] of [
-        ["waiting_to_start", "Waiting to start"],
-        ["stopped", "Stopped"],
+      for (const [code, label, group, pending] of [
+        ["waiting_to_start", "Waiting to start", "kept", "waiting"],
+        ["stopped", "Stopped", "left_out", "not_reached"],
       ]) {
         await expect(show(`status=${code}`)).resolves.toMatchObject({
           total: 1,
-          imports: [{ status: { code, label }, rows: 2, outcomes: [] }],
+          imports: [
+            {
+              status: { code, label },
+              rows: 2,
+              reversalDeadline: null,
+              outcomes: [
+                { code: "added", count: 0 },
+                { code: "not_added", count: 0 },
+                { code: group, count: 1 },
+                { code: pending, count: 1 },
+              ],
+            },
+          ],
         });
       }
     });

@@ -8493,6 +8493,7 @@ export type Database = {
           needs_fixing_count: number | null;
           new_count: number | null;
           no_change_count: number | null;
+          no_result_count: number;
           not_filled_in_count: number;
           not_written_count: number;
           part_saved: boolean;
@@ -8566,6 +8567,7 @@ export type Database = {
           needs_fixing_count?: number | null;
           new_count?: number | null;
           no_change_count?: number | null;
+          no_result_count?: number;
           not_filled_in_count?: number;
           not_written_count?: number;
           part_saved?: boolean;
@@ -8638,6 +8640,7 @@ export type Database = {
           needs_fixing_count?: number | null;
           new_count?: number | null;
           no_change_count?: number | null;
+          no_result_count?: number;
           not_filled_in_count?: number;
           not_written_count?: number;
           part_saved?: boolean;

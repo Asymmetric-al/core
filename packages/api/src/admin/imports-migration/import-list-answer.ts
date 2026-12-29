@@ -71,6 +71,7 @@ export const listAnswer = z.object({
       outcomes: z.array(
         z.object({ code: z.string(), label: z.string(), count }),
       ),
+      finishedAt: z.string().nullable().optional(),
       reversalDeadline: z.string().nullable(),
     }),
   ),

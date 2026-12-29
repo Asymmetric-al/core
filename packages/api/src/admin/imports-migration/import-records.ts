@@ -363,6 +363,8 @@ const peopleSchema = z.object({
 const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
+  outcomes: z.record(z.string(), count).nullable(),
+  reversal_deadline: z.string().nullable(),
   time_zone: z.string(),
   stopped_for: z.string().nullable(),
   waits_for: waitsForSchema.nullable(),

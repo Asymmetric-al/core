@@ -766,6 +766,9 @@ export const DUPLICATE_UNFINISHED =
 export const FILING_WORDS =
   "The list of possible duplicates isn't finished yet. The people you added stay added.";
 
+export const reversalUntil = (deadline: string) =>
+  `You can reverse this import until ${deadline}`;
+
 export const RESULT_WORDS = {
   progress: "Progress",
   results: "Results",

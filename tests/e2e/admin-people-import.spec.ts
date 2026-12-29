@@ -968,6 +968,10 @@ for (const width of [1280, 320]) {
     await expect(
       page.getByText(/^This import was canceled before it saved anything\./),
     ).toBeVisible();
+    await expect(counted(page, "Not reached")).toHaveText("150");
+    await expect(
+      page.getByText(/^You can reverse this import until/),
+    ).toHaveCount(0);
     await expect(heading(page, "Review and import")).toBeFocused();
     await expect(button(page, "Cancel import")).toHaveCount(0);
     await check(page);
@@ -1000,6 +1004,10 @@ for (const width of [1280, 320]) {
     await expect(stop).toHaveCount(0);
     await expect(counted(page, "Added")).toHaveText("100");
     await expect(counted(page, "Not reached")).toHaveText("150");
+    await expect(
+      page.getByText(/^You can reverse this import until/),
+    ).toBeVisible();
+
     await checkEachWidth(page, width);
     await imports().finish();
     expect(imports().people.size).toBe(100);
