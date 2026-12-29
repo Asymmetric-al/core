@@ -155,7 +155,7 @@ export const WEB_STUDIO_REFUSAL_MESSAGES: Record<WebStudioRefusal, string> = {
   no_selection:
     "Choose the organization to work in. Open Web Studio again to choose.",
   scope_mismatch:
-    "This page was opened for a different organization. Reload the page to continue; nothing was saved.",
+    "This page was opened for a different organization, so changes here can't be saved. Reload the page to continue. If you just published something, go back to that organization to check it.",
 };
 
 const STATUS: Record<WebStudioRefusal, number> = {

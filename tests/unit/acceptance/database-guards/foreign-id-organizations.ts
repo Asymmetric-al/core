@@ -1306,6 +1306,8 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       verifier_digest_version: 1,
     }),
     "public.publish_intents": ({ marker }) => ({
+      request_key: randomUUID(),
+      request_fingerprint: hexDigest(),
       page_doc_id: randomUUID(),
       page_version_id: randomUUID(),
       page_path: `/${marker.toLowerCase()}`,

@@ -80,6 +80,7 @@ const ROOT: readonly Endpoint[] = [
   { method: "POST", path: "/web-studio/media/register" },
   { method: "POST", path: "/web-studio/media/remove" },
   { method: "POST", path: "/web-studio/publish" },
+  { method: "POST", path: "/web-studio/publish-result" },
   { method: "POST", path: "/web-studio/withdraw" },
   { method: "GET", path: "/web-studio/heads" },
   { method: "GET", path: "/web-studio/page-publication" },
@@ -167,14 +168,14 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
   });
 
-  it("include Core's eight custom endpoints (create from template, media register/remove, publish/withdraw/heads/page publication, sites), and no upload, orderable or global endpoint", () => {
+  it("include Core's nine custom endpoints (create from template, media register/remove, publish/publish result/withdraw/heads/page publication, sites), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
       "utf-8",
     );
 
     expect(config).toMatch(
-      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*\]/,
+      /endpoints: \[\s*webStudioCreateFromTemplateEndpoint,\s*webStudioMediaRegisterEndpoint,\s*webStudioMediaRemoveEndpoint,\s*webStudioPublishEndpoint,\s*webStudioPublishResultEndpoint,\s*webStudioWithdrawEndpoint,\s*webStudioHeadsEndpoint,\s*webStudioPagePublicationEndpoint,\s*webStudioSitesEndpoint,\s*\]/,
     );
 
     const media = readFileSync(
@@ -191,6 +192,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
     );
 
     expect(publish).toContain('path: "/web-studio/publish"');
+    expect(publish).toContain('path: "/web-studio/publish-result"');
     expect(publish).toContain('path: "/web-studio/withdraw"');
     expect(publish).toContain('path: "/web-studio/heads"');
     expect(publish).toContain('path: "/web-studio/page-publication"');

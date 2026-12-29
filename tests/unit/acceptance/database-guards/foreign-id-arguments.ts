@@ -51,6 +51,10 @@ const NAMED_ROW = new Map<string, string | null>(
     expected_dispatch_id:
       "public.email_inbound_messages:routing_failure_dispatch_id",
     expected_release_id: "public.site_releases",
+    expected_page_release_id: "public.site_releases",
+    expected_navigation_release_id: "public.site_releases",
+    "read_site_publish_result.request_key":
+      "public.publish_intents:request_key",
     external_id: "public.external_identifiers:external_id",
     fund_id: "public.funds",
     gift_id: "public.posted_gifts",
@@ -405,6 +409,7 @@ const NEW_ROW_ID = new Map(
       "public.workspace_resource_publications:command_id",
     "record_missionary_partner_activity.idempotency_key":
       "public.crm_command_logs:idempotency_key",
+    "request_site_publish.request_key": "public.publish_intents:request_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
@@ -589,6 +594,9 @@ const VALUES = new Map<string, Json>(
     reason: "Recorded by the foreign ID sweep",
     reach: "listed",
     request_key: "sweep-request-key-0001",
+    "request_site_publish.request_fingerprint": "a".repeat(64),
+    "read_site_publish_result.request_fingerprint": null,
+    "read_site_publish_result.withdrawal": false,
     role: "staff",
     search: "donor",
     security_level: "standard",

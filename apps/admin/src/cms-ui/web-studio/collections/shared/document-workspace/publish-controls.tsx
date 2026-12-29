@@ -32,8 +32,15 @@ import {
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { Globe, Undo2 } from "lucide-react";
-import { formatAdminURL } from "payload/shared";
-import { useId, useState } from "react";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
@@ -45,7 +52,20 @@ import {
 } from "../../../shell/web-studio-save-status";
 import { readInstant } from "../../../../../cms/stale-document";
 
+import { hidePublishNotice, showPublishNotice } from "./publish-notice";
+import {
+  checkConfirmation,
+  submitConfirmation,
+  rememberQuestion,
+  recoverQuestion,
+  readMenuRelease,
+} from "./release-confirmation";
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
+import type {
+  Question,
+  Confirmation,
+  ConfirmationOutcome,
+} from "./release-confirmation";
 import type { DocumentReleaseHeadPayload } from "./use-document-release-head";
 
 export type DocumentPublishControlsProps = {
@@ -75,39 +95,6 @@ type PublishRequestPayload = {
 };
 
 const reachOptionSchema = z.enum(["default", "listed", "link_only"]);
-
-const publishErrorPayloadSchema = z.object({
-  error: z.string().optional().catch(undefined),
-  errors: z
-    .array(z.object({ message: z.string().optional().catch(undefined) }))
-    .optional()
-    .catch(undefined),
-});
-
-async function readErrorMessage(
-  response: Response,
-  fallback: string,
-): Promise<string> {
-  const parsed = publishErrorPayloadSchema.safeParse(
-    await response.json().catch(() => null),
-  );
-
-  if (!parsed.success) {
-    return fallback;
-  }
-
-  if (parsed.data.error?.trim()) {
-    return parsed.data.error;
-  }
-
-  const first = parsed.data.errors?.[0]?.message;
-
-  if (first?.trim()) {
-    return first;
-  }
-
-  return fallback;
-}
 
 type LinkingDocument = "page" | "menu";
 
@@ -303,7 +290,8 @@ function describeHold(
     : null;
 }
 
-export function DocumentPublishControls({
+function ScopedPublishControls({
+  scope,
   apiRoute,
   docKind,
   docId,
@@ -317,7 +305,7 @@ export function DocumentPublishControls({
   headAvailable,
   onAccessDenied,
   onChanged,
-}: DocumentPublishControlsProps) {
+}: DocumentPublishControlsProps & { scope: string }) {
   const saveStatus = useSaveStatus(
     loadedSaveKey(docKind === "page" ? "pages" : "navigation", docId),
   );
@@ -332,6 +320,7 @@ export function DocumentPublishControls({
   const [pairedNavId, setPairedNavId] = useState<string>("none");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [withdrawError, setWithdrawError] = useState<string | null>(null);
 
@@ -349,6 +338,187 @@ export function DocumentPublishControls({
   const reasonErrorId = useId();
   const nameCheckHelpId = useId();
 
+  const [openedRelease, setOpenedRelease] = useState<string | null>(null);
+  const [menuRelease, setMenuRelease] = useState<string | null>();
+  const [menuLoading, setMenuLoading] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [uncertain, setUncertain] = useState<Question | null>(null);
+  const [isAnswerLost, setAnswerLost] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const attempt = useRef<Confirmation | null>(null);
+  const submitting = useRef(false);
+  const lifetime = useRef<AbortController | null>(null);
+  const menuRead = useRef<AbortController | null>(null);
+  const announce = useStatusAnnouncer();
+  const target = { apiRoute, siteId, docKind };
+
+  const finish = (
+    result: ConfirmationOutcome,
+    saved: Question,
+    fromRead = false,
+  ) => {
+    hidePublishNotice();
+    setBusy(false);
+    setProgress("");
+    setAnswerLost(result.kind === "unknown");
+    submitting.current = false;
+
+    if (result.kind === "unknown") {
+      setUncertain(saved);
+
+      return;
+    }
+
+    const isStillOpen = result.kind === "unchecked" && result.keepQuestion;
+
+    if (!isStillOpen) {
+      rememberQuestion(scope, null);
+    }
+
+    setUncertain(isStillOpen ? saved : null);
+    attempt.current = null;
+
+    const denied =
+      result.kind !== "confirmed" &&
+      (result.status === 401 || result.status === 403);
+
+    if (denied) {
+      onAccessDenied?.();
+    }
+
+    if (result.kind !== "refused" || fromRead) {
+      setPublishOpen(false);
+      setWithdrawOpen(false);
+      onChanged();
+
+      if (result.kind !== "unchecked") {
+        setNotice(result.message);
+        announce(result.message);
+      } else if (result.message) {
+        showPublishNotice(result.message);
+      }
+
+      return;
+    }
+
+    if (denied || result.status === 404 || result.status === 409) {
+      onChanged();
+      setBlocked(true);
+    }
+
+    if (saved.withdrawal) {
+      setWithdrawError(result.message);
+    } else {
+      setError(result.message);
+    }
+  };
+
+  const readBack = async (saved: Question, signal: AbortSignal) => {
+    submitting.current = true;
+    setBusy(true);
+    setUncertain(saved);
+    const outcome = await checkConfirmation(target, saved, signal);
+
+    if (!signal.aborted) {
+      finish(outcome, saved, true);
+    }
+  };
+
+  const recover = useEffectEvent(readBack);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    hidePublishNotice();
+    const saved = recoverQuestion(scope);
+
+    if (saved) {
+      queueMicrotask(() => {
+        if (!controller.signal.aborted) {
+          runDetached(recover(saved, controller.signal));
+        }
+      });
+    }
+
+    return () => {
+      controller.abort();
+      menuRead.current?.abort();
+    };
+  }, [scope]);
+
+  const focusRetry = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (uncertain && !busy) {
+        button?.focus();
+      }
+    },
+    [uncertain, busy],
+  );
+
+  const submit = async (command: Confirmation) => {
+    const signal = lifetime.current?.signal;
+
+    if (!signal || submitting.current || signal.aborted) {
+      return;
+    }
+
+    submitting.current = true;
+    attempt.current = command;
+    rememberQuestion(scope, command.saved);
+    setBusy(true);
+    setUncertain(null);
+    setError(null);
+    setWithdrawError(null);
+    setNotice("");
+    announce("");
+
+    const result = await submitConfirmation(target, command, signal, {
+      retry: Boolean(uncertain),
+      onSlow: () => {
+        if (signal.aborted) {
+          return;
+        }
+
+        const message = command.saved.withdrawal
+          ? "Still withdrawing. This can take a moment."
+          : "Still publishing. This can take a moment.";
+
+        setProgress(message);
+        announce(message);
+      },
+    });
+
+    if (!signal.aborted) {
+      finish(result, command.saved);
+    }
+  };
+
+  const chooseMenu = async (id: string) => {
+    menuRead.current?.abort();
+    setPairedNavId(id);
+    setMenuRelease(undefined);
+    setMenuLoading(id !== "none");
+
+    if (id === "none") {
+      return;
+    }
+
+    const controller = new AbortController();
+    menuRead.current = controller;
+
+    const release = await readMenuRelease(
+      target,
+      id,
+      locale,
+      controller.signal,
+    );
+
+    if (!controller.signal.aborted) {
+      setMenuRelease(release);
+      setMenuLoading(false);
+    }
+  };
+
   const pairedNav =
     docKind === "page"
       ? (headState.siteNavigations.find(({ id }) => id === pairedNavId) ?? null)
@@ -357,10 +527,6 @@ export function DocumentPublishControls({
   const menuStatus = useSaveStatus(
     pairedNav ? loadedSaveKey("navigation", pairedNav.id) : null,
   );
-
-  if (!headState.canPublish) {
-    return null;
-  }
 
   const hold = describeHold(
     saveStatus,
@@ -377,7 +543,7 @@ export function DocumentPublishControls({
     liveReleaseId !== confirmedReleaseId;
 
   const withdrawDisabled =
-    busy || !headAvailable || !liveReleaseId || !confirmedReleaseId;
+    busy || blocked || !headAvailable || !liveReleaseId || !confirmedReleaseId;
 
   const latestSave =
     docKind === "page"
@@ -391,7 +557,10 @@ export function DocumentPublishControls({
 
   const resetPublish = () => {
     setReach(headState.orgDefaultReach ? "default" : "");
+    menuRead.current?.abort();
     setPairedNavId("none");
+    setMenuLoading(false);
+    setMenuRelease(undefined);
     setError(null);
   };
 
@@ -401,8 +570,19 @@ export function DocumentPublishControls({
     setReasonError(null);
   };
 
+  const menuUnavailable =
+    pairedNavId !== "none" &&
+    (menuRelease === undefined ||
+      !headState.siteNavigations.some((menu) => menu.id === pairedNavId));
+
   const handlePublish = async () => {
-    if (busy || hold !== null || missingTarget) {
+    if (uncertain && attempt.current) {
+      await submit(attempt.current);
+
+      return;
+    }
+
+    if (busy || blocked || hold !== null || menuUnavailable || missingTarget) {
       return;
     }
 
@@ -429,10 +609,13 @@ export function DocumentPublishControls({
         return;
       }
 
+      const versionUpdatedAt =
+        pageUpdatedAt ?? headState.latestVersionUpdatedAt;
+
       payload.page = {
         docId,
         versionId: latestVersionId,
-        ...(pageUpdatedAt ? { versionUpdatedAt: pageUpdatedAt } : undefined),
+        ...(versionUpdatedAt ? { versionUpdatedAt } : undefined),
       };
 
       if (pairedNav) {
@@ -449,42 +632,31 @@ export function DocumentPublishControls({
       payload.navigation = { docId, updatedAt: navigationUpdatedAt };
     }
 
-    setBusy(true);
-    setError(null);
-
-    try {
-      const url = formatAdminURL({
-        apiRoute,
-        path: "/web-studio/publish",
-      });
-
-      const response = await fetch(url, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        setError(
-          await readErrorMessage(response, "Could not publish this document."),
-        );
-
-        return;
-      }
-
-      setPublishOpen(false);
-      resetPublish();
-      onChanged();
-    } catch {
-      setError("Could not reach the server. Check your connection and retry.");
-    } finally {
-      setBusy(false);
-    }
+    const requestKey = crypto.randomUUID();
+    await submit({
+      saved: { requestKey, withdrawal: false, time: Date.now() },
+      page: Boolean(payload.page),
+      menu: Boolean(payload.navigation),
+      body: JSON.stringify({
+        ...payload,
+        requestKey,
+        expected: {
+          pageReleaseId: docKind === "page" ? openedRelease : null,
+          navigationReleaseId:
+            docKind === "navigation" ? openedRelease : (menuRelease ?? null),
+        },
+      }),
+    });
   };
 
   const handleWithdraw = async () => {
-    if (withdrawDisabled) {
+    if (uncertain && attempt.current) {
+      await submit(attempt.current);
+
+      return;
+    }
+
+    if (withdrawDisabled || !confirmedReleaseId) {
       return;
     }
 
@@ -496,64 +668,72 @@ export function DocumentPublishControls({
       return;
     }
 
-    setBusy(true);
     setReasonError(null);
-    setWithdrawError(null);
-
-    try {
-      const url = formatAdminURL({
-        apiRoute,
-        path: "/web-studio/withdraw",
-      });
-
-      const response = await fetch(url, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          siteId,
-          docKind,
-          docId,
-          locale,
-          reason: trimmed,
-          expectedReleaseId: confirmedReleaseId,
-        }),
-      });
-
-      if (!response.ok) {
-        setWithdrawError(
-          await readErrorMessage(response, "Could not withdraw this document."),
-        );
-
-        const denied = response.status === 401 || response.status === 403;
-
-        if (denied) {
-          onAccessDenied?.();
-        }
-
-        if (denied || response.status === 404 || response.status === 409) {
-          onChanged();
-        }
-
-        return;
-      }
-
-      setWithdrawOpen(false);
-      resetWithdraw();
-      onChanged();
-    } catch {
-      setWithdrawError(
-        "Could not reach the server. Check your connection and retry.",
-      );
-    } finally {
-      setBusy(false);
-    }
+    await submit({
+      saved: {
+        requestKey: confirmedReleaseId,
+        withdrawal: true,
+        time: Date.now(),
+      },
+      page: false,
+      menu: false,
+      body: JSON.stringify({
+        siteId,
+        docKind,
+        docId,
+        locale,
+        reason: trimmed,
+        expectedReleaseId: confirmedReleaseId,
+      }),
+    });
   };
 
+  const unknownMessage = uncertain?.withdrawal
+    ? "We couldn't confirm whether this was withdrawn. Check your connection, then try again. A newer version won't be withdrawn."
+    : "We couldn't confirm whether this was published. Check your connection, then try again. It won't be published twice.";
+
+  const progressNotice = progress ? (
+    <span className="text-sm text-muted-foreground">{progress}</span>
+  ) : null;
+
+  const retryNotice =
+    uncertain && isAnswerLost && !busy ? (
+      <Alert variant="warning">
+        <AlertDescription>{unknownMessage}</AlertDescription>
+      </Alert>
+    ) : null;
+
+  if (uncertain && !publishOpen && !withdrawOpen) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {retryNotice}
+        <Button
+          ref={focusRetry}
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            const signal = lifetime.current?.signal;
+
+            if (signal && !submitting.current) {
+              runDetached(readBack(uncertain, signal));
+            }
+          }}
+        >
+          {busy ? "Checking…" : "Try again"}
+        </Button>
+      </div>
+    );
+  }
+
+  const publishLabel = uncertain ? "Try again" : "Publish now";
+  const withdrawLabel = uncertain ? "Try again" : "Withdraw now";
   const linkingDocument = docKind === "page" ? "page" : "menu";
 
   return (
     <div className="flex flex-wrap items-center gap-2">
+      {notice ? (
+        <span className="text-sm text-foreground">{notice}</span>
+      ) : null}
       <Dialog
         open={publishOpen}
         onOpenChange={(next) => {
@@ -561,16 +741,20 @@ export function DocumentPublishControls({
             return;
           }
 
-          if (!next) {
+          if (next) {
             resetPublish();
+            setBlocked(false);
+            setOpenedRelease(liveReleaseId);
+            setNotice("");
           }
 
+          attempt.current = null;
           setPublishOpen(next);
         }}
       >
         <DialogTrigger
           render={
-            <Button size="sm">
+            <Button size="sm" disabled={busy || (isLive && !liveReleaseId)}>
               <Globe aria-hidden="true" />
               Publish
             </Button>
@@ -592,8 +776,8 @@ export function DocumentPublishControls({
               </DialogTitle>
               <DialogDescription>
                 {docKind === "page"
-                  ? "Make the latest saved draft version live on this Site."
-                  : "Make the latest saved navigation menu live on this Site."}
+                  ? "Publish the latest saved version of this page."
+                  : "Publish the latest saved version of this menu."}
               </DialogDescription>
             </DialogHeader>
             {hold === null ? null : (
@@ -639,7 +823,7 @@ export function DocumentPublishControls({
                       <RadioGroupItem
                         id={defaultRadioId}
                         value="default"
-                        disabled={busy}
+                        disabled={busy || Boolean(uncertain)}
                       />
                       <Label htmlFor={defaultRadioId}>
                         Organization default (
@@ -659,20 +843,21 @@ export function DocumentPublishControls({
                     <RadioGroupItem
                       id={listedRadioId}
                       value="listed"
-                      disabled={busy}
+                      disabled={busy || Boolean(uncertain)}
                     />
                     <Label htmlFor={listedRadioId}>
-                      Listed — visible on the site and search
+                      Listed — this public page can appear in menus
                     </Label>
                   </div>
                   <div className="flex items-start gap-2">
                     <RadioGroupItem
                       id={linkOnlyRadioId}
                       value="link_only"
-                      disabled={busy}
+                      disabled={busy || Boolean(uncertain)}
                     />
                     <Label htmlFor={linkOnlyRadioId}>
-                      Link only — accessible only by direct link
+                      Link only — anyone with the link can open this public
+                      page. We ask search engines not to list it.
                     </Label>
                   </div>
                 </RadioGroup>
@@ -696,8 +881,10 @@ export function DocumentPublishControls({
                     })),
                   ]}
                   value={pairedNavId}
-                  onValueChange={(value) => setPairedNavId(value ?? "none")}
-                  disabled={busy}
+                  onValueChange={(value) =>
+                    runDetached(chooseMenu(value ?? "none"))
+                  }
+                  disabled={busy || Boolean(uncertain)}
                 >
                   <SelectTrigger id={navSelectId} className="w-full">
                     <SelectValue />
@@ -714,6 +901,27 @@ export function DocumentPublishControls({
                   </SelectContent>
                 </Select>
               </div>
+            ) : null}
+            {menuUnavailable ? (
+              <Alert>
+                <AlertDescription>
+                  {menuLoading ? (
+                    "Checking the published menu…"
+                  ) : (
+                    <>
+                      We couldn’t check which menu is published.
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => runDetached(chooseMenu(pairedNavId))}
+                      >
+                        Check again
+                      </Button>
+                    </>
+                  )}
+                </AlertDescription>
+              </Alert>
             ) : null}
             {headState.missingPagePaths === undefined ? null : (
               <MissingPagesNotice
@@ -741,6 +949,7 @@ export function DocumentPublishControls({
               copies already kept by browsers and search engines. Check these
               yourself.
             </p>
+            {retryNotice}
             {error ? (
               <Alert variant="destructive">
                 <AlertTitle>Publishing could not finish</AlertTitle>
@@ -748,6 +957,7 @@ export function DocumentPublishControls({
               </Alert>
             ) : null}
             <DialogFooter>
+              {progressNotice}
               <DialogClose
                 disabled={busy}
                 render={<Button type="button" variant="outline" />}
@@ -757,10 +967,18 @@ export function DocumentPublishControls({
               <Button
                 type="submit"
                 aria-describedby={nameCheckHelpId}
-                disabled={busy || hold !== null || missingTarget}
+                ref={focusRetry}
+                disabled={
+                  busy ||
+                  (!uncertain &&
+                    (blocked ||
+                      hold !== null ||
+                      menuUnavailable ||
+                      missingTarget))
+                }
               >
                 {busy ? <Spinner aria-hidden="true" /> : null}
-                {busy ? "Publishing…" : "Publish now"}
+                {busy ? "Publishing…" : publishLabel}
               </Button>
             </DialogFooter>
           </form>
@@ -775,17 +993,20 @@ export function DocumentPublishControls({
               return;
             }
 
-            if (!next) {
+            if (next) {
               resetWithdraw();
+              setBlocked(false);
+              setNotice("");
             }
 
+            attempt.current = null;
             setConfirmedReleaseId(next ? liveReleaseId : null);
             setWithdrawOpen(next);
           }}
         >
           <DialogTrigger
             render={
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" disabled={busy}>
                 <Undo2 aria-hidden="true" />
                 Withdraw
               </Button>
@@ -814,7 +1035,7 @@ export function DocumentPublishControls({
                   id={reasonId}
                   value={reason}
                   maxLength={500}
-                  disabled={busy}
+                  disabled={busy || Boolean(uncertain)}
                   aria-invalid={reasonError ? true : undefined}
                   aria-describedby={reasonError ? reasonErrorId : undefined}
                   onChange={(event) => {
@@ -854,6 +1075,7 @@ export function DocumentPublishControls({
                   </AlertDescription>
                 </Alert>
               ) : null}
+              {retryNotice}
               {withdrawError ? (
                 <Alert variant="destructive">
                   <AlertTitle>Withdrawal could not finish</AlertTitle>
@@ -861,6 +1083,7 @@ export function DocumentPublishControls({
                 </Alert>
               ) : null}
               <DialogFooter>
+                {progressNotice}
                 <DialogClose
                   disabled={busy}
                   render={<Button type="button" variant="outline" />}
@@ -870,10 +1093,11 @@ export function DocumentPublishControls({
                 <Button
                   type="submit"
                   variant="destructive"
-                  disabled={withdrawDisabled}
+                  ref={focusRetry}
+                  disabled={busy || (!uncertain && withdrawDisabled)}
                 >
                   {busy ? <Spinner aria-hidden="true" /> : null}
-                  {busy ? "Withdrawing…" : "Withdraw now"}
+                  {busy ? "Withdrawing…" : withdrawLabel}
                 </Button>
               </DialogFooter>
             </form>
@@ -882,4 +1106,25 @@ export function DocumentPublishControls({
       ) : null}
     </div>
   );
+}
+
+export function DocumentPublishControls(props: DocumentPublishControlsProps) {
+  const { headState, siteId, docKind, docId, locale } = props;
+
+  const scope = [
+    "web-studio-confirmation",
+    headState.confirmationScope,
+    siteId,
+    docKind,
+    docId,
+    locale,
+  ].join(":");
+
+  return headState.canPublish ? (
+    <ScopedPublishControls
+      key={scope}
+      {...props}
+      scope={headState.confirmationScope?.trim() ? scope : ""}
+    />
+  ) : null;
 }

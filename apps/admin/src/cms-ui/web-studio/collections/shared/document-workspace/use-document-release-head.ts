@@ -5,10 +5,11 @@ import { sessionHoldEnded, watchSessionEnd } from "@asym/database/session-hold";
 import { useConfig, useDocumentInfo, useLocale } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 
 import { sameInstant } from "../../../../../cms/stale-document";
+import { hidePublishNotice } from "./publish-notice";
 
 import type { WebStudioCollectionConfig } from "../../config";
 import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
@@ -44,6 +45,7 @@ export type SiteNavigationSummary = {
 };
 
 export type DocumentReleaseHeadPayload = {
+  confirmationScope?: string | undefined;
   canPublish: boolean;
   orgDefaultReach: "listed" | "link_only" | null;
   latestVersionId: string | null;
@@ -109,6 +111,7 @@ const siteNavigationValue = z.object({
 });
 
 export const releaseHeadPayload = z.object({
+  confirmationScope: z.string().optional(),
   canPublish: z.boolean(),
   orgDefaultReach: reachValue,
   latestVersionId: optionalText,
@@ -210,13 +213,18 @@ export function useDocumentReleaseHead(
     },
   } = useConfig();
 
-  const locale = useLocale()?.code ?? "";
+  const locale = useLocale()?.code || "en";
 
   const docKind = studioDocKind(studioConfig.slug);
 
   const documentId = documentRecordId.parse(id);
   const siteId = documentReferenceId.parse(data?.site);
   const tenantId = documentReferenceId.parse(data?.tenant);
+
+  useEffect(
+    () => (documentId === null ? undefined : hidePublishNotice),
+    [documentId],
+  );
 
   const enabled = Boolean(
     docKind &&
