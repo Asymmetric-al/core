@@ -19,7 +19,7 @@ import {
   rememberedPayment,
   safeStorage,
 } from "./checkout-gift-key";
-import { anonymousFlag, giftScope, restartPath } from "./checkout-targets";
+import { giftScope, restartPath } from "./checkout-targets";
 import type { CheckoutLink, CheckoutTarget } from "./checkout-targets";
 import { CHECKOUT_WORDS, checkoutDay, RESTART_WORDS } from "./checkout-words";
 
@@ -36,12 +36,13 @@ export type RestartedGift = {
   renderIntro: (gift: { unfinished: boolean }) => ReactNode;
   renderAfterGift: (gift: { known: boolean; again: () => void }) => ReactNode;
   onRestartRefused: () => void;
+  anonymousChoice: boolean | null;
   onAnonymousChoice: (choice: boolean) => void;
 };
 
 type RestartCheckoutProps = {
   groupId: string;
-  anonymous: boolean | null;
+  anonymous: boolean;
   onCore: boolean;
   signedInUserId: string | null;
   sessionUnavailable: boolean;
@@ -452,6 +453,7 @@ function RestartSteps({
   userId,
   step,
   anonymous,
+  anonymousChoice,
   onAnonymousChoice,
   readAgain,
   onGiftEnded,
@@ -460,7 +462,8 @@ function RestartSteps({
   terms: Ready;
   userId: string;
   step: Step;
-  anonymous: boolean | null;
+  anonymous: boolean;
+  anonymousChoice: RestartedGift["anonymousChoice"];
   onAnonymousChoice: RestartedGift["onAnonymousChoice"];
   readAgain: (chosen: number | null, refused: boolean) => void;
   onGiftEnded: () => void;
@@ -626,6 +629,7 @@ function RestartSteps({
         }
       />
     ),
+    anonymousChoice,
     onAnonymousChoice,
     onRestartRefused: () => readAgain(chosen === -1 ? null : chosen, true),
   });
@@ -633,23 +637,26 @@ function RestartSteps({
 
 function OwnRestart({
   groupId,
+  anonymous,
   userId,
   renderGift,
-  ...link
 }: {
   groupId: string;
-  anonymous: boolean | null;
+  anonymous: boolean;
   userId: string;
   renderGift: RestartCheckoutProps["renderGift"];
 }) {
   const { terms, refreshGifts } = useMonthlyRestart(groupId, userId);
   const [step, setStep] = useState(FIRST_STEP);
   const [reading, setReading] = useState(false);
-  const [anonymous, setAnonymous] = useState(link.anonymous);
 
+  const [anonymousChoice, setAnonymousChoice] =
+    useState<RestartedGift["anonymousChoice"]>(null);
+
+  const staysAnonymous = anonymousChoice ?? anonymous;
   useEffect(() => {
-    keepAnonymousInAddress(anonymousFlag(anonymous, true));
-  }, [anonymous]);
+    keepAnonymousInAddress(staysAnonymous);
+  }, [staysAnonymous]);
 
   const retry = () => {
     terms.refetch().catch(() => undefined);
@@ -706,7 +713,7 @@ function OwnRestart({
     const status = "status" in terms.error ? terms.error.status : null;
 
     if (status === 401) {
-      return <SignInNotice next={restartPath(groupId, anonymous)} />;
+      return <SignInNotice next={restartPath(groupId, staysAnonymous)} />;
     }
 
     if (status === 404) {
@@ -758,10 +765,11 @@ function OwnRestart({
       userId={userId}
       step={step}
       anonymous={anonymous}
-      onAnonymousChoice={setAnonymous}
+      anonymousChoice={anonymousChoice}
+      onAnonymousChoice={setAnonymousChoice}
       readAgain={readAgain}
       onGiftEnded={() => {
-        setAnonymous((choice) => choice || null);
+        setAnonymousChoice((choice) => choice || null);
         refreshGifts();
       }}
       renderGift={renderGift}

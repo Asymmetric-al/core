@@ -1797,8 +1797,9 @@ export function takeSecretFromAddress(): string | null {
   }
 }
 
-export function keepAnonymousInAddress(flag: "1" | "0" | null) {
+export function keepAnonymousInAddress(anonymous: boolean) {
   const url = new URL(window.location.href);
+  const flag = anonymous ? "1" : null;
 
   if (url.searchParams.get("anonymous") === flag) {
     return;

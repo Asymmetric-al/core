@@ -898,6 +898,7 @@ for (const { width, theme, text } of [
       expect.objectContaining({
         lines: [{ fundId: FUND_ID, amountCents: 4000 }],
         restart: { groupId: GIFT_ID, known: [] },
+        isAnonymous: true,
       }),
     ]);
     await checkLayout("started again");

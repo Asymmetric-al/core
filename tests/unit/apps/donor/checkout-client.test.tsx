@@ -8631,21 +8631,22 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       ...search,
     });
 
-  const open = (
+  const page = (
     over: Partial<React.ComponentProps<typeof CheckoutPageClient>> = {},
-  ) =>
-    render(
-      <QueryClientProvider client={getQueryClient()}>
-        <CheckoutPageClient
-          {...props({
-            link: address(),
-            surface: "donor_account",
-            signedInEmail: EMAIL,
-            ...over,
-          })}
-        />
-      </QueryClientProvider>,
-    );
+  ) => (
+    <QueryClientProvider client={getQueryClient()}>
+      <CheckoutPageClient
+        {...props({
+          link: address(),
+          surface: "donor_account",
+          signedInEmail: EMAIL,
+          ...over,
+        })}
+      />
+    </QueryClientProvider>
+  );
+
+  const open = (over?: Parameters<typeof page>[0]) => render(page(over));
 
   const submissions = () =>
     calls.filter(({ url }) => url === "/api/donate/recurring");
@@ -8817,9 +8818,10 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       [true, "", "show", true],
       [false, "", "hide", true],
       [false, "&anonymous=1", "show", true],
-      [true, "&anonymous=0", "show", false],
-      [true, "&anonymous=0", "hide", false],
-      [true, "&anonymous=no", "show", true],
+      [true, "&anonymous=0", "show", true],
+      [false, "&anonymous=0", "hide", true],
+      [false, "&anonymous=0", "unread", true],
+      [false, "&anonymous=0", "show", false],
     ])(
       "with an earlier gift that was anonymous (%s), '%s' in the address and a setting of %s, starts at %s",
       async (wasAnonymous, search, nameStart, start) => {
@@ -8828,55 +8830,104 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
         visit(`${START}${search}`);
         await screen.findByTestId("payment-element");
         await waitFor(() => expect(ticked()).resolves.toBe(start));
-        expect(here()).toBe(`${START}${search.replace("&anonymous=no", "")}`);
+        expect(here()).toBe(
+          `${START}${search === "&anonymous=1" ? search : ""}`,
+        );
         await give();
         await waitFor(() => expect(sent()).toEqual([start]));
       },
     );
 
-    it.each([
-      [false, true, "&anonymous=1"],
-      [true, false, "&anonymous=0"],
-    ])(
-      "with an earlier gift that was anonymous (%s), a click to %s lasts through a reload and a new sign-in",
-      async (wasAnonymous, wanted, search) => {
-        answers({ ...terms, wasAnonymous });
-        const [accepted] = donateAnswers;
-        assert.isDefined(accepted);
-        const refused = { status: 401, body: { error: "sign_in_required" } };
-        donateAnswers = [refused, refused, accepted];
-        const first = visit(START);
-        await screen.findByTestId("payment-element");
-        fireEvent.click(await box());
-        await expect(ticked()).resolves.toBe(wanted);
-        await waitFor(() => expect(here()).toBe(`${START}${search}`));
-        await give();
-        await screen.findByRole("link", { name: "Sign in again" });
-        first.unmount();
-        newPage();
-        getQueryClient().clear();
+    const reopen = (view: ReturnType<typeof open>, path: string) => {
+      view.unmount();
+      newPage();
+      getQueryClient().clear();
 
-        const reloaded = visit(here());
-        await expect(ticked()).resolves.toBe(wanted);
-        await give();
+      return visit(path);
+    };
 
-        const signIn = new URL(
-          hrefOf(await screen.findByRole("link", { name: "Sign in again" })),
-          "http://x",
-        );
+    const signInAgain = async () =>
+      new URL(
+        hrefOf(await screen.findByRole("link", { name: "Sign in again" })),
+        "http://x",
+      ).searchParams.get("next") ?? "";
 
-        expect(signIn.searchParams.get("next")).toBe(`${START}${search}`);
-        reloaded.unmount();
-        newPage();
-        getQueryClient().clear();
+    const SENTENCE = /Your earlier gift was anonymous, so this one starts that/;
 
-        visit(signIn.searchParams.get("next") ?? "");
-        await expect(ticked()).resolves.toBe(wanted);
-        await give();
-        await screen.findByText("Your gift was received.");
-        expect(sent()).toEqual([wanted, wanted, wanted]);
-      },
-    );
+    it("a tick lasts through a reload and a new sign-in", async () => {
+      answers(terms);
+      const [accepted] = donateAnswers;
+      assert.isDefined(accepted);
+      const refused = { status: 401, body: { error: "sign_in_required" } };
+      donateAnswers = [refused, refused, accepted];
+      const first = visit(START);
+      await screen.findByTestId("payment-element");
+      fireEvent.click(await box());
+      await expect(ticked()).resolves.toBe(true);
+      await waitFor(() => expect(here()).toBe(`${START}&anonymous=1`));
+      await give();
+      await signInAgain();
+
+      const reloaded = reopen(first, here());
+      await expect(ticked()).resolves.toBe(true);
+      await give();
+      const next = await signInAgain();
+      expect(next).toBe(`${START}&anonymous=1`);
+
+      reopen(reloaded, next);
+      await expect(ticked()).resolves.toBe(true);
+      await give();
+      await screen.findByText("Your gift was received.");
+      expect(sent()).toEqual([true, true, true]);
+    });
+
+    it("an untick counts for this page only: a reload and a new sign-in start anonymous again and say so", async () => {
+      answers({ ...terms, wasAnonymous: true });
+      donateAnswers = [{ status: 401, body: { error: "sign_in_required" } }];
+      const first = visit(START);
+      await screen.findByTestId("payment-element");
+      fireEvent.click(await box());
+      await expect(ticked()).resolves.toBe(false);
+      await give();
+      const next = await signInAgain();
+      expect(sent()).toEqual([false]);
+      expect(next).toBe(START);
+      expect(here()).toBe(START);
+
+      const reloaded = reopen(first, here());
+      await expect(ticked()).resolves.toBe(true);
+      expect(screen.getByText(SENTENCE)).toBeTruthy();
+
+      reopen(reloaded, next);
+      await expect(ticked()).resolves.toBe(true);
+      expect(screen.getByText(SENTENCE)).toBeTruthy();
+      await give();
+      await waitFor(() => expect(sent()).toEqual([false, true]));
+    });
+
+    it("an untick takes the 1 out of the address, too", async () => {
+      answers(terms);
+      visit(`${START}&anonymous=1`);
+      await expect(ticked()).resolves.toBe(true);
+      fireEvent.click(await box());
+      await expect(ticked()).resolves.toBe(false);
+      await waitFor(() => expect(here()).toBe(START));
+    });
+
+    it("follows a link that says it later, unless the donor has chosen on this page", async () => {
+      answers(terms);
+      const view = visit(START);
+      await expect(ticked()).resolves.toBe(false);
+      const link = address({ anonymous: "1" });
+      view.rerender(page({ link }));
+      await expect(ticked()).resolves.toBe(true);
+
+      fireEvent.click(await box());
+      await expect(ticked()).resolves.toBe(false);
+      view.rerender(page());
+      view.rerender(page({ link }));
+      await expect(ticked()).resolves.toBe(false);
+    });
 
     it("takes a box that the earlier gift ticked along to a new sign-in", async () => {
       answers({ ...terms, wasAnonymous: true });
@@ -8888,45 +8939,60 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       ).toBe(`/login?next=${encodeURIComponent(`${START}&anonymous=1`)}`);
     });
 
-    it("keeps the click when another tab was first and the donor starts another gift", async () => {
-      answers(terms, { ...terms, restartedAs: [running] });
-      donateAnswers = [
-        { status: 409, body: { error: "restart_exists" } },
-        ...donateAnswers,
-      ];
-      visit(START);
-      await screen.findByTestId("payment-element");
-      fireEvent.click(await box());
-      await give();
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: "Start another monthly gift",
-        }),
-      );
-      await expect(ticked()).resolves.toBe(true);
-      await give();
-      await screen.findByText("Your gift was received.");
-      expect(sent()).toEqual([true, true]);
-    });
+    it.each([
+      ["a tick", false, true],
+      ["an untick", true, false],
+    ])(
+      "keeps %s when another tab was first and the donor starts another gift",
+      async (_what, wasAnonymous, wanted) => {
+        const own = { ...terms, wasAnonymous };
+        answers(own, { ...own, restartedAs: [running] });
+        donateAnswers = [
+          { status: 409, body: { error: "restart_exists" } },
+          ...donateAnswers,
+        ];
+        visit(START);
+        await screen.findByTestId("payment-element");
+        fireEvent.click(await box());
+        await give();
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: "Start another monthly gift",
+          }),
+        );
+        await expect(ticked()).resolves.toBe(wanted);
+        await give();
+        await screen.findByText("Your gift was received.");
+        expect(sent()).toEqual([wanted, wanted]);
+      },
+    );
 
-    it("keeps the click for another destination of the same gift", async () => {
-      answers({ ...terms, destinations: [wells, ruth] });
-      visit(START);
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Start Clean water again" }),
-      );
-      fireEvent.click(await box());
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: "Choose another destination",
-        }),
-      );
-      expect(here()).toBe(`${START}&anonymous=1`);
-      fireEvent.click(
-        screen.getByRole("button", { name: "Start Ruth Example again" }),
-      );
-      await expect(ticked()).resolves.toBe(true);
-    });
+    it.each([
+      ["a tick", false, true, "&anonymous=1"],
+      ["an untick", true, false, ""],
+    ])(
+      "keeps %s for another destination of the same gift",
+      async (_what, wasAnonymous, wanted, search) => {
+        answers({ ...terms, wasAnonymous, destinations: [wells, ruth] });
+        visit(START);
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: "Start Clean water again",
+          }),
+        );
+        fireEvent.click(await box());
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: "Choose another destination",
+          }),
+        );
+        expect(here()).toBe(`${START}${search}`);
+        fireEvent.click(
+          screen.getByRole("button", { name: "Start Ruth Example again" }),
+        );
+        await expect(ticked()).resolves.toBe(wanted);
+      },
+    );
 
     it("forgets that the donor unticked it once that gift is given, so the next one starts anonymous", async () => {
       const both = {
@@ -8942,11 +9008,9 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       );
       await screen.findByTestId("payment-element");
       fireEvent.click(await box());
-      await waitFor(() => expect(here()).toBe(`${START}&anonymous=0`));
       await give();
       await screen.findByText("Your gift was received.");
       expect(sent()).toEqual([false]);
-      await waitFor(() => expect(here()).toBe(START));
 
       fireEvent.click(
         screen.getByRole("button", { name: "Start another destination" }),

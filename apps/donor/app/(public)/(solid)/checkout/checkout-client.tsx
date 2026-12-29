@@ -72,7 +72,6 @@ import {
 } from "./checkout-restart";
 import type { RestartedGift } from "./checkout-restart";
 import {
-  anonymousFlag,
   checkoutPath,
   giftHandOffHref,
   giftScope,
@@ -1049,11 +1048,11 @@ function FinalView(props: {
 
 type ClaimedKeyHolder = { key: string | null };
 
-function useDonorDetails() {
+function useDonorDetails(choice: boolean | null) {
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [anonymousChoice, setAnonymousChoice] = useState<boolean | null>(null);
+  const [anonymousChoice, setAnonymousChoice] = useState(choice);
 
   return {
     email,
@@ -2600,6 +2599,7 @@ function CheckoutGift(
         | "renderIntro"
         | "renderAfterGift"
         | "onRestartRefused"
+        | "anonymousChoice"
         | "onAnonymousChoice"
       >
     >,
@@ -2608,7 +2608,7 @@ function CheckoutGift(
   const accountSurface = props.surface === "donor_account";
   const sourceSiteId = accountSurface ? link.sourceSiteId : null;
   const [monthly, setMonthly] = useState(link.monthly);
-  const donorDetails = useDonorDetails();
+  const donorDetails = useDonorDetails(props.anonymousChoice ?? null);
   const [updatedStart, setUpdatedStart] = useState<string | null>(null);
   const [updatedTerms, setUpdatedTerms] = useState<FundTerms[] | null>(null);
   const [earlierTerms, setEarlierTerms] = useState<EarlierTerms | null>(null);
@@ -2733,20 +2733,22 @@ function CheckoutGift(
     }
   }, []);
 
-  const anonymousChoice =
-    donorDetails.anonymousChoice ?? link.anonymous ?? null;
+  const saysAnonymous = link.anonymous === true;
+  const { anonymousChoice } = donorDetails;
 
   const anonymous =
     anonymousChoice ??
-    (link.restart?.wasAnonymous === true ||
+    (saysAnonymous ||
+      link.restart?.wasAnonymous === true ||
       nameStartFor(mode, config) !== "show");
 
   const isRestart = link.restart !== undefined;
+  const staysAnonymous = anonymousChoice ?? saysAnonymous;
   useEffect(() => {
     if (!isRestart) {
-      keepAnonymousInAddress(anonymousFlag(anonymousChoice, false));
+      keepAnonymousInAddress(staysAnonymous);
     }
-  }, [isRestart, anonymousChoice]);
+  }, [isRestart, staysAnonymous]);
 
   useEffect(() => {
     if (sessionEnded()) {
@@ -3040,7 +3042,7 @@ function CheckoutGift(
     target: link.target,
     amountCents: cents,
     coverFees,
-    anonymous: anonymous || anonymousChoice,
+    anonymous,
   };
 
   const signInHref = `/login?next=${encodeURIComponent(
@@ -3584,7 +3586,7 @@ export function CheckoutPageClient(props: CheckoutPageClientProps) {
       <RestartCheckout
         key={restart.groupId}
         groupId={restart.groupId}
-        anonymous={props.link.anonymous ?? null}
+        anonymous={props.link.anonymous === true}
         onCore={props.surface === "donor_account"}
         signedInUserId={
           props.signedInEmail ? (props.signedInUserId ?? null) : null

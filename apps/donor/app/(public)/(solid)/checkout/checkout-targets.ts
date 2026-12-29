@@ -27,7 +27,7 @@ export type CheckoutLink = {
   amountCents: number | null;
   monthly: boolean;
   coverFees: boolean;
-  anonymous?: boolean | null;
+  anonymous?: boolean;
   sourceSiteId: string | null;
   returnUrl: string | null;
   restart?: Restart;
@@ -38,7 +38,7 @@ export type CheckoutTerms = {
   amountCents: number | null;
   monthly?: boolean;
   coverFees: boolean;
-  anonymous?: boolean | null;
+  anonymous?: boolean;
   sourceSiteId: string | null;
   returnUrl?: string | null;
   restart?: Restart;
@@ -67,24 +67,12 @@ export function parseTypedAmount(text: string): number | null {
   return cents > 0 && cents < 10_000_000_000 ? cents : null;
 }
 
-export function anonymousFlag(
-  choice: boolean | null | undefined,
-  isRestart: boolean,
-): "1" | "0" | null {
-  if (choice) {
-    return "1";
-  }
-
-  return isRestart && choice === false ? "0" : null;
-}
-
 export function readCheckoutLink(
   params: CheckoutSearchParams,
   publicReturn: (raw: string | null) => string | null = () => null,
 ): CheckoutLink {
   const restarted = first(params.restart);
-  const flag = first(params.anonymous);
-  const anonymous = flag === "1" || null;
+  const anonymous = first(params.anonymous) === "1";
 
   if (restarted && UUID.test(restarted)) {
     return {
@@ -92,7 +80,7 @@ export function readCheckoutLink(
       amountCents: null,
       monthly: true,
       coverFees: false,
-      anonymous: flag === "0" ? false : anonymous,
+      anonymous,
       sourceSiteId: null,
       returnUrl: null,
       restart: { groupId: restarted.toLowerCase(), known: [] },
@@ -141,22 +129,16 @@ function setGiftTerms(params: URLSearchParams, input: CheckoutTerms) {
 
   params.set("coverFees", input.coverFees ? "1" : "0");
 
-  const flag = anonymousFlag(input.anonymous, false);
-
-  if (flag) {
-    params.set("anonymous", flag);
+  if (input.anonymous) {
+    params.set("anonymous", "1");
   }
 }
 
-export function restartPath(
-  groupId: string,
-  anonymous: boolean | null | undefined,
-): string {
+export function restartPath(groupId: string, anonymous = false): string {
   const params = new URLSearchParams({ restart: groupId });
-  const flag = anonymousFlag(anonymous, true);
 
-  if (flag) {
-    params.set("anonymous", flag);
+  if (anonymous) {
+    params.set("anonymous", "1");
   }
 
   return `/checkout?${params.toString()}`;
