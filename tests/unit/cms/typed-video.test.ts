@@ -143,6 +143,84 @@ describe("typed video", () => {
     },
   );
 
+  it.each([
+    [
+      { blockType: "media-feature", media: null, title: "Hello" },
+      "Media Feature > Media",
+    ],
+    [
+      { blockType: "testimonial", quote: "Thanks", attribution: "" },
+      "Testimonial > Attribution",
+    ],
+    [
+      { blockType: "testimonial", quote: "", attribution: "Jo" },
+      "Testimonial > Quote",
+    ],
+    [{ blockType: "rich-text", body: null }, "Rich Text > Body"],
+    [{ blockType: "hero", headline: "" }, "Hero > Headline"],
+    [
+      { blockType: "call-to-action", buttonLabel: "Help", buttonHref: "/help" },
+      "Call To Action > Headline",
+    ],
+    [
+      { blockType: "call-to-action", headline: "Join us", buttonHref: "/help" },
+      "Call To Action > Button text",
+    ],
+    [
+      { blockType: "call-to-action", headline: "Join us", buttonLabel: "Help" },
+      "Call To Action > Button link",
+    ],
+  ] as const)(
+    "refuses an incomplete %j instead of releasing the hidden Body",
+    (section, field) => {
+      const doc = {
+        ...page(),
+        legacyContentFallback: true,
+        content: prose({
+          type: "paragraph",
+          version: 1,
+          children: [{ type: "text", version: 1, text: "Old body" }],
+        }),
+        layout: [section],
+      };
+
+      const preview = buildWebStudioPreviewModel({ collection: "pages", doc });
+      expect(preview.content).toBeNull();
+      expect(preview.bodyNotice).toContain("Only the sections");
+      expect(() => serializePageForPublish(doc, options)).toThrow(
+        `Section 1 > ${field} —`,
+      );
+    },
+  );
+
+  it("keeps a complete Hero and refuses to drop an incomplete section after it", () => {
+    const hero = { blockType: "hero", headline: "Welcome" };
+
+    const doc = {
+      ...page(),
+      legacyContentFallback: true,
+      content: prose(youtube),
+      layout: [hero],
+    };
+
+    expect(
+      buildWebStudioPreviewModel({ collection: "pages", doc }).content,
+    ).toBeNull();
+    expect(serializePageForPublish(doc, options).body).toMatchObject({
+      blocks: [hero],
+      content: null,
+    });
+    expect(() =>
+      serializePageForPublish(
+        {
+          ...doc,
+          layout: [hero, { blockType: "rich-text", body: null }],
+        },
+        options,
+      ),
+    ).toThrow("Section 2 > Rich Text > Body");
+  });
+
   it("uses the same screened title and typed identity in preview, the body fallback and a released section", () => {
     const doc = page(vimeo);
     expect(pageProseRefusals(doc)).toEqual([]);

@@ -1154,6 +1154,16 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
 
   it.each([
     [
+      "a saved media section with a missing image even when Body text is available",
+      {
+        layout: [{ blockType: "media-feature", media: null, title: "Hello" }],
+        legacyContentFallback: true,
+        content: prose(pageVideo("Earlier introduction")),
+      },
+      null,
+      "Section 1 > Media Feature > Media — Choose an image or remove this section.",
+    ],
+    [
       "an invalid link on the sixth card",
       {
         layout: [
