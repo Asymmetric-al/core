@@ -23,7 +23,7 @@ are registered: `staff-import`, for People imports and Gift files, and
    Record `profileId` and `profileVersion` with the file, so that a later read
    uses the same version.
 
-`sizeBytes` is the size that custody measured, never the size that the browser
+`sizeBytes` is the size that [custody](import-file-custody.md) measured, never the size that the browser
 states. Run the check before a separator proposal too: that reads the start of
 the file and takes no profile.
 
@@ -62,6 +62,18 @@ does not set is in the entry itself,
 
 The rows, cells, cell size, columns, chunk and lease are not measured. The
 specification leaves the chunk and lease to be measured against the Size profile.
+
+## `staff-import`, version 2
+
+| Setting       | Value           | Source         |
+| ------------- | --------------- | -------------- |
+| `maxRowBytes` | 1,048,576 bytes | Starting value |
+
+The reader holds one whole row in memory. Version 1 limits the cells of a row but
+not the row, so one row could take about 1.6 GB. Version 2 adds the limit of the
+row, header row included, and changes nothing else (#2558). The limit of 1 MB
+for one row is not measured yet. A People import takes and reads no file under
+version 1, because that version doesn't limit the row.
 
 ## `bank-statement`, version 1
 
