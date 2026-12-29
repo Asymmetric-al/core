@@ -145,6 +145,24 @@ describe("#2556 imports at their addresses", () => {
 });
 
 describe("#2556 Request access", () => {
+  it("requests Manage for a follower only while Prepare is missing", async () => {
+    world.permissions.grantLevel(PERSON, "view", { tenantId: world.A });
+    await expect(world.area.requestManageAccess(world.subject())).resolves.toBe(
+      "requested",
+    );
+    world.permissions.grant(PERSON, "imports.prepare", { tenantId: world.A });
+    await expect(world.area.requestManageAccess(world.subject())).resolves.toBe(
+      "has_access",
+    );
+    expect(world.requests).toEqual([
+      {
+        tenantId: world.A,
+        personId: PERSON,
+        title: "Request Data Tools Manage access",
+      },
+    ]);
+  });
+
   it("creates one named request for the person in their ministry", async () => {
     await expect(world.area.requestAccess(world.subject())).resolves.toBe(
       "requested",

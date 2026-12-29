@@ -30,7 +30,9 @@ export type FindImport = (
 ) => Promise<FoundImport | undefined>;
 
 export interface AccessRequest extends AccessSubject {
-  readonly title: typeof DATA_TOOLS_WORDS.accessRequest;
+  readonly title:
+    | typeof DATA_TOOLS_WORDS.accessRequest
+    | typeof DATA_TOOLS_WORDS.manageRequest;
 }
 
 export interface AccessRequests {
@@ -131,6 +133,28 @@ export function createDataToolsArea(ports: DataToolsPorts) {
       return found?.tenantId === subject.tenantId
         ? { id, name: found.name }
         : undefined;
+    },
+
+    async requestManageAccess(subject: AccessSubject): Promise<RequestResult> {
+      const decision = await decide(subject);
+
+      if (
+        decision.state !== "open" ||
+        !decision.held.includes("imports.view")
+      ) {
+        return "absent";
+      }
+
+      if (decision.held.includes("imports.prepare")) {
+        return "has_access";
+      }
+
+      await ports.accessRequests.create({
+        ...subject,
+        title: DATA_TOOLS_WORDS.manageRequest,
+      });
+
+      return "requested";
     },
 
     async requestAccess(subject: AccessSubject): Promise<RequestResult> {

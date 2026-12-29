@@ -6,9 +6,13 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { unstable_rethrow } from "next/navigation";
 import { useState, useTransition } from "react";
 
-import { requestDataToolsAccess } from "../actions";
+import { requestDataToolsAccess, requestDataToolsManage } from "../actions";
 
-export function RequestAccess() {
+export function RequestAccess({
+  level = "access",
+}: {
+  level?: "access" | "manage";
+}) {
   const announceStatus = useStatusAnnouncer();
   const [status, setStatus] = useState<string | null>(null);
   const [sending, startSending] = useTransition();
@@ -28,7 +32,9 @@ export function RequestAccess() {
       announceStatus(DATA_TOOLS_WORDS.requesting);
 
       try {
-        await requestDataToolsAccess();
+        await (level === "manage"
+          ? requestDataToolsManage()
+          : requestDataToolsAccess());
         tell(DATA_TOOLS_WORDS.requested);
       } catch (error) {
         unstable_rethrow(error);
