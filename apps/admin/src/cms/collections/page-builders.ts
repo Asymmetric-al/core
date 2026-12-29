@@ -1,10 +1,12 @@
 import { z } from "zod";
 
 import { readEditingActor } from "../access/tenant-context";
+import { pageEditor } from "../page-editor";
 import {
   coreRichTextDocumentSchema,
   prepareDraftEditor,
 } from "../rich-text-document-schema";
+import { checkSectionTypes, PAGE_LAYOUT_BLOCK_SLUGS } from "../section-rules";
 import { idOf } from "../tenancy/reference-guard";
 
 import type {
@@ -14,16 +16,6 @@ import type {
   PayloadRequest,
   Where,
 } from "payload";
-
-export const PAGE_LAYOUT_BLOCK_SLUGS = {
-  callToAction: "call-to-action",
-  faq: "faq",
-  hero: "hero",
-  impactStats: "impact-stats",
-  mediaFeature: "media-feature",
-  richText: "rich-text",
-  testimonial: "testimonial",
-} as const;
 
 export const PAGE_FAMILY_OPTIONS = [
   { label: "Standard page", value: "standard" },
@@ -140,6 +132,7 @@ const pageLayoutBlocks: Block[] = [
       {
         name: "body",
         type: "richText",
+        editor: pageEditor,
         required: true,
         jsonSchema: [coreRichTextDocumentSchema],
         hooks: { afterRead: [prepareDraftEditor] },
@@ -210,6 +203,43 @@ const pageLayoutBlocks: Block[] = [
     ],
   },
   {
+    slug: PAGE_LAYOUT_BLOCK_SLUGS.cards,
+    labels: { singular: "Cards", plural: "Cards" },
+    fields: [
+      { name: "heading", type: "text" },
+      {
+        name: "introduction",
+        type: "textarea",
+        admin: { description: "Introduce the cards in up to 300 characters." },
+      },
+      {
+        name: "items",
+        type: "array",
+        label: "Cards",
+        labels: { singular: "Card", plural: "Cards" },
+        required: true,
+        minRows: 1,
+        maxRows: 12,
+        admin: {
+          description:
+            "Add up to 12 cards. Each can link to a page or website.",
+        },
+        fields: [
+          { name: "title", type: "text", required: true },
+          { name: "text", type: "textarea", required: true },
+          { name: "buttonLabel", label: "Link label", type: "text" },
+          { name: "buttonHref", label: "Link address", type: "text" },
+          {
+            name: "openInNewTab",
+            label: "Open in a new tab",
+            type: "checkbox",
+            defaultValue: false,
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: PAGE_LAYOUT_BLOCK_SLUGS.faq,
     labels: {
       singular: "FAQ",
@@ -224,6 +254,7 @@ const pageLayoutBlocks: Block[] = [
         name: "items",
         type: "array",
         required: true,
+        admin: { description: "Add up to 30 questions." },
         fields: [
           {
             name: "question",
@@ -254,6 +285,7 @@ const pageLayoutBlocks: Block[] = [
         name: "items",
         type: "array",
         required: true,
+        admin: { description: "Add up to 8 numbers." },
         fields: [
           {
             name: "label",
@@ -263,6 +295,10 @@ const pageLayoutBlocks: Block[] = [
           {
             name: "value",
             type: "text",
+            admin: {
+              description:
+                "Visitors see the number you write here, without any calculation from gifts or people.",
+            },
             required: true,
           },
           {
@@ -303,11 +339,19 @@ export function createPageLayoutField(name = "layout"): Field {
     name,
     type: "blocks",
     blocks: pageLayoutBlocks,
+    hooks: { beforeValidate: [checkSectionTypes] },
     labels: {
       singular: "Layout section",
       plural: "Layout sections",
     },
-    admin: { disabled: { column: true, filter: true, groupBy: true } },
+    admin: {
+      components: {
+        beforeInput: [
+          "/src/cms-ui/web-studio/pages/document/UndoSectionRemoval.tsx#UndoSectionRemoval",
+        ],
+      },
+      disabled: { column: true, filter: true, groupBy: true },
+    },
   };
 }
 

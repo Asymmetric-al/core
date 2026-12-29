@@ -93,7 +93,7 @@ lists them. The request and answer schemas are in
 ## Files of a sealed case
 
 The people on a sealed case can keep files with it. The records and the guarded
-functions are in `20270357366634_al2899_case_files.sql`; the bytes are in the
+functions are in `20270357366641_al2899_case_files.sql`; the bytes are in the
 private file store (`docs/security/private-files.md`).
 
 - **Adding** is closed by default until Core can scan files for viruses. The
