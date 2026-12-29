@@ -1033,27 +1033,14 @@ function reasonsOf(
   });
 }
 
-const folded = (value: string) =>
-  value
-    .normalize("NFKD")
-    .replaceAll(/\p{Mark}/gu, "")
-    .toLowerCase();
-
-function isFoundByHidden(
-  { cells }: ReviewRow,
+const isFoundByHidden = (
+  { found_in: foundIn }: ReviewRow,
   search: string | undefined,
   hidden: ReadonlySet<number>,
-) {
-  if (search === undefined || hidden.size === 0) {
-    return false;
-  }
-
-  const wanted = folded(search.trim());
-
-  const found = cells.filter(({ value }) => folded(value).includes(wanted));
-
-  return found.length > 0 && found.every(({ column }) => hidden.has(column));
-}
+) =>
+  search !== undefined &&
+  hidden.size > 0 &&
+  (foundIn ?? []).every((column) => hidden.has(column));
 
 function rowView(
   row: ReviewRow,

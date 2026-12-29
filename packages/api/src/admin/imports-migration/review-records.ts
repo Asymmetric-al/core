@@ -34,6 +34,7 @@ const reviewRowSchema = matchSchema.extend({
   fixable: z
     .array(z.object({ column: z.int().positive(), value: z.string() }))
     .optional(),
+  found_in: z.array(z.int().positive()).nullish(),
   problems: z.array(problemSchema),
   matched_by: z.enum(["source_id", "owner_rule"]).nullable(),
   match_planned: z.enum(["fill_in", "no_change", "kept"]).nullable(),

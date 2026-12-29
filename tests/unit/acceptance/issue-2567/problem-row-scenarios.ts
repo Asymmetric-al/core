@@ -456,6 +456,79 @@ export function problemRowScenarios(open: () => Promise<World>) {
     expect(cells.get("D2")?.value).toBe(PRIVATE);
   });
 
+  test("a person can't take back a fix in a field that is closed to them now", async () => {
+    const { s, record, recorded } = await restricted();
+    const fixed = { ...target(record), planRevision: 1 };
+
+    saved(
+      await s.commands.editRows(s.caller(), {
+        ...fixed,
+        action: "fix",
+        row: 2,
+        column: 4,
+        seen: PRIVATE,
+        value: "yes",
+      }),
+    );
+
+    const undo = async () =>
+      await s.commands.editRows(s.caller(), {
+        ...target(await readImport(s, record.id)),
+        planRevision: 1,
+        action: "undo",
+        undoOperationId: fixed.operationId,
+      });
+
+    s.answers.mayEdit = (field) => field !== "no_mail";
+    const before = await recorded();
+
+    await expect(undo()).resolves.toMatchObject({ code: "access_refused" });
+    await expect(recorded()).resolves.toEqual(before);
+
+    s.answers.mayEdit = () => true;
+    await expect(undo()).resolves.toMatchObject({ outcome: "recorded" });
+  });
+
+  test.each(["łegal", "LÉGAL", "legal"])(
+    "a search for %s finds a restriction only for a person who can use it",
+    async (search) => {
+      const { s, rows } = await restricted();
+
+      await expect(rows("needs_fixing", search)).resolves.toMatchObject({
+        rows: [{ row: 2 }],
+      });
+
+      s.answers.mayEdit = (field) => field !== "no_mail";
+
+      await expect(rows("needs_fixing", search)).resolves.toMatchObject({
+        rows: [],
+      });
+    },
+  );
+
+  test("the widest row downloads, and its reason names the value that has no column left", async () => {
+    const s = await setup();
+
+    const record = await toReview(
+      s,
+      [
+        HEADER,
+        `Ana,Lee,a@file,x${",x".repeat(16_379)},last`,
+        "Bea,,b@file,",
+      ].join("\n"),
+      1,
+    );
+
+    const cells = await downloaded(s, record.id);
+
+    expect(cells.get("XFD1")?.value).toBe("Reason");
+    expect(cells.get("XFC2")?.value).toBe("x");
+    expect(cells.get("XFD2")?.value).toContain(
+      "Column 16,384: This value doesn't fit in a spreadsheet, so it isn't in this file.",
+    );
+    expect(cells.get("XFD3")?.value).not.toContain("doesn't fit");
+  }, 60_000);
+
   test("a value too long for a spreadsheet cell stays out of the download, and its row says so", async () => {
     const s = await setup();
     const long = "x".repeat(32_768);
@@ -471,7 +544,7 @@ export function problemRowScenarios(open: () => Promise<World>) {
     expect(cells.get("A2")?.value ?? "").toBe("");
     expect(cells.get("C2")?.value).toBe("a@file");
     expect(cells.get("E2")?.value).toBe(
-      "First name: This value doesn't fit in a spreadsheet cell, so it isn't in this file. You can see it in Review. Last Name: A required value is missing.",
+      "First name: This value doesn't fit in a spreadsheet, so it isn't in this file. You can see it in Review. Last Name: A required value is missing.",
     );
     expect(cells.get("A3")?.value).toBe("Bea");
   });

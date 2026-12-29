@@ -20,6 +20,7 @@ import type { ImportsOperationContext } from "./with-imports-operation";
 const groups = ["needs_fixing", "left_out", "held"] as const;
 
 const LONGEST_CELL = 32_767;
+const COLUMNS_BESIDE_REASON = 16_383;
 
 const fitsCell = (value: string) =>
   value.length <= LONGEST_CELL && !/\p{Surrogate}/u.test(value);
@@ -192,7 +193,15 @@ export async function streamFileRows(
     return more;
   }
 
-  const beyond: readonly number[] = more;
+  const written = [...columns.map(({ column }) => column), ...more].slice(
+    0,
+    COLUMNS_BESIDE_REASON,
+  );
+
+  const isWritten = new Set(written);
+
+  const fits = (column: number, value: string) =>
+    isWritten.has(column) && fitsCell(value);
 
   async function* rows() {
     for (const group of selected) {
@@ -236,17 +245,16 @@ export async function streamFileRows(
 
           const values = new Map(
             cells.flatMap(({ column, value }) =>
-              fitsCell(value) ? [[column, value] as const] : [],
+              fits(column, value) ? [[column, value] as const] : [],
             ),
           );
 
           const missing = cells.flatMap(({ column, value }) =>
-            fitsCell(value) ? [] : [column],
+            value === "" || fits(column, value) ? [] : [column],
           );
 
           yield [
-            ...columns.map(({ column }) => values.get(column) ?? ""),
-            ...beyond.map((column) => values.get(column) ?? ""),
+            ...written.map((column) => values.get(column) ?? ""),
             reasonFor(item, headings, missing),
           ];
           remaining -= 1;
@@ -259,10 +267,9 @@ export async function streamFileRows(
     {
       name: "Import rows",
       columns: [
-        ...columns.map(({ column }) => ({
+        ...written.map((column) => ({
           header: headings.get(column) ?? columnName(column),
         })),
-        ...beyond.map((column) => ({ header: columnName(column) })),
         { header: "Reason" },
       ],
       rows: rows(),

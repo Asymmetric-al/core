@@ -158,6 +158,77 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
     return { s, id, world, request, confirm, rows };
   };
 
+  it("rejects invalid batches atomically", async () => {
+    const { s, request, id, world } = await setup();
+
+    const { assignmentId, userId } = s.caller().assignment;
+
+    const cell = { row: 2, column: 2, seen: "", value: "Chen" };
+
+    for (const other of [
+      cell,
+      { ...cell, row: 3, seen: "obsolete" },
+      { ...cell, row: 3, value: "😀".repeat(32_767) },
+    ]) {
+      const result = await db.query(
+        "select tenant_guard.edit_import_problem_rows($1,$2,$3,$4,$5,1,$6,'replace',$7) as answer",
+        [
+          world.A,
+          assignmentId,
+          userId,
+          randomUUID(),
+          id,
+          request.expectedRevision,
+          { request: {}, cells: [cell, other] },
+        ],
+      );
+
+      expect(result.rows).toMatchObject([
+        { answer: { outcome: "changed_elsewhere" } },
+      ]);
+
+      expect(
+        (
+          await db.query(
+            "select from public.imports_migration_plan_edits where import_id=$1",
+            [id],
+          )
+        ).rowCount,
+      ).toBe(0);
+    }
+  });
+
+  it("requires values with the edit", async () => {
+    const { s, request, id } = await setup();
+    await s.commands.editRows(s.caller(), { ...request, ...fix });
+
+    await expect(
+      db.query(
+        `insert into public.imports_migration_plan_edits
+ (tenant_id,environment,import_id,revision,row_number,column_number,file_id,plan_revision,edit_kind,actor_id,operation_id,retention_class)
+ select tenant_id,environment,import_id,revision+1,row_number,column_number,file_id,plan_revision,edit_kind,actor_id,gen_random_uuid(),retention_class
+ from public.imports_migration_plan_edits where import_id=$1`,
+        [id],
+      ),
+    ).rejects.toMatchObject({
+      code: "23514",
+      message: "import_edit_requires_values",
+    });
+  });
+
+  it("starts after the supplied row", async () => {
+    const { s, id } = await setup();
+
+    await expect(
+      s.queries.readRows(s.caller(), {
+        importId: id,
+        group: "needs_fixing",
+        afterRow: 2,
+        planRevision: 1,
+      }),
+    ).resolves.toMatchObject({ rows: [{ row: 3 }] });
+  });
+
   it("audits exactly one request with its actor and counts but no file or person values", async () => {
     const { world, s, id } = await setup();
     const { assignmentId, userId } = s.caller().assignment;

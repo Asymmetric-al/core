@@ -633,6 +633,13 @@ export function editRows(reviewed: Reviewed, plan: Plan, args: Arguments) {
   return count;
 }
 
+const searched = (value: string) =>
+  value
+    .normalize("NFD")
+    .replaceAll(/\p{Mark}/gu, "")
+    .toLowerCase()
+    .replaceAll("ł", "l");
+
 export function rowsOf(
   reviewed: Reviewed,
   args: Arguments,
@@ -648,10 +655,14 @@ export function rowsOf(
     return { outcome: "changed_elsewhere" };
   }
 
-  const search = text
-    .nullable()
-    .parse(args.p_search ?? null)
-    ?.toLowerCase();
+  const search = text.nullable().parse(args.p_search ?? null) ?? undefined;
+
+  const foundIn = (staged: StagedRow) =>
+    visible(staged, reviewed.edits).cells.flatMap(({ column, value }) =>
+      search !== undefined && searched(value).includes(searched(search))
+        ? [column]
+        : [],
+    );
 
   const rows =
     plans.get(row.plan_revision)?.rows ?? new Map<number, StagedRow>();
@@ -669,10 +680,7 @@ export function rowsOf(
             ({ code }) => code === args.p_problem_code,
           )) &&
         endedAs(reviewed, staged, args) &&
-        (search === undefined ||
-          visible(staged, reviewed.edits).cells.some(({ value }) =>
-            value.toLowerCase().includes(search),
-          )),
+        (search === undefined || foundIn(staged).length > 0),
     )
     .slice(0, whole.parse(args.p_limit));
 
@@ -692,6 +700,7 @@ export function rowsOf(
         row: staged.content.ordinal,
         group: groupOf(reviewed, staged),
         ...visible(staged, reviewed.edits),
+        found_in: search === undefined ? null : foundIn(staged),
         ...((staged.planned === "held" || staged.planned === "left_out") &&
           staged.content.file_cells && {
             file_cells: staged.content.file_cells,
