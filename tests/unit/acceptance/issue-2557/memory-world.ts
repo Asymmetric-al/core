@@ -1513,7 +1513,10 @@ export function memoryWorld(
       if (name === "start_waiting_import") {
         return {
           data: {
-            outcome: outcome === "held" ? await startWaiting(stored) : outcome,
+            outcome:
+              outcome === "held" || status === "stopping"
+                ? await startWaiting(stored)
+                : outcome,
             tenant_id: tenant,
           },
         };
