@@ -191,6 +191,11 @@ in the same transaction as what they write. If one of them fails, neither stays.
 - A record that was merged away or archived gets nothing, no value and no binding. For a
   merged record the owner either writes and binds everything on the last survivor, or
   answers `changed_since_check` and saves nothing. This holds without a source ID too.
+- Somebody who became a member of staff, was marked deceased or is no longer visible to the
+  acting person gets nothing, no value and no binding, and the answer is
+  `changed_since_check`. The import asks who is protected once for each part, so only the
+  owner, under its own lock, sees a change between that question and the write. This does
+  not count for a person whom the same import added.
 - The same `identity` writes nothing again and gives the same answer as the first time.
 - An erased person gets nothing. The answer is `changed_since_check`.
 - All four ports check the right inside the write. When the acting person has lost it, the

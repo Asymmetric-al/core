@@ -241,7 +241,7 @@ export async function runningImportWithPhones(db: Client) {
     },
   ]);
 
-  const { id } = await toReview(staged, PHONE_FILE, 1, [
+  const { id, revision } = await toReview(staged, PHONE_FILE, 1, [
     { column: 1, field: "first_name" },
     { column: 2, field: "last_name" },
     { column: 3, field: "phone", rules: { country: "US" } },
@@ -250,6 +250,7 @@ export async function runningImportWithPhones(db: Client) {
   const confirmed = await staged.commands.confirm(staged.caller(), {
     operationId: randomUUID(),
     importId: id,
+    expectedRevision: revision,
     planRevision: 1,
   });
 

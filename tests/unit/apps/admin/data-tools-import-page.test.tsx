@@ -28,6 +28,7 @@ import {
   GROUP_WORDS,
   RESULT_WORDS,
   rowsFinished,
+  notStarted,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -64,7 +65,10 @@ const DRAFT: ImportAnswer = {
   groups: [],
   plan: null,
   outcomes: NO_OUTCOMES,
+  whatChanged: null,
   confirm: null,
+  accessEnds: null,
+  confirmUnchecked: false,
   notice: null,
   prepared: { file: null, mapping: null, fields: FIELDS },
 };
@@ -106,6 +110,24 @@ const importing = (written: number, rows = 150): ImportAnswer => ({
   outcomes: { ...NO_OUTCOMES, written, notWritten: 0 },
   notice: "You can leave this page.",
 });
+
+const AFTER_ANOTHER =
+  "Waiting to start, after Dana Reyes's People import (started 3 December 2026, 5:00 PM Eastern Standard Time).";
+
+const WAITING: ImportAnswer = {
+  ...importing(0),
+  status: { code: "waiting_to_start", label: "Waiting to start" },
+  notice: AFTER_ANOTHER,
+};
+
+const NOT_STARTED =
+  "The check of these rows was out of date when this import could start. Nothing was added. Start a new import with your file.";
+
+const STOPPED: ImportAnswer = {
+  ...WAITING,
+  status: { code: "stopped", label: "Stopped" },
+  notice: NOT_STARTED,
+};
 
 const answer = (
   body: ImportAnswer | FileStartAnswer | SavedAnswer | RefusalAnswer,
@@ -648,9 +670,11 @@ describe("#2557 the status of an import", () => {
     ["draft", "Draft", "bg-secondary"],
     ["checking_file", "Checking file", "text-info"],
     ["ready_to_review", "Ready to review", "text-info"],
+    ["waiting_to_start", "Waiting to start", "text-info"],
     ["importing", "Importing", "text-info"],
     ["done", "Done", "text-success"],
     ["needs_attention", "Needs attention", "text-warning"],
+    ["stopped", "Stopped", "text-warning"],
   ] as const)(
     "shows %s as words, an icon and a colour",
     async (code, label, colour) => {
@@ -687,4 +711,66 @@ describe("#2557 the status of an import", () => {
     expect(rowsFinished(1, 1)).toBe("1 of 1 row finished");
     expect(rowsFinished(1, 2)).toBe("1 of 2 rows finished");
   });
+});
+
+describe("#2571 an import that waits for its turn", () => {
+  it("says what it waits for, and goes on by itself when it starts", async () => {
+    shows(WAITING);
+    await open();
+
+    expect(screen.getByText(AFTER_ANOTHER)).toBeDefined();
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+
+    shows(importing(100));
+    await pass(5000);
+
+    expect(screen.queryByText(AFTER_ANOTHER)).toBeNull();
+    expect(screen.getByText("100 of 150 rows finished")).toBeDefined();
+    expect(screen.getByText("You can leave this page.")).toBeDefined();
+  });
+
+  it("asks every five seconds while it waits", async () => {
+    shows(WAITING);
+    await open();
+    const before = timesAsked("GET");
+    await pass(4000);
+
+    expect(timesAsked("GET")).toBe(before);
+
+    await pass(11_000);
+
+    expect(timesAsked("GET")).toBe(before + 3);
+  });
+
+  it("asks nothing more, and shows no count, when it stopped before it began", async () => {
+    shows(WAITING);
+    await open();
+    await pass(1500);
+    spoken = [];
+    shows(STOPPED);
+    await pass(5000);
+
+    expect(screen.getByText(NOT_STARTED)).toBeDefined();
+    expect(document.body.textContent).not.toContain("rows finished");
+    expect(spoken).toEqual([`Stopped. ${NOT_STARTED}`]);
+
+    const before = timesAsked("GET");
+    await pass(30_000);
+
+    expect(timesAsked("GET")).toBe(before);
+  });
+
+  it.each(["file_infected", "upload_out_of_date"] as const)(
+    "names only a way on that it has when it stopped for %s",
+    async (code) => {
+      const notice = notStarted(code, OUTCOMES[code], true);
+      shows({ ...STOPPED, notice });
+      await open();
+
+      expect(screen.getByText(notice)).toBeDefined();
+      expect(notice).toContain("Start a new import with another file.");
+      expect(screen.queryByText(/choose another file/iu)).toBeNull();
+      expect(screen.queryByText(/choose the file again/iu)).toBeNull();
+    },
+  );
 });
