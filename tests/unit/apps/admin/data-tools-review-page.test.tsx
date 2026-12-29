@@ -2122,9 +2122,15 @@ describe("#2567 correction recovery", () => {
       ),
     );
     await openReview(server, "?group=needs_fixing");
-    expect(screen.getByText("Take Account out of your file.")).toBeDefined();
-    expect(screen.getAllByText("Enter the person's last name.")).toHaveLength(
+    const grid = within(screen.getByRole("grid", { name: "Problem cells" }));
+
+    expect(grid.getByText("Take Account out of your file.")).toBeDefined();
+    expect(grid.getAllByText("Enter the person's last name.")).toHaveLength(2);
+    expect(screen.getAllByText("Take Account out of your file.")).toHaveLength(
       2,
+    );
+    expect(screen.getAllByText("Enter the person's last name.")).toHaveLength(
+      4,
     );
 
     for (const row of [4, 5]) {
