@@ -441,6 +441,24 @@ describe("Mission Control navigation search", () => {
     },
   );
 
+  it.each(["all records", "records"])(
+    "opens /crm when staff search for %s without duplicating the sub-page",
+    async (query) => {
+      const { view, navigate, search } = await openAdminSearch();
+      fireEvent.change(search, { target: { value: query } });
+
+      const selected = await view.findByRole("option", {
+        name: "CRM",
+        selected: true,
+      });
+
+      expect(view.getAllByRole("option")[0]).toBe(selected);
+      expect(view.queryByRole("option", { name: /All records/ })).toBeNull();
+      fireEvent.keyDown(search, { key: "Enter" });
+      expect(navigate).toHaveBeenCalledExactlyOnceWith("/crm");
+    },
+  );
+
   it("does not intercept typing, composition, repeats, or a scoped handled shortcut", () => {
     const view = render(
       <>

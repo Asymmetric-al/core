@@ -89,7 +89,15 @@ export const navigation: NavItem[] = [
     icon: Users,
     requiredCapability: "admin.crm.manage",
     section: "modules",
-    keywords: ["contacts", "donors", "partners", "people", "organizations"],
+    keywords: [
+      "all records",
+      "records",
+      "contacts",
+      "donors",
+      "partners",
+      "people",
+      "organizations",
+    ],
     items: [
       {
         id: "crm-records",
