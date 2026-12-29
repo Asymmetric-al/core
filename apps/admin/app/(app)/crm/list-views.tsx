@@ -175,7 +175,13 @@ export function ListViews({ model }: { model: ListViewsState }) {
   const input = useRef<HTMLInputElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const focusTriggerOnLoad = useRef(false);
-  const latest = useRef({ search: state.search, definition });
+
+  const latest = useRef({
+    search: state.search,
+    definition,
+    viewId: chosen?.id,
+  });
+
   const nameId = useId();
   const { data } = query;
   const busy = mutation.isPending;
@@ -211,8 +217,8 @@ export function ListViews({ model }: { model: ListViewsState }) {
   }, [showSave]);
 
   useEffect(() => {
-    latest.current = { search: state.search, definition };
-  }, [state.search, definition]);
+    latest.current = { search: state.search, definition, viewId: chosen?.id };
+  }, [state.search, definition, chosen?.id]);
 
   useEffect(() => {
     if (data && shown && focusTriggerOnLoad.current) {
@@ -323,12 +329,14 @@ export function ListViews({ model }: { model: ListViewsState }) {
       return;
     }
 
+    const address = window.location.href;
+
     mutation.mutate(
       { action: "create", name, definition },
       {
         onSuccess: (saved) => {
-          if (saved) {
-            openView(saved.id);
+          if (saved?.definition && window.location.href === address) {
+            openView(saved);
             finish("View saved.", true);
           } else {
             close();
@@ -411,6 +419,7 @@ export function ListViews({ model }: { model: ListViewsState }) {
     function savedIfCurrent(view: PartyView | null | undefined) {
       if (
         !view?.definition ||
+        !sameId(latest.current.viewId, targetId) ||
         !samePartyDefinition(latest.current.definition, view.definition)
       ) {
         return false;

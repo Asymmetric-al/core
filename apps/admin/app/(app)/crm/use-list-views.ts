@@ -44,6 +44,15 @@ function automaticColumns(sort: PartySort, filters: PartyFilter) {
   return [sortColumn(sort.field), ...filteredColumns(filters)];
 }
 
+function matchesAddress(params: Record<string, string | null>) {
+  const current = new URLSearchParams(window.location.search);
+
+  return Object.entries(params).every(
+    ([key, value]) =>
+      current.get(key) === value && current.getAll(key).length <= 1,
+  );
+}
+
 function correctAddress(patch: Record<string, string | null>) {
   const url = new URL(window.location.href);
 
@@ -84,6 +93,10 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   );
 
   const correct = useLatestCallback((patch: Partial<typeof raw>) => {
+    if (!matchesAddress(params)) {
+      return;
+    }
+
     correctAddress(patch);
     setCorrection({ source: raw, patch: { ...pending, ...patch } });
   });
@@ -204,9 +217,19 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     }
   }, [chosen, notice, params, correct]);
 
-  function openView(id: string) {
-    if (mounted.current) {
-      runDetached(write({ view: id, edited: null }));
+  function openView(view: UsablePartyView) {
+    if (mounted.current && matchesAddress(params)) {
+      runDetached(
+        write({
+          ...partyViewAddress(view, {
+            ...state,
+            filters: view.definition.filters,
+            sort: view.definition.sort[0],
+          }),
+          columns: null,
+          edited: null,
+        }),
+      );
     }
   }
 

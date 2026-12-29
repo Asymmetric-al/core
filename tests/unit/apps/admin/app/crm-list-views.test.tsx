@@ -210,6 +210,17 @@ function writableView(definition: PartyDefinition) {
   return { view, preferences };
 }
 
+async function saveAsNew() {
+  fireEvent.click(trigger());
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Save as new" }));
+  fireEvent.change(await screen.findByRole("textbox", { name: "View name" }), {
+    target: { value: ownChurches.name },
+  });
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }),
+  );
+}
+
 async function saveAndReload(
   preferences: ReturnType<typeof writableView>["preferences"],
 ) {
@@ -653,6 +664,147 @@ describe("CRM saved view repairs", () => {
     expect(screen.getByText("Changed")).toBeTruthy();
     await travel("back");
     expect(screen.queryByText(warning)).toBeNull();
+  });
+
+  it("writes one complete address on Save as new and preserves Back and Forward", async () => {
+    const { preferences } = writableView(activeChurches.definition);
+
+    const { travel } = mountList({
+      searchParams: `?view=${activeChurches.id}&q=an&columns=phone`,
+      preferences,
+    });
+
+    await screen.findByRole("button", { name: /List views.*Active churches/ });
+    const before = location.search;
+    await saveAsNew();
+    await screen.findByText("View saved.");
+    const saved = onUrlUpdate.mock.lastCall?.[0].searchParams;
+    expect(onUrlUpdate).toHaveBeenCalledOnce();
+    expect(Object.fromEntries(saved ?? [])).toEqual({
+      view: ownChurches.id,
+      q: "an",
+      filter: JSON.stringify(activeChurches.definition.filters),
+      sort: "name:asc",
+    });
+    await travel("back");
+    expect(location.search).toBe(before);
+    await screen.findByRole("columnheader", { name: /Phone/ });
+    await travel("forward");
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    expect(screen.queryByText("Changed")).toBeNull();
+  });
+
+  it("does not follow a late Save as new after Back", async () => {
+    const gate = Promise.withResolvers<boolean>();
+    const { preferences } = writableView(activeChurches.definition);
+
+    const { travel } = mountList({
+      searchParams: `?view=${activeChurches.id}`,
+      preferences: async (path, init) => {
+        if (init?.method === "POST") {
+          await gate.promise;
+        }
+
+        return await preferences(path, init);
+      },
+    });
+
+    await screen.findByRole("button", { name: /List views.*Active churches/ });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Remove Status: Active/ }),
+    );
+    await screen.findByText("Changed");
+    await saveAsNew();
+    await travel("back");
+    const before = location.href;
+    gate.resolve(true);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
+    expect(location.href).toBe(before);
+    expect(trigger().textContent).toBe("Active churches");
+    await travel("forward");
+    await screen.findByText("Changed");
+  });
+
+  it.each([
+    "?q=an",
+    "?donor=9adb1348-3d91-44bb-8d9e-c26d2149d319",
+    `?view=${ownChurches.id}&edited=1&sort=name:asc&columns=tags`,
+  ])(
+    "never corrects a stale private copy into the next address %s",
+    async (address) => {
+      const pending = Promise.withResolvers<Response>();
+      mountList({
+        searchParams: `?view=${ownChurches.id}`,
+        preferences: async () => await pending.promise,
+      });
+      await screen.findByText("Loading views…");
+      window.history.pushState({ __NA: true }, "", `/crm${address}`);
+      pending.resolve(Response.json(baseChoices));
+      await screen.findByRole("button", { name: /List views.*My district/ });
+      expect(location.search).toBe(address);
+    },
+  );
+
+  it("leaves a subsequent edited link intact when a late inline Save finishes", async () => {
+    const gate = Promise.withResolvers<boolean>();
+    const { preferences } = writableView(ownChurches.definition);
+
+    mountList({
+      searchParams: `?view=${ownChurches.id}&edited=1&sort=name:asc`,
+      preferences: async (path, init) => {
+        if (init?.method === "PUT") {
+          await gate.promise;
+        }
+
+        return await preferences(path, init);
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    const next = `?view=${ownChurches.id}&edited=1&columns=tags&sort=name:desc`;
+    window.history.pushState({ __NA: true }, "", `/crm${next}`);
+    gate.resolve(true);
+    await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
+    expect(location.search).toBe(next);
+  });
+
+  it("does not clear the same draft on a different view while Save is pending", async () => {
+    const gate = Promise.withResolvers<boolean>();
+
+    const other = {
+      ...ownChurches,
+      id: "53c12ec1-ade0-452e-aa76-0068aca03291",
+      name: "North",
+    };
+
+    const { view, preferences } = writableView(ownChurches.definition);
+
+    const { travel } = mountList({
+      searchParams: `?view=${view.id}&edited=1&sort=name:asc`,
+      preferences: async (path, init) => {
+        if (init?.method === "PUT") {
+          await gate.promise;
+
+          return await preferences(path, init);
+        }
+
+        return Response.json({
+          ...baseChoices,
+          views: [activeChurches, view, other],
+        });
+      },
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    const next = `?view=${other.id}&edited=1&sort=name:asc`;
+    window.history.pushState({ __NA: true }, "", `/crm${next}`);
+    window.history.pushState({ __NA: true }, "", "/crm");
+    await travel("back");
+    await screen.findByRole("button", { name: /List views.*North/ });
+    gate.resolve(true);
+    await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
+    expect(location.search).toBe(next);
+    expect(screen.getByText("Changed")).toBeTruthy();
   });
 
   it("clears the saved address and follows a newer version through edits, Back and Forward", async () => {
