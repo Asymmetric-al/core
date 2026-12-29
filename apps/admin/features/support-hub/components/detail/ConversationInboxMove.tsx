@@ -64,6 +64,7 @@ function MoveForm({
 }) {
   const inboxes = useSupportInboxes();
   const detail = useSupportConversation(conversation.id);
+  const [openedDuringRefresh] = useState(detail.isRefreshing);
   const [sourceInboxId] = useState(conversation.inboxId);
   const [confirmedInbox, setConfirmedInbox] = useState<string | null>(null);
 
@@ -147,6 +148,19 @@ function MoveForm({
       detail.refetch().catch(globalThis.reportError);
     }
   };
+
+  if (
+    openedDuringRefresh &&
+    !detail.isFetchedAfterMount &&
+    detail.isRefreshing
+  ) {
+    return (
+      <DialogHeader>
+        <DialogTitle>Move to inbox</DialogTitle>
+        <DialogDescription>Checking the current inbox…</DialogDescription>
+      </DialogHeader>
+    );
+  }
 
   const header = (
     <DialogHeader>

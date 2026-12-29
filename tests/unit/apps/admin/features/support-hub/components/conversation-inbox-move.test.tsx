@@ -4,12 +4,14 @@ import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 import { MCProvider } from "@asym/lib/mission-control/context";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
@@ -464,3 +466,67 @@ test.each([
     expect(move).toHaveBeenCalledOnce();
   },
 );
+
+test("a confirmed move does not trap staff while the inbox names refresh stalls", async () => {
+  const { reads, move, state } = mount();
+  const { reason, submit } = await chooseDestination();
+  const names = pendingSupportResponse();
+  const lookup = vi.fn(() => names.promise);
+  const success = vi.spyOn(toast, "success");
+
+  reads.set("/api/admin/support/inboxes", lookup);
+  reads.set("/api/admin/support/conversations/conv-1", () =>
+    Response.json({
+      conversation: {
+        ...state.conversation,
+        moves: [
+          {
+            id: "move-1",
+            conversationId: conversation.id,
+            source: source.name,
+            destination: destination.name,
+            postedAt: conversation.createdAt,
+            reason: "Review receipt",
+          },
+        ],
+      },
+    }),
+  );
+  fireEvent.change(reason, { target: { value: "Review receipt" } });
+  fireEvent.click(submit);
+
+  try {
+    await screen.findByText("List inbox inbox-2");
+    expect(
+      (await screen.findByLabelText("Activity entry")).textContent,
+    ).toContain("Moved from Donor care to Receipts");
+    expect(lookup).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(success).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => names.resolve(new Response(null, { status: 500 })));
+    success.mockRestore();
+  }
+
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(move).toHaveBeenCalledOnce();
+});
+
+test("closes a confirmed move but keeps the old inbox out of a new move while the detail reloads", async () => {
+  const { move, reads, state } = mount();
+  const { reason, submit } = await chooseDestination();
+  const detail = pendingSupportResponse();
+  reads.set("/api/admin/support/conversations/conv-1", () => detail.promise);
+  fireEvent.change(reason, { target: { value: "Review receipt" } });
+  fireEvent.click(submit);
+  await screen.findByText("List inbox inbox-2");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  const next = await openMove();
+  expect(next.queryByText(/Current inbox: Donor care/)).toBeNull();
+  expect(next.queryByRole("button", { name: "Move conversation" })).toBeNull();
+
+  detail.resolve(Response.json({ conversation: state.conversation }));
+  await next.findByText(/Current inbox: Receipts/);
+  expect(move).toHaveBeenCalledOnce();
+});
