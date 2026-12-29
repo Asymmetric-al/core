@@ -41,7 +41,7 @@ import {
   toCrmLabel,
 } from "../crm-display";
 import { limitSearch } from "../list-address";
-import { RelationshipLoading } from "./relationship-loading";
+import { RelationshipsSkeleton } from "./relationship-loading";
 import { RelationshipTable } from "./relationship-table";
 
 export const relationshipAddress = {
@@ -528,7 +528,7 @@ export default function Graph() {
             onReset={reset}
           />
         ) : null}
-        {loading ? <RelationshipLoading decorative /> : null}
+        {loading ? <RelationshipsSkeleton decorative /> : null}
         {page && rows.length > 0 ? (
           <RelationshipTable
             page={{ ...page, rows }}

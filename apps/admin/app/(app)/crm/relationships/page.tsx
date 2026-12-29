@@ -2,7 +2,7 @@ import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { CRM_RELATIONSHIPS_PAGE_META } from "@/components/table-page-meta";
-import { RelationshipLoading as Loading } from "./relationship-loading";
+import { RelationshipsSkeleton as Loading } from "./relationship-loading";
 import CrmRelationshipsPageClient from "./page-client";
 
 export const metadata: Metadata = { title: CRM_RELATIONSHIPS_PAGE_META.title };

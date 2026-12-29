@@ -1053,7 +1053,7 @@ test("shows neighbour error copy, hides toolbar on 404 and 403, and Retry and Re
   ).toBe(false);
 });
 
-test("route loading fallback matches page shell and RelationshipLoading", () => {
+test("route loading fallback matches page shell and RelationshipsSkeleton", () => {
   const { container } = render(<RelationshipsLoading />);
   expect(
     screen.getByRole("status", { name: "Loading relationships" }),

@@ -1,6 +1,6 @@
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
-export function RelationshipLoading({
+export function RelationshipsSkeleton({
   decorative = false,
 }: {
   decorative?: boolean;
