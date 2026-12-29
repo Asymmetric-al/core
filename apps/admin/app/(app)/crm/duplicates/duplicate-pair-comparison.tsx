@@ -559,9 +559,9 @@ export function DuplicatePairComparison({
 
     if (row.status === "shared_phone") {
       return (
-        <Badge variant="outline">
+        <span className="text-xs font-medium text-foreground">
           {comparisonStatusLabel(row.status, row.sharedPhoneCount)}
-        </Badge>
+        </span>
       );
     }
 
@@ -590,7 +590,7 @@ export function DuplicatePairComparison({
       >
         <div
           role="rowheader"
-          className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground md:col-span-3 md:flex-col md:items-start md:justify-start md:border-r md:py-3 md:text-sm lg:col-span-1"
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground md:col-span-3 md:flex-col md:items-start md:justify-start md:border-r md:py-3 md:text-sm lg:col-span-1"
         >
           <span className="text-foreground">{row.label}</span>
           {renderRowBadge(row)}
