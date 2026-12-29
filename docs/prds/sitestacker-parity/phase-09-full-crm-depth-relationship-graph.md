@@ -829,7 +829,7 @@ catalog per the disposition table below; derived views per A6.
   before_snapshot/after_snapshot jsonb, created_at)` — feeds the Audit tab
   and IS the notes edit history; follows the per-domain audit-event
   precedent (`contribution_operation_audit_events` vocabulary), **not**
-  `crm_command_logs`.
+  `crm_command_logs`. _Dated note (2026-12-28): #620 keeps the names of changed and omitted fields on the event, with no personal values. The before and after snapshots and the reason live in `private.crm_audit_values`, one row per event. They can be cleared once while the event stays._
 - Saved views per B11 on the generalized named-views storage; task links:
   add `'party'` to `MissionControlLinkedRecordType`, an additive
   `(tenant_id, record_type, record_id)` reverse index, and a tasks-for-party
