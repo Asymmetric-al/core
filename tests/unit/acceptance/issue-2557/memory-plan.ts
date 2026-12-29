@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { optionChoices } from "./memory-values";
-import type { StoredHold } from "./harness";
+import type { StoredHold, StoredReview } from "./harness";
 
 const text = z.string();
 const whole = z.number().int();
@@ -198,6 +198,8 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly status: string;
   readonly confirmed_at: string | null;
   readonly expired_count: number;
+  readonly reviewed_count: number;
+  readonly review_left_out_count: number;
   readonly reviewed_plan_revision: number | null;
   readonly last_plan_revision: number;
   readonly checking_revision: number | null;
@@ -237,6 +239,7 @@ export interface Reviewed {
   readonly mappings: readonly JsonObject[];
   readonly plans: Map<number, Plan>;
   readonly decisions: Decision[];
+  readonly reviews: StoredReview[];
   readonly outcomes: ReadonlyMap<
     number,
     {
@@ -537,12 +540,25 @@ const isExpired = (
       number === content.ordinal && state === "expired",
   );
 
+const isLeftOutInReview = (
+  { reviews, row }: Pick<Reviewed, "reviews" | "row">,
+  { content }: StagedRow,
+) =>
+  reviews.some(
+    ({ plan_revision: revision, row_number: number, outcome }) =>
+      revision === row.plan_revision &&
+      number === content.ordinal &&
+      outcome === "left_out",
+  );
+
 const groupOf = (reviewed: Reviewed, staged: StagedRow) => {
   if (reviewed.outcomes.get(staged.content.ordinal)?.outcome === "kept") {
     return "kept";
   }
 
-  return isExpired(reviewed, staged) ? "left_out" : staged.planned;
+  return isExpired(reviewed, staged) || isLeftOutInReview(reviewed, staged)
+    ? "left_out"
+    : staged.planned;
 };
 
 const endedAs = (
@@ -576,7 +592,7 @@ const cellEdit = z.object({
 
 type Edit = z.output<typeof cellEdit>;
 
-const visible = (staged: StagedRow, edits: readonly Edit[]) => {
+export const visible = (staged: StagedRow, edits: readonly Edit[]) => {
   const cells = cellsOf(staged).map((cell) => {
     const latest = edits.findLast(
       (edit) =>
@@ -790,6 +806,7 @@ export function rowsOf(
         row: staged.content.ordinal,
         group: groupOf(reviewed, staged),
         expired: isExpired(reviewed, staged),
+        left_out_in_review: isLeftOutInReview(reviewed, staged),
         ...visible(staged, reviewed.edits),
         found_in: search === undefined ? null : foundIn(staged),
         ...((staged.planned === "held" || staged.planned === "left_out") &&
@@ -847,6 +864,7 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
 
       const excluded = reviewed.excluded.has(number);
       const expired = isExpired(reviewed, staged);
+      const leftOutInReview = isLeftOutInReview(reviewed, staged);
       const { address_from_service: address } = staged.content;
 
       const multiple = (staged.fitted_record_ids?.length ?? 0) > 1;
@@ -860,12 +878,14 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
         excluded,
         leftOut,
         expired,
+        leftOutInReview,
       ]);
 
       records.set(key, {
         multiple,
         excluded,
         expired,
+        left_out_in_review: leftOutInReview,
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,

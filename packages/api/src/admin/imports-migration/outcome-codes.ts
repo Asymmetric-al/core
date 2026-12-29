@@ -406,6 +406,26 @@ export const OUTCOMES = {
     reason: "You can't search while values are hidden.",
     nextStep: "Switch Hide values off to search.",
   },
+  held_row_not_found: {
+    status: 404,
+    reason: "We couldn't find this row.",
+    nextStep: "Reload this page to see the rows you can review.",
+  },
+  held_row_already_reviewed: {
+    status: 409,
+    reason: "Somebody has already reviewed this row.",
+    nextStep: "This page now shows the rows you can still review.",
+  },
+  not_reviewed_in_time: {
+    status: 409,
+    reason: "The time to review this row is over.",
+    nextStep: "Rows that are still held will be left out.",
+  },
+  review_hidden: {
+    status: 409,
+    reason: "You can't review rows while values are hidden.",
+    nextStep: "Switch Hide values off to review these rows.",
+  },
   nothing_to_add: {
     status: 409,
     reason: "This file has no rows to add.",

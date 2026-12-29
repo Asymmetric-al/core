@@ -22,6 +22,8 @@ const HISTORY_KINDS = [
   "import_cancelled",
   "import_stop_asked",
   "import_resumed",
+  "held_rows_left_out",
+  "held_rows_brought_in",
   "changed",
 ] as const;
 
@@ -47,6 +49,8 @@ export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
   import_cancelled: "Canceled the import",
   import_stop_asked: "Stopped the import",
   import_resumed: "Continued the import",
+  held_rows_left_out: "Left out held rows",
+  held_rows_brought_in: "Brought in held rows",
   changed: "Changed this import",
 };
 

@@ -295,6 +295,8 @@ export const importAnswer = z.object({
   reviewDeadline: z.string().nullable().optional(),
   reviewEnded: z.boolean().optional(),
   notReviewedInTime: count.optional(),
+  leftOutInReview: count.optional(),
+  reviewsHeld: z.literal(true).optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -434,6 +436,32 @@ export const valuesAnswer = z.object({
 
 export type ValuesAnswer = z.output<typeof valuesAnswer>;
 
+const cellSchema = z.object({
+  column: row,
+  label: z.string(),
+  value: z.string(),
+});
+
+export const heldRowsAnswer = z.object({
+  rows: z.array(
+    z.object({
+      row,
+      cells: z.array(cellSchema),
+      person: z.object({
+        label: z.string(),
+        now: z.array(
+          z.object({ label: z.string(), value: z.string().nullable() }),
+        ),
+        note: z.string().optional(),
+      }),
+    }),
+  ),
+  nextAfterRow: count.nullable(),
+  valuesHidden: z.literal(true).optional(),
+});
+
+export type HeldRowsAnswer = z.output<typeof heldRowsAnswer>;
+
 export const rowsAnswer = z.object({
   cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
@@ -441,9 +469,7 @@ export const rowsAnswer = z.object({
     z.object({
       row,
       group: groupSchema,
-      cells: z
-        .array(z.object({ column: row, label: z.string(), value: z.string() }))
-        .nullable(),
+      cells: z.array(cellSchema).nullable(),
       excluded: z.boolean().optional(),
       repairs: z
         .array(

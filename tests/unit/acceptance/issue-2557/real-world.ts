@@ -339,6 +339,19 @@ const holdsSchema = z.array(
   }),
 );
 
+const reviewsSchema = z.array(
+  z.object({
+    plan_revision: z.number(),
+    row_number: z.number(),
+    operation_id: z.string(),
+    import_revision: z.number(),
+    decision: z.string(),
+    outcome: z.string(),
+    actor_id: z.string(),
+    reviewed_at: z.date().transform((moment) => moment.toISOString()),
+  }),
+);
+
 const duplicatesSchema = z.array(
   z.object({
     row_number: z.number(),
@@ -649,29 +662,16 @@ export async function realWorld(
         ]);
       });
     },
-    reviewHeldRow: async (importId, row) => {
+    heldReviews: async (importId) => {
       const { rows } = await db.query(
-        "select plan_revision, record_id from public.imports_migration_held_rows where import_id = $1 and row_number = $2",
-        [importId, row],
+        `select plan_revision, row_number, operation_id, import_revision,
+                decision, outcome, actor_id, reviewed_at
+           from public.imports_migration_held_reviews
+          where import_id = $1 order by reviewed_at`,
+        [importId],
       );
 
-      const held = z
-        .object({ plan_revision: z.number(), record_id: z.string() })
-        .parse(rows[0]);
-
-      const { user, assignment } = staffOf(A);
-
-      const answer = await work.rpc("leave_out_held_import_row", {
-        p_membership_id: assignment ?? null,
-        p_actor_user_id: user,
-        p_operation_id: randomUUID(),
-        p_import_id: importId,
-        p_plan_revision: held.plan_revision,
-        p_row_number: row,
-        p_record_id: held.record_id,
-      });
-
-      expect(answer).toMatchObject({ data: { outcome: "recorded" } });
+      return reviewsSchema.parse(rows);
     },
     finishAt: async (importId, moment) => {
       await inTransaction(async () => {

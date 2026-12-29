@@ -45,6 +45,7 @@ import {
   statesOf,
 } from "./expiry-scenarios";
 import { LEAVE_OUT, leavingOut } from "./held-review";
+import { describeHeldReview } from "./review-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const BEFORE = "20270357469800_al2579_held_expiry.sql";
@@ -111,6 +112,8 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
   afterAll(async () => {
     await Promise.all([db.end(), first.end(), second.end()]);
   });
+
+  describeHeldReview("the shared scenarios", makeWorld);
 
   const heldImport = async () => {
     const world = await makeWorld();

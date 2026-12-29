@@ -8,6 +8,7 @@ import {
   columnName,
   EXPIRED_ROW_WORDS,
   GROUP_WORDS,
+  HELD_REVIEW_WORDS,
   leftOutOfDownload,
   problemWords,
 } from "./import-words";
@@ -27,8 +28,20 @@ const LONGEST_HEADING_IN_REASON = 255;
 const fitsCell = (value: string) =>
   value.length <= LONGEST_CELL && !/\p{Surrogate}/u.test(value);
 
+const reasonOfGroup = ({
+  expired,
+  group,
+  left_out_in_review: isReviewed,
+}: ReviewRow) => {
+  if (expired) {
+    return EXPIRED_ROW_WORDS;
+  }
+
+  return isReviewed ? HELD_REVIEW_WORDS.leftOut : GROUP_WORDS[group];
+};
+
 function reasonFor(
-  { expired, group, problems }: ReviewRow,
+  row: ReviewRow,
   headings: ReadonlyMap<number, string>,
   missing: readonly number[],
 ) {
@@ -40,7 +53,8 @@ function reasonFor(
       : heading;
   };
 
-  const groupReason = expired ? EXPIRED_ROW_WORDS : GROUP_WORDS[group];
+  const { group, problems } = row;
+  const groupReason = reasonOfGroup(row);
 
   const reasons = new Set(
     missing.map((column) => leftOutOfDownload(headingOf(column))),

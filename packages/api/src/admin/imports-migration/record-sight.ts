@@ -125,6 +125,7 @@ export const isListed = (
   row: Pick<ReviewRow, "reason_code" | "record_id" | "excluded"> & {
     readonly group?: ReviewRow["group"] | undefined;
     readonly expired?: boolean | undefined;
+    readonly left_out_in_review?: boolean | undefined;
   },
   sights: Sights,
 ): boolean =>
@@ -132,7 +133,8 @@ export const isListed = (
   (row.group !== "left_out" ||
     row.reason_code !== null ||
     row.excluded === true ||
-    row.expired === true);
+    row.expired === true ||
+    row.left_out_in_review === true);
 
 type Review = ReturnType<typeof createReviewRecords>;
 

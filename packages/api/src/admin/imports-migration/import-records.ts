@@ -97,6 +97,8 @@ const importSchema = z
     left_out_count: count.nullable(),
     held_count: count.nullable(),
     expired_count: count,
+    reviewed_count: count,
+    review_left_out_count: count,
     replaced_counts: replacedSchema.nullable(),
     update_count: count.nullable(),
     checking_started_at: z.string().nullable(),
@@ -153,8 +155,12 @@ const importSchema = z
               fill_in: (row.fill_in_count ?? 0) - row.moved_to_kept_count,
               no_change: row.no_change_count ?? 0,
               kept: (row.kept_count ?? 0) + row.moved_to_kept_count,
-              left_out: (row.left_out_count ?? 0) + row.expired_count,
-              held: (row.held_count ?? 0) - row.expired_count,
+              left_out:
+                (row.left_out_count ?? 0) +
+                row.expired_count +
+                row.review_left_out_count,
+              held:
+                (row.held_count ?? 0) - row.expired_count - row.reviewed_count,
             } satisfies Record<ReviewGroup, number>,
           },
     replaced: row.replaced_counts ?? undefined,
@@ -176,6 +182,7 @@ const importSchema = z
     keptOutcomes: row.kept_outcome_count,
     keptSaved: row.kept_saved_count,
     notReviewedInTime: row.expired_count,
+    leftOutInReview: row.review_left_out_count,
     confirmed: row.confirmed_at !== null,
     hasStartedSaving: row.handed_out_to > 0,
     partSaved: row.part_saved,
@@ -350,6 +357,9 @@ const REFUSALS = {
   column_closed: "access_refused",
   name_needed: "name_needed",
   column_always_used: "column_always_used",
+  held_row_not_found: "held_row_not_found",
+  already_reviewed: "held_row_already_reviewed",
+  review_time_over: "not_reviewed_in_time",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -371,6 +381,9 @@ const refusedSchema = z.object({
     "column_closed",
     "name_needed",
     "column_always_used",
+    "held_row_not_found",
+    "already_reviewed",
+    "review_time_over",
   ]),
 });
 

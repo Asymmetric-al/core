@@ -14,6 +14,7 @@ import type {
   ConfirmedAnswer,
   DecidedAnswer,
   FileStartAnswer,
+  HeldRowsAnswer,
   ImportAnswer,
   KindsAnswer,
   OutcomesAnswer,
@@ -23,6 +24,8 @@ import type {
   ValuesAnswer,
   UploadAnswer,
 } from "./import-answers";
+import { createHeldReview } from "./held-review";
+import type { HeldRowsView } from "./held-review";
 import { createImportCommands } from "./import-commands";
 import type {
   CommandResult,
@@ -106,6 +109,7 @@ type Refusable =
   | UploadResult
   | ImportView
   | FileStart
+  | HeldRowsView
   | ProblemView
   | RowsView
   | OutcomeView;
@@ -440,6 +444,7 @@ export function createImportHandlers({
 }: ImportHandlerPorts) {
   const commands = createImportCommands(ports);
   const queries = createImportQueries(ports);
+  const review = createHeldReview(ports);
 
   const sendLater = ({ job }: Pick<Exclude<JobResult, Refused>, "job">) => {
     if (job !== undefined) {
@@ -759,6 +764,42 @@ export function createImportHandlers({
             choices: choices?.map((choice) => ({ ...choice })) ?? null,
           })) ?? null,
       } satisfies RowsAnswer);
+    },
+
+    async heldRows(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      const page = await review.list(
+        asked,
+        {
+          importId,
+          planRevision: Number(
+            asked.request.nextUrl.searchParams.get("planRevision"),
+          ),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden: await hidesValues(asked.request, asked.subject) },
+      );
+
+      requireAccepted(page);
+
+      const { outcome: _, ...shown } = page;
+
+      return answerWith(shown satisfies HeldRowsAnswer);
+    },
+
+    async leaveOutHeldRow(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      const saved = await review.leaveOut(
+        asked,
+        { ...(await givenIn(asked.request)), importId },
+        { hidden: await hidesValues(asked.request, asked.subject) },
+      );
+
+      requireAccepted(saved);
+
+      return savedAs(saved);
     },
 
     async downloadRows(

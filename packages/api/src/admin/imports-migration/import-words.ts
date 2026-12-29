@@ -196,6 +196,15 @@ export const HELD_ROW_WORDS =
 
 export const EXPIRED_ROW_WORDS = "Left out: not reviewed in time";
 
+export const HELD_REVIEW_WORDS = {
+  title: "Held rows you can review",
+  note: "These rows match people you can open. A row you leave out changes nothing for its person, and you can't take that back.",
+  nothingLeft: "There are no more rows for you to review.",
+  hidden: "Values are hidden. Switch Hide values off to review these rows.",
+  notLoaded: "We couldn't load the rows you can review.",
+  leftOut: "Left out by a reviewer",
+} as const;
+
 export const reviewUntil = (deadline: string) =>
   `These rows can be reviewed until ${deadline}. Rows that are still held then are left out.`;
 
@@ -1226,6 +1235,9 @@ export const putRowBack = (row: number): string => `Put row ${whole(row)} back`;
 
 export const leaveOutRow = (row: number): string =>
   `Leave out row ${whole(row)}`;
+
+export const heldRowLeftOut = (row: number): string =>
+  `${rowName(row)} is left out. Nothing changed for this person.`;
 
 export const leaveOutAlike = (label: string, column: number): string =>
   `All like this. Leave out all rows with this problem in ${label}, column ${whole(column)}`;

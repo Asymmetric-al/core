@@ -114,7 +114,7 @@ interface ColumnsOpened {
   readonly found: { readonly mapping: ImportMapping | null };
 }
 
-async function columnRights(
+export async function columnRights(
   { owners, found: { mapping } }: ColumnsOpened,
   subject: AccessSubject,
 ) {
@@ -401,7 +401,7 @@ const renameSchema = z.strictObject({
     .refine((name) => !isTooLong(name)),
 });
 
-const refusedBy = (decision: AccessDecision): Refused | undefined =>
+export const refusedBy = (decision: AccessDecision): Refused | undefined =>
   decision.allowed
     ? undefined
     : refuse(

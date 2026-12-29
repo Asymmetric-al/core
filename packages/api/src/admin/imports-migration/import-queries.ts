@@ -112,6 +112,7 @@ import {
   FILING_UNFINISHED,
   FILING_WORDS,
   GROUP_WORDS,
+  HELD_REVIEW_WORDS,
   HELD_ROW_WORDS,
   IMPORT_WORDS,
   KEPT_WORDS,
@@ -158,6 +159,15 @@ import {
 import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
+import {
+  asksForNoContact,
+  cellLabels,
+  hiddenFieldsIn,
+  joined,
+  PAGE_ROWS,
+  shownCells,
+} from "./row-cells";
+import type { KnownFields } from "./row-cells";
 import { newMainValues } from "./row-writes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -169,8 +179,6 @@ import {
   staffSwitchReader,
 } from "./switch-state";
 import { identifier } from "./telemetry";
-
-const PAGE_ROWS = 100;
 
 const problemsSchema = z.strictObject({
   importId: z.guid(),
@@ -487,6 +495,8 @@ export interface ImportView {
   readonly reviewDeadline: string | null;
   readonly reviewEnded: boolean;
   readonly notReviewedInTime: number;
+  readonly leftOutInReview: number;
+  readonly reviewsHeld?: true;
   readonly outcomes: {
     readonly written: number;
     readonly notWritten: number;
@@ -902,17 +912,6 @@ function matchOf(
     : undefined;
 }
 
-const joined = (
-  values: readonly { readonly field: string | null; readonly value: string }[],
-  key: string,
-) => {
-  const found = values.flatMap(({ field, value }) =>
-    field === key ? [value] : [],
-  );
-
-  return found.length === 0 ? undefined : found.join(", ");
-};
-
 const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
   "address",
   "email",
@@ -921,8 +920,6 @@ const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
   "postal_code",
   "tag",
 ] as const);
-
-type KnownFields = ReadonlyMap<string, PeopleField>;
 
 const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
   "needs_decision",
@@ -1000,11 +997,8 @@ const besideNote = (row: ReviewRow, field: PeopleField, fields: KnownFields) =>
     ? ADDITION_WORDS.movedHere
     : ADDITION_WORDS.beside;
 
-const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) => {
-  const sight = id === null ? undefined : sights.get(id);
-
-  return sight?.sight === "seen" && sight.doNotContact === true;
-};
+const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) =>
+  asksForNoContact(id === null ? undefined : sights.get(id));
 
 interface NotEditable {
   readonly fields: readonly PeopleField[];
@@ -1160,11 +1154,15 @@ const isFoundByHidden = (
   (foundIn ?? []).every((column) => hidden.has(column));
 
 const rowNotice = (
-  { expired, group }: ReviewRow,
+  { expired, group, left_out_in_review: isReviewed }: ReviewRow,
   notice: string | undefined,
 ) => {
   if (expired) {
     return EXPIRED_ROW_WORDS;
+  }
+
+  if (isReviewed) {
+    return HELD_REVIEW_WORDS.leftOut;
   }
 
   return group === "held" ? HELD_ROW_WORDS : notice;
@@ -1187,11 +1185,7 @@ function rowView(
   const offers = reason !== null && mayDecide;
   const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
 
-  const hiddenFields = new Set(
-    row.cells.flatMap(({ field, column }) =>
-      field !== null && hidden.has(column) ? [field] : [],
-    ),
-  );
+  const hiddenFields = hiddenFieldsIn(row.cells, hidden);
 
   const matches =
     offers && row.multiple
@@ -1228,10 +1222,7 @@ function rowView(
         })
       : undefined;
 
-  const labelOf = (field: string | null, column: number) =>
-    (field === null || hidden.has(column)
-      ? undefined
-      : fields.get(field)?.label) ?? columnName(column);
+  const labelOf = cellLabels(fields, hidden);
 
   const blocked = seesCells
     ? blockingFields(row, [...fields.values()], locked)
@@ -1305,15 +1296,7 @@ function rowView(
                 null),
         })),
       }),
-    cells: seesCells
-      ? row.cells
-          .filter(({ column }) => !hidden.has(column))
-          .map(({ field, column, value }) => ({
-            column,
-            label: labelOf(field, column),
-            value,
-          }))
-      : undefined,
+    cells: seesCells ? shownCells(row.cells, fields, hidden) : undefined,
     problems: seesCells
       ? row.problems.map((problem) => {
           const label = labelOf(problem.field, problem.column);
@@ -2071,6 +2054,26 @@ export function createImportQueries({
       : null;
   };
 
+  const mayReviewHeld = async (
+    { subject, client }: ImportCaller,
+    {
+      import: { kind },
+      review_deadline: deadline,
+      review_ended: ended,
+    }: FoundImport,
+  ) =>
+    owners !== undefined &&
+    deadline !== null &&
+    !ended &&
+    (
+      await checkTarget(
+        staffSwitchReader(client),
+        subject.tenantId,
+        kind,
+        registry,
+      )
+    ).on;
+
   const snapshot = async (
     caller: ReviewCaller,
     importId: string,
@@ -2277,6 +2280,9 @@ export function createImportQueries({
           : momentIn(found.review_deadline, found.time_zone),
       reviewEnded: found.review_ended,
       notReviewedInTime: record.notReviewedInTime,
+      leftOutInReview: record.leftOutInReview,
+      ...(manage.allowed &&
+        (await mayReviewHeld(caller, found)) && { reviewsHeld: true as const }),
       outcomes: {
         ...outcomesOf(found),
         allKept:

@@ -27,6 +27,7 @@ import type { Stage, World } from "../issue-2557/harness";
 import { confirmedImport, nextEvent } from "../issue-2557/job-scenarios";
 import { fileOf, knownPeople } from "../issue-2561/people";
 import type { KindName } from "../issue-2561/people";
+import { giveLevel, leaveOutRow } from "./held-review";
 
 export const EXPIRED_WORDS = "Left out: not reviewed in time";
 
@@ -85,10 +86,11 @@ export async function stoppedWithHeld(world: World) {
 
 export async function resumeRemaining(
   s: Awaited<ReturnType<typeof stoppedWithHeld>>,
+  given?: ReturnType<typeof target>,
 ) {
   const resumed = await s.commands.resume(
     s.caller(),
-    target(await readImport(s, s.id)),
+    given ?? target(await readImport(s, s.id)),
   );
 
   expect(resumed.outcome).toBe("recorded");
@@ -98,6 +100,36 @@ export async function resumeRemaining(
   }
 
   await sendJob(resumed.job, s.box.dispatcher);
+}
+
+export async function confirmAndRun(s: Stage, importId: string) {
+  const confirmed = await pressConfirm(s, importId);
+
+  if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+    throw new Error("The import did not start");
+  }
+
+  await sendJob(confirmed.job, s.planBox.dispatcher);
+  await drain(
+    s.world.work,
+    createPeopleImportJob({
+      owners: s.owners,
+      access: s.ports.access,
+      registry: REGISTRY,
+    }),
+    s.planBox,
+  );
+}
+
+export async function endReviewIn(
+  world: World,
+  importId: string,
+  milliseconds: number,
+) {
+  const deadline = new Date(Date.now() + milliseconds);
+  await world.finishAt(importId, new Date(deadline.getTime() - REVIEW_TIME));
+
+  return momentIn(deadline.toISOString(), "Asia/Bangkok");
 }
 
 export const viewOf = async (s: Stage, importId: string) => {
@@ -123,7 +155,11 @@ export const listedOf = async ({ ports, caller }: Stage, importId: string) => {
   return answer.imports.find(({ id }) => id === importId);
 };
 
-const listedIn = async (s: Stage, importId: string, group: ReviewGroup) => {
+export const listedIn = async (
+  s: Stage,
+  importId: string,
+  group: ReviewGroup,
+) => {
   const { plan } = await viewOf(s, importId);
 
   const answer = await s.queries.readRows(s.caller(), {
@@ -169,7 +205,7 @@ export const openDownload = async (
   return answer.stream;
 };
 
-const reasonsIn = async (stream: ReadableStream) => {
+export const reasonsIn = async (stream: ReadableStream) => {
   const cells = inspect(
     Buffer.from(await new Response(stream).arrayBuffer()),
   ).cells();
@@ -222,15 +258,8 @@ export function describeHeldExpiry(
       await turnOn(world, world.B);
     });
 
-    const endsIn = async (importId: string, milliseconds: number) => {
-      const deadline = new Date(Date.now() + milliseconds);
-      await world.finishAt(
-        importId,
-        new Date(deadline.getTime() - REVIEW_TIME),
-      );
-
-      return momentIn(deadline.toISOString(), "Asia/Bangkok");
-    };
+    const endsIn = async (importId: string, milliseconds: number) =>
+      await endReviewIn(world, importId, milliseconds);
 
     it.each([true, false])(
       "preserves the held row deadline when staff resume the other rows (expiry already recorded: %s)",
@@ -461,7 +490,10 @@ export function describeHeldExpiry(
 
     it("leaves a reviewed row alone and doesn't count it", async () => {
       const s = await finishedWithHeld(world);
-      await world.reviewHeldRow(s.id, 3);
+      giveLevel(s);
+      await expect(leaveOutRow(s, s.id, 3)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
       await endsIn(s.id, -1000);
 
       await expect(expire(world)).resolves.toEqual({
@@ -483,22 +515,7 @@ export function describeHeldExpiry(
       const first = await toReview(s, fileOf(KINDS_WITH_HELD), 1);
       await checkRows(s, target(first));
 
-      const confirmed = await pressConfirm(s, first.id);
-
-      if (confirmed.outcome === "refused" || confirmed.job === undefined) {
-        throw new Error("The import did not start");
-      }
-
-      await sendJob(confirmed.job, s.planBox.dispatcher);
-      await drain(
-        world.work,
-        createPeopleImportJob({
-          owners: s.owners,
-          access: s.ports.access,
-          registry: REGISTRY,
-        }),
-        s.planBox,
-      );
+      await confirmAndRun(s, first.id);
       await expect(viewOf(s, first.id)).resolves.toMatchObject({
         status: { code: "needs_attention" },
       });

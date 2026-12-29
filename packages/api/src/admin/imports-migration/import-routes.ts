@@ -193,6 +193,26 @@ export const rows = withImportsOperation(
     }),
 );
 
+export const heldRows = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().heldRows({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const leaveOutHeldRow = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().leaveOutHeldRow({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const downloadRows = withImportsOperation(
   async ({ auth, request, sessionClient, audit }) =>
     await handlers().downloadRows(
