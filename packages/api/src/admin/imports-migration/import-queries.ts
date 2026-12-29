@@ -2032,9 +2032,13 @@ export function createImportQueries({
       end: mayEnd?.allowed === true ? possibleEnd : undefined,
       endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
       overrides:
-        mapping === null || !prepares
-          ? []
-          : overridesView(mapping, subject.personId, prepared?.mapping),
+        prepares || run.allowed
+          ? overridesView(
+              found.confirmationMapping,
+              subject.personId,
+              prepared?.mapping,
+            )
+          : [],
       leftOut:
         mapping === null || !prepares ? [] : leftOutView(mapping, prepares),
       notWritten: left.notWritten,

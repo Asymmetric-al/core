@@ -362,7 +362,18 @@ const peopleSchema = z.object({
 
 const confirmationMapping = z.strictObject({
   confirmed: z.boolean(),
-  columns: z.array(z.strictObject({ field: z.string().nullable() })),
+  columns: z.array(
+    z.strictObject({
+      field: z.string().nullable(),
+      override: z
+        .strictObject({
+          column: z.int().positive(),
+          at: z.iso.datetime({ offset: true }),
+          yours: z.boolean(),
+        })
+        .optional(),
+    }),
+  ),
 });
 
 const foundSchema = z
