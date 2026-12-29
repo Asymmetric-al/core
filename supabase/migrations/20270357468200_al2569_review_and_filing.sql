@@ -1047,6 +1047,7 @@ BEGIN
                      coalesce(page.content -> 'file_cells', page.visible_cells)
                      ELSE page.visible_cells END,
                  'fixable', page.fixable_cells,
+                 'found_in', page.found_in,
                  'excluded', page.content ? 'excluded',
                  'problems', page.content -> 'problems',
                  'reason_code', page.reason_code,
@@ -1075,7 +1076,13 @@ BEGIN
                                         AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')) END)
                ORDER BY page.row_number), '[]'::jsonb)
         FROM (
-          SELECT s.*, o.outcome, o.reason_code AS outcome_code
+          -- The columns that hold the search term, so the caller can leave out
+          -- a row that only a column closed to the person matches.
+          SELECT s.*, o.outcome, o.reason_code AS outcome_code,
+                 CASE WHEN p_search IS NOT NULL THEN (
+                   SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
+                     FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
+                    WHERE authz.search_matches(c.cell ->> 'value', term.plain, term.pattern)) END AS found_in
             FROM private.import_review_source AS s
            CROSS JOIN (SELECT t.plain, t.pattern FROM authz.search_term(p_search) AS t OFFSET 0) AS term
             LEFT JOIN public.imports_migration_row_outcomes AS o

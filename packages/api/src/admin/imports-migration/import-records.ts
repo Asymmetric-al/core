@@ -298,6 +298,7 @@ const REFUSALS = {
   source_not_found: "source_not_named",
   has_started_saving: "import_has_started_saving",
   already_ended: "import_ended",
+  column_closed: "access_refused",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
 
 const refusedSchema = z.object({
@@ -314,6 +315,7 @@ const refusedSchema = z.object({
     "source_not_found",
     "has_started_saving",
     "already_ended",
+    "column_closed",
   ]),
 });
 

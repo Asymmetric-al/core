@@ -1024,7 +1024,10 @@ export function memoryWorld(
       args.p_plan_revision,
       args.p_expected_revision,
       args.p_action,
-      changes?.request ?? args.p_changes,
+      changes?.request ??
+        (args.p_action === "undo"
+          ? z.object({ undoOperationId: z.guid() }).parse(args.p_changes)
+          : args.p_changes),
     ]);
 
     const stale = {
@@ -1054,8 +1057,8 @@ export function memoryWorld(
 
     if (name === "edit_import_problem_rows" && plan !== undefined) {
       if (args.p_action === "undo") {
-        const { undoOperationId } = z
-          .object({ undoOperationId: z.guid() })
+        const { undoOperationId, closed } = z
+          .object({ undoOperationId: z.guid(), closed: z.array(whole) })
           .parse(args.p_changes);
 
         const prior = editReceipts.get(undoOperationId);
@@ -1068,6 +1071,10 @@ export function memoryWorld(
           !["fix", "replace"].includes(prior.action)
         ) {
           return stale;
+        }
+
+        if (stored.lastEdit.some(({ column }) => closed.includes(column))) {
+          return { data: { outcome: "column_closed" } };
         }
       }
 

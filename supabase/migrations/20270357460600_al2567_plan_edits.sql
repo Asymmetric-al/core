@@ -1076,9 +1076,13 @@ BEGIN
   IF p_action = 'replace' AND pg_catalog.jsonb_typeof(p_changes -> 'request') IS DISTINCT FROM 'object' THEN
     RAISE EXCEPTION 'missing_replacement_request' USING ERRCODE = '22023';
   END IF;
+  IF p_action = 'undo' AND pg_catalog.jsonb_typeof(p_changes -> 'closed') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'missing_closed_columns' USING ERRCODE = '22023';
+  END IF;
   v_digest := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
     pg_catalog.jsonb_build_array(p_operation_id, p_action,
-      CASE WHEN p_action = 'replace' THEN p_changes -> 'request' ELSE p_changes END)::text, 'UTF8')), 'hex');
+      CASE p_action WHEN 'replace' THEN p_changes -> 'request' WHEN 'undo' THEN p_changes - 'closed'
+                    ELSE p_changes END)::text, 'UTF8')), 'hex');
 
   v_stale := pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere', 'changed_at', v_import.updated_at);
   SELECT s.* INTO v_step FROM public.imports_migration_import_steps AS s
@@ -1129,6 +1133,11 @@ BEGIN
        AND e.import_id = v_import.id AND e.plan_revision = p_plan_revision
        AND e.revision = v_import.revision AND e.actor_id = v_ctx.actor_id AND e.column_number > 0
        AND e.operation_id = (p_changes ->> 'undoOperationId')::uuid AND e.edit_kind IN ('fix', 'replace');
+    -- The person may have lost a field since the fix. The whole undo is refused.
+    IF EXISTS (SELECT FROM pg_catalog.jsonb_array_elements(v_cells) AS c (cell)
+                WHERE p_changes -> 'closed' @> (c.cell -> 'column')) THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'column_closed');
+    END IF;
   END IF;
 
   IF v_action IN ('fix', 'replace', 'undo') THEN
@@ -1332,6 +1341,7 @@ BEGIN
                      coalesce(page.content -> 'file_cells', page.visible_cells)
                      ELSE page.visible_cells END,
                  'fixable', page.fixable_cells,
+                 'found_in', page.found_in,
                  'excluded', page.content ? 'excluded',
                  'problems', page.content -> 'problems',
                  'reason_code', page.reason_code,
@@ -1358,7 +1368,13 @@ BEGIN
                                         AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')) END)
                ORDER BY page.row_number), '[]'::jsonb)
         FROM (
-          SELECT s.*, o.outcome, o.reason_code AS outcome_code
+          -- The columns that hold the search term, so the caller can leave out
+          -- a row that only a column closed to the person matches.
+          SELECT s.*, o.outcome, o.reason_code AS outcome_code,
+                 CASE WHEN p_search IS NOT NULL THEN (
+                   SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
+                     FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
+                    WHERE authz.search_matches(c.cell ->> 'value', term.plain, term.pattern)) END AS found_in
             FROM private.import_review_source AS s
            CROSS JOIN (SELECT t.plain, t.pattern FROM authz.search_term(p_search) AS t OFFSET 0) AS term
             LEFT JOIN public.imports_migration_row_outcomes AS o

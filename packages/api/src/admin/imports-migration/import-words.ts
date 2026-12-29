@@ -690,7 +690,7 @@ export const REVIEW_WORDS = {
 } as const;
 
 export const leftOutOfDownload = (heading: string) =>
-  `${heading}: This value doesn't fit in a spreadsheet cell, so it isn't in this file. You can see it in Review.`;
+  `${heading}: This value doesn't fit in a spreadsheet, so it isn't in this file. You can see it in Review.`;
 
 export const CORRECTION_WORDS = {
   yourValue: "Your value",

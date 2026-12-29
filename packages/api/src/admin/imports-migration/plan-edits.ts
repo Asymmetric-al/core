@@ -308,11 +308,13 @@ export async function editProblemRows(
     changes = [{ row, column, seen, value }];
   } else if (action === "excludeGroup") {
     changes = { column: request.column, problem: request.problem };
+  } else if (action === "undo") {
+    changes = {
+      undoOperationId: request.undoOperationId,
+      closed: [...(await closedColumns())],
+    };
   } else {
-    changes =
-      action === "undo"
-        ? { undoOperationId: request.undoOperationId }
-        : { row: request.row };
+    changes = { row: request.row };
   }
 
   signal?.throwIfAborted();
