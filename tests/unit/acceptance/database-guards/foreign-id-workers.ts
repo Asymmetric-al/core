@@ -2864,12 +2864,21 @@ async function syncRefundAttemptUpdatedAt(
   });
 }
 
-const setupReverseImportChunk: WorkerRoutineSetup = async (db) => {
+const setupReverseImportChunk: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
   await db.query(
     "ALTER TABLE private.import_batches DISABLE TRIGGER import_batches_start_updated",
   );
   await db.query(
-    "UPDATE private.import_batches SET state = 'reversing', phase = 'reverse', attempt = 1, lease_until = clock_timestamp() + interval '1 hour'",
+    "UPDATE private.import_batches SET state = 'reversing', phase = 'reverse', attempt = 1, lease_until = clock_timestamp() + interval '1 hour' WHERE id = ANY($1::uuid[])",
+    [
+      [
+        idOf(organizations.north, "private.import_batches"),
+        idOf(organizations.south, "private.import_batches"),
+      ],
+    ],
   );
   await db.query(
     "ALTER TABLE private.import_batches ENABLE ALWAYS TRIGGER import_batches_start_updated",
