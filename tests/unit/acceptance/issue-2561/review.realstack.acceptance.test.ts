@@ -67,6 +67,7 @@ const IMPORTS = "public.imports_migration_imports";
 const ROWS = "public.imports_migration_staged_rows";
 const PLANS = "public.imports_migration_plan_revisions";
 const DECISIONS = "public.imports_migration_plan_decisions";
+const COUNTS = "public.imports_migration_review_counts";
 
 const WORKER_FUNCTIONS = [
   "finish_import_plan",
@@ -186,7 +187,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
                         where (r.tenant_id,r.environment,r.import_id,r.plan_revision) = (i.tenant_id,i.environment,i.id,i.plan_revision)
                           and r.record_id is not null) as m) as matched
          from ${IMPORTS} i
-         join public.imports_migration_review_counts c on (c.tenant_id,c.environment,c.import_id) = (i.tenant_id,i.environment,i.id)
+         join ${COUNTS} c on (c.tenant_id,c.environment,c.import_id) = (i.tenant_id,i.environment,i.id)
         where i.id = $1`,
       [id],
     );
@@ -208,10 +209,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
 
     try {
       const stored = await summariesOf(id, revision);
-      await db.query(
-        "delete from public.imports_migration_review_counts where import_id = $1",
-        [id],
-      );
+      await db.query(`delete from ${COUNTS} where import_id = $1`, [id]);
 
       expect(stored).toEqual(await summariesOf(id, revision));
     } finally {
@@ -403,6 +401,131 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     refused_fields: null,
     problems: null,
   };
+
+  describe("what a change counts again", () => {
+    const MARK = { counted_before: true };
+
+    const corrections = async () => {
+      const { s, id } = await reviewed(["Bare", "Mailbox", "Fresh"]);
+
+      const edit = async (changes: JsonObject) => {
+        const asked = {
+          ...target(await readImport(s, id)),
+          planRevision: 1,
+          ...changes,
+        };
+
+        saved(await s.commands.editRows(s.caller(), asked));
+
+        return asked.operationId;
+      };
+
+      const isKept = async (act: () => Promise<void>) => {
+        await db.query(
+          `update ${COUNTS} set people = people || $2 where import_id = $1`,
+          [id, MARK],
+        );
+
+        await act();
+
+        const { rows } = await db.query(
+          `with found as (
+             select tenant_id, environment, import_id, people @> $2 as kept from ${COUNTS} where import_id = $1)
+           update ${COUNTS} c set people = c.people - 'counted_before'
+             from found f where (c.tenant_id,c.environment,c.import_id) = (f.tenant_id,f.environment,f.import_id)
+           returning f.kept`,
+          [id, MARK],
+        );
+
+        await verify(id);
+
+        return z.object({ kept: z.boolean() }).parse(rows[0]).kept;
+      };
+
+      return { s, id, edit, isKept };
+    };
+
+    const fix = {
+      action: "fix",
+      row: 2,
+      column: 2,
+      seen: "",
+      value: "Reyes",
+    };
+
+    it("keeps the counts for a corrected cell, and counts again when a row moves", async () => {
+      const { s, id, edit, isKept } = await corrections();
+      let undoOperationId = "";
+
+      const undoable = (changes: JsonObject) => async () => {
+        undoOperationId = await edit(changes);
+      };
+
+      const undo = async () => {
+        await edit({ action: "undo", undoOperationId });
+      };
+
+      await expect(isKept(undoable(fix))).resolves.toBe(true);
+      await expect(isKept(undo)).resolves.toBe(true);
+      await expect(isKept(undoable(fix))).resolves.toBe(true);
+      await expect(
+        isKept(
+          undoable({
+            action: "replace",
+            column: 2,
+            find: "Reyes",
+            replacement: "Santos",
+            matchCase: true,
+            whole: true,
+            preview: false,
+          }),
+        ),
+      ).resolves.toBe(true);
+      await expect(isKept(undo)).resolves.toBe(true);
+
+      for (const changes of [
+        { action: "exclude", row: 2 },
+        { action: "restore", row: 2 },
+        { action: "excludeGroup", problem: "missing_value", column: 2 },
+        { action: "restore", row: 2 },
+      ]) {
+        await expect(isKept(undoable(changes)), changes.action).resolves.toBe(
+          false,
+        );
+      }
+
+      await expect(
+        isKept(async () => {
+          saved(
+            await s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId: id,
+              planRevision: 1,
+              row: 3,
+              choice: "leave_out",
+              seenDecision: null,
+            }),
+          );
+        }),
+      ).resolves.toBe(false);
+      await expect(
+        isKept(undoable({ ...fix, seen: "Reyes", value: "Cruz" })),
+      ).resolves.toBe(true);
+    });
+
+    it.each([
+      ["no counts", `delete from ${COUNTS} where import_id = $1`],
+      [
+        "counts of an older revision",
+        `update ${COUNTS} set revision = revision - 1, people = '{}' where import_id = $1`,
+      ],
+    ])("counts again for a corrected cell with %s", async (_name, spoil) => {
+      const { id, edit } = await corrections();
+      await db.query(spoil, [id]);
+      await edit(fix);
+      await expect(verify(id)).resolves.toBeUndefined();
+    });
+  });
 
   describe("two at the same moment, in both orders", () => {
     it("two checks of one import: the first one is the check, and the second one starts nothing", async () => {

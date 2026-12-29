@@ -317,6 +317,7 @@ DECLARE
   v_planned_at timestamptz;
   v_last integer;
   v_checking integer;
+  v_counted boolean := false;
 BEGIN
   IF TG_OP = 'TRUNCATE' THEN
     RAISE EXCEPTION 'imports_migration_import_is_kept' USING ERRCODE = '23514';
@@ -392,6 +393,20 @@ BEGIN
            'left_out', coalesce(OLD.left_out_count, 0), 'held', coalesce(OLD.held_count, 0))
   END;
 
+  -- A corrected cell waits for the next check and moves no row. Only the command
+  -- that wrote such an edit at this revision takes the last counts with it.
+  IF NEW.plan_revision = OLD.plan_revision AND NEW.confirmed_at IS NULL AND NEW.revision <> OLD.revision
+     AND EXISTS (
+       SELECT FROM public.imports_migration_plan_edits AS e
+        WHERE e.tenant_id = NEW.tenant_id AND e.environment = NEW.environment AND e.import_id = NEW.id
+          AND e.plan_revision = NEW.plan_revision AND e.revision = NEW.revision AND e.column_number > 0) THEN
+    UPDATE public.imports_migration_review_counts AS c
+       SET revision = NEW.revision
+     WHERE c.tenant_id = NEW.tenant_id AND c.environment = NEW.environment AND c.import_id = NEW.id
+       AND c.plan_revision = NEW.plan_revision AND c.revision = OLD.revision;
+    v_counted := FOUND;
+  END IF;
+
   IF NEW.plan_revision IS NULL THEN
     NEW.needs_decision_count := NULL;
     NEW.fill_in_count := NULL;
@@ -401,7 +416,7 @@ BEGIN
     NEW.held_count := NULL;
     NEW.update_count := NULL;
   ELSIF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision
-     OR (NEW.confirmed_at IS NULL AND NEW.revision <> OLD.revision) THEN
+     OR (NEW.confirmed_at IS NULL AND NEW.revision <> OLD.revision AND NOT v_counted) THEN
     SELECT p.row_count, p.recorded_at
       INTO v_planned, v_planned_at
       FROM public.imports_migration_plan_revisions AS p
