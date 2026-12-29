@@ -367,6 +367,29 @@ Route files under `apps/admin/app/api/**/*.ts` must be **thin re-exports** to `@
 
 ## 11. Common failures
 
+### Why can’t I publish this picture?
+
+Open the picture in **Media** and check **Where this picture may be shown** for the
+page’s website. You can also open the questions while choosing a picture.
+
+- **Needs review**. Check the source and who or what someone could recognise. A
+  publisher must confirm the answers for this website. If the answers changed
+  while you were working, cancel and review the latest answers.
+- **Blocked**. Choose another picture if permission ended, the file is unavailable
+  or someone needs protection. The last day includes the whole day in UTC.
+  Web Studio cannot check consent yet. Keep identifying details and consent
+  documents out of the library.
+- **Allowed**. Publish each affected page again after permission changes.
+  The same answer covers every placement on this website.
+
+An old live page can keep an unanswered picture until the next publish. Staff
+can still edit its text. Withdrawing permission stops new picture requests on
+this website, including checks for a saved copy. It leaves the file and the
+other websites alone. Use **Contain image** for an urgent restriction
+across websites. A copy someone already downloaded cannot be recalled.
+
+### Other failures
+
 | Symptom                                                   | Likely cause                                                                                                                                      |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PAYLOAD_SECRET must be configured`                       | Set secret or `NODE_ENV=test` for importmap                                                                                                       |

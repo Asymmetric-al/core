@@ -2,6 +2,8 @@ import type { Database } from "@asym/database/types";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { readPictureUses } from "../media/reads";
+import type { PictureUse } from "../media/picture-use";
 import { readReleaseStandings } from "./page-publication";
 import type { PageVisibility } from "./page-publication";
 
@@ -315,6 +317,7 @@ const branchReview = z.object({
       oldPath: z.string(),
       newPath: z.string(),
       blocker: z.string().nullable(),
+      pictureBlocked: z.boolean().optional(),
     }),
   ),
 });
@@ -343,5 +346,103 @@ export async function readSitePageBranch(
     return { error };
   }
 
-  return { review: branchReview.parse(data) };
+  const parsed = branchReview.parse(data);
+  const pictures = new Map<string, string>();
+
+  const rows = parsed.rows.map(({ pictureBlocked, ...page }) => {
+    if (pictureBlocked) {
+      pictures.set(page.pageId, page.oldPath);
+    }
+
+    return page;
+  });
+
+  return { review: { ...parsed, rows }, pictures };
+}
+
+export async function readBlockedPagePictures(
+  client: PublishReadClient,
+  tenantId: string,
+  siteId: string,
+  pages: ReadonlyMap<string, string>,
+) {
+  const problems = new Map<string, PictureUse>();
+  const docIds = [...pages.keys()];
+
+  if (!docIds.length) {
+    return problems;
+  }
+
+  const heads = await client
+    .from("site_release_heads")
+    .select("doc_id, release_id, path")
+    .eq("tenant_id", tenantId)
+    .eq("site_id", siteId)
+    .eq("doc_kind", "page")
+    .eq("locale", "en")
+    .eq("status", "live")
+    .in("doc_id", docIds);
+
+  if (heads.error) {
+    return problems;
+  }
+
+  const releases = new Map<string, string>();
+
+  for (const head of heads.data) {
+    if (head.release_id && pages.get(head.doc_id) === head.path) {
+      releases.set(head.release_id, head.doc_id);
+    }
+  }
+
+  const standings = await readReleaseStandings(client, {
+    tenantId,
+    releaseIds: [...releases.keys()],
+  });
+
+  for (const releaseId of releases.keys()) {
+    const visibility = standings.get(releaseId)?.visibility;
+
+    if (visibility !== "shown" && visibility !== "giving_off") {
+      releases.delete(releaseId);
+    }
+  }
+
+  if (!releases.size) {
+    return problems;
+  }
+
+  const uses = await client
+    .from("media_uses")
+    .select("release_id, asset_id")
+    .eq("tenant_id", tenantId)
+    .in("release_id", [...releases.keys()])
+    .order("asset_id");
+
+  if (uses.error) {
+    return problems;
+  }
+
+  const answers = await readPictureUses(client, tenantId, siteId, [
+    ...new Set(uses.data.map((use) => use.asset_id)),
+  ]);
+
+  const blocked = new Map(
+    answers
+      .filter(
+        (answer) => answer.siteId === siteId && answer.state !== "allowed",
+      )
+      .map((answer) => [answer.assetId, answer]),
+  );
+
+  for (const use of uses.data) {
+    const pageId = use.release_id && releases.get(use.release_id);
+    const answer = blocked.get(use.asset_id);
+
+    if (pageId && answer && !problems.has(pageId)) {
+      problems.set(pageId, answer);
+    }
+  }
+
+  return problems;
 }

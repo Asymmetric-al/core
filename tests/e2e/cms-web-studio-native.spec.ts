@@ -317,6 +317,121 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     return draftPageSchema.parse(await read.json()).content;
   }
 
+  test("rich text checks a picture before it puts it in the draft", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `Picture in text ${Date.now()}`,
+    );
+
+    try {
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      const editor = page.getByRole("textbox", { name: "Body text" });
+      await editor.click();
+      await page.keyboard.type("/relationship");
+      await page.getByText("Relationship", { exact: true }).last().click();
+      const drawer = page.getByRole("dialog").last();
+
+      const opener = drawer
+        .getByRole("table")
+        .locator("tbody tr")
+        .first()
+        .getByRole("button")
+        .first();
+
+      await opener.press("Enter");
+
+      const review = drawer.getByRole("region", {
+        name: "Where this picture may be shown",
+      });
+
+      await expect(review.getByRole("alert")).toContainText(
+        "We couldn’t check this picture.",
+      );
+      await expect(
+        review.getByRole("button", { name: "Use this picture" }),
+      ).toHaveCount(0);
+      await drawer
+        .getByRole("button", { name: "Cancel choice" })
+        .press("Enter");
+      await expect(drawer.getByRole("table")).toBeVisible();
+      await expect(opener).toBeFocused();
+      await expect(editor.locator("[data-lexical-decorator]")).toHaveCount(0);
+
+      const announcement = page.locator(
+        '[data-ui-sdk-announcer][aria-live="polite"]',
+      );
+
+      await expect(announcement).toHaveText("Choice cancelled.");
+
+      await page.route(
+        "**/web-studio/api/web-studio/media/answers",
+        async (route) => {
+          const body: unknown = route.request().postDataJSON();
+
+          const lookup = z
+            .object({
+              assetIds: z.tuple([z.guid()]),
+              siteId: z.guid(),
+            })
+            .safeParse(body);
+
+          if (!lookup.success) {
+            await route.fulfill({ status: 409 });
+
+            return;
+          }
+
+          await route.fulfill({
+            json: [
+              {
+                assetId: lookup.data.assetIds[0],
+                siteId: lookup.data.siteId,
+                website: "Harbor",
+                state: "allowed",
+                reason: "confirmed",
+                revision: 1,
+                source: "own",
+                safety: "no",
+                lastDay: null,
+              },
+            ],
+          });
+        },
+      );
+
+      await opener.press("Enter");
+      await review
+        .getByRole("button", { name: "Answer the questions" })
+        .press("Enter");
+      await review
+        .getByRole("radio", { name: "We were given permission to use it" })
+        .press("Space");
+      await review.getByRole("button", { name: "Save answers" }).press("Enter");
+      await expect(review.getByRole("alert")).toContainText(
+        "The answers changed.",
+      );
+      await expect(review.getByRole("alert")).toBeFocused();
+      await review
+        .getByRole("button", { name: "Cancel", exact: true })
+        .press("Enter");
+      await review
+        .getByRole("button", { name: "Use this picture" })
+        .press("Enter");
+      await expect(drawer).toBeHidden();
+      await expect(editor.locator("[data-lexical-decorator]")).toHaveCount(1);
+      await expect(editor).toBeFocused();
+      await expect(announcement).toHaveText("Picture added.");
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
   test("staff can still edit an existing page with a picture, a separator, a checklist and an automatic link", async ({
     page,
   }) => {
@@ -351,7 +466,29 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
         },
       );
 
-      expect(saved.ok()).toBe(true);
+      expect(saved.status()).toBe(400);
+      expect(await saved.text()).toContain("We couldn’t check");
+
+      const fixture = new Client({
+        connectionString: process.env.DATABASE_URL,
+      });
+
+      await fixture.connect();
+
+      try {
+        const prior = [id, JSON.stringify(existingPageText(picture.id))];
+        await fixture.query(
+          "update cms.pages set content=$2 where id=$1",
+          prior,
+        );
+        await fixture.query(
+          "update cms._pages_v set version_content=$2 where parent_id=$1 and latest",
+          prior,
+        );
+      } finally {
+        await fixture.end();
+      }
+
       await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
       const editor = page.getByRole("textbox", { name: "Body text" });
       await expect(
@@ -952,6 +1089,23 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
           Array,
         );
         await combobox.press("Escape");
+        const alt = "Local CMS Demo Image";
+        await combobox.fill(alt);
+        await expect(
+          page.getByRole("option", { name: alt }).first(),
+        ).toBeVisible();
+        await combobox.press("Enter");
+        await expect(page.locator(field).getByTitle(alt)).toHaveCount(0);
+        await expect(
+          page.getByRole("status").filter({ hasText: "Not on the page yet." }),
+        ).toContainText(alt);
+        await page
+          .getByRole("button", { name: "Cancel choice" })
+          .press("Enter");
+        await expect(combobox).toBeFocused();
+        await expect(
+          page.locator('[data-ui-sdk-announcer][aria-live="polite"]'),
+        ).toHaveText("Choice cancelled.");
       }
 
       const deleted = await page.evaluate(
@@ -1294,6 +1448,20 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       .soft(inspector.getByRole("img", { name: "Image unavailable" }))
       .toBeVisible();
     await expect(page.getByLabel("Alt text").first()).toBeVisible();
+
+    const panel = page.getByRole("region", {
+      name: "Where this picture may be shown",
+    });
+
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole("alert")).toContainText(
+      "We couldn’t check this picture.",
+    );
+    await expect(
+      panel.getByRole("button", { name: "Use this picture" }),
+    ).toHaveCount(0);
+    await panel.getByRole("button", { name: "Try again" }).press("Enter");
+    await expect(panel.getByRole("alert")).toBeVisible();
     expect(
       await inspector
         .locator("dd")

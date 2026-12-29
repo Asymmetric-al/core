@@ -34,6 +34,7 @@ import {
   webStudioPublishResultEndpoint,
   webStudioWithdrawEndpoint,
 } from "./src/cms/publish-endpoints";
+import { pictureEndpoint } from "./src/cms/picture-endpoint";
 import { webStudioSitesEndpoint } from "./src/cms/sites-endpoint";
 import { saveReceiptLoggingLevels } from "./src/cms/tenancy/save-receipt";
 import { addTenantConstraints } from "./src/cms/tenancy/constraints";
@@ -134,6 +135,7 @@ export default buildConfig({
     webStudioCreateFromTemplateEndpoint,
     webStudioMediaRegisterEndpoint,
     webStudioMediaRemoveEndpoint,
+    pictureEndpoint,
     webStudioPublishEndpoint,
     webStudioPublishResultEndpoint,
     webStudioWithdrawEndpoint,

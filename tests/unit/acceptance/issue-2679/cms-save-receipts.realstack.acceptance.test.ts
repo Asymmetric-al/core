@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { z } from "zod";
 
@@ -13,6 +21,7 @@ import {
 } from "./cms-harness";
 import { createRequests } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { readColumn, readText } from "../../../fixtures/pg-results";
+import { signInWithPicture } from "./core-picture-session";
 
 import type { CmsStack, Person } from "./cms-harness";
 
@@ -727,6 +736,14 @@ describe("AL-1347 Web Studio save receipts", () => {
       const picture = await s.media(tenant);
       const images = [{ media: picture.id }, { media: picture.id }];
 
+      const core = await signInWithPicture(s, ana, {
+        siteId: site,
+        pictureId: picture.id,
+      });
+
+      onTestFinished(core.remove);
+      const { extraCookie } = core;
+
       const source = await s.page(tenant, site, {
         title: "Field report",
         summary: "Winter",
@@ -753,7 +770,23 @@ describe("AL-1347 Web Studio save receipts", () => {
         source: { id: source.id, updatedAt: original.updatedAt },
       };
 
-      const send = () => s.restAs(ana, "POST", templatePath, body, { headers });
+      await expect(
+        s.restAs(ana, "POST", templatePath, body, { extraCookie }),
+      ).resolves.toMatchObject({
+        status: 400,
+        json: {
+          error:
+            "“Alt” can’t be used here. Answer the questions in the media library.",
+        },
+      });
+      await expect(core.confirm()).resolves.toMatchObject({
+        status: 200,
+        json: { assetId: picture.id, revision: 1, state: "allowed" },
+      });
+
+      const send = () =>
+        s.restAs(ana, "POST", templatePath, body, { headers, extraCookie });
+
       const first = await send();
       expect(first.status, JSON.stringify(first.json)).toBe(200);
       const id = readText(first.json?.id);

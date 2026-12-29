@@ -57,12 +57,24 @@ beforeEach(() => {
   state.permissions = {};
   state.docPermissions = {};
   state.canPublish = false;
-  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) =>
-    url === "/web-studio-api/payload-preferences/pinned-documents" &&
-    !init?.method
-      ? Promise.resolve(Response.json({ value: { items: [] } }))
-      : request(url, init),
-  );
+  vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+    if (
+      url === "/web-studio-api/payload-preferences/pinned-documents" &&
+      !init?.method
+    ) {
+      return Promise.resolve(Response.json({ value: { items: [] } }));
+    }
+
+    if (
+      url === "/web-studio/api/web-studio/media/answers" &&
+      init?.method === "POST" &&
+      state.docPermissions.update
+    ) {
+      return Promise.resolve(Response.json([]));
+    }
+
+    return request(url, init);
+  });
 
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -268,6 +280,9 @@ describe("the media library offers its controls only to people who may edit (WP6
     );
 
     expect(screen.getByRole("button", { name: "Delete image" })).toBeTruthy();
+    expect(
+      screen.getByRole("region", { name: "Where this picture may be shown" }),
+    ).toBeTruthy();
     unmount();
     state.docPermissions = { update: false };
     render(
@@ -277,6 +292,9 @@ describe("the media library offers its controls only to people who may edit (WP6
         viewType="document"
       />,
     );
+    expect(
+      screen.queryByRole("region", { name: "Where this picture may be shown" }),
+    ).toBeNull();
     expect(screen.queryAllByRole("button", { name: "Delete image" })).toEqual(
       [],
     );

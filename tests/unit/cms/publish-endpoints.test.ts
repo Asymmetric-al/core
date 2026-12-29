@@ -2,6 +2,7 @@ import { readSitePageLinks } from "@asym/api/cms/publish/reads";
 import { PAGE_STARTERS } from "../../../apps/admin/src/cms/starters";
 import { randomUUID } from "node:crypto";
 
+import { PictureRefusalError } from "@asym/api/cms/publish/fulfil";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -12,6 +13,7 @@ import {
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import { readWebStudioRefusal } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
+import { createPictureHandler } from "../../../apps/admin/src/cms/picture-endpoint";
 import { createPublishEndpoints } from "../../../apps/admin/src/cms/publish-endpoints";
 import {
   createFakeSupabaseClient,
@@ -137,6 +139,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     if (
       [
         "review_site_page_branch",
+        "read_cms_picture_uses",
         "request_site_publish",
         "read_site_publish_result",
         "withdraw_site_release",
@@ -157,6 +160,7 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     init?.method === "GET" &&
     url.pathname === `/rest/v1/${command}` &&
     [
+      "media_uses",
       "site_release_heads",
       "site_releases",
       "publication_reach_defaults",
@@ -237,6 +241,52 @@ async function makeReq(
   });
 }
 
+const OTHER_PAGE = randomUUID();
+const LIVE_RELEASE = randomUUID();
+
+const live = (served: boolean | "down", docId = OTHER_PAGE, path = "/") => {
+  mocks.livePages.mockReturnValue([{ doc_id: docId, path }]);
+  mocks.from.mockImplementation(async (_table, columns) => ({
+    data:
+      {
+        "doc_id,status,release_id,withdrawal_cause": [
+          {
+            doc_id: docId,
+            status: "live",
+            release_id: LIVE_RELEASE,
+            withdrawal_cause: null,
+          },
+        ],
+        "id,reach,doc_version_id,doc_updated_at,published_at": [
+          {
+            id: LIVE_RELEASE,
+            reach: "listed",
+            doc_version_id: randomUUID(),
+            doc_updated_at: "2026-12-01T06:00:00.000Z",
+            published_at: "2026-12-01T06:00:00.000Z",
+          },
+        ],
+      }[columns.replaceAll(/\s/g, "")] ?? null,
+    error: null,
+  }));
+  mocks.rpc.mockImplementation(async (command) =>
+    command === "web_studio_release_standing" && served !== "down"
+      ? {
+          data: [
+            {
+              release_id: LIVE_RELEASE,
+              served,
+              fund_unavailable: false,
+              giving_list_empty: false,
+              subject_giving_off: false,
+            },
+          ],
+          error: null,
+        }
+      : { data: [], error: null },
+  );
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rpc.mockReset();
@@ -311,6 +361,287 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     ).rejects.toMatchObject({ name: "Forbidden" });
     expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { action: "confirm", source: "own", safety: "no", lastDay: null },
+    { action: "withdraw", reason: "safety" },
+  ])("hides a publisher’s $action action from an editor", async (answer) => {
+    const req = await makeReq(
+      "https://admin.test/web-studio/api/web-studio/media/answers",
+      "POST",
+      { siteId: SITE, assetId: randomUUID(), revision: 1, ...answer },
+      makeUser("finance"),
+    );
+
+    const handler = createPictureHandler(mocks.open);
+    const response = await handler(req);
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    await expect(response.json()).resolves.toEqual({
+      error: "This picture or website isn’t available.",
+    });
+    expect(mocks.open).toHaveBeenCalledWith(req);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "visible",
+    "hidden",
+    "unknown",
+    "other site",
+    "stale path",
+    "new release",
+    "no page",
+    "no media",
+  ])(
+    "explains the picture blocking a branch review only to its editor (%s)",
+    async (scenario) => {
+      const assetId = randomUUID();
+      const release = scenario === "new release" ? randomUUID() : LIVE_RELEASE;
+      const oldPath = "/about/team";
+      const generic = "Check the pictures on this page before moving it.";
+      live(
+        scenario === "unknown" ? "down" : scenario !== "hidden",
+        OTHER_PAGE,
+        oldPath,
+      );
+
+      if (scenario === "other site") {
+        mocks.livePages.mockReturnValue([]);
+      }
+
+      const readTable = mocks.from.getMockImplementation();
+      const readRpc = mocks.rpc.getMockImplementation();
+
+      if (!readTable || !readRpc) {
+        throw new Error("Missing live page fixture");
+      }
+
+      mocks.rpc.mockImplementation(async (command, args) => {
+        if (command === "review_site_page_branch") {
+          return {
+            data: {
+              count: 1,
+              matches: 1,
+              tooLarge: false,
+              blockerCount: 1,
+              rootBlocker: null,
+              digest: "a".repeat(64),
+              rows: [
+                {
+                  pageId: OTHER_PAGE,
+                  title: "Team",
+                  oldPath,
+                  newPath: "/work/team",
+                  blocker: generic,
+                  pictureBlocked: true,
+                },
+              ],
+            },
+            error: null,
+          };
+        }
+
+        if (command === "read_cms_picture_uses") {
+          return {
+            data: [
+              {
+                siteId: SITE,
+                website: "Hope",
+                assetId,
+                revision: 2,
+                source: null,
+                safety: null,
+                lastDay: null,
+                state: "blocked",
+                reason: "withdrawn",
+              },
+            ],
+            error: null,
+          };
+        }
+
+        return await readRpc(command, args);
+      });
+
+      mocks.from.mockImplementation(async (table, columns) => {
+        if (table === "media_uses") {
+          return {
+            data: [{ release_id: release, asset_id: assetId }],
+            error: null,
+          };
+        }
+
+        if (columns.replaceAll(/\s/g, "") === "doc_id,release_id,path") {
+          return {
+            data: [
+              {
+                doc_id: OTHER_PAGE,
+                release_id: release,
+                path: scenario === "stale path" ? "/elsewhere" : oldPath,
+              },
+            ],
+            error: null,
+          };
+        }
+
+        return await readTable(table, columns);
+      });
+
+      mocks.actorFind.mockResolvedValueOnce([
+        { id: PAGE_DOC, site: SITE, slug: "work", title: "Work" },
+      ]);
+      mocks.actorFind.mockImplementation(async (_req, { collection }) => {
+        if (collection === "pages") {
+          return scenario === "no page" ? [] : [{ id: OTHER_PAGE, site: SITE }];
+        }
+
+        return collection === "media" && scenario !== "no media"
+          ? [{ id: assetId, alt: "Village well" }]
+          : [];
+      });
+
+      const response = await webStudioPageBranchEndpoint.handler(
+        await makeReq(
+          `https://admin.test/web-studio/api/web-studio/page-branch?siteId=${SITE}&docId=${PAGE_DOC}`,
+          "GET",
+        ),
+      );
+
+      expect(response.status).toBe(200);
+      const payload: unknown = await response.json();
+      expect(payload).toMatchObject({
+        blockerCount: 1,
+        rows: [
+          {
+            pageId: OTHER_PAGE,
+            oldPath,
+            blocker:
+              scenario === "visible"
+                ? "“Village well” can’t be used here. Permission was withdrawn. Choose another picture."
+                : generic,
+          },
+        ],
+      });
+      expect(JSON.stringify(payload)).not.toContain(assetId);
+      expect(JSON.stringify(payload)).not.toContain(LIVE_RELEASE);
+      expect(JSON.stringify(payload)).not.toContain("pictureBlocked");
+
+      const pictureReads = mocks.rpc.mock.calls.filter(
+        ([command]) => command === "read_cms_picture_uses",
+      );
+
+      expect(pictureReads).toEqual(
+        scenario === "visible" || scenario === "no media"
+          ? [
+              [
+                "read_cms_picture_uses",
+                {
+                  p_tenant_id: TENANT,
+                  p_site_id: SITE,
+                  p_asset_ids: [assetId],
+                },
+              ],
+            ]
+          : [],
+      );
+    },
+  );
+
+  it.each([
+    "current",
+    "no media access",
+    "visible child",
+    "private child",
+    "unverified child",
+    "other site",
+    "unreadable child",
+    "unreadable child picture",
+  ])(
+    "only names a refused picture and page the publisher can see (%s)",
+    async (scenario) => {
+      const child =
+        scenario === "current" || scenario === "no media access"
+          ? undefined
+          : OTHER_PAGE;
+
+      if (child && scenario !== "other site") {
+        live(
+          scenario === "unverified child"
+            ? "down"
+            : scenario !== "private child",
+          child,
+          "/about/team",
+        );
+      }
+
+      const asset = randomUUID();
+      mocks.readPublishDocuments.mockResolvedValue({
+        ok: true as const,
+        pageVersion: {
+          id: PAGE_VER,
+          updatedAt: PAGE_SAVED_AT,
+          parent: PAGE_DOC,
+          version: {
+            id: PAGE_DOC,
+            tenant: TENANT,
+            site: SITE,
+            family: "standard",
+            title: "About",
+            slug: "about",
+            layout: [],
+          },
+        },
+        navigationDoc: null,
+        sitePageSubjects: new Map(),
+        sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+        mediaAltById: new Map<string, string>(),
+      });
+
+      mocks.rpc.mockResolvedValueOnce({
+        data: { intent_id: INTENT, resolved_reach: "listed" },
+        error: null,
+      });
+      mocks.actorFind.mockImplementation(async (_req, { collection }) => {
+        if (collection === "pages" && scenario !== "unreadable child") {
+          return [{ id: OTHER_PAGE, site: SITE }];
+        }
+
+        return collection === "media" &&
+          scenario !== "no media access" &&
+          scenario !== "unreadable child picture"
+          ? [{ id: asset, alt: "Village well" }]
+          : [];
+      });
+      mocks.fulfilSitePublish.mockRejectedValueOnce(
+        new PictureRefusalError(asset, "consent", child),
+      );
+
+      const response = await webStudioPublishEndpoint.handler(
+        await makeReq(
+          "https://admin.test/web-studio/api/web-studio/publish",
+          "POST",
+          {
+            siteId: SITE,
+            page: { docId: PAGE_DOC, versionId: PAGE_VER },
+            reach: "listed",
+          },
+        ),
+      );
+
+      expect(response.status).toBe(400);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      await expect(response.json()).resolves.toEqual(
+        scenario === "current" || scenario === "visible child"
+          ? {
+              code: "picture_not_allowed",
+              error: `${child ? "Check the page at /about/team. " : ""}“Village well” can’t be used here. We can’t check consent yet. Choose another picture.`,
+            }
+          : { error: "A picture is unavailable. Choose another picture." },
+      );
+    },
+  );
 
   it("refuses empty publish set or moved version before calling fulfilSitePublish", async () => {
     const empty = await webStudioPublishEndpoint.handler(
@@ -1761,8 +2092,6 @@ describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the
 });
 
 describe("FR-80: before a publish, the heads answer names the pages this page links to that nobody can open", () => {
-  const OTHER_PAGE = randomUUID();
-
   const button = (href: string) => ({
     blockType: "call-to-action",
     headline: "Next",
@@ -2113,51 +2442,6 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
   );
 
   describe("AL-2671 FR-181: a linked page that is live but that visitors do not get", () => {
-    const LIVE_RELEASE = randomUUID();
-
-    const live = (served: boolean | "down", docId = OTHER_PAGE, path = "/") => {
-      mocks.livePages.mockReturnValue([{ doc_id: docId, path }]);
-      mocks.from.mockImplementation(async (_table, columns) => ({
-        data:
-          {
-            "doc_id,status,release_id,withdrawal_cause": [
-              {
-                doc_id: docId,
-                status: "live",
-                release_id: LIVE_RELEASE,
-                withdrawal_cause: null,
-              },
-            ],
-            "id,reach,doc_version_id,doc_updated_at,published_at": [
-              {
-                id: LIVE_RELEASE,
-                reach: "listed",
-                doc_version_id: randomUUID(),
-                doc_updated_at: "2026-12-01T06:00:00.000Z",
-                published_at: "2026-12-01T06:00:00.000Z",
-              },
-            ],
-          }[columns.replaceAll(/\s/g, "")] ?? null,
-        error: null,
-      }));
-      mocks.rpc.mockImplementation(async (command) =>
-        command === "web_studio_release_standing" && served !== "down"
-          ? {
-              data: [
-                {
-                  release_id: LIVE_RELEASE,
-                  served,
-                  fund_unavailable: false,
-                  giving_list_empty: false,
-                  subject_giving_off: false,
-                },
-              ],
-              error: null,
-            }
-          : { data: [], error: null },
-      );
-    };
-
     const answer = async (href: string) =>
       await heads({ version: draft([button(href)]), keepAnswers: true });
 

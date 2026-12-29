@@ -419,6 +419,32 @@ function requestPublish(
 }
 
 export async function publishInitial(page: Page, site: Site) {
+  const confirmed = await page.request.post(`${api}/web-studio/media/answers`, {
+    headers: {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    },
+    maxRedirects: 0,
+    data: {
+      action: "confirm",
+      siteId: site.siteId,
+      assetId: site.mediaId,
+      revision: 0,
+      source: "own",
+      safety: "no",
+      lastDay: null,
+    },
+  });
+
+  expect(confirmed.status(), await confirmed.text()).toBe(200);
+  expect(await confirmed.json()).toMatchObject({
+    siteId: site.siteId,
+    assetId: site.mediaId,
+    state: "allowed",
+    reason: "confirmed",
+    revision: 1,
+  });
+
   const current = await page.request.get(
     `${api}/pages/${site.pageId}?draft=true&depth=0`,
     { headers: NO_IDLE_CONNECTION, maxRedirects: 0 },

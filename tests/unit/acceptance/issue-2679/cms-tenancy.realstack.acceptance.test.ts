@@ -45,6 +45,8 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 
+const pageFields = z.record(z.string(), z.json());
+
 function readDocs(value: unknown) {
   if (!Array.isArray(value)) {
     throw new TypeError("Expected CMS documents");
@@ -794,9 +796,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const cases = (): Case[] => [
         [
-          "a relationship to own media",
+          "a new relationship to own media without a website answer",
           () => relationshipNode("media", mediaA.id),
-          true,
+          false,
         ],
         [
           "a relationship to another organization's media",
@@ -1040,9 +1042,9 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
-      it("saves, restores, duplicates and publishes the existing editor features in one document", async () => {
+      it("saves and restores the existing editor features but refuses to copy unconfirmed media into another draft", async () => {
         const content = existingPageText(mediaA.id);
-        const { id } = await s.page(A, siteA.id);
+        const { id } = await s.page(A, siteA.id, { content });
 
         const page = { collection: "pages", id, draft: true } as const;
 
@@ -1058,20 +1060,22 @@ describe.skipIf(!ADMIN_URL)(
           asA({ ...page, where: { parent: { equals: id } }, limit: 1 }),
         );
 
-        await save(null);
+        await save(
+          pageFields.parse(lexical([relationshipNode("media", mediaA.id)])),
+        );
 
         const restored = await s.payload.restoreVersion(
           asA({ ...page, depth: 0, id: readRowId(versions.docs[0]) }),
         );
 
         expect(restored).toMatchObject({ content });
-        const copy = await duplicatePage(id, "library-copy");
-        s.created.push(["pages", readRowId(copy)]);
-        expect(copy).toMatchObject({ content });
+        await expect(duplicatePage(id, "library-copy")).rejects.toMatchObject({
+          status: 400,
+        });
 
         const published = await s.service.serviceUpdate(s.payload, {
           collection: "pages",
-          id: readRowId(copy),
+          id,
           data: { _status: "published" },
         });
 
@@ -1261,13 +1265,19 @@ describe.skipIf(!ADMIN_URL)(
         await expect(versionsOf(doc.id)).resolves.toBe(before);
       });
 
-      it("a relationship node to own media is kept as written in a draft", async () => {
+      it("a relationship node to own media is kept as written when editing existing draft text", async () => {
+        const content = pageFields.parse(
+          lexical([relationshipNode("media", mediaA.id)]),
+        );
+
+        const prior = await s.page(A, siteA.id, { content });
+
         const saved = await s.payload.update(
           asA({
             collection: "pages",
-            id: pageA.id,
+            id: prior.id,
             draft: true,
-            data: { content: lexical([relationshipNode("media", mediaA.id)]) },
+            data: { title: "Library", content },
           }),
         );
 
@@ -1821,7 +1831,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       ] as const)(
-        "an honest document with own media and a page of the same Site in %s is accepted on create and update",
+        "an honest document can link to a page of the same Site and keep existing media in %s",
         async (_label, build) => {
           const honest = () =>
             build([
@@ -1838,17 +1848,19 @@ describe.skipIf(!ADMIN_URL)(
                 site: siteA.id,
                 title: "Honest",
                 slug: `honest-${randomUUID().slice(0, 8)}`,
-                ...honest(),
+                ...build([textNode("a"), internalLink("pages", pageA.id)]),
               },
             }),
           );
 
           s.created.push(["pages", readText(created.id)]);
 
+          const prior = await s.page(A, siteA.id, pageFields.parse(honest()));
+
           const updated = await s.payload.update(
             asA({
               collection: "pages",
-              id: created.id,
+              id: prior.id,
               draft: true,
               data: honest(),
             }),

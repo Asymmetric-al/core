@@ -1,3 +1,5 @@
+import { pictureRefusal } from "@asym/api/cms/media/picture-use";
+import { checkPagePictures } from "../picture-endpoint";
 import { z } from "zod";
 
 import {
@@ -458,9 +460,15 @@ export function collectReferences(
   };
 }
 
-type Target = { id: string; tenant: string | null; site: string | null };
+type Target = {
+  alt?: string;
+  id: string;
+  tenant: string | null;
+  site: string | null;
+};
 
 const targetDocSchema = z.object({
+  alt: z.string().nullish(),
   id: z.union([z.string(), z.number()]).transform(String),
   tenant: z.string().nullish(),
   site: z
@@ -523,6 +531,7 @@ async function readTargets(
 
     found.set(parsed.data.id, {
       id: parsed.data.id,
+      alt: parsed.data.alt ?? undefined,
       tenant: parsed.data.tenant ?? null,
       site: idOf(parsed.data.site),
     });
@@ -600,10 +609,41 @@ function refusalMessageFor(relationTo: string): string {
   }
 }
 
+function addedPictures(
+  list: readonly Reference[],
+  previous: readonly Reference[],
+) {
+  const kept = new Map<string, number>();
+
+  for (const reference of previous) {
+    if (reference.relationTo === "media") {
+      kept.set(reference.id, (kept.get(reference.id) ?? 0) + 1);
+    }
+  }
+
+  return list.filter(({ id }) => {
+    const count = kept.get(id) ?? 0;
+
+    if (!count) {
+      return true;
+    }
+
+    kept.set(id, count - 1);
+
+    return false;
+  });
+}
+
 export async function checkReferences(
   req: PayloadRequest,
   references: readonly Reference[],
-  scope: { tenant: string; site: string | null; asActor: boolean },
+  scope: {
+    tenant: string;
+    site: string | null;
+    asActor: boolean;
+    previousPictures?: readonly Reference[];
+  },
+  check = checkPagePictures,
 ): Promise<FieldRefusal[]> {
   const refusals: FieldRefusal[] = [];
   const byCollection = new Map<FieldTarget, Reference[]>();
@@ -621,6 +661,36 @@ export async function checkReferences(
       list.map((reference) => reference.id),
       scope.asActor,
     );
+
+    if (
+      relationTo === "media" &&
+      scope.asActor &&
+      scope.site &&
+      scope.previousPictures
+    ) {
+      const added = addedPictures(list, scope.previousPictures).filter(
+        ({ id }) => targets.get(id)?.tenant === scope.tenant,
+      );
+
+      if (added.length) {
+        const answers = await check(req, scope.site, [
+          ...new Set(added.map(({ id }) => id)),
+        ]).catch(() => []);
+
+        const byId = new Map(answers.map((answer) => [answer.assetId, answer]));
+
+        for (const { id, path } of added) {
+          const answer = byId.get(id);
+
+          if (answer?.state !== "allowed") {
+            refusals.push({
+              path,
+              message: pictureRefusal(targets.get(id)?.alt, answer?.reason),
+            });
+          }
+        }
+      }
+    }
 
     for (const reference of list) {
       const target = targets.get(reference.id);

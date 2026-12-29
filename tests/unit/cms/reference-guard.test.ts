@@ -2,7 +2,7 @@ import {
   BasePayload,
   createPayloadRequest,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, test, vi } from "vitest";
 
 import type { JsonBodyValue } from "../../../apps/admin/lib/value-guards";
 import type { Field } from "../../../apps/admin/node_modules/payload/dist/index.js";
@@ -286,7 +286,12 @@ describe("F1: a rich-text field is read as rich text because its configuration s
   });
 });
 
-type GuardDoc = { id: string; tenant: string; site?: string | { id: string } };
+type GuardDoc = {
+  id: string;
+  tenant: string;
+  alt?: string;
+  site?: string | { id: string };
+};
 
 const principal = { id: "u", collection: "principal-links" };
 
@@ -415,4 +420,45 @@ describe("the guard refuses a reference to another organization or another Site"
       ).resolves.toEqual([{ path, message }]);
     },
   );
+});
+
+test("keeps existing pictures while refusing an additional use by name with a next step, even inside text", async () => {
+  const tenant = "00000000-0000-4000-8000-0000000000a1";
+  const site = "00000000-0000-4000-8000-0000000000c1";
+
+  const previous: Reference = {
+    path: "layout.0.media",
+    relationTo: "media",
+    id: MEDIA,
+  };
+
+  const inserted: Reference = { ...previous, path: "content.root.children.0" };
+  const req = await readingAs([{ id: MEDIA, tenant, alt: "Garden" }]);
+  const scope = { tenant, site, asActor: true, previousPictures: [previous] };
+
+  const check = vi
+    .fn()
+    .mockResolvedValue([
+      { assetId: MEDIA, state: "blocked", reason: "consent" },
+    ]);
+
+  await expect(checkReferences(req, [previous], scope, check)).resolves.toEqual(
+    [],
+  );
+  expect(check).not.toHaveBeenCalled();
+  await expect(
+    checkReferences(req, [previous, inserted], scope, check),
+  ).resolves.toEqual([
+    {
+      path: inserted.path,
+      message:
+        "“Garden” can’t be used here. We can’t check consent yet. Choose another picture.",
+    },
+  ]);
+  check.mockRejectedValueOnce(new Error("unavailable"));
+  await expect(
+    checkReferences(req, [previous, inserted], scope, check),
+  ).resolves.toMatchObject([
+    { path: inserted.path, message: "We couldn’t check “Garden”. Try again." },
+  ]);
 });

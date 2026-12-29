@@ -142,6 +142,7 @@ function warnPreferenceDev(context: string, cause: unknown) {
 }
 
 export type NativeCollectionEditViewProps = DocumentViewClientProps & {
+  documentPanel?: ReactNode;
   documentActions?: ReactNode;
   hideMediaPreview?: boolean;
   studioCollection: WebStudioCollectionSlug;
@@ -1170,6 +1171,7 @@ function NativeDocumentFormBridge({
 }
 
 function NativeCollectionEditor({
+  documentPanel,
   documentActions,
   hideMediaPreview,
   studioCollection,
@@ -1448,6 +1450,7 @@ function NativeCollectionEditor({
                 UnpublishButton={<NoPayloadPublishButton />}
               />
               <DocumentPageData textRef={documentTextRef} />
+              {documentPanel}
             </div>
             {workspace.inspectorOpen ? (
               <NativeCollectionInspector

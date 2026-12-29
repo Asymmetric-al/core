@@ -496,6 +496,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       repeated_count: 0,
       accepts_changes: false,
     }),
+    "private.cms_media_site_uses": () => ({
+      action: "save",
+      continuous_from_revision: 0,
+      source: "own",
+      safety: "no",
+      locale: "en",
+      revision: 1,
+    }),
     "private.cms_media_intakes": ({ staff: uploader, rows, marker }) => {
       const { started_at, expires_at } = dayFromNow();
 

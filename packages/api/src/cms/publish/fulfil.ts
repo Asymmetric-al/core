@@ -1,3 +1,5 @@
+import { pictureReason } from "../media/picture-use";
+import type { PictureUse } from "../media/picture-use";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { rpcArgs, toJson } from "@asym/database/types";
 import type { Json } from "@asym/database/types";
@@ -101,6 +103,26 @@ function parseFulfilPayload(data: Json): FulfilSitePublishResult {
   };
 }
 
+export class PictureRefusalError extends ApiHttpError {
+  override readonly name = "PictureRefusalError";
+  readonly assetId: string;
+  readonly reason: PictureUse["reason"];
+  readonly pageId?: string;
+
+  constructor(assetId: string, reason: PictureUse["reason"], pageId?: string) {
+    super(
+      400,
+      "Check this picture before publishing.",
+      undefined,
+      "picture_not_allowed",
+    );
+
+    this.assetId = assetId;
+    this.reason = reason;
+    this.pageId = pageId;
+  }
+}
+
 export async function fulfilSitePublish(
   input: FulfilSitePublishInput,
 ): Promise<FulfilSitePublishResult> {
@@ -149,6 +171,19 @@ export async function fulfilSitePublish(
   );
 
   if (rpcError) {
+    if (rpcError.code === "42501" && rpcError.hint === "picture_not_allowed") {
+      const reason = pictureReason.safeParse(rpcError.message);
+
+      const target = z
+        .tuple([z.guid(), z.guid().optional()])
+        .safeParse(rpcError.details?.split(":"));
+
+      if (reason.success && target.success && reason.data !== "confirmed") {
+        const [assetId, pageId] = target.data;
+        throw new PictureRefusalError(assetId, reason.data, pageId);
+      }
+    }
+
     if (rpcError.code === "55P03") {
       throw new ApiHttpError(
         503,

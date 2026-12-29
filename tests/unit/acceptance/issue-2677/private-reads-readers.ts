@@ -636,6 +636,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "counts of what a legal entity's books still wait for, never which gifts",
   read_accounting_report_lines:
     "the entry lines behind one figure of a legal entity's books, with dates, accounts, funds and amounts, never a reason, a donor or a gift",
+  read_cms_picture_uses:
+    "an editor’s website and picture IDs, source, safety answers, end date and permission status, without private image bytes or storage details",
   read_contribution_approval_policy:
     "who approves refunds and corrections, and above which amount",
   read_data_import_first_rows:
@@ -768,6 +770,8 @@ export const CHANGES_SOMETHING = {
   prepare_recurring_pm_setup: RECURRING,
   record_board_designation:
     "writes down what a board set aside or released in a legal entity's books",
+  record_cms_picture_use:
+    "records an editor’s answers or a publisher’s confirmation or withdrawal and returns the resulting website permission, without image data",
   record_domain_attachment: "records that a web address is connected",
   record_missionary_partner_activity: "writes down a talk with a partner",
   redeem_recurring_proof: RECURRING,

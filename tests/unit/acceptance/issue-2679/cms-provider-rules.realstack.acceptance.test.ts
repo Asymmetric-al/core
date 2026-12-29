@@ -1,11 +1,20 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+} from "vitest";
 
 import { generateLabelFromValue } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Version/RenderFieldsToDiff/fields/Relationship/generateLabelFromValue.js";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import type { CmsStack, Doc, Person } from "./cms-harness";
+import { signInWithPicture } from "./core-picture-session";
 import {
   readColumn,
   readRow,
@@ -544,41 +553,54 @@ describe.skipIf(!ADMIN_URL)(
         const id = randomUUID().replaceAll("-", "").slice(0, 24);
         const address = `${API}/pages/${anasPage}?draft=true`;
 
-        const hero = await s.restAs(ana, "PATCH", address, {
-          layout: [
-            {
-              id,
-              blockType: "hero",
-              headline: "Hero",
-              backgroundImage: mediaA.id,
-            },
-          ],
+        const core = await signInWithPicture(s, ana, {
+          siteId: siteA.id,
+          pictureId: mediaA.id,
         });
+
+        onTestFinished(core.remove);
+
+        const save = (section: JsonBodyObject) =>
+          s.restAs(
+            ana,
+            "PATCH",
+            address,
+            { layout: [{ id, ...section }] },
+            { extraCookie: core.extraCookie },
+          );
+
+        const heroSection = {
+          blockType: "hero",
+          headline: "Hero",
+          backgroundImage: mediaA.id,
+        };
+
+        const unconfirmed = await save(heroSection);
+        expect(unconfirmed.status).toBe(400);
+        expect(JSON.stringify(unconfirmed.json)).toContain(
+          "Answer the questions in the media library.",
+        );
+        await expect(core.confirm()).resolves.toMatchObject({
+          status: 200,
+          json: { assetId: mediaA.id, revision: 1, state: "allowed" },
+        });
+
+        const hero = await save(heroSection);
 
         expect(hero.status).toBe(200);
 
-        const foreign = await s.restAs(ana, "PATCH", address, {
-          layout: [
-            {
-              id,
-              blockType: "media-feature",
-              title: "Feature",
-              media: mediaB.id,
-            },
-          ],
+        const foreign = await save({
+          blockType: "media-feature",
+          title: "Feature",
+          media: mediaB.id,
         });
 
         expect(foreign.status).toBe(400);
 
-        const own = await s.restAs(ana, "PATCH", address, {
-          layout: [
-            {
-              id,
-              blockType: "media-feature",
-              title: "Feature",
-              media: mediaA.id,
-            },
-          ],
+        const own = await save({
+          blockType: "media-feature",
+          title: "Feature",
+          media: mediaA.id,
         });
 
         expect(own.status).toBe(200);

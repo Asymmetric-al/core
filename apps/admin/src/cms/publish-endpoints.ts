@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { normalizesToNothing } from "@asym/api/admin/workers/safety-text";
-import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
+import { pictureRefusal } from "@asym/api/cms/media/picture-use";
 import {
+  fulfilSitePublish,
+  PictureRefusalError,
+} from "@asym/api/cms/publish/fulfil";
+import {
+  readBlockedPagePictures,
   readGivingListEmpty,
   readSitePageBranch,
   readSitePublishResult,
@@ -208,6 +213,47 @@ async function openSession(req: PayloadRequest, open: typeof openCoreSession) {
 
   markWebStudioRefusal(req, "no_session");
   throw new Forbidden(req.t);
+}
+
+async function visiblePicturePage(
+  req: PayloadRequest,
+  find: typeof actorFind,
+  session: CoreSession,
+  siteId: string,
+  locale: string,
+  pageId: string,
+  livePages: ReadonlyMap<string, string>,
+) {
+  const path = livePages.get(pageId);
+
+  if (!path) {
+    return null;
+  }
+
+  const [page] = await find(req, {
+    collection: "pages",
+    draft: true,
+    limit: 1,
+    where: { and: [{ site: { equals: siteId } }, { id: { equals: pageId } }] },
+    select: { id: true },
+  });
+
+  if (page?.id !== pageId) {
+    return null;
+  }
+
+  const heads = await readPagePublicationHeads(session.client, {
+    tenantId: session.tenantId,
+    docIds: [pageId],
+    locale,
+  });
+
+  const head = heads.ok ? heads.value.get(pageId) : undefined;
+
+  return head?.status === "live" &&
+    (head.visibility === "shown" || head.visibility === "giving_off")
+    ? path
+    : null;
 }
 
 function mergeReferenceSources(
@@ -849,6 +895,49 @@ function publishHandler({
 
       return json(fulfilled, 200);
     } catch (error) {
+      if (error instanceof PictureRefusalError) {
+        const [picture] = await find(req, {
+          collection: "media",
+          where: { id: { equals: error.assetId } },
+          limit: 1,
+        }).catch(() => []);
+
+        const childId = error.pageId === page?.docId ? undefined : error.pageId;
+
+        const childPath = childId
+          ? await visiblePicturePage(
+              req,
+              find,
+              session,
+              siteId,
+              locale,
+              childId,
+              verifiedLiveSitePages,
+            ).catch(() => null)
+          : null;
+
+        if (
+          picture?.id !== error.assetId ||
+          !isString(picture.alt) ||
+          (childId && !childPath)
+        ) {
+          return json(
+            { error: "A picture is unavailable. Choose another picture." },
+            400,
+          );
+        }
+
+        return json(
+          {
+            code: error.code,
+            error:
+              (childPath ? `Check the page at ${childPath}. ` : "") +
+              pictureRefusal(picture.alt, error.reason),
+          },
+          400,
+        );
+      }
+
       if (error instanceof ApiHttpError) {
         if (
           confirmation &&
@@ -1377,6 +1466,79 @@ const reviewQuery = z.object({
   offset: z.coerce.number().int().min(0).max(1001).default(0),
 });
 
+async function branchPictureAdvice(
+  req: PayloadRequest,
+  find: typeof actorFind,
+  session: CoreSession,
+  siteId: string,
+  live: ReadonlyMap<string, string>,
+  affected: ReadonlyMap<string, string>,
+) {
+  const messages = new Map<string, string>();
+
+  const pageIds = [...affected.keys()].filter(
+    (id) => live.get(id) === affected.get(id),
+  );
+
+  if (!pageIds.length) {
+    return messages;
+  }
+
+  const pages = await find(req, {
+    collection: "pages",
+    draft: true,
+    where: { and: [{ site: { equals: siteId } }, { id: { in: pageIds } }] },
+    select: { id: true },
+    limit: pageIds.length,
+  });
+
+  const visible = new Map<string, string>();
+
+  for (const page of pages) {
+    if (isString(page.id) && pageIds.includes(page.id)) {
+      const path = live.get(page.id);
+
+      if (path) {
+        visible.set(page.id, path);
+      }
+    }
+  }
+
+  const problems = await readBlockedPagePictures(
+    session.client,
+    session.tenantId,
+    siteId,
+    visible,
+  );
+
+  if (!problems.size) {
+    return messages;
+  }
+
+  const assetIds = [
+    ...new Set([...problems.values()].map((answer) => answer.assetId)),
+  ];
+
+  const media = await find(req, {
+    collection: "media",
+    where: { id: { in: assetIds } },
+    select: { id: true, alt: true },
+    limit: assetIds.length,
+  });
+
+  const labels = new Map(media.map((picture) => [picture.id, picture.alt]));
+
+  for (const [pageId, problem] of problems) {
+    const label = labels.get(problem.assetId);
+
+    if (isString(label) && label.trim()) {
+      messages.set(pageId, pictureRefusal(label, problem.reason));
+    }
+  }
+
+  return messages;
+}
+
 function pageBranchHandler({
   open,
   find,
@@ -1444,7 +1606,21 @@ function pageBranchHandler({
           ? "Move the pages below this page first."
           : review.rootBlocker;
 
-      return json({ path, ...review, rootBlocker });
+      const advice = await branchPictureAdvice(
+        req,
+        find,
+        session,
+        siteId,
+        livePages,
+        result.pictures,
+      ).catch(() => null);
+
+      const rows = review.rows.map((row) => ({
+        ...row,
+        blocker: advice?.get(row.pageId) ?? row.blocker,
+      }));
+
+      return json({ path, ...review, rows, rootBlocker });
     } catch (error) {
       if (error instanceof ParentPageRequiredError) {
         return json({ error: error.message }, 400);

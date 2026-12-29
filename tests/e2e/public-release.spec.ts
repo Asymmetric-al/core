@@ -559,9 +559,10 @@ test("cards and questions work with the keyboard", async ({ page }, info) => {
   ).toEqual([]);
 });
 
-test("a public release image revalidates on its organization host and stops serving when withdrawn or contained", async ({
-  page,
-}) => {
+async function checkPublicPicture(
+  page: Page,
+  change: "contained" | "permission",
+) {
   const asset = randomUUID();
   const objectKey = `${world.tenant}/${asset}/w960.png`;
   const { storage, credential } = requireLoopbackStorage();
@@ -610,7 +611,7 @@ test("a public release image revalidates on its organization host and stops serv
       ],
     );
 
-    const path = "/field-report";
+    const path = `/field-report-${change}`;
     const src = `/api/media/${asset}?variant=w960`;
     await publishMediaFeaturePage(asset, path);
     await page.goto(at(path));
@@ -635,6 +636,19 @@ test("a public release image revalidates on its organization host and stops serv
 
     expect((await rawGet(world.host, src, validator)).status).toBe(304);
     expect((await rawGet(giving.hosts.siteB, src, validator)).status).toBe(404);
+
+    if (change === "permission") {
+      await db.query(
+        `insert into private.cms_media_site_uses(tenant_id,site_id,locale,asset_id,revision,continuous_from_revision,action,withdrawal_reason,actor_id,assignment_id)
+        values($1,$2,'en',$3,1,1,'withdraw','rights',$4,$5)`,
+        [world.tenant, world.site, asset, world.user, world.assignment],
+      );
+      expect((await rawGet(world.host, src)).status).toBe(404);
+      expect((await rawGet(world.host, path)).status).toBe(200);
+
+      return (await rawGet(world.host, src, validator)).status;
+    }
+
     await withdrawPath(db, world, path);
     expect((await rawGet(world.host, src, validator)).status).toBe(404);
     await publishMediaFeaturePage(asset, "/field-report-again");
@@ -647,7 +661,8 @@ test("a public release image revalidates on its organization host and stops serv
         )
       ).rowCount,
     ).toBe(1);
-    expect((await rawGet(world.host, src, validator)).status).toBe(404);
+
+    return (await rawGet(world.host, src, validator)).status;
   } finally {
     const removed = await fetch(storage, {
       method: "DELETE",
@@ -658,6 +673,18 @@ test("a public release image revalidates on its organization host and stops serv
 
     expect(removed.ok).toBe(true);
   }
+}
+
+test("a public release image revalidates on its organization host and stops serving when withdrawn or contained", async ({
+  page,
+}) => {
+  expect(await checkPublicPicture(page, "contained")).toBe(404);
+});
+
+test("a public release image refuses the saved validator as soon as permission for this website is withdrawn", async ({
+  page,
+}) => {
+  expect(await checkPublicPicture(page, "permission")).toBe(404);
 });
 
 test("a link-only page is served with X-Robots-Tag noindex", async ({

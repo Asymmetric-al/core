@@ -26003,6 +26003,14 @@ export type Database = {
       };
       read_card_fee_setting: { Args: { p_tenant_id: string }; Returns: Json };
       read_check_in_draft: { Args: { p_tenant_id: string }; Returns: Json };
+      read_cms_picture_uses: {
+        Args: {
+          p_asset_ids: string[] | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_contribution_approval_policy: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
@@ -26565,6 +26573,20 @@ export type Database = {
           p_file_id: string | null;
           p_object_generation: string | null;
           p_sha256: string | null;
+        };
+        Returns: Json;
+      };
+      record_cms_picture_use: {
+        Args: {
+          p_action: string | null;
+          p_asset_id: string | null;
+          p_expected_revision: number | null;
+          p_last_day: string | null;
+          p_reason: string | null;
+          p_safety: string | null;
+          p_site_id: string | null;
+          p_source: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

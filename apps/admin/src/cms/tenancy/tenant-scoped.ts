@@ -207,10 +207,24 @@ export function guardReferences(
       req.payload.config.blocks ?? [],
     );
 
+    const previousPictures =
+      collection.slug === "pages" &&
+      actor &&
+      references.some(({ relationTo }) => relationTo === "media")
+        ? collectReferences(
+            collection.fields,
+            operation === "update" && idOf(original?.site) === idOf(merged.site)
+              ? (original ?? {})
+              : {},
+            req.payload.config.blocks ?? [],
+          ).references
+        : undefined;
+
     refusals.push(
       ...(await checkReferences(req, references, {
         tenant,
         site: idOf(merged.site),
+        previousPictures,
         asActor: actor !== null,
       })),
     );
