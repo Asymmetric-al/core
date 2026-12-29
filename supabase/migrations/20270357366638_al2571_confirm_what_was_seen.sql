@@ -1,35 +1,47 @@
--- Rollback of 20270357460100_al2571_confirm_what_was_seen.sql.
--- It refuses while rows are being checked and while a plan waits for Confirm: the earlier
--- Confirm asks neither what the person saw nor how old the plan is. Roll the application
--- back first, and run this before the rollback of
--- 20270357366599_al2558_import_files.sql.
+-- EXPAND-EXCEPTION: confirm_data_import is dropped and made again with one more argument, so that no way stays open that skips the comparison. The running release can't reach the old one: no kind of import is switched on for any organization and People import has no live owner (LIVE_IMPORT_OWNERS), so its Confirm is refused before the database is asked. The REVOKEs clear default grants of the functions this file creates. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-2571
+-- AL-2571 (P30-E15, part A). Phase 30: Confirm starts exactly what the person saw.
+--
+-- 1. confirm_data_import also takes the revision of the import that the page showed. Under
+--    the lock of the import it refuses when anything changed since: a decision, new
+--    columns, another file or a new check. A repeated request for an import that is
+--    already confirmed still gets that import, also after its kind was switched off. The
+--    version with four arguments goes.
+-- 2. public.imports_migration_imports.plan_started_at: when the check that made the present
+--    plan was asked for, which is before it read any fact. confirm_data_import refuses a
+--    plan whose check started more than 24 hours ago, by the clock of the database. No
+--    caller passes a time, and a plan without this time is refused too.
+-- 3. public.imports_migration_imports.replaced_counts: how many rows each group had when
+--    the last plan was replaced, so that the review can say what changed. Whole-file
+--    counts only, as the review shows them for the present plan.
+-- 4. The trigger function of the table writes both columns. What a caller writes there is
+--    not kept.
+-- 5. read_data_import also gives the time zone the organization set for itself, for the
+--    time at which a person's access ends, and how many people the plan adds and updates,
+--    which tenant_guard.count_import_people counts: Confirm names people, not rows.
+-- 6. Replaced with the same signature, owner and grants:
+--    private.guard_imports_migration_import and tenant_guard.read_data_import.
+--
+-- Lock order: unchanged. The organization, the assignment, the import.
+--
+-- Locks of this file: ALTER TABLE takes ACCESS EXCLUSIVE on the imports, which hold no
+-- row, until COMMIT. The lock waits at most five seconds. The field policy insert takes
+-- ROW EXCLUSIVE.
+--
+-- Recovery. A second run stops at ADD COLUMN plan_started_at (42701) and changes nothing.
+-- This file has committed when this read-only check is true:
+--   SELECT to_regprocedure('public.confirm_data_import(uuid,uuid,uuid,integer,integer)') IS NOT NULL;
+-- Down: rollback_20270357366638_al2571_confirm_what_was_seen.sql, only while no check runs and
+-- no plan waits for Confirm.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-LOCK TABLE public.imports_migration_imports IN ACCESS EXCLUSIVE MODE;
-DO $unused$
-BEGIN
-  IF EXISTS (
-    SELECT
-      FROM public.imports_migration_imports
-     WHERE checking_revision IS NOT NULL
-       AND checking_stopped IS NULL
-  ) THEN
-    RAISE EXCEPTION 'The rows of an import are being checked. Let the check end first.';
-  END IF;
-
-  IF EXISTS (
-    SELECT
-      FROM public.imports_migration_imports
-     WHERE plan_revision IS NOT NULL
-       AND confirmed_at IS NULL
-  ) THEN
-    RAISE EXCEPTION 'A plan waits for Confirm. Keep its age and repair forward.';
-  END IF;
-END;
-$unused$;
+ALTER TABLE public.imports_migration_imports
+  ADD COLUMN plan_started_at timestamptz,
+  ADD COLUMN replaced_counts jsonb CHECK (pg_catalog.jsonb_typeof(replaced_counts) = 'object'),
+  ADD CONSTRAINT imports_migration_imports_plan_started_check
+    CHECK (plan_started_at IS NULL OR plan_revision IS NOT NULL);
 
 CREATE OR REPLACE FUNCTION private.guard_imports_migration_import()
 RETURNS trigger
@@ -48,6 +60,7 @@ DECLARE
   v_new jsonb;
   v_old jsonb;
   v_planned integer;
+  v_planned_at timestamptz;
   v_last integer;
   v_checking integer;
 BEGIN
@@ -67,6 +80,9 @@ BEGIN
     IF NEW.status <> 'draft' OR NEW.revision <> 1 THEN
       RAISE EXCEPTION 'imports_migration_import_starts_as_draft' USING ERRCODE = '23514';
     END IF;
+
+    NEW.plan_started_at := NULL;
+    NEW.replaced_counts := NULL;
 
     RETURN NEW;
   END IF;
@@ -104,6 +120,16 @@ BEGIN
     RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
   END IF;
 
+  NEW.plan_started_at := CASE WHEN NEW.plan_revision = OLD.plan_revision THEN OLD.plan_started_at END;
+  NEW.replaced_counts := CASE
+    WHEN OLD.plan_revision IS NULL OR NEW.plan_revision = OLD.plan_revision THEN OLD.replaced_counts
+    ELSE pg_catalog.jsonb_build_object(
+           'needs_fixing', OLD.needs_fixing_count, 'needs_decision', coalesce(OLD.needs_decision_count, 0),
+           'new', OLD.new_count, 'fill_in', coalesce(OLD.fill_in_count, 0),
+           'no_change', coalesce(OLD.no_change_count, 0), 'kept', coalesce(OLD.kept_count, 0),
+           'left_out', coalesce(OLD.left_out_count, 0), 'held', coalesce(OLD.held_count, 0))
+  END;
+
   IF NEW.plan_revision IS NULL THEN
     NEW.needs_decision_count := NULL;
     NEW.fill_in_count := NULL;
@@ -114,8 +140,8 @@ BEGIN
     NEW.update_count := NULL;
   ELSIF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision
      OR (OLD.confirmed_at IS NULL AND NEW.revision <> OLD.revision) THEN
-    SELECT p.row_count
-      INTO v_planned
+    SELECT p.row_count, p.recorded_at
+      INTO v_planned, v_planned_at
       FROM public.imports_migration_plan_revisions AS p
      WHERE p.tenant_id = NEW.tenant_id
        AND p.environment = NEW.environment
@@ -150,6 +176,11 @@ BEGIN
     END IF;
 
     NEW.reviewed_plan_revision := NEW.plan_revision;
+
+    IF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision THEN
+      NEW.plan_started_at := CASE WHEN NEW.plan_revision = OLD.checking_revision THEN OLD.checking_started_at
+                                  ELSE v_planned_at END;
+    END IF;
   END IF;
 
   IF NEW.plan_revision IS NOT NULL
@@ -194,18 +225,77 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer);
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT 'imports_migration_imports', key.field_key, surfaces.surface, false, false, false,
+       'internal'::public.field_sensitivity_category
+  FROM pg_catalog.unnest(ARRAY['plan_started_at', 'replaced_counts']) AS key (field_key)
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
+ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer);
+
+-- Two rows with one source ID are one person, and so are two rows with the same values when
+-- one of the values is an email: the owner of People adds only one of them. The owner alone
+-- compares names, so rows that differ in anything else count as different people.
+CREATE FUNCTION tenant_guard.count_import_people(p_import public.imports_migration_imports)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH emails AS MATERIALIZED (
+    SELECT pg_catalog.array_agg(pg_catalog.jsonb_build_array(
+             pg_catalog.jsonb_build_object('field', f.item -> 'key'))) AS effects
+      FROM public.imports_migration_plan_revisions AS p
+     CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+     WHERE p.tenant_id = p_import.tenant_id
+       AND p.environment = p_import.environment
+       AND p.import_id = p_import.id
+       AND p.revision = p_import.plan_revision
+       AND f.item ->> 'kind' = 'email'
+  ), planned AS MATERIALIZED (
+    SELECT r.row_number, r.planned, r.record_id, r.file_source_id,
+           CASE WHEN r.planned = 'new' AND r.file_source_id IS NULL
+                     AND r.content -> 'effects' @> ANY ((SELECT e.effects FROM emails AS e)::jsonb[])
+                THEN r.content_key END AS same_values
+      FROM public.imports_migration_staged_rows AS r
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+       AND r.plan_revision = p_import.plan_revision
+       AND (r.planned IN ('new', 'fill_in')
+            OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb))
+  )
+  SELECT pg_catalog.jsonb_build_object(
+    'new', (SELECT pg_catalog.count(*) FROM (
+      SELECT
+        FROM planned AS d
+       WHERE d.planned = 'new'
+       GROUP BY d.file_source_id, d.same_values,
+                CASE WHEN d.file_source_id IS NULL AND d.same_values IS NULL THEN d.row_number END) AS g),
+    'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'));
+$$;
+
+COMMENT ON FUNCTION tenant_guard.count_import_people(public.imports_migration_imports) IS
+  'How many people the plan of an import adds and updates, for the words of Confirm (AL-2571). Two rows for one person are one person. For tenant_guard only.';
+ALTER FUNCTION tenant_guard.count_import_people(public.imports_migration_imports) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.count_import_people(public.imports_migration_imports)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.count_import_people(public.imports_migration_imports) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-DROP FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer);
+DROP FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer);
 
 CREATE FUNCTION tenant_guard.confirm_data_import(
   p_tenant_id uuid,
   p_operation_id uuid,
   p_import_id uuid,
-  p_plan_revision integer
+  p_plan_revision integer,
+  p_expected_revision integer
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -245,6 +335,20 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
+  v_key := 'workflow-chunk/import/' || v_import.id::text || '/' || v_import.plan_revision::text || '/1';
+
+  IF v_import.confirmed_at IS NOT NULL AND v_import.plan_revision = p_plan_revision THEN
+    SELECT r.id
+      INTO v_request_id
+      FROM public.workflow_dispatch_requests AS r
+     WHERE r.tenant_id = v_ctx.tenant_id
+       AND r.idempotency_key = v_key
+       AND r.status = 'pending';
+
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
+  END IF;
+
   SELECT s.is_on
     INTO v_on
     FROM public.imports_migration_switch_changes AS s
@@ -259,22 +363,9 @@ BEGIN
   END IF;
 
   IF v_import.plan_revision IS NULL
-     OR v_import.plan_revision IS DISTINCT FROM p_plan_revision THEN
+     OR v_import.plan_revision IS DISTINCT FROM p_plan_revision
+     OR v_import.revision IS DISTINCT FROM p_expected_revision THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
-  END IF;
-
-  v_key := 'workflow-chunk/import/' || v_import.id::text || '/' || v_import.plan_revision::text || '/1';
-
-  IF v_import.confirmed_at IS NOT NULL THEN
-    SELECT r.id
-      INTO v_request_id
-      FROM public.workflow_dispatch_requests AS r
-     WHERE r.tenant_id = v_ctx.tenant_id
-       AND r.idempotency_key = v_key
-       AND r.status = 'pending';
-
-    RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
   END IF;
 
   PERFORM
@@ -285,6 +376,10 @@ BEGIN
 
   IF FOUND THEN
     RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
+  END IF;
+
+  IF (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'check_out_of_date');
   END IF;
 
   IF v_import.needs_fixing_count > 0 THEN
@@ -376,9 +471,9 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer)
+REVOKE ALL ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer) TO authenticated;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(
   p_tenant_id uuid,
@@ -410,6 +505,10 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'import', pg_catalog.to_jsonb(v_import),
+    'time_zone', private.imports_ministry_time_zone(v_import.tenant_id),
+    'people', CASE WHEN v_import.confirmed_at IS NULL AND v_import.plan_revision IS NOT NULL
+                        AND v_import.needs_fixing_count + coalesce(v_import.needs_decision_count, 0) = 0
+                   THEN tenant_guard.count_import_people(v_import) END,
     'check_opened', EXISTS (
       SELECT FROM public.imports_migration_plan_revisions AS p
        WHERE p.tenant_id = v_import.tenant_id
@@ -431,13 +530,12 @@ $$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-DROP FUNCTION tenant_guard.count_import_people(public.imports_migration_imports);
-
 CREATE FUNCTION public.confirm_data_import(
   p_tenant_id uuid,
   p_operation_id uuid,
   p_import_id uuid,
-  p_plan_revision integer
+  p_plan_revision integer,
+  p_expected_revision integer
 )
 RETURNS jsonb
 LANGUAGE sql
@@ -445,22 +543,13 @@ VOLATILE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT tenant_guard.confirm_data_import(p_tenant_id, p_operation_id, p_import_id, p_plan_revision);
+  SELECT tenant_guard.confirm_data_import(
+    p_tenant_id, p_operation_id, p_import_id, p_plan_revision, p_expected_revision);
 $$;
 
-ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer)
+ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer)
   FROM PUBLIC, anon, authenticated, service_role;
-
-DELETE FROM public.field_policies
- WHERE tenant_id IS NULL
-   AND record_type = 'imports_migration_imports'
-   AND field_key IN ('plan_started_at', 'replaced_counts');
-
-ALTER TABLE public.imports_migration_imports
-  DROP CONSTRAINT imports_migration_imports_plan_started_check,
-  DROP COLUMN plan_started_at,
-  DROP COLUMN replaced_counts;
 
 NOTIFY pgrst, 'reload schema';
 
