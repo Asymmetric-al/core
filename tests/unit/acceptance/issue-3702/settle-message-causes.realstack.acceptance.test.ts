@@ -272,7 +272,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("records a dispute after the gift, entered lower than what was paid, is corrected and the message is tried again", () =>
+    it("records a dispute after the gift, entered lower than what was paid, is corrected", () =>
       inTx(db, async () => {
         const f = await kit.gift({ post: true });
         await correct(f, 6000);
@@ -295,10 +295,7 @@ describe.skipIf(!ADMIN_URL)(
           hint: "PARKED_GENERATION_CHANGED",
         });
 
-        const second = await kit.stopped(f.finance, id);
-
-        expect(second.message.cause).toBe("ready");
-        answerOf(await kit.retry(f.finance, second));
+        await expect(kit.row(f.finance, id)).resolves.toBeUndefined();
         expect((await kit.run(id)).outcome).toBe("applied");
         await expect(kit.disputes(f.A)).resolves.toMatchObject([
           { status: "open", cents: 8000 },
