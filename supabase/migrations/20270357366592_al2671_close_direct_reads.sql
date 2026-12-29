@@ -30,8 +30,10 @@
 -- tables from this version on.
 --
 -- Locks: ALTER POLICY takes ACCESS EXCLUSIVE on its table for a catalog
--- change; no row is read or written. lock_timeout = '5s' stops rather than
--- queue behind traffic.
+-- change; no row is read or written. The locks are taken one after another and
+-- held until COMMIT, so each wait can hold back requests on that table, and on
+-- the tables already locked, for up to five seconds. Then lock_timeout = '5s'
+-- ends it: the whole file rolls back and can be applied again.
 --
 -- If a check refuses, compare the pledge reader, its settings and EXECUTE
 -- grants, both policies and the table grants with the migrations in force.
