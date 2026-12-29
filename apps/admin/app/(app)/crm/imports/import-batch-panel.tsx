@@ -38,12 +38,14 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { toast } from "sonner";
 
+import { ImportAddressConfirmation } from "./import-address-confirmation";
 import { ImportConfirmDialog } from "./import-confirm-dialog";
 import {
   IMPORT_KIND_ROWS,
   IMPORT_STATE_BADGES,
   IMPORT_STATE_LABELS,
   canCommit,
+  canConfirmAddresses,
   canReverse,
   canStop,
   formatImportDay,
@@ -498,7 +500,7 @@ function BatchActions({
       <ReasonAction
         batchId={batchId}
         label="Reason for importing"
-        description="The counts and totals above are what will be written. Gifts are posted as recorded outside Asym, with no receipt and no email."
+        description="The counts and totals above are what will be written. Gifts are posted as recorded outside Asym, with no receipt and no email. Once it has started, you can say whether its donors may claim online accounts."
         action="Import these records"
         run={(reason) =>
           importApi.commit_import({
@@ -562,7 +564,7 @@ function BatchActions({
           batchId={batchId}
           trigger="Prepare reversal"
           title="Archive the people this import added?"
-          description="Only people nothing else in Core has used since are archived. Gifts and funds stay."
+          description="Only people nothing else in Core has used since are archived. Gifts and funds stay. Donors who have already claimed their record keep it. Nobody else from this import can claim."
           action="Archive untouched people"
           conflictNotice={<ActiveImportNotice batchId={batchId} />}
           focusAfterRef={titleRef}
@@ -682,6 +684,9 @@ export function ImportBatchPanel({ status }: { status: Status }) {
           status={status}
         />
         <BatchActions status={status} titleRef={titleRef} />
+        {canConfirmAddresses(status) ? (
+          <ImportAddressConfirmation status={status} />
+        ) : null}
       </CardContent>
     </Card>
   );

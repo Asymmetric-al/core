@@ -356,7 +356,7 @@ describe("delivering a frozen message", () => {
 
     const { deliver, settled } = world(claimed(freeze(from)), from, {
       answer: "refused",
-      code: "validation_error",
+      code: "missing_required_field",
       message: "ana@example.test is not valid",
     });
 
@@ -364,7 +364,7 @@ describe("delivering a frozen message", () => {
 
     expect(settled()).toMatchObject({
       p_answer: "refused",
-      p_code: "validation_error",
+      p_code: "missing_required_field",
       p_message_id: null,
     });
 
@@ -482,12 +482,23 @@ describe("a worker that cannot send", () => {
     message_id: null,
   };
 
-  it.each<[string, Partial<FrozenMailSender> | null]>([
-    ["there is no sender", null],
-    ["the sender is not connected", { is_connected: false }],
-    ["the stored key is damaged", { resend_api_key_encrypted: "v2:other" }],
-  ])("says so in its claim when %s", async (_name, change) => {
-    const { commands, deliver, deps } = world(held, change && sender(change));
+  it.each<[string, () => FrozenMailSender | null]>([
+    ["there is no sender", () => null],
+    ["the sender is not connected", () => sender({ is_connected: false })],
+    [
+      "the stored key is damaged",
+      () => sender({ resend_api_key_encrypted: "v2:other" }),
+    ],
+    [
+      "the stored key is empty",
+      () => sender({ resend_api_key_encrypted: encryptResendApiKey("") }),
+    ],
+    [
+      "the stored key is blank",
+      () => sender({ resend_api_key_encrypted: encryptResendApiKey(" \n") }),
+    ],
+  ])("says so in its claim when %s", async (_name, from) => {
+    const { commands, deliver, deps } = world(held, from());
 
     await expect(deliver()).resolves.toMatchObject({
       status: "pending",
