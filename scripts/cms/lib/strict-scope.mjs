@@ -23,9 +23,12 @@ export function requireStrictSettings(
 
   const requiredUrls = [
     "NEXT_PUBLIC_SUPABASE_URL",
-    "CMS_BASE_URL",
     ...(requirePlaywrightUrls
-      ? ["PLAYWRIGHT_BASE_URL", "PLAYWRIGHT_MISSIONARY_BASE_URL"]
+      ? [
+          "PLAYWRIGHT_ADMIN_BASE_URL",
+          "PLAYWRIGHT_BASE_URL",
+          "PLAYWRIGHT_MISSIONARY_BASE_URL",
+        ]
       : []),
   ];
 
@@ -38,8 +41,11 @@ export function requireStrictSettings(
   const optionalUrls = [
     ...(requirePlaywrightUrls
       ? []
-      : ["PLAYWRIGHT_BASE_URL", "PLAYWRIGHT_MISSIONARY_BASE_URL"]),
-    "PLAYWRIGHT_ADMIN_BASE_URL",
+      : [
+          "PLAYWRIGHT_ADMIN_BASE_URL",
+          "PLAYWRIGHT_BASE_URL",
+          "PLAYWRIGHT_MISSIONARY_BASE_URL",
+        ]),
     "PLAYWRIGHT_ADMIN_URL",
     "PLAYWRIGHT_DONOR_BASE_URL",
     "PLAYWRIGHT_DONOR_URL",

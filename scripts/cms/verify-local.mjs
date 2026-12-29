@@ -149,7 +149,7 @@ async function verifyStrictServers() {
   const port = Number(process.env.PUBLIC_RELEASE_DONOR_PORT || 3168);
 
   for (const [name, base, pathName] of [
-    ["admin", process.env.CMS_BASE_URL, "/api/playwright-ready"],
+    ["admin", process.env.PLAYWRIGHT_ADMIN_BASE_URL, "/api/playwright-ready"],
     ["donor", process.env.PLAYWRIGHT_BASE_URL, "/api/playwright-ready"],
     ["public release", `http://127.0.0.1:${port}`, "/api/playwright-ready"],
     ["missionary", process.env.PLAYWRIGHT_MISSIONARY_BASE_URL, "/login"],
