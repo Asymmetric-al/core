@@ -45,6 +45,14 @@ Load the skill(s) below when the trigger matches. Canonical skill source is `doc
 
 - **Instruction-system maintenance (AGENTS.md architecture, canonical skill ownership, `skills:sync`, `skills:verify`; not for ordinary application work):** `docs/ai/skills/repo-entry/SKILL.md`
 
+**Core decisions.** Use the [OpenSpec decision guide](../../../openspec/project.md#decision-guide) for the relevant owner. Load only the unresolved part. Carry a cited constraint, outcome or disputed claim forward when another question remains. Skip all three for routine work. These are ordinary discoverable skills, independent of p3 mode. Use `/name` in Claude Code, `$name` in Codex or name the skill in a request. If listings are capped, open the named source.
+
+- `docs/ai/skills/design-principles/SKILL.md` resolves competing priorities or proposes a durable rule. Try “Should we trade reconciliation for a faster launch?”
+- `docs/ai/skills/project-goals/SKILL.md` defines or evaluates outcomes. Try “How would we know a ministry migrated successfully?”
+- `docs/ai/skills/empirical-research/SKILL.md` tests a consequential claim before investment. Try “Would another CSV reader improve migration time?”
+
+Use `research` for a source question. Keep interviews for requested grilling and respect explicit-only gates on p3 principles, `benchmark-checklist` and `prototype`. See [decision skill trials](../decision-skill-trials.md) for comparison prompts and provenance.
+
 **Supabase and Supabase Auth:** For any work touching Supabase products (database, Auth, Storage, Realtime, Edge Functions, CLI, MCP, RLS, migrations), load **`docs/ai/skills/supabase/SKILL.md`** first. For Next.js App Router auth integration specifically, also use **`docs/ai/skills/nextjs-supabase-auth/SKILL.md`**. For Postgres query/schema/RLS performance, use **`docs/ai/skills/supabase-postgres-best-practices/SKILL.md`**.
 
 **Cloudflare security audit:** `docs/ai/skills/security-audit/SKILL.md` is the canonical complete package. Use it for focused security guidance by default. Only an explicit codebase audit, pen-test, full/comprehensive security review or requested report artifacts starts its six-phase audit. Preserve every sandbox, source-read-only, external-output and independent-verification requirement; unavailable controls retain needs_validation rather than executing target code. Installation and refresh do not run an audit. Refresh the reviewed immutable package with `bun run skills:refresh-security-audit`, review its complete tree and Core overlay, then run `bun run skills:sync` and non-mutating `bun run skills:verify`. Run the reviewed validator tests explicitly under WSL/Linux Node; do not weaken no-follow filesystem protections for Windows.

@@ -199,6 +199,15 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
   return { sessionClient, rows, rpcCalls };
 }
 
+function refusingClient() {
+  return createFakeSupabaseClient(async () =>
+    Response.json(
+      { code: "42501", message: "Forbidden: CRM tenant not found." },
+      { status: 403 },
+    ),
+  );
+}
+
 const SCOPE = {
   tenantId: "tenant-1",
   profileId: "profile-1",
@@ -447,6 +456,37 @@ describe("admin/crm/table-preferences/named-views", () => {
       message: "A named view with this name already exists.",
     });
   });
+
+  it.each([
+    [
+      "create",
+      (sessionClient: ReturnType<typeof refusingClient>) =>
+        createCrmNamedView({ sessionClient, ...WRITE_SCOPE, name: "Receipts" }),
+    ],
+    [
+      "update",
+      (sessionClient: ReturnType<typeof refusingClient>) =>
+        updateCrmNamedView({
+          sessionClient,
+          ...WRITE_SCOPE,
+          viewId: "view-1",
+          name: "Receipts",
+        }),
+    ],
+    [
+      "delete",
+      (sessionClient: ReturnType<typeof refusingClient>) =>
+        deleteCrmNamedView({ sessionClient, ...WRITE_SCOPE, viewId: "view-1" }),
+    ],
+  ])(
+    "answers a refused %s with 403 and no database text (#2421)",
+    async (_operation, write) => {
+      await expect(write(refusingClient())).rejects.toMatchObject({
+        status: 403,
+        message: "You do not have permission to change CRM table preferences.",
+      });
+    },
+  );
 
   it("merges partial settings updates without wiping sibling scopes", async () => {
     const { sessionClient, rows } = createSupabaseStub([

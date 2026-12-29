@@ -20,7 +20,7 @@ This is the always-on coding-agent entrypoint for `Asymmetric-al/core` (Codex re
 4. For non-trivial behavior, workflow, or durable-convention changes, read `openspec/project.md`, the relevant `openspec/specs/**`, and matching active changes under `openspec/changes/**`.
 5. Before every authored JavaScript or TypeScript edit, including shell writes, follow `docs/ai/rules/code-quality.md` and its Core Ultracite skill. If edit feedback is missing or incomplete, use the explicit checks there and report what they covered.
 6. Load explicitly requested skills, the skills the scoped instructions and rulebooks name for the task, and any discovered skill that clearly matches. Respect explicit-only invocation settings. Read supporting references only as needed; skills do not replace repository context.
-7. Preserve user-owned changes and keep the diff focused on the requested outcome.
+7. Preserve user-owned changes and keep the diff focused on the requested outcome. Use the [OpenSpec decision guide](openspec/project.md#decision-guide) to place fixes and features in the roadmap and handle bugs or possible improvements discovered during implementation.
 
 ## Repository map
 

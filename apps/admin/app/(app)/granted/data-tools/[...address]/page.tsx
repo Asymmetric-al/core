@@ -23,13 +23,11 @@ export async function generateMetadata({
   return await dataToolsTitle(tab?.label ?? DATA_TOOLS_WORDS.name);
 }
 
-export default async function Page({ params }: AddedTabProps) {
-  const { address } = await params;
-
+export default function Page({ params }: AddedTabProps) {
   return (
     <DataToolsPage>
       {async (opened) => {
-        const tab = addedTab(opened, address);
+        const tab = addedTab(opened, (await params).address);
 
         if (tab === undefined) {
           notFound();
