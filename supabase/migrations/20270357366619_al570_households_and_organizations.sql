@@ -5,7 +5,7 @@
 -- Recovery. A second run stops at UNIQUE USING INDEX (the index already belongs to the
 -- constraint). This file committed if the following check is true:
 --   SELECT to_regprocedure('private.fill_party_kinds(uuid,integer)') IS NOT NULL;
--- Down: rollback_20270357366609_al570_households_and_organizations.sql before staff use.
+-- Down: rollback_20270357366619_al570_households_and_organizations.sql before staff use.
 -- See docs/security/party-spine.md for the facts, including why a gift alone proves nothing.
 
 BEGIN;

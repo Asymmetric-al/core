@@ -871,7 +871,7 @@ describe("evaluateTenantRlsCatalog", () => {
       [],
       allow(),
       {
-        appliedThrough: "20270357366605",
+        appliedThrough: "20270357366615",
       },
     );
 
@@ -890,7 +890,7 @@ describe("evaluateTenantRlsCatalog", () => {
     expect(
       codes(
         evaluate(rows, listed(), [], [], allow(), {
-          appliedThrough: "20270357366606",
+          appliedThrough: "20270357366616",
         }),
       ),
     ).toEqual(["FORCE_MISSING authz.memberships"]);

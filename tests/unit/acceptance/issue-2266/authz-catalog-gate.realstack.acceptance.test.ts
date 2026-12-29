@@ -26,8 +26,8 @@ describe.skipIf(!adminUrl)("AL-2266 tenant tables outside public", () => {
   });
 
   describe.each([
-    ["20270357366605", "authz.memberships"],
-    ["20270357366606", "private.donor_email_provenance"],
+    ["20270357366615", "authz.memberships"],
+    ["20270357366616", "private.donor_email_provenance"],
   ] as const)("%s owner precondition", (version, table) => {
     const check = () => {
       const directory = "supabase/migrations";

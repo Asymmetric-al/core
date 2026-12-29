@@ -4,7 +4,7 @@
 -- Recovery. A second run stops at ADD COLUMN (42701). This file committed if true:
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.parties'::regclass
 --     AND tgname = 'parties_guard_party_kind');
--- Down: rollback_20270357366607_al570_party_kind.sql after the subtypes and index.
+-- Down: rollback_20270357366617_al570_party_kind.sql after the subtypes and index.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
