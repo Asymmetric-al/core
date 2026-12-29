@@ -14,6 +14,7 @@ import type {
   HouseholdMember,
   ImportOwners,
   ImportWrite,
+  PersonAnswer,
   PersonFilledIn,
   PersonRefusal,
   RowReason,
@@ -290,13 +291,18 @@ const refusedStop = ({
   return code === CHANGED ? CHANGED : "restriction_not_saved";
 };
 
+type PersonAdded = Omit<
+  Extract<PersonAnswer, { readonly outcome: "added" }>,
+  "outcome"
+>;
+
 export async function finishAddedRow(
   owners: Omit<AdditionOwners, "restrictPerson">,
   gate: WriteGate,
   write: ImportWrite,
   { use }: ImportChunkRows,
   { ordinal, effects, household_rows: householdRows }: ChunkRow,
-  personId: string,
+  { personId, leftOut }: PersonAdded,
 ): Promise<WrittenRow> {
   const progress = createProgress();
   const writes = ownPortWrites(use, { effects, householdRows });
@@ -320,6 +326,7 @@ export async function finishAddedRow(
         outcome: {
           row: ordinal,
           addedRecordId: personId,
+          leftOut,
           reasonCode: reasonOf(progress),
         },
         isLost,

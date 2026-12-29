@@ -42,6 +42,8 @@ import { confirmWith, LEAVE_OUT, named, PERSON } from "./harness";
 
 type Row = Readonly<Record<string, string>>;
 
+const CHANGED_SINCE = "changed_since_check";
+
 const EMPLOYER = "Won't be written: you can't edit Employer";
 
 const locking =
@@ -677,7 +679,8 @@ export function describeRights(
 
           expect.soft(selected).toMatchObject({
             decision: { choice: "add_as_new" },
-            notice: undefined,
+            notice:
+              "The email address stays with the person who has it now. This person is added without it.",
             changes: undefined,
           });
           await s.handToColleague();
@@ -1073,15 +1076,15 @@ export function describeRights(
       });
 
       it.each([
-        ["", "\u00A0JOHN\t,Brown,OFFICE@example.org,", true],
-        ["", "Jane,Brown,office@example.org,", false],
-        ["", "John,Brown,other@example.org,", false],
-        ["", "John,Brown,,", false],
-        ["", "John,Brown,office@example.org,1002", true],
-        ["1001", "John,Brown,office@example.org,", true],
+        ["", "\u00A0JOHN\t,Brown,OFFICE@example.org,", true, CHANGED_SINCE],
+        ["", "Jane,Brown,office@example.org,", false, "email_taken"],
+        ["", "John,Brown,other@example.org,", false, null],
+        ["", "John,Brown,,", false, null],
+        ["", "John,Brown,office@example.org,1002", true, CHANGED_SINCE],
+        ["1001", "John,Brown,office@example.org,", true, CHANGED_SINCE],
       ] as const)(
         "counts additions by first name and email without two IDs (%s, %s)",
-        async (firstId, second, same) => {
+        async (firstId, second, same, why) => {
           const { bindings, review, importPeople } = withDirectory();
 
           const { id } = await review(
@@ -1097,13 +1100,13 @@ export function describeRights(
             confirm: same ? "Add 1 person" : "Add 2 people",
           });
           await importPeople(id);
-          expect(new Set(s.people.values()).size).toBe(same ? 1 : 2);
+          expect(new Set(s.people.values()).size).toBe(why === null ? 2 : 1);
           expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual(
             firstId ? [firstId] : [],
           );
           await expect(stored(id)).resolves.toEqual([
             [2, "added", null],
-            same ? [3, "not_added", "changed_since_check"] : [3, "added", null],
+            why === null ? [3, "added", null] : [3, "not_added", why],
           ]);
         },
       );

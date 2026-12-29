@@ -82,6 +82,7 @@ import {
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
+  EMAIL_LEFT_OUT_WORDS,
   ENCODING_WORDS,
   END_WORDS,
   ENDED_WORDS,
@@ -116,6 +117,7 @@ import {
   rowsNotWritten,
   SOURCE_CONFLICT_WORDS,
   startWords,
+  stepWithoutEmail,
   STATUS_WORDS,
   WAITING_WORDS,
   waitingAfter,
@@ -539,7 +541,9 @@ export interface RowView {
       }[]
     | undefined;
   readonly decision: MadeDecision | undefined;
-  readonly choices: readonly Offered[] | undefined;
+  readonly choices:
+    | readonly (Offered & { readonly noticeIfChosen?: string })[]
+    | undefined;
   readonly notPossible:
     | readonly (Offered & {
         readonly happened: string;
@@ -1025,6 +1029,10 @@ const notPossibleIn = (
         },
       ];
 
+const leavesEmailOut = ({
+  left_out_fields: leftOut,
+}: Pick<ReviewRow, "left_out_fields">) => leftOut?.includes("email") === true;
+
 const isOtherReason = (reason: MatchReason) =>
   reason !== "address_from_service";
 
@@ -1048,6 +1056,14 @@ function reasonsOf(
           {
             code,
             ...REASON_WORDS[code],
+            ...(mayDecide &&
+              found.some(
+                (record) =>
+                  leavesEmailOut(record) &&
+                  groupChoices(record).includes("add_as_new"),
+              ) && {
+                nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
+              }),
             rows: count(found),
             address:
               alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
@@ -1161,7 +1177,36 @@ function rowView(
           : []),
       ];
 
-  const notice = notices.length === 0 ? undefined : notices.join(" ");
+  const choices = offers
+    ? choicesOf(row).filter(
+        (choice) => choice !== "use_match" || matches?.length !== 0,
+      )
+    : undefined;
+
+  const tellsEmail =
+    reason !== null &&
+    !withheld &&
+    fitting.has(row.row) &&
+    !locked.has("email") &&
+    leavesEmailOut(row);
+
+  const emailNoticeFor = (choice: RowChoice | null) => {
+    if (choice === "add_as_new") {
+      return [EMAIL_LEFT_OUT_WORDS.beforeConfirm];
+    }
+
+    return choices?.includes("add_as_new")
+      ? [EMAIL_LEFT_OUT_WORDS.beforeChoice]
+      : [];
+  };
+
+  const noticeFor = (choice: RowChoice | null) => {
+    const said = [...notices, ...(tellsEmail ? emailNoticeFor(choice) : [])];
+
+    return said.length === 0 ? undefined : said.join(" ");
+  };
+
+  const notice = noticeFor(decision);
 
   return {
     row: row.row,
@@ -1227,11 +1272,13 @@ function rowView(
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
         : undefined,
-    choices: offers
-      ? choicesOf(row)
-          .filter((choice) => choice !== "use_match" || matches?.length !== 0)
-          .map(offered)
-      : undefined,
+    choices: choices?.map((choice) => {
+      const noticeIfChosen = noticeFor(choice);
+
+      return noticeIfChosen === undefined || noticeIfChosen === notice
+        ? offered(choice)
+        : { ...offered(choice), noticeIfChosen };
+    }),
     notPossible: offers ? notPossibleIn(row, fields) : undefined,
   };
 }
@@ -1300,6 +1347,7 @@ function outcomeRow(
   const reason = code === null ? null : reasonWords(code, outcome);
 
   const notes = [
+    ...(leavesEmailOut(row) ? [EMAIL_LEFT_OUT_WORDS.inResults] : []),
     ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
     ...(seesCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]

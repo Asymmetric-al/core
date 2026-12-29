@@ -691,6 +691,70 @@ test("reviews a repeated source ID and a decided New row on a phone", async ({
   expect(imports().failures).toEqual([]);
 });
 
+function sharedMailboxes(servedImport: ServedImports) {
+  knownPeople(servedImport);
+  servedImport.answers.validate = ({ separateFrom = [] }) => ({
+    outcome: "accepted",
+    changes: [],
+    ...(separateFrom.length > 0 && { leftOut: ["email"] }),
+  });
+}
+
+test("explains the shared email before changing either earlier decision to Add", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  sharedMailboxes(imports());
+  await startImport(page);
+  await giveFile(page, "people.csv", fileOf(["Mailbox", "Mailbox"]));
+  await confirmEach(page);
+  await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+
+  const cases = [
+    [2, "Leave out", /^Left out/],
+    [3, "Use the person in Asym", /^No change/],
+  ] as const;
+
+  for (const [row, name] of cases) {
+    const group = page.getByRole("group", {
+      name: `Your decision: Row ${row}`,
+    });
+
+    await press(page, group.getByRole("button", { name }));
+    await expect(heading(page, `Row ${row}`)).toHaveCount(0);
+  }
+
+  const warning =
+    "If you add this person as new, the email address stays with the person who has it now.";
+
+  for (const [row, name, label] of cases) {
+    await press(page, page.getByRole("link", { name: label }));
+    await expect(page.getByText(`Decision: ${name}`)).toBeVisible();
+    await expect(page.getByText(warning)).toBeVisible();
+    await expect(page.getByText(/This person is added without it/)).toHaveCount(
+      0,
+    );
+
+    const add = page
+      .getByRole("group", { name: `Change this decision: Row ${row}` })
+      .getByRole("button", { name: "Add as a new person" });
+
+    await expect(add).toHaveAccessibleDescription(warning);
+    await press(page, add);
+    await expect(heading(page, `Row ${row}`)).toHaveCount(0);
+  }
+
+  await press(page, page.getByRole("link", { name: /^New/ }));
+  await expect(page.getByText("Decision: Add as a new person")).toHaveCount(2);
+  await expect(page.getByText(warning)).toHaveCount(0);
+  await expect(
+    page.getByText(
+      "The email address stays with the person who has it now. This person is added without it.",
+    ),
+  ).toHaveCount(2);
+  await check(page);
+});
+
 test("reviews with values hidden, beside a person nobody may open, and after a colleague's new check", async ({
   page,
 }) => {

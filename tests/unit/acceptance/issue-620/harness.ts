@@ -307,6 +307,7 @@ export async function changeStored(
   db: Client,
   sql: string,
   values: readonly unknown[],
+  count = 1,
 ) {
   await db.query("set local session_replication_role = replica");
 
@@ -317,7 +318,7 @@ export async function changeStored(
   const { rowCount } = await db.query(sql, [...values]);
   await db.query("set local session_replication_role = origin");
 
-  if (rowCount !== 1) {
+  if (rowCount !== count) {
     throw new Error(`${rowCount} rows changed`);
   }
 }

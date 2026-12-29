@@ -14673,6 +14673,26 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "left_out_fields": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "chunk_key": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_staged_rows": {
@@ -14899,6 +14919,16 @@
       "omitted_at_confirmation": {
         "type": "boolean",
         "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "left_out_fields": {
+        "type": "jsonb",
+        "nullable": true,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",

@@ -52,6 +52,7 @@ import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import {
   decidedByPerson,
+  fittedBy,
   groupRow,
   hasBoundId,
   isWrittenAsNew,
@@ -123,6 +124,7 @@ const validationAnswers = z.array(
           }),
         ]),
       ),
+      leftOut: z.tuple([z.literal("email")]).optional(),
     }),
     z.object({
       outcome: z.literal("refused"),
@@ -288,32 +290,41 @@ async function groupRows(
     ? sourceFields(await owners.peopleFields(question.actingPerson))
     : [];
 
+  const emailMatchOf = (
+    match: MatchAnswer,
+  ): Pick<PersonToValidate, "emailMatch"> =>
+    "by" in match && match.by === "source_id"
+      ? {}
+      : {
+          emailMatch: {
+            ids: fittedBy(match).map(({ id }) => id),
+            marked:
+              match.match === "uncertain" && match.reason === "shared_mailbox",
+          },
+        };
+
   const asNew = await validated(
     free.flatMap(({ staged, match }) =>
       isWrittenAsNew(match) && !hasBoundId(match)
-        ? [{ row: staged.row, values: valuesOf(staged) }]
+        ? [
+            {
+              row: staged.row,
+              values: valuesOf(staged),
+              separateFrom: fittedBy(match).map(({ id }) => id),
+              ...emailMatchOf(match),
+            },
+          ]
         : [],
     ),
   );
 
   await keep();
 
-  const candidates = free.map(({ staged, match }) => {
-    const first = recordOf(match);
-    const records = new Map<string, RecordVersion>();
-
-    if (first !== undefined) {
-      records.set(first.id, first);
-    }
-
-    if (match.match === "uncertain") {
-      for (const record of match.fitted ?? []) {
-        records.set(record.id, record);
-      }
-    }
-
-    return { staged, records: [...records.values()] };
-  });
+  const candidates = free.map(({ staged, match }) => ({
+    staged,
+    records: fittedBy(match),
+    emailMatch: emailMatchOf(match),
+  }));
 
   const validations = new Map<
     number,
@@ -321,12 +332,19 @@ async function groupRows(
   >();
 
   for (let index = 0; ; index += 1) {
-    const batch = candidates.flatMap(({ staged, records }) => {
+    const batch = candidates.flatMap(({ staged, records, emailMatch }) => {
       const record = records[index];
 
       return record === undefined
         ? []
-        : [{ row: staged.row, values: valuesOf(staged), record }];
+        : [
+            {
+              row: staged.row,
+              values: valuesOf(staged),
+              record,
+              ...emailMatch,
+            },
+          ];
     });
 
     if (batch.length === 0) {

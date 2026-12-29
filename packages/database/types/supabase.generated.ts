@@ -9343,8 +9343,10 @@ export type Database = {
       imports_migration_row_outcomes: {
         Row: {
           added_record_id: string | null;
+          chunk_key: number | null;
           environment: string;
           import_id: string;
+          left_out_fields: Json | null;
           outcome: string;
           reason_code: string | null;
           recorded_at: string;
@@ -9356,8 +9358,10 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           added_record_id?: string | null;
+          chunk_key?: number | null;
           environment: string;
           import_id: string;
+          left_out_fields?: Json | null;
           outcome: string;
           reason_code?: string | null;
           recorded_at?: string;
@@ -9368,8 +9372,10 @@ export type Database = {
         };
         Update: {
           added_record_id?: string | null;
+          chunk_key?: number | null;
           environment?: string;
           import_id?: string;
+          left_out_fields?: Json | null;
           outcome?: string;
           reason_code?: string | null;
           recorded_at?: string;
@@ -9451,6 +9457,7 @@ export type Database = {
           fitted_record_ids: string[] | null;
           household_key: string | null;
           import_id: string;
+          left_out_fields: Json | null;
           match_planned: string | null;
           matched_by: string | null;
           omitted_at_confirmation: boolean;
@@ -9477,6 +9484,7 @@ export type Database = {
           fitted_record_ids?: string[] | null;
           household_key?: string | null;
           import_id: string;
+          left_out_fields?: Json | null;
           match_planned?: string | null;
           matched_by?: string | null;
           omitted_at_confirmation?: boolean;
@@ -9502,6 +9510,7 @@ export type Database = {
           fitted_record_ids?: string[] | null;
           household_key?: string | null;
           import_id?: string;
+          left_out_fields?: Json | null;
           match_planned?: string | null;
           matched_by?: string | null;
           omitted_at_confirmation?: boolean;

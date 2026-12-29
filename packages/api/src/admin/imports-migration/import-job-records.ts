@@ -113,46 +113,55 @@ const contentSchema = z.object({
   withheld_restrictions: z.array(z.string()),
 });
 
-const rowsSchema = z
-  .object({
-    outcome: z.literal("found"),
-    tenant_id: z.guid(),
-    row_count: count,
-    is_replay: z.boolean(),
-    is_filing: z.boolean(),
-    is_stopping: z.boolean(),
-    plan_revision: row,
-    confirmed_on: z.iso.date(),
-    use: columnUseSchema,
-    left_out_fields: z.array(z.string()),
-    lost_fields: z.array(z.string()),
-    required_fields: z.array(z.string()),
-    rows: z.array(
-      z.union([
-        z.object({
-          omitted: z.literal(true),
-          ordinal: row,
-          planned: z.enum(["new", "fill_in", "kept"]),
+const chunkSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  row_count: count,
+  is_replay: z.boolean(),
+  is_filing: z.boolean(),
+  is_stopping: z.boolean(),
+  plan_revision: row,
+  confirmed_on: z.iso.date(),
+  use: columnUseSchema,
+  left_out_fields: z.array(z.string()),
+  lost_fields: z.array(z.string()),
+  required_fields: z.array(z.string()),
+  rows: z.array(
+    z.union([
+      z.object({
+        omitted: z.literal(true),
+        ordinal: row,
+        planned: z.enum(["new", "fill_in", "kept"]),
+      }),
+      z.discriminatedUnion("planned", [
+        contentSchema.extend({ planned: z.literal("new") }),
+        contentSchema.extend({
+          planned: z.enum(["fill_in", "kept"]),
+          record_id: z.guid(),
+          record_revision: z.string().min(1),
+          fitted_record_ids: z.array(z.guid()).min(1).nullable(),
+          changes: changesSchema,
+          withheld_changes: z.array(z.string()),
         }),
-        z.discriminatedUnion("planned", [
-          contentSchema.extend({ planned: z.literal("new") }),
-          contentSchema.extend({
-            planned: z.enum(["fill_in", "kept"]),
-            record_id: z.guid(),
-            record_revision: z.string().min(1),
-            fitted_record_ids: z.array(z.guid()).min(1).nullable(),
-            changes: changesSchema,
-            withheld_changes: z.array(z.string()),
-          }),
-        ]),
       ]),
-    ),
-  })
-  .transform(({ rows, ...rest }) => ({
-    ...rest,
-    omitted: rows.flatMap((given) => ("omitted" in given ? [given] : [])),
-    rows: rows.flatMap((given) => ("omitted" in given ? [] : [given])),
-  }));
+    ]),
+  ),
+});
+
+const plannedRowsSchema = chunkSchema.transform(({ rows, ...rest }) => ({
+  ...rest,
+  omitted: rows.flatMap((given) => ("omitted" in given ? [given] : [])),
+  rows: rows.flatMap((given) => ("omitted" in given ? [] : [given])),
+}));
+
+const sweptRowsSchema = chunkSchema.extend({
+  is_filing: z.literal(true),
+  use: z.null(),
+  required_fields: z.null(),
+  rows: z.tuple([]),
+});
+
+const rowsSchema = plannedRowsSchema.or(sweptRowsSchema);
 
 export const sourcesSchema = z
   .object({
@@ -212,10 +221,28 @@ export const duplicateAnswers = z.array(
   ]),
 );
 
+const chunkCounts = z.object({
+  added: count,
+  not_added: count,
+  filled_in: count,
+  not_filled_in: count,
+  kept: count,
+});
+
+export type ChunkCounts = z.output<typeof chunkCounts>;
+
 const recordedSchema = z.object({
   outcome: z.literal("recorded"),
   tenant_id: z.guid(),
-  status: z.enum(["importing", "stopping", "done", "needs_attention"]),
+  status: z.enum([
+    "importing",
+    "stopping",
+    "done",
+    "needs_attention",
+    "stopped",
+    "failed",
+  ]),
+  chunk_counts: chunkCounts,
   written_count: count,
   not_written_count: count,
 });
@@ -238,6 +265,7 @@ export type RowOutcome =
   | {
       readonly row: number;
       readonly addedRecordId: string;
+      readonly leftOut?: readonly string[] | undefined;
       readonly reasonCode?: RowReason | undefined;
     }
   | { readonly row: number; readonly reasonCode: RowReason }
@@ -268,6 +296,7 @@ const storedOutcome = (outcome: RowOutcome) => {
         ...stored,
         outcome: "added",
         added_record_id: outcome.addedRecordId,
+        left_out_fields: outcome.leftOut ? [...outcome.leftOut] : null,
       }
     : { ...stored, outcome: "not_added" };
 };
@@ -651,4 +680,4 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
 
 export type ImportChunkRecords = ReturnType<typeof openImportChunk>;
 
-export type ImportChunkRows = Readonly<z.output<typeof rowsSchema>>;
+export type ImportChunkRows = Readonly<z.output<typeof plannedRowsSchema>>;

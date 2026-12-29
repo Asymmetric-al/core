@@ -16,6 +16,7 @@ const matchSchema = z.object({
   record_id: z.guid().nullable(),
   multiple: z.boolean().optional(),
   refused_choice: z.enum(ROW_CHOICES).nullable(),
+  left_out_fields: z.tuple([z.literal("email")]).nullable(),
   address_from_service: z.boolean(),
 });
 
