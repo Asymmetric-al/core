@@ -52,6 +52,7 @@ import {
   stoppedWithHeld,
   viewOf,
 } from "./expiry-scenarios";
+import { LEAVE_OUT, leavingOut } from "./held-review";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const MIGRATION = "20270357469800_al2579_held_expiry.sql";
@@ -176,28 +177,46 @@ describe.skipIf(!ADMIN_URL)("#2579 held rows on a real database", () => {
     it("keep the review that held the import first", async () => {
       const { world, s } = await committedImport();
       const request = await requestOf(world);
+      await world.finishAt(s.id, new Date(Date.now() + 3000 - REVIEW_TIME));
 
-      await inOrder(
+      const answers = await inOrder(
         { first, second, watcher: db },
         async (client) => {
-          await client.query(
-            `select from ${IMPORTS} where id = $1 for update`,
-            [s.id],
-          );
-          await client.query(
-            `update ${HELD} set state = 'reviewed' where import_id = $1 and row_number = 3`,
-            [s.id],
+          const answer = await asServiceWithin(
+            client,
+            LEAVE_OUT,
+            leavingOut(s.id, world.assignmentOf(world.A)),
           );
 
-          return { data: null };
+          await client.query("select pg_sleep(3.1)");
+
+          return answer;
         },
         async (client) =>
           await asServiceWithin(client, EXPIRE, asking(world, request, 1000)),
       );
 
+      expect(answers).toMatchObject([
+        { data: { outcome: "recorded" } },
+        { data: { outcome: "expired", import_id: s.id, rows: 1 } },
+      ]);
       await expect(statesOf(world, s.id)).resolves.toEqual([
         [1, 3, "reviewed"],
         [1, 5, "expired"],
+      ]);
+
+      const { rows } = await db.query(
+        `select held_count, expired_count, reviewed_count, review_left_out_count from ${IMPORTS} where id = $1`,
+        [s.id],
+      );
+
+      expect(rows).toEqual([
+        {
+          held_count: 2,
+          expired_count: 1,
+          reviewed_count: 1,
+          review_left_out_count: 1,
+        },
       ]);
       await expect(viewOf(s, s.id)).resolves.toMatchObject({
         notReviewedInTime: 1,

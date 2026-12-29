@@ -48,6 +48,7 @@ import { describeHeldRows } from "./held-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const HELD = "public.imports_migration_held_rows";
+const REVIEWS = "public.imports_migration_held_reviews";
 const ROWS = "public.imports_migration_staged_rows";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -166,7 +167,9 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
         "private.guard_imports_migration_import()",
         "tenant_guard.delete_sweep_piece(uuid,text,uuid,integer)",
         "tenant_guard.expire_held_import_rows(uuid,uuid,integer)",
+        "tenant_guard.leave_out_held_import_row(uuid,uuid,uuid,uuid,uuid,integer,integer,uuid)",
         "tenant_guard.list_sweep_artifacts(uuid,text,uuid,integer,uuid)",
+        "tenant_guard.read_held_import_rows(uuid,uuid,uuid,uuid,integer,integer,integer,integer)",
         "tenant_guard.read_import_review_records(uuid,uuid,uuid,uuid,integer,text,text)",
         "tenant_guard.read_import_review_rows(uuid,uuid,uuid,uuid,integer,text,text,text,text,text,integer,integer)",
         "tenant_guard.record_import_plan_rows(uuid,uuid,bigint,jsonb)",
@@ -267,6 +270,16 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
       { plan_revision: 1, state: "held" },
       { plan_revision: 2, state: "held" },
     ]);
+
+    await db.query(
+      `insert into ${REVIEWS}
+         (tenant_id, environment, import_id, plan_revision, row_number, operation_id,
+          import_revision, decision, outcome, actor_id, retention_class)
+       select tenant_id, environment, import_id, plan_revision, row_number, gen_random_uuid(),
+              1, 'leave_out', 'left_out', prepared_by, 'run_evidence'
+         from ${HELD} where import_id = $1`,
+      [id],
+    );
 
     for (const revision of [1, 2]) {
       await expect(

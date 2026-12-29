@@ -34,6 +34,7 @@ export const RECORDS = [
   "staged_rows",
   "plan_decisions",
   "held_rows",
+  "held_reviews",
   "row_outcomes",
   "row_duplicates",
   "left_out_fields",
@@ -89,6 +90,8 @@ export const FOLLOWED_IMPORT = [
   "part_saved",
   "plan_revision",
   "replaced_counts",
+  "review_left_out_count",
+  "reviewed_count",
   "revision",
   "row_count",
   "status",
@@ -647,12 +650,28 @@ export async function realWorld(
       });
     },
     reviewHeldRow: async (importId, row) => {
-      await db.query(
-        `update public.imports_migration_held_rows h set state = 'reviewed'
-           from public.imports_migration_imports i
-          where i.id = $1 and h.import_id = i.id and h.plan_revision = i.plan_revision and h.row_number = $2`,
+      const { rows } = await db.query(
+        "select plan_revision, record_id from public.imports_migration_held_rows where import_id = $1 and row_number = $2",
         [importId, row],
       );
+
+      const held = z
+        .object({ plan_revision: z.number(), record_id: z.string() })
+        .parse(rows[0]);
+
+      const { user, assignment } = staffOf(A);
+
+      const answer = await work.rpc("leave_out_held_import_row", {
+        p_membership_id: assignment ?? null,
+        p_actor_user_id: user,
+        p_operation_id: randomUUID(),
+        p_import_id: importId,
+        p_plan_revision: held.plan_revision,
+        p_row_number: row,
+        p_record_id: held.record_id,
+      });
+
+      expect(answer).toMatchObject({ data: { outcome: "recorded" } });
     },
     finishAt: async (importId, moment) => {
       await inTransaction(async () => {
