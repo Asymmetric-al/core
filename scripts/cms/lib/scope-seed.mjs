@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import sharp from "sharp";
 
+import { localStackStorageKey } from "../../e2e/server-env.mjs";
 import { isLocalCmsVerificationTarget } from "./env.mjs";
 import { CMS_SCOPE } from "./local-data.mjs";
 import { executeSql } from "./postgres.mjs";
@@ -54,7 +55,7 @@ function seedMembershipsAndHost(databaseUrl) {
 
 export async function scopeImage(site, databaseUrl, seed = false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const credential = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const credential = localStackStorageKey(process.env);
 
   if (!credential || !isLocalCmsVerificationTarget(url, databaseUrl)) {
     throw new Error(

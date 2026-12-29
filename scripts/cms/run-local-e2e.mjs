@@ -13,6 +13,7 @@ if (process.argv.includes("--phase24-contract-check")) {
     { runCommand },
     { requireDisposableDatabase },
     { authMailRunEnv },
+    { localStackKeys },
     { runStrictCases, happyFile, scopeFile },
     { requireStrictSettings },
     { strictLocalE2eEnv },
@@ -22,6 +23,7 @@ if (process.argv.includes("--phase24-contract-check")) {
     import("./lib/process.mjs"),
     import("../lib/environment-marker.mjs"),
     import("../e2e/run-auth-mail.mjs"),
+    import("../e2e/server-env.mjs"),
     import("./lib/strict-cases.mjs"),
     import("./lib/strict-scope.mjs"),
     import("./lib/strict-e2e-env.mjs"),
@@ -33,8 +35,7 @@ if (process.argv.includes("--phase24-contract-check")) {
 
   const env = authMailRunEnv(
     {
-      SUPABASE_SERVICE_ROLE_KEY: local.SUPABASE_SERVICE_ROLE_KEY,
-      SUPABASE_SECRET_KEY: local.SUPABASE_SECRET_KEY,
+      ...localStackKeys(local),
       E2E_AUTH_MAIL_DB_URL: local.PAYLOAD_DATABASE_URI,
       AUTH_MAIL_ADMIN_PORT: new URL(local.PLAYWRIGHT_ADMIN_BASE_URL).port,
       AUTH_MAIL_DONOR_PORT: new URL(local.PLAYWRIGHT_BASE_URL).port,

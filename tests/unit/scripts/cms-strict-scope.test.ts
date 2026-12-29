@@ -14,6 +14,7 @@ import ts from "typescript";
 import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { CMS_SCOPE } from "../../../scripts/cms/lib/local-data.mjs";
+import { localStackStorageKey } from "../../../scripts/e2e/server-env.mjs";
 import {
   seedStrictScopeCore,
   seedStrictScopeDocuments,
@@ -706,6 +707,19 @@ test("strict scope fixtures and people run only when CMS_LOCAL_STRICT=1", async 
     "both",
     "donor",
   ]);
+
+  expect(
+    localStackStorageKey({
+      NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
+      SUPABASE_SERVICE_ROLE_KEY: "local-storage-key",
+    }),
+  ).toBe("local-storage-key");
+  expect(
+    localStackStorageKey({
+      NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SERVICE_ROLE_KEY: "hosted-storage-key",
+    }),
+  ).toBeUndefined();
 });
 
 test("auth-mail Playwright config leaves browser channel unset", async () => {
