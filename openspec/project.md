@@ -47,17 +47,17 @@ Architecture trees and route tables stay in
 
 ## Decision guide
 
-Read the relevant additions below alongside their durable owners. The founder
-ratified these twelve decisions on 29 December 2026. The change is active.
-Approval sets direction and grants no new execution permissions.
+Use the relevant contract for the decision at hand. The founder ratified
+[these twelve decisions](changes/archive/2026-12-29-adopt-core-decision-principles/design.md)
+on 29 December 2026. Approval sets direction and grants no new execution permissions.
 
-- [Platform principles](changes/adopt-core-decision-principles/specs/platform-principles/spec.md)
+- [Platform principles](specs/platform-principles/spec.md)
   cover defaults, customer requests, complete delivery, reuse, future work,
-  attention and relationships. Keep the [existing priority ladder](specs/platform-principles/spec.md).
-- [Product intent](changes/adopt-core-decision-principles/specs/platform-product-intent/spec.md)
+  attention and relationships. Apply the priority ladder there to conflicts.
+- [Product intent](specs/platform-product-intent/spec.md)
   covers when AI should prepare work and how to evaluate the whole task.
   Apply the domain rules and [authority boundaries](specs/platform-boundaries/spec.md).
-- [Agent instructions](changes/adopt-core-decision-principles/specs/agent-instruction-system/spec.md)
+- [Agent instructions](specs/agent-instruction-system/spec.md)
   cover urgent repairs, automatic independent fixes and the separate offer
   for improvements that survive a challenge. Respect explicit task limits.
 
