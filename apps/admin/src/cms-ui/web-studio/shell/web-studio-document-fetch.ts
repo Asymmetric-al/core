@@ -4,6 +4,7 @@ import {
   TENANT_HEADER,
 } from "@asym/auth/request-headers";
 import { isWebStudioApiPath, isWebStudioPagePath } from "@asym/auth/web-studio";
+import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { appPathname } from "@asym/database/document-reload";
 import {
   checkSessionPerson,
@@ -22,7 +23,7 @@ import {
 } from "@asym/database/session-hold";
 
 import { runDetached } from "../../../../lib/detached";
-import { isString } from "../../../../lib/value-guards";
+import { isJsonBodyRecord, isString } from "../../../../lib/value-guards";
 import {
   readWebStudioRefusalDigest,
   WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER,
@@ -152,6 +153,22 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   return (
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
+}
+
+const PREFERENCE_READ = /^\/web-studio\/api\/payload-preferences\/[^/]+\/?$/;
+
+async function preferenceAnswer(answer: Promise<Response>): Promise<Response> {
+  const response = await answer.catch(() => null);
+
+  if (
+    response &&
+    (response.status !== 200 ||
+      isJsonBodyRecord((await readJsonBody(response.clone())).body))
+  ) {
+    return response;
+  }
+
+  return Response.json({ errors: [] }, { status: 503 });
 }
 
 const KEPT_BY_PAYLOAD =
@@ -330,31 +347,28 @@ export function installWebStudioDocumentFetch(
       headers.set(EDITOR_LEFT_HEADER, nextEditorCall());
     }
 
-    const deliver = isRelease ? original : send;
-
-    const sendWith = (named: Headers, signal?: AbortSignal) =>
-      deliver(input, {
+    const request = () =>
+      new Request(input instanceof Request ? input : url, {
         ...init,
-        headers: named,
-        signal:
-          signal && init?.signal
-            ? AbortSignal.any([init.signal, signal])
-            : (signal ?? init?.signal),
+        headers,
       });
 
     const sendOther = () => {
-      if (
-        !isChange ||
-        !isDocumentCreate(requestMethod(input, init), pathname)
-      ) {
-        return sendWith(headers);
+      const method = requestMethod(input, init);
+
+      if (!isChange || !isDocumentCreate(method, pathname)) {
+        const answer = (isRelease ? original : send)(input, {
+          ...init,
+          headers,
+        });
+
+        return method === "GET" && PREFERENCE_READ.test(pathname)
+          ? preferenceAnswer(answer)
+          : answer;
       }
 
       return sendDocumentCreate({
-        request: new Request(input instanceof Request ? input : url, {
-          ...init,
-          headers,
-        }),
+        request: request(),
         location: target.location,
         scope,
         send,
@@ -363,13 +377,13 @@ export function installWebStudioDocumentFetch(
     };
 
     const answered = save
-      ? sendDocumentSave(
-          save,
-          savedText(init),
-          headers,
-          sendWith,
+      ? sendDocumentSave(save, {
+          request: request(),
+          sentText: savedText(init),
+          scope,
+          send: (outgoing) => send(outgoing, { headers: outgoing.headers }),
           withoutMessage,
-        )
+        })
       : sendOther();
 
     const settled = answered.then((response) => {

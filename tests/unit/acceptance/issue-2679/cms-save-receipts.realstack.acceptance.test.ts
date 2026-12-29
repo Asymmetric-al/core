@@ -221,6 +221,73 @@ describe("AL-1347 Web Studio save receipts", () => {
       expect(rows.rows).toHaveLength(2);
     });
 
+    it.each(["pages", "autosave", "restore", "navigation", "media"] as const)(
+      "keeps one document, its versions and a single receipt when the %s answer is lost after commit",
+      async (kind) => {
+        const collection =
+          kind === "restore" || kind === "autosave" ? "pages" : kind;
+
+        const create = {
+          pages: () => s.page(tenant, site),
+          navigation: () => s.navigation(tenant, site),
+          media: () => s.media(tenant),
+        };
+
+        const doc = await create[collection]();
+        const key = randomUUID();
+        const before = await versions(doc.id);
+        const restore = kind === "restore";
+
+        const path = restore
+          ? `pages/versions/${readText(readColumn(before[0], "id"))}`
+          : `${collection}/${doc.id}`;
+
+        const changes = {
+          pages: { title: "New title" },
+          autosave: { title: "Typing" },
+          navigation: { label: "New menu" },
+          media: { alt: "On the road" },
+          restore: {},
+        };
+
+        const send = () =>
+          s.restAs(
+            ana,
+            restore ? "POST" : "PATCH",
+            `/web-studio/api/${path}?depth=0&draft=true&autosave=${kind === "autosave"}`,
+            changes[kind],
+            { headers: { [KEY]: key, [LOADED]: readText(doc.updatedAt) } },
+          );
+
+        const stored = async () => ({
+          documents: (
+            await s.admin.query(
+              `select id,updated_at from cms.${collection} where tenant=$1 order by id`,
+              [tenant],
+            )
+          ).rows,
+          versions: await versions(doc.id),
+          receipts: await receipts(key),
+        });
+
+        expect((await send()).status).toBe(200);
+        const committed = await stored();
+        expect(committed.documents).toContainEqual(
+          expect.objectContaining({ id: doc.id }),
+        );
+        expect(committed.receipts).toHaveLength(1);
+        expect(committed.versions).toHaveLength(
+          before.length + Number(collection === "pages"),
+        );
+        const replay = await send();
+        expect(replay.status).toBe(200);
+        expect(replay.acknowledgedAt).toBe(
+          committed.receipts[0]?.stamp.toISOString(),
+        );
+        await expect(stored()).resolves.toEqual(committed);
+      },
+    );
+
     it.each(["autosave", "manual", "restore"])(
       "records one version for racing %s requests, even when the next replay meets a lock",
       async (mode) => {
@@ -636,6 +703,73 @@ describe("AL-1347 Web Studio save receipts", () => {
       await expect(versions(id)).resolves.toHaveLength(2);
       await s.service.serviceDelete(s.payload, { collection: "pages", id });
       await expect(create()).resolves.toMatchObject({ status: 410 });
+    });
+
+    it("recovers the original menu after the reply is lost and a different organization refuses the retry", async () => {
+      const requests = createRequests();
+      const data = menu();
+      const path = "/web-studio/api/navigation";
+      const otherTenant = randomUUID();
+      const refusal = "x-asym-web-studio-refusal";
+      const created = new Set<string>();
+      let tenantHeader = tenant;
+
+      const submit = () =>
+        requests.send({
+          request: new Request(`https://admin.example.org${path}`, {
+            method: "POST",
+            body: JSON.stringify(data),
+            headers: { "content-type": "application/json" },
+          }),
+          scope: tenant,
+          deliver: async (request) => {
+            const reply = await s.restAs(
+              ana,
+              "POST",
+              path,
+              await request.json(),
+              {
+                headers: Object.fromEntries(request.headers),
+                tenantHeader,
+              },
+            );
+
+            if (reply.status === 201) {
+              const id = docField(reply, "id");
+
+              if (!created.has(id)) {
+                s.created.push(["navigation", id]);
+                created.add(id);
+
+                if (created.size === 1) {
+                  tenantHeader = otherTenant;
+                  throw new Error("Lost the first reply");
+                }
+              }
+            }
+
+            return Response.json(reply.json, {
+              status: reply.status,
+              headers: reply.refusal ? { [refusal]: reply.refusal } : {},
+            });
+          },
+        });
+
+      const refused = await submit();
+      expect(refused.status).toBe(409);
+      expect(refused.headers.get(refusal)).toBe("scope_mismatch");
+      tenantHeader = tenant;
+      const recovered = await submit();
+      expect(recovered.status).toBe(201);
+      const id = readText(readColumn(await recovered.json(), "doc", "id"));
+      expect([...created]).toEqual([id]);
+
+      const menus = await s.admin.query(
+        "select id from cms.navigation where site_id = $1 and label = $2",
+        [site, data.label],
+      );
+
+      expect(menus.rows).toEqual([{ id }]);
     });
 
     it("a form whose new menu was deleted says so, keeps its text and saves it as a new menu", async () => {

@@ -37,6 +37,11 @@ import { useId, useState } from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../../../lib/detached";
+import { loadedSaveKey } from "../../../shell/web-studio-loaded-save";
+import {
+  isSaveUnsettled,
+  useSaveStatus,
+} from "../../../shell/web-studio-save-status";
 import { readInstant } from "../../../../../cms/stale-document";
 
 import type { DocumentReleaseHeadPayload } from "./use-document-release-head";
@@ -284,6 +289,12 @@ export function DocumentPublishControls({
   onAccessDenied,
   onChanged,
 }: DocumentPublishControlsProps) {
+  const pending = isSaveUnsettled(
+    useSaveStatus(
+      loadedSaveKey(docKind === "page" ? "pages" : "navigation", docId),
+    ),
+  );
+
   const [publishOpen, setPublishOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
 
@@ -349,7 +360,7 @@ export function DocumentPublishControls({
   };
 
   const handlePublish = async () => {
-    if (busy || modified || missingTarget) {
+    if (busy || pending || modified || missingTarget) {
       return;
     }
 
@@ -549,11 +560,13 @@ export function DocumentPublishControls({
                   : "Make the latest saved navigation menu live on this Site."}
               </DialogDescription>
             </DialogHeader>
-            {modified ? (
+            {modified || pending ? (
               <Alert>
                 <AlertTitle>Unsaved changes</AlertTitle>
                 <AlertDescription>
-                  Save your latest draft changes before publishing.
+                  {pending
+                    ? "We need to confirm the save before publishing."
+                    : "Save your latest draft changes before publishing."}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -710,7 +723,7 @@ export function DocumentPublishControls({
               <Button
                 type="submit"
                 aria-describedby={nameCheckHelpId}
-                disabled={busy || modified || missingTarget}
+                disabled={busy || pending || modified || missingTarget}
               >
                 {busy ? <Spinner aria-hidden="true" /> : null}
                 {busy ? "Publishing…" : "Publish now"}

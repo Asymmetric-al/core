@@ -403,8 +403,19 @@ export function needsFixes({
   return (submitted && !isValid) || saveOutcome?.kind === "invalid";
 }
 
+export const SAVE_PAUSED_MESSAGE =
+  "We couldn’t confirm your save. Autosave is paused. Keep this page open.";
+
 function describeFailingSave(input: SaveStateInput): string | null {
-  if (input.saveOutcome?.kind !== "retrying" || needsFixes(input)) {
+  if (needsFixes(input)) {
+    return null;
+  }
+
+  if (input.saveOutcome?.kind === "paused") {
+    return SAVE_PAUSED_MESSAGE;
+  }
+
+  if (input.saveOutcome?.kind !== "retrying") {
     return null;
   }
 

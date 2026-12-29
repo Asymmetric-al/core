@@ -6,6 +6,7 @@ import {
   UNCONFIRMED_CREATE,
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 
+const REFUSAL = "x-asym-web-studio-refusal";
 const KEY = "x-asym-web-studio-save-key";
 const LOADED = "x-asym-web-studio-loaded-at";
 const id = "31ab3221-0e01-448e-b0a8-93d4ed220158";
@@ -170,6 +171,55 @@ describe("Web Studio create requests", () => {
       );
     },
   );
+
+  it.each([408, 425, 429])(
+    "recovers the original menu after a lost reply and a temporary %i response",
+    async (status) => {
+      const { answer, submit, calls } = editor();
+
+      answer
+        .mockRejectedValueOnce(new Error("Lost the reply after commit"))
+        .mockResolvedValueOnce(
+          new Response(null, { status, headers: { "Retry-After": "2" } }),
+        )
+        .mockResolvedValueOnce(success());
+
+      const pending = submit();
+      await vi.advanceTimersByTimeAsync(2500);
+      expect((await pending).status).toBe(201);
+      expect(calls.map((call) => call.at)).toEqual([0, 500, 2500]);
+      expect(calls[0]?.key).toBeTruthy();
+
+      for (const call of calls) {
+        expect(call).toMatchObject({
+          key: calls[0]?.key,
+          method: "POST",
+          body: '{"label":"One"}',
+        });
+      }
+    },
+  );
+
+  it("pauses with the same key when the server asks to wait beyond the automatic retry budget", async () => {
+    const { answer, submit, calls, creates } = editor();
+
+    answer
+      .mockRejectedValueOnce(new Error("Lost the reply after commit"))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
+      )
+      .mockResolvedValueOnce(success());
+
+    const pending = submit();
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect((await pending).status).toBe(503);
+    expect(creates.paused("/navigation")).toBe(UNCONFIRMED_CREATE);
+    expect(calls).toHaveLength(2);
+    expect((await submit()).status).toBe(201);
+    expect(calls).toHaveLength(3);
+    expect(new Set(calls.map((call) => call.key)).size).toBe(1);
+    expect(creates.paused("/navigation")).toBeNull();
+  });
 
   it.each([3000, 9000])(
     "accepts a %ims answer on both the first and manual attempts",
@@ -409,6 +459,200 @@ describe("Web Studio create requests", () => {
       });
     },
   );
+
+  it.each([
+    [403, "no_selection"],
+    [403, null],
+    [409, "scope_mismatch"],
+  ] as const)(
+    "recovers one menu after a lost reply and a %i refusal (%s) before receipt lookup",
+    async (status, refusal) => {
+      const { creates, submit, calls, answer } = editor();
+
+      const denied = () =>
+        new Response(null, {
+          status,
+          headers: refusal ? { [REFUSAL]: refusal } : {},
+        });
+
+      answer
+        .mockRejectedValueOnce(new Error("Lost the reply after commit"))
+        .mockResolvedValueOnce(denied())
+        .mockResolvedValueOnce(denied())
+        .mockResolvedValueOnce(success())
+        .mockResolvedValueOnce(success());
+
+      const first = submit();
+      await vi.advanceTimersByTimeAsync(500);
+      const refused = await first;
+      expect(refused.status).toBe(status);
+      expect(refused.headers.get(REFUSAL)).toBe(refusal);
+      expect(creates.paused("/navigation")).toContain(
+        "You won't get a second one.",
+      );
+      expect((await submit("Two")).status).toBe(status);
+      expect((await submit("Two")).ok).toBe(true);
+      expect(calls).toHaveLength(5);
+
+      for (const call of calls.slice(0, 4)) {
+        expect(call).toMatchObject({
+          method: "POST",
+          key: calls[0]?.key,
+          body: '{"label":"One"}',
+        });
+      }
+
+      expect(calls.at(-1)).toMatchObject({
+        method: "PATCH",
+        url: `${url}/${id}`,
+        body: '{"label":"Two"}',
+        loaded: updatedAt,
+      });
+      expect(creates.paused("/navigation")).toBeNull();
+    },
+  );
+
+  it("keeps a JSON create through sign-in without showing a connection failure", async () => {
+    const { creates, submit, calls, answer } = editor();
+
+    answer
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(success())
+      .mockResolvedValueOnce(success());
+
+    expect((await submit()).status).toBe(401);
+    expect(creates.paused("/navigation")).toContain("Sign in again");
+    expect(creates.paused("/navigation")).toContain(
+      "You won't get a second one.",
+    );
+    await submit("Two");
+    expect(calls.map(({ method, body }) => [method, body])).toEqual([
+      ["POST", '{"label":"One"}'],
+      ["POST", '{"label":"One"}'],
+      ["PATCH", '{"label":"Two"}'],
+    ]);
+    expect(calls[1]?.key).toBe(calls[0]?.key);
+  });
+
+  it.each([
+    [401, "no_session"],
+    [409, "scope_mismatch"],
+  ] as const)(
+    "reports the current refusal %i when checking a missing menu",
+    async (status, reason) => {
+      const { submit, answer, loseAll } = editor();
+      await loseAll();
+
+      answer
+        .mockResolvedValueOnce(success())
+        .mockResolvedValueOnce(new Response(null, { status: 403 }))
+        .mockResolvedValueOnce(
+          new Response(null, { status, headers: { [REFUSAL]: reason } }),
+        );
+
+      const reply = await submit("Two");
+      expect(reply.status).toBe(status);
+      expect(reply.headers.get(REFUSAL)).toBe(reason);
+    },
+  );
+
+  it("says that it couldn't confirm the change when a refusal can't be explained, and corrects the same menu later", async () => {
+    const { creates, submit, calls, answer, loseAll } = editor();
+    await loseAll();
+    const before = calls.length;
+
+    answer
+      .mockResolvedValueOnce(success())
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockRejectedValue(new Error("offline"));
+
+    const pending = submit("Two");
+
+    await vi.waitFor(() =>
+      expect(calls.slice(before).map(({ method }) => method)).toEqual([
+        "POST",
+        "PATCH",
+        "POST",
+      ]),
+    );
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect((await pending).status).toBe(503);
+    expect(creates.paused("/navigation")).toContain("This was created.");
+
+    answer.mockReset().mockResolvedValue(success());
+    expect((await submit("Two")).status).toBe(201);
+    expect(calls.at(-1)).toMatchObject({
+      method: "PATCH",
+      url: `${url}/${id}`,
+      body: '{"label":"Two"}',
+    });
+  });
+
+  it("does not ask about deletion when the organization is already unavailable", async () => {
+    const { submit, calls, answer, loseAll } = editor();
+    await loseAll();
+    const before = calls.length;
+
+    answer
+      .mockResolvedValueOnce(success())
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 403,
+          headers: { [REFUSAL]: "no_selection" },
+        }),
+      )
+      .mockResolvedValueOnce(success());
+
+    expect((await submit("Two")).status).toBe(403);
+    expect(calls.slice(before).map(({ method }) => method)).toEqual([
+      "POST",
+      "PATCH",
+    ]);
+  });
+
+  it("stops waiting for a retry as soon as the form closes", async () => {
+    const { creates, submit, answer, calls } = editor();
+    answer.mockRejectedValue(new Error("offline"));
+    const pending = submit();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(calls).toHaveLength(1);
+    creates.close("/navigation");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    expect((await pending).status).toBe(503);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("gives the correction and deletion check their own time after a slow confirmation", async () => {
+    const { submit, answer, loseAll, calls } = editor();
+    await loseAll();
+
+    const slow = async (reply: Response) => {
+      vi.setSystemTime(Date.now() + 9200);
+
+      return reply;
+    };
+
+    const busy = () => slow(new Response(null, { status: 503 }));
+
+    answer
+      .mockImplementationOnce(busy)
+      .mockImplementationOnce(busy)
+      .mockImplementationOnce(async () => success())
+      .mockImplementationOnce(
+        async () => await slow(new Response(null, { status: 403 })),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 410 }));
+
+    const pending = submit("Two");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await pending).status).toBe(410);
+    expect(calls.slice(-2).map(({ method }) => method)).toEqual([
+      "PATCH",
+      "POST",
+    ]);
+  });
 
   it("retains the key through sign-in and recognizes equivalent multipart form bodies", async () => {
     const { submit, calls, answer } = editor();

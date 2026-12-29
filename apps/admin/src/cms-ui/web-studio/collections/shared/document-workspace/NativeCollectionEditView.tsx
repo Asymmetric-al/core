@@ -984,12 +984,6 @@ function NativeDocumentFormBridge({
     ? studioConfig.slug
     : null;
 
-  const loadedSave = useLoadedSave(
-    saveCheckedSlug,
-    documentId,
-    documentUpdatedAt,
-  );
-
   const saveKey =
     saveCheckedSlug && documentId
       ? loadedSaveKey(saveCheckedSlug, documentId)
@@ -997,11 +991,17 @@ function NativeDocumentFormBridge({
 
   const saveStatus = useOpenSaveStatus(saveKey);
 
+  const loadedSave = useLoadedSave(
+    saveCheckedSlug,
+    documentId,
+    documentUpdatedAt,
+  );
+
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 
   const isLockedByAnother = isLockedByAnotherEditor({
     currentEditor,
-    documentIsLocked: Boolean(documentIsLocked),
+    documentIsLocked: documentId !== null && Boolean(documentIsLocked),
     userId: user?.id,
   });
 
@@ -1054,7 +1054,9 @@ function NativeDocumentFormBridge({
   const publishHeadData = releaseHead.data;
 
   const onRetrySave =
-    studioConfig.hasDrafts && saveKey ? () => askForRetry(saveKey) : undefined;
+    studioConfig.hasDrafts && saveKey && saveStatus?.outcome.kind !== "paused"
+      ? () => askForRetry(saveKey)
+      : undefined;
 
   return (
     <>

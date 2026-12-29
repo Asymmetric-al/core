@@ -37,9 +37,11 @@ import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/util
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
+import { VersionsLoadedSave } from "../../../../apps/admin/src/cms-ui/web-studio/shell/versions-loaded-save";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { AssignmentWatch } from "../../../../packages/database/assignment-watch";
 import { StaffIdleLimit } from "../../../../packages/ui/components/staff-idle-limit";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
 import type { FormState } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ComponentProps, ReactNode } from "react";
@@ -56,7 +58,7 @@ const ALL_ALLOWED = {
   update: true,
 } as const;
 
-const SITE = "33333333-3333-4333-8333-333333333333";
+export const SITE = "33333333-3333-4333-8333-333333333333";
 
 type StudioUser = NonNullable<
   ComponentProps<typeof RootProviders>["data"]["user"]
@@ -142,6 +144,7 @@ type SaveBody = z.infer<typeof bodySchema>;
 
 export type Save = {
   body: SaveBody;
+  bytes: string;
   headers: Headers;
   method: string;
   signal: AbortSignal | null;
@@ -152,12 +155,20 @@ type Answer = (save: Save) => Promise<Response> | Response;
 
 const sentTextSchema = z.string().nullable().catch(null);
 
-function readBody(init: RequestInit | undefined): SaveBody {
-  const text = sentTextSchema.parse(
-    init?.body instanceof FormData ? init.body.get("_payload") : init?.body,
-  );
+const browserForm = await new Response("", {
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+}).formData();
 
-  return text === null ? {} : bodySchema.parse(JSON.parse(text));
+async function readBody(request: Request) {
+  const bytes = await request.clone().text();
+
+  const text = request.headers
+    .get("content-type")
+    ?.startsWith("multipart/form-data")
+    ? sentTextSchema.parse((await request.formData()).get("_payload"))
+    : bytes;
+
+  return { bytes, body: text ? bodySchema.parse(JSON.parse(text)) : {} };
 }
 
 const clock = { savedAt: Date.parse(OPENED) };
@@ -178,6 +189,7 @@ export const saved: Answer = ({ body }) => {
 type Refusal = {
   errors: {
     data?: {
+      acknowledgedAt?: string;
       code?: string;
       collection?: string;
       errors?: { message: string; path: string }[];
@@ -269,7 +281,12 @@ function studioNetwork() {
 
       if (/\/api\/(pages|navigation)(\/|$)/.test(pathname)) {
         const save: Save = {
-          body: readBody(init),
+          ...(await readBody(
+            new Request(
+              request ?? new URL(pathname + search, window.location.href),
+              init,
+            ),
+          )),
           headers,
           method,
           signal: init?.signal ?? request?.signal ?? null,
@@ -335,6 +352,7 @@ export async function closeStudio() {
 }
 
 export function connectStudio() {
+  vi.stubGlobal("FormData", browserForm.constructor);
   vi.useFakeTimers();
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const network = studioNetwork();
@@ -525,6 +543,7 @@ type EditorOptions = {
   payloadOnly?: boolean;
   sessionSignal?: string;
   summaryField?: ReactNode;
+  versionId?: string;
 };
 
 const FIRST_PAGE_DATA: PageData = {};
@@ -561,6 +580,7 @@ function Editor({
   pageData = FIRST_PAGE_DATA,
   payloadOnly = false,
   summaryField,
+  versionId,
 }: EditorOptions) {
   const StudioEditView = EDIT_VIEWS[collection];
 
@@ -601,6 +621,22 @@ function Editor({
     };
   }, [collection, fields, isNew, pageData, summaryField]);
 
+  const editView = payloadOnly ? (
+    <DefaultEditView
+      BeforeDocumentControls={<FormReader />}
+      documentSubViewType="default"
+      formState={{}}
+      viewType="document"
+    />
+  ) : (
+    <StudioEditView
+      BeforeDocumentMeta={<FormReader />}
+      documentSubViewType="default"
+      formState={{}}
+      viewType="document"
+    />
+  );
+
   return (
     <EntityVisibilityProvider
       visibleEntities={{
@@ -632,20 +668,12 @@ function Editor({
             isPreviewEnabled={false}
             url={undefined}
           >
-            {payloadOnly ? (
-              <DefaultEditView
-                BeforeDocumentControls={<FormReader />}
-                documentSubViewType="default"
-                formState={{}}
-                viewType="document"
-              />
+            {versionId ? (
+              <PathnameContext.Provider value={window.location.pathname}>
+                <VersionsLoadedSave />
+              </PathnameContext.Provider>
             ) : (
-              <StudioEditView
-                BeforeDocumentMeta={<FormReader />}
-                documentSubViewType="default"
-                formState={{}}
-                viewType="document"
-              />
+              editView
             )}
             <a href={LEAVE_LINK}>Another page</a>
           </LivePreviewProvider>
@@ -703,7 +731,7 @@ export async function openStudioEditor(options: EditorOptions = {}) {
   window.history.replaceState(
     null,
     "",
-    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}`,
+    `/web-studio/collections/${options.collection ?? "pages"}/${options.isNew ? "create" : DOC}${options.versionId ? `/versions/${options.versionId}` : ""}`,
   );
 
   const queryClient = new QueryClient({

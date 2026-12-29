@@ -72,7 +72,7 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
   await page.route(
     (url) => url.pathname.endsWith(`/navigation/${original}/duplicate`),
     async (route) => {
-      const reply = await route.fetch();
+      const reply = await route.fetch({ maxRetries: 2 });
       expect(reply.status(), await reply.text()).toBe(200);
       copies.push(answer.parse(await reply.json()).id);
       keys.add(
@@ -116,6 +116,238 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
   }
 }
 
+async function stored(db: Client, id: string) {
+  const rows = await db.query(
+    `select
+      (select count(*) from cms.pages where id=$1) +
+      (select count(*) from cms.navigation where id=$1) as documents,
+      (select array_agg(id order by id) from cms._pages_v where parent_id=$1) as versions,
+      (select count(*) from cms.save_receipts where document_id=$1) as receipts`,
+    [id],
+  );
+
+  return z
+    .object({
+      documents: z.literal("1"),
+      versions: z.array(z.guid()).nullable(),
+      receipts: z.coerce.number().positive(),
+    })
+    .parse(rows.rows[0]);
+}
+
+async function loseAnswer(
+  page: Page,
+  db: Client,
+  id: string,
+  path: string,
+  autosave: boolean,
+  send: () => Promise<void>,
+) {
+  const matches = (url: URL) =>
+    url.pathname.endsWith(`/web-studio/api/${path}`) &&
+    (url.searchParams.get("autosave") === "true") === autosave;
+
+  const before = await stored(db, id);
+  const attempts: { key: string; base: string; body: Buffer | null }[] = [];
+  const snapshots: Awaited<ReturnType<typeof stored>>[] = [];
+
+  await page.route(matches, async (route) => {
+    const request = route.request();
+
+    if (request.method() !== "PATCH" && request.method() !== "POST") {
+      await route.continue();
+
+      return;
+    }
+
+    const reply = await route.fetch({ maxRetries: 2 });
+    expect(reply.status(), await reply.text()).toBe(200);
+    const headers = request.headers();
+    attempts.push({
+      key: z.guid().parse(headers["x-asym-web-studio-save-key"]),
+      base: z.iso
+        .datetime({ offset: true })
+        .parse(headers["x-asym-web-studio-loaded-at"]),
+      body: request.postDataBuffer(),
+    });
+    snapshots.push(await stored(db, id));
+
+    if (attempts.length === 1) {
+      await route.abort("failed");
+
+      return;
+    }
+
+    await route.fulfill({ response: reply });
+  });
+
+  try {
+    await send();
+    await expect
+      .poll(() => snapshots.length, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(1);
+
+    if (!autosave) {
+      await send();
+    }
+
+    await expect.poll(() => snapshots.length, { timeout: 30_000 }).toBe(2);
+    expect(snapshots[0]?.receipts).toBe(before.receipts + 1);
+    expect(attempts[1]).toEqual(attempts[0]);
+    expect(snapshots[1]).toEqual(snapshots[0]);
+  } finally {
+    await page.unroute(matches);
+  }
+}
+
+async function exerciseEditor(
+  page: Page,
+  db: Client,
+  id: string,
+  isPage: boolean,
+) {
+  const path = `${isPage ? "pages" : "navigation"}/${id}`;
+
+  const title = page
+    .getByRole("textbox", { name: isPage ? /^Title/ : /^Label/ })
+    .first();
+
+  const first = await stored(db, id);
+  const before = first.versions?.[0];
+  const name = `Edited ${id}`;
+
+  if (isPage) {
+    await expect(title).toBeVisible();
+
+    const announcements = await page.evaluateHandle(() => {
+      const status = document.querySelector(
+        "[data-web-studio-save-announcer] [role=status]",
+      );
+
+      if (!status) {
+        throw new Error("No announcement");
+      }
+
+      const heard: string[] = [];
+
+      const observer = new MutationObserver(() => {
+        if (status.textContent) {
+          heard.push(status.textContent);
+        }
+      });
+
+      observer.observe(status, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+
+      return heard;
+    });
+
+    await loseAnswer(page, db, id, path, true, () =>
+      title.fill(`Automatic ${id}`),
+    );
+    await expect(title).toBeFocused();
+    await expect
+      .poll(() => announcements.jsonValue())
+      .toEqual([
+        "Your latest changes are not saved. We'll keep trying.",
+        "Your changes are saved.",
+      ]);
+  }
+
+  const save = page.getByRole("button", {
+    name: isPage ? /^Save Draft$/i : /^Save$/,
+  });
+
+  await title.fill(name);
+  await loseAnswer(page, db, id, path, false, async () => {
+    await expect(save).toBeEnabled();
+    await title.press("ControlOrMeta+s");
+  });
+  await expect(title).toHaveValue(name);
+
+  if (!isPage || !before) {
+    expect(isPage).toBe(false);
+
+    return;
+  }
+
+  const address = `${adminBaseURL}/web-studio/collections/${path}`;
+  await page.goto(`${address}/versions/${before}`);
+
+  const restore = async () => {
+    await page.getByRole("button", { name: /Restore as draft/i }).click();
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  };
+
+  await loseAnswer(page, db, id, `pages/versions/${before}`, false, restore);
+  await expect(page).toHaveURL(address);
+  await expect(title).toHaveValue(/^Receipt /);
+  const status = page.locator("[data-web-studio-save-announcer] [role=status]");
+  const restored = await stored(db, id);
+  await page.clock.install();
+  await page.context().setOffline(true);
+
+  try {
+    await title.fill(`Offline ${id}`);
+    await page.clock.fastForward(60_000);
+    await expect(status).toContainText("keep trying");
+    await title.fill(name);
+    await page.clock.fastForward(60_000);
+    await expect(title).toHaveValue(name);
+  } finally {
+    await page.context().setOffline(false);
+  }
+
+  const latest = async () => {
+    const result = await db.query(
+      "select version_title from cms._pages_v where parent_id=$1 and latest=true",
+      [id],
+    );
+
+    return z.array(z.object({ version_title: z.string() })).parse(result.rows);
+  };
+
+  await expect
+    .poll(latest, { timeout: 30_000 })
+    .toEqual([{ version_title: name }]);
+  await expect(status).toHaveText("Your changes are saved.");
+  const recovered = await stored(db, id);
+  expect(recovered.receipts).toBe(restored.receipts + 2);
+  const last = `Reopen ${id}`;
+
+  await page.route(`**/web-studio/api/${path}?*`, async (route) => {
+    if (route.request().method() !== "PATCH") {
+      await route.continue();
+
+      return;
+    }
+
+    const reply = await route.fetch({ maxRetries: 2 });
+    expect(reply.status()).toBe(200);
+    await route.abort("failed");
+  });
+  await title.fill(last);
+
+  await expect
+    .poll(latest, { timeout: 30_000 })
+    .toEqual([{ version_title: last }]);
+  await expect(status).toContainText("keep trying");
+  const reopened = await page.context().newPage();
+  await page.close();
+
+  try {
+    await reopened.goto(address);
+    await expect(
+      reopened.getByRole("textbox", { name: /^Title/ }).first(),
+    ).toHaveValue(last);
+  } finally {
+    await reopened.close();
+  }
+}
+
 async function exerciseCreate(
   page: Page,
   info: TestInfo,
@@ -132,6 +364,7 @@ async function exerciseCreate(
   const endpoint = isPage ? "web-studio/create-from-template" : "navigation";
 
   const ids: string[] = [];
+  const created: Awaited<ReturnType<typeof stored>>[] = [];
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
 
@@ -152,9 +385,11 @@ async function exerciseCreate(
           return;
         }
 
-        const reply = await route.fetch();
+        const reply = await route.fetch({ maxRetries: 2 });
         expect(reply.status(), await reply.text()).toBe(isPage ? 200 : 201);
-        ids.push(answer.parse(await reply.json()).id);
+        const { id } = answer.parse(await reply.json());
+        ids.push(id);
+        created.push(await stored(db, id));
 
         if (drop) {
           dropped += 1;
@@ -265,6 +500,10 @@ async function exerciseCreate(
     );
     expect(ids).toHaveLength(dropped + 1);
 
+    for (const snapshot of created) {
+      expect(snapshot).toEqual(created[0]);
+    }
+
     expect(page.url()).toContain(ids[0]);
 
     const found = await db.query(
@@ -275,6 +514,10 @@ async function exerciseCreate(
     );
 
     expect(found.rows).toEqual([{ id: ids[0] }]);
+
+    if (!pause && !duplicate) {
+      await exerciseEditor(page, db, readId(ids), isPage);
+    }
 
     if (duplicate) {
       await retryDuplicate(page, db, readId(ids));
@@ -289,14 +532,13 @@ async function exerciseCreate(
 
     if (isPage) {
       await db.query(
-        "delete from cms._pages_v where parent_id in (select id from cms.pages where title=$1)",
-        [name],
+        "delete from cms._pages_v where parent_id=any($1::uuid[])",
+        [ids],
       );
-      await db.query("delete from cms.pages where title=$1", [name]);
+      await db.query("delete from cms.pages where id=any($1::uuid[])", [ids]);
     } else {
-      await db.query("delete from cms.navigation where label in ($1,$2)", [
-        name,
-        changed,
+      await db.query("delete from cms.navigation where id=any($1::uuid[])", [
+        ids,
       ]);
     }
 
@@ -309,7 +551,7 @@ for (const kind of ["page", "menu"] as const) {
     test(`@cms one ${kind} opens after losing ${pause ? "every answer until Try again" : "the first answer"}`, async ({
       page,
     }, info) => {
-      test.setTimeout(180_000);
+      test.setTimeout(300_000);
       const ids = await exerciseCreate(page, info, kind, pause);
       expect(new Set(ids).size).toBe(1);
     });

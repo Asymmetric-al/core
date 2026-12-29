@@ -280,7 +280,8 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
-  const retry = Boolean(useCreateRetry());
+  const retryMessage = useCreateRetry();
+  const retry = Boolean(retryMessage);
   const submitButton = useRef<HTMLButtonElement>(null);
   const submission = useRef("");
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -560,7 +561,7 @@ function StandardPageFromTemplateViewContent() {
       title="New page"
       description="Start a draft page from a template's layout."
       cancelHref="/web-studio/collections/pages"
-      error={submitError}
+      error={retryMessage ?? submitError}
       submitRef={submitButton}
       submitLabel={retry ? "Try again" : "Create draft"}
       isSubmitting={isSubmitting || isCreated}

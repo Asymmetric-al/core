@@ -3,11 +3,16 @@ import { readDocumentScopeForSend } from "@asym/database/document-scope";
 import { WEB_STUDIO_API_PATH } from "@asym/auth/web-studio";
 import { useEffect, useSyncExternalStore } from "react";
 
+import {
+  WEB_STUDIO_REFUSAL_HEADER,
+  WEB_STUDIO_REFUSAL_MESSAGES,
+  webStudioRefusalResponse,
+} from "../../../cms/auth/web-studio-refusal";
+import { content } from "./web-studio-save-request";
 import { SAVED_DOCUMENT_GONE } from "../../../cms/save-key";
 import {
   commandFor,
   confirm,
-  content,
   endpoint,
   TEMPLATE,
 } from "./web-studio-create-command";
@@ -72,46 +77,80 @@ export function createRequests() {
   ): Promise<Response> {
     const { request } = submission;
     const text = await content(request);
-    const deadline = Date.now() + 20_000;
+    const retrying = form.pending !== null;
     form.pending ??= await commandFor(request, text, form.created);
 
     const ask = (command: Command) =>
-      confirm(command, submission, form.closed.signal, deadline);
+      confirm(
+        command,
+        submission,
+        form.closed.signal,
+        form.created ? 10_000 : undefined,
+      );
+
+    const unconfirmed = () => {
+      const message = form.created ? UNCONFIRMED_EDIT : UNCONFIRMED_CREATE;
+      form.message = message;
+
+      return Response.json(
+        path === "/navigation"
+          ? { error: message, errors: [] }
+          : { error: message, message },
+        { status: 503 },
+      );
+    };
 
     for (;;) {
       const command = form.pending;
       const answer = await ask(command);
 
-      if (
-        !answer ||
-        form.closed.signal.aborted ||
-        answer.response.status === 401
-      ) {
-        const message = form.created ? UNCONFIRMED_EDIT : UNCONFIRMED_CREATE;
-        form.message = message;
+      if (answer?.response.status === 401) {
+        form.message = form.created
+          ? WEB_STUDIO_REFUSAL_MESSAGES.no_session
+          : "Your session has ended. Sign in again, then try again in this form. You won't get a second one.";
 
-        return (
-          answer?.response ??
-          Response.json(
-            path === "/navigation"
-              ? { error: message, errors: [] }
-              : { error: message, message },
-            { status: 503 },
-          )
-        );
+        return webStudioRefusalResponse("no_session");
+      }
+
+      if (!answer || form.closed.signal.aborted) {
+        return unconfirmed();
       }
 
       const { response, doc } = answer;
+
+      if (
+        !form.created &&
+        (retrying || answer.retried) &&
+        (response.status === 403 ||
+          (response.status === 409 &&
+            response.headers.get(WEB_STUDIO_REFUSAL_HEADER) ===
+              "scope_mismatch"))
+      ) {
+        form.message =
+          "We couldn't confirm that this was created. Keep this form open and try again here when you have access. You won't get a second one.";
+
+        return response;
+      }
+
       form.message = null;
       form.pending = null;
 
       if (form.created && !response.ok) {
         const reason =
-          response.status === 403
+          response.status === 403 &&
+          !response.headers.has(WEB_STUDIO_REFUSAL_HEADER)
             ? (await ask(form.created.by))?.response
             : response;
 
-        if (reason?.status !== SAVED_DOCUMENT_GONE.status) {
+        if (!reason) {
+          return unconfirmed();
+        }
+
+        if (reason.status === 401 || reason.status === 409) {
+          return reason;
+        }
+
+        if (reason.status !== SAVED_DOCUMENT_GONE.status) {
           return response;
         }
 

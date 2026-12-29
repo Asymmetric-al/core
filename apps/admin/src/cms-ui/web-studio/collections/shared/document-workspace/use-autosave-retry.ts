@@ -28,9 +28,11 @@ import { openForm } from "../../../shell/web-studio-sent-form";
 import {
   askForMissedText,
   hurryRetry,
+  isSavePaused,
   MISSED_SESSION,
   readSaveStatus,
   refuseSave,
+  resumeRetry,
 } from "../../../shell/web-studio-save-status";
 
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
@@ -103,14 +105,21 @@ export function useAutosaveRetry({
   const lastFields = useRef(fields);
   const { hasUnsentText } = status;
   const isSending = status.inFlight.size > 0;
-  const isRetrying = status.outcome.kind === "retrying";
+  const isPaused = isSavePaused(status);
+
+  const isRetrying =
+    !isPaused &&
+    (status.outcome.kind === "retrying" || status.outcome.kind === "paused");
 
   const isStopped =
-    status.outcome.kind === "ended" || status.outcome.kind === "stopped";
+    isPaused ||
+    status.outcome.kind === "ended" ||
+    status.outcome.kind === "stopped";
 
-  const isWanted = isRetrying || hasUnsentText;
+  const isWanted = isRetrying || (!isStopped && hasUnsentText);
   const isAllowed = !isRetrying || isOnline || status.retry.isAsked;
-  const isFree = !isSending && !processing && !hasInvalidField(fields);
+  const invalid = hasInvalidField(fields);
+  const isFree = !isSending && !processing && !invalid;
   const isReady = isWanted && isAllowed && isFree;
 
   const canBeMissed =
@@ -181,6 +190,10 @@ export function useAutosaveRetry({
       typedAt.current = Date.now();
     }
 
+    if (isPaused && !invalid && hasInvalidField(lastFields.current)) {
+      resumeRetry(saveKey, typedAt.current + QUIET_AFTER_TYPING_MS);
+    }
+
     lastFields.current = fields;
 
     if (canBeMissed) {
@@ -207,28 +220,37 @@ export function useAutosaveRetry({
     );
 
     return () => clearTimeout(timer);
-  }, [canBeMissed, fields, hasUnsentText, isReady, saveKey, status.retry.at]);
+  }, [
+    canBeMissed,
+    fields,
+    hasUnsentText,
+    invalid,
+    isPaused,
+    isReady,
+    saveKey,
+    status.retry.at,
+  ]);
 
   useLayoutEffect(() => {
-    if (hasUnsentText && !modified) {
+    if ((hasUnsentText || status.outcome.kind === "paused") && !modified) {
       form.setModified(true);
     }
-  }, [form, hasUnsentText, modified]);
+  }, [form, hasUnsentText, modified, status.outcome.kind]);
 
   useEffect(() => {
-    const hurry = () => hurryRetry(saveKey);
+    const resume = () => resumeRetry(saveKey);
 
     const hurryWhenVisible = () => {
       if (document.visibilityState === "visible") {
-        hurry();
+        hurryRetry(saveKey);
       }
     };
 
-    window.addEventListener("online", hurry);
+    window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", hurryWhenVisible);
 
     return () => {
-      window.removeEventListener("online", hurry);
+      window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", hurryWhenVisible);
     };
   }, [saveKey]);

@@ -360,19 +360,36 @@ Route files under `apps/admin/app/api/**/*.ts` must be **thin re-exports** to `@
 ### Did my page get saved?
 
 If Web Studio could not confirm a new page or menu, keep the same form open
-in the same organization. Check the connection and choose **Try again**.
-Web Studio checks the original request first. It opens the draft if it was
-created. If the form has closed, look in Pages or Menus for the title and
-check the latest saved time before starting again. A later edit or deletion
-can explain why the original change is no longer visible.
+in the same organization. Before retrying a menu creation, **check Menus
+first** if the original attempt was at least 30 days ago or if the app
+rolled back to release 14. Without the original receipt or support for
+checking it, retrying can create a second menu. If you find the menu,
+open it instead of submitting the form again.
+
+For a recent save on a version that supports receipts, check the connection
+and choose **Try again**. Web Studio checks the original request first.
+If the form has closed, look in Pages or Menus for the title and check the
+latest saved time before starting again. A later edit or deletion can
+explain why the original change is no longer visible.
 
 A save receipt records that one request committed for that editor and
 organization. It holds a fingerprint of the request, the document ID and
 the saved time, never the text. A receipt confirms a save, not publication.
-New saves clear up to 50 expired receipts at a time. Creates expire after
-30 days and updates and restores after two days. A missing receipt alone
-cannot tell you whether a save failed. Older tabs and ordinary edits can
-still submit without a key.
+A missing receipt alone cannot tell you whether a save failed. Older tabs
+and ordinary edits can still submit without a key.
+
+Each insert into `cms.save_receipts` triggers cleanup of up to 50 eligible
+receipts across all organizations, oldest first, skipping locked rows.
+Receipts become eligible when they are older than 30 days for creates or
+two days for updates and restores. They can remain longer, including
+indefinitely if no new receipts arrive.
+
+Web Studio uses these rows for retries. Keep receipt keys and fingerprints
+out of website content exports. For [organization offboarding](../../adr/0245-unified-supporter-portal-and-production-saas-readiness-seams.md),
+account for the organization's remaining rows in the final deletion checks
+after retention requirements are met. Routine cleanup cannot certify that
+deletion. The scope of the separate closed-organization export for these
+receipts is still undecided.
 
 **28 December 2026 · #1347.** Receipt keys include the language (English,
 `en`, only). The general page kind called `general_page` in the issue is

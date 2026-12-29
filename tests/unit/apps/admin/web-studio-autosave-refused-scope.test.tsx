@@ -7,9 +7,12 @@ import {
   asksBeforeUnload,
   closeStudio,
   connectStudio,
+  disconnected,
   failed,
+  field,
   openStudioEditor,
   pass,
+  savedTitles,
   state,
   type,
 } from "./web-studio-payload-editor";
@@ -31,14 +34,18 @@ test("stops for good when the page belongs to another organization, and neither 
   const network = connectStudio();
   await openStudioEditor();
   network.answers.push(
+    disconnected,
     failed(409, undefined, { "x-asym-web-studio-refusal": "scope_mismatch" }),
   );
   type("title", "One");
   await pass(3000);
+  type("title", "Two");
   fireEvent(window, new Event("online"));
   await pass(10 * 60_000);
 
-  expect(network.saves).toHaveLength(1);
+  expect(savedTitles(network)).toEqual(["One", "One"]);
+  expect(network.saves[1]?.bytes).toBe(network.saves[0]?.bytes);
+  expect(field("title").value).toBe("Two");
   expect(state().badge).toBe("Not saved");
   const [label, description] = state().autosave;
   expect(label).toBe("Stopped");
