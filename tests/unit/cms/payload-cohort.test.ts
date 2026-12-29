@@ -160,6 +160,51 @@ describe("Payload at implementation start", () => {
     expect(problemsWhenWriting(repo)).toContain(`overrides ${ui}`);
   });
 
+  it.each([
+    "payload",
+    "payload@4",
+    "foo/payload",
+    "foo>payload",
+    "foo>@payloadcms/ui",
+    "@scope/foo/payload",
+    "foo/@payloadcms/ui@4",
+    "foo@2/payload",
+  ])("refuses a package override via %s", (selector) => {
+    const repo = structuredClone(repository);
+    required(repo.manifests[root]?.overrides)[selector] = version;
+    expect(inspectPayloadCohort(repo).problems).toEqual([
+      expect.stringContaining(`overrides ${selector}`),
+    ]);
+    expect(problemsWhenWriting(repo)).toContain(selector);
+  });
+
+  it("refuses a resolution in the root manifest before install", () => {
+    const repo = structuredClone(repository);
+    required(repo.manifests[root]).resolutions = { payload: version };
+    expect(inspectPayloadCohort(repo).problems).toEqual([
+      expect.stringContaining("resolutions"),
+    ]);
+    expect(problemsWhenWriting(repo)).toContain("payload");
+  });
+
+  it("refuses a nested override", () => {
+    const repo = structuredClone(repository);
+    required(repo.manifests[root]?.overrides).parent = {
+      child: { payload: version },
+    };
+
+    expect(problemsWhenWriting(repo)).toContain("overrides parent");
+  });
+
+  it.each(["@foo/payload", "payload-tools", "foo>@foo/payload"])(
+    "leaves the unrelated override %s alone",
+    (selector) => {
+      const repo = structuredClone(repository);
+      required(repo.manifests[root]?.overrides)[selector] = version;
+      expect(inspectPayloadCohort(repo).problems).toEqual([]);
+    },
+  );
+
   it("rejects a patch for a different version", () => {
     const repo = structuredClone(repository);
     required(repo.manifests[root]?.patchedDependencies)[

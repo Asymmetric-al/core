@@ -30,6 +30,7 @@ const manifest = z.object({
   peerDependencies: pins.optional(),
   optionalDependencies: pins.optional(),
   overrides: object.optional(),
+  resolutions: object.optional(),
   patchedDependencies: pins.optional(),
   engines: pins.optional(),
   packageManager: z.string().optional(),
@@ -150,7 +151,9 @@ function dependencies(source) {
 function override(values) {
   return Object.entries(values ?? {}).find(
     ([key, value]) =>
-      SELECTOR.test(key) ||
+      key
+        .match(/@[^/>]+\/[^/>]+|[^/>]+/gu)
+        ?.some((part) => SELECTOR.test(part.trim())) ||
       (typeof value === "string" ? ALIAS.test(value) : override(value)),
   )?.[0];
 }
@@ -162,6 +165,12 @@ function pinProblem({ manifests, lock }, version) {
 
   if (!version.startsWith("4.")) {
     return `${ADMIN} requires Payload major 4, replace ${version}.`;
+  }
+
+  const resolution = override(manifests["package.json"].resolutions);
+
+  if (resolution) {
+    return `Remove ${resolution} from the root package.json resolutions.`;
   }
 
   const sources = { ...manifests, ...lock.workspaces, "bun.lock": lock };
