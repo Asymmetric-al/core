@@ -15,16 +15,19 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { giveImportRights } from "../issue-2543/import-rights";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asServiceWithin, LEDGER } from "../issue-2547/database-world";
 import { drain } from "../issue-2547/harness";
 import type { Answer } from "../issue-2547/harness";
+import type { Arguments } from "../issue-2552/harness";
 import {
   readImport,
   saved,
   stage,
   startCheck,
   target,
+  toColumns,
   toReview,
   turnOn,
 } from "../issue-2557/harness";
@@ -34,6 +37,7 @@ import {
   assignmentOf,
   callAs,
   committedRows,
+  FOLLOWED_IMPORT,
   inOrder,
   realWorld,
   removeWorld,
@@ -41,7 +45,7 @@ import {
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
 import { fileOf, knownPeople } from "../issue-2561/people";
 import type { KindName } from "../issue-2561/people";
-import { describeConfirm } from "./confirm-scenarios";
+import { callerAfter, describeConfirm } from "./confirm-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const IMPORTS = "public.imports_migration_imports";
@@ -50,6 +54,25 @@ const DECISIONS = "public.imports_migration_plan_decisions";
 const CHANGED = { data: { outcome: "changed_elsewhere" } };
 const RECORDED = { data: { outcome: "recorded" } };
 const OUT_OF_DATE = { data: { outcome: "check_out_of_date" } };
+
+const VIEW_AND_RUN = ["imports.view", "imports.run"] as const;
+
+const WITHHELD = {
+  acting_profile_id: null,
+  checking_profile_id: null,
+  file_bytes: null,
+  file_id: null,
+  file_name: null,
+  file_type: null,
+  mapping_version: null,
+};
+
+const REPLIED = [...FOLLOWED_IMPORT, ...Object.keys(WITHHELD)].sort();
+
+const importIn = (answer: Answer) =>
+  z
+    .object({ data: z.object({ import: z.record(z.string(), z.json()) }) })
+    .parse(answer).data.import;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2571: the migrate job supplies the admin database URL",
@@ -100,7 +123,12 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
     await Promise.all([db.end(), first.end(), second.end()]);
   });
 
-  describeConfirm("the shared scenarios", makeWorld);
+  describeConfirm("the shared scenarios", makeWorld, async (world) => {
+    await giveImportRights(db, world.assignmentOf(world.A).userId, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+  });
 
   const reviewed = async (kinds: readonly KindName[]) => {
     const world = await makeWorld();
@@ -111,6 +139,284 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
 
     return { world, s, id, revision, member: world.staffOf(world.A) };
   };
+
+  it("View and Run without Prepare receives only check facts", async () => {
+    const { world, id, member } = await reviewed(["Fresh"]);
+    await giveImportRights(db, member.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    const who = { staffOf: world.A };
+    const targetImport = { p_tenant_id: world.A, p_import_id: id };
+    const summary = await world.backend(who, "read_data_import", targetImport);
+
+    const file = await world.backend(
+      who,
+      "read_data_import_file",
+      targetImport,
+    );
+
+    const plan = await world.backend(who, "read_data_import_plan", {
+      ...targetImport,
+      p_plan_revision: 1,
+    });
+
+    for (const detail of [summary, file, plan]) {
+      expect(detail).toMatchObject({ data: { outcome: "found" } });
+      expect(JSON.stringify(detail)).not.toMatch(
+        /people of may|Shoe size|First name|Reyes|Fresh2x|file.example.org|"header"|"examples"/,
+      );
+    }
+  });
+
+  const askAs = async (member: Member, name: string, args: Arguments) => {
+    await db.query("begin");
+
+    const answer = await callAs(db, member, name, {
+      p_tenant_id: member.tenant,
+      ...args,
+    });
+
+    await db.query("commit");
+
+    return answer;
+  };
+
+  const addRunner = async (
+    tenant: string,
+    rights: Parameters<typeof giveImportRights>[3] = VIEW_AND_RUN,
+  ) => {
+    const member = await addMember(db, tenant);
+    await giveImportRights(db, member.user, tenant, rights);
+
+    return member;
+  };
+
+  it("answers Confirm and End without Prepare with the fields of a follower only", async () => {
+    const { world, id, member, revision } = await reviewed(["Fresh"]);
+    await giveImportRights(db, member.user, world.A, VIEW_AND_RUN);
+    const colleague = await addRunner(world.A);
+    const runOnly = await addRunner(world.A, ["imports.run"]);
+    const manager = await addMember(db, world.A, { admin: true });
+    const personId = world.personOf(world.A);
+    const anyText: unknown = expect.any(String);
+
+    const press = (operationId: string = randomUUID()) => ({
+      p_operation_id: operationId,
+      p_import_id: id,
+      p_plan_revision: 1,
+      p_expected_revision: revision,
+      p_may_wait: true,
+      p_left_out_fields: [],
+    });
+
+    const pressed = press();
+
+    for (const [who, args, outcome] of [
+      [member, pressed, "recorded"],
+      [member, pressed, "existing"],
+      [colleague, press(), "existing"],
+      [runOnly, press(), "existing"],
+    ] as const) {
+      const answer = await askAs(who, "confirm_data_import", args);
+      expect(answer).toMatchObject({
+        data: { outcome, request_id: anyText },
+      });
+      expect.soft(Object.keys(importIn(answer)).sort()).toEqual(REPLIED);
+      expect.soft(importIn(answer)).toMatchObject({
+        ...WITHHELD,
+        acting_profile_id: personId,
+      });
+    }
+
+    const full = importIn(await askAs(manager, "confirm_data_import", press()));
+    expect(full).toMatchObject({
+      confirmed_by: member.user,
+      created_by: member.user,
+      file_name: "people of may.csv",
+    });
+
+    await db.query(
+      `update ${LEDGER} set status = 'dispatched' where subject_id = $1 and subject_type = 'import'`,
+      [id],
+    );
+    const sent = await askAs(colleague, "confirm_data_import", press());
+    expect(sent).toMatchObject({
+      data: { outcome: "existing", request_id: null },
+    });
+    expect.soft(importIn(sent)).toMatchObject(WITHHELD);
+
+    const end = {
+      p_operation_id: randomUUID(),
+      p_import_id: id,
+      p_wish: "stop",
+    };
+
+    for (const [who, args, outcome] of [
+      [runOnly, end, "recorded"],
+      [runOnly, end, "existing"],
+      [colleague, { ...end, p_operation_id: randomUUID() }, "existing"],
+    ] as const) {
+      const answer = await askAs(who, "end_data_import", args);
+      expect(answer).toMatchObject({ data: { outcome } });
+      expect.soft(Object.keys(importIn(answer)).sort()).toEqual(REPLIED);
+      expect.soft(importIn(answer)).toMatchObject(WITHHELD);
+    }
+  });
+
+  it("gives the facts of the check to View and Run only while a plan waits for Confirm", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    knownPeople(s);
+    const runner = await addRunner(world.A);
+    const mapped = await toColumns(s, fileOf(["Fresh"]), 1);
+
+    const facts = async (id: string) => {
+      const wanted = { p_import_id: id };
+      const summary = await askAs(runner, "read_data_import", wanted);
+      const file = await askAs(runner, "read_data_import_file", wanted);
+
+      return z
+        .object({
+          mapping: z.json(),
+          import: z.record(z.string(), z.json()),
+          file: z.record(z.string(), z.json()),
+        })
+        .transform(({ import: record, ...rest }) => ({
+          ...rest,
+          keys: Object.keys(record).sort(),
+        }))
+        .parse({
+          ...z.object({ data: z.looseObject({}) }).parse(summary).data,
+          file: z.object({ data: z.object({ file: z.json() }) }).parse(file)
+            .data.file,
+        });
+    };
+
+    const anyText: unknown = expect.any(String);
+    const anyNumber: unknown = expect.any(Number);
+
+    const closed = {
+      mapping: null,
+      keys: FOLLOWED_IMPORT,
+      file: { state: "clean", row_count: anyNumber },
+    };
+
+    expect.soft(await facts(mapped.id)).toEqual(closed);
+
+    const { id, revision } = await toReview(s, fileOf(["Fresh"]), 1);
+    const open = await facts(id);
+
+    expect(open.keys).toEqual(
+      [...FOLLOWED_IMPORT, "file_id", "file_type", "mapping_version"].sort(),
+    );
+    expect(open.file).toMatchObject({
+      state: "clean",
+      file_sha256: anyText,
+      samples: null,
+      sheets: null,
+    });
+    expect(
+      z
+        .strictObject({
+          confirmed: z.literal(true),
+          columns: z
+            .array(z.strictObject({ field: z.string().nullable() }))
+            .min(1),
+        })
+        .safeParse(open.mapping).success,
+    ).toBe(true);
+
+    await expect(
+      askAs(runner, "confirm_data_import", {
+        p_operation_id: randomUUID(),
+        p_import_id: id,
+        p_plan_revision: 1,
+        p_expected_revision: revision,
+        p_may_wait: true,
+        p_left_out_fields: [],
+      }),
+    ).resolves.toMatchObject(RECORDED);
+    expect.soft(await facts(id)).toEqual(closed);
+  });
+
+  it("says that the plan changed when a colleague checks again between two reads", async () => {
+    const { world, s, id, member, revision } = await reviewed(["Fresh"]);
+    const manager = await addMember(db, world.A, { admin: true });
+    s.take("imports.prepare");
+    await giveImportRights(db, member.user, world.A, VIEW_AND_RUN);
+
+    const checkAgain = async () => {
+      await expect(
+        askAs(manager, "request_data_import_plan", {
+          p_operation_id: randomUUID(),
+          p_import_id: id,
+          p_expected_revision: revision,
+        }),
+      ).resolves.toMatchObject(RECORDED);
+    };
+
+    await expect(
+      s.commands.confirm(callerAfter(s, "read_data_import_file", checkAgain), {
+        operationId: randomUUID(),
+        importId: id,
+        planRevision: 1,
+        expectedRevision: revision,
+      }),
+    ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
+  });
+
+  it("lists the fields left out at Confirm to the person who agreed to them, and to nobody else without Prepare", async () => {
+    const { world, id, member, revision } = await reviewed(["Fresh"]);
+    await giveImportRights(db, member.user, world.A, VIEW_AND_RUN);
+    const colleague = await addRunner(world.A);
+    const agreed = { field_key: "email", reason_code: "confirmer_cannot_edit" };
+
+    await expect(
+      askAs(member, "confirm_data_import", {
+        p_operation_id: randomUUID(),
+        p_import_id: id,
+        p_plan_revision: 1,
+        p_expected_revision: revision,
+        p_may_wait: true,
+        p_left_out_fields: ["email"],
+      }),
+    ).resolves.toMatchObject(RECORDED);
+    await db.query(
+      `insert into public.imports_migration_left_out_fields
+         (tenant_id, environment, import_id, field_key, reason_code, first_row, retention_class)
+       values ($1, 'preview', $2, 'last_name', 'right_ended', 2, 'run_evidence')`,
+      [world.A, id],
+    );
+
+    const listed = async (who: Member) =>
+      z
+        .object({
+          data: z.object({
+            left_out_fields: z.array(z.record(z.string(), z.json())),
+          }),
+        })
+        .parse(await askAs(who, "read_data_import", { p_import_id: id })).data
+        .left_out_fields;
+
+    expect.soft(await listed(member)).toEqual([{ ...agreed, first_row: null }]);
+    await expect(listed(colleague)).resolves.toEqual([]);
+
+    for (const [who, rights] of [
+      [member, ["imports.view"]],
+      [colleague, ["imports.view"]],
+    ] as const) {
+      await giveImportRights(db, who.user, world.A, rights);
+      await expect(listed(who)).resolves.toEqual([]);
+    }
+
+    await giveImportRights(db, colleague.user, world.A, ["imports.prepare"]);
+    await expect(listed(colleague)).resolves.toMatchObject([
+      agreed,
+      { field_key: "last_name", reason_code: "right_ended", first_row: 2 },
+    ]);
+  });
 
   const confirm =
     (member: Member, id: string, revision: number, plan = 1): Step =>

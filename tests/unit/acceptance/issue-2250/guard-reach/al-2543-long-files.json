@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2543 lets the import page and list report the same status when a file read stops. Only tenant_guard may call this postgres-owned invoker. It reads the upload and dispatch state under the guard's existing permissions."
+  ],
+  "entries": [
+    "tenant_guard.shown_import_status(public.imports_migration_imports) EXECUTE"
+  ]
+}

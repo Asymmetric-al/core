@@ -516,7 +516,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }));
 
-      it("(B2) a linked donor reads neither where its address came from nor its revision: public.donors has no such columns and the private table is closed to it; its own row still reads, and the claim that linked it read the proof through its matchers", () =>
+      it("(B2) a linked donor reads neither where its address came from nor its revision: public.donors has no such columns and gives it no row (AL-2671), and the private table is closed to it; its own record still reads through donor_own_record, and the claim that linked it read the proof through its matchers", () =>
         savepoint(async () => {
           await login("L");
           await giverDonor("dL", "TA", mail("L"));
@@ -544,9 +544,14 @@ describe.skipIf(!ADMIN_URL)(
               sql,
             );
 
-          const row = await asDonor(
-            `select * from public.donors where id = '${id.dL}'`,
+          const direct = await asDonor(
+            `select id from public.donors where id = '${id.dL}'`,
           );
+
+          expect(direct.code, direct.message).toBeNull();
+          expect(direct.rows).toEqual([]);
+
+          const row = await asDonor("select * from public.donor_own_record()");
 
           expect(row.code, row.message).toBeNull();
           expect(row.rows.map((r) => r.id)).toEqual([id.dL]);

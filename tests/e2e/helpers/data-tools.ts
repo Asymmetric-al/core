@@ -68,6 +68,7 @@ export async function setScenario(
     switches: await switchesWith(["people_import"]),
     failImportRead: false,
     startedImport: null,
+    streamedStatus: null,
     ...changes,
   };
 

@@ -121,7 +121,7 @@ function requireAccepted<Answer extends Refusable>(
     throw refusal(
       answer.code,
       present && { ...present },
-      "maxRows" in answer ? answer.maxRows : undefined,
+      "rowLimit" in answer ? answer.rowLimit : undefined,
     );
   }
 }
@@ -338,6 +338,7 @@ function shownImport(
       prepared === undefined
         ? null
         : {
+            maySeeFileName: prepared.maySeeFileName && !hidden,
             file: shownFile(prepared, hidden),
             mapping: shownMapping(prepared, hidden),
             fields: prepared.fields.map((field) => ({
@@ -496,12 +497,12 @@ export function createImportHandlers({
     },
 
     async view(asked: ReviewRequest): Promise<NextResponse> {
-      const view = await queries.readImport(asked, foundImport(asked.request));
+      const importId = foundImport(asked.request);
+      const hidden = await hidesValues(asked.request, asked.subject);
+      const view = await queries.readImport(asked, importId, { hidden });
       requireAccepted(view);
 
-      return answerWith(
-        shownImport(view, await hidesValues(asked.request, asked.subject)),
-      );
+      return answerWith(shownImport(view, hidden));
     },
 
     async startUpload(asked: ImportRequest): Promise<NextResponse> {

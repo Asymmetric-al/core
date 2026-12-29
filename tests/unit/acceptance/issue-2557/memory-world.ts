@@ -205,9 +205,69 @@ interface Row extends PlannedImport {
   readonly started_at: string | null;
   readonly finished_at: string | null;
   readonly handed_out_to: number;
+  readonly no_result_count: number;
+  readonly partly_saved_count: number;
   readonly look_up_requested: boolean;
   readonly part_saved: boolean;
 }
+
+const savedPart = (stored: Stored) =>
+  [...stored.outcomes.values()].some(
+    ({ outcome, reason_code: reason }) =>
+      outcome === "not_filled_in" &&
+      (reason === "restriction_partly_saved" || reason === "row_unfinished"),
+  );
+
+const summaryOf = (stored: Stored) => {
+  const { row } = stored;
+
+  const open =
+    (row.new_count ?? 0) +
+    (row.update_count ?? 0) -
+    row.written_count -
+    row.not_written_count -
+    row.filled_in_count -
+    row.not_filled_in_count -
+    row.kept_outcome_count;
+
+  const finished = row.finished_at !== null;
+
+  const saved =
+    row.part_saved ||
+    savedPart(stored) ||
+    row.written_count + row.filled_in_count + row.kept_saved_count > 0;
+
+  return {
+    finished_at: row.finished_at,
+    reversal_deadline:
+      row.finished_at && saved
+        ? new Date(Date.parse(row.finished_at) + 30 * 86_400_000).toISOString()
+        : null,
+    outcomes:
+      row.confirmed_at === null
+        ? null
+        : {
+            added: row.written_count,
+            not_added: row.not_written_count,
+            filled_in: row.filled_in_count,
+            not_filled_in: row.not_filled_in_count,
+            kept:
+              (row.kept_count ?? 0) -
+              (row.update_count ?? 0) +
+              (row.fill_in_count ?? 0) +
+              row.kept_outcome_count,
+            left_out: row.left_out_count ?? 0,
+            no_change: row.no_change_count ?? 0,
+            held: row.held_count ?? 0,
+            waiting: finished ? 0 : open,
+            partly_saved: row.partly_saved_count,
+            no_result: row.no_result_count,
+            not_reached: finished
+              ? open - row.partly_saved_count - row.no_result_count
+              : 0,
+          },
+  };
+};
 
 interface Stored extends Reviewed {
   failedStartToken?: number;
@@ -482,7 +542,7 @@ export function memoryWorld(
     );
   };
 
-  const hasUnknownRows = async ({
+  const unknownCount = async ({
     row,
     plans,
     outcomes,
@@ -491,15 +551,18 @@ export function memoryWorld(
     const size = (await chunkSizeOf(row.id)) ?? 0;
     const planned = plans.get(row.plan_revision ?? 0)?.rows.values() ?? [];
 
-    return [...planned].some(
+    return [...planned].filter(
       (staged) =>
         isToWrite(staged) &&
         !omittedRows.has(staged.content.ordinal) &&
         staged.position <= row.handed_out_to &&
         staged.position > row.handed_out_to - size &&
         !outcomes.has(staged.content.ordinal),
-    );
+    ).length;
   };
+
+  const hasUnknownRows = async (stored: Stored) =>
+    (await unknownCount(stored)) > 0;
 
   const oldestWaiting = (tenant: string) =>
     turns.find(
@@ -629,16 +692,9 @@ export function memoryWorld(
     stored: Stored,
     code: string | null = stored.row.importing_stopped,
     handedOutTo = stored.row.handed_out_to,
-    wrotePart = false,
+    { unsureRows = 0, partRows = 0 } = {},
   ) => {
-    const partSaved =
-      wrotePart ||
-      [...stored.outcomes.values()].some(
-        ({ outcome, reason_code: reason }) =>
-          outcome === "not_filled_in" &&
-          (reason === "restriction_partly_saved" ||
-            reason === "row_unfinished"),
-      );
+    const partSaved = partRows > 0 || savedPart(stored);
 
     stored.row = {
       ...stored.row,
@@ -646,6 +702,8 @@ export function memoryWorld(
       part_saved: partSaved,
       importing_stopped: code,
       handed_out_to: handedOutTo,
+      no_result_count: unsureRows,
+      partly_saved_count: partRows,
       finished_at: new Date().toISOString(),
       revision: stored.row.revision + 1,
     };
@@ -758,7 +816,8 @@ export function memoryWorld(
       return undefined;
     }
 
-    const isUnknown = await hasUnknownRows(stored);
+    const unsureRows = await unknownCount(stored);
+    const isUnknown = unsureRows > 0;
 
     if (isUnknown && !row.look_up_requested) {
       beginStop(stored, row.importing_stopped ?? "repeated_failure");
@@ -769,7 +828,12 @@ export function memoryWorld(
     const other =
       row.status === "importing" ? "repeated_failure" : row.importing_stopped;
 
-    return await endImport(stored, isUnknown ? "write_not_confirmed" : other);
+    return await endImport(
+      stored,
+      isUnknown ? "write_not_confirmed" : other,
+      undefined,
+      { unsureRows },
+    );
   };
 
   const closeGivenUp = async (
@@ -1791,9 +1855,19 @@ export function memoryWorld(
     if (name === "settle_import_stop") {
       if (isStopping) {
         const isSure = z.boolean().parse(args.p_is_sure);
-        const isUnknown = await hasUnknownRows(stored);
+        const unsureRows = whole.parse(args.p_unsure_rows);
+        const partRows = whole.parse(args.p_part_rows);
+        const openRows = await unknownCount(stored);
+        const isUnknown = openRows > 0;
+        const counted = unsureRows + partRows;
 
-        if (isSure && isUnknown && stored.row.handed_out_to !== from + size) {
+        if (
+          (isSure && isUnknown && stored.row.handed_out_to !== from + size) ||
+          unsureRows < 0 ||
+          partRows < 0 ||
+          counted > openRows ||
+          (isSure ? unsureRows > 0 : counted === 0)
+        ) {
           return { code: "22023", message: "refused" };
         }
 
@@ -1801,7 +1875,7 @@ export function memoryWorld(
           stored,
           isUnknown && !isSure ? "write_not_confirmed" : undefined,
           isUnknown && isSure ? from : undefined,
-          z.boolean().parse(args.p_wrote_part),
+          { unsureRows, partRows },
         );
       }
 
@@ -2242,7 +2316,27 @@ export function memoryWorld(
     });
   };
 
-  const read = (name: string, args: Arguments, stored: Stored): Json => {
+  const shownStatus = async ({ row }: Stored) => {
+    if (
+      row.plan_revision !== null ||
+      !["checking_file", "ready_to_review"].includes(row.status)
+    ) {
+      return row.status;
+    }
+
+    const isChecking =
+      row.checking_revision !== null && row.checking_stopped === null;
+
+    return !isChecking && (await files.isEnded(row.file_id))
+      ? "draft"
+      : "checking_file";
+  };
+
+  const read = async (
+    name: string,
+    args: Arguments,
+    stored: Stored,
+  ): Promise<Json> => {
     const { row, mappings, plans } = stored;
 
     if (name === "read_data_import") {
@@ -2258,6 +2352,9 @@ export function memoryWorld(
       return {
         outcome: "found",
         import: { ...row },
+        ...summaryOf(stored),
+        started_by_name: "Grace Field",
+        shown_status: await shownStatus(stored),
         time_zone: "Asia/Bangkok",
         stopped_for:
           row.importing_stopped === "authority_lost" ? "Grace Field" : null,
@@ -2316,6 +2413,34 @@ export function memoryWorld(
     const tenant = text.parse(args.p_tenant_id);
     const operation = text.safeParse(args.p_operation_id).data ?? "";
 
+    if (name === "read_data_imports") {
+      const listed = [...imports.values()].filter(
+        ({ row }) => row.tenant_id === tenant,
+      );
+
+      return {
+        outcome: "found",
+        tenant_id: tenant,
+        time_zone: "Asia/Bangkok",
+        any: listed.length > 0,
+        total: listed.length,
+        page: 1,
+        kinds: ["people_import"],
+        statuses: [],
+        people: [],
+        imports: listed.map((entry) => ({
+          id: entry.row.id,
+          kind: entry.row.kind,
+          name: entry.row.name,
+          status: entry.row.status,
+          started_by_name: null,
+          created_at: "2026-11-04T03:42:00Z",
+          row_count: entry.row.row_count,
+          ...summaryOf(entry),
+        })),
+      };
+    }
+
     if (name === "start_data_import") {
       const kind = text.parse(args.p_kind);
 
@@ -2357,6 +2482,8 @@ export function memoryWorld(
           started_at: null,
           finished_at: null,
           handed_out_to: 0,
+          no_result_count: 0,
+          partly_saved_count: 0,
           look_up_requested: false,
           part_saved: false,
         },
@@ -2458,7 +2585,7 @@ export function memoryWorld(
     }
 
     if (name.startsWith("read_")) {
-      return read(name, args, stored);
+      return await read(name, args, stored);
     }
 
     if (name === "end_data_import") {

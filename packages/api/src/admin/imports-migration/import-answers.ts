@@ -208,6 +208,8 @@ const fileSchema = z.object({
 export type FileAnswer = z.output<typeof fileSchema>;
 
 export const importAnswer = z.object({
+  startedBy: z.string(),
+  followOnly: z.boolean(),
   id: z.guid(),
   hidden: z.boolean(),
   name: z.string().nullable(),
@@ -251,6 +253,11 @@ export const importAnswer = z.object({
   notWritten: z.array(z.object({ field: z.string(), happened: z.string() })),
   cannotConfirm: adviceSchema.nullable(),
   confirmNote: z.string().nullable(),
+  summary: z
+    .array(z.object({ code: z.string(), label: z.string(), count }))
+    .optional(),
+  finishedAt: z.string().nullable().optional(),
+  reversalDeadline: z.string().nullable().optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -285,6 +292,7 @@ export const importAnswer = z.object({
     .nullable(),
   prepared: z
     .object({
+      maySeeFileName: z.boolean().optional(),
       file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
       fields: z.array(

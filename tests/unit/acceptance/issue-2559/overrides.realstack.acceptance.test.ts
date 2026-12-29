@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { giveImportRights } from "../issue-2543/import-rights";
 import {
   checkRows,
   saved,
@@ -188,6 +189,81 @@ describe.skipIf(!ADMIN_URL)("#2559 overrides on a real database", () => {
       reason: REASON,
       yours: true,
     });
+  });
+
+  it("shows only the time and authorship of an override to a colleague who can confirm", async () => {
+    const { world, s } = await staged();
+    const record = await columnsOf(s, DOUBTFUL);
+    const confirmed = saved(await confirmWith(s, record, overridden()));
+    await checkRows(s, target(confirmed));
+    const override = await overrideOf(record.id, 2);
+
+    await giveImportRights(db, world.staffOf(world.A).user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    s.take("imports.prepare");
+    await expect(
+      s.queries.readImport(s.caller(), record.id),
+    ).resolves.toMatchObject({
+      overrides: [
+        {
+          column: 7,
+          header: null,
+          reason: null,
+          yours: true,
+          at: override?.at,
+        },
+      ],
+    });
+
+    await s.handToColleague();
+    s.take("imports.prepare");
+    const member = world.staffOf(world.A);
+    await giveImportRights(db, member.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+
+    const read = async () =>
+      await callAs(db, member, "read_data_import", {
+        p_import_id: record.id,
+        p_tenant_id: world.A,
+      });
+
+    const raw = await read();
+
+    const columns = z
+      .object({
+        data: z.object({ mapping: z.object({ columns: z.array(z.json()) }) }),
+      })
+      .parse(raw).data.mapping.columns;
+
+    expect.soft(columns[6]).toEqual({
+      field: "reference",
+      override: { column: 7, yours: false, at: override?.at },
+    });
+    expect(JSON.stringify(raw)).not.toContain(REASON);
+    await expect
+      .soft(s.queries.readImport(s.caller(), record.id))
+      .resolves.toMatchObject({
+        overrides: [
+          {
+            column: 7,
+            header: null,
+            reason: null,
+            yours: false,
+            at: override?.at,
+          },
+        ],
+      });
+
+    s.take("imports.run");
+    await giveImportRights(db, member.user, world.A, ["imports.view"]);
+    await expect(read()).resolves.toMatchObject({ data: { mapping: null } });
+    await expect(
+      s.queries.readImport(s.caller(), record.id),
+    ).resolves.toMatchObject({ followOnly: true, overrides: [] });
   });
 
   it("puts no other author and no other time in the record, also for a prepared call", async () => {

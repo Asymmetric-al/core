@@ -122,6 +122,10 @@ export function describeImports(
 
       const draft = await start(s);
 
+      const runner = stage(world, ["imports.view", "imports.run"]);
+      await expect(
+        runner.queries.readImport(caller(), draft.id),
+      ).resolves.toMatchObject({ followOnly: false, confirm: undefined });
       expect(draft).toMatchObject({ kind: "people_import", status: "draft" });
       expect(draft.name).toMatch(
         /^People import, \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/,
@@ -774,6 +778,59 @@ export function describeImports(
       await expect(
         createImportQueries(live).offeredKinds(s.caller()),
       ).resolves.toEqual([]);
+    });
+
+    it("follows a colleague's import without file values or preparation actions", async () => {
+      const s = stage(world);
+      const { id } = await toReview(s);
+      await world.endAssignment(world.A);
+      await s.handToColleague();
+
+      const read = async () => await s.queries.readImport(s.caller(), id);
+
+      const viewer = await stage(world, ["imports.view"]).queries.readImport(
+        s.caller(),
+        id,
+      );
+
+      expect(
+        viewer.outcome === "found" ? viewer.startedBy : undefined,
+      ).toBeTypeOf("string");
+      expect(viewer).toMatchObject({
+        followOnly: true,
+        prepared: undefined,
+        status: { code: "ready_to_review" },
+        plan: { rows: 3 },
+        confirm: undefined,
+        overrides: [],
+        leftOut: [],
+      });
+      expect(JSON.stringify(viewer)).not.toMatch(
+        /people of may|Shoe size|Reyes|ana@example/,
+      );
+      await expect(read()).resolves.toMatchObject({
+        followOnly: false,
+        prepared: { fileName: null },
+      });
+
+      for (const level of ["manage", "admin"] as const) {
+        const grant = s.permissions.grantLevel(world.personOf(world.A), level, {
+          tenantId: world.A,
+        });
+
+        await expect(read()).resolves.toMatchObject({
+          followOnly: false,
+          prepared: { fileName: "people of may.csv" },
+        });
+        grant.revoke();
+      }
+
+      s.take("imports.run");
+      s.take("imports.view");
+      await expect(read()).resolves.toMatchObject({
+        followOnly: false,
+        prepared: { fileName: null },
+      });
     });
   });
 }

@@ -13,6 +13,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -21,9 +22,14 @@ import {
 } from "@testing-library/react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { StrictMode, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
+import {
+  OpeningPage,
+  OpeningStatus,
+} from "../../../../apps/admin/features/data-tools/components/opening-page";
 import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
 import { createAdminAccess } from "../../../../apps/admin/lib/admin-access";
 import { DATA_TOOLS_DESTINATION } from "../../../../packages/config/data-tools";
@@ -123,6 +129,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+
+  for (const region of document.querySelectorAll("[data-ui-sdk-announcer]")) {
+    region.remove();
+  }
+
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
 });
@@ -133,6 +144,95 @@ const names = (root: HTMLElement) =>
     .map((link) => link.textContent);
 
 describe("#2556 the entry in Mission Control", () => {
+  it("names Data Tools while the page is opening, before an import is known", () => {
+    render(<OpeningPage />);
+
+    expect(
+      screen.getByRole("status", { name: "Loading Data Tools…" }),
+    ).toBeTruthy();
+  });
+
+  it.each([350, 450, 550])(
+    "stays quiet when Suspense reveals the page at %i ms",
+    async (delay) => {
+      vi.useFakeTimers();
+
+      try {
+        const page = Promise.withResolvers<string>();
+
+        await act(async () => {
+          render(
+            <Suspense fallback={<OpeningPage />}>{page.promise}</Suspense>,
+            {
+              wrapper: OpeningStatus,
+            },
+          );
+        });
+
+        expect(
+          screen.getByRole("status", { name: "Loading Data Tools…" }),
+        ).toBeTruthy();
+        await vi.advanceTimersByTimeAsync(delay);
+        await act(async () => {
+          page.resolve("Ready");
+          await page.promise;
+        });
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(screen.getByText("Ready")).toBeTruthy();
+        expect(screen.getByRole("status").textContent).toBe("");
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("announces once across consecutive fallbacks and again on a later visit", async () => {
+    vi.useFakeTimers();
+    const spoken: string[] = [];
+    const region = () => screen.getByRole("status", { name: "" });
+
+    const observer = new MutationObserver(() => {
+      const text = region().textContent;
+
+      if (text) {
+        spoken.push(text);
+      }
+    });
+
+    try {
+      const view = render(<OpeningPage key="layout" />, {
+        wrapper: ({ children }) => (
+          <StrictMode>
+            <OpeningStatus>{children}</OpeningStatus>
+          </StrictMode>
+        ),
+      });
+
+      const live = region();
+
+      expect(live.getAttribute("aria-live")).toBe("polite");
+      expect(live.textContent).toBe("");
+      observer.observe(live, { childList: true });
+      await vi.advanceTimersByTimeAsync(700);
+      view.rerender(<OpeningPage key="page" />);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(region()).toBe(live);
+      expect(spoken).toEqual(["Loading Data Tools…"]);
+
+      view.rerender(<p>Ready</p>);
+      expect(live.textContent).toBe("");
+      await vi.advanceTimersByTimeAsync(2000);
+      view.rerender(<OpeningPage key="next" />);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(spoken).toEqual(["Loading Data Tools…", "Loading Data Tools…"]);
+    } finally {
+      observer.disconnect();
+      vi.useRealTimers();
+    }
+  });
+
   it("puts one entry right after Admin in System, with no pages under it", () => {
     mountShell([DATA_TOOLS_DESTINATION]);
 

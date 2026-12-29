@@ -477,6 +477,8 @@ export const FILE_WORDS = {
   formulasNextStep:
     "To import the results, copy the column in Excel and paste it as values.",
   hiddenName: "File name hidden",
+  showFullName: "Show full file name",
+  shortenName: "Shorten file name",
   checking: "We're checking your file. This page will show it soon.",
   nameRow: "Which row names your columns?",
   nameRowNote: "Rows above it are left out. Long numbers are hidden here.",
@@ -780,6 +782,9 @@ export const DUPLICATE_UNFINISHED =
 export const FILING_WORDS =
   "The list of possible duplicates isn't finished yet. The people you added stay added.";
 
+export const reversalUntil = (deadline: string) =>
+  `You can reverse this import until ${deadline}.`;
+
 export const RESULT_WORDS = {
   progress: "Progress",
   results: "Results",
@@ -789,13 +794,29 @@ export const RESULT_WORDS = {
   notFilledIn: "Not filled in",
   waiting: "Still to do",
   notReached: "Not reached",
+  partlySaved: "Partly saved",
   noResult: "No result",
   others: "Rows this import didn't add",
+  othersWithUpdates: "Rows this import didn't add or change",
   showEach: "Show each row",
   hideEach: "Hide the rows",
+  nothingLeft: "Nothing needs your attention.",
+  someRows: "Some rows weren't added or changed. See the results below.",
+  seeResults: "See the results below.",
+  lookAgain: "Look again",
+  duplicatesListed: "The list of possible duplicates is finished.",
 } as const;
 
+export const ENDED_TITLES = {
+  done: "This import is finished.",
+  needs_attention: "This import needs attention.",
+  stopped: "This import was stopped.",
+  failed: "This import couldn't be finished.",
+} as const satisfies Partial<Record<ImportStatus, string>>;
+
 export const PAGE_WORDS = {
+  followOnly:
+    "You can follow this import. Preparing and confirming need Data Tools Manage access.",
   hiddenName: "Import name hidden",
   hiddenValues: "Values hidden",
   loading: "Loading this import…",
@@ -1075,6 +1096,9 @@ export const notOpenRows = (group: ReviewGroup, count: number): string => {
 
 const rowsIn = (count: number): string =>
   `${whole(count)} ${count === 1 ? "row" : "rows"}`;
+
+export const savingRows = (done: number, rows: number): string =>
+  `Saving ${whole(done)} of ${rowsIn(rows)}`;
 
 const cellsCounted = (count: number): string =>
   `${whole(count)} ${count === 1 ? "cell" : "cells"}`;

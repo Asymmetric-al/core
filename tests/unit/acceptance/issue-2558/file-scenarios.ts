@@ -75,7 +75,7 @@ async function* broken(content: Uint8Array) {
   throw new Error("connection lost");
 }
 
-function smallFileStage(world: World) {
+export function smallFileStage(world: World) {
   const s = stage(world);
   const { versions } = importProfiles;
   const now = importProfiles.current("staff-import");
@@ -699,7 +699,7 @@ export function describeFileStep(
         await expect(confirmHeader(s, sent.import, 1)).resolves.toEqual({
           outcome: "refused",
           code: "rows_exceeded",
-          maxRows: 4,
+          rowLimit: 4,
         });
         expect(
           (await viewOf(s, sent.import.id)).prepared?.mapping,

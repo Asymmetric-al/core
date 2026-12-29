@@ -21,6 +21,7 @@ import { z } from "zod";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asService, call } from "../issue-2547/database-world";
 import { claimArgs, dataOf } from "../issue-2547/harness";
+import { giveImportRights } from "../issue-2543/import-rights";
 import type { Arguments } from "../issue-2552/harness";
 import { age, editing, sweeping } from "../issue-2555/sweep-world";
 import {
@@ -669,11 +670,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(finished).toMatchObject({
         outcome: "recorded",
         import: { revision: 2 },
-        upload: {
-          state: "waiting",
-          retention_class: "import_file",
-          file_name: null,
-        },
+        upload: { state: "waiting", retention_class: "import_file" },
+      });
+      await expect(rowOf(session.p_upload_id)).resolves.toMatchObject({
+        file_name: null,
       });
       await expect(importOf(importId)).resolves.toMatchObject({
         status: "checking_file",
@@ -1126,7 +1126,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("keeps the origin and the findings below each row internal", async () => {
+    it("keeps the origin, the file name and the findings below each row internal", async () => {
       const { member, importId } = await opened();
 
       const { upload } = await ask(
@@ -1139,11 +1139,13 @@ describe.skipIf(!ADMIN_URL)(
         header_reads: found,
         header_counts: counts,
         origin_import_id: origin,
+        file_name: name,
         ...told
       } = await rowOf(upload?.id);
 
       expect(origin).toBe(importId);
 
+      expect(name).toBe(startArgs(importId).p_file_name);
       expect(found).toBeNull();
       expect(counts).toBeNull();
       expect(Object.keys(upload ?? {}).toSorted()).toEqual(
@@ -1297,6 +1299,143 @@ describe.skipIf(!ADMIN_URL)(
           importId,
         ]),
       ).resolves.toBe("23514");
+    });
+
+    it("answers no command with a file name for Prepare alone, first or repeated, and keeps the name stored", async () => {
+      const { world, member: manager, importId } = await opened();
+      const preparer = await addMember(db, world.A);
+      await giveImportRights(db, preparer.user, world.A, ["imports.prepare"]);
+      const said: string[] = [];
+      const named: string[] = [];
+
+      const tell = async (
+        name: string,
+        args: Arguments,
+        times = 1,
+      ): Promise<Answer> => {
+        const answer = await ask(preparer, name, args);
+        said.push(`${name} ${answer.outcome}`);
+
+        if (JSON.stringify(answer).includes("Bangkok")) {
+          named.push(`${name} ${answer.outcome}`);
+        }
+
+        return times === 1 ? answer : await tell(name, args, times - 1);
+      };
+
+      const uploadHere = async (revision: number) => {
+        const { upload } = await tell(
+          "start_data_import_upload",
+          startArgs(importId, { p_expected_revision: revision }),
+          2,
+        );
+
+        const session = {
+          p_import_id: importId,
+          p_upload_id: upload?.id ?? "",
+        };
+
+        await tell("record_data_import_upload_part", partArgs(session, 0, 10));
+
+        return session;
+      };
+
+      const { session, request } = await finishedIn(ask, manager, importId);
+      await tell("start_data_import", {
+        p_operation_id: importId,
+        p_kind: "people_import",
+      });
+      await read(world, request);
+      await tell("confirm_data_import_file_encoding", session);
+
+      const again = await tell(
+        "request_data_import_file_read",
+        {
+          ...session,
+          p_operation_id: randomUUID(),
+          p_expected_revision: 2,
+          p_read_revision: 1,
+          p_separator: ";",
+        },
+        2,
+      );
+
+      await tell("request_data_import_file_read", {
+        ...session,
+        p_operation_id: randomUUID(),
+        p_expected_revision: 3,
+        p_read_revision: 2,
+        p_separator: null,
+      });
+      expect(again.import?.revision).toBe(3);
+
+      for (const [index, confirmed] of [false, true].entries()) {
+        await tell(
+          "record_data_import_columns",
+          {
+            p_operation_id: randomUUID(),
+            p_import_id: importId,
+            p_expected_revision: 3 + index,
+            p_header_row: 1,
+            p_separator: ";",
+            p_text_encoding: null,
+            p_columns: [],
+            p_confirmed: confirmed,
+            p_source_namespace_id: null,
+          },
+          2,
+        );
+      }
+
+      const plan = {
+        p_operation_id: randomUUID(),
+        p_import_id: importId,
+        p_expected_revision: 5,
+      };
+
+      await tell("request_data_import_plan", plan, 2);
+      await expect(
+        ask(manager, "request_data_import_plan", plan),
+      ).resolves.toMatchObject({
+        outcome: "existing",
+        import: { file_name: "People of Bangkok.csv" },
+      });
+      await expect(importOf(importId)).resolves.toMatchObject({
+        file_name: "People of Bangkok.csv",
+      });
+      await tell("cancel_data_import_upload", await uploadHere(6), 2);
+      await tell(
+        "finish_data_import_upload",
+        { ...(await uploadHere(6)), ...sealed },
+        2,
+      );
+
+      const uploaded = [
+        "start_data_import_upload recorded",
+        "start_data_import_upload existing",
+        "record_data_import_upload_part recorded",
+      ];
+
+      expect(said).toEqual([
+        "start_data_import existing",
+        "confirm_data_import_file_encoding recorded",
+        "request_data_import_file_read recorded",
+        "request_data_import_file_read existing",
+        "request_data_import_file_read recorded",
+        "record_data_import_columns recorded",
+        "record_data_import_columns existing",
+        "record_data_import_columns recorded",
+        "record_data_import_columns existing",
+        "request_data_import_plan recorded",
+        "request_data_import_plan existing",
+        ...uploaded,
+        "cancel_data_import_upload recorded",
+        "cancel_data_import_upload recorded",
+        ...uploaded,
+        "finish_data_import_upload recorded",
+        "finish_data_import_upload existing",
+      ]);
+      expect(named).toEqual([]);
     });
 
     it("asks for the encoding only when it is not certain, and forgets the samples with the answer", async () => {

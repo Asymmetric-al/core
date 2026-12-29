@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { importAnswer } from "../../../packages/api/src/admin/imports-migration/import-answers";
 import { DATA_TOOLS_KEYS } from "../../../packages/api/src/admin/imports-migration/data-tools-levels";
 
 export const SCENARIO_COOKIE = "asym_e2e_data_tools";
@@ -22,6 +23,12 @@ export const scenarioSchema = z.strictObject({
   switches: z.json(),
   failImportRead: z.boolean(),
   startedImport: z.strictObject({ id: z.guid(), name: z.string() }).nullable(),
+  streamedStatus: z
+    .strictObject({
+      status: importAnswer.shape.status,
+      progress: z.string(),
+    })
+    .nullable(),
 });
 
 export type Scenario = z.output<typeof scenarioSchema>;

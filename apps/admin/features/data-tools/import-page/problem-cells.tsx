@@ -38,8 +38,6 @@ import { Cells } from "./row-values";
 import { Notice, Problem, TryAgain } from "./parts";
 import { changeProblem, useImportChange } from "./use-import-change";
 
-import { runDetached } from "@/lib/detached";
-
 type Result = Awaited<ReturnType<typeof editRows>>;
 
 type Replace = Extract<RowEdit, { action: "replace" }>;
@@ -96,8 +94,9 @@ export function useRowEdits({
 
   const { draft, dismiss, keep } = correction;
 
-  const change = useImportChange<Result>({
+  const change = useImportChange<Result & { preview?: boolean }>({
     importId: view.id,
+    onSaved: (result) => (result.preview ? undefined : refresh()),
     onOutOfDate: refresh,
     onRowAccess,
   });
@@ -129,78 +128,68 @@ export function useRowEdits({
 
     setPreview(undefined);
     const expectedRevision = view.revision;
-    change.mutate(
-      {
-        same: JSON.stringify([expectedRevision, planRevision, request]),
-        carryOut: async (operationId) => {
-          const id = operationId(0);
+    change.mutate({
+      same: JSON.stringify([expectedRevision, planRevision, request]),
+      carryOut: async (operationId) => {
+        const id = operationId(0);
 
-          let result: Result;
+        let result: Result;
 
-          try {
-            result = await editRows(
-              {
-                importId: view.id,
-                operationId: id,
-                expectedRevision,
-              },
-              planRevision,
-              request,
-            );
-          } catch (error) {
-            if (
-              request.action === "fix" &&
-              error instanceof Error &&
-              (changedAt(error) ||
-                refusalOf(error)?.code === "changed_elsewhere")
-            ) {
-              keep(request);
-            }
-
-            throw error;
+        try {
+          result = await editRows(
+            {
+              importId: view.id,
+              operationId: id,
+              expectedRevision,
+            },
+            planRevision,
+            request,
+          );
+        } catch (error) {
+          if (
+            request.action === "fix" &&
+            error instanceof Error &&
+            (changedAt(error) || refusalOf(error)?.code === "changed_elsewhere")
+          ) {
+            keep(request);
           }
 
-          if (request.action === "replace" && request.preview) {
-            setPreview({
-              revision: expectedRevision,
-              request,
-              changed: result.changed,
-              overBudget: result.overBudget === true,
-            });
-            announce(
-              result.overBudget
-                ? tooManyToReplace(result.changed)
-                : cellsWillChange(result.changed),
-            );
+          throw error;
+        }
 
-            return result;
-          }
+        if (request.action === "replace" && request.preview) {
+          setPreview({
+            revision: expectedRevision,
+            request,
+            changed: result.changed,
+            overBudget: result.overBudget === true,
+          });
+          announce(
+            result.overBudget
+              ? tooManyToReplace(result.changed)
+              : cellsWillChange(result.changed),
+          );
 
-          dismiss();
+          return { ...result, preview: true };
+        }
 
-          const undo =
-            (request.action === "fix" || request.action === "replace") &&
-            result.operationRevision === expectedRevision + 1 &&
-            result.revision === result.operationRevision
-              ? id
-              : undefined;
+        dismiss();
 
-          const said = savedWords(request.action, result.changed);
+        const undo =
+          (request.action === "fix" || request.action === "replace") &&
+          result.operationRevision === expectedRevision + 1 &&
+          result.revision === result.operationRevision
+            ? id
+            : undefined;
 
-          setDone({ revision: result.revision, said, undo });
-          announce(said);
+        const said = savedWords(request.action, result.changed);
 
-          return result;
-        },
+        setDone({ revision: result.revision, said, undo });
+        announce(said);
+
+        return result;
       },
-      {
-        onSuccess: () => {
-          if (!(request.action === "replace" && request.preview)) {
-            runDetached(refresh());
-          }
-        },
-      },
-    );
+    });
   };
 
   const time = changedAt(change.error);
@@ -308,6 +297,7 @@ type Edits = ReturnType<typeof useRowEdits>;
 type Repair = NonNullable<ReviewRow["repairs"]>[number] & {
   row: number;
   problem: string;
+  nextStep: string;
 };
 
 function FindAndReplace({
@@ -460,6 +450,7 @@ export function ProblemGrid({
       ...repair,
       row: row.row,
       problem: row.problems[index]?.happened ?? "",
+      nextStep: row.problems[index]?.nextStep ?? "",
     })),
   );
 
@@ -493,9 +484,10 @@ export function ProblemGrid({
       editable: false,
       width: 350,
       renderCell: (cell) => (
-        <span className="block px-3 py-2 text-sm wrap-anywhere">
-          {cell.problem}
-        </span>
+        <div className="px-3 py-2 text-sm wrap-anywhere">
+          <p>{cell.problem}</p>
+          <p className="text-muted-foreground">{cell.nextStep}</p>
+        </div>
       ),
     },
     {

@@ -29,7 +29,7 @@ export const KIND_OF_ROLE: Readonly<Record<BindingRole, TargetKind>> = {
 export interface Refused {
   readonly outcome: "refused";
   readonly code: OutcomeCode;
-  readonly maxRows?: number;
+  readonly rowLimit?: number;
 }
 
 export const refuse = (code: OutcomeCode): Refused => ({

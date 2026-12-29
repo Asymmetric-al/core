@@ -90,6 +90,8 @@ const importAt = (
 ): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -781,9 +783,11 @@ describe("#2559 Hide values while somebody chooses", () => {
       "utf-8",
     );
 
-    expect(/<ImportSteps[^>]*>/.exec(source)?.[0]).toBe(
-      "<ImportSteps importId={found.id} hidden={hidden} />",
+    expect(source.match(/<ImportSteps\b/g)).toHaveLength(1);
+    expect(source).toMatch(
+      /<ImportSteps\s+importId=\{found\.id\}\s+hidden=\{hidden\}\s+streamed=\{/,
     );
+    expect(source).not.toContain("key=");
   });
 
   it("shows no value for even one request, and gives the choices back", async () => {

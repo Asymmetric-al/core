@@ -53,6 +53,8 @@ type Sources = NonNullable<ImportAnswer["prepared"]>["sources"];
 const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -500,21 +502,30 @@ describe("#2569 the possible duplicates in the results", () => {
     ).toBeNull();
 
     view = finished;
-    await pass(12_000);
+    fireEvent.click(screen.getByRole("button", { name: "Look again" }));
+    await pass();
     expect(
       screen.getByRole("link", { name: "Look at both records" }),
     ).toBeDefined();
   });
 
-  it("goes on reading a finished import until the duplicates are listed", async () => {
+  it("reads a finished import again when asked, until the duplicates are listed", async () => {
     await open({ ...finished, filing: true, notice: "Not finished yet." });
     const before = reads;
     await pass(12_000);
-    expect(reads).toBeGreaterThan(before);
+    expect(reads).toBe(before);
+
+    const lookAgain = screen.getByRole("button", { name: "Look again" });
+    fireEvent.click(lookAgain);
+    await pass();
+    expect(reads).toBe(before + 1);
+    expect(screen.getByText("Not finished yet.")).toBeDefined();
 
     view = finished;
-    await pass(12_000);
+    fireEvent.click(lookAgain);
+    await pass();
     expect(screen.queryByText("Not finished yet.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Look again" })).toBeNull();
     const after = reads;
     await pass(30_000);
     expect(reads).toBe(after);

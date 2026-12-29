@@ -247,7 +247,11 @@ function DataGridViewport<TData extends Record<string, unknown>>({
     { "--data-grid-row-height": `${rowHeight}px` };
 
   return (
-    <div ref={parentRef} className="overflow-auto" style={{ maxHeight }}>
+    <div
+      ref={parentRef}
+      className="overflow-auto scroll-px-1"
+      style={{ maxHeight }}
+    >
       <div
         className="relative"
         style={{

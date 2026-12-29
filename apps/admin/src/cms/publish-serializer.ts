@@ -25,6 +25,9 @@ import {
   menuLengthProblem,
   WRITE_VISIBLE_TEXT,
 } from "./tenancy/navigation-rules";
+import { pageProseRefusals } from "./page-prose";
+import { projectCards, repeaterPublishProblem } from "./page-repeaters";
+import { sectionProblem, unsupportedSection } from "./section-rules";
 import { navigationLinkLabel } from "./tenancy/refusal";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
@@ -288,6 +291,7 @@ const ALLOWED_LEXICAL_NODE_TYPES = new Set([
   "link",
   "autolink",
   "horizontalrule",
+  "video",
   "upload",
   "relationship",
 ]);
@@ -305,6 +309,10 @@ function sanitizeLexicalNode(
 
   if (!ALLOWED_LEXICAL_NODE_TYPES.has(type)) {
     return [];
+  }
+
+  if (type === "video") {
+    return [node];
   }
 
   if (type === "text") {
@@ -502,20 +510,32 @@ function requireOpenableButton(
 function serializeBlock(
   block: JsonBodyValue,
   ctx: SerializeContext,
-): JsonBodyObject | null {
+  index: number,
+): JsonBodyObject {
   if (!isJsonBodyRecord(block)) {
-    return null;
+    throw new Error(unsupportedSection(""));
+  }
+
+  const problem =
+    sectionProblem(block, index) ?? repeaterPublishProblem(block, index);
+
+  if (problem) {
+    throw new Error(problem);
   }
 
   const blockType = isString(block.blockType) ? block.blockType : "";
 
+  function missing(field: string, repair: string): never {
+    throw new Error(
+      `Section ${index + 1} > ${field} — ${repair} or remove this section.`,
+    );
+  }
+
   switch (blockType) {
     case "hero": {
-      const headline = optionalText(block.headline);
-
-      if (!headline) {
-        return null;
-      }
+      const headline =
+        optionalText(block.headline) ??
+        missing("Hero > Headline", "Write a headline");
 
       const bgId = normalizeUuid(block.backgroundImage);
 
@@ -571,11 +591,9 @@ function serializeBlock(
         ? `Rich-text block "${heading}"`
         : "Rich-text block";
 
-      const body = sanitizeRichText(block.body, ctx, label);
-
-      if (!body) {
-        return null;
-      }
+      const body =
+        sanitizeRichText(block.body, ctx, label) ??
+        missing("Rich Text > Body", "Add content");
 
       return {
         blockType: "rich-text",
@@ -585,11 +603,9 @@ function serializeBlock(
     }
 
     case "media-feature": {
-      const mediaId = normalizeUuid(block.media);
-
-      if (!mediaId) {
-        return null;
-      }
+      const mediaId =
+        normalizeUuid(block.media) ??
+        missing("Media Feature > Media", "Choose an image");
 
       ctx.mediaIds.add(mediaId);
 
@@ -604,13 +620,17 @@ function serializeBlock(
     }
 
     case "call-to-action": {
-      const headline = optionalText(block.headline);
-      const buttonLabel = optionalText(block.buttonLabel);
-      const typedHref = optionalText(block.buttonHref);
+      const headline =
+        optionalText(block.headline) ??
+        missing("Call To Action > Headline", "Write a headline");
 
-      if (!headline || !buttonLabel || !typedHref) {
-        return null;
-      }
+      const buttonLabel =
+        optionalText(block.buttonLabel) ??
+        missing("Call To Action > Button text", "Add button text");
+
+      const typedHref =
+        optionalText(block.buttonHref) ??
+        missing("Call To Action > Button link", "Add a button link");
 
       const shownName = buttonLabel.trim() || headline.trim();
 
@@ -665,6 +685,27 @@ function serializeBlock(
       };
     }
 
+    case "cards": {
+      const cards = projectCards(block, ctx.subject);
+
+      for (const item of cards.items) {
+        collectAddressRefs(
+          item.buttonHref,
+          `Card "${item.title}"`,
+          ctx.ownHosts,
+          ctx.pageIdByPath,
+          ctx.sitePageSubjects,
+          ctx.workerIds,
+          ctx.fundIds,
+          ctx.referencedPagePaths,
+          ctx.sources,
+          ctx.selfPath,
+        );
+      }
+
+      return cards;
+    }
+
     case "faq": {
       const rawItems = isJsonBodyArray(block.items) ? block.items : [];
 
@@ -680,6 +721,7 @@ function serializeBlock(
       });
 
       return {
+        schemaVersion: 1,
         blockType: "faq",
         heading: optionalText(block.heading),
         items,
@@ -703,6 +745,7 @@ function serializeBlock(
       });
 
       return {
+        schemaVersion: 1,
         blockType: "impact-stats",
         heading: optionalText(block.heading),
         items,
@@ -710,12 +753,13 @@ function serializeBlock(
     }
 
     case "testimonial": {
-      const quote = optionalText(block.quote);
-      const attribution = optionalText(block.attribution);
+      const quote =
+        optionalText(block.quote) ??
+        missing("Testimonial > Quote", "Write a quote");
 
-      if (!quote || !attribution) {
-        return null;
-      }
+      const attribution =
+        optionalText(block.attribution) ??
+        missing("Testimonial > Attribution", "Name the person quoted");
 
       return {
         blockType: "testimonial",
@@ -726,7 +770,7 @@ function serializeBlock(
     }
 
     default: {
-      return null;
+      throw new Error(unsupportedSection(blockType));
     }
   }
 }
@@ -785,6 +829,17 @@ export function serializePageForPublish(
     ownHosts?: ReadonlySet<string>;
   },
 ): SerializedPagePublish {
+  const [problem] = pageProseRefusals(doc);
+
+  if (problem) {
+    const location =
+      problem.path === "content"
+        ? "Body text"
+        : `Section ${Number(problem.path.split(".")[1]) + 1} > Rich Text > Body`;
+
+    throw new Error(`${location} — ${problem.message}`);
+  }
+
   const path = normalizeSitePagePath(doc.slug);
   const slug = isString(doc.slug) ? doc.slug : "";
   const title = optionalText(doc.title);
@@ -845,11 +900,9 @@ export function serializePageForPublish(
 
   const rawLayout = isJsonBodyArray(doc.layout) ? doc.layout : [];
 
-  const blocks = rawLayout.flatMap((block) => {
-    const serialized = serializeBlock(block, ctx);
-
-    return serialized ? [serialized] : [];
-  });
+  const blocks = rawLayout.map((block, index) =>
+    serializeBlock(block, ctx, index),
+  );
 
   const legacyContentFallback = doc.legacyContentFallback === true;
 

@@ -526,7 +526,8 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
           p_expected_tenant_id: world.A,
           ...held,
           p_is_sure: true,
-          p_wrote_part: receipts.rows.length > 0,
+          p_unsure_rows: 0,
+          p_part_rows: receipts.rows.length,
         }),
       );
       await expect(committed(write)).resolves.toEqual(answered("ended"));
@@ -604,7 +605,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         ["stop_claimed_import", { ...held, p_code: "authority_lost" }],
         [
           "settle_import_stop",
-          { ...held, p_is_sure: true, p_wrote_part: false },
+          { ...held, p_is_sure: true, p_unsure_rows: 0, p_part_rows: 0 },
         ],
       ] as const) {
         await expect(
@@ -1050,6 +1051,8 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         `status = 'needs_attention', written_count = 1, ${EARLY}`,
         "importing_stopped = 'authority_lost'",
         "handed_out_to = -1",
+        "no_result_count = 1",
+        "partly_saved_count = 1",
         "part_saved = true",
         "status = 'stopping', importing_stopped = 'authority_lost', part_saved = true",
         `status = 'failed', part_saved = true, ${EARLY}`,
@@ -1066,6 +1069,16 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       ]) {
         await expect(refusedCode(one, change), change).resolves.toBe("");
       }
+    });
+
+    it("keeps every trigger of the imports on in every session", async () => {
+      const { rows } = await db.query(
+        `select tgname from pg_trigger
+          where tgrelid = $1::regclass and not tgisinternal and tgenabled <> 'A'`,
+        [IMPORTS],
+      );
+
+      expect(rows).toEqual([]);
     });
 
     it("lets a stopping import only end, and keeps an end", async () => {
@@ -1101,6 +1114,9 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
           "status = 'importing', importing_stopped = null, finished_at = null",
           "status = 'stopping', finished_at = null",
           "status = 'done', importing_stopped = null",
+          "no_result_count = 1",
+          "partly_saved_count = 1",
+          "finished_at = finished_at + interval '1 hour'",
         ]) {
           await db.query("savepoint moved");
           await expect(
@@ -1155,7 +1171,8 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
           p_expected_tenant_id: world.A,
           ...held,
           p_is_sure: true,
-          p_wrote_part: false,
+          p_unsure_rows: 0,
+          p_part_rows: 0,
         }),
       ).resolves.toMatchObject({ code: "22023" });
       await expect(committed(read)).resolves.toMatchObject({
@@ -1166,7 +1183,8 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
           p_expected_tenant_id: world.A,
           ...held,
           p_is_sure: true,
-          p_wrote_part: false,
+          p_unsure_rows: 0,
+          p_part_rows: 0,
         }),
       ).resolves.toMatchObject({
         data: { outcome: "settled", reason: "stopped_by_person" },
@@ -1404,7 +1422,12 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         ],
         [
           "settle_import_stop",
-          { p_fencing_token: 1, p_is_sure: true, p_wrote_part: false },
+          {
+            p_fencing_token: 1,
+            p_is_sure: true,
+            p_unsure_rows: 0,
+            p_part_rows: 0,
+          },
         ],
       ] as const) {
         await expect(

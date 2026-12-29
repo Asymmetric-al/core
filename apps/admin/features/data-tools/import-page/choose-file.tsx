@@ -20,6 +20,7 @@ import type {
 import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { useEffect, useState } from "react";
 
+import { displayFileName } from "./display-file-name";
 import { createFileUploads, FileNotReadAnyMoreError } from "./file-uploads";
 import type { FileUploads } from "./file-uploads";
 import { endsTheUpload, refusalOf } from "./import-api";
@@ -171,6 +172,12 @@ export function ChooseFile({
 
   useEffect(() => registerUnsavedWork(uploads.isSending), [uploads]);
 
+  const [displayName, setName] = useState("");
+
+  const chosen = view.prepared?.maySeeFileName
+    ? displayName
+    : FILE_WORDS.chosen;
+
   return (
     <div className="max-w-xl">
       <FileDropZone
@@ -180,13 +187,14 @@ export function ChooseFile({
         validate={({ name, size }) => tooLarge(name, size)}
         transfer={{ port: uploads.port, words: TRANSFER_WORDS }}
         onFileChange={(file) => {
+          setName(displayFileName(file?.name ?? ""));
           uploads.keepOnly(file);
 
           if (file === null) {
             onEnded();
           }
         }}
-        shownFileName={view.hidden ? FILE_WORDS.hiddenName : undefined}
+        shownFileName={view.hidden ? FILE_WORDS.hiddenName : chosen}
       />
     </div>
   );

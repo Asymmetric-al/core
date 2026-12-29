@@ -5,6 +5,7 @@ export const SIGNED_OUT = {
 
 export const DATA_TOOLS_WORDS = {
   name: "Data Tools",
+  loading: "Loading Data Tools…",
   sections: "Data Tools sections",
   imports: "Imports",
   switch: "Switch",
@@ -13,6 +14,7 @@ export const DATA_TOOLS_WORDS = {
   noAccessNextStep:
     "Send a request to the people who manage access for your ministry.",
   requestAccess: "Request access",
+  manageRequest: "Request Data Tools Manage access",
   accessRequest: "Request access to Data Tools",
   requesting: "Sending your request…",
   requested: "Your request was sent.",

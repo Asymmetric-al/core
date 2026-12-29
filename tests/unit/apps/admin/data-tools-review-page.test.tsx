@@ -1319,6 +1319,34 @@ describe("#2567 correction recovery", () => {
     ).not.toMatch(details);
   };
 
+  it("offers a retry only if the refresh after a saved fix returns stale rows", async () => {
+    const view = importWith({ needs_fixing: 1 }, { prepared });
+    const reload = Promise.withResolvers<Response>();
+    server.shows(view);
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on("POST edits", () =>
+      Response.json({ ...saved(8), operationRevision: 8, changed: 1 }),
+    );
+    await openReview(server, "?group=needs_fixing");
+    server.on("GET", async () => await reload.promise);
+    enter();
+    await pass();
+    expect(server.askedFor("GET")).toHaveLength(2);
+    expect(screen.getByText(/Fix saved/, { selector: "p" })).toBeDefined();
+    expect(screen.queryByText("Refresh to see the latest rows.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    reload.resolve(answer(view));
+    await pass();
+    expect(screen.getByText("Refresh to see the latest rows.")).toBeDefined();
+    server.shows({ ...view, revision: 8 });
+    server.on("GET rows", () => answer(pageOf([surname(4, "Chen")])));
+    await press(button("Try again"));
+    expect(screen.queryByText("Refresh to see the latest rows.")).toBeNull();
+    expect(screen.getByRole("gridcell", { name: "Chen" })).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
   it("keeps the unsaved surname next to the refreshed winner until an explicit retry", async () => {
     await conflict();
     expect(screen.getByText("Chen")).toBeDefined();
@@ -2201,9 +2229,15 @@ describe("#2567 correction recovery", () => {
       ),
     );
     await openReview(server, "?group=needs_fixing");
-    expect(screen.getByText("Take Account out of your file.")).toBeDefined();
-    expect(screen.getAllByText("Enter the person's last name.")).toHaveLength(
+    const grid = within(screen.getByRole("grid", { name: "Problem cells" }));
+
+    expect(grid.getByText("Take Account out of your file.")).toBeDefined();
+    expect(grid.getAllByText("Enter the person's last name.")).toHaveLength(2);
+    expect(screen.getAllByText("Take Account out of your file.")).toHaveLength(
       2,
+    );
+    expect(screen.getAllByText("Enter the person's last name.")).toHaveLength(
+      4,
     );
 
     for (const row of [4, 5]) {

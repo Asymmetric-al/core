@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2671 FR-114: when the confirmation of an import's addresses is withdrawn, the pending claims of that import's donors close. private.donor_is_from_import(uuid,uuid,uuid), a postgres-owned definer, answers yes or no for one donor and one import of the entered organization, so the guard itself still reads no column of donors for it.",
+    "AL-2671 FR-114: only the postgres-owned private.login_confirmation_attempt(uuid,uuid,uuid) can bind a reserved, unconfirmed login to the exact link or check that attempt after a missing reply. The guard verifies the original live landing in the entered organization. The helper returns only a status. A different link can be asked to wait while the login is reserved. It cannot resume that attempt. The guard needs no table privileges on the login, reservation or attempt."
+  ],
+  "entries": [
+    "private.donor_is_from_import(uuid,uuid,uuid) EXECUTE",
+    "private.login_confirmation_attempt(uuid,uuid,uuid) EXECUTE"
+  ]
+}

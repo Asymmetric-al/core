@@ -487,7 +487,7 @@ export function createPeopleImportJob({
 
           if (
             !prior.isSure ||
-            (prior.wrotePart &&
+            (prior.partRows > 0 &&
               outcome.reasonCode !== "row_unfinished" &&
               outcome.reasonCode !== "restriction_partly_saved")
           ) {
@@ -854,7 +854,7 @@ export function createPeopleImportJob({
       return { stopped: closedReason(chunk), actorId };
     }
 
-    const { outcomes, isSure, wrotePart } = await runImportsStep(
+    const { outcomes, ...found } = await runImportsStep(
       facts,
       async () => {
         if (owners === undefined || !chunk.is_stopping || chunk.use === null) {
@@ -878,7 +878,7 @@ export function createPeopleImportJob({
       work,
       await runImportsStep(
         facts,
-        async () => await records.settle(isSure, wrotePart),
+        async () => await records.settle(found),
         telemetry,
       ),
     );

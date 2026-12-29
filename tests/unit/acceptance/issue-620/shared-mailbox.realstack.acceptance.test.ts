@@ -1151,7 +1151,8 @@ describe.skipIf(!ADMIN_URL)("#620 a shared mailbox and two connections", () => {
       "insert into public.tenants (id, name, slug) values ($1, 'acc620s', $2)",
       [tenant, `acc620s-${tenant}`],
     );
-    actor = (await addMember(db, tenant, { admin: true })).user;
+    actor = (await addMember(db, tenant, { admin: true, dataTools: false }))
+      .user;
   });
 
   beforeEach(() => {

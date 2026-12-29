@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { parseJsonResponse } from "../http/parse-json-response";
-import { useListLoadOptions } from "../load-failure";
+import { useInterruptedRefresh, useListLoadOptions } from "../load-failure";
 import { getQueryClient } from "../providers/query-client";
 import { jsonObjectSchema } from "../types/json";
 import type { JsonObject } from "../types/json";
@@ -291,11 +291,35 @@ function lacksShownPart(snapshot: MissionaryPortalSnapshot) {
   );
 }
 
+function withholdOnFailure<
+  TData,
+  TQuery extends {
+    data: TData | undefined;
+    error: Error | null;
+    fetchStatus: "fetching" | "paused" | "idle";
+  },
+>(query: TQuery, interrupted: boolean) {
+  const isRefreshPaused =
+    query.data !== undefined && query.fetchStatus === "paused";
+
+  const isWithheld = query.error !== null || isRefreshPaused || interrupted;
+
+  return {
+    ...query,
+    data: isWithheld ? undefined : query.data,
+    isRefreshPaused,
+    isWithheld,
+  };
+}
+
 export function useMissionaryPortalSnapshot() {
-  return useQuery({
+  const interrupted = useInterruptedRefresh(MISSIONARY_PORTAL_QUERY_KEY);
+
+  const query = useQuery({
     queryKey: MISSIONARY_PORTAL_QUERY_KEY,
     queryFn: fetchMissionaryPortalSnapshot,
     ...useListLoadOptions(MISSIONARY_PORTAL_QUERY_KEY),
+    refetchOnMount: interrupted ? "always" : true,
     refetchInterval: ({ state }) =>
       state.status === "success" &&
       state.data &&
@@ -304,6 +328,8 @@ export function useMissionaryPortalSnapshot() {
         ? 1000 * 2 ** (state.dataUpdateCount - 1)
         : false,
   });
+
+  return withholdOnFailure(query, interrupted);
 }
 
 /** Shared with the Updates page so a resolved request updates the count. */
@@ -317,7 +343,11 @@ export const PENDING_FOLLOW_REQUESTS_QUERY_KEY = [
 export function usePendingFollowRequestCount({
   enabled = true,
 }: { enabled?: boolean } = {}) {
-  return useQuery({
+  const interrupted = useInterruptedRefresh(PENDING_FOLLOW_REQUESTS_QUERY_KEY);
+
+  const query = useQuery({
+    ...useListLoadOptions(PENDING_FOLLOW_REQUESTS_QUERY_KEY),
+    refetchOnMount: interrupted ? "always" : true,
     enabled,
     queryKey: PENDING_FOLLOW_REQUESTS_QUERY_KEY,
     queryFn: async () => {
@@ -338,6 +368,8 @@ export function usePendingFollowRequestCount({
       return payload.requests?.length ?? 0;
     },
   });
+
+  return withholdOnFailure(query, interrupted);
 }
 
 /** Call after accepting or declining a request so every count updates. */

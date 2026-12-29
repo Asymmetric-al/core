@@ -5,21 +5,46 @@ import { importPorts } from "./import-bindings";
 import { createImportsList } from "./import-list";
 import { wantedIn } from "./import-list-answer";
 import type { ListAnswer } from "./import-list-answer";
+import { LIST_WORDS } from "./import-list-words";
 import { refusal } from "./outcome-codes";
 import { withImportsOperation } from "./with-imports-operation";
 
 export const list = withImportsOperation(
   async ({ auth, request, sessionClient }) => {
-    const answer = await createImportsList(importPorts()).read(
-      { subject: accessSubject(auth), client: sessionClient },
-      wantedIn(request.nextUrl.searchParams),
+    const { hidesValues, ...ports } = importPorts();
+    const subject = accessSubject(auth);
+
+    const wanted = wantedIn(request.nextUrl.searchParams);
+
+    const answer = await createImportsList(ports).read(
+      { subject, client: sessionClient },
+      wanted,
     );
 
     if ("outcome" in answer) {
       throw refusal(answer.code);
     }
 
-    return NextResponse.json(answer satisfies ListAnswer, {
+    const shown: ListAnswer = (await hidesValues(request, subject))
+      ? {
+          ...answer,
+          imports: answer.imports.map((each) => ({
+            ...each,
+            name: null,
+            startedBy: LIST_WORDS.noStarterName,
+          })),
+          filters: {
+            ...answer.filters,
+            people: answer.filters.people.flatMap(({ value }) =>
+              value === wanted.person
+                ? [{ value, label: LIST_WORDS.noStarterName }]
+                : [],
+            ),
+          },
+        }
+      : answer;
+
+    return NextResponse.json(shown, {
       headers: { "cache-control": "no-store" },
     });
   },

@@ -1562,6 +1562,7 @@ export function describeAddOnly(
           await expect(stored(id)).resolves.toEqual([
             [2, "not_filled_in", "restriction_partly_saved"],
           ]);
+          expect((await view(id)).reversalDeadline).toBeTruthy();
           await expect(outcomesOf(id, "not_filled_in")).resolves.toMatchObject({
             rows: [
               {
