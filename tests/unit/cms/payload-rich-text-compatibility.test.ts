@@ -26,7 +26,6 @@ let entityDefinitions: z.infer<typeof schemaDefinitions>;
 
 beforeAll(async () => {
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
-  vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
   vi.stubEnv("RESEND_API_KEY", undefined);
   config = await (await import("../../../apps/admin/payload.config")).default;
 
