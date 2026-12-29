@@ -95,6 +95,9 @@ const heading = (page: Page, name: string) =>
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
+const statusBadge = (page: Page) =>
+  page.locator('[data-slot="badge"][data-status]');
+
 const step = (page: Page, name: string) =>
   page
     .getByRole("navigation", { name: "Steps of this import" })
@@ -1392,6 +1395,8 @@ test("explains how to split a file with too many rows", async ({ page }) => {
       "Split the list into smaller files without splitting up households.",
     ),
   ).toBeVisible();
+  await expect(statusBadge(page)).toHaveText("Draft");
+  await expect(step(page, "File")).toContainText("Needs fixing");
   await expect(step(page, "Columns")).toContainText("Not yet");
   await expect(button(page, "Choose another file")).toBeVisible();
   await page.addStyleTag({
@@ -1399,6 +1404,9 @@ test("explains how to split a file with too many rows", async ({ page }) => {
       '.tsqd-parent-container, [aria-label^="Open TanStack Devtools"] { display: none !important; }',
   });
   await picture(page, "too-many-rows");
+  await button(page, "Choose another file").click();
+  await giveFile(page, "fewer-people.csv", FILE);
+  await expect(statusBadge(page)).toHaveText("Checking file");
   expect(imports().failures).toEqual([]);
 });
 

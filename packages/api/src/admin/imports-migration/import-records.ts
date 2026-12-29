@@ -395,6 +395,7 @@ const foundSchema = z
     outcomes: z.record(z.string(), count).nullable(),
     reversal_deadline: z.string().nullable(),
     started_by_name: z.string().nullable(),
+    shown_status: z.enum(IMPORT_STATUSES),
     time_zone: z.string(),
     stopped_for: z.string().nullable(),
     waits_for: waitsForSchema.nullable(),

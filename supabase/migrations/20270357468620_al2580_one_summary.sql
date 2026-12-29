@@ -20,7 +20,7 @@
 -- Recovery. A second run stops at ADD COLUMN no_result_count (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.import_results(public.imports_migration_imports)') IS NOT NULL;
--- Down: rollback_20270357462100_al2580_one_summary.sql, only while neither number is kept.
+-- Down: rollback_20270357468620_al2580_one_summary.sql, only while neither number is kept.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -401,6 +401,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_rights text[];
   v_import public.imports_migration_imports%ROWTYPE;
+  v_runs_check boolean;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
   PERFORM tenant_guard.require_import_reader(v_ctx);
@@ -417,55 +418,19 @@ BEGIN
   END IF;
 
   v_rights := authz.assignment_capabilities(v_ctx.assignment_id);
-  IF (v_rights @> ARRAY['imports.view', 'imports.prepare', 'imports.run']) IS NOT TRUE THEN
-    v_import.file_name := NULL;
-  END IF;
+  -- Confirm compares the checked file and columns. Only a finished check needs that.
+  v_runs_check := 'imports.run' = ANY(v_rights)
+    AND v_import.plan_revision IS NOT NULL AND v_import.confirmed_at IS NULL;
 
   RETURN tenant_guard.import_results(v_import) || pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'started_by_name', tenant_guard.import_person_name(v_import.tenant_id, v_import.created_by),
-    'import', CASE WHEN 'imports.prepare' = ANY(v_rights)
-      THEN pg_catalog.to_jsonb(v_import) - 'writing_token' - 'failed_start_token' - 'filing_given_up'
-      ELSE pg_catalog.jsonb_build_object(
-        'tenant_id', v_import.tenant_id,
-        'id', v_import.id,
-        'kind', v_import.kind,
-        'name', v_import.name,
-        'status', v_import.status,
-        'revision', v_import.revision,
-        'updated_at', v_import.updated_at,
-        'edited_plan_revision', v_import.edited_plan_revision,
-        'plan_revision', v_import.plan_revision,
-        'row_count', v_import.row_count,
-        'new_count', v_import.new_count,
-        'needs_fixing_count', v_import.needs_fixing_count,
-        'needs_decision_count', v_import.needs_decision_count,
-        'fill_in_count', v_import.fill_in_count,
-        'no_change_count', v_import.no_change_count,
-        'kept_count', v_import.kept_count,
-        'left_out_count', v_import.left_out_count,
-        'held_count', v_import.held_count,
-        'replaced_counts', v_import.replaced_counts,
-        'update_count', v_import.update_count,
-        'checking_started_at', v_import.checking_started_at,
-        'checking_stopped', v_import.checking_stopped,
-        'checking_revision', v_import.checking_revision,
-        'written_count', v_import.written_count,
-        'not_written_count', v_import.not_written_count,
-        'filled_in_count', v_import.filled_in_count,
-        'not_filled_in_count', v_import.not_filled_in_count,
-        'kept_outcome_count', v_import.kept_outcome_count,
-        'kept_saved_count', v_import.kept_saved_count,
-        'moved_to_kept_count', v_import.moved_to_kept_count,
-        'handed_out_to', v_import.handed_out_to,
-        'part_saved', v_import.part_saved,
-        'finished_at', v_import.finished_at,
-        'confirmed_at', v_import.confirmed_at,
-        'importing_stopped', v_import.importing_stopped)
-        || CASE WHEN 'imports.run' = ANY(v_rights) THEN pg_catalog.jsonb_build_object(
-             'file_id', v_import.file_id, 'file_type', v_import.file_type,
-             'mapping_version', v_import.mapping_version)
-           ELSE '{}'::jsonb END END,
+    'shown_status', tenant_guard.shown_import_status(v_import),
+    'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id)
+      || CASE WHEN v_runs_check THEN pg_catalog.jsonb_build_object(
+           'file_id', v_import.file_id, 'file_type', v_import.file_type,
+           'mapping_version', v_import.mapping_version)
+         ELSE '{}'::jsonb END,
     'time_zone', private.imports_ministry_time_zone(v_import.tenant_id),
     'stopped_for', CASE WHEN v_import.importing_stopped = 'authority_lost'
                         THEN tenant_guard.import_person_name(v_import.tenant_id, v_import.confirmed_by) END,
@@ -522,7 +487,7 @@ BEGIN
                  ORDER BY c.ordinality), '[]'::jsonb)
                  FROM pg_catalog.jsonb_array_elements(m.columns) WITH ORDINALITY AS c)) END
         FROM public.imports_migration_mapping_versions AS m
-       WHERE v_rights && ARRAY['imports.prepare', 'imports.run']
+       WHERE ('imports.prepare' = ANY(v_rights) OR v_runs_check)
          AND m.tenant_id = v_import.tenant_id
          AND m.environment = v_import.environment
          AND m.import_id = v_import.id
@@ -533,7 +498,10 @@ BEGIN
                  'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
                ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
         FROM public.imports_migration_left_out_fields AS l
-       WHERE 'imports.prepare' = ANY(v_rights)
+       WHERE ('imports.prepare' = ANY(v_rights)
+              -- Whoever confirmed agreed to leave these fields out.
+              OR ('imports.run' = ANY(v_rights) AND v_import.confirmed_by = v_ctx.actor_id
+                  AND l.reason_code = 'confirmer_cannot_edit'))
          AND l.tenant_id = v_import.tenant_id
          AND l.environment = v_import.environment
          AND l.import_id = v_import.id));
@@ -562,8 +530,7 @@ BEGIN
 
   WITH listed AS MATERIALIZED (
     SELECT i.id, i.kind, i.name, i.created_by, i.created_at, i.row_count,
-           CASE WHEN i.status = 'ready_to_review' AND i.plan_revision IS NULL THEN 'checking_file'
-                ELSE i.status END AS status
+           tenant_guard.shown_import_status(i) AS status
       FROM public.imports_migration_imports AS i
      WHERE i.tenant_id = v_ctx.tenant_id
        AND i.environment = private.imports_environment()

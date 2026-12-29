@@ -123,6 +123,18 @@ export function memoryFiles(
             request.lease_expires_at !== null)),
     );
 
+  const hasEnded = async (file: FileRow) =>
+    file.row_count === null &&
+    (file.state === "refused" ||
+      file.state === "infected" ||
+      file.read_stopped !== null ||
+      !(await workflows.requests()).some(
+        (request) =>
+          request.idempotency_key === keyOf(file) &&
+          (["pending", "processing", "dispatched"].includes(request.status) ||
+            (request.status === "failed" && request.dispatch_attempts < 10)),
+      ));
+
   const requestIn = async (file: FileRow, statuses: readonly string[]) => {
     const requests = await workflows.requests();
 
@@ -668,6 +680,11 @@ export function memoryFiles(
     },
     forget,
     sheetOf,
+    isEnded: async (fileId: string | null) => {
+      const file = files.find(({ id }) => id === fileId);
+
+      return file !== undefined && (await hasEnded(file));
+    },
     recorded: () => files.map((file) => ({ ...file })),
   };
 }

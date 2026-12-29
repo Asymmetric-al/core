@@ -1,4 +1,4 @@
-## AL-2580 Import results
+## AL-2580 One summary for the Imports list and the results page
 
 | Function                                                                                        | Security | EXECUTE grantees (exact)                |
 | ----------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
@@ -16,4 +16,4 @@
 | `public.settle_import_stop(uuid, uuid, bigint, boolean, boolean)`                               | INVOKER  | none (dropped)                          |
 | `tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean)`                         | DEFINER  | none (dropped)                          |
 
-`settle_import_stop` takes the number of rows without a result and of partly saved rows in place of one flag. The five-argument functions are replaced in the same transaction, and the rollback restores them.
+Migration `20270357468620_al2580_one_summary.sql` replaces the flag in `settle_import_stop` with separate counts for rows without a result and rows that were partly saved. The migration replaces both five-argument functions in one transaction. The rollback restores them.
