@@ -83,7 +83,8 @@ function Source({ row }: { row: RelationshipEdge }) {
 
 function RecordName({
   record,
-  links,
+  donorLinks,
+  workerLinks,
 }: {
   record: {
     name: string;
@@ -91,10 +92,17 @@ function RecordName({
     kind: RelationshipEdge["from_kind"];
     orgType: string | null;
   };
-  links: RelationshipPage["donorLinks"];
+  donorLinks: RelationshipPage["donorLinks"];
+  workerLinks: RelationshipPage["workerLinks"];
 }) {
   const { name, id, kind, orgType } = record;
-  const destination = crmRecordDestination({ id, donorId: links[id] ?? null });
+
+  const destination = crmRecordDestination({
+    id,
+    donorId: donorLinks[id] ?? null,
+    workerId: workerLinks?.[id] ?? null,
+  });
+
   const focus = crmRecordHref({ id });
   const remember = rememberRecordLinkProps(id);
 
@@ -112,7 +120,7 @@ function RecordName({
           {orgType ? organizationType(orgType) : partyKind(kind)}
         </p>
       </div>
-      {destination.kind === "donor" ? (
+      {destination.kind === "relationships" ? null : (
         <TenantLink
           className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
           href={focus}
@@ -122,7 +130,7 @@ function RecordName({
         >
           <Network className="size-4" aria-hidden="true" />
         </TenantLink>
-      ) : null}
+      )}
     </div>
   );
 }
@@ -176,7 +184,11 @@ function Line({
     <TableRow className="@max-3xl:grid @max-3xl:grid-cols-2 @max-3xl:gap-x-2 @max-3xl:gap-y-1 @max-3xl:px-4 @max-3xl:py-3 @max-3xl:[&>td]:p-0">
       {chosen ? null : (
         <TableCell className="ps-4 @max-3xl:col-span-2">
-          <RecordName record={from} links={page.donorLinks} />
+          <RecordName
+            record={from}
+            donorLinks={page.donorLinks}
+            workerLinks={page.workerLinks}
+          />
         </TableCell>
       )}
       <TableCell
@@ -197,7 +209,11 @@ function Line({
         ) : null}
       </TableCell>
       <TableCell className="@max-3xl:col-span-2">
-        <RecordName record={inverse ? from : to} links={page.donorLinks} />
+        <RecordName
+          record={inverse ? from : to}
+          donorLinks={page.donorLinks}
+          workerLinks={page.workerLinks}
+        />
       </TableCell>
       <TableCell className={started ? "@max-3xl:mt-2" : "@max-3xl:hidden"}>
         {started ? (

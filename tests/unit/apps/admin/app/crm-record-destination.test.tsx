@@ -3,6 +3,7 @@
 import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { clearScopedBrowserStorage } from "@asym/database/document-storage";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { relationshipPageSchema } from "@asym/database/types";
 import type {
   DuplicatePairDetail,
   PartyListRow,
@@ -925,6 +926,225 @@ describe("relationships page uses the shared rule and remembers opened records o
       "Ada Donor",
       "Safe Alias",
       "Ben Both",
+    ]);
+  });
+
+  it("links worker-only rows to the worker page in both directions with an explicit relationships link, keeps donors first, and tolerates omitted workerLinks", () => {
+    const forwardWorkerEdge: RelationshipEdge = {
+      ...edge,
+      edge_key: "stored:worker-forward",
+      from_party_id: PARTY_WORKER_ONLY,
+      to_party_id: PARTY_WORKER_WITH_DONOR,
+      from_name: "Cara Worker",
+      to_name: "Ben Both",
+    };
+
+    const reverseWorkerEdge: RelationshipEdge = {
+      ...edge,
+      edge_key: "stored:worker-reverse",
+      from_party_id: PARTY_PROTECTED,
+      to_party_id: PARTY_PROTECTED_WORKER,
+      from_name: "Safe Alias",
+      to_name: "Protected Worker",
+    };
+
+    const fullPage: RelationshipPage = {
+      party: null,
+      donorLinks: {
+        [PARTY_WORKER_WITH_DONOR]: WORKER_DONOR_ID,
+      },
+      workerLinks: {
+        [PARTY_WORKER_ONLY]: WORKER_ONLY_ASSIGNMENT,
+        [PARTY_WORKER_WITH_DONOR]: WORKER_WITH_DONOR_ASSIGNMENT,
+        [PARTY_PROTECTED_WORKER]: PROTECTED_WORKER_ASSIGNMENT,
+      },
+      rows: [forwardWorkerEdge, reverseWorkerEdge],
+      supportsIncluded: false,
+      nextCursor: null,
+    };
+
+    expect(relationshipPageSchema.safeParse(fullPage).success).toBe(true);
+    expect(
+      relationshipPageSchema.safeParse({
+        ...fullPage,
+        workerLinks: { [PARTY_WORKER_ONLY]: "not-a-uuid" },
+      }).success,
+    ).toBe(false);
+
+    const legacyPage: RelationshipPage = {
+      party: null,
+      donorLinks: {},
+      rows: [forwardWorkerEdge],
+      supportsIncluded: false,
+      nextCursor: null,
+    };
+
+    expect(relationshipPageSchema.safeParse(legacyPage).success).toBe(true);
+
+    const view = render(
+      makeScopedWrapper(
+        <RelationshipTable
+          page={fullPage}
+          label="Relationships"
+          sort="startedAt"
+          dir="asc"
+        />,
+      ),
+    );
+
+    const setItem = vi.spyOn(window.localStorage, "setItem");
+
+    const workerOnlyFromLink = screen.getByRole("link", {
+      name: "Cara Worker",
+    });
+
+    expect(workerOnlyFromLink.getAttribute("href")).toBe(
+      `/${TENANT_A}/workers/${WORKER_ONLY_ASSIGNMENT}`,
+    );
+    fireEvent.click(workerOnlyFromLink);
+    expect(setItem).toHaveBeenCalledOnce();
+    expect(readStoredRecents()).toEqual([PARTY_WORKER_ONLY]);
+
+    setItem.mockClear();
+    fireEvent.click(workerOnlyFromLink, { ctrlKey: true });
+    expect(setItem).toHaveBeenCalledOnce();
+
+    setItem.mockClear();
+    fireEvent(
+      workerOnlyFromLink,
+      new MouseEvent("auxclick", { bubbles: true, button: 1 }),
+    );
+    expect(setItem).toHaveBeenCalledOnce();
+
+    setItem.mockClear();
+    fireEvent(
+      workerOnlyFromLink,
+      new MouseEvent("auxclick", { bubbles: true, button: 2 }),
+    );
+    expect(setItem).not.toHaveBeenCalled();
+
+    const workerOnlyRelLink = screen.getByRole("link", {
+      name: "Show relationships for Cara Worker",
+    });
+
+    expect(workerOnlyRelLink.getAttribute("href")).toBe(
+      `/${TENANT_A}/crm/relationships?party=${PARTY_WORKER_ONLY}`,
+    );
+
+    setItem.mockClear();
+    fireEvent(
+      workerOnlyRelLink,
+      new MouseEvent("auxclick", { bubbles: true, button: 1 }),
+    );
+    expect(setItem).toHaveBeenCalledOnce();
+    expect(readStoredRecents()[0]).toBe(PARTY_WORKER_ONLY);
+
+    const workerWithDonorLink = screen.getByRole("link", { name: "Ben Both" });
+    expect(workerWithDonorLink.getAttribute("href")).toBe(
+      `/${TENANT_A}/crm?donor=${WORKER_DONOR_ID}`,
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Show relationships for Ben Both" })
+        .getAttribute("href"),
+    ).toBe(`/${TENANT_A}/crm/relationships?party=${PARTY_WORKER_WITH_DONOR}`);
+
+    const protectedWorkerToLink = screen.getByRole("link", {
+      name: "Protected Worker",
+    });
+
+    expect(protectedWorkerToLink.getAttribute("href")).toBe(
+      `/${TENANT_A}/workers/${PROTECTED_WORKER_ASSIGNMENT}`,
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Show relationships for Protected Worker" })
+        .getAttribute("href"),
+    ).toBe(`/${TENANT_A}/crm/relationships?party=${PARTY_PROTECTED_WORKER}`);
+
+    const noWorkerLink = screen.getByRole("link", { name: "Safe Alias" });
+    expect(noWorkerLink.getAttribute("href")).toBe(
+      `/${TENANT_A}/crm/relationships?party=${PARTY_PROTECTED}`,
+    );
+    expect(
+      screen.queryByRole("link", { name: "Show relationships for Safe Alias" }),
+    ).toBeNull();
+
+    setItem.mockClear();
+    fireEvent.click(protectedWorkerToLink, { metaKey: true });
+    expect(setItem).toHaveBeenCalledOnce();
+    expect(readStoredRecents()[0]).toBe(PARTY_PROTECTED_WORKER);
+
+    view.unmount();
+
+    const focusedInversePage: RelationshipPage = {
+      party: {
+        id: PARTY_WORKER_WITH_DONOR,
+        displayName: "Ben Both",
+        kind: "person",
+        orgType: null,
+        lifecycleStatus: "active",
+        donorId: WORKER_DONOR_ID,
+        workerId: WORKER_WITH_DONOR_ASSIGNMENT,
+        roles: [],
+      },
+      donorLinks: {},
+      workerLinks: {
+        [PARTY_WORKER_ONLY]: WORKER_ONLY_ASSIGNMENT,
+      },
+      rows: [forwardWorkerEdge],
+      supportsIncluded: true,
+      nextCursor: null,
+    };
+
+    const focusedView = render(
+      makeScopedWrapper(
+        <RelationshipTable
+          page={focusedInversePage}
+          label="Relationships of Ben Both"
+          sort="startedAt"
+          dir="asc"
+        />,
+      ),
+    );
+
+    const inverseWorkerLink = screen.getByRole("link", { name: "Cara Worker" });
+    expect(inverseWorkerLink.getAttribute("href")).toBe(
+      `/${TENANT_A}/workers/${WORKER_ONLY_ASSIGNMENT}`,
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Show relationships for Cara Worker" })
+        .getAttribute("href"),
+    ).toBe(`/${TENANT_A}/crm/relationships?party=${PARTY_WORKER_ONLY}`);
+
+    focusedView.unmount();
+
+    render(
+      makeScopedWrapper(
+        <RelationshipTable
+          page={legacyPage}
+          label="Relationships"
+          sort="startedAt"
+          dir="asc"
+        />,
+      ),
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Cara Worker" }).getAttribute("href"),
+    ).toBe(`/${TENANT_A}/crm/relationships?party=${PARTY_WORKER_ONLY}`);
+    expect(
+      screen.queryByRole("link", {
+        name: "Show relationships for Cara Worker",
+      }),
+    ).toBeNull();
+
+    expectStorageHasOnlyUuidsAndNoNames([
+      "Cara Worker",
+      "Ben Both",
+      "Protected Worker",
+      "Safe Alias",
     ]);
   });
 });

@@ -1,7 +1,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { warmUpRoutes } from "./helpers/auth-mail";
+import { waitForHydratedControl, warmUpRoutes } from "./helpers/auth-mail";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import {
   DEMO,
@@ -16,6 +16,11 @@ const river = "22000000-0000-0000-0000-000000000004";
 const household = "24000000-0000-0000-0000-000000000001";
 const person = "23000000-0000-0000-0000-000000000004";
 const org = "23000000-0000-0000-0000-000000000003";
+const jordanParty = "22000000-0000-0000-0000-000000000100";
+const jordanDonor = "30000000-0000-0000-0000-000000000001";
+const secondHousehold = "24000000-0000-0000-0000-000000000002";
+const samParty = "22000000-0000-0000-0000-000000000202";
+const samWorker = "21000000-0000-0000-0000-000000000002";
 
 async function picture(page: Page, subject: string) {
   await page.evaluate(() => document.fonts.ready);
@@ -55,6 +60,7 @@ test.describe("CRM relationships with a staff session", () => {
     await warmUpRoutes(baseURL, [
       "/login",
       path,
+      `/${SECOND}/workers/${samWorker}`,
       "/api/admin/crm/relationship-edges",
       "/api/admin/crm/relationships",
     ]);
@@ -210,5 +216,138 @@ test.describe("CRM relationships with a staff session", () => {
     await expect(page.getByText("Ended", { exact: true })).toBeVisible();
     await expect(page.getByText("Oak Street Household")).toHaveCount(0);
     await picture(page, "ended");
+  });
+
+  test("opens a worker-only row to its worker page in both directions with an explicit relationships link and keeps donors first", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    await signIn(page, SEEDED.morgan.email, SEEDED_PASSWORD);
+    await page.goto(`/${SECOND}/crm/relationships`);
+    await expect(page.getByRole("table")).toBeVisible();
+
+    const workerLink = page
+      .getByRole("link", { name: "Sam Ortiz", exact: true })
+      .first();
+
+    await expect(workerLink).toHaveAttribute(
+      "href",
+      `/${SECOND}/workers/${samWorker}`,
+    );
+
+    const relationshipsLink = page
+      .getByRole("link", {
+        name: "Show relationships for Sam Ortiz",
+        exact: true,
+      })
+      .first();
+
+    await expect(relationshipsLink).toHaveAttribute(
+      "href",
+      `/${SECOND}/crm/relationships?party=${samParty}`,
+    );
+
+    await relationshipsLink.click();
+    await expect(page).toHaveURL(
+      `/${SECOND}/crm/relationships?party=${samParty}`,
+    );
+    await expect(
+      page.getByRole("heading", { name: "Sam Ortiz" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Worker page" }),
+    ).toHaveAttribute("href", `/${SECOND}/workers/${samWorker}`);
+    await expect(page.getByRole("link", { name: "Donor record" })).toHaveCount(
+      0,
+    );
+
+    await page.goto(`/${SECOND}/crm/relationships?party=${secondHousehold}`);
+    await expect(
+      page.getByRole("heading", { name: "Harbor Household" }),
+    ).toBeVisible();
+
+    const inverseWorkerLink = page.getByRole("link", {
+      name: "Sam Ortiz",
+      exact: true,
+    });
+
+    await expect(inverseWorkerLink).toHaveAttribute(
+      "href",
+      `/${SECOND}/workers/${samWorker}`,
+    );
+    await expect(
+      page.getByRole("link", {
+        name: "Show relationships for Sam Ortiz",
+        exact: true,
+      }),
+    ).toHaveAttribute("href", `/${SECOND}/crm/relationships?party=${samParty}`);
+
+    await inverseWorkerLink.click();
+    await expect(page).toHaveURL(`/${SECOND}/workers/${samWorker}`);
+    await expect(
+      page.getByRole("heading", { name: "Sam Ortiz" }),
+    ).toBeVisible();
+
+    const stored = await page.evaluate(() => {
+      const entries: string[] = [];
+
+      for (let index = 0; index < window.localStorage.length; index += 1) {
+        const key = window.localStorage.key(index);
+
+        if (key?.startsWith("asym.crm.recent::")) {
+          entries.push(window.localStorage.getItem(key) ?? "");
+        }
+      }
+
+      return entries;
+    });
+
+    expect(stored.length).toBeGreaterThan(0);
+    expect(stored.some((raw) => raw.includes(samParty))).toBe(true);
+
+    for (const raw of stored) {
+      expect(raw.toLowerCase()).not.toContain("sam ortiz");
+    }
+
+    const paletteButton = page.getByRole("button", {
+      name: "Search pages and records in Mission Control",
+    });
+
+    await waitForHydratedControl(paletteButton);
+    await paletteButton.click();
+
+    const recentGroup = page.getByRole("group", { name: "Recent records" });
+    await expect(recentGroup).toBeVisible();
+    await expect(recentGroup.getByRole("option").first()).toContainText(
+      "Sam Ortiz",
+    );
+
+    const ownerPage = await browser.newPage({
+      baseURL,
+      viewport: { width: 1280, height: 900 },
+    });
+
+    try {
+      await hideNextDevOverlay(ownerPage.context());
+      await signIn(ownerPage, SEEDED.owner.email, SEEDED_PASSWORD);
+      await ownerPage.goto(path);
+      await expect(ownerPage.getByRole("table")).toBeVisible();
+      await expect(
+        ownerPage
+          .getByRole("link", { name: "Jordan Hale", exact: true })
+          .first(),
+      ).toHaveAttribute("href", `/${DEMO}/crm?donor=${jordanDonor}`);
+      await expect(
+        ownerPage
+          .getByRole("link", {
+            name: "Show relationships for Jordan Hale",
+            exact: true,
+          })
+          .first(),
+      ).toHaveAttribute("href", `${path}?party=${jordanParty}`);
+    } finally {
+      await ownerPage.close();
+    }
   });
 });
