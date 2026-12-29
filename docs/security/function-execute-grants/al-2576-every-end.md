@@ -52,7 +52,7 @@
 | `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)`                | INVOKER  | none (dropped)                          |
 | `tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)`          | DEFINER  | none (dropped)                          |
 
-Migration `20270357366644_al2576_every_end.sql` records how an import ended. A worker can only record outcomes for rows handed out under its lease. The Imports list includes failed runs in the Needs attention filter. An import that is still stopping remains on the full list only.
+Migration `20270357366649_al2576_every_end.sql` records how an import ended. A worker can only record outcomes for rows handed out under its lease. The Imports list includes failed runs in the Needs attention filter. An import that is still stopping remains on the full list only.
 
 Confirm accepts the rows omitted at confirmation as its last argument. The seven-argument functions are replaced in the same transaction. The rollback restores those functions and the previous list filter.
 
