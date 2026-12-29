@@ -70,9 +70,10 @@ goal is signal over noise: real bugs surface, nits do not bury them.
   coverage per revision. A quota notice, error or silence provides no review
   evidence. Group findings with the same trigger and consequence. Record the
   material correction or rebuttal once and link all related discussions.
-  Keep one response and resolution per thread, and answer again only when the
-  bot adds or changes a finding there. Batch fixes where you can. A true
-  finding that arrives later gets a push of its own.
+  Keep one response and resolution per thread. Answer again when the bot adds
+  or changes a finding there, or when a later revision makes the earlier answer
+  wrong. Batch fixes where you can. A true finding that arrives later gets a
+  push of its own.
 
 ## Answering a review bot's findings
 
@@ -107,10 +108,13 @@ findings, and they are not a review either.
    request, and on the source pull request right before you start a production
    release. No thread is open, and every finding is fixed or disproved, also in
    comments the bot has edited. Each bot that reviews this repository has
-   finished on that head: its check or its status comment says so. If it shows
-   neither yet, or stands still, find out why. Go on without it only when it
-   skipped the head, failed, reached its limit or gives no sign after the
-   required checks have finished, and say so on the pull request.
+   finished on that head: its check or its status comment says so. One that
+   does not review a later push by itself, as Codex does not, has finished when
+   the last review it started has. If a bot shows neither yet, or stands still,
+   find out why. Go on without it only when it skipped the head, failed or
+   reached its limit, or when it has been silent or made no progress for 30
+   minutes after both the required checks finished and its last update. Record
+   that on the pull request.
 6. **If a finding arrives in the merge queue,** check it at once. Take the pull
    request out unless you can disprove the finding, reply and resolve before it
    merges.
