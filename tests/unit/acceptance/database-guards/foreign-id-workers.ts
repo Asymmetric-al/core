@@ -785,6 +785,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "finish_address_change.request_id": null,
     "finish_eve_engineering_monitor_run_for_worker.run_id":
       "public.eve_engineering_monitor_runs",
+    "finish_import_file_read.dispatch_request_id": "import file dispatch",
     "gift_receipt_file_fail.file_id": "public.gift_receipt_files",
     "gift_receipt_file_finish.file_id": "public.gift_receipt_files",
     "halt_imports_kind.monitor_id": null,
@@ -824,10 +825,12 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "pause_workflow_chunk.dispatch_request_id": "import chunk dispatch",
     "read_crm_person_revisions.record_ids": "public.donors:party_id",
     "read_import_duplicates.membership_id": "staff membership",
+    "read_import_file_job.dispatch_request_id": "import file dispatch",
     "read_import_review_records.membership_id": "staff membership",
     "read_import_review_rows.membership_id": "staff membership",
     "record_export_audit.membership_id": "staff membership",
     "record_import_duplicates.dispatch_request_id": "import chunk dispatch",
+    "record_import_file_verdict.dispatch_request_id": "import file dispatch",
     "record_import_outcomes.dispatch_request_id": "import chunk dispatch",
     "record_staff_proof.session_id": "staff session:id",
     "record_tenant_email_provider_facts.connection_verified_at":
@@ -848,6 +851,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
       "public.staged_gifts:status",
     "selected_missionary.profile_id": "missionary profile",
     "start_backfill_donor_avatar.user_id": "public.account_links:user_id",
+    "stop_import_file_read.dispatch_request_id": "import file dispatch",
     "tenant_login_emails.user_ids": "public.account_links:user_id",
     "tenant_member_profiles.after_membership_id": null,
     "tenant_member_profiles.profile_ids": "missionary profile",
@@ -1313,6 +1317,19 @@ const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
           last_name: "donor",
         },
       ],
+    },
+    "finish_import_file_read.column_ends": {
+      namesNoRow: "Parsed CSV column-end offsets stored on the upload",
+      value: [1],
+    },
+    "finish_import_file_read.header_reads": {
+      namesNoRow: "Candidate header rows and counts stored on the upload",
+      value: [{ row: 1, rowCount: 1, columns: [] }],
+    },
+    "finish_import_file_read.samples": {
+      namesNoRow:
+        "Non-ASCII byte samples stored on the upload for encoding confirmation",
+      value: [],
     },
     "fulfil_site_publish.navigation_body": { names: siteBody },
     "fulfil_site_publish.page_body": { names: siteBody },
@@ -1915,6 +1932,8 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "decide_eve_policy_approval.initiator_type": "authenticated_admin",
       "donor_portal_gift_page.after": "",
       "finish_eve_engineering_monitor_run_for_worker.status": "succeeded",
+      "finish_import_file_read.separator": ",",
+      "finish_import_file_read.text_encoding": "utf-8",
       "halt_imports_kind.monitor_id": "M-Q1-1",
       "halt_imports_kind.target": "people_import",
       "inbound_email_ensure_routing_review.reason": "no_route",
@@ -1935,6 +1954,7 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "missionary_workspace_follower_request_write.operation": "update",
       "missionary_workspace_follower_request_write.status": "approved",
       "record_domain_check.observed_by_kind": "operator",
+      "record_import_file_verdict.verdict": "clean",
       "record_settlement_failure.class": "provider",
       "record_settlement_failure.object_id": "po_sweep1",
       "record_website_recheck.registration": "ok",
@@ -2541,6 +2561,85 @@ export async function prepareWorkerRows(sweep: Sweep) {
       [organization.side.tenant, importId, importDispatchId],
     );
     organization.rows.set("import chunk dispatch", { id: importDispatchId });
+
+    const fileImportId = randomUUID();
+    const fileUploadId = randomUUID();
+    const fileDispatchId = randomUUID();
+
+    await db.query(
+      `INSERT INTO public.imports_migration_imports
+           (tenant_id, environment, id, kind, name, status, revision, created_by, retention_class)
+         VALUES ($1, private.imports_environment(), $2, 'people_import', 'Sweep file import', 'draft', 1, $3, 'import_draft')`,
+      [organization.side.tenant, fileImportId, organization.staff.user],
+    );
+    await db.query(
+      `INSERT INTO public.imports_migration_uploads
+           (tenant_id, environment, id, import_id, origin_import_id, operation_id, import_revision, started_by, state, file_name, file_type, file_bytes, received_bytes, profile_id, profile_version, retention_class)
+         VALUES ($1, private.imports_environment(), $2, $3, $3, $4, 1, $5, 'receiving', 'sweep-file.csv', 'csv', 64, 0, 'people', '1', 'unfinished_upload')`,
+      [
+        organization.side.tenant,
+        fileUploadId,
+        fileImportId,
+        randomUUID(),
+        organization.staff.user,
+      ],
+    );
+    await db.query(
+      `UPDATE public.imports_migration_uploads
+          SET state = 'waiting',
+              file_name = NULL,
+              received_bytes = 64,
+              file_sha256 = $2,
+              generation = '1',
+              finished_at = now(),
+              read_revision = 1,
+              read_for = $3,
+              read_actor_id = $3,
+              read_assignment_id = $4,
+              retention_class = 'import_file'
+        WHERE id = $1`,
+      [
+        fileUploadId,
+        fileSha,
+        organization.staff.user,
+        organization.staff.assignment,
+      ],
+    );
+    await db.query(
+      `UPDATE public.imports_migration_imports
+          SET status = 'checking_file',
+              revision = 2,
+              file_id = $2,
+              file_name = 'sweep-file.csv',
+              file_type = 'csv',
+              file_bytes = 64
+        WHERE id = $1`,
+      [fileImportId, fileUploadId],
+    );
+    await db.query(
+      `INSERT INTO public.workflow_dispatch_requests
+           (id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status, context)
+         VALUES ($1, $2, 'imports', 'workflows/chunk.requested', 'import_file', $3, $4, 'dispatched', $5::jsonb)`,
+      [
+        fileDispatchId,
+        organization.side.tenant,
+        fileUploadId,
+        `sweep-import-file-${fileDispatchId}`,
+        JSON.stringify({
+          planRevision: 1,
+          chunk: 1,
+          actorId: organization.staff.user,
+        }),
+      ],
+    );
+    await db.query(
+      `INSERT INTO public.workflow_chunk_leases
+           (tenant_id, subject_type, subject_id, plan_revision, chunk_key,
+            dispatch_request_id, fencing_token, chunk_size, status, lease_expires_at)
+         VALUES ($1, 'import_file', $2, 1, 1, $3, 1, 50, 'leased', clock_timestamp() + interval '1 hour')`,
+      [organization.side.tenant, fileUploadId, fileDispatchId],
+    );
+    organization.rows.set("import file dispatch", { id: fileDispatchId });
     seededRow(organization, "public.workflow_chunk_leases").fencing_token = 1;
   }
 
@@ -2784,6 +2883,11 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
         );
       }
     },
+    "public.finish_import_file_read": async (db) => {
+      await db.query(
+        "UPDATE public.imports_migration_uploads SET state = 'clean' WHERE state = 'waiting'",
+      );
+    },
     "public.inbound_email_ensure_routing_review": setupEnsureRoutingReview,
     "public.inbound_email_release_dispatch": setupReleaseInboundDispatch,
     "public.mail_delivery_repair": setupMailDeliveryRepair,
@@ -2822,6 +2926,11 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       await syncRefundAttemptUpdatedAt(db, organizations, onCleanup);
     },
     "public.reverse_import_chunk": setupReverseImportChunk,
+    "tenant_guard.finish_import_file_read": async (db) => {
+      await db.query(
+        "UPDATE public.imports_migration_uploads SET state = 'clean' WHERE state = 'waiting'",
+      );
+    },
     "tenant_guard.inbound_email_ensure_routing_review":
       setupEnsureRoutingReview,
     "tenant_guard.inbound_email_release_dispatch": setupReleaseInboundDispatch,
