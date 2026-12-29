@@ -35,10 +35,10 @@ const BYPASS = (owner: string) =>
   `(select r.rolsuper or r.rolbypassrls from pg_roles r where r.oid = ${owner})`;
 
 /** §3 scope: public base tables (relkind r/p) with a live tenant_id column. */
-const TARGETS = `select c.relname t, c.relrowsecurity rls, c.relforcerowsecurity force,
+const TARGETS = `select case when n.nspname='public' then c.relname::text else n.nspname || '.' || c.relname end t, c.relrowsecurity rls, c.relforcerowsecurity force,
     ${BYPASS("c.relowner")} bypass, (select count(*)::int from pg_policy p where p.polrelid = c.oid) policies
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind in ('r', 'p') and exists (select 1 from pg_attribute a
+  where n.nspname in ('public','authz','private','platform') and c.relkind in ('r', 'p') and exists (select 1 from pg_attribute a
     where a.attrelid = c.oid and a.attname = 'tenant_id' and a.attnum > 0 and not a.attisdropped)
   order by 1`;
 
@@ -214,7 +214,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         ).toEqual([]);
       }));
 
-    it("every public tenant table has ENABLE and FORCE row level security", () =>
+    it("every covered tenant table has ENABLE and FORCE row level security", () =>
       tx(async () => {
         const bad = (await targets()).filter((x) => !x.rls || !x.force);
         expect(bad.map((x) => `${x.t} rls=${x.rls} force=${x.force}`)).toEqual(
@@ -222,7 +222,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         );
       }));
 
-    it("every public tenant table has >= 1 policy or an exception entry", () =>
+    it("every covered tenant table has >= 1 policy or an exception entry", () =>
       tx(async () => {
         const listed = new Set(exceptions().map((x) => x.table));
 
@@ -233,7 +233,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         expect(bad.map((x) => x.t)).toEqual([]);
       }));
 
-    it("no stale entry: each listed table is a public tenant table, ENABLE+FORCE, with 0 policies (D-18: AL-2671 ruling-pin-tax Q2: no floor; the stale check below covers every entry)", () =>
+    it("no stale entry: each listed table is a covered tenant table, ENABLE+FORCE, with 0 policies (D-18: AL-2671 ruling-pin-tax Q2: no floor; the stale check below covers every entry)", () =>
       tx(async () => {
         const live = new Map((await targets()).map((x) => [x.t, x]));
         const e = exceptions();
@@ -243,7 +243,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
           .filter(([, l]) => !l || !l.rls || !l.force || l.policies !== 0)
           .map(
             ([t, l]) =>
-              `${t}: ${l ? `rls=${l.rls} force=${l.force} policies=${l.policies}` : "not a public tenant table"}`,
+              `${t}: ${l ? `rls=${l.rls} force=${l.force} policies=${l.policies}` : "not a covered tenant table"}`,
           );
 
         expect(bad).toEqual([]);

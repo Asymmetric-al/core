@@ -18,6 +18,7 @@ import type {
 } from "./doorway-page";
 import {
   defaultHome,
+  endOtherSessions,
   landingKey,
   linkOf,
   sharedOriginChanged,
@@ -46,7 +47,7 @@ const claimPath = () => `${appBasePath()}/auth/claim`;
 const refusedClaimView = (): DoorwayView => ({
   title: "This link can’t be used",
   message:
-    "It may have expired, been used already, or been replaced by a newer one. Check whether your giving history is on your account before asking for another link.",
+    "It may have expired, been used already or been replaced by a newer one, or the organization’s record may have changed. Check whether your giving history is on your account. If it isn’t, ask for another link or contact the organization.",
   link: { href: claimPath(), label: "Check your request" },
 });
 
@@ -130,7 +131,7 @@ async function admit({
 
 const redeemStatusSchema = z.object({ status: z.string() });
 
-async function redeem(
+export async function redeemAccountClaim(
   context: DoorwayContext,
   supabase: Supabase,
   token: string,
@@ -218,7 +219,11 @@ async function claim(
     return doorwayResponse(notRecipientView(person, context), { status: 401 });
   }
 
-  const outcome = await redeem(context, person.supabase, token);
+  if (!(await endOtherSessions(person.supabase, KIND))) {
+    return doorwayUnavailable(claimPath());
+  }
+
+  const outcome = await redeemAccountClaim(context, person.supabase, token);
 
   if (outcome === "unavailable") {
     return doorwayUnavailable(claimPath());

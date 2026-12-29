@@ -170,6 +170,7 @@ export default buildConfig({
     api: "/web-studio/api",
   },
   secret: resolvePayloadSecret(),
+  telemetry: false,
   typescript: {
     outputFile: path.resolve(dirname, "payload-types.ts"),
   },

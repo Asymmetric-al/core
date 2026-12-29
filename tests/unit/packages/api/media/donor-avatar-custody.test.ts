@@ -186,6 +186,7 @@ function observeStorage() {
 
 let storage: ReturnType<typeof observeStorage>;
 let profileTenant: string | undefined;
+let stageAnswer: (() => Response) | undefined;
 const profileRead = vi.fn<(url: URL) => Promise<Response>>();
 
 const transport = vi.fn<typeof fetch>(async (input, init) => {
@@ -281,7 +282,9 @@ const transport = vi.fn<typeof fetch>(async (input, init) => {
     url.search === "?token=signed-tok" &&
     init?.body instanceof FormData
   ) {
-    return Response.json({ Key: `tmp/${TENANT_A}/${ASSET_A}` });
+    return (
+      stageAnswer?.() ?? Response.json({ Key: `tmp/${TENANT_A}/${ASSET_A}` })
+    );
   }
 
   throw new Error(`Unexpected custody request ${req.method} ${pathname}`);
@@ -320,6 +323,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", transport);
   storage = observeStorage();
   profileTenant = undefined;
+  stageAnswer = undefined;
   mocks.sessionRpc.mockImplementation(async (fn: string) => {
     if (fn === "start_donor_avatar_upload") {
       return {
@@ -408,6 +412,93 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       expect.objectContaining({ tenantId: TENANT_A, userId: USER_DONOR_A }),
       expect.objectContaining({ assetId: ASSET_A, lane: "donor_avatar" }),
     );
+  });
+
+  it.each([
+    [
+      "a known refusal naming the path, people and credentials",
+      {
+        message: `new row violates row-level security policy: tmp/${TENANT_A}/${ASSET_A} for ${USER_DONOR_A} donor@example.test, signed-tok, Bearer donor-avatar`,
+      },
+      403,
+      {
+        errorName: "StorageApiError",
+        errorMessage: "new row violates row-level security policy",
+        status: 403,
+      },
+    ],
+    [
+      "a refusal quoting file bytes, an address and a credential",
+      {
+        message:
+          "Invalid bytes UklGRvgBAABXRUJQ for jordan.smith@internationalmissionsagency.test: Bearer  donor-avatar",
+      },
+      400,
+      {
+        errorName: "StorageApiError",
+        errorMessage: "Unrecognized storage message",
+        status: 400,
+      },
+    ],
+    [
+      "an answer the storage client does not recognise",
+      { detail: "short private text" },
+      400,
+      {
+        errorName: "StorageApiError",
+        errorMessage: "Unrecognized storage message",
+        status: 400,
+      },
+    ],
+    [
+      "an answer that makes the storage client throw",
+      null,
+      200,
+      {
+        errorName: "TypeError",
+        errorMessage: "Unrecognized storage message",
+        status: null,
+      },
+    ],
+  ])(
+    "AL-2422: answers 502 and logs only the error name, a known message and the status for %s",
+    async (_case, body, status, fields) => {
+      const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+      stageAnswer = () => Response.json(body, { status });
+
+      const response = await POST(makeUploadRequest());
+
+      expect(response.status).toBe(502);
+      await expect(response.json()).resolves.toEqual({
+        error: "Image upload failed.",
+      });
+      expect(logged.mock.calls).toEqual([
+        ["[upload] image_staging_failed", { lane: "donor_avatar", ...fields }],
+      ]);
+      expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AL-2422: logs no error name it does not know", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("Access denied");
+    failure.name = "donor@example.test";
+    storage.uploadToSignedUrl.mockRejectedValueOnce(failure);
+
+    const response = await POST(makeUploadRequest());
+
+    expect(response.status).toBe(502);
+    expect(logged.mock.calls).toEqual([
+      [
+        "[upload] image_staging_failed",
+        {
+          lane: "donor_avatar",
+          errorName: "Error",
+          errorMessage: "Access denied",
+          status: null,
+        },
+      ],
+    ]);
   });
 
   it("refuses non-donor callers, covers, and GIFs on POST /api/upload/image", async () => {
