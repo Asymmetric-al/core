@@ -83,6 +83,86 @@ test.describe("CRM lists on the caller’s session", () => {
     await hideNextDevOverlay(context);
   });
 
+  async function checkHouseholdSearch(page: Page) {
+    await owner(page);
+    const views = Promise.withResolvers<boolean>();
+    await page.route(
+      "**/api/admin/crm/table-preferences/views?*",
+      async (route) => {
+        await views.promise;
+        await route.continue();
+      },
+    );
+
+    const box = search(page);
+
+    const top = () =>
+      box.evaluate((input) => input.getBoundingClientRect().top);
+
+    let loadingTop: number;
+
+    try {
+      await page.goto(`/${DEMO}/crm/households`);
+      await expect(page.getByText("Loading views…")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      loadingTop = await top();
+    } finally {
+      views.resolve(true);
+    }
+
+    await expect(
+      page.getByRole("group", { name: "Saved views" }),
+    ).toBeVisible();
+    await expect(list(page).getByText(/^\d+ records?$/)).toBeVisible();
+    expect.soft(await top()).toBeCloseTo(loadingTop, 0);
+
+    const space = await box.evaluate((input: HTMLInputElement) => {
+      const style = getComputedStyle(input);
+      const text = document.createElement("span");
+      text.style.font = getComputedStyle(input, "::placeholder").font;
+      text.style.whiteSpace = "pre";
+      text.textContent = input.placeholder;
+      document.body.append(text);
+      const width = text.getBoundingClientRect().width;
+      text.remove();
+
+      return (
+        input.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight) -
+        width
+      );
+    });
+
+    expect(space).toBeGreaterThanOrEqual(0);
+  }
+
+  test("keeps the household search in place and its prompt readable while views load", async ({
+    page,
+  }) => {
+    expect(
+      await page.evaluate(() => matchMedia("(pointer: fine)").matches),
+    ).toBe(true);
+    await checkHouseholdSearch(page);
+  });
+
+  test.describe("on a touch screen", () => {
+    test.use({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 390, height: 844 },
+    });
+
+    test("keeps the household search in place and its prompt readable while views load", async ({
+      page,
+    }) => {
+      expect(
+        await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+      ).toBe(true);
+      await checkHouseholdSearch(page);
+    });
+  });
+
   test("keeps the navigation mounted, opens the donor drawer on every route and preserves the list", async ({
     page,
   }) => {

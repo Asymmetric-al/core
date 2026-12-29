@@ -242,7 +242,7 @@ export function ListViews({ model }: { model: ListViewsState }) {
 
   if (!data || !shown || !first) {
     return (
-      <div className="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="mb-3 flex min-h-8 items-center gap-2 text-sm text-muted-foreground pointer-coarse:min-h-11">
         <span role="status">
           {query.isPending ? "Loading views…" : loadError}
         </span>
