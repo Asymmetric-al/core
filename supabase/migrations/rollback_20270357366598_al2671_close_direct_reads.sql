@@ -1,4 +1,4 @@
--- Rollback of 20270357366592_al2671_close_direct_reads.sql: "donors owner
+-- Rollback of 20270357366598_al2671_close_direct_reads.sql: "donors owner
 -- or staff select" returns to the text 20261127040000 wrote and "donor pledges
 -- owner or staff select" to the one 20270323010000 wrote, the column grants
 -- return to the earlier ones, and the seven functions return with their earlier
