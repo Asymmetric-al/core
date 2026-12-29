@@ -57,11 +57,13 @@ export function useDecisions({
   hold,
   refresh,
   countAgain,
+  onDecide,
 }: {
   view: ImportAnswer;
   hold: () => void;
   refresh: () => Promise<void>;
   countAgain: () => Promise<void>;
+  onDecide: () => void;
 }) {
   const client = useQueryClient();
   const announce = useStatusAnnouncer();
@@ -75,6 +77,7 @@ export function useDecisions({
   const contested = collisions.at === shownNow ? collisions.rows : NONE;
 
   const change = useImportChange<DecidedAnswer>({
+    onOutOfDate: countAgain,
     onFailed: () => {
       runDetached(countAgain());
     },
@@ -123,6 +126,7 @@ export function useDecisions({
     }
 
     const seenDecision = row.decision?.id ?? null;
+    onDecide();
     hold();
     setLast({ group: row.group, row: row.row });
     change.mutate({
@@ -186,6 +190,7 @@ export function useDecisions({
     }
 
     const { reason, choice, seenRevision } = question;
+    onDecide();
     hold();
     setLast({ group: "needs_decision" });
     change.mutate({

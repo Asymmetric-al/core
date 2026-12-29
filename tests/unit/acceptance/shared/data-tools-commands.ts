@@ -1,6 +1,6 @@
 export const pendingDataTools = [
   "cancel_data_import_upload(uuid,uuid,uuid)",
-  "confirm_data_import(uuid,uuid,uuid,integer)",
+  "confirm_data_import(uuid,uuid,uuid,integer,integer,boolean)",
   "confirm_data_import_file_encoding(uuid,uuid,uuid)",
   "finish_data_import_plan(uuid,uuid,uuid,integer)",
   "finish_data_import_upload(uuid,uuid,uuid,text,text)",

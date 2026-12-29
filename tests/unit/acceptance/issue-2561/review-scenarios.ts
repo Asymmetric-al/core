@@ -27,6 +27,7 @@ import {
   checkRows,
   confirmHeader,
   MATCHES,
+  pressConfirm,
   readImport,
   readWith,
   saved,
@@ -226,8 +227,7 @@ export function describeReview(
       assignment: await world.addColleague(world.A),
     });
 
-    const confirm = async (s: Stage, importId: string, planRevision = 1) =>
-      await s.commands.confirm(s.caller(), decision(importId, planRevision));
+    const confirm = pressConfirm;
 
     const runImport = async (
       s: Stage,
@@ -659,10 +659,10 @@ export function describeReview(
           await expect(numbersIn(s, id, "needs_decision", 2)).resolves.toEqual([
             3,
           ]);
-          await expect(confirm(s, id)).resolves.toEqual(
+          await expect(confirm(s, id, { planRevision: 1 })).resolves.toEqual(
             refused("changed_elsewhere"),
           );
-          await expect(confirm(s, id, 2)).resolves.toEqual(
+          await expect(confirm(s, id, { planRevision: 2 })).resolves.toEqual(
             refused("rows_need_decision"),
           );
         },

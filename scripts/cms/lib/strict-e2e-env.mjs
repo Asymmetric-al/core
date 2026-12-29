@@ -12,7 +12,6 @@ export function strictLocalE2eEnv(ambient = process.env) {
     {
       ...localStackKeys(ambient),
       ALLOW_DEMO_ACCOUNTS: ambient.ALLOW_DEMO_ACCOUNTS || "true",
-      CMS_BASE_URL: admin,
       CMS_LOCAL_STRICT: "1",
       DONOR_APP_URL: donor,
       E2E_AUTH_BYPASS: "false",

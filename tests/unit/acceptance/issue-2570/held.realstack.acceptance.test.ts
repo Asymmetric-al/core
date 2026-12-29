@@ -26,6 +26,7 @@ import { claimArgs, dataOf, deliver } from "../issue-2547/harness";
 import {
   checkRows,
   MATCHES,
+  pressConfirm,
   readImport,
   saved,
   stage,
@@ -244,11 +245,7 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
     importId: string,
     planRevision: number,
   ) => {
-    const answer = await s.commands.confirm(s.caller(), {
-      operationId: randomUUID(),
-      importId,
-      planRevision,
-    });
+    const answer = await pressConfirm(s, importId, { planRevision });
 
     return answer.outcome === "refused" ? answer.code : "recorded";
   };

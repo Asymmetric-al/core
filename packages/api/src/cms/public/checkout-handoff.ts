@@ -1,4 +1,4 @@
-import type { PublicRequestContext } from "./context";
+type CheckoutSite = { siteId: string | null };
 
 export const PUBLIC_CHECKOUT_ENTRY_METHOD = "public_checkout";
 
@@ -114,7 +114,7 @@ function setParam(
 }
 
 export function buildCheckoutHandoff(
-  context: PublicRequestContext,
+  context: CheckoutSite,
   draft: CheckoutHandoffDraft = {},
 ): CheckoutHandoff {
   return {
@@ -144,7 +144,7 @@ export function buildCheckoutHandoff(
 }
 
 export function checkoutHandoffSearchParams(
-  _context: PublicRequestContext,
+  _context: CheckoutSite,
   handoff: CheckoutHandoff,
 ): URLSearchParams {
   const params = new URLSearchParams();

@@ -47,6 +47,29 @@ function readPackageSources(): { file: string; source: string }[] {
 describe("public-content contract package boundary", () => {
   const sources = readPackageSources();
 
+  it("offers release reads without a second way to turn mutable documents into public pages", async () => {
+    const api = await import("../../src/cms/public");
+
+    expect(api.readPublicRelease).toBeTypeOf("function");
+    expect(api.readPublicSite).toBeTypeOf("function");
+
+    for (const retired of [
+      "PUBLIC_PAGE_TYPES",
+      "isResolvedPublicRequest",
+      "serializePublicPage",
+      "serializePublicNavigation",
+      "serializePublicUpdate",
+      "buildPublishedReadCacheTags",
+      "publicTenantCacheTag",
+      "publicCollectionCacheTag",
+      "publicDocumentCacheTag",
+      "publicLocaleCacheTag",
+      "publicSiteCacheTag",
+    ]) {
+      expect(api).not.toHaveProperty(retired);
+    }
+  });
+
   it("marks the entrypoint server-only", () => {
     const index = sources.find(({ file }) => file === "index.ts");
 
