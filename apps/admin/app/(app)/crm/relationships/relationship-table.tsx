@@ -50,17 +50,13 @@ function Source({ row }: { row: RelationshipEdge }) {
     <Popover>
       <PopoverTrigger
         render={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="max-w-full @3xl:-ms-2.5"
-          />
+          <Button variant="ghost" size="sm" className="max-w-full @3xl:-ms-2.5">
+            {label}
+            <CircleHelp aria-hidden="true" />
+            <span className="sr-only">Why this relationship?</span>
+          </Button>
         }
-      >
-        {label}
-        <CircleHelp aria-hidden="true" />
-        <span className="sr-only">Why this relationship?</span>
-      </PopoverTrigger>
+      />
       <PopoverContent align="end">
         <PopoverTitle>Why this relationship?</PopoverTitle>
         <p className="text-sm">{explanation}</p>
