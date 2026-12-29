@@ -10,4 +10,4 @@
 | `tenant_guard.sweep_sources()`                                                         | INVOKER  | `postgres` (owner), `tenant_guard`     |
 | `tenant_guard.sweep_artifact_size(uuid, text, uuid)`                                   | INVOKER  | `postgres` (owner), `tenant_guard`     |
 
-Migration `20270357468600_al2543_long_files.sql` maintains totals for the checked revision under the import lock. The reader still checks the assignment and reads matches live. The function signatures, owners and grants stay the same.
+Migration `20270357366649_al2543_long_files.sql` maintains totals for the checked revision under the import lock. The reader still checks the assignment and reads matches live. The function signatures, owners and grants stay the same.
