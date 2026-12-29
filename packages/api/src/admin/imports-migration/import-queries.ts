@@ -2,6 +2,7 @@ import { isCountry, offeredBlankTokens } from "@asym/lib/import/cells";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
+import { LIST_WORDS } from "./import-list-words";
 import { openImportReview } from "../../identity/tenant-guard";
 import {
   detailOf,
@@ -390,6 +391,8 @@ interface SourcesView {
 }
 
 export interface ImportView {
+  readonly startedBy: string;
+  readonly followOnly: boolean;
   readonly outcome: "found";
   readonly id: string;
   readonly name: string;
@@ -442,6 +445,7 @@ export interface ImportView {
   readonly prepared:
     | {
         readonly file: FileView | undefined;
+        readonly maySeeFileName: boolean;
         readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
         readonly mapping: MappingView | undefined;
@@ -1706,9 +1710,12 @@ export function createImportQueries({
       ? await owners?.ministryCountry?.(subject)
       : undefined;
 
+    const showFileName = await maySeeFileName(subject);
+
     return {
+      maySeeFileName: showFileName,
       hasFile: file !== undefined,
-      fileName: file && (await maySeeFileName(subject)) ? file.name : null,
+      fileName: file && showFileName ? file.name : null,
       mapping:
         mapping === null
           ? undefined
@@ -1959,6 +1966,8 @@ export function createImportQueries({
       outcome: "found",
       id: record.id,
       name: record.name,
+      startedBy: found.started_by_name ?? LIST_WORDS.noStarterName,
+      followOnly: !prepares && !mayStart && !mayEnd?.allowed,
       kind: { kind, label: KIND_WORDS[kind] },
       status: { code: status, label: STATUS_WORDS[status] },
       revision: record.revision,
@@ -1999,10 +2008,11 @@ export function createImportQueries({
       end: mayEnd?.allowed === true ? possibleEnd : undefined,
       endUnchecked: mayEnd?.allowed === false && mayEnd.reason !== "not_held",
       overrides:
-        mapping === null
+        mapping === null || !prepares
           ? []
           : overridesView(mapping, subject.personId, prepared?.mapping),
-      leftOut: mapping === null ? [] : leftOutView(mapping, prepares),
+      leftOut:
+        mapping === null || !prepares ? [] : leftOutView(mapping, prepares),
       notWritten: left.notWritten,
       cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
       prepared,

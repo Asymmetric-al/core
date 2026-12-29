@@ -108,7 +108,7 @@ function OutcomeRows({
     outcome === "not_added" || outcome === "not_filled_in",
   );
 
-  if (count === 0) {
+  if (view.followOnly || count === 0) {
     return null;
   }
 
@@ -214,7 +214,7 @@ export function Results({
   const unsure = view.rowsUnsure === true;
   const leftAtEnd = unsure ? RESULT_WORDS.noResult : RESULT_WORDS.notReached;
 
-  if (endedEarly && finished === 0 && !unsure) {
+  if (endedEarly && finished === 0 && !unsure && !view.followOnly) {
     return <p className="max-w-2xl">{notice}</p>;
   }
 

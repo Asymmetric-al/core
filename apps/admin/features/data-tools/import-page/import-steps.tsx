@@ -33,6 +33,9 @@ import {
 } from "react";
 import type { ReactNode, RefObject } from "react";
 
+import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
+import { RequestAccess } from "../components/request-access";
+import { GroupCounts } from "./group-counts";
 import { DownloadRows } from "./download-rows";
 import { CheckStatus } from "./check-status";
 import { ChooseFile } from "./choose-file";
@@ -637,12 +640,25 @@ function OpenImport({
   const shown = isUnread ? undefined : place;
   const beingPrepared = prepared === null && plan === null;
 
+  if (view.followOnly && !view.confirmed) {
+    return plan === null ? (
+      <p>{PAGE_WORDS.beingPrepared}</p>
+    ) : (
+      <GroupCounts
+        groups={view.groups}
+        rows={plan.rows}
+        current={null}
+        onOpen={undefined}
+      />
+    );
+  }
+
   const wasStopped = sending !== undefined && sending.at !== view.revision;
   const shownNews = news ?? (wasStopped ? SENDING_STOPPED : undefined);
 
   return (
     <>
-      {isUnread || beingPrepared ? null : (
+      {isUnread || beingPrepared || view.followOnly ? null : (
         <Stepper
           aria-label={STEP_WORDS.steps}
           steps={view.confirmed ? startedSteps(view) : preparingSteps(view)}
@@ -901,7 +917,16 @@ function CurrentImport({
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline">{view.kind}</Badge>
         <StatusBadge status={view.status} />
+        <p className="text-sm wrap-anywhere text-muted-foreground">
+          {LIST_WORDS.startedBy} <bdi>{view.startedBy}</bdi>
+        </p>
       </div>
+      {view.followOnly ? (
+        <div className="flex max-w-2xl flex-col items-start gap-3 text-sm">
+          <p>{PAGE_WORDS.followOnly}</p>
+          <RequestAccess level="manage" />
+        </div>
+      ) : null}
       {found.error === null ? null : (
         <Notice
           title={PAGE_WORDS.notRefreshed}

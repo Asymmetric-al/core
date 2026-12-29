@@ -53,6 +53,8 @@ const SIZE = PART_BYTES * 3 + 5;
 const DRAFT: ImportAnswer = {
   id: ID,
   hidden: false,
+  startedBy: "Grace Field",
+  followOnly: false,
   name: "People import",
   kind: "People import",
   status: { code: "draft", label: "Draft" },
@@ -1563,6 +1565,21 @@ describe("#2558 a file that is there", () => {
       expect(says(advice.happened)).toEqual([]);
     },
   );
+
+  it.each([
+    "รายชื่อเดือนพฤษภาคม.csv",
+    "people-of-the-spring-conference-in-may-2026.csv",
+  ])("shortens %s until the reader asks for the whole name", async (name) => {
+    view = withFile({ name });
+    await open();
+    expect(screen.queryByText(name)).toBeNull();
+    await press("Show full file name");
+    expect(screen.getByText(name)).toBeDefined();
+    await pass(10_000);
+    expect(screen.getByText(name)).toBeDefined();
+    await press("Shorten file name");
+    expect(screen.queryByText(name)).toBeNull();
+  });
 
   it("shows no value of the former answer once values are hidden", async () => {
     view = withFile();

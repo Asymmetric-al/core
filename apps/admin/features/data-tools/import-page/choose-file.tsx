@@ -169,6 +169,8 @@ export function ChooseFile({
 
   useEffect(() => registerUnsavedWork(uploads.isSending), [uploads]);
 
+  const chosen = view.prepared?.maySeeFileName ? undefined : FILE_WORDS.chosen;
+
   return (
     <div className="max-w-xl">
       <FileDropZone
@@ -184,7 +186,7 @@ export function ChooseFile({
             onEnded();
           }
         }}
-        shownFileName={view.hidden ? FILE_WORDS.hiddenName : undefined}
+        shownFileName={view.hidden ? FILE_WORDS.hiddenName : chosen}
       />
     </div>
   );

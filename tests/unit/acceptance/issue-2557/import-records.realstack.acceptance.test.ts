@@ -16,6 +16,8 @@ import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { comma, d17Profile, sourceOf } from "../issue-2083/fixtures";
+import { giveImportRights } from "../issue-2543/import-rights";
+import { linkRecord } from "../issue-2562/list-real-world";
 import { readPhase30Contract } from "../issue-2546/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { change } from "../issue-2552/harness";
@@ -1088,6 +1090,77 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     ).resolves.toBe("23514");
   });
 
+  it("projects only safe details for a follower, even through direct reads", async () => {
+    const { world, id, member: starter } = await confirmed();
+    await expect(addOutcome(id, world.A, 3)).resolves.toBe("");
+    await db.query(
+      "update public.profiles set display_name = 'Grace Field' where user_id = $1",
+      [starter.user],
+    );
+    await world.endAssignment(world.A);
+    const member = await addMember(db, world.A);
+    await giveImportRights(db, member.user, world.A, ["imports.view"]);
+
+    const read = async (name: string, args: Arguments = {}) =>
+      await callAs(db, member, name, {
+        p_tenant_id: world.A,
+        p_import_id: id,
+        ...args,
+      });
+
+    const summary = await read("read_data_import");
+    expect(summary).toMatchObject({
+      data: {
+        started_by_name: "Grace Field",
+        mapping: null,
+        import: { row_count: 3, file_name: null },
+      },
+    });
+    const file = await read("read_data_import_file");
+    expect(file).toMatchObject({
+      data: { file: { state: "clean", row_count: 5 } },
+    });
+    const plan = await read("read_data_import_plan", { p_plan_revision: 1 });
+    expect(plan).toMatchObject({ data: { outcome: "found", content: null } });
+    const page = { p_after_row: 0, p_limit: 10 };
+    const problems = await read("read_data_import_problems", page);
+
+    const outcomes = await read("read_data_import_outcomes", {
+      ...page,
+      p_outcome: "added",
+    });
+
+    expect(outcomes).toEqual({
+      data: { outcome: "found", rows: [{ ordinal: 3, code: null }] },
+    });
+
+    for (const answer of [summary, file, plan, problems, outcomes]) {
+      expect(answer).toMatchObject({ data: { outcome: "found" } });
+      expect(JSON.stringify(answer)).not.toMatch(
+        /people of may|Shoe size|First name|Reyes|ana@example|samples|sourceRef/,
+      );
+    }
+
+    await giveImportRights(db, member.user, world.A, ["imports.prepare"]);
+    await expect(read("read_data_import")).resolves.toMatchObject({
+      data: { import: { file_name: null } },
+    });
+    expect(JSON.stringify(await read("read_data_import_file"))).not.toContain(
+      "people of may",
+    );
+    await linkRecord(db, world.A, starter.user, "restricted");
+    await expect(read("read_data_import")).resolves.toMatchObject({
+      data: { started_by_name: null },
+    });
+    await db.query(
+      "update public.profiles set display_name=null,full_name=null,first_name=null,last_name=null where user_id=$1",
+      [starter.user],
+    );
+    await expect(read("read_data_import")).resolves.toMatchObject({
+      data: { started_by_name: "Former staff member" },
+    });
+  });
+
   it("answers a problem row without the value of a cell", async () => {
     const world = await realWorld(db);
     await turnOn(world);
@@ -1103,6 +1176,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([{ holds: true }]);
+    await giveImportRights(db, world.staffOf(world.A).user, world.A, [
+      "imports.view",
+    ]);
     await expect(
       callAs(db, world.staffOf(world.A), "read_data_import_problems", {
         p_tenant_id: world.A,

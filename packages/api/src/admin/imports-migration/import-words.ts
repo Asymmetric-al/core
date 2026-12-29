@@ -463,6 +463,8 @@ export const FILE_WORDS = {
   formulasNextStep:
     "To import the results, copy the column in Excel and paste it as values.",
   hiddenName: "File name hidden",
+  showFullName: "Show full file name",
+  shortenName: "Shorten file name",
   checking: "We're checking your file. This page will show it soon.",
   nameRow: "Which row names your columns?",
   nameRowNote: "Rows above it are left out. Long numbers are hidden here.",
@@ -782,6 +784,8 @@ export const RESULT_WORDS = {
 } as const;
 
 export const PAGE_WORDS = {
+  followOnly:
+    "You can follow this import. Preparing and confirming need Data Tools Manage access.",
   hiddenName: "Import name hidden",
   hiddenValues: "Values hidden",
   loading: "Loading this import…",

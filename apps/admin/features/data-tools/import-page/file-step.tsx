@@ -1,7 +1,7 @@
 import { FILE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef, useState } from "react";
+import { useId, useEffect, useRef, useState } from "react";
 
 import { FileLetters, FileSummary } from "./file-summary";
 import { HeaderRow } from "./header-row";
@@ -11,6 +11,53 @@ import type { RowDraft } from "./kept-step";
 import { Notice } from "./parts";
 import { SheetPicker } from "./sheet-picker";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
+
+const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+function FileName({ name, visible }: { name: string; visible: boolean }) {
+  const [full, setFull] = useState(false);
+  const id = useId();
+
+  if (!visible) {
+    return FILE_WORDS.hiddenName;
+  }
+
+  const letters = [...segments.segment(name)].map((part) => part.segment);
+  const long = letters.length > 32;
+
+  const foreign =
+    /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(name);
+
+  if (!long && !foreign) {
+    return <bdi>{name}</bdi>;
+  }
+
+  const suffix = name.slice(name.lastIndexOf("."));
+
+  const prefix = letters
+    .slice(0, long ? 18 : Math.max(0, letters.length - suffix.length - 2))
+    .join("");
+
+  const short = `${prefix}…${suffix}`;
+
+  return (
+    <>
+      <bdi id={id} aria-live="polite">
+        {full ? name : short}
+      </bdi>{" "}
+      <Button
+        type="button"
+        size="sm"
+        variant="link"
+        aria-expanded={full}
+        aria-controls={id}
+        onClick={() => setFull(!full)}
+      >
+        {full ? FILE_WORDS.shortenName : FILE_WORDS.showFullName}
+      </Button>
+    </>
+  );
+}
 
 const isUnderWay = ({ state }: PreparedFile) =>
   state === "waiting" || state === "reading";
@@ -140,7 +187,11 @@ export function FileStep({
         <p className="min-w-0 text-sm wrap-anywhere">
           <span className="font-medium">{FILE_WORDS.yourFile}</span>{" "}
           <span className="text-muted-foreground">
-            {(visible ? file.name : null) ?? FILE_WORDS.hiddenName}
+            {file.name === null ? (
+              FILE_WORDS.hiddenName
+            ) : (
+              <FileName name={file.name} visible={visible} />
+            )}
           </span>
         </p>
         <Button

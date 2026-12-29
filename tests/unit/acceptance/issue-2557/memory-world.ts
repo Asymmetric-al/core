@@ -2229,6 +2229,7 @@ export function memoryWorld(
       return {
         outcome: "found",
         import: { ...row },
+        started_by_name: "Grace Field",
         time_zone: "Asia/Bangkok",
         stopped_for:
           row.importing_stopped === "authority_lost" ? "Grace Field" : null,

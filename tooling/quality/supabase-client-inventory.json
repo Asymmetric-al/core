@@ -7454,7 +7454,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 678,
+    "line": 680,
     "column": 41,
     "kind": "call",
     "name": "caller",
@@ -7852,6 +7852,24 @@
     "scope": "test",
     "line": 775,
     "column": 48,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 785,
+    "column": 59,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2557/import-scenarios.ts",
+    "scope": "test",
+    "line": 788,
+    "column": 9,
     "kind": "call",
     "name": "caller",
     "database": "structural"
@@ -9570,7 +9588,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 973,
+    "line": 974,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -9579,7 +9597,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1005,
+    "line": 1006,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -9588,7 +9606,7 @@
   {
     "file": "tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1021,
+    "line": 1022,
     "column": 39,
     "kind": "call",
     "name": "caller",

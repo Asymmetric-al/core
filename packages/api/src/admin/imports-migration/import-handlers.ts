@@ -334,6 +334,7 @@ function shownImport(
       prepared === undefined
         ? null
         : {
+            maySeeFileName: prepared.maySeeFileName && !hidden,
             file: shownFile(prepared, hidden),
             mapping: shownMapping(prepared, hidden),
             fields: prepared.fields.map((field) => ({

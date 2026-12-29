@@ -775,5 +775,56 @@ export function describeImports(
         createImportQueries(live).offeredKinds(s.caller()),
       ).resolves.toEqual([]);
     });
+
+    it("follows a colleague's import without file values or preparation actions", async () => {
+      const s = stage(world);
+      const { id } = await toReview(s);
+      await world.endAssignment(world.A);
+      await s.handToColleague();
+
+      const read = async () => await s.queries.readImport(s.caller(), id);
+
+      const viewer = await stage(world, ["imports.view"]).queries.readImport(
+        s.caller(),
+        id,
+      );
+
+      expect(viewer).toMatchObject({
+        followOnly: true,
+        startedBy: expect.any(String),
+        prepared: undefined,
+        status: { code: "ready_to_review" },
+        plan: { rows: 3 },
+        confirm: undefined,
+        overrides: [],
+        leftOut: [],
+      });
+      expect(JSON.stringify(viewer)).not.toMatch(
+        /people of may|Shoe size|Reyes|ana@example/,
+      );
+      await expect(read()).resolves.toMatchObject({
+        followOnly: false,
+        prepared: { fileName: null },
+      });
+
+      for (const level of ["manage", "admin"] as const) {
+        const grant = s.permissions.grantLevel(world.personOf(world.A), level, {
+          tenantId: world.A,
+        });
+
+        await expect(read()).resolves.toMatchObject({
+          followOnly: false,
+          prepared: { fileName: "people of may.csv" },
+        });
+        grant.revoke();
+      }
+
+      s.take("imports.run");
+      s.take("imports.view");
+      await expect(read()).resolves.toMatchObject({
+        followOnly: false,
+        prepared: { fileName: null },
+      });
+    });
   });
 }
