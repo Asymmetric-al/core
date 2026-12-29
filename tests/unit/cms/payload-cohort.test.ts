@@ -6,7 +6,8 @@ import {
   readPayloadCohort,
 } from "../../../scripts/cms/payload-cohort.mjs";
 
-const repository = readPayloadCohort();
+const actual = readPayloadCohort();
+const repository = structuredClone(actual);
 const admin = "apps/admin/package.json";
 const root = "package.json";
 const ui = "@payloadcms/ui";
@@ -26,9 +27,30 @@ function problemsWhenWriting(repo: typeof repository) {
   return inspectPayloadCohort(repo, { write: true }).problems.join("\n");
 }
 
+function fields(repo: typeof repository, key: string) {
+  const values = z.record(z.string(), z.json()).parse(repo.record[key]);
+  repo.record[key] = values;
+
+  return values;
+}
+
+const inputs = fields(repository, "inputs");
+
+repository.importMapSha256 = z.string().parse(inputs.importMapSha256);
+
+repository.migrations = z
+  .record(z.string(), z.string())
+  .parse(inputs.migrations);
+
+Object.assign(repository.runtime, inputs.runtime);
+
 describe("Payload at implementation start", () => {
   it("keeps the repository and the reviewed record in step", () => {
-    const { problems } = inspectPayloadCohort(repository);
+    const { problems, notice } = inspectPayloadCohort(actual);
+
+    if (notice) {
+      console.warn(notice);
+    }
 
     expect(problems, problems.join("\n")).toEqual([]);
   });
@@ -64,16 +86,26 @@ describe("Payload at implementation start", () => {
     ]);
   });
 
-  it("keeps a second workspace from acquiring Payload through a locked package", () => {
+  it("names both versions first when only payload changes", () => {
+    const repo = structuredClone(repository);
+    required(repo.manifests[admin]?.dependencies).payload = otherVersion;
+    const { problems } = inspectPayloadCohort(repo);
+    expect(problems[0]).toContain(version);
+    expect(problems[0]).toContain(otherVersion);
+    expect(problems).toHaveLength(1);
+  });
+
+  it("allows an unrelated package with an optional Payload peer", () => {
     const repo = structuredClone(repository);
 
     repo.lock.packages.extra = [
       "extra@1.0.0",
       "",
-      { dependencies: { payload: version } },
+      { peerDependencies: { payload: ">=3" }, optionalPeers: ["payload"] },
     ];
 
-    expect(problemsWhenWriting(repo)).toContain("extra@1.0.0 declares payload");
+    expect(inspectPayloadCohort(repo).problems).toEqual([]);
+    expect(problemsWhenWriting(repo)).toBe("");
   });
 
   it("requires the documented owner to remain accountable", () => {
@@ -90,10 +122,10 @@ describe("Payload at implementation start", () => {
     );
   });
 
-  it("refuses a tag in a locked workspace", () => {
+  it("leaves a missing workspace mirror to the lockfile drift check", () => {
     const repo = structuredClone(repository);
-    required(repo.lock.workspaces["apps/admin"]?.dependencies).payload = "beta";
-    expect(problemsWhenWriting(repo)).toContain("bun.lock apps/admin");
+    Reflect.deleteProperty(repo.lock.workspaces, "apps/admin");
+    expect(problemsWhenWriting(repo)).toBe("");
   });
 
   it("requires every direct package to resolve in the lockfile", () => {
@@ -150,14 +182,26 @@ describe("Payload at implementation start", () => {
     expect(problemsWhenWriting(repo)).toContain("patches differ in bun.lock");
   });
 
-  it("refuses a range in a first-party peer", () => {
+  it("leaves peer ranges alone when the resolved versions match", () => {
     const repo = structuredClone(repository);
     required(repo.lock.packages[ui])[2] = {
       peerDependencies: { payload: "^4.0.0" },
     };
-    expect(problemsWhenWriting(repo)).toContain(
-      "dependency payload uses ^4.0.0",
-    );
+    expect(problemsWhenWriting(repo)).toBe("");
+  });
+
+  it("reads patch registrations only at the root", () => {
+    const repo = structuredClone(repository);
+    required(repo.manifests[admin]).patchedDependencies = {
+      payload: "ignored",
+    };
+    expect(problemsWhenWriting(repo)).toBe("");
+  });
+
+  it("accepts source references without interpreting addresses", () => {
+    const repo = structuredClone(repository);
+    fields(repo, "github").source = "tagged source";
+    expect(problemsWhenWriting(repo)).toBe("");
   });
 
   it("requires every Payload patch file to be registered", () => {
@@ -196,14 +240,8 @@ describe("renewing only local evidence", () => {
     ]);
   });
 
-  it("explains how to regenerate the map and preserves reviewed evidence", () => {
+  it("preserves reviewed evidence when refreshing the map", () => {
     const repo = { ...repository, importMapSha256: "changed" };
-    const { problems } = inspectPayloadCohort(repo);
-
-    expect(problems).toEqual([
-      expect.stringMatching(/cms:importmap.*--write.*cms:qualify/),
-    ]);
-
     const renewed = inspectPayloadCohort(repo, { write: true });
 
     const record = z.record(z.string(), z.json()).parse(renewed.record);
@@ -211,23 +249,52 @@ describe("renewing only local evidence", () => {
     expect(record.patchReview).toEqual(repository.record.patchReview);
     expect(record.npm).toEqual(repository.record.npm);
     expect(record.qualification).toEqual(repository.record.qualification);
-    expect(inspectPayloadCohort({ ...repo, record }).problems).toEqual([]);
+    expect(
+      inspectPayloadCohort({ ...repo, record }, { release: true }).problems,
+    ).toEqual([]);
   });
 
-  it("reports a change to the runtime", () => {
-    const repo = structuredClone(repository);
-    repo.runtime.next = "0.0.1";
-    expect(inspectPayloadCohort(repo).problems).toEqual([
-      expect.stringContaining("runtime"),
-    ]);
+  it.each(["import map", "runtime", "CMS migrations"])(
+    "reports changed %s and blocks only the release",
+    (change) => {
+      const repo = structuredClone(repository);
+
+      if (change === "runtime") {
+        repo.runtime.next = "0.0.1";
+      } else if (change === "import map") {
+        repo.importMapSha256 = "changed";
+      } else {
+        repo.migrations["new.ts"] = "digest";
+      }
+
+      const { problems, notice } = inspectPayloadCohort(repo);
+      expect(problems).toEqual([]);
+      expect(notice).toContain(change);
+      expect(notice).toContain("release freeze");
+      expect(inspectPayloadCohort(repo, { release: true }).problems).toEqual([
+        notice,
+      ]);
+    },
+  );
+
+  it("keeps TypeScript out of the qualification runtime", () => {
+    expect(actual.runtime).not.toHaveProperty("typescript");
+    expect(inputs.runtime).not.toHaveProperty("typescript");
   });
 
-  it("reports new migrations", () => {
+  it("reports a missing CI image without accepting it for qualification", () => {
     const repo = structuredClone(repository);
-    repo.migrations["new.ts"] = "digest";
-    expect(inspectPayloadCohort(repo).problems).toEqual([
-      expect.stringContaining("migrations"),
-    ]);
+    repo.runtime.postgres = "";
+    expect(inspectPayloadCohort(repo).problems).toEqual([]);
+    expect(inspectPayloadCohort(repo).notice).toContain("Postgres image");
+    expect(problemsWhenWriting(repo)).toContain("Postgres image");
+  });
+
+  it("never renews a qualification that ran on another version", () => {
+    const repo = structuredClone(repository);
+    fields(repo, "qualification").version = otherVersion;
+    expect(problemsWhenWriting(repo)).toContain("qualification");
+    expect(problemsWhenWriting(repo)).toContain(version);
   });
 
   it("reports an edited patch", () => {

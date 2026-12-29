@@ -37,6 +37,9 @@ replacing a newer title when the editor returns to a page.
    [ADR-0178](../../adr/0178-payload-v4-major-line-commitment-and-release-bound-production-admission.md)
    decision.
 
+At the release freeze (#1362), run `node scripts/cms/payload-cohort.mjs --release`
+to require a qualification matching the current import map, CMS migrations and runtime.
+
 ## AL-1965 checkpoint
 
 Tracking: [AL-1965](https://github.com/Asymmetric-al/core/issues/1965).
