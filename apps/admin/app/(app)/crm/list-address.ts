@@ -1,5 +1,5 @@
 import {
-  PARTY_SEARCH_LIMIT,
+  CRM_SEARCH_MAX_LENGTH,
   readPartyCursor,
   partyFiltersSchema,
   partySortSchema,
@@ -51,7 +51,7 @@ export function limitSearch(value: string) {
   let count = 0;
 
   for (const point of value.trimStart()) {
-    if (count === PARTY_SEARCH_LIMIT) {
+    if (count === CRM_SEARCH_MAX_LENGTH) {
       break;
     }
 

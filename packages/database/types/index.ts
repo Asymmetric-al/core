@@ -19,7 +19,6 @@ export type {
 
 export {
   PARTY_FILTER_URL_LIMIT,
-  PARTY_SEARCH_LIMIT,
   partyCursorSchema,
   readPartyCursor,
   partyDefinitionSchema,

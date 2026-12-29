@@ -57,8 +57,6 @@ export const partyInstantSchema = z.iso
       !/[+-](?:1[6-9]|2[0-3]):[0-5]\d$/u.test(value),
   );
 
-export const PARTY_SEARCH_LIMIT = 100;
-
 const cursorToken = z.base64url().min(1).max(2048);
 
 const cursorValues = {
