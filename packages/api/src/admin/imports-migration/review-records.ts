@@ -27,6 +27,7 @@ const visibleChanges = changesSchema.transform((changes) =>
 const reviewRowSchema = matchSchema.extend({
   row: z.int().positive(),
   group: z.enum(REVIEW_GROUPS),
+  expired: z.boolean(),
   match_options: z
     .array(
       z.object({
@@ -93,6 +94,7 @@ const reviewRecordsSchema = z.object({
   tenant_id: z.guid(),
   records: z.array(
     matchSchema.extend({
+      expired: z.boolean().optional(),
       rows: z.int().positive(),
       last_row: z.int().positive(),
     }),

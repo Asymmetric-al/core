@@ -13952,6 +13952,26 @@
         "public": "---",
         "export": "---"
       },
+      "first_finished_at": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "expired_count": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "partly_saved_count": {
         "type": "integer",
         "nullable": false,

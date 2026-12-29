@@ -65,6 +65,7 @@ export const FOLLOWED_IMPORT = [
   "checking_stopped",
   "confirmed_at",
   "edited_plan_revision",
+  "expired_count",
   "fill_in_count",
   "filled_in_count",
   "finished_at",
@@ -410,6 +411,17 @@ export async function agePlan(db: Client, importId: string, hours: number) {
   });
 }
 
+export async function finishAt(db: Client, importId: string, moment: Date) {
+  const imports = "public.imports_migration_imports";
+
+  await withoutTriggers(db, [imports], async () => {
+    await db.query(
+      `update ${imports} set finished_at = $2 where id = $1 and finished_at is not null`,
+      [importId, moment.toISOString()],
+    );
+  });
+}
+
 export async function realWorld(
   db: Client,
   { commits = false }: { readonly commits?: boolean } = {},
@@ -493,6 +505,18 @@ export async function realWorld(
     }
 
     return member;
+  };
+
+  const inTransaction = async (task: () => Promise<void>) => {
+    if (commits) {
+      await db.query("begin");
+    }
+
+    await task();
+
+    if (commits) {
+      await db.query("commit");
+    }
   };
 
   const { world: work } = databaseWorld(db, A, B);
@@ -622,16 +646,23 @@ export async function realWorld(
         ]);
       });
     },
+    reviewHeldRow: async (importId, row) => {
+      await db.query(
+        `update public.imports_migration_held_rows h set state = 'reviewed'
+           from public.imports_migration_imports i
+          where i.id = $1 and h.import_id = i.id and h.plan_revision = i.plan_revision and h.row_number = $2`,
+        [importId, row],
+      );
+    },
+    finishAt: async (importId, moment) => {
+      await inTransaction(async () => {
+        await finishAt(db, importId, moment);
+      });
+    },
     agePlan: async (importId, hours) => {
-      if (commits) {
-        await db.query("begin");
-      }
-
-      await agePlan(db, importId, hours);
-
-      if (commits) {
-        await db.query("commit");
-      }
+      await inTransaction(async () => {
+        await agePlan(db, importId, hours);
+      });
     },
     recorded: async () => {
       const tables = [];

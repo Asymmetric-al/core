@@ -111,7 +111,7 @@ export interface StoredHold {
   readonly row_number: number;
   readonly record_id: string;
   readonly record_revision: string;
-  readonly state: string;
+  state: string;
   readonly prepared_by: string;
 }
 
@@ -146,6 +146,8 @@ export interface World extends SwitchWorld {
   ) => Promise<() => void>;
   readonly endAssignment: (tenantId: string) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
+  readonly reviewHeldRow: (importId: string, row: number) => Promise<void>;
+  readonly finishAt: (importId: string, moment: Date) => Promise<void>;
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
   readonly loseUpload: (importId: string) => Promise<void>;
   readonly duplicates: (

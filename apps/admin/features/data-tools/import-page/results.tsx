@@ -1,9 +1,12 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import { progressOf } from "@asym/api/admin/imports-migration/import-progress";
 import {
+  EXPIRED_ROW_WORDS,
   GROUP_WORDS,
   RESULT_WORDS,
   REVIEW_WORDS,
+  reviewEndedOn,
+  reviewUntil,
   reversalUntil,
 } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink } from "@asym/auth/tenant-navigation";
@@ -138,9 +141,11 @@ function OutcomeRows({
 function OtherRows({
   title,
   groups,
+  view: { reviewDeadline, reviewEnded, notReviewedInTime = 0 },
 }: {
   title: string;
   groups: NonNullable<ImportAnswer["summary"]>;
+  view: ImportAnswer;
 }) {
   const id = useId();
 
@@ -155,11 +160,32 @@ function OtherRows({
       </h4>
       <ul className="flex max-w-md flex-col divide-y text-sm">
         {groups.map(({ code, label, count }) => (
-          <li key={code} className="flex justify-between gap-4 py-2">
-            <span className="min-w-0 wrap-anywhere">{label}</span>
-            <span className="tabular-nums">
-              {count.toLocaleString("en-US")}
-            </span>
+          <li key={code} className="flex flex-col gap-1 py-2">
+            <div className="flex justify-between gap-4">
+              <span className="min-w-0 wrap-anywhere">{label}</span>
+              <span className="tabular-nums">
+                {count.toLocaleString("en-US")}
+              </span>
+            </div>
+            {code === "held" && reviewDeadline ? (
+              <p className="text-muted-foreground">
+                {reviewEnded
+                  ? reviewEndedOn(reviewDeadline)
+                  : reviewUntil(reviewDeadline)}
+              </p>
+            ) : null}
+            {code === "left_out" && notReviewedInTime > 0 ? (
+              <ul className="pl-4 text-muted-foreground">
+                <li className="flex justify-between gap-4">
+                  <span className="min-w-0 wrap-anywhere">
+                    {EXPIRED_ROW_WORDS}
+                  </span>
+                  <span className="tabular-nums">
+                    {notReviewedInTime.toLocaleString("en-US")}
+                  </span>
+                </li>
+              </ul>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -280,6 +306,7 @@ export function Results({
           updates === 0 ? RESULT_WORDS.others : RESULT_WORDS.othersWithUpdates
         }
         groups={others}
+        view={view}
       />
     </div>
   );

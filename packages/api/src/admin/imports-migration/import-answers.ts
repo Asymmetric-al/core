@@ -292,6 +292,9 @@ export const importAnswer = z.object({
     .optional(),
   finishedAt: z.string().nullable().optional(),
   reversalDeadline: z.string().nullable().optional(),
+  reviewDeadline: z.string().nullable().optional(),
+  reviewEnded: z.boolean().optional(),
+  notReviewedInTime: count.optional(),
   outcomes: z.object({
     written: count,
     notWritten: count,

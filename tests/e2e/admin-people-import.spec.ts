@@ -4,6 +4,8 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect as baseExpect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
+import { expireHeldRows } from "../../packages/api/src/workflows/held-row-expiry";
+import { clientOf } from "../unit/acceptance/issue-2547/harness";
 import { FILE } from "../unit/acceptance/issue-2557/harness";
 import { LETTERS_FILE, windows1252 } from "../unit/acceptance/issue-2558/files";
 import { CARD, FIELDS } from "../unit/acceptance/issue-2559/harness";
@@ -819,7 +821,7 @@ for (const width of [1280, 320]) {
     await expect(others.getByRole("listitem")).toHaveText([
       "No change1",
       "Left out2",
-      "Held for review1",
+      /^Held for review1These rows can be reviewed until .+\. Rows that are still held then are left out\.$/,
     ]);
     await others.scrollIntoViewIfNeeded();
     await check(page);
@@ -1750,6 +1752,75 @@ test("says who lost the right to import, and keeps what was saved", async ({
   expect(imports().people.size).toBe(100);
 });
 
+for (const width of [1280, 390]) {
+  test(`shows until when held rows can be reviewed, and which were left out after it, at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    knownPeople(imports());
+    await startImport(page);
+    await giveFile(
+      page,
+      "people.csv",
+      fileOf(["Fresh", "Held", "Gone", "Held", "Fresh"]),
+    );
+    await confirmEach(page);
+    await button(page, "Add 2 people").click();
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await expect(
+      page.getByText(/^These rows can be reviewed until/),
+    ).toHaveCount(0);
+    await imports().finish();
+
+    const beside = (label: string) =>
+      page
+        .getByRole("region", { name: "Rows this import didn't add" })
+        .getByRole("listitem")
+        .filter({ has: page.getByText(label, { exact: true }) })
+        .first();
+
+    await expect(counted(page, "Added")).toHaveText("2");
+    await expect(
+      page.getByText("Needs attention", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(beside("Held for review")).toHaveText(
+      /^Held for review2These rows can be reviewed until \d{1,2} \w{3} \d{4}, \d{2}:\d{2} [A-Z][A-Za-z ]+\. Rows that are still held then are left out\.$/,
+    );
+    await expect(beside("Left out")).toHaveText("Left out1");
+    await checkEachWidth(page, width);
+    await picture(page, "review-deadline");
+
+    const { world } = imports();
+    const importId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+    await world.finishAt(importId, new Date(Date.now() - 31 * 86_400_000));
+    await page.reload();
+    await expect(beside("Held for review")).toHaveText(
+      /^Held for review2These rows could be reviewed until .+\. Rows that are still held will be left out\.$/,
+    );
+    await checkEachWidth(page, width);
+    await picture(page, "review-ended");
+
+    const [request] = await world.work.requests();
+    await expireHeldRows(clientOf(world.work), {
+      tenantId: world.A,
+      requestId: request?.id ?? "",
+    });
+    await page.reload();
+    await expect(beside("Left out")).toHaveText(
+      "Left out3Left out: not reviewed in time2",
+    );
+    await expect(beside("Held for review")).toHaveCount(0);
+    await expect(
+      page.getByText("Needs attention", { exact: true }).first(),
+    ).toBeVisible();
+    await checkEachWidth(page, width);
+    await picture(page, "not-reviewed-in-time");
+
+    expect(imports().failures).toEqual([]);
+  });
+}
+
 test("lets a second import wait for the first, and starts it by itself", async ({
   page,
 }) => {
@@ -1854,7 +1925,7 @@ test("downloads only the file's left-out and held rows from Results", async ({
 
   await expect(others.getByRole("listitem")).toHaveText([
     "Left out1",
-    "Held for review1",
+    /^Held for review1These rows can be reviewed until \d{1,2} \w{3} \d{4}, \d{2}:\d{2} [A-Z][A-Za-z ]+\. Rows that are still held then are left out\.$/,
   ]);
 
   const download = button(page, "Download 2 rows");
