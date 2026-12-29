@@ -359,7 +359,7 @@ test.each([
     support,
     /From giving/u,
     "The giver made a gift in the last 365 days that still counts toward support, or has an active monthly gift with a scheduled next payment.",
-    "Policy supports_policy_v1",
+    "Support policy, version 1",
   ],
 ] as const)(
   "explains derived source %s and policy line in its popover",
@@ -372,9 +372,10 @@ test.each([
     const explanation = await screen.findByRole("dialog");
     expect(explanation.textContent).toContain(expectedText);
     expect(explanation.textContent).not.toMatch(/pledge/iu);
-    expect(/Policy \S+/u.exec(explanation.textContent ?? "")?.[0] ?? null).toBe(
-      policyLine,
-    );
+    expect(explanation.textContent).not.toContain("supports_policy_v1");
+    expect(
+      within(explanation).queryByText(/policy/iu)?.textContent ?? null,
+    ).toBe(policyLine);
   },
 );
 

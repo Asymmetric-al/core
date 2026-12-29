@@ -35,6 +35,10 @@ const sources = {
   ],
 } as const;
 
+const policyLabels = {
+  supports_policy_v1: "Support policy, version 1",
+} as const;
+
 function Source({ row }: { row: RelationshipEdge }) {
   if (row.provenance === "stored") {
     return (
@@ -62,7 +66,7 @@ function Source({ row }: { row: RelationshipEdge }) {
         <p className="text-sm">{explanation}</p>
         {row.policy_id ? (
           <p className="text-xs text-muted-foreground">
-            Policy {row.policy_id}
+            {policyLabels[row.policy_id]}
           </p>
         ) : null}
       </PopoverContent>
