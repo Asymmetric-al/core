@@ -1693,8 +1693,8 @@ _Avoid_: account-first checkout, anonymous gift, unknown donor
 **Gift processing-fee policy**:
 The Core quote of estimated Stripe processing cost on a Guest Giving gift, in
 integer cents, by payment method. Checkout is a thin adapter; Gift intake
-recomputes charged cents and never trusts a client total. Distinct from tenant
-processor-cost attribution.
+recomputes charged cents and never trusts a client total. Distinct from the
+processor cost, which the organization always bears.
 _Avoid_: UI-owned Stripe rates, trusted client gross-up, "100% reaches the field"
 
 **Claimable Donor Access**:
@@ -2595,7 +2595,10 @@ A stored edge is a `crm_relationships` row — one canonical, typed, time-bound
 row per relationship, ended rather than deleted, never a mirrored reciprocal
 pair. A derived edge is a read-only view computed from source truth (supports
 from the giving ledger, household membership, organization contacts), never
-persisted as a row and never granting or widening access.
+persisted as a row and never granting or widening access. Dispositions for the
+24 launch relationship types (derived, stored, deferred, reserved, or owned
+outside the graph) are recorded in
+[section D of the Phase 9 PRD](docs/prds/sitestacker-parity/phase-09-full-crm-depth-relationship-graph.md#d-data-model-all-tenant-scoped-composite-keys-force-rls-posture-per-repo-discipline).
 _Avoid_: persisting derived kinds, reciprocal mirror records, hard-deleting
 relationships, edges as permissions, edges for gift-level facts
 
@@ -2606,9 +2609,9 @@ visibility.
 _Avoid_: unlabeled merged lists, one visibility rule for all sources
 
 **Relationship role**:
-The qualifier a party carries on a specific edge (treasurer on a
-board-member edge, coach on an applicant edge). Lives on the edge, never as
-a stored party-role table.
+The qualifier a party carries on a specific edge (attender on a
+church-membership edge, field leader on a reports-to edge). Lives on the
+edge, never as a stored party-role table.
 _Avoid_: party_roles table, role tags detached from their relationship
 
 **Supports policy**:
@@ -2621,11 +2624,15 @@ fixed-pledge expectations never enter cash-received totals.
 _Avoid_: unstated support thresholds, staff-entered supports edges
 
 **Saved view / List (segment)**:
-A saved view is a live, named, shareable lens over a record kind (filters +
-sort + columns; always a live query, never stored membership). A list or
-segment — a curated membership container — is a distinct, reserved future
-concept. Phase 27's appeal working list records appeal-specific planning intent;
-it is not that general-purpose List/segment capability or a stored saved view.
+A saved view is a live, named lens over a record kind (filters + sort +
+columns; always a live query, never stored membership). A CRM saved view is
+private to its owner at launch; what people share is the filtered URL. The
+Content Library's Saved Library Views, which a Site can share, are separate
+([ADR-0164](docs/adr/0164-bounded-personal-and-site-shared-saved-library-views.md)).
+A list or segment — a curated membership container — is a distinct, reserved
+future concept. Phase 27's appeal working list records appeal-specific planning
+intent; it is not that general-purpose List/segment capability or a stored saved
+view.
 _Avoid_: static list copies, views that store record membership
 
 **Staff-assignment edge**:
@@ -3063,11 +3070,16 @@ _Avoid_: net donation, fee-cover blended into a Designation, amount after fees
 An extra estimated-offset contribution on top of the gross supported gift,
 configured per tenant and payment method and shown as its own ledger line. It
 helps offset payment-processing costs but is neither the provider's exact fee
-nor a guarantee that 100% reaches a supported purpose. Phase 20 D19 applies it
-first against exact eligible cost for accounting attribution; any surplus
-remains fee-cover contribution and any uncovered cost follows the frozen
-tenant policy.
+nor a guarantee that 100% reaches a supported purpose. It goes to the Processing
+Fee Fund from checkout on and is never set off against the processor cost.
 _Avoid_: exact fee, net gift, hidden surcharge, guaranteed full cost recovery
+
+**Processing Fee Fund** (Phase 13):
+The one Fund of a Legal Entity that receives the fees donors pay on top of their
+gifts (`fund_kind` `system`, purpose `fee_cover`). It has no donor restriction,
+and the organization decides what it is used for. It may also be the Fund that
+Finance names to pay the processor cost.
+_Avoid_: a gift's own Fund, a locked balance, fee deducted from a gift
 
 **Source code** (Phase 13):
 The attribution tag for what DROVE a gift (the July newsletter, a banquet QR, a prayer letter) —
@@ -7198,8 +7210,9 @@ source facts and governing D4 policy/effect, D5 Posting Profile/recipe, D6
 Designation Mapping, provider Carrier Plan, compiler, adapter, and
 provider-contract versions. It is neither an external provider record nor proof
 that delivery or reconciliation succeeded. A release for Native books is posted to
-Core's ledger and has no Posting Profile, Carrier Plan, adapter or delivery lane
-(ADR-0246).
+Core's ledger and has no Posting Profile, Carrier Plan, adapter or delivery lane. It
+may hold several source facts that Finance confirmed together, each with its own
+intent, effect and journal entry (ADR-0246).
 _Avoid_: a mutable export batch, editing a release after provider delivery, one
 release spanning incompatible destinations
 
@@ -7386,30 +7399,13 @@ evidence of QBO home currency or Xero base currency.
 _Avoid_: mutable aggregate balance, market or staff rate, inferred or synthetic
 rate, reporting currency as accounting-provider authority
 
-**Processor Cost Attribution Policy Version** (Phase 20):
-The prospective Tenant-, Legal-Entity-, settlement-binding-, and source-family-
-scoped choice that assigns an exact ordinary processor expense either to the
-organization or, after associated fee-cover, to supported Designations. It
-changes expense attribution, never gift, receipt, or settlement truth.
-_Avoid_: net-gift policy, fee estimate as accounting truth, per-gift formula
-
-**Uncovered Processing Cost** (Phase 20):
-The non-negative part of one exact eligible charge-linked processor cost that
-remains after its associated fee-cover contribution is applied for attribution
-purposes. It is an accounting-policy result, not a smaller contribution.
-_Avoid_: net donation, donor deduction, estimated fee
-
-**Processor Cost Attribution Manifest** (Phase 20):
-The immutable proof linking one exact eligible processor-cost occurrence to
-its frozen policy, fee-cover, original Designation weights, organization and
-Designation shares, mappings, and Accounting Effect coverage.
-_Avoid_: mutable fee split, payout-wide pro rata, current-fund recalculation
-
-**Designation Cost Exception Version** (Phase 20):
-A prospective, policy-backed instruction that one Designation cannot bear its
-calculated uncovered processor-cost share, so that share remains
-organization-borne without shifting onto another supported Designation.
-_Avoid_: per-gift override, redistribution to other funds, retroactive exemption
+**Processor cost** (Phase 20):
+What the payment processor actually keeps for a payment, known from exact
+provider evidence and linked to its charge. It is always an expense of the
+organization, booked once, in full and separately. It never reduces a gift, a
+receipt, a project's Fund, or a missionary's Field Account.
+_Avoid_: net gift, estimated fee as accounting truth, cost shared by the funds of
+the gifts, donor deduction
 
 **Settlement Evidence Snapshot** (Phase 20):
 An immutable, versioned observation that records either complete

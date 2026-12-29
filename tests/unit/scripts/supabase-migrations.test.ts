@@ -37,7 +37,6 @@ import {
   LOCKED_READ_COLUMNS,
   SAME_TENANT_KEY_EXCEPTIONS_PATH,
   STAFF_ONLY_READS,
-  STAFF_OR_MISSIONARY_READS,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 import {
   ownMinistryCommandRows,
@@ -503,7 +502,7 @@ function runVerifier(
           writable: true,
         };
       }),
-      ...[...STAFF_ONLY_READS, ...STAFF_OR_MISSIONARY_READS].map((table) => ({
+      ...STAFF_ONLY_READS.map((table) => ({
         table,
         policy: `${table} select`,
         cmd: "SELECT",

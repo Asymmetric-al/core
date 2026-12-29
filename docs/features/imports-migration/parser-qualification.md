@@ -148,12 +148,40 @@ before 4 GB instead.
   programming interface into empty template rows, down to row 1,048,576, gave text. In
   a column outside the template "00123" became the number 123. Entering
   "=SUM(A1:A2)" again gave text.
+- **LibreOffice 26.2.7.3**, 28 December 2026, with the files of `write-samples.mts`.
+  Both opened, with the same one difference, now in 32 values. A cell with 300 lines
+  and a cell of 32,767 characters that ends in an escaped carriage return were the
+  same, character for character. Values were entered with
+  the program's own input command, as a person types them: "=SUM(A1:A2)", "=1+1",
+  "00123" and "-25.00" in a cell with the formula protection, and "00123",
+  "03/04/2019", "02134" and "=1+1" in empty template rows 2, 5,001 and 1,048,576. All
+  stayed text. A copy saved by LibreOffice held no formula either. In that copy one
+  more value differed: the text `_x005F_x000D_` had become `_x000D_`. LibreOffice
+  loses the escape when it saves; the writer's own file holds it.
+- **Compared with what Microsoft and Google document**, 28 December 2026. This is
+  reading, not a test in the programs:
+  - [MS-OI29500, 18.2.27](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/7821b8f6-672a-4f05-bc0f-33b818210695):
+    Excel fails to print a file without `bookViews`. The writer left it out and now
+    writes it, with one `sheetView` for each sheet.
+  - [Excel limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits):
+    253 line feeds in one cell. The writer does not refuse more, because it never
+    leaves out a value.
+  - [MS-OI29500, 18.4.12](https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/82ad64a7-401b-4f34-9319-3600b16b2791):
+    Excel allows 32,767 characters in `t`. It does not say if `_xHHHH_` counts as
+    one character or as seven. The writer counts the value itself.
+  - Users of Google Sheets
+    [report](https://support.google.com/docs/thread/201011480/is-it-possible-to-format-cells-so-a-plus-sign-shows-as-plain-text-and-doesn-t-create-a-formula?hl=en)
+    that a typed "+" or "=" starts a formula there in a plain text cell too.
 
 ### Still open
 
-- Open both sample files in current **Microsoft Excel** and **Google Sheets**: no
-  repair prompt, leading zeros intact, a leading "=" shown as text, and still text
-  after an edit. Neither program was available. Make the files with
-  `node tests/unit/acceptance/issue-2550/write-samples.mts <folder>`.
-- Microsoft lists at most 253 line feeds in one cell. The writer does not refuse
-  more, because we could not check what Excel does with them.
+- **Nobody has opened these files in Microsoft Excel or Google Sheets.** Neither
+  program was available. Make the files with
+  `node tests/unit/acceptance/issue-2550/write-samples.mts <folder>` and look at:
+  - no repair prompt, leading zeros intact, a leading "=" shown as text;
+  - printing from Excel;
+  - still text after an edit of a cell with the formula protection, and of a value
+    that begins with an apostrophe;
+  - still text for "00123", "03/04/2019" and "=1+1" typed into an empty row;
+  - a cell with more than 253 line feeds, and a cell of 32,767 characters that needs
+    `_xHHHH_`. The download file holds both, in its last two rows.

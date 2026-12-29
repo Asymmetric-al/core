@@ -109,6 +109,7 @@ const timelineEntry = z.looseObject({
   dateKind: z.literal("started").optional(),
   title: z.string(),
   description: z.string().nullable(),
+  authorName: z.string().optional(),
   amountCents: z.number().nullable(),
   currencyCode: z.string().nullable(),
   paymentStatus: paymentStatus.nullable(),

@@ -382,7 +382,7 @@ export function describeImportJob(
       expect(s.box.events).toEqual([]);
 
       s.box.state.down = false;
-      await expect(s.scan()).resolves.toMatchObject({ dispatched: 2 });
+      await expect(s.scan()).resolves.toMatchObject({ dispatched: 3 });
       await s.drain();
 
       await expect(s.view()).resolves.toMatchObject({

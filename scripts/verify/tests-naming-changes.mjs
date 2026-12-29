@@ -48,9 +48,29 @@ export const REPOSITORY_GUARDS = [
   "tests/unit/scripts/release/hosted-default-privileges.test.ts",
 ];
 
+export const WEB_STUDIO_GUARDS = [
+  "tests/unit/cms/payload-generated-files.test.ts",
+];
+
 const PRODUCT_SOURCE = /^(?:apps|packages)\/.+\.[cm]?[jt]sx?$/;
 const BROWSER_SPEC_SOURCE = /^tests\/e2e\/.+\.ts$/;
 const REPOSITORY_SOURCE = /^(?:\.github|apps|packages|scripts|tests)\//;
+
+const WEB_STUDIO_INPUTS = new Set([
+  "apps/admin/payload.config.ts",
+  "apps/admin/package.json",
+  "apps/admin/tsconfig.json",
+  "bun.lock",
+  "packages/lib/cms/public-menu.ts",
+  "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
+  "tooling/typescript-config/base.json",
+  "tooling/typescript-config/nextjs.json",
+]);
+
+const WEB_STUDIO_SOURCE =
+  /^(?:(?:apps\/admin\/(?:app\/\(payload\)|src\/(?:cms|cms-ui|migrations))|scripts\/cms)\/.+\.[cm]?[jt]sx?|apps\/admin\/src\/migrations\/.+\.json)$/;
+
 const PRINCIPAL_SOURCE = /\.(?:tsx?|mts|m?js)$/;
 const MANIFESTS = new Set(["package.json", "bun.lock", "turbo.json"]);
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
@@ -587,6 +607,13 @@ export function findTests({
       : []),
     ...(changed.some((file) => REPOSITORY_SOURCE.test(file))
       ? REPOSITORY_GUARDS
+      : []),
+    ...(changed.some(
+      (file) =>
+        WEB_STUDIO_INPUTS.has(file) ||
+        (WEB_STUDIO_SOURCE.test(file) && !isTestFile(file)),
+    )
+      ? WEB_STUDIO_GUARDS
       : []),
     ...(changed.some(scansPrincipalImports) ? [PRINCIPAL_IMPORT_GUARD] : []),
   ];

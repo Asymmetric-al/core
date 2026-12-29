@@ -118,6 +118,11 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
         await rpc(name, "p_piece" in args ? { ...args, p_piece: 2 } : args),
     });
     await sweeps.run(event);
+
+    for (const page of sweeps.eventsOf(world.A)) {
+      await sweeps.run(page);
+    }
+
     expect(pieces).toBe(2);
   };
 
@@ -149,7 +154,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       expect(finding).toMatchObject({
         artifact_class: "run_staging",
         answer: "would_delete",
-        rule_version: 1,
+        rule_version: 2,
       });
       expect(finding?.size_bytes).toBeGreaterThan(100);
       await expect(stagingOf(id)).resolves.toBe(before);
@@ -157,8 +162,8 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(runsOf(db, world.A)).resolves.toEqual([
         {
           state: "finished",
-          seen_count: 1,
-          due_count: 1,
+          seen_count: 2,
+          due_count: 2,
           kept_count: 0,
           deleted_count: 0,
           failed_count: 0,
@@ -238,7 +243,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       expect(entry).toEqual({
         artifact_retention_class: "run_staging",
         size_bytes: finding?.size_bytes,
-        rule_version: 1,
+        rule_version: 2,
         verification_result: "confirmed_absent",
       });
       await expect(world.outcomes(s.id)).resolves.toHaveLength(3);
@@ -263,7 +268,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         { deleted_count: 0 },
         { deleted_count: 1 },
-        { deleted_count: 0, due_count: 0 },
+        { deleted_count: 0, due_count: 1 },
       ]);
     });
 
@@ -444,6 +449,9 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await sweeps.sweep();
 
       await expect(answersOf(db, mapped.id)).resolves.toEqual(["in_use"]);
+      await expect(answersOf(db, mapped.file?.id ?? "")).resolves.toEqual([
+        "in_use",
+      ]);
       await expect(
         countOf(db, T("imports"), "id = $1", [mapped.id]),
       ).resolves.toBe(1);
@@ -491,6 +499,9 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await sweeps.sweep();
 
       await expect(answersOf(db, id)).resolves.toEqual(["waiting_for_review"]);
+      await expect(answersOf(db, mapped.file?.id ?? "")).resolves.toEqual([
+        "waiting_for_review",
+      ]);
       await expect(stagingOf(id)).resolves.toBeGreaterThan(0);
 
       await db.query(
@@ -570,7 +581,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await age(db, id, 31);
       await sweeps.startDeleting("run_staging");
       await db.query(
-        "create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select 2'",
+        "create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select 3'",
       );
       const staging = async () => (await sweeps.settings()).get("run_staging");
 
@@ -586,8 +597,8 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
 
       await expect(stagingOf(id)).resolves.toBeGreaterThan(0);
       await expect(findingsOf(db, id)).resolves.toMatchObject([
-        { answer: "would_delete", rule_version: 1 },
         { answer: "would_delete", rule_version: 2 },
+        { answer: "would_delete", rule_version: 3 },
       ]);
 
       await expect(staging()).resolves.toMatchObject({
@@ -644,7 +655,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       ]);
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         {},
-        { state: "finished", due_count: 1, deleted_count: 0 },
+        { state: "finished", due_count: 2, deleted_count: 0 },
       ]);
     });
 

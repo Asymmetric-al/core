@@ -20,7 +20,18 @@ import MemberCareDashboardPage from "../../../../../../apps/admin/app/(app)/care
 
 configure({ asyncUtilTimeout: 10_000 });
 
-function showDashboard(fetchDashboard: () => Promise<Response>) {
+const NO_INTAKES = {
+  receives: false,
+  has_receiver: false,
+  waiting_for_receiver: 0,
+  items: [],
+  has_more: false,
+};
+
+function showDashboard(
+  fetchDashboard: () => Promise<Response>,
+  fetchIntakes = () => Promise.resolve(Response.json(NO_INTAKES)),
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -32,6 +43,10 @@ function showDashboard(fetchDashboard: () => Promise<Response>) {
 
     if (url === "/api/admin/member-care/emergency-access/reviews") {
       return Promise.resolve(Response.json({ reviews: [] }));
+    }
+
+    if (url === "/api/admin/member-care/intakes?closed=false") {
+      return fetchIntakes();
     }
 
     if (url !== "/api/admin/member-care/dashboard") {
@@ -106,6 +121,10 @@ function showDashboardWithClient(fetchDashboard: () => Promise<Response>) {
       return Promise.resolve(Response.json({ reviews: [] }));
     }
 
+    if (url === "/api/admin/member-care/intakes?closed=false") {
+      return Promise.resolve(Response.json(NO_INTAKES));
+    }
+
     if (url !== "/api/admin/member-care/dashboard") {
       throw new Error("Unexpected dashboard request");
     }
@@ -158,6 +177,49 @@ const SAMPLE_DASHBOARD = {
   requirements: [],
   lastContacts: {},
 };
+
+test("late conversations stay after the worker links with a shortcut before them", async () => {
+  const intakes = Promise.withResolvers<Response>();
+  showDashboard(
+    async () => Response.json(SAMPLE_DASHBOARD),
+    () => intakes.promise,
+  );
+
+  const worker = await screen.findByRole("link", { name: /Grace Mwangi/ });
+  worker.focus();
+  intakes.resolve(
+    Response.json({
+      ...NO_INTAKES,
+      receives: true,
+      has_receiver: true,
+      items: Array.from({ length: 8 }, (_, index) => ({
+        id: `00000000-0000-4000-8000-00000000001${index}`,
+        subject: `Conversation ${index + 1}`,
+        sender_name: null,
+        sender_email: "sender@example.test",
+        transferred_at: "2026-12-24T10:00:00.000Z",
+        last_arrived_at: "2026-12-24T10:00:00.000Z",
+        new_reply: false,
+        closed_at: null,
+        personnel_id: null,
+      })),
+    }),
+  );
+
+  const first = await screen.findByRole("link", { name: /Conversation 1/ });
+  const links = screen.getAllByRole("link");
+  expect(links.indexOf(first)).toBeGreaterThan(links.indexOf(worker));
+  expect(document.activeElement).toBe(worker);
+
+  const jump = screen.getByRole("link", { name: /From Support.*8/ });
+  expect(links.indexOf(jump)).toBeLessThan(links.indexOf(worker));
+  expect(jump.getAttribute("href")).toBe("#care-support");
+
+  const target = document.querySelector<HTMLElement>("#care-support");
+
+  expect(target?.contains(first)).toBe(true);
+  expect(target?.tabIndex).toBe(-1);
+});
 
 test("keeps the loaded overview on a transient refresh failure with a retry (ISM-04)", async () => {
   let calls = 0;

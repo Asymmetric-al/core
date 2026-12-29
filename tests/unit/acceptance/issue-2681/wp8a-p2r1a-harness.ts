@@ -42,6 +42,30 @@ const RETURNED_GIFT_REASON =
 const RETURNED_GIFT_REASON_ROLLBACK =
   "supabase/migrations/rollback_20270357364720_al2671_returned_gift_reason.sql";
 
+const ATTENTION_POLICY =
+  /^(?:ALTER|CREATE) POLICY "mission control attention items staff select" ON public\.mission_control_attention_items[\s\S]*?;/mu;
+
+function currentAttentionPolicy() {
+  const migrations = readdirSync("supabase/migrations")
+    .filter((name) => /^\d+_.+\.sql$/u.test(name))
+    .toSorted()
+    .toReversed();
+
+  for (const name of migrations) {
+    const match = ATTENTION_POLICY.exec(
+      readFileSync(`supabase/migrations/${name}`, "utf-8"),
+    );
+
+    if (match) {
+      return match[0];
+    }
+  }
+
+  throw new Error(
+    'Expected a migration defining policy "mission control attention items staff select"',
+  );
+}
+
 function transactionBody(file: string) {
   const sql = readFileSync(file, "utf-8");
 
@@ -71,6 +95,7 @@ export async function reapplyGiftDateAtPayment(db: pg.Client) {
   await db.query(transactionBody(FAIR_QUEUES));
   await db.query(transactionBody(RECEIPT_DISCLOSURES));
   await db.query(transactionBody(RETURNED_GIFT_REASON));
+  await db.query(currentAttentionPolicy());
 }
 
 export type Row = ReturnType<typeof readRow>;

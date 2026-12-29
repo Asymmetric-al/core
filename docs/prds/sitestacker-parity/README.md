@@ -592,7 +592,7 @@ bolted-on module or push admin depth into donor/missionary surfaces.
   D20 adds one absent-unless-enabled, source-authoritative residual
   Organization Support Cost Application lane. Canonical semantic ownership
   prevents D3 assessments, D4 compensation costs, D10/D13 expenses, and Phase
-  20 D19 processor-cost effects from falling through or being applied twice.
+  20 D19 processor costs from falling through or being applied twice.
   Exact source-final occurrences use one economic root, prospective source
   admission and bearing policy, an organization-absorbed default, per-currency
   conserving manifest, nonnegative capacity, optional bounded carryforward,

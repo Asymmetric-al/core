@@ -234,16 +234,18 @@ below record the set as #2256 froze it, not current authorization:
     link in the tenant it is given, by the link's login, reads the profile's
     names only and never reads `profiles.tenant_id`; only its owner may
     execute it.
-  - `crm_note_author_names` (`authz`; AL-2671, the person-record notes
-    migration): caller-token `STABLE SECURITY DEFINER` reader of the names of
-    the profiles that wrote CRM notes of the request's tenant, for the CRM
-    notes list. It takes the tenant from `authz.current_tenant_id()`, answers
-    only where `authz.staff_read()` holds, and lists only authors of notes
-    the caller can read. Only tenant administrators qualify through a
-    restricted note. It finds the authors through `crm_notes.tenant_id`
-    and their own records through
-    `account_links.tenant_id`, reads a profile's names by `id` and never reads
-    `profiles.tenant_id` (checked by the same lexical probe in `issue-2256`).
+  - `crm_note_author_names` (`private`; AL-2671, `20270357366584`):
+    `STABLE SECURITY INVOKER` rule that names the profiles it is given as
+    authors of CRM notes of the tenant it is given; only its owner may execute
+    it. It finds their own records through `account_links.tenant_id`, reads a
+    profile's names by `id` and never reads `profiles.tenant_id` (checked by
+    the same lexical probe in `issue-2256`). Two caller-token `SECURITY
+    DEFINER` readers call it with the tenant from `authz.current_tenant_id()`,
+    and answer only where `authz.staff_read()` holds:
+    `authz.crm_note_author_names()`, for the authors of the notes the caller
+    can read (only tenant administrators qualify through a restricted note),
+    and `public.staff_donor_activities`, for the authors of the notes it
+    returns.
   - `donor_own_donations`, `update_donor_portal_profile`, and
     `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
     `SECURITY DEFINER` portal reader/commands that look up or update the
@@ -419,9 +421,8 @@ worker's Party through `staffWorkerName`, which shows only the alias of a
 restricted or high-risk worker. `member_care_directory_rows`,
 `admin_missionary_directory_rows` and `crm_relationships_page` keep the same
 rule in SQL (`20270357290000`). `authenticated` gains a column grant on
-`missionaries.party_id`, the key the invoker reader `crm_missionary_labels`
-follows to the account link and `crm_relationships_page` to the Party; row
-security still decides which rows a caller sees. No trigger column
+`missionaries.party_id`, the key the invoker reader `crm_relationships_page`
+follows to the Party; row security still decides which rows a caller sees. No trigger column
 list names `missionaries.profile_id`, so Release 12 drops the four columns
 without CASCADE. `wp5-expand-drop-readiness` in `issue-2678` drops them in a
 rolled-back transaction and runs a new login, a restricted worker's post,

@@ -65,6 +65,22 @@ describe("Payload PostgreSQL schema", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("includes private save receipts in the generated schema without exposing a collection", () => {
+    expect(payload.db.tables.save_receipts).toBeDefined();
+    expect(payload.collections).not.toHaveProperty("save_receipts");
+  });
+
+  it("gives every table a key of one column, because Payload's development start cannot read a longer one", async () => {
+    const { getTableConfig } =
+      await import("../../../apps/admin/node_modules/@payloadcms/db-postgres/dist/drizzle-proxy/pg-core.js");
+
+    expect(
+      Object.entries(payload.db.tables)
+        .filter(([, table]) => getTableConfig(table).primaryKeys.length > 0)
+        .map(([name]) => name),
+    ).toEqual([]);
+  });
+
   it("keeps layout blocks in one JSON column, so no block or block-item table exists (D-18: WP6 part 2b sets blocksAsJSON, index 3)", () => {
     expect(
       Object.keys(tables).filter(
