@@ -56,9 +56,18 @@ const ENDED: Record<SavedTime, (name: string) => string> = {
 
 export function savedWords(
   name: string,
-  { association, access, accessProblem }: SupportPersonSaved,
+  { outcome, association, access, accessProblem }: SupportPersonSaved,
   time: SavedTime,
 ) {
+  if (outcome === "exact_replay") {
+    const previous =
+      access === "blocked"
+        ? `Your earlier request recorded the association for ${name} without granting workspace access.`
+        : `Your earlier request for ${name} was recorded.`;
+
+    return `${previous} Check the latest People & access list for current details.`;
+  }
+
   const words: string[] = [];
 
   if (association === "started") {

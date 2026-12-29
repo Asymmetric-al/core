@@ -74,6 +74,7 @@ export type PersonForm =
 
 interface FormProps {
   supportAssignmentId: string;
+  readFailed: boolean;
   onSaved: (words: string) => void;
   onCancel: () => void;
 }
@@ -85,7 +86,21 @@ const PASSED = "Choose a time that hasn’t passed.";
 function chosenTime(value: string) {
   const at = new Date(value);
 
-  return Number.isNaN(at.getTime()) ? undefined : at;
+  return Number.isNaN(at.getTime()) ||
+    !/^\d{4}-/u.test(value) ||
+    at.getUTCFullYear() > 9999
+    ? undefined
+    : at;
+}
+
+function timeProblem(input: HTMLInputElement | null | undefined) {
+  if (input?.validity.badInput) {
+    return "Enter a complete date and time or clear the field.";
+  }
+
+  return input?.value && !chosenTime(input.value)
+    ? "Enter a valid date and time with a four-digit year."
+    : null;
 }
 
 const NAMED_LEVELS = new Set<Worker["securityLevel"]>([
@@ -114,7 +129,7 @@ function useSave(
 ) {
   const queryClient = useQueryClient();
   const flight = useSingleFlight();
-  const [answerLost, setAnswerLost] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
 
   const unanswered = useRef<{
     content: string;
@@ -134,7 +149,10 @@ function useSave(
           ? unanswered.current
           : { content, commandId: crypto.randomUUID(), sentAt: Date.now() };
 
-      unanswered.current = last;
+      if (last !== unanswered.current) {
+        setUnconfirmed(null);
+        unanswered.current = last;
+      }
 
       return saveSupportPerson({ ...change, commandId: last.commandId });
     },
@@ -142,11 +160,11 @@ function useSave(
       await readAgain();
       onSaved(savedWords(savedName, saved, time));
     },
-    onError: async (failure) => {
+    onError: async (failure, { change }) => {
       if (isUnknownOutcome(failure)) {
-        setAnswerLost(true);
+        setUnconfirmed(JSON.stringify(change));
       } else if (!asksForIdentity(failure)) {
-        setAnswerLost(false);
+        setUnconfirmed(null);
         unanswered.current = null;
       }
 
@@ -157,7 +175,7 @@ function useSave(
   return {
     error,
     isPending,
-    answerLost,
+    unconfirmed,
     askedAt: (change: SupportPersonChange | null) =>
       unanswered.current?.content === JSON.stringify(change)
         ? unanswered.current.sentAt
@@ -173,9 +191,11 @@ function FormShell<Name extends string>({
   title,
   problemsAt,
   save,
+  readFailed,
   submitText,
   change,
   timeAt,
+  timeField,
   onChoose,
   onCancel,
   children,
@@ -183,9 +203,11 @@ function FormShell<Name extends string>({
   title: string;
   problemsAt: (now: number) => readonly Problem<Name>[];
   save: ReturnType<typeof useSave>;
+  readFailed: boolean;
   submitText: string;
   change: SupportPersonChange | null;
   timeAt?: (now: number) => SavedTime;
+  timeField?: { field: Name; ref: RefObject<HTMLInputElement | null> };
   onChoose: (field: Name) => void;
   onCancel: () => void;
   children: (problemOf: (field: Name) => string | undefined) => ReactNode;
@@ -194,12 +216,37 @@ function FormShell<Name extends string>({
   const heading = useRef<HTMLHeadingElement>(null);
   const summary = useRef<HTMLDivElement>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [timeError, setTimeError] = useState<string | null>(null);
+  const retry = save.unconfirmed === JSON.stringify(change);
+  const disabled = save.isPending || (readFailed && !retry);
 
   useEffect(() => {
     heading.current?.focus();
   }, []);
 
-  const problems = checkedAt === null ? [] : problemsAt(checkedAt);
+  const validate = (now: number, timeIssue: string | null) => {
+    const issues = problemsAt(now);
+
+    if (!timeField || !timeIssue) {
+      return issues;
+    }
+
+    return [
+      ...issues.filter(({ field }) => field !== timeField.field),
+      {
+        field: timeField.field,
+        text: timeIssue,
+      },
+    ];
+  };
+
+  const problems = checkedAt === null ? [] : validate(checkedAt, timeError);
+
+  const clearTimeError = () => {
+    if (timeError) {
+      setTimeError(timeProblem(timeField?.ref.current));
+    }
+  };
 
   const problemOf = (name: Name) =>
     problems.find(({ field }) => field === name)?.text;
@@ -207,13 +254,15 @@ function FormShell<Name extends string>({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (save.isPending) {
+    if (disabled) {
       return;
     }
 
     const now = save.askedAt(change);
+    const timeIssue = timeProblem(timeField?.ref.current);
+    setTimeError(timeIssue);
 
-    if (problemsAt(now).length > 0) {
+    if (validate(now, timeIssue).length > 0) {
       setCheckedAt(now);
       requestAnimationFrame(() => summary.current?.focus());
 
@@ -229,6 +278,7 @@ function FormShell<Name extends string>({
     <form
       noValidate
       aria-labelledby={headingId}
+      onInput={clearTimeError}
       onSubmit={submit}
       className="flex max-w-prose min-w-0 flex-col gap-4"
     >
@@ -246,9 +296,7 @@ function FormShell<Name extends string>({
         failure={save.error}
         titles={{
           refused:
-            save.answerLost && problems.length === 0
-              ? MAY_BE_SAVED
-              : "It wasn’t saved",
+            retry && problems.length === 0 ? MAY_BE_SAVED : "It wasn’t saved",
           unknown: MAY_BE_SAVED,
         }}
         onChoose={onChoose}
@@ -259,8 +307,8 @@ function FormShell<Name extends string>({
       <div className="flex flex-wrap gap-2">
         <Button
           type="submit"
-          aria-disabled={save.isPending}
-          data-disabled={save.isPending ? "" : undefined}
+          aria-disabled={disabled}
+          data-disabled={disabled ? "" : undefined}
         >
           {save.isPending ? "Saving…" : submitText}
         </Button>
@@ -455,6 +503,7 @@ function MissionaryField({
 
 function AddForm({
   supportAssignmentId,
+  readFailed,
   listed,
   onSaved,
   onCancel,
@@ -495,6 +544,8 @@ function AddForm({
   return (
     <FormShell
       title="Add a person"
+      readFailed={readFailed}
+      timeField={associate ? { field: "starts", ref: startField } : undefined}
       submitText="Save"
       problemsAt={problemsAt}
       save={save}
@@ -562,6 +613,7 @@ function AddForm({
 function AssociateForm({
   person,
   supportAssignmentId,
+  readFailed,
   onSaved,
   onCancel,
 }: FormProps & { person: KnownWorker }) {
@@ -573,6 +625,8 @@ function AssociateForm({
   return (
     <FormShell
       title={`Associate ${person.name}`}
+      readFailed={readFailed}
+      timeField={{ field: "starts", ref: startField }}
       submitText="Associate"
       problemsAt={(now) =>
         startsAt && startsAt.getTime() < now
@@ -610,6 +664,7 @@ function AssociateForm({
 function GiveForm({
   person,
   supportAssignmentId,
+  readFailed,
   onSaved,
   onCancel,
 }: FormProps & { person: KnownWorker }) {
@@ -618,6 +673,7 @@ function GiveForm({
   return (
     <FormShell
       title={`Give access to ${person.name}`}
+      readFailed={readFailed}
       submitText="Give access"
       problemsAt={() => []}
       save={save}
@@ -643,13 +699,16 @@ function GiveForm({
 
 function EndForm({
   person,
+  listed,
   association,
   supportAssignmentId,
+  readFailed,
   onSaved,
   onCancel,
   onWithdraw,
 }: FormProps & {
   person: SupportPerson;
+  listed: readonly SupportPerson[];
   association: Association;
   onWithdraw: (form: WithdrawForm) => void;
 }) {
@@ -665,6 +724,23 @@ function EndForm({
   const [openedAt] = useState(() => Date.now());
   const save = useSave({ supportAssignmentId, onSaved }, person.name);
   const endsAt = chosenTime(ends);
+
+  const latest = listed.find(
+    ({ personId }) => personId === person.personId,
+  )?.access;
+
+  const reviewed =
+    latest?.length === person.access.length &&
+    person.access.every(({ membershipId, grantVersion }) =>
+      latest.some(
+        (grant) =>
+          grant.membershipId === membershipId &&
+          grant.grantVersion === grantVersion,
+      ),
+    )
+      ? person.access
+      : null;
+
   const start = Date.parse(association.startsAt);
   const presentEnd = association.endsAt;
   const action = presentEnd ? "Change the end" : "End association";
@@ -713,6 +789,8 @@ function EndForm({
   return (
     <FormShell
       title={`${action} of ${person.name}`}
+      readFailed={readFailed}
+      timeField={{ field: "ends", ref: endField }}
       submitText={action}
       problemsAt={problemsAt}
       save={save}
@@ -750,8 +828,14 @@ function EndForm({
               ) : null}
             </p>
             <p>Ending this doesn’t change what they can see.</p>
-            {person.access.length === 0 ? <p>{NO_ACCESS}</p> : null}
-            {person.access.map(({ membershipId, grantVersion }) => (
+            {reviewed === null ? (
+              <p role="status">
+                Access changed. Cancel and review the latest list before
+                withdrawing access.
+              </p>
+            ) : null}
+            {reviewed?.length === 0 ? <p>{NO_ACCESS}</p> : null}
+            {reviewed?.map(({ membershipId, grantVersion }) => (
               <div
                 key={membershipId}
                 className="flex flex-wrap items-center justify-between gap-2"
@@ -761,7 +845,7 @@ function EndForm({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={save.isPending}
+                  disabled={save.isPending || readFailed}
                   onClick={() =>
                     onWithdraw({
                       kind: "withdraw",
@@ -831,6 +915,7 @@ function WithdrawAccessForm({
   membershipId,
   grantVersion,
   supportAssignmentId,
+  readFailed,
   onSaved,
   onCancel,
 }: FormProps & Omit<WithdrawForm, "kind">) {
@@ -839,6 +924,7 @@ function WithdrawAccessForm({
   return (
     <FormShell
       title={`Withdraw access of ${name}`}
+      readFailed={readFailed}
       submitText="Withdraw access"
       problemsAt={() => []}
       save={save}
@@ -889,6 +975,7 @@ export function SupportPersonForm({
     <EndForm
       {...props}
       person={form.person}
+      listed={listed}
       association={form.association}
       onWithdraw={onWithdraw}
     />

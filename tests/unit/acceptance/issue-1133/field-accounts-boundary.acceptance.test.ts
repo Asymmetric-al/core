@@ -27,8 +27,28 @@ const MISSIONARY_SUPPORT = [
   "apps/missionary/components/own-support-data.ts",
 ];
 
-const ACCEPTED_WORDS =
-  /this support balance|No balance moves\. No closed history changes\./gu;
+const ACCEPTED_WORDS = [
+  '"Associated with this support balance"',
+  '"Not associated with this support balance"',
+  '"Not associated with this support balance yet"',
+  /`\$\{name\} is associated with this support balance\.`/gu,
+  /`\$\{name\} will be associated with this support balance from the time you chose\.`/gu,
+  '"No balance moves. No closed history changes."',
+  "<p> They can open this support account when they sign in. Giving access doesn’t associate them with this support balance. </p>",
+];
+
+const MONEY_WORDS =
+  /current_funding|current_amount|donations?\b|posted_gift|amount|balance|\bsum\(|\btotal/iu;
+
+function withoutPeopleLabels(text: string) {
+  let remaining = text.replaceAll(/\s+/gu, " ");
+
+  for (const label of ACCEPTED_WORDS) {
+    remaining = remaining.replaceAll(label, "");
+  }
+
+  return remaining;
+}
 
 const SOURCES_MIGRATION =
   "supabase/migrations/20270357365582_al1144_support_sources.sql";
@@ -154,6 +174,15 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     ).toBe('export { GET } from "@asym/api/field-accounts/own-accounts";');
   });
 
+  it("rejects a balance amount even when it borrows an association label", () => {
+    expect(withoutPeopleLabels("<p>this support balance: $100</p>")).toMatch(
+      MONEY_WORDS,
+    );
+    expect(
+      withoutPeopleLabels('"Associated with this support balance: $100"'),
+    ).toMatch(MONEY_WORDS);
+  });
+
   it("reads no gift, fund or stored balance on the way to its answer", () => {
     const migration = read(MIGRATION);
 
@@ -181,12 +210,10 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
       assignments,
       people,
       sourcesOf(API),
-      sourcesOf(PAGE),
+      withoutPeopleLabels(sourcesOf(PAGE)),
       MISSIONARY_SUPPORT.map(read).join("\n"),
     ]) {
-      expect(text.replaceAll(ACCEPTED_WORDS, "")).not.toMatch(
-        /current_funding|current_amount|donations?\b|posted_gift|amount|balance|\bsum\(|\btotal/iu,
-      );
+      expect(text).not.toMatch(MONEY_WORDS);
     }
   });
 

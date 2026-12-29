@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 
 import { authMailPorts } from "../../scripts/e2e/auth-mail-ports.mjs";
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
@@ -69,6 +69,32 @@ async function confirmIdentity(page: Page, person: Person | null) {
   await expect(done).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(done).toBeHidden();
+}
+
+async function rejectPartialTime(
+  form: Locator,
+  label: "Starts" | "Ends",
+  submit: Locator,
+) {
+  const field = form.getByLabel(label);
+
+  const incomplete = () =>
+    field.evaluate((input: HTMLInputElement) => input.validity.badInput);
+
+  await field.press("1");
+  await expect(field).toHaveValue("");
+  expect(await incomplete()).toBe(true);
+  await submit.press("Enter");
+  await expect(
+    form.getByRole("link", {
+      name: "Enter a complete date and time or clear the field.",
+    }),
+  ).toBeVisible();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await field.press("Backspace");
+  await expect(field).toHaveValue("");
+  expect(await incomplete()).toBe(false);
+  await submit.focus();
 }
 
 async function capture(page: Page, name: string) {
@@ -692,6 +718,7 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
     await page.keyboard.press("Tab");
     const save = form.getByRole("button", { name: "Save" });
     await expect(save).toBeFocused();
+    await rejectPartialTime(form, "Starts", save);
 
     const posted = () =>
       page.waitForResponse(
@@ -799,6 +826,16 @@ test.describe("AL-1134, AL-1136, AL-1137 and AL-1144: the Field Accounts doorway
       own.getByRole("link", { name: "Support account" }),
     ).toHaveCount(0);
     await own.context().close();
+
+    await panel.getByRole("button", { name: /^End association/u }).click();
+    const endForm = panel.getByRole("form");
+    await endForm.getByRole("radio", { name: "No longer takes part" }).click();
+    const end = endForm.getByRole("button", { name: "End association" });
+    await rejectPartialTime(endForm, "Ends", end);
+    await end.press("Enter");
+    await expect(panel.getByRole("status")).toHaveText(
+      `The association of ${missionary?.name} has ended.`,
+    );
   });
 
   test("a missionary without access gets no menu entry, and the page answers not found", async ({

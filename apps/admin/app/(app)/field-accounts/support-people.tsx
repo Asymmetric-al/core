@@ -230,6 +230,9 @@ function usePeople(supportAssignmentId: string) {
 
   const noAccess = !askingForMore && isNoAccess(query.error);
 
+  const moreDisabled =
+    query.isFetching || askingForMore || query.isRefetchError;
+
   const people: ObservedPerson[] = noAccess
     ? []
     : (query.data?.pages.flatMap(({ people: named, observedAt }) =>
@@ -237,8 +240,12 @@ function usePeople(supportAssignmentId: string) {
       ) ?? []);
 
   const askForMore = async () => {
+    if (moreDisabled) {
+      return false;
+    }
+
     setAskingForMore(true);
-    const more = await query.fetchNextPage();
+    const more = await query.fetchNextPage({ cancelRefetch: false });
 
     if (isNoAccess(more.error)) {
       await query.refetch();
@@ -256,6 +263,7 @@ function usePeople(supportAssignmentId: string) {
     readable: query.data !== undefined && !noAccess,
     noAccess,
     askingForMore,
+    moreDisabled,
     showMore: useShowMore(items, people.length, askForMore),
   };
 }
@@ -325,8 +333,16 @@ export function SupportPeople({
   const [form, setForm] = useState<PersonForm | null>(null);
   const [notice, setNotice] = useState("");
 
-  const { items, query, people, readable, noAccess, askingForMore, showMore } =
-    usePeople(supportAssignmentId);
+  const {
+    items,
+    query,
+    people,
+    readable,
+    noAccess,
+    askingForMore,
+    moreDisabled,
+    showMore,
+  } = usePeople(supportAssignmentId);
 
   const openForm: OpenForm = (event, next) => {
     if (event.currentTarget instanceof HTMLElement) {
@@ -398,6 +414,7 @@ export function SupportPeople({
           key={form.kind}
           form={form}
           supportAssignmentId={supportAssignmentId}
+          readFailed={query.isRefetchError}
           listed={people}
           onSaved={saved}
           onCancel={cancel}
@@ -438,7 +455,7 @@ export function SupportPeople({
           variant="outline"
           size="sm"
           className="self-start"
-          disabled={query.isFetching || askingForMore}
+          disabled={moreDisabled}
           focusableWhenDisabled
           onClick={() => runDetached(showMore())}
         >

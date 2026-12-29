@@ -771,6 +771,65 @@ describe("AL-1137: who takes part and who may look", () => {
     );
   });
 
+  it.each(["Save", "Associate", "End association"])(
+    "rejects a partial date on %s and accepts a deliberately empty date",
+    async (action) => {
+      people = () =>
+        says(
+          peoplePage([
+            person(2, "Blake Reed", takesPart()),
+            person(3, "Casey Smith"),
+          ]),
+        );
+      const view = show();
+      const panel = await openPeople(view);
+      await panel.findByRole("button", { name: "Associate Casey Smith" });
+      const ending = action === "End association";
+
+      if (action === "Save") {
+        press(panel, "Add a person");
+        await pick(view, "Avery Stone");
+        tick(panel, ASSOCIATED);
+      } else if (ending) {
+        press(panel, "End association of Blake Reed");
+        fireEvent.click(
+          panel.getByRole("radio", { name: "Recorded in error" }),
+        );
+      } else {
+        press(panel, "Associate Casey Smith");
+      }
+
+      const field = panel.getByLabelText(ending ? "Ends" : "Starts");
+      assert(field instanceof HTMLInputElement);
+
+      const incomplete = vi
+        .spyOn(field.validity, "badInput", "get")
+        .mockReturnValue(true);
+
+      expect(field.value).toBe("");
+      press(panel, action);
+      expect(problemOf(field)).toBe(
+        "Enter a complete date and time or clear the field.",
+      );
+      expect(sent).toEqual([]);
+
+      incomplete.mockRestore();
+      fireEvent.change(field, { target: { value: "20311-12-25T14:30" } });
+      expect(field.validity.badInput).toBe(false);
+      expect(field.value).toBe("20311-12-25T14:30");
+      press(panel, action);
+      expect(problemOf(field)).toBe(
+        "Enter a valid date and time with a four-digit year.",
+      );
+      expect(sent).toEqual([]);
+
+      fireEvent.change(field, { target: { value: "" } });
+      press(panel, action);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]).not.toHaveProperty(ending ? "endsAt" : "startsAt");
+    },
+  );
+
   it("marks a missing reason and a wrong end at their own controls", async () => {
     const form = await openEnd({}, "End association");
     const ends = form.getByLabelText("Ends");
@@ -840,6 +899,53 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(sent[0]).not.toHaveProperty("endsAt");
   });
 
+  it.each([
+    { change: "removed", before: mayUse, after: {} },
+    { change: "added", before: {}, after: mayUse },
+    {
+      change: "replaced",
+      before: mayUse,
+      after: {
+        access: mayUse.access.map((grant) => ({
+          ...grant,
+          grantVersion: id(6),
+        })),
+      },
+    },
+  ])(
+    "flags access $change while reviewing an end and keeps the draft",
+    async ({ before, after }) => {
+      const list = (grants: Partial<Pick<SupportPerson, "access">>) =>
+        says(
+          peoplePage([person(1, "Avery Stone", { ...takesPart(), ...grants })]),
+        );
+
+      people = () => list(before);
+      const view = show();
+      const panel = await openPeople(view);
+      fireEvent.click(
+        await panel.findByRole("button", {
+          name: "End association of Avery Stone",
+        }),
+      );
+      const form = within(panel.getByRole("form"));
+      const reason = form.getByRole("radio", { name: "Recorded in error" });
+      fireEvent.click(reason);
+      people = () => list(after);
+      fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+      await form.findByText(
+        "Access changed. Cancel and review the latest list before withdrawing access.",
+      );
+      expect(form.queryByText(NO_ACCESS)).toBeNull();
+      expect(form.queryByText(MAY_USE)).toBeNull();
+      expect(
+        form.queryByRole("button", { name: "Withdraw access" }),
+      ).toBeNull();
+      expect(reason.getAttribute("aria-checked")).toBe("true");
+      expect(sent).toEqual([]);
+    },
+  );
+
   it("withdraws access from the end review, and says the association goes on", async () => {
     people = () =>
       says(
@@ -878,6 +984,59 @@ describe("AL-1137: who takes part and who may look", () => {
       },
     ]);
   });
+
+  it.each([
+    {
+      action: "Withdraw access",
+      open: "Withdraw access of Avery Stone",
+      access: "withdrawn",
+      before: mayUse,
+      after: {
+        access: mayUse.access.map((grant) => ({
+          ...grant,
+          grantVersion: id(6),
+        })),
+      },
+      current: MAY_USE,
+    },
+    {
+      action: "Give access",
+      open: "Give access to Avery Stone",
+      access: "given",
+      before: {},
+      after: {},
+      current: NO_ACCESS,
+    },
+  ] as const)(
+    "confirms the earlier request when access was $access and then reversed",
+    async ({ action, open, access, before, after, current }) => {
+      const list = (grants: Partial<Pick<SupportPerson, "access">>) =>
+        says(
+          peoplePage([person(1, "Avery Stone", { ...takesPart(), ...grants })]),
+        );
+
+      people = () => list(before);
+      const panel = await openPeople(show());
+      fireEvent.click(await panel.findByRole("button", { name: open }));
+      save = () => Promise.reject(new TypeError("offline"));
+      people = () => list(access === "given" ? mayUse : {});
+      press(panel, action);
+      await panel.findByText("It may have been saved");
+      expect(panel.getByRole("listitem").textContent).toContain(
+        access === "given" ? MAY_USE : NO_ACCESS,
+      );
+
+      people = () => list(after);
+      save = () => says(saved({ outcome: "exact_replay", access }));
+      press(panel, action);
+      await waitFor(() => expect(panel.queryByRole("form")).toBeNull());
+      expect(sent[1]).toEqual(sent[0]);
+      expect(panel.getByRole("listitem").textContent).toContain(current);
+      expect(panel.getByRole("status").textContent).toBe(
+        "Your earlier request for Avery Stone was recorded. Check the latest People & access list for current details.",
+      );
+    },
+  );
 
   it("keeps the reviewed grant on the form when the list refreshes", async () => {
     people = () => says(peoplePage([person(1, "Avery Stone", mayUse)]));
@@ -1015,6 +1174,37 @@ describe("AL-1137: who takes part and who may look", () => {
       says(saved({ outcome: "exact_replay", association: "started" }));
     press(panel, "Save");
     await waitFor(() => expect(panel.queryByRole("form")).toBeNull());
+    expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("reports a partially successful retry without claiming access is still blocked", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    tick(panel, MAY_USE);
+    save = () => Promise.reject(new TypeError("offline"));
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+    people = () =>
+      says(
+        peoplePage([person(1, "Avery Stone", { ...takesPart(), ...mayUse })]),
+      );
+    save = () =>
+      says(
+        saved({
+          outcome: "exact_replay",
+          association: "started",
+          access: "blocked",
+          accessProblem: "no_login",
+        }),
+      );
+    press(panel, "Save");
+    await waitFor(() => expect(panel.queryByRole("form")).toBeNull());
+    expect(panel.getByRole("listitem").textContent).toContain(MAY_USE);
+    expect(panel.getByRole("status").textContent).toBe(
+      "Your earlier request recorded the association for Avery Stone without granting workspace access. Check the latest People & access list for current details.",
+    );
     expect(sent[1]).toEqual(sent[0]);
   });
 
@@ -1195,7 +1385,9 @@ describe("AL-1137: who takes part and who may look", () => {
       says(saved({ outcome: "exact_replay", association: "started" }));
     press(panel, "Save");
     await expect(
-      panel.findByText("Avery Stone is associated with this support balance."),
+      panel.findByText(
+        "Your earlier request for Avery Stone was recorded. Check the latest People & access list for current details.",
+      ),
     ).resolves.toBeTruthy();
     expect(sent[1]).toEqual(sent[0]);
   });
@@ -1300,6 +1492,76 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(panel.getByRole("listitem").textContent).toContain("Blake Reed");
   });
 
+  it("blocks an open withdrawal on a stale list and keeps the reviewed grant after refresh", async () => {
+    people = () => says(peoplePage([person(1, "Avery Stone", mayUse)]));
+    const view = show();
+    const panel = await openPeople(view);
+    fireEvent.click(
+      await panel.findByRole("button", {
+        name: "Withdraw access of Avery Stone",
+      }),
+    );
+    people = () => says({ error: "x" }, 503);
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await panel.findByText("Couldn’t refresh the people");
+    const submit = panel.getByRole("button", { name: "Withdraw access" });
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => {
+      fireEvent.click(submit);
+      fireEvent.submit(panel.getByRole("form"));
+    });
+    expect(sent).toEqual([]);
+
+    people = () =>
+      says(
+        peoplePage([
+          person(1, "Avery Stone", {
+            access: mayUse.access.map((grant) => ({
+              ...grant,
+              grantVersion: id(6),
+            })),
+          }),
+        ]),
+      );
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(submit.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    fireEvent.click(submit);
+    await waitFor(() => expect(sent[0]).toMatchObject({ grantVersion: id(7) }));
+  });
+
+  it("allows only the same unanswered command while the list is stale", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    save = () => Promise.reject(new TypeError("offline"));
+    people = () => says({ error: "x" }, 503);
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+    await panel.findByText("Couldn’t refresh the people");
+    tick(panel, MAY_USE);
+    expect(
+      panel.getByRole("button", { name: "Save" }).getAttribute("aria-disabled"),
+    ).toBe("true");
+    await act(async () => {
+      fireEvent.submit(panel.getByRole("form"));
+    });
+    expect(sent).toHaveLength(1);
+
+    tick(panel, MAY_USE);
+    save = () =>
+      says(saved({ outcome: "exact_replay", association: "started" }));
+    press(panel, "Save");
+    await waitFor(() => expect(panel.queryByRole("form")).toBeNull());
+    expect(sent[1]).toEqual(sent[0]);
+    expect(panel.getByText("Couldn’t refresh the people")).toBeTruthy();
+    expect(panel.getByRole("status").textContent).toContain(
+      "Your earlier request",
+    );
+  });
+
   it("offers no step again on a list it could not read again after a saved change", async () => {
     people = () => says(peoplePage([person(1, "Avery Stone", takesPart())]));
     const view = show();
@@ -1356,6 +1618,39 @@ describe("AL-1137: who takes part and who may look", () => {
     fireEvent.click(view.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(view.queryByText("Avery Stone")).toBeNull());
     expect(panel.getByText("You can’t see these people")).toBeTruthy();
+  });
+
+  it("keeps pagination and changes locked until the full list refresh succeeds", async () => {
+    const first = () =>
+      says(peoplePage([person(1, "Avery Stone", takesPart())], true));
+
+    people = first;
+    const view = show();
+    const panel = await openPeople(view);
+    await panel.findByRole("button", { name: "Show more people" });
+    people = () => says({ error: "x" }, 503);
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await panel.findByText("Couldn’t refresh the people");
+    const more = panel.getByRole("button", { name: "Show more people" });
+    const add = panel.getByRole("button", { name: "Add a person" });
+    await act(async () => {
+      fireEvent.click(more);
+    });
+    expect(asked.some((url) => url.includes("before="))).toBe(false);
+    expect(more.getAttribute("aria-disabled")).toBe("true");
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(panel.getByText("Couldn’t refresh the people")).toBeTruthy();
+    people = (query) =>
+      query.has("before")
+        ? says(peoplePage([person(2, "Blake Reed")]))
+        : first();
+    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(more.getAttribute("aria-disabled")).not.toBe("true"),
+    );
+    expect(add.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(more);
+    await waitFor(() => expect(panel.getAllByRole("listitem")).toHaveLength(2));
   });
 
   it("shows more people on request and puts the focus on the first new one", async () => {
