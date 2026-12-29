@@ -4,20 +4,25 @@ import { expect, test } from "@playwright/test";
 
 import {
   chooseStudio,
+  expectNoCarryOver,
+  expectOnlyScope,
+  expectPreviewClosed,
+  expectReceipt,
   expectSameAbsence,
   expectStalePublish,
-  revokeForSave,
-  storedState,
-  expectOnlyScope,
-  expectReceipt,
+  expectStaleTabRefused,
   expectVisitorSees,
   expectWrongWebsite,
   openEditor,
   publishFromEditor,
   publishInitial,
+  revokeForSave,
   saveTitle,
   scopeSites,
   signInToStudio,
+  siteHeads,
+  storedState,
+  writeHeaders,
 } from "./helpers/cms-scope";
 import { adminBaseURL } from "./base-urls";
 
@@ -93,7 +98,13 @@ test(
       });
 
       await test.step("Publishing A1 moves only its own live head", async () => {
+        const headsA1Before = siteHeads(A1);
+        const headsA2Before = siteHeads(A2);
+        const headsB1Before = siteHeads(B1);
         await publishFromEditor(page, A1, change);
+        expect(siteHeads(A1)).not.toEqual(headsA1Before);
+        expect(siteHeads(A2)).toEqual(headsA2Before);
+        expect(siteHeads(B1)).toEqual(headsB1Before);
         await expectVisitorSees(A1, change);
         expect(await expectVisitorSees(A2, A2.marker, [change])).toBe(oldA2);
         expect(await expectVisitorSees(B1, B1.marker, [change])).toBe(oldB1);
@@ -120,10 +131,11 @@ test(
 
       await test.step("B staff and a signed-in donor cannot distinguish A from an absent document", async () => {
         await signInToStudio(donor, "donor");
-        await expectSameAbsence(page, staffB, A1, newer);
-        await expectSameAbsence(page, donor, A1, newer, true);
-        await expectSameAbsence(page, staffB, A2, A2.marker);
-        await expectSameAbsence(page, donor, A2, A2.marker, true);
+        await expectSameAbsence(page, staffB, A1, newer, { ownSite: B1 });
+        await expectPreviewClosed(page, staffB, A1, newer);
+        await expectSameAbsence(page, donor, A1, newer, { donor: true });
+        await expectSameAbsence(page, staffB, A2, A2.marker, { ownSite: B1 });
+        await expectSameAbsence(page, donor, A2, A2.marker, { donor: true });
       });
 
       const dualEdit = `${A1.marker} private ${randomUUID()}`;
@@ -135,28 +147,13 @@ test(
         await openEditor(dual, A1);
         await saveTitle(dual, A1, dualEdit);
         expectReceipt(A1, dualEdit);
+        const oldHeaders = await writeHeaders(dual, adminBaseURL);
         const before = storedState(B1);
         await chooseStudio(dual, "GiveHope Demo Organization");
         await expectOnlyScope(dual, [B1]);
-        await expectSameAbsence(page, dual, A1, dualEdit);
-        await expect(dual.getByText(dualEdit)).toHaveCount(0);
-
-        const preferences = await dual.request.get(
-          `${adminBaseURL}/web-studio/api/payload-preferences?limit=100&depth=0`,
-          { maxRedirects: 0 },
-        );
-
-        expect(preferences.status()).toBe(200);
-        expect(await preferences.json()).toMatchObject({ hasNextPage: false });
-        expect(await preferences.text()).not.toContain(dualEdit);
-        expect(
-          JSON.stringify(
-            await dual.evaluate(() => [
-              Object.entries(localStorage),
-              Object.entries(sessionStorage),
-            ]),
-          ),
-        ).not.toContain(dualEdit);
+        await expectStaleTabRefused(dual, B1, oldHeaders, dualEdit);
+        await expectSameAbsence(page, dual, A1, dualEdit, { ownSite: B1 });
+        await expectNoCarryOver(dual, A1, dualEdit);
         expect(storedState(B1)).toEqual(before);
         expect(await expectVisitorSees(B1, B1.marker, [dualEdit])).toBe(oldB1);
       });

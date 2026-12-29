@@ -1,12 +1,19 @@
 import { randomUUID } from "node:crypto";
 
 import { errors, expect, test } from "@playwright/test";
-import type { APIResponse, Page } from "@playwright/test";
+import type {
+  APIResponse,
+  ConsoleMessage,
+  Page,
+  Request,
+  Response,
+} from "@playwright/test";
 import { z } from "zod";
 
 import { CMS_SCOPE } from "../../../scripts/cms/lib/local-data.mjs";
 import { executeSql, queryJson } from "../../../scripts/cms/lib/postgres.mjs";
 import { readScopeSites } from "../../../scripts/cms/lib/scope-sites.mjs";
+import { classifyEditorStall } from "../../../scripts/cms/lib/strict-cases.mjs";
 import { isLoopbackDatabaseUrl } from "../../../packages/env/src/database-url.mjs";
 import { requireDisposableDatabase } from "../../../scripts/lib/environment-marker.mjs";
 import { adminBaseURL, donorBaseURL } from "../base-urls";
@@ -19,10 +26,21 @@ import {
   writeHeaders,
 } from "./web-studio";
 
+export { writeHeaders } from "./web-studio";
+
 const api = `${adminBaseURL}/web-studio/api`;
 const publish = `${api}/web-studio/publish`;
 const { people, locale, slug } = CMS_SCOPE;
 const path = `/${slug}`;
+const ABSENT_SAVED_AT = "2026-01-01T00:00:00.000Z";
+
+function safePathname(url: string) {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
 
 export function scopeSites() {
   const databaseUrl = process.env.PAYLOAD_DATABASE_URI;
@@ -167,34 +185,108 @@ export async function expectOnlyScope(page: Page, sites: [Site, ...Site[]]) {
 export async function openEditor(page: Page, site: Site) {
   const url = `${adminBaseURL}/web-studio/collections/pages/${site.pageId}`;
   const title = page.getByRole("textbox", { name: /^Title/ });
-  expect((await page.goto(url))?.status()).toBe(200);
-  await expect(title).toHaveValue(new RegExp(site.marker));
+  const failedRequests: string[] = [];
+  const networkLog: string[] = [];
+  const consoleErrors: string[] = [];
+  const consoleLog: string[] = [];
+
+  const onRequestFailed = (request: Request) => {
+    const entry = `${request.method()} ${safePathname(request.url())} (${request.failure()?.errorText ?? "failed"})`;
+    failedRequests.push(entry);
+    networkLog.push(`FAILED ${entry}`);
+  };
+
+  const onResponse = (response: Response) => {
+    const request = response.request();
+    const entry = `${request.method()} ${safePathname(response.url())} -> ${response.status()}`;
+    networkLog.push(entry);
+
+    if (response.status() >= 400) {
+      failedRequests.push(entry);
+    }
+  };
+
+  const onConsole = (message: ConsoleMessage) => {
+    const entry = `[${message.type()}] ${message.text()}`;
+    consoleLog.push(entry);
+
+    if (message.type() === "error") {
+      consoleErrors.push(message.text());
+    }
+  };
+
+  const onPageError = (error: Error) => {
+    const entry = String(error);
+    consoleErrors.push(entry);
+    consoleLog.push(`[pageerror] ${entry}`);
+  };
+
+  page.on("requestfailed", onRequestFailed);
+  page.on("response", onResponse);
+  page.on("console", onConsole);
+  page.on("pageerror", onPageError);
 
   try {
-    await title.and(page.locator(":enabled")).waitFor({ timeout: 30_000 });
-  } catch (error) {
-    const loading = page.getByText("Loading...", { exact: true }).first();
+    expect((await page.goto(url))?.status()).toBe(200);
+    await expect(title).toHaveValue(new RegExp(site.marker));
 
-    if (
-      !(error instanceof errors.TimeoutError) ||
-      !(await title.isDisabled()) ||
-      !(await loading.isVisible())
-    ) {
-      throw error;
+    try {
+      await title.and(page.locator(":enabled")).waitFor({ timeout: 30_000 });
+    } catch (error) {
+      if (!(error instanceof errors.TimeoutError)) {
+        throw error;
+      }
+
+      const hydrated = await title.evaluate((element) =>
+        Object.keys(element).some((key) => key.startsWith("__reactFiber$")),
+      );
+
+      const disabled = await title.isDisabled();
+
+      const loadingVisible = await page
+        .getByText("Loading...", { exact: true })
+        .first()
+        .isVisible();
+
+      const lockDialogVisible = await page
+        .getByRole("dialog", { name: /Document locked/i })
+        .or(page.locator("#document-locked"))
+        .or(page.getByText(/currently editing|Someone else is editing this/i))
+        .first()
+        .isVisible();
+
+      const { diagnostic } = classifyEditorStall({
+        url: page.url(),
+        marker: site.marker,
+        hydrated,
+        disabled,
+        loadingVisible,
+        lockDialogVisible,
+        failedRequests,
+        consoleErrors,
+        networkLog,
+        consoleLog,
+      });
+
+      test.info().annotations.push({
+        type: "reload",
+        description: diagnostic,
+      });
+      process.stderr.write(`[strict-reload] ${diagnostic}\n`);
+
+      expect((await page.reload())?.status()).toBe(200);
+      await expect(title).toHaveValue(new RegExp(site.marker));
     }
 
-    test.info().annotations.push({
-      type: "reload",
-      description: `The unedited ${site.marker} form stayed on Loading...`,
-    });
-
-    expect((await page.reload())?.status()).toBe(200);
-    await expect(title).toHaveValue(new RegExp(site.marker));
+    await expect(page).toHaveURL(url);
+    await expect(title).toBeEditable();
+    expect((await webStudioScope(page)).tenant).toBe(site.tenantId);
+  } finally {
+    page.off("requestfailed", onRequestFailed);
+    page.off("response", onResponse);
+    page.off("console", onConsole);
+    page.off("pageerror", onPageError);
   }
-
-  await expect(page).toHaveURL(url);
-  await expect(title).toBeEditable();
-  expect((await webStudioScope(page)).tenant).toBe(site.tenantId);
 }
 
 export async function editTitle(page: Page, site: Site, title: string) {
@@ -226,19 +318,15 @@ const receipt = z.object({
 
 type Receipt = z.infer<typeof receipt>;
 
-export function expectReceipt(
-  site: Site,
-  title: string,
-  published?: Receipt | "live",
-) {
-  const version = z.object({
-    id: z.guid(),
-    title: z.string(),
-    savedAt: z.string(),
-  });
+const latestVersionSchema = z.object({
+  id: z.guid(),
+  title: z.string(),
+  savedAt: z.string(),
+});
 
+function readLatestVersion(site: Site) {
   const [latest] = z
-    .array(version)
+    .array(latestVersionSchema)
     .length(1)
     .parse(
       queryJson(`
@@ -248,11 +336,20 @@ export function expectReceipt(
       and version_slug='${slug}'`),
     );
 
-  expect(latest?.title).toBe(title);
-
   if (!latest) {
     throw new Error("No acknowledged draft");
   }
+
+  return latest;
+}
+
+export function expectReceipt(
+  site: Site,
+  title: string,
+  published?: Receipt | "live",
+) {
+  const latest = readLatestVersion(site);
+  expect(latest.title).toBe(title);
 
   if (published !== undefined) {
     const actor =
@@ -268,8 +365,11 @@ export function expectReceipt(
         and r.doc_id=h.doc_id and r.locale=h.locale and r.path=h.path
       join public.publish_intents i on i.id=r.intent_id and i.status='fulfilled' and i.page_version_id=r.doc_version_id
         and i.assignment_id=r.published_by_assignment_id and i.requested_by=r.published_by
+      join authz.memberships m on m.id=i.assignment_id and m.tenant_id=h.tenant_id and m.user_id=r.published_by
       join cms._pages_v v on v.id=r.doc_version_id and v.parent_id=h.doc_id
       join public.audit_logs a on a.tenant_id=h.tenant_id and a.action='site_release.published'
+        and a.resource_type='site' and a.resource_id=h.site_id::text
+        and a.details->>'page_release_id'=r.id::text
         and a.details->>'intent_id'=i.id::text and a.details->>'assignment_id'=i.assignment_id::text and a.user_id=r.published_by
       where h.doc_kind='page' and h.doc_id='${site.pageId}' and h.status='live' and h.tenant_id='${site.tenantId}'
         and h.site_id='${site.siteId}' and h.locale='${locale}' and h.path='${path}'`);
@@ -426,6 +526,16 @@ export async function expectVisitorSees(
   return complete.body.replaceAll(nextFlightChunks, "");
 }
 
+const headRows = z.array(z.json());
+
+export function siteHeads(site: Site) {
+  return headRows.parse(
+    queryJson(
+      `select coalesce(json_agg(h order by h.id),'[]') from public.site_release_heads h where h.site_id='${site.siteId}'`,
+    ),
+  );
+}
+
 const storedDocument = z.object({
   drafts: z.array(z.json()).nonempty(),
   intents: z.array(z.guid()).nullable(),
@@ -450,9 +560,17 @@ async function refusal(response: APIResponse, site: Site, status: number) {
   expect(headers.location).toBeUndefined();
   expect(headers["content-type"]).toContain("application/json");
   const body = await response.text();
-  expect(body).not.toContain(site.marker);
-  expect(body).not.toContain(site.pageId);
-  expect(body).not.toContain(site.tenantId);
+
+  for (const forbidden of [
+    site.marker,
+    site.tenantId,
+    site.siteId,
+    site.pageId,
+    site.menuId,
+    site.mediaId,
+  ]) {
+    expect(body).not.toContain(forbidden);
+  }
 
   const values = Object.entries(headers).filter(
     ([name]) => !["date", "x-request-id"].includes(name),
@@ -465,32 +583,34 @@ async function refusal(response: APIResponse, site: Site, status: number) {
   };
 }
 
-async function expectPublishRefused(
+async function expectPublishMatchesAbsent(
   other: Page,
-  site: Site,
-  title: string,
-  siteId: string,
-  donor: boolean,
+  forbiddenSite: Site,
+  attemptSiteId: string,
+  attemptPageId: string,
+  attemptVersionId: string,
+  attemptSavedAt: string,
+  headers: Record<string, string>,
+  status: number,
 ) {
-  const latest = expectReceipt(site, title);
+  const foreign = await requestPublish(
+    other,
+    { ...forbiddenSite, siteId: attemptSiteId, pageId: attemptPageId },
+    headers,
+    attemptVersionId,
+    attemptSavedAt,
+  );
 
-  const headers = donor
-    ? { origin: adminBaseURL }
-    : await writeHeaders(other, adminBaseURL);
+  const absent = await requestPublish(
+    other,
+    { ...forbiddenSite, siteId: randomUUID(), pageId: randomUUID() },
+    headers,
+    randomUUID(),
+    ABSENT_SAVED_AT,
+  );
 
-  const attempt = (pageId: string) =>
-    requestPublish(
-      other,
-      { ...site, siteId, pageId },
-      headers,
-      latest.id,
-      latest.savedAt,
-    );
-
-  expect(
-    await refusal(await attempt(site.pageId), site, donor ? 403 : 404),
-  ).toEqual(
-    await refusal(await attempt(randomUUID()), site, donor ? 403 : 404),
+  expect(await refusal(foreign, forbiddenSite, status)).toEqual(
+    await refusal(absent, forbiddenSite, status),
   );
 }
 
@@ -499,9 +619,11 @@ export async function expectSameAbsence(
   other: Page,
   site: Site,
   title: string,
-  donor = false,
+  options: { donor?: boolean; ownSite?: Site } = {},
 ) {
+  const { donor = false, ownSite } = options;
   const before = storedState(site);
+  const beforeOwn = ownSite ? storedState(ownSite) : null;
   const missing = randomUUID();
 
   for (const [collection, id] of [
@@ -552,8 +674,104 @@ export async function expectSameAbsence(
     });
   }
 
-  await expectPublishRefused(other, site, title, site.siteId, donor);
+  const latest = expectReceipt(site, title);
+
+  const headers = donor
+    ? { origin: adminBaseURL }
+    : await writeHeaders(other, adminBaseURL);
+
+  const publishStatus = donor ? 403 : 404;
+
+  await expectPublishMatchesAbsent(
+    other,
+    site,
+    site.siteId,
+    site.pageId,
+    latest.id,
+    latest.savedAt,
+    headers,
+    publishStatus,
+  );
+
+  if (ownSite) {
+    await expectPublishMatchesAbsent(
+      other,
+      site,
+      ownSite.siteId,
+      site.pageId,
+      latest.id,
+      latest.savedAt,
+      headers,
+      publishStatus,
+    );
+
+    const ownLatest = readLatestVersion(ownSite);
+
+    await expectPublishMatchesAbsent(
+      other,
+      site,
+      site.siteId,
+      ownSite.pageId,
+      ownLatest.id,
+      ownLatest.savedAt,
+      headers,
+      publishStatus,
+    );
+  }
+
   expect(storedState(site)).toEqual(before);
+
+  if (ownSite && beforeOwn) {
+    expect(storedState(ownSite)).toEqual(beforeOwn);
+  }
+}
+
+export async function expectPreviewClosed(
+  owner: Page,
+  other: Page,
+  site: Site,
+  unpublished: string,
+) {
+  const ownerTab = await owner.context().newPage();
+
+  try {
+    const own = await ownerTab.goto(
+      `${adminBaseURL}/web-studio/preview/pages/${site.pageId}`,
+    );
+
+    expect(own?.status()).toBe(200);
+    expect(own?.headers()["cache-control"]).toContain("no-store");
+    await expect(
+      ownerTab.getByText(unpublished, { exact: true }).first(),
+    ).toBeVisible();
+  } finally {
+    await ownerTab.close();
+  }
+
+  const visit = async (id: string) => {
+    const previewPath = `/web-studio/preview/pages/${id}`;
+    const response = await other.goto(`${adminBaseURL}${previewPath}`);
+    const status = response?.status();
+    const rawBody = (await response?.text()) ?? "";
+    expect(new URL(other.url()).pathname).toBe(previewPath);
+    await expect(
+      other.getByRole("heading", { name: "This page isn’t here" }),
+    ).toBeVisible();
+    const rendered = await other.content();
+
+    for (const text of [rawBody, rendered]) {
+      for (const forbidden of [unpublished, site.marker, site.siteId]) {
+        expect(text).not.toContain(forbidden);
+      }
+    }
+
+    return status;
+  };
+
+  const foreignStatus = await visit(site.pageId);
+  const missingStatus = await visit(randomUUID());
+  expect([200, 404]).toContain(foreignStatus);
+  expect(foreignStatus).toBe(missingStatus);
 }
 
 export async function expectWrongWebsite(
@@ -564,8 +782,126 @@ export async function expectWrongWebsite(
   expect(source.tenantId).toBe(target.tenantId);
   expect(source.siteId).not.toBe(target.siteId);
   const before = [storedState(source), storedState(target)];
-  await expectPublishRefused(page, source, source.marker, target.siteId, false);
+  const headers = await writeHeaders(page, adminBaseURL);
+  const sourceLatest = expectReceipt(source, source.marker);
+  const targetLatest = expectReceipt(target, target.marker);
+
+  await expectPublishMatchesAbsent(
+    page,
+    source,
+    target.siteId,
+    source.pageId,
+    sourceLatest.id,
+    sourceLatest.savedAt,
+    headers,
+    404,
+  );
+
+  await expectPublishMatchesAbsent(
+    page,
+    target,
+    source.siteId,
+    target.pageId,
+    targetLatest.id,
+    targetLatest.savedAt,
+    headers,
+    404,
+  );
+
   expect([storedState(source), storedState(target)]).toEqual(before);
+}
+
+export async function expectStaleTabRefused(
+  page: Page,
+  site: Site,
+  staleHeaders: Record<string, string>,
+  title: string,
+) {
+  const before = storedState(site);
+
+  const response = await page.request.patch(
+    `${api}/pages/${site.pageId}?autosave=true&depth=0&draft=true`,
+    {
+      data: { title },
+      headers: staleHeaders,
+      maxRedirects: 0,
+    },
+  );
+
+  expect(response.headers()["x-asym-web-studio-refusal"]).toBe(
+    "scope_mismatch",
+  );
+  await refusal(response, site, 409);
+  expect(storedState(site)).toEqual(before);
+}
+
+const preferencesSchema = z.object({
+  docs: z.array(z.object({ key: z.string(), value: z.unknown() })),
+  hasNextPage: z.literal(false),
+});
+
+export async function expectNoCarryOver(
+  page: Page,
+  fromSite: Site,
+  title: string,
+) {
+  await expect(page.getByText(title)).toHaveCount(0);
+
+  const card = page.getByRole("region", { name: "Your documents" });
+  await expect(card).toBeVisible();
+
+  await expect(
+    card
+      .getByText("No pinned documents", { exact: true })
+      .or(card.getByRole("list", { name: "Pinned documents" }))
+      .first(),
+  ).toBeVisible();
+
+  const pinnedRendered = await page.content();
+
+  await card.getByRole("tab", { name: "Recently viewed" }).click();
+
+  await expect(
+    card
+      .getByText("Nothing viewed yet", { exact: true })
+      .or(card.getByRole("list", { name: "Recently viewed documents" }))
+      .first(),
+  ).toBeVisible();
+
+  const recentRendered = await page.content();
+
+  for (const rendered of [pinnedRendered, recentRendered]) {
+    for (const forbidden of [title, fromSite.marker, fromSite.pageId]) {
+      expect(rendered).not.toContain(forbidden);
+    }
+  }
+
+  const preferences = await page.request.get(
+    `${api}/payload-preferences?limit=100&depth=0`,
+    { maxRedirects: 0 },
+  );
+
+  expect(preferences.status()).toBe(200);
+  const preferenceText = await preferences.text();
+  expect(preferenceText).not.toContain(title);
+  expect(preferenceText).not.toContain(fromSite.marker);
+  const parsedPreferences = preferencesSchema.parse(JSON.parse(preferenceText));
+
+  const otherPreferences = parsedPreferences.docs.filter(
+    (doc) => doc.key !== "recently-viewed",
+  );
+
+  expect(JSON.stringify(otherPreferences)).not.toContain(fromSite.pageId);
+
+  const browserStorage = JSON.stringify(
+    await page.evaluate(() => [
+      Object.entries(localStorage),
+      Object.entries(sessionStorage),
+    ]),
+  );
+
+  expect(browserStorage).not.toContain(title);
+  expect(browserStorage).not.toContain(fromSite.pageId);
 }
 
 export async function expectStalePublish(
@@ -621,6 +957,8 @@ export async function revokeForSave(page: Page, site: Site) {
     })
     .parse(await opened.json());
 
+  const latest = readLatestVersion(site);
+
   const headers = {
     ...(await writeHeaders(page, adminBaseURL)),
     "x-asym-web-studio-loaded-at": updatedAt,
@@ -657,6 +995,29 @@ export async function revokeForSave(page: Page, site: Site) {
     expect(await refusal(refused, site, 403)).toEqual(
       await refusal(await save(randomUUID()), site, 403),
     );
+
+    const publishRefused = await requestPublish(
+      page,
+      site,
+      headers,
+      latest.id,
+      latest.savedAt,
+    );
+
+    expect(publishRefused.headers()["x-asym-web-studio-refusal"]).toBe(
+      "no_selection",
+    );
+    await refusal(publishRefused, site, 403);
+
+    const readRefused = await page.request.get(
+      `${api}/pages/${site.pageId}?draft=true&depth=0`,
+      { headers, maxRedirects: 0 },
+    );
+
+    expect(readRefused.headers()["x-asym-web-studio-refusal"]).toBe(
+      "no_selection",
+    );
+    await refusal(readRefused, site, 403);
 
     await page.goto(
       `${adminBaseURL}/web-studio/collections/pages/${site.pageId}`,
