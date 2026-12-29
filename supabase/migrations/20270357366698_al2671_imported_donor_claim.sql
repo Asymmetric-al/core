@@ -18,7 +18,11 @@
 -- address has not changed since the import, and never for an address that another
 -- person of the organization also uses: somebody recorded in
 -- public.crm_shared_mailboxes, or a second donor whose address differs only by a
--- hidden character. A merged record counts for its survivor.
+-- hidden character. A merged record counts for its survivor. The second look uses
+-- donors_tenant_email_normalized_uidx: the ICU order of our databases (en-US) puts
+-- such an address next to the clean one, so only the neighbours are read. It does
+-- not see the Hangul fillers U+115F, U+1160 and U+3164 or the blank Braille sign
+-- U+2800, which that order does not ignore, nor anything under another collation.
 --
 -- private.account_claim_donor and private.account_claim_donor_by_id report such an
 -- address as 'staff', which the three claim commands already accept; those
@@ -156,11 +160,13 @@ AS $$
        )
        AND NOT EXISTS (
          SELECT 1
-           FROM public.donors AS other
-          WHERE other.tenant_id = d.tenant_id
-            AND other.id <> d.id
-            AND other.email_normalized ~ '[^\u0020-\u007E]'
-            AND private.crm_email_key(other.email_normalized) = private.crm_email_key(d.email_normalized)
+           FROM private.crm_email_key(d.email_normalized) AS cleaned (address)
+           JOIN public.donors AS other
+             ON other.tenant_id = d.tenant_id
+            AND other.email_normalized > pg_catalog.left(cleaned.address, -1)
+            AND other.email_normalized < cleaned.address || '0'
+          WHERE other.id <> d.id
+            AND private.crm_email_key(other.email_normalized) = cleaned.address
             AND private.crm_surviving_donor(d.tenant_id, other.id) <> d.id
        )
   );

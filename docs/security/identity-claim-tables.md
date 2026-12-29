@@ -241,7 +241,8 @@ for a whole import, that its addresses came from the donors.
   the like, and reserved example domains).
 - It is false for an address that another person of the organization also uses:
   somebody recorded in `public.crm_shared_mailboxes`, or a second donor whose
-  address differs only by a hidden character. A merged record counts for its
+  address differs only by a hidden character (found through the ICU order of the
+  address index, which does not ignore Hangul fillers or the blank Braille sign). A merged record counts for its
   survivor. Because every step reads it, a link that is already sent stops
   working as soon as such a person is recorded.
 - A confirmation links nobody and sends nothing. A claim that finished stays
