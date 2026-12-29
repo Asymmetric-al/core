@@ -909,6 +909,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
             refused_choice: null,
             address_from_service: false,
             excluded: false,
+            multiple: false,
             rows: 1,
             last_row: 2,
           },
