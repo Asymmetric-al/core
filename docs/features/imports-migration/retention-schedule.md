@@ -37,11 +37,12 @@ Every stored file and record from a Switch or an Everyday import carries a **Ret
 | ---------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Database backups | Not yet recorded by platform and operations (O71). | Database backups roll off within the window platform and operations record under O71. Stored files are not in backups, so a stored file's deletion is final. Until O71 records the window, this row stays pending and L08 cannot pass. |
 
-## What runs today
+## What is built so far
 
-This schedule states the ratified rules. Several parts of the retention and disposal path are not yet active in production:
+This schedule states the ratified rules. Several parts of the retention and disposal path are not built or not connected yet:
 
-- **Retention sweep mode.** The daily Retention sweep runs in report-only mode for every deletable Retention class. No class is set to deleting yet, and pausing the sweep is audited.
+- **Retention sweep mode.** The daily Retention sweep starts every deletable Retention class in report-only mode: it lists what is due and deletes nothing. A class can be set to deleting only after one complete report-only sweep under the current rules. Pausing the sweep is audited.
 - **File storage.** File storage is not connected (`LIVE_RETENTION_PORTS.storedFiles` is unconnected until Phase 29 custody, O70, lands). Stored-file deletion and storage-level Legal hold settlement do not act on live files yet.
 - **Platform records.** Platform and operations have not yet recorded the production hosting region or database backup window (`LIVE_RETENTION_PORTS.hosting` is unconnected until O71 lands).
+- **Abandoned Switch.** The 180-day purge and its warnings are not built yet.
 - **Tenant closure and Switch sources.** The tenant-closure lookup returns no date until the closure owner provides it. The live sweep currently inspects Everyday import drafts and per-run staging only; Switch exports, unfinished uploads, Everyday import files, Reversal prior values, and plan-edit cell values are not yet connected as sweep sources, and Asym's named legal role is not yet connected (O74).

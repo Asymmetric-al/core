@@ -327,7 +327,6 @@ const SPEC_PHRASE_MASKS: readonly RegExp[] = [
   /\bdeleted\b/gi,
   /\bRun the Switch\b/g,
   /\bruns in\b/gi,
-  /\bWhat runs today\b/g,
 ];
 
 function proseLinesOf(markdown: string): readonly string[] {
