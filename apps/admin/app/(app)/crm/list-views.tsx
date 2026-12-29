@@ -424,7 +424,9 @@ export function ListViews({ model }: { model: ListViewsState }) {
         definition,
       },
       {
-        onSuccess: savedIfCurrent,
+        onSuccess: (saved) => {
+          savedIfCurrent(saved);
+        },
         onError: (error) => {
           if (error instanceof PartyViewError && error.conflict) {
             const current = readCached()?.views.find((view) =>
