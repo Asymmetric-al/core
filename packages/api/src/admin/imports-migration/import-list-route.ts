@@ -10,8 +10,11 @@ import { withImportsOperation } from "./with-imports-operation";
 
 export const list = withImportsOperation(
   async ({ auth, request, sessionClient }) => {
-    const answer = await createImportsList(importPorts()).read(
-      { subject: accessSubject(auth), client: sessionClient },
+    const { hidesValues, ...ports } = importPorts();
+    const subject = accessSubject(auth);
+
+    const answer = await createImportsList(ports).read(
+      { subject, client: sessionClient },
       wantedIn(request.nextUrl.searchParams),
     );
 
@@ -19,7 +22,14 @@ export const list = withImportsOperation(
       throw refusal(answer.code);
     }
 
-    return NextResponse.json(answer satisfies ListAnswer, {
+    const shown: ListAnswer = (await hidesValues(request, subject))
+      ? {
+          ...answer,
+          imports: answer.imports.map((each) => ({ ...each, name: null })),
+        }
+      : answer;
+
+    return NextResponse.json(shown, {
       headers: { "cache-control": "no-store" },
     });
   },

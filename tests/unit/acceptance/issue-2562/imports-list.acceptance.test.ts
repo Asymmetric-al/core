@@ -179,7 +179,11 @@ describe("#2562 the Imports list", () => {
   });
 
   describe("its route", () => {
-    const ask = async (address: string, held?: Parameters<typeof stage>[1]) => {
+    const ask = async (
+      address: string,
+      held?: Parameters<typeof stage>[1],
+      hidden = false,
+    ) => {
       const list = listMemoryWorld(
         tenantId,
         "00000000-0000-4000-8000-000000000011",
@@ -196,7 +200,7 @@ describe("#2562 the Imports list", () => {
       return await runWithImportPorts(
         {
           ...stage(list.world, held).ports,
-          hidesValues: async () => await Promise.resolve(true),
+          hidesValues: async () => await Promise.resolve(hidden),
           later: () => {
             throw new Error("A read starts no job");
           },
@@ -219,6 +223,17 @@ describe("#2562 the Imports list", () => {
         total: 1,
         pageSize: 10,
         imports: [{ name: "Ours" }],
+      });
+    });
+
+    it("keeps the names of imports out of the answer while values are hidden", async () => {
+      const response = await ask("", undefined, true);
+      const body = await response.text();
+
+      expect(body).not.toContain("Ours");
+      expect(listAnswer.parse(JSON.parse(body))).toMatchObject({
+        total: 1,
+        imports: [{ name: null, status: { code: "draft" } }],
       });
     });
 

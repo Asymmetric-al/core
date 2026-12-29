@@ -54,8 +54,8 @@ export const importKey = (importId: string, hidden: boolean) =>
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
 
-export const listKey = (query: string) =>
-  ["data-tools", "imports-list", query] as const;
+export const listKey = (query: string, hidden: boolean) =>
+  ["data-tools", "imports-list", hidden, query] as const;
 
 export const kindsKey = ["data-tools", "import-kinds"] as const;
 

@@ -327,7 +327,7 @@ export function describeImportsList(open: () => Promise<ListWorld>) {
       expect(pages.map(({ total }) => total)).toEqual([12, 12]);
       expect(new Set(pages.flatMap(names)).size).toBe(12);
       expect(
-        pages.flatMap(names).every((name) => name.startsWith("Failed")),
+        pages.flatMap(names).every((name) => name?.startsWith("Failed")),
       ).toBe(true);
     });
 

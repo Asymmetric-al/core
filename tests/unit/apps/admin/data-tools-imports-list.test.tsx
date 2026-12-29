@@ -26,9 +26,11 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const PERSON = "11111111-1111-4111-8111-111111111111";
 
+const NAME = "People import, 4 Nov 2026, 10:42";
+
 const ROW: ListAnswer["imports"][number] = {
   id: ID,
-  name: "People import, 4 Nov 2026, 10:42",
+  name: NAME,
   kind: { code: "people_import", label: "People import" },
   status: { code: "needs_attention", label: "Needs attention" },
   startedBy: "Ana Reyes",
@@ -87,7 +89,10 @@ const pass = async (ms = 100) => {
   });
 };
 
-const open = async (address = "", page: ReactNode = <ImportsList />) => {
+const open = async (
+  address = "",
+  page: ReactNode = <ImportsList hidden={false} />,
+) => {
   render(
     <NuqsTestingAdapter
       searchParams={address}
@@ -186,7 +191,7 @@ describe("the Imports list page", () => {
       "Reversal deadline",
     ]);
     expect(
-      within(table).getByRole("link", { name: ROW.name }).getAttribute("href"),
+      within(table).getByRole("link", { name: NAME }).getAttribute("href"),
     ).toMatch(new RegExp(`/data-tools/imports/${ID}$`));
 
     for (const words of [
@@ -208,8 +213,8 @@ describe("the Imports list page", () => {
     await open();
 
     expect(screen.queryByRole("table")).toBeNull();
-    const card = screen.getByRole("article", { name: ROW.name });
-    expect(within(card).getByRole("link", { name: ROW.name })).toBeTruthy();
+    const card = screen.getByRole("article", { name: NAME });
+    expect(within(card).getByRole("link", { name: NAME })).toBeTruthy();
     expect(
       screen.getAllByRole("term").map(({ textContent }) => textContent),
     ).toEqual([
@@ -247,7 +252,7 @@ describe("the Imports list page", () => {
     await open();
 
     expect(
-      screen.getByRole("link", { name: ROW.name }).getAttribute("href"),
+      screen.getByRole("link", { name: NAME }).getAttribute("href"),
     ).toMatch(/\/data-tools\/switch$/);
   });
 
@@ -333,7 +338,7 @@ describe("the Imports list page", () => {
     await pass();
 
     expect(addresses.at(-1)).toBe("");
-    expect(screen.getByRole("link", { name: ROW.name })).toBeTruthy();
+    expect(screen.getByRole("link", { name: NAME })).toBeTruthy();
     expect(document.activeElement?.textContent).toBe("1 import");
   });
 
@@ -392,13 +397,13 @@ describe("the Imports list page", () => {
     fireEvent.click(attention);
     await pass();
 
-    expect(screen.queryByText(ROW.name)).toBeNull();
+    expect(screen.queryByText(NAME)).toBeNull();
     expect(screen.getByText("Loading your imports…")).toBeTruthy();
     expect(document.activeElement).toBe(attention);
 
     finish(Response.json(LIST));
     await pass();
-    expect(screen.getByText(ROW.name)).toBeTruthy();
+    expect(screen.getByText(NAME)).toBeTruthy();
   });
 
   it("keeps nothing on screen once access has ended", async () => {
@@ -415,13 +420,13 @@ describe("the Imports list page", () => {
     await pass();
 
     expect(screen.getByText(reason)).toBeTruthy();
-    expect(screen.queryByText(ROW.name)).toBeNull();
+    expect(screen.queryByText(NAME)).toBeNull();
     expect(screen.queryByText("Ana Reyes")).toBeNull();
   });
 
   it("takes the rows away when the same list is refused on coming back", async () => {
     await open();
-    expect(screen.getByText(ROW.name)).toBeTruthy();
+    expect(screen.getByText(NAME)).toBeTruthy();
 
     const { reason, nextStep, status } = OUTCOMES.access_refused;
     reply = () =>
@@ -435,7 +440,7 @@ describe("the Imports list page", () => {
 
     expect(asked).toHaveLength(2);
     expect(screen.getByText(reason)).toBeTruthy();
-    expect(screen.queryByText(ROW.name)).toBeNull();
+    expect(screen.queryByText(NAME)).toBeNull();
   });
 
   it("keeps no earlier answer for a filter somebody comes back to", async () => {
@@ -443,7 +448,7 @@ describe("the Imports list page", () => {
     const attention = screen.getByRole("button", { name: "Needs attention" });
     fireEvent.click(attention);
     await pass();
-    expect(screen.getByText(ROW.name)).toBeTruthy();
+    expect(screen.getByText(NAME)).toBeTruthy();
 
     reply = async () => await Promise.withResolvers<Response>().promise;
     fireEvent.click(attention);
@@ -451,7 +456,7 @@ describe("the Imports list page", () => {
 
     expect(addresses.at(-1)).toBe("");
     expect(asked).toHaveLength(3);
-    expect(screen.queryByText(ROW.name)).toBeNull();
+    expect(screen.queryByText(NAME)).toBeNull();
   });
 
   it("shows a filter value it doesn't know as no filter", async () => {
@@ -490,7 +495,7 @@ describe("the Imports list page", () => {
     finish(Response.json(LIST));
     await pass();
     expect(document.activeElement?.textContent).toBe("1 import");
-    expect(screen.getByText(ROW.name)).toBeTruthy();
+    expect(screen.getByText(NAME)).toBeTruthy();
 
     reply = async () => await Promise.withResolvers<Response>().promise;
     fireEvent.click(screen.getByRole("button", { name: "Needs attention" }));
@@ -508,7 +513,7 @@ describe("the Imports list page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await pass();
 
-    expect(screen.getByText(ROW.name)).toBeTruthy();
+    expect(screen.getByText(NAME)).toBeTruthy();
   });
 
   it("says the number of imports once for each change, also when it stays the same", async () => {

@@ -5,6 +5,7 @@ import type {
 } from "@asym/api/admin/imports-migration/import-list-answer";
 import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
 import { DATA_TOOLS_WORDS } from "@asym/api/admin/imports-migration/data-tools-words";
+import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
 import type { ColumnDef } from "@asym/ui/components/shadcn/data-table";
@@ -28,7 +29,7 @@ function ImportLink({ listed }: { listed: ListedImport }) {
       }
       className="font-medium underline underline-offset-4 wrap-anywhere"
     >
-      {listed.name}
+      {listed.name ?? PAGE_WORDS.hiddenName}
     </Link>
   );
 }
