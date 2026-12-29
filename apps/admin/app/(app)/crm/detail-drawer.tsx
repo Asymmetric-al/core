@@ -74,7 +74,6 @@ import {
   crmRecordOwner,
   formatCrmDate,
   formatCrmMoneyCents,
-  crmRecordTypeLabel,
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
@@ -83,6 +82,7 @@ import { isFiniteNumber, runDetached } from "../_lib/route-guards";
 import { RecurringCommitmentsPanel } from "../contributions/recurring-commitments-panel";
 
 import type { CrmRecordOwner } from "./crm-display";
+import { partyKind, organizationType } from "./columns";
 import type { CrmRecord } from "./types";
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 import type { ReactNode, RefObject, SubmitEvent } from "react";
@@ -322,9 +322,12 @@ function DetailDrawerIdentity({
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
             <CrmStatusBadge status={contact.lifecycleStatus} />
-            <Badge variant="outline">
-              {crmRecordTypeLabel(contact.recordType)}
-            </Badge>
+            <Badge variant="outline">{partyKind(contact.recordType)}</Badge>
+            {contact.recordType === "org" ? (
+              <Badge variant="outline">
+                {organizationType(contact.orgType)}
+              </Badge>
+            ) : null}
             <Badge variant="outline">
               {contact.portalAccessLabel === "linked" ? (
                 <>

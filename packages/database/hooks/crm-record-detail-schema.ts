@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { partyKindSchema, partyOrgTypeSchema } from "../types/crm-parties";
 import { SHARED_CONTRIBUTION_PAYMENT_STATUSES } from "../types/contribution-shared";
 
 import type { CrmDonorDetailResponse } from "@asym/database/types";
@@ -123,10 +124,11 @@ const donor = z.looseObject({
   title: z.string().nullable(),
   email: z.string().nullable(),
   phone: z.string().nullable(),
-  organization: z.string().nullable(),
+  kind: partyKindSchema,
+  orgType: partyOrgTypeSchema.nullable(),
+  primaryOrganization: z.string().nullable(),
   location: z.string().nullable(),
   status: z.string().nullable(),
-  type: z.string().nullable(),
   profileId: z.string().nullable(),
   missionaryName: z.string().nullish(),
   ownerAssignmentId: z.string().nullish(),

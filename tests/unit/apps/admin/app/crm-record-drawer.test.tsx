@@ -196,7 +196,8 @@ function render(ui: React.ReactElement) {
 
 const contact = {
   id: "donor-theodore",
-  recordType: "individual",
+  recordType: "person" as const,
+  orgType: null,
   displayName: "Theodore Lindqvist",
   title: "High school chemistry teacher",
   primaryOrganization: null,
@@ -278,10 +279,11 @@ function detailWith(
       title: contact.title,
       email: contact.email,
       phone: contact.phone,
-      organization: null,
+      primaryOrganization: null,
       location: contact.location,
       status: "active",
-      type: "individual",
+      kind: "person",
+      orgType: null,
       profileId: "user-1",
       ownerAssignmentId: null,
       notesPreview: null,
@@ -1395,23 +1397,33 @@ describe("CRM record drawer", () => {
     );
   });
 
-  it("says in the header when the record's type is not known (AL-3544)", () => {
-    const drawer = (recordType: string | null) => (
-      <QueryProvider>
-        <DetailDrawer
-          contact={{ ...contact, recordType }}
-          onClose={vi.fn<() => void>()}
-          onOpenGift={vi.fn<() => void>()}
-        />
-      </QueryProvider>
-    );
+  it.each([
+    [null, null, "Kind not known"],
+    ["person", null, "Person"],
+    ["org", null, "Type not known"],
+    ["org", "church", "Church"],
+    ["org", "daf_sponsor", "Donor-advised fund sponsor"],
+  ] as const)(
+    "labels the record like the lists for %s and %s",
+    (recordType, orgType, label) => {
+      render(
+        <QueryProvider>
+          <DetailDrawer
+            contact={{ ...contact, recordType, orgType }}
+            onClose={vi.fn<() => void>()}
+            onOpenGift={vi.fn<() => void>()}
+          />
+        </QueryProvider>,
+      );
 
-    const { rerender } = render(drawer(null));
-    expect(screen.getByText("Type not known")).toBeTruthy();
-    rerender(drawer("church"));
-    expect(screen.getByText("Church")).toBeTruthy();
-    expect(screen.queryByText("Type not known")).toBeNull();
-  });
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.queryByText("Individual")).toBeNull();
+
+      expect(screen.queryAllByText("Type not known")).toHaveLength(
+        label === "Type not known" ? 1 : 0,
+      );
+    },
+  );
 
   it("keeps the record title outside the scrolling notes and activity", () => {
     const dialog = within(renderDrawer());

@@ -26,7 +26,7 @@ import {
   vi,
 } from "vitest";
 
-import type { CrmGridRow } from "@asym/database/types";
+import type { CrmRecord } from "../../../../../apps/admin/app/(app)/crm/types";
 import type { ComponentType } from "react";
 
 /**
@@ -36,8 +36,6 @@ import type { ComponentType } from "react";
  * after a save.
  */
 
-type CrmRecord = CrmGridRow & { activities: [] };
-
 type DrawerProps = {
   contact: CrmRecord;
   onClose: () => void;
@@ -46,7 +44,8 @@ type DrawerProps = {
 
 const contact: CrmRecord = {
   id: "donor-theodore",
-  recordType: "individual",
+  recordType: "person" as const,
+  orgType: null,
   displayName: "Theodore Lindqvist",
   title: null,
   primaryOrganization: null,

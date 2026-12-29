@@ -201,7 +201,8 @@ const abortSignal: unknown = expect.any(AbortSignal);
 
 const crmGridRow = {
   id: DONOR_RECORD_ID,
-  recordType: "individual",
+  recordType: "person" as const,
+  orgType: null,
   displayName: "Alice Johnson",
   title: null,
   primaryOrganization: null,
@@ -257,10 +258,11 @@ const crmDonorDetail: CrmDonorDetailResponse & {
     title: null,
     email: "alice@example.com",
     phone: null,
-    organization: null,
+    primaryOrganization: null,
     location: null,
     status: "active",
-    type: "individual",
+    kind: "person",
+    orgType: null,
     profileId: null,
     ownerAssignmentId: null,
     notesPreview: null,

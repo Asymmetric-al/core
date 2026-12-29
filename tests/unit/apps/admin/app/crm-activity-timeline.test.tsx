@@ -42,7 +42,8 @@ const FUND_NAME = "Timeline regression fund";
 
 const contact: CrmRecord = {
   id: DONOR_ID,
-  recordType: "individual",
+  recordType: "person" as const,
+  orgType: null,
   displayName: "Timeline Regression Donor",
   title: null,
   primaryOrganization: null,
@@ -123,10 +124,11 @@ function donorDetail(
       title: null,
       email: "timeline@example.invalid",
       phone: null,
-      organization: null,
+      primaryOrganization: null,
       location: null,
       status: "active",
-      type: "individual",
+      kind: "person",
+      orgType: null,
       profileId: null,
       ownerAssignmentId: null,
       notesPreview: null,

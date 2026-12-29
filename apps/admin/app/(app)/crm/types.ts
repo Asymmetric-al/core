@@ -1,4 +1,8 @@
-import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
+import type {
+  CrmDonorDetailResponse,
+  CrmGridRow,
+  PartyListRow,
+} from "@asym/database/types";
 
 export type { CrmGridRow } from "@asym/database/types";
 
@@ -21,6 +25,8 @@ export interface Activity {
 
 /** Drawer model: grid row plus timeline (loaded incrementally later). */
 export type CrmRecord = CrmGridRow & {
+  recordType: PartyListRow["kind"];
+  orgType: PartyListRow["orgType"];
   activities: Activity[];
 };
 
@@ -33,10 +39,11 @@ export function toCrmRecordFromDetail(
 
   return {
     id: donor.id,
-    recordType: donor.type,
+    recordType: donor.kind,
+    orgType: donor.orgType,
     displayName: donor.name,
     title: donor.title,
-    primaryOrganization: donor.organization,
+    primaryOrganization: donor.primaryOrganization,
     primaryContactLine: donor.email ?? donor.phone,
     location: donor.location,
     lifecycleStatus: donor.status,

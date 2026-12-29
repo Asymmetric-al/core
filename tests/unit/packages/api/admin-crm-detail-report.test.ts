@@ -284,6 +284,12 @@ function createSupabaseFixture(
       return Response.json(communicationPolicyRows());
     }
 
+    if (route === "org_profiles") {
+      return Response.json(
+        readRows(new QueryBuilder(tables.org_profiles ?? []), searchParams),
+      );
+    }
+
     if (route === "donors") {
       return Response.json(
         readRows(new QueryBuilder(own.donors ?? []), searchParams),
@@ -498,6 +504,76 @@ describe("Phase 5 CRM donor detail and reports", () => {
       expect(JSON.stringify(detail)).not.toMatch(
         /Ada Donor|ada@example|Called after/,
       );
+    },
+  );
+
+  it.each([
+    ["person", null, true, null],
+    [null, null, true, null],
+    ["org", "church", true, "River Fellowship"],
+    ["org", null, true, "River Fellowship"],
+    ["org", "church", false, null],
+  ] as const)(
+    "reads the documented kind %s and type %s with a visible name %s",
+    async (kind, orgType, named, primaryOrganization) => {
+      const { sessionClient } = createSupabaseFixture({
+        ...baseTables,
+        donors: [
+          {
+            ...baseTables.donors[0],
+            type: "Individual",
+            organization: "Old text",
+          },
+        ],
+        org_profiles: [
+          {
+            tenant_id: "tenant-2",
+            id: "party-1",
+            legal_name: "Foreign organization",
+          },
+          {
+            tenant_id: "tenant-1",
+            id: "party-2",
+            legal_name: "Unrelated organization",
+          },
+          {
+            tenant_id: "tenant-1",
+            id: "party-1",
+            legal_name: "River Fellowship",
+          },
+        ],
+        crm_party_rows: [
+          {
+            tenant_id: "tenant-1",
+            party_id: "party-1",
+            donor_id: named ? "donor-1" : null,
+            display_name: "River",
+            party_kind: kind,
+            org_type: orgType,
+            email: null,
+            phone: null,
+            location: null,
+            tags: named ? [] : null,
+          },
+        ],
+      });
+
+      const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      expect(detail.donor).toMatchObject({
+        kind,
+        orgType,
+        primaryOrganization,
+        name: "River",
+      });
+      expect(detail.donor).not.toHaveProperty("organization");
+      expect(detail.donor).not.toHaveProperty("type");
     },
   );
 

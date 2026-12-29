@@ -1,3 +1,4 @@
+import { partyKindSchema, partyOrgTypeSchema } from "@asym/database/types";
 import { z } from "zod";
 
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
@@ -58,9 +59,7 @@ const personRecordSchema = z.object({
     profile_id: text,
     ministry_assignment_id: text,
     avatar_url: text,
-    organization: text,
     title: text,
-    type: text,
     status: text,
     notes: text,
     created_at: text,
@@ -198,6 +197,8 @@ const recordParty = z.object({
   party_id: z.string(),
   donor_id: text,
   display_name: z.string().min(1),
+  party_kind: partyKindSchema,
+  org_type: partyOrgTypeSchema.nullable(),
   email: text,
   phone: text,
   location: text,
@@ -213,7 +214,7 @@ export async function loadRecordParty(
   const { data, error } = await sessionClient
     .rpc("crm_party_rows", { p_tenant_id: tenantId })
     .select(
-      "tenant_id,party_id,donor_id,display_name,email,phone,location,tags",
+      "tenant_id,party_id,donor_id,display_name,party_kind,org_type,email,phone,location,tags",
     )
     .eq("party_id", partyId)
     .maybeSingle();
@@ -233,5 +234,24 @@ export async function loadRecordParty(
     throw new ApiHttpError(500, "Unexpected CRM party.");
   }
 
-  return row;
+  if (!row) {
+    return null;
+  }
+
+  if (row.party_kind !== "org" || row.donor_id === null) {
+    return { ...row, primaryOrganization: null };
+  }
+
+  const profile = await sessionClient
+    .from("org_profiles")
+    .select("legal_name")
+    .eq("tenant_id", tenantId)
+    .eq("id", partyId)
+    .maybeSingle();
+
+  if (profile.error) {
+    throw toApiHttpError(profile.error, "Failed to load the organization.");
+  }
+
+  return { ...row, primaryOrganization: profile.data?.legal_name ?? null };
 }
