@@ -87,7 +87,7 @@ function ConfirmAddresses({
               setTickMissing(false);
             }}
           />
-          <FieldLabel htmlFor={`${id}-statement`} className="font-normal">
+          <FieldLabel htmlFor={`${id}-statement`}>
             These addresses came from the donors, or from our own contact with
             them. As far as we know, each one belongs to the donor on that
             record.
