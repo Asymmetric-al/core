@@ -2651,6 +2651,23 @@ describe.skipIf(!required && !configured)(
       createdStorageKeys.add(midMasterKey);
       createdStorageKeys.add(midVariantKey);
 
+      const digest = createHash("sha256").update(midDelJpg).digest("hex");
+
+      const advance = (action: string, payload: Json) =>
+        storageAdmin.rpc("cms_media_preparation", {
+          p_tenant_id: tenantA,
+          p_asset_id: midDelStart.assetId,
+          p_actor_id: staffA.id,
+          p_assignment_id: mStaffA,
+          p_action: action,
+          p_attempt: 1,
+          p_payload: payload,
+        });
+
+      await expect(advance("begin", {})).resolves.toMatchObject({
+        data: { attempt: 1 },
+      });
+
       const midDeclare = await storageAdmin.rpc("declare_media_finalize", {
         p_tenant_id: tenantA,
         p_asset_id: midDelStart.assetId,
@@ -2673,22 +2690,6 @@ describe.skipIf(!required && !configured)(
       });
 
       expect(midDeclare.error?.code).toBe("42501");
-      const digest = createHash("sha256").update(midDelJpg).digest("hex");
-
-      const advance = (action: string, payload: Json) =>
-        storageAdmin.rpc("cms_media_preparation", {
-          p_tenant_id: tenantA,
-          p_asset_id: midDelStart.assetId,
-          p_actor_id: staffA.id,
-          p_assignment_id: mStaffA,
-          p_action: action,
-          p_attempt: 1,
-          p_payload: payload,
-        });
-
-      await expect(advance("begin", {})).resolves.toMatchObject({
-        data: { attempt: 1 },
-      });
       await expect(
         advance("source", {
           size: midDelJpg.byteLength,

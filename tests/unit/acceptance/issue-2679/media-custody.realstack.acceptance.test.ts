@@ -813,59 +813,244 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("admits one preparation and fences late declarations, failure and success by attempt", async () => {
-      await inTx(async () => {
-        const owner = {
-          sub: id.UStaffA,
-          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
-        };
+    async function pictureReceipt() {
+      const owner = {
+        sub: id.UStaffA,
+        headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
+      };
 
-        const started = await queryAs(
-          "authenticated",
-          owner,
-          "select public.start_cms_media_upload($1,$2,1024,'image/png',$3,$4) as receipt",
-          [
-            id.TA,
-            randomUUID(),
-            sampleHashA,
-            { alt: "Lake", credit: null, folder: null },
-          ],
+      const key = randomUUID();
+
+      const started = await queryAs(
+        "authenticated",
+        owner,
+        "select public.start_cms_media_upload($1,$2,1024,'image/png',$3,$4) as receipt",
+        [id.TA, key, sampleHashA, { alt: "Lake", credit: null, folder: null }],
+        { keepWrite: true },
+      );
+
+      expect(started.code, started.message).toBeNull();
+
+      const asset = readText(
+        readRow(readColumn(started.rows[0], "receipt")).assetId,
+      );
+
+      const call = (
+        action: string,
+        attempt = 0,
+        payload: unknown = {},
+        role = "service_role",
+        tenant = id.TA,
+        user = id.UStaffA,
+        assignment = id.mStaffA,
+      ) =>
+        queryAs(
+          role,
+          {},
+          "select public.cms_media_preparation($1,$2,$3,$4,$5,$6,$7) as result",
+          [tenant, asset, user, assignment, action, attempt, payload],
           { keepWrite: true },
         );
 
-        expect(started.code, started.message).toBeNull();
+      const result = async (
+        action: string,
+        attempt = 0,
+        payload: unknown = {},
+      ) => {
+        const response = await call(action, attempt, payload);
+        expect(response.code, response.message).toBeNull();
 
-        const asset = readText(
-          readRow(readColumn(started.rows[0], "receipt")).assetId,
-        );
+        return readRow(readColumn(response.rows[0], "result"));
+      };
 
-        const call = (
-          action: string,
-          attempt = 0,
-          payload: unknown = {},
-          role = "service_role",
-          tenant = id.TA,
-          user = id.UStaffA,
-          assignment = id.mStaffA,
-        ) =>
+      const source = { size: 1024, type: "image/png", sha256: sampleHashA };
+      const masterKey = `${id.TA}/${sampleHashB}/${randomUUID()}`;
+
+      const variant = {
+        key: `${masterKey}-w320`,
+        width: 320,
+        height: 240,
+        byte_size: 384,
+        mime_type: "image/png",
+        sha256: sampleHashA,
+      };
+
+      const output = {
+        source: sampleHashA,
+        processor: "sharp-v1",
+        profile: "web-v1",
+        contentHash: sampleHashB,
+        masterKey,
+        width: 640,
+        height: 480,
+        byteSize: 900,
+        mimeType: "image/png",
+        variants: { w320: variant },
+      };
+
+      return { owner, key, asset, result, call, source, output };
+    }
+
+    it("lets the previous uploader finish a receipt only before an attempt begins", async () => {
+      await inTx(async () => {
+        const { asset, output, result } = await pictureReceipt();
+
+        const previous = (sql: string, params: unknown[]) =>
           queryAs(
-            role,
+            "service_role",
             {},
-            "select public.cms_media_preparation($1,$2,$3,$4,$5,$6,$7) as result",
-            [tenant, asset, user, assignment, action, attempt, payload],
+            `select public.${sql} as reply`,
+            [id.TA, asset, ...params],
             { keepWrite: true },
           );
 
-        const result = async (
-          action: string,
-          attempt = 0,
-          payload: unknown = {},
-        ) => {
-          const response = await call(action, attempt, payload);
-          expect(response.code, response.message).toBeNull();
+        const source = () =>
+          previous("check_cms_media_source($1,$2,$3,$4,1024,'image/png',$5)", [
+            id.UStaffA,
+            id.mStaffA,
+            sampleHashA,
+          ]);
 
-          return readRow(readColumn(response.rows[0], "result"));
-        };
+        const declare = () =>
+          previous(
+            "declare_media_finalize($1,$2,$3,$4,$5,'image/png',900,640,480,now())",
+            [output.contentHash, output.masterKey, output.variants],
+          );
+
+        const ready = () =>
+          previous("publish_media_finalize($1,$2,$3,now(),$4)", [
+            output.contentHash,
+            output.masterKey,
+          ]);
+
+        await db.query("savepoint before_attempt");
+        await expect(source()).resolves.toMatchObject({
+          rows: [{ reply: "verified" }],
+        });
+        await expect(declare()).resolves.toMatchObject({
+          rows: [{ reply: { outcome: "declared" } }],
+        });
+        await expect(ready()).resolves.toMatchObject({
+          rows: [{ reply: { outcome: "published" } }],
+        });
+        await db.query("rollback to savepoint before_attempt");
+        await result("begin");
+        await expect(source()).resolves.toMatchObject({ code: "42501" });
+        await expect(declare()).resolves.toMatchObject({ code: "42501" });
+        await result("source", 1, {
+          size: 1024,
+          type: "image/png",
+          sha256: sampleHashA,
+        });
+        await result("declare", 1, output);
+        await expect(ready()).resolves.toMatchObject({ code: "42501" });
+      });
+    });
+
+    it("reports abandonment even when the last attempt was waiting for bytes", async () => {
+      await inTx(async () => {
+        const { owner, key, result } = await pictureReceipt();
+        await result("begin");
+        await result("fail", 1, { reason: "waiting" });
+        await expect(
+          queryAs(
+            "authenticated",
+            owner,
+            "select public.abandon_cms_media_upload($1,$2)",
+            [id.TA, key],
+            { keepWrite: true },
+          ),
+        ).resolves.toMatchObject({ code: null });
+        await expect(result("begin")).resolves.toMatchObject({
+          status: "deleted",
+          reason: "abandoned",
+        });
+      });
+    });
+
+    it("keeps each failed attempt closed to a late ready including after the third failure", async () => {
+      await inTx(async () => {
+        const { result, source, output } = await pictureReceipt();
+
+        for (const attempt of [1, 2, 3]) {
+          await result("begin");
+          await result("source", attempt, source);
+          await expect(
+            result("declare", attempt, output),
+          ).resolves.toMatchObject({ outcome: "declared" });
+          const status = attempt === 3 ? "support" : "retry";
+          await expect(
+            result("fail", attempt, { reason: "service" }),
+          ).resolves.toMatchObject({ outcome: "recorded", status });
+          await expect(result("ready", attempt, output)).resolves.toMatchObject(
+            { outcome: "current", status },
+          );
+          await expect(
+            result("fail", attempt, { reason: "service" }),
+          ).resolves.toMatchObject({ outcome: "current", status });
+        }
+
+        await expect(result("ready", 1, output)).resolves.toMatchObject({
+          status: "support",
+        });
+        await expect(result("begin")).resolves.toMatchObject({
+          status: "support",
+        });
+      });
+    });
+
+    it("expires a declared attempt at 24 hours and lets the sweep fail the upload", async () => {
+      await inTx(async () => {
+        const { asset, result, source, output } = await pictureReceipt();
+        await result("begin");
+        await result("source", 1, source);
+        await expect(result("declare", 1, output)).resolves.toMatchObject({
+          outcome: "declared",
+        });
+        await db.query(
+          "update public.media_assets set created_at=now()-interval '25 hours',upload_token_expires_at=now()-interval '23 hours' where id=$1",
+          [asset],
+        );
+        await db.query(
+          "update private.cms_media_intakes set started_at=now()-interval '25 hours',resume_until=now()-interval '1 hour',attempt_started_at=now()-interval '61 minutes',attempt_until=now()-interval '1 hour' where asset_id=$1",
+          [asset],
+        );
+        await expect(result("ready", 1, output)).resolves.toMatchObject({
+          outcome: "current",
+          status: "expired",
+        });
+        await expect(result("begin")).resolves.toMatchObject({
+          status: "expired",
+        });
+        await db.query(
+          "select public.fail_abandoned_media_uploads((public.open_media_purge_run(300)->>'fencing_token')::uuid,50)",
+        );
+        await expect(
+          db.query("select status from public.media_assets where id=$1", [
+            asset,
+          ]),
+        ).resolves.toMatchObject({ rows: [{ status: "failed" }] });
+      });
+    });
+
+    it("records a separate refusal when prepared bytes exceed the limit", async () => {
+      await inTx(async () => {
+        const { result } = await pictureReceipt();
+        await result("begin");
+        await expect(
+          result("fail", 1, { reason: "output_size" }),
+        ).resolves.toMatchObject({ status: "failed", reason: "output_size" });
+      });
+    });
+
+    it("admits one preparation and fences late declarations, failure and success by attempt", async () => {
+      await inTx(async () => {
+        const { asset, call, result, source, output } = await pictureReceipt();
+
+        const {
+          masterKey,
+          variants: { w320: variant },
+        } = output;
 
         for (const role of ["anon", "authenticated"]) {
           expect((await call("begin", 0, {}, role)).code).toBe("42501");
@@ -907,31 +1092,6 @@ describe.skipIf(!ADMIN_URL)(
           status: "preparing",
         });
         expect(running.since).toBeTypeOf("string");
-        const source = { size: 1024, type: "image/png", sha256: sampleHashA };
-        const masterKey = `${id.TA}/${sampleHashB}/${randomUUID()}`;
-
-        const variant = {
-          key: `${masterKey}-w320`,
-          width: 320,
-          height: 240,
-          byte_size: 384,
-          mime_type: "image/png",
-          sha256: sampleHashA,
-        };
-
-        const output = {
-          source: sampleHashA,
-          processor: "sharp-v1",
-          profile: "web-v1",
-          contentHash: sampleHashB,
-          masterKey,
-          width: 640,
-          height: 480,
-          byteSize: 900,
-          mimeType: "image/png",
-          variants: { w320: variant },
-        };
-
         await expect(result("declare", 1, output)).resolves.toMatchObject({
           outcome: "mismatch",
         });
@@ -1012,19 +1172,33 @@ describe.skipIf(!ADMIN_URL)(
         await expect(result("source", 2, source)).resolves.toMatchObject({
           outcome: "verified",
         });
-        await expect(result("declare", 2, output)).resolves.toMatchObject({
+        const contentHash = "d".repeat(64);
+        const key = `${id.TA}/${contentHash}/${randomUUID()}`;
+
+        const replacement = {
+          ...output,
+          contentHash,
+          masterKey: key,
+          variants: { w320: { ...variant, key: `${key}-w320` } },
+        };
+
+        await expect(result("declare", 2, replacement)).resolves.toMatchObject({
           outcome: "declared",
         });
+        await expect(result("declare", 2, output)).resolves.toMatchObject({
+          outcome: "mismatch",
+        });
+
         await db.query(
           "update authz.memberships set is_active=false where id=$1",
           [id.mStaffA],
         );
-        expect((await call("ready", 2, output)).code).toBe("42501");
+        expect((await call("ready", 2, replacement)).code).toBe("42501");
         await db.query(
           "update authz.memberships set is_active=true where id=$1",
           [id.mStaffA],
         );
-        await expect(result("ready", 2, output)).resolves.toMatchObject({
+        await expect(result("ready", 2, replacement)).resolves.toMatchObject({
           outcome: "published",
         });
         await expect(
@@ -1048,58 +1222,23 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("claims an upload begun before receipts once and pins its first observed digest", async () => {
+    it("leaves uploads begun before receipts on the original path", async () => {
       await inTx(async () => {
-        const command = async (action: string, payload: unknown = {}) => {
-          const answer = await queryAs(
-            "service_role",
-            {},
-            "select public.cms_media_preparation($1,$2,$3,$4,$5,1,$6) as result",
-            [
-              id.TA,
-              id.assetUploadingA,
-              id.UStaffA,
-              id.mStaffA,
-              action,
-              payload,
-            ],
-            { keepWrite: true },
-          );
-
-          expect(answer.code, answer.message).toBeNull();
-
-          return readColumn(answer.rows[0], "result");
-        };
-
-        await expect(command("begin")).resolves.toMatchObject({
-          outcome: "started",
-          attempt: 1,
-        });
-        await expect(command("begin")).resolves.toMatchObject({
-          outcome: "current",
-          status: "preparing",
-        });
-
-        const source = { size: 10_000, type: "image/png", sha256: sampleHashA };
-        await expect(command("source", source)).resolves.toMatchObject({
-          outcome: "verified",
-        });
-
-        const proof = await db.query(
-          "select expected_source_sha256, details, verified_at from private.cms_media_intakes where asset_id=$1",
-          [id.assetUploadingA],
+        const begin = await queryAs(
+          "service_role",
+          {},
+          "select public.cms_media_preparation($1,$2,$3,$4,'begin',0,'{}') as result",
+          [id.TA, id.assetUploadingA, id.UStaffA, id.mStaffA],
+          { keepWrite: true },
         );
 
-        expect(proof.rows).toEqual([
-          {
-            expected_source_sha256: sampleHashA,
-            details: null,
-            verified_at: null,
-          },
-        ]);
+        expect(begin.rows).toEqual([{ result: { outcome: "legacy" } }]);
         await expect(
-          command("source", { ...source, sha256: sampleHashB }),
-        ).resolves.toMatchObject({ outcome: "source" });
+          db.query(
+            "select asset_id from private.cms_media_intakes where asset_id=$1",
+            [id.assetUploadingA],
+          ),
+        ).resolves.toMatchObject({ rows: [] });
       });
     });
 

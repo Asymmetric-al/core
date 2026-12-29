@@ -1,4 +1,5 @@
 -- AL-1389. Keep the upload clock and the proof of the winning preparation private.
+-- AL-1388 can still finish receipts at attempt zero during rollout. A later migration may close this path.
 -- Recovery. A second run stops at ADD CONSTRAINT picture_preparation_clock (42710) and changes nothing.
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('public.cms_media_preparation(uuid,uuid,uuid,uuid,text,bigint,jsonb)') IS NOT NULL
@@ -10,9 +11,6 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE private.cms_media_intakes
-  ADD COLUMN IF NOT EXISTS adopted_upload boolean NOT NULL DEFAULT false,
-  ALTER COLUMN expected_source_sha256 DROP NOT NULL,
-  ALTER COLUMN details DROP NOT NULL,
   ADD COLUMN IF NOT EXISTS attempt_no bigint NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS attempt_started_at timestamptz,
   ADD COLUMN IF NOT EXISTS attempt_until timestamptz,
@@ -33,33 +31,16 @@ ALTER TABLE private.cms_media_intakes
   ) NOT VALID,
   ADD CONSTRAINT picture_preparation_proof CHECK (
     service_failures >= 0 AND (preparation_problem IS NULL OR preparation_problem IN
-      ('service','waiting','animated','pixels','invalid','unsupported','size'))
+      ('service','waiting','animated','pixels','invalid','unsupported','size','output_size'))
     AND (declared_manifest IS NULL OR declared_manifest ~ '^[0-9a-f]{64}$')
     AND (pg_catalog.num_nonnulls(verified_source_sha256, processor_version, profile_version, manifest_sha256, verified_at) = 0
       OR (pg_catalog.num_nonnulls(verified_source_sha256, processor_version, profile_version, manifest_sha256, verified_at) = 5
-        AND attempt_no > 0 AND expected_source_sha256 IS NOT NULL AND verified_source_sha256 = expected_source_sha256
+        AND attempt_no > 0 AND verified_source_sha256 = expected_source_sha256
         AND processor_version = 'sharp-v1' AND profile_version = 'web-v1'
         AND manifest_sha256 ~ '^[0-9a-f]{64}$' AND declared_manifest IS NOT NULL AND manifest_sha256 = declared_manifest
         AND verified_at >= attempt_started_at AND verified_at < attempt_until))
   ) NOT VALID;
 
--- A picture sent before receipts has no description or client digest. Only
--- the preparation command can adopt it. Keep the original requirements on
--- every new intake, including during a rollback.
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint WHERE conname = 'picture_intake_origin'
-    AND conrelid = 'private.cms_media_intakes'::pg_catalog.regclass) THEN
-    ALTER TABLE private.cms_media_intakes ADD CONSTRAINT picture_intake_origin CHECK (
-      (NOT adopted_upload AND details IS NOT NULL AND expected_source_sha256 IS NOT NULL)
-      OR (adopted_upload AND details IS NULL AND (expected_source_sha256 IS NOT NULL
-        OR (source_checked_at IS NULL AND verified_at IS NULL)))
-    ) NOT VALID;
-  END IF;
-END $$;
-
--- Older Storage commands still serve other uploads. A receipt permits their writes
--- only inside the locked command below. The ordinary 24-hour sweep stays available.
 CREATE FUNCTION private.guard_picture_preparation() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
@@ -74,11 +55,11 @@ BEGIN
 
   SELECT * INTO receipt FROM private.cms_media_intakes
    WHERE tenant_id = OLD.tenant_id AND locale = 'en' AND asset_id = OLD.id;
-  IF NOT FOUND OR receipt.preparing_write THEN RETURN NEW; END IF;
-  IF NEW.status = 'failed' AND (receipt.attempt_no = 0 OR receipt.resume_until <= pg_catalog.clock_timestamp()) THEN
-    RETURN NEW;
+  IF receipt.attempt_no > 0 AND NOT receipt.preparing_write
+     AND NOT (NEW.status = 'failed' AND receipt.resume_until <= pg_catalog.clock_timestamp()) THEN
+    RAISE EXCEPTION 'Preparation required' USING ERRCODE = '42501';
   END IF;
-  RAISE EXCEPTION 'Preparation required' USING ERRCODE = '42501';
+  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION private.guard_picture_preparation() FROM PUBLIC, anon, authenticated, service_role;
 
@@ -101,8 +82,8 @@ RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = '' AS $$
       WHEN r.attempt_until <= pg_catalog.clock_timestamp() THEN 'delayed'
       ELSE 'preparing' END,
     'reason', CASE WHEN p_status IN ('contained','ready') THEN NULL
-      WHEN r.preparation_problem = 'waiting' THEN NULL
       WHEN r.failure_code = 'abandoned' THEN 'abandoned'
+      WHEN r.preparation_problem = 'waiting' THEN NULL
       ELSE coalesce(r.preparation_problem, r.failure_code) END);
 $$;
 REVOKE ALL ON FUNCTION private.picture_progress(text,private.cms_media_intakes) FROM PUBLIC, anon, authenticated, service_role;
@@ -179,11 +160,7 @@ BEGIN
   SELECT * INTO r FROM private.cms_media_intakes
     WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = p_asset_id FOR UPDATE;
   IF NOT FOUND AND p_action = 'begin' AND state = 'uploading' THEN
-    INSERT INTO private.cms_media_intakes
-      (tenant_id,actor_id,assignment_id,operation_id,asset_id,started_at,resume_until,adopted_upload)
-    SELECT tenant_id,p_actor_id,p_assignment_id,pg_catalog.gen_random_uuid(),id,created_at,created_at + interval '24 hours',true
-      FROM public.media_assets WHERE tenant_id = p_tenant_id AND id = p_asset_id
-      RETURNING * INTO STRICT r;
+    RETURN '{"outcome":"legacy"}';
   END IF;
   IF r.asset_id IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome','current','status',state,'since',NULL,'reason',NULL);
@@ -212,7 +189,7 @@ BEGIN
        OR a.declared_mime_type IS DISTINCT FROM p_payload->>'mimeType'
        OR master IS DISTINCT FROM p_tenant_id::text || '/' || hash || '/' || generation_key
        OR generation_key = '' OR (r.declared_manifest IS NOT NULL AND r.declared_manifest <> fingerprint)
-       OR (a.content_hash IS NOT NULL AND (a.content_hash IS DISTINCT FROM hash
+       OR ((r.declared_manifest IS NOT NULL OR p_action = 'ready') AND (a.content_hash IS DISTINCT FROM hash
           OR a.master_key IS DISTINCT FROM master OR a.generation IS DISTINCT FROM generation_key
           OR a.variants IS DISTINCT FROM p_payload->'variants' OR a.mime_type IS DISTINCT FROM p_payload->>'mimeType'
           OR a.byte_size IS DISTINCT FROM (p_payload->>'byteSize')::bigint
@@ -230,10 +207,6 @@ BEGIN
   WHEN 'source' THEN
     IF r.declared_manifest IS NOT NULL OR p_payload->>'size' IS NULL THEN
       RAISE EXCEPTION 'Invalid source' USING ERRCODE = '22023';
-    END IF;
-    IF r.adopted_upload AND r.expected_source_sha256 IS NULL AND p_payload->>'sha256' ~ '^[0-9a-f]{64}$' THEN
-      UPDATE private.cms_media_intakes SET expected_source_sha256 = p_payload->>'sha256'
-        WHERE tenant_id = p_tenant_id AND locale = 'en' AND asset_id = p_asset_id;
     END IF;
     state := public.check_cms_media_source(p_tenant_id,p_asset_id,p_actor_id,p_assignment_id,
       (p_payload->>'size')::bigint,p_payload->>'type',p_payload->>'sha256');
@@ -259,7 +232,7 @@ BEGIN
     END IF;
   WHEN 'fail' THEN
     reason := p_payload->>'reason';
-    IF reason IS NULL OR reason NOT IN ('service','waiting','invalid','animated','pixels','size') THEN
+    IF reason IS NULL OR reason NOT IN ('service','waiting','invalid','animated','pixels','size','output_size') THEN
       RAISE EXCEPTION 'Invalid reason' USING ERRCODE = '22023';
     END IF;
     IF reason NOT IN ('service','waiting') THEN
