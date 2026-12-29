@@ -109,10 +109,7 @@ const refuseWholeSuite: Plugin = {
     const options: CliOptions = parsed.options;
     const command = cli.matchedCommandName ?? "watch";
 
-    const searched = path.resolve(
-      options.root ?? root ?? ".",
-      options.dir ?? test?.dir ?? ".",
-    );
+    const searched = path.resolve(test?.dir ?? test?.root ?? root ?? ".");
 
     const loadsFewerFiles = [
       searched !== path.resolve(rootDir),
@@ -123,11 +120,11 @@ const refuseWholeSuite: Plugin = {
       options.mergeReports,
     ].some(Boolean);
 
-    if (
-      ["run", "watch", "dev"].includes(command) &&
-      parsed.args.length === 0 &&
-      !loadsFewerFiles
-    ) {
+    const runsWholeSuite =
+      command === "doctor" ||
+      (["run", "watch", "dev"].includes(command) && !loadsFewerFiles);
+
+    if (parsed.args.length === 0 && runsWholeSuite) {
       throw new Error(
         "This would run every unit test. Name the files you need: `bunx vitest run tests/unit/<file>`. A config built with `mergeConfig` adds to `include`, so it needs file names too. The merge queue runs the whole suite; `bun run test:unit` runs it here on purpose.",
       );

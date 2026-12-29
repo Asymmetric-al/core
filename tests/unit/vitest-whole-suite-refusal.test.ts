@@ -81,6 +81,7 @@ describe("a local run of every unit test", () => {
       () => vitest(["run", ...config("added"), "--root", ".", "--dir", "."]),
     ],
     ["the changed filter is off", () => vitest(["run", "--no-changed"])],
+    ["doctor compares settings", () => vitest(["doctor", "--changed"])],
   ])("is refused when %s", (_case, start) => {
     const { status, output } = start();
 
@@ -95,6 +96,10 @@ describe("a local run of every unit test", () => {
     ],
     ["changed files", () => vitest(["run", "--changed"])],
     ["one folder", () => vitest(["run", "--dir", "tests/unit/docs"])],
+    [
+      "a root and one folder",
+      () => vitest(["run", "--root", ".", "--dir", "tests/unit/docs"]),
+    ],
     ["a config for one folder", () => vitest(["run", ...config("folder")])],
     [
       "a list after other options",
