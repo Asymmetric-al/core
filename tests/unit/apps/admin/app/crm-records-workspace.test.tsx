@@ -1547,6 +1547,10 @@ function showWithHistory(
   }
 
   const request = vi.fn(async (path: string) => {
+    if (path.includes("/table-preferences")) {
+      return Response.json({}, { status: 503 });
+    }
+
     if (path.includes("/facets?")) {
       return Response.json({
         tags: ["Across pages"],
@@ -1658,7 +1662,7 @@ test("returns to the preceding page after Back and Forward, and empties known st
   const pages = fullWindowPages(0);
 
   getQueryClient().setQueryData(
-    ["admin", "crm", "records", "listing", partyQuery],
+    ["admin", "crm", "records", "listing", activePartyQuery],
     {
       pages,
       pageParams: pages.map((_, i) => ({
@@ -1703,7 +1707,7 @@ test("keeps positions before window two across window three and slices them on B
   const pages = fullWindowPages(0);
 
   getQueryClient().setQueryData(
-    ["admin", "crm", "records", "listing", partyQuery],
+    ["admin", "crm", "records", "listing", activePartyQuery],
     {
       pages,
       pageParams: pages.map((_, i) => ({
@@ -1759,7 +1763,7 @@ test("disables Show the next records while the list is updating", async () => {
   const pages = fullWindowPages(0);
 
   getQueryClient().setQueryData(
-    ["admin", "crm", "records", "listing", partyQuery],
+    ["admin", "crm", "records", "listing", activePartyQuery],
     {
       pages,
       pageParams: pages.map((_, i) => ({

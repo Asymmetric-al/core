@@ -113,7 +113,7 @@ const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
 function List({ scope }: { scope: PartyScope }) {
   const list = usePartyList(scope);
 
-  return <PartyGrid list={list} onOpen={vi.fn()} />;
+  return <PartyGrid list={list} onOpen={vi.fn<(donorId: string) => void>()} />;
 }
 
 let resizeListeners: ((entries: ResizeObserverEntry[]) => void)[] = [];

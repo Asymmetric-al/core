@@ -398,7 +398,12 @@ describe("useCrmPartyViews hook", () => {
     });
 
     expect(caught).toBeInstanceOf(PartyViewError);
-    expect((caught as PartyViewError).conflict).toBe(true);
+
+    if (!(caught instanceof PartyViewError)) {
+      throw new TypeError("Expected PartyViewError");
+    }
+
+    expect(caught.conflict).toBe(true);
     expect(reads).toBeGreaterThan(readsBeforeConflict);
 
     await act(async () => {
