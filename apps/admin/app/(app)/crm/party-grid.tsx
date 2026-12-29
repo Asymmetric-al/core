@@ -260,21 +260,16 @@ export function usePartyList(scope: PartyScope) {
     }
   });
 
-  function change(
-    next: Partial<PartyListState>,
-    history: "push" | "replace" = "push",
-  ) {
+  function change(next: Partial<PartyListState>) {
     setPosition({ address: null, start: null, known: [], basis });
 
-    const address =
-      next.search !== undefined &&
-      !next.filters &&
-      !next.sort &&
-      !views.fallback
-        ? { q: next.search.trim() || null, email: null, after: null }
-        : views.delta({ ...state, ...next, after: null });
+    if (next.search !== undefined && !next.filters && !next.sort) {
+      runDetached(views.updateSearch(next.search));
 
-    runDetached(write(address, { history }));
+      return;
+    }
+
+    runDetached(write(views.delta({ ...state, ...next, after: null })));
   }
 
   function moveWindow(direction: "next" | "earlier") {
@@ -421,7 +416,7 @@ export function PartyGrid({
   const reset = () => change({ search: "", filters: { and: [] } });
 
   const onSearch = useLatestCallback((value: string) =>
-    change({ search: value }, "replace"),
+    change({ search: value }),
   );
 
   function setSort(next: { id: string; desc: boolean }[]) {

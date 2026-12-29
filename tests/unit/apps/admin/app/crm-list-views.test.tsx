@@ -658,6 +658,7 @@ describe("CRM saved view repairs", () => {
         preferences: async () => Response.json(baseChoices),
       });
       await screen.findByRole("button", { name: `List views: ${expected}` });
+      expect(onUrlUpdate).not.toHaveBeenCalled();
       expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
       fireEvent.click(trigger());
 
@@ -668,6 +669,133 @@ describe("CRM saved view repairs", () => {
       expect(chosen.getAttribute("aria-checked")).toBe("true");
     },
   );
+
+  it.each([
+    { personal: true, timing: "loaded" },
+    { personal: false, timing: "loaded" },
+    { personal: true, timing: "pending" },
+    { personal: false, timing: "pending" },
+    { personal: true, timing: "retry" },
+    { personal: false, timing: "retry" },
+  ])(
+    "shares a search from a plain list with a different default (personal $personal, $timing)",
+    async ({ personal, timing }) => {
+      const pending = Promise.withResolvers<Response>();
+      let fail = timing === "retry";
+
+      const view = personal
+        ? {
+            ...ownChurches,
+            definition: { ...ownChurches.definition, filters: { and: [] } },
+          }
+        : recentChurches;
+
+      const choices = {
+        ...baseChoices,
+        views: [activeChurches, recentChurches, ...(personal ? [view] : [])],
+        defaultViewId: view.id,
+        userDefaultViewId: personal ? view.id : null,
+      };
+
+      const sender = mountList({
+        preferences: async () =>
+          fail ? Response.json({}, { status: 503 }) : await pending.promise,
+      });
+
+      if (timing === "loaded") {
+        pending.resolve(Response.json(choices));
+        await screen.findByRole("button", { name: `List views: ${view.name}` });
+      } else {
+        await screen.findByText(
+          fail ? "Couldn't load views." : "Loading views…",
+        );
+      }
+
+      expect(location.search).toBe("");
+      fireEvent.change(screen.getByRole("searchbox"), {
+        target: { value: "smith" },
+      });
+      await waitForParameter("q", "smith");
+
+      const firstWrite = Object.fromEntries(
+        new URLSearchParams(location.search),
+      );
+
+      if (fail) {
+        fail = false;
+        fireEvent.click(screen.getByRole("button", { name: "Retry views" }));
+      }
+
+      if (timing !== "loaded") {
+        pending.resolve(Response.json(choices));
+      }
+
+      await screen.findByRole("button", { name: `List views: ${view.name}` });
+      await waitForParameter("view", view.id);
+      const link = location.search;
+
+      const expected = personal
+        ? {
+            q: "smith",
+            view: view.id,
+            filter: '{"and":[]}',
+            sort: "lastTouchAt:desc",
+          }
+        : { q: "smith", view: view.id };
+
+      expect(firstWrite).toEqual(
+        timing === "loaded" ? expected : { q: "smith" },
+      );
+      expect(Object.fromEntries(new URLSearchParams(link))).toEqual(expected);
+      expect(
+        onUrlUpdate.mock.calls.map(([event]) => event.options.history),
+      ).toEqual(timing === "loaded" ? ["replace"] : ["replace", "replace"]);
+      expect(screen.queryByText("Changed")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+      sender.unmount();
+      getQueryClient().clear();
+
+      mountList({
+        searchParams: link,
+        preferences: async () =>
+          Response.json({
+            ...baseChoices,
+            views: [activeChurches, recentChurches],
+            defaultViewId: activeChurches.id,
+            userDefaultViewId: activeChurches.id,
+          }),
+      });
+
+      await screen.findByRole("button", { name: /List views/ });
+      expect(screen.getByRole("searchbox")).toHaveProperty("value", "smith");
+      expect(
+        screen.queryByRole("button", { name: /Remove Status: Active/ }),
+      ).toBeNull();
+      expect(
+        screen
+          .getByRole("columnheader", { name: /Updated/ })
+          .getAttribute("aria-sort"),
+      ).toBe("descending");
+      expect(screen.queryByText(/This view is private/) !== null).toBe(
+        personal,
+      );
+    },
+  );
+
+  it("leaves the next address alone when a plain search is waiting for its default", async () => {
+    const pending = Promise.withResolvers<Response>();
+    mountList({ preferences: async () => await pending.promise });
+    await screen.findByText("Loading views…");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "smith" },
+    });
+    await waitForParameter("q", "smith");
+    window.history.pushState({ __NA: true }, "", "/crm?q=an");
+    pending.resolve(Response.json(baseChoices));
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    expect(location.search).toBe("?q=an");
+    expect(onUrlUpdate).toHaveBeenCalledOnce();
+  });
 
   it.each([
     { view: recentChurches, retry: false },

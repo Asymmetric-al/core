@@ -160,11 +160,10 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     setPicks(null);
   }
 
+  const linked = z.guid().safeParse(params.view).success;
+
   const ignoreCopy = Boolean(
-    chosen?.definition &&
-    !chosen.isSystem &&
-    z.guid().safeParse(params.view).success &&
-    params.edited !== "1",
+    chosen?.definition && !chosen.isSystem && linked && params.edited !== "1",
   );
 
   const current =
@@ -343,7 +342,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     );
   }
 
-  const pendingLink = !shown && z.guid().safeParse(params.view).success;
+  const pendingLink = !shown && linked;
 
   function delta(next: PartyListState) {
     if (pendingLink) {
@@ -366,6 +365,38 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
       ...partyViewAddress(shown, next),
       edited: nextEdited ? "1" : null,
     };
+  }
+
+  const [pendingSearch, setPendingSearch] = useState<string | null>(null);
+
+  if (pendingSearch && (linked || params.q !== pendingSearch)) {
+    setPendingSearch(null);
+  }
+
+  useEffect(() => {
+    if (pendingSearch && shown && matchesAddress(params)) {
+      runDetached(
+        update(
+          { ...partyViewAddress(shown, state), edited: null },
+          { history: "replace" },
+        ),
+      );
+    }
+  }, [pendingSearch, shown, params, state, update]);
+
+  async function updateSearch(value: string) {
+    const q = value.trim() || null;
+
+    const address =
+      shown && (!linked || fallback)
+        ? delta({ ...state, search: value, after: null })
+        : { q, email: null, after: null };
+
+    await write(address, { history: "replace" });
+
+    if (mounted.current && !shown && !linked) {
+      setPendingSearch(q);
+    }
   }
 
   function updateColumns(selectionByWidth: Record<string, boolean>) {
@@ -412,9 +443,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     };
 
     const anchor =
-      shown && (notice || !z.guid().safeParse(params.view).success)
-        ? partyViewAddress(shown, state)
-        : null;
+      shown && (notice || !linked) ? partyViewAddress(shown, state) : null;
 
     runDetached(write(anchor ? { ...anchor, ...next } : next));
   }
@@ -458,6 +487,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     openView,
     clearEdited,
     select,
+    updateSearch,
     write,
     delta,
     updateColumns,
