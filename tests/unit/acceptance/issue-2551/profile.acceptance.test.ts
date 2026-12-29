@@ -733,6 +733,11 @@ describe("#2551 stateless Switch totals check", () => {
     expect(checkSwitchTotals(profile, running, { addedBytes: TWO_GB })).toEqual(
       atLimit,
     );
+
+    if (overLimit.ok) {
+      throw new Error("Expected Switch byte limit refusal");
+    }
+
     expect(switchTotalsExceededText(overLimit)).toBe(
       "This Switch would reach 10.1 GB. The limit is 10 GB. Split the Switch by record family or year.",
     );
@@ -771,6 +776,11 @@ describe("#2551 stateless Switch totals check", () => {
       guidance: "split_by_family_or_year",
     });
     expect(running).toEqual({ totalBytes: 1_000_000, totalRows: 19_999_900 });
+
+    if (overLimit.ok) {
+      throw new Error("Expected Switch row limit refusal");
+    }
+
     expect(switchTotalsExceededText(overLimit)).toBe(
       "This Switch would reach 20,000,001 rows. The limit is 20,000,000 rows. Split the Switch by record family or year.",
     );

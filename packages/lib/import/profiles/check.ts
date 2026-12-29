@@ -3,10 +3,12 @@ import type {
   ImportArchiveEntryCheck,
   ImportArchiveEntryFacts,
   ImportArchiveEntryType,
+  ImportFileAccepted,
   ImportFileCheck,
   ImportFileFacts,
   ImportFileTooLarge,
   ImportFileType,
+  ImportFormatNotReadable,
   ImportProfile,
   SwitchRunningTotals,
   SwitchTotalsCheck,
@@ -34,6 +36,16 @@ function assertWholeCount(value: number, message: string): void {
   }
 }
 
+export function checkImportFile<Type extends ImportArchiveEntryType>(
+  profile: ImportProfile,
+  file: ImportFileFacts<Type>,
+  fields: readonly ImportTargetField[],
+): ImportFileAccepted<Type> | ImportFileTooLarge | ImportFormatNotReadable;
+export function checkImportFile<Type extends ImportFileType>(
+  profile: ImportProfile,
+  file: ImportFileFacts<Type>,
+  fields: readonly ImportTargetField[],
+): ImportFileCheck<Type>;
 export function checkImportFile<Type extends ImportFileType>(
   profile: ImportProfile,
   { type, sizeBytes }: ImportFileFacts<Type>,
