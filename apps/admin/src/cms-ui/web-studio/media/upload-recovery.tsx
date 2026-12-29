@@ -96,6 +96,7 @@ export function UploadRecovery({
   const stopButton = useRef<HTMLButtonElement>(null);
   const proceed = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const card = useRef<HTMLElement>(null);
 
   const previous = useRef({
     confirm,
@@ -105,9 +106,15 @@ export function UploadRecovery({
   });
 
   useLayoutEffect(() => {
+    const focused = document.activeElement;
+
+    const isBusyElsewhere =
+      focused?.matches("a, button, input") === true &&
+      card.current?.contains(focused) !== true;
+
     if (
       (previous.current.active && !busy) ||
-      previous.current.status !== item.status ||
+      (previous.current.status !== item.status && !isBusyElsewhere) ||
       (previous.current.retainedFile && !retainedFile)
     ) {
       (input.current ?? proceed.current ?? heading.current)?.focus();
@@ -126,6 +133,7 @@ export function UploadRecovery({
 
   return (
     <section
+      ref={card}
       aria-labelledby={label}
       className="flex min-w-0 flex-col gap-2 rounded-lg border p-3 text-sm"
     >

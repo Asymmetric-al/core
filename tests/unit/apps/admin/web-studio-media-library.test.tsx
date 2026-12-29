@@ -241,6 +241,39 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
     expect(adapter.upload).not.toHaveBeenCalled();
   });
 
+  it("leaves the keyboard where it is when another picture changes by itself", async () => {
+    const other = {
+      ...receipt,
+      assetId: crypto.randomUUID(),
+      operationId: crypto.randomUUID(),
+      status: "waiting",
+      next: "send",
+    } as const;
+
+    adapter.read
+      .mockResolvedValueOnce([
+        {
+          ...receipt,
+          status: "preparing",
+          since: receipt.startedAt,
+          next: "check",
+        },
+        other,
+      ])
+      .mockResolvedValue([
+        { ...receipt, status: "ready", next: "library" },
+        other,
+      ]);
+    openUpload();
+    const file = await screen.findByLabelText("Choose the original image");
+    file.focus();
+    fireEvent.focus(window);
+    const finish = await screen.findByRole("button", { name: "Finish adding" });
+    expect(document.activeElement).toBe(file);
+    finish.focus();
+    expect(document.activeElement).toBe(finish);
+  });
+
   it.each([
     ["delayed", "finish", "This is taking longer than usual."],
     ["support", "support", "This keeps failing on our side"],
