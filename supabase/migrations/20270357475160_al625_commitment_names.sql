@@ -2,6 +2,7 @@
 -- Locks. Replace existing functions in place without changing signatures, owners or grants.
 -- Recovery. CREATE OR REPLACE runs again unchanged. Check that all three readers are installed:
 -- SELECT pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.staff_pledge_givers(uuid)'::regprocedure), 'private.crm_giving_hidden') > 0
+--    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.staff_pledge_givers(uuid)'::regprocedure), 'private.donor_chose_anonymity_by_id') > 0
 --    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.staff_monthly_gifts()'::regprocedure), 'private.crm_giving_hidden') > 0
 --    AND pg_catalog.strpos(pg_catalog.pg_get_functiondef('public.crm_relationships_page(uuid,text,text[],text,boolean,integer,integer,timestamptz)'::regprocedure), 'authz.staff_named_merges') > 0;
 -- Down: rollback_20270357475160_al625_commitment_names.sql
@@ -18,6 +19,7 @@ CREATE OR REPLACE FUNCTION public.staff_pledge_givers(p_donor_id uuid DEFAULT NU
 AS $function$
 DECLARE
   v_tenant_id uuid := authz.current_tenant_id();
+  v_sees_anonymous boolean;
   v_withheld uuid[] := ARRAY[]::uuid[];
 BEGIN
   IF v_tenant_id IS NULL OR authz.staff_read() IS NOT TRUE THEN
@@ -28,7 +30,8 @@ BEGIN
     RETURN;
   END IF;
 
-  IF NOT private.staff_sees_anonymous_giver() THEN
+  v_sees_anonymous := private.staff_sees_anonymous_giver();
+  IF NOT v_sees_anonymous THEN
     v_withheld := ARRAY(
       WITH anonymous AS MATERIALIZED (
         SELECT a.pledge_id, a.donation_id
@@ -51,7 +54,10 @@ BEGIN
 
   IF p_donor_id IS NULL THEN
     RETURN QUERY
-    WITH asked AS MATERIALIZED (
+    WITH pledged AS MATERIALIZED (
+      SELECT DISTINCT p.donor_id FROM public.donor_pledges AS p WHERE p.tenant_id = v_tenant_id
+    ),
+    asked AS MATERIALIZED (
       SELECT d.id, d.party_id
         FROM public.donors AS d
         JOIN public.parties AS pa ON pa.tenant_id = d.tenant_id AND pa.id = d.party_id
@@ -59,10 +65,20 @@ BEGIN
          AND (pa.merged_into_party_id IS NOT NULL
               OR (pa.security_level IN ('standard', 'sensitive')) IS NOT TRUE
               OR pa.id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = v_tenant_id))
-         AND d.id IN (SELECT gave.donor_id FROM public.donor_pledges AS gave WHERE gave.tenant_id = v_tenant_id)
+         AND d.id IN (SELECT p.donor_id FROM pledged AS p)
+    ),
+    preferences AS MATERIALIZED (
+      SELECT d.id
+        FROM public.donors AS d
+       WHERE NOT v_sees_anonymous
+         AND d.tenant_id = v_tenant_id
+         AND d.giving_preferences ?| ARRAY['defaultAnonymousToPublic', 'defaultAnonymousToRecipient']
+         AND d.id IN (SELECT p.donor_id FROM pledged AS p)
     ),
     hidden AS MATERIALIZED (
       SELECT a.id FROM asked AS a WHERE private.crm_giving_hidden(v_tenant_id, a.party_id) IS NOT FALSE
+      UNION
+      SELECT p.id FROM preferences AS p WHERE private.donor_chose_anonymity_by_id(v_tenant_id, p.id)
     )
     SELECT p.id,
            CASE WHEN w.id IS NULL AND h.id IS NULL THEN p.donor_id END,

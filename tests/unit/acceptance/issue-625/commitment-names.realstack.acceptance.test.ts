@@ -56,7 +56,12 @@ describe.skipIf(!ADMIN_URL)("AL-625 CRM commitment names", () => {
 
   async function queryPage(
     term: string | null = null,
-    who: "finance" | "care" | "foreignStaff" = "care",
+    who:
+      | "finance"
+      | "care"
+      | "foreignStaff"
+      | "administrator"
+      | "fundraiser" = "care",
     domains = "{}",
     targetTenant = who === "foreignStaff" ? otherTenant : tenant,
   ) {
@@ -68,7 +73,12 @@ describe.skipIf(!ADMIN_URL)("AL-625 CRM commitment names", () => {
 
   async function page(
     term: string | null = null,
-    who: "finance" | "care" | "foreignStaff" = "care",
+    who:
+      | "finance"
+      | "care"
+      | "foreignStaff"
+      | "administrator"
+      | "fundraiser" = "care",
     domains = "{}",
     targetTenant = who === "foreignStaff" ? otherTenant : tenant,
   ) {
@@ -726,6 +736,77 @@ describe.skipIf(!ADMIN_URL)("AL-625 CRM commitment names", () => {
         donorId: null,
       });
     }));
+
+  it.each([
+    ["absent", {}, false],
+    [
+      "false",
+      { defaultAnonymousToPublic: false, defaultAnonymousToRecipient: false },
+      false,
+    ],
+    ["public", { defaultAnonymousToPublic: true }, true],
+    ["recipient", { defaultAnonymousToRecipient: true }, true],
+    [
+      "both",
+      { defaultAnonymousToPublic: true, defaultAnonymousToRecipient: true },
+      true,
+    ],
+  ] as const)(
+    "applies the %s donor preference to monthly gifts and pledges with or without a named gift",
+    (_setting, preference, anonymous) =>
+      setup(async () => {
+        const stored = "Quiet Example";
+        await name(stored);
+        await db.query(
+          "update authz.memberships set staff_role='mobilizer' where id=$1",
+          [id.fundraiserRow],
+        );
+        await db.query("update donors set giving_preferences=$2 where id=$1", [
+          donor,
+          preference,
+        ]);
+
+        for (const who of ["fundraiser", "finance", "administrator"] as const) {
+          const rows = await page(null, who, "{pledges}");
+          const withheld = who === "fundraiser" && anonymous;
+          const contact = withheld ? "Anonymous" : stored;
+          const matches = await page(stored, who, "{pledges}");
+
+          for (const [key, noun] of [
+            [pledges.open, "pledge"],
+            [pledges.withoutGifts, "pledge"],
+            [id.recurring, "monthly gift"],
+          ] as const) {
+            expect(matches.some((row) => row.recordId === key)).toBe(!withheld);
+            expect(rows.find((row) => row.recordId === key)).toMatchObject({
+              displayName: `${contact} ${noun}`,
+              primaryContactName: contact,
+              donorId: withheld ? null : donor,
+            });
+          }
+
+          const filter = `where pledge_id in ('${pledges.open}', '${pledges.withoutGifts}')`;
+          const named = { donor_id: donor, giver_withheld: false };
+
+          const visible = withheld
+            ? { donor_id: null, giver_withheld: true }
+            : named;
+
+          await expect(
+            read(
+              `select donor_id, giver_withheld from public.staff_pledge_givers() ${filter}`,
+              who,
+            ),
+          ).resolves.toEqual([visible, visible]);
+          await expect(
+            read(
+              `select donor_id, giver_withheld from public.staff_pledge_givers('${donor}') ${filter}`,
+              who,
+            ),
+          ).resolves.toEqual([named, named]);
+        }
+      }),
+  );
 
   it("names an anonymous giver's pledge and monthly gift to finance only, keeping totals equal", () =>
     setup(async () => {
