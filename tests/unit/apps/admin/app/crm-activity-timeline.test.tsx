@@ -408,7 +408,13 @@ describe("CRM Activity timeline money display (#1990)", () => {
 
   it("says who wrote a note and marks a restricted one in words, as the notes list does", async () => {
     const note = (id: string, change: Partial<CrmTimelineEntry>) =>
-      message(0, { id: `note:${id}`, kind: "note", title: id, ...change });
+      message(0, {
+        id: `note:${id}`,
+        kind: "note",
+        occurredAt: GIFT_DATE,
+        title: id,
+        ...change,
+      });
 
     const activity = await renderActivity(
       detailWith([
