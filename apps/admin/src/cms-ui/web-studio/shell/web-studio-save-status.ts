@@ -18,7 +18,8 @@ export type SaveStopReason =
   | "refused"
   | "session"
   | "stale"
-  | "too_large";
+  | "too_large"
+  | "website";
 
 export type SaveOutcome =
   | { readonly kind: "none" }
@@ -224,10 +225,12 @@ export function readSaveResult(
     return decided({ kind: "ended", noticed });
   }
 
+  const mismatch = refusal === "site_mismatch" ? "website" : "organization";
+
   return decided({
     kind: "stopped",
     noticed,
-    reason: noticed ? "organization" : (STOP_REASONS.get(status) ?? "refused"),
+    reason: noticed ? mismatch : (STOP_REASONS.get(status) ?? "refused"),
   });
 }
 

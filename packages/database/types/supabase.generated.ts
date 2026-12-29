@@ -30177,6 +30177,7 @@ export type Database = {
         Args: { p_user_id: string | null };
         Returns: string[];
       };
+      web_studio_active_sites: { Args: { p_tenant_id: string }; Returns: Json };
       web_studio_address_source: {
         Args: {
           p_release_id: string | null;

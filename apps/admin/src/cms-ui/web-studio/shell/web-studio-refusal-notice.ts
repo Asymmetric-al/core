@@ -1,20 +1,13 @@
 import { useSyncExternalStore } from "react";
 
+import { documentCreates } from "./web-studio-document-create";
 import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
 import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 
-/**
- * The refusal a Web Studio document asks the person about (AL-2675, council
- * C2). The document's fetch wrapper reports each refused response here; only
- * the first opens the notice, and once the person closes it no later refusal
- * opens it again, so the document asks once. Module state is the document's:
- * a reload starts it afresh.
- */
 let asked = false;
 let openRefusal: WebStudioRefusal | null = null;
 
-/** The refusal the document met first; it stays after the dialog closes. */
 let staleRefusal: WebStudioRefusal | null = null;
 const listeners = new Set<() => void>();
 
@@ -24,12 +17,12 @@ function publish() {
   }
 }
 
-/**
- * Opens the notice for the refusal a response's header names, if none was
- * asked before. `true` when this refusal opened it.
- */
 export function noticeWebStudioRefusal(header: string | null): boolean {
   if (asked || !isWebStudioRefusal(header)) {
+    return false;
+  }
+
+  if (documentCreates.keptOpen()) {
     return false;
   }
 
@@ -41,10 +34,15 @@ export function noticeWebStudioRefusal(header: string | null): boolean {
   return true;
 }
 
-/** Closes the notice for good in this document. */
-export function dismissWebStudioRefusal(): void {
+export function dismissWebStudioRefusal(retryCreate = false): void {
   if (openRefusal === null) {
     return;
+  }
+
+  if (retryCreate) {
+    asked = false;
+    documentCreates.keepOpen();
+    staleRefusal = null;
   }
 
   openRefusal = null;

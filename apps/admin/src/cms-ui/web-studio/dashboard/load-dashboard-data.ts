@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 
 import { isPlainObject, isString } from "../../../../lib/value-guards";
+import { readEditingActor } from "../../../cms/access/tenant-context";
 import { actorCount, actorFindResult } from "../../../cms/ports/actor-port";
 import { payloadFieldValueSchema } from "../../../cms/ports/payload-doc-schema";
 import { openCoreSession } from "../../../cms/tenancy/core-session";
@@ -100,7 +101,10 @@ type PagePublications = {
   withdrawn: readonly string[] | null;
 };
 
-type Session = ReturnType<typeof openCoreSession>;
+type Website = {
+  siteId: string;
+  opened: ReturnType<typeof openCoreSession>;
+};
 
 function hasDrafts(
   payload: LoadArgs["payload"],
@@ -148,16 +152,24 @@ function documentTitle(doc: DashboardDoc, field: string): string {
 
 async function readPagePublications(
   payload: LoadArgs["payload"],
-  opened: Session,
+  website: Website | null,
 ): Promise<PagePublications> {
+  if (!website) {
+    return { live: new Map(), withdrawn: [] };
+  }
+
   try {
-    const session = await opened;
+    const session = await website.opened;
 
     if (!session) {
       throw new Error("There is no Core session.");
     }
 
-    const input = { tenantId: session.tenantId, locale: "en" };
+    const input = {
+      tenantId: session.tenantId,
+      siteId: website.siteId,
+      locale: "en",
+    };
 
     const [live, withdrawn] = await Promise.all([
       readLivePageVisibility(session.client, input),
@@ -281,15 +293,22 @@ async function loadPagesToCheck(
 
 async function loadTakenDown(
   { payload, req }: LoadArgs,
-  opened: Session,
+  website: Website | null,
   publications: Promise<PagePublications>,
 ): Promise<WebStudioTakenDown> {
+  if (!website) {
+    return { items: [], more: 0, failed: false };
+  }
+
   try {
-    const session = await opened;
+    const session = await website.opened;
 
     const documents =
       session &&
-      (await readSafetyWithdrawals(session.client, { locale: "en" }));
+      (await readSafetyWithdrawals(session.client, {
+        siteId: website.siteId,
+        locale: "en",
+      }));
 
     if (!documents) {
       throw new Error("Core did not answer which pages were taken down.");
@@ -438,8 +457,9 @@ export async function loadWebStudioDashboardData(
   args: LoadArgs,
 ): Promise<WebStudioDashboardData> {
   const { payload, req, open = openCoreSession } = args;
-  const session = open(req);
-  const publications = readPagePublications(payload, session);
+  const siteId = readEditingActor(req)?.siteId;
+  const website = siteId ? { siteId, opened: open(req) } : null;
+  const publications = readPagePublications(payload, website);
 
   const [groups, recent, pagesToCheck, takenDown] = await Promise.all([
     Promise.all(
@@ -479,7 +499,7 @@ export async function loadWebStudioDashboardData(
     ),
     loadRecent({ payload, req }),
     loadPagesToCheck(args, publications),
-    loadTakenDown(args, session, publications),
+    loadTakenDown(args, website, publications),
   ]);
 
   return {

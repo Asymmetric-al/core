@@ -472,7 +472,7 @@ describe.skipIf(!ADMIN_URL)("Page placement in the newest draft", () => {
       const [bulk, edit, other] = await Promise.all([
         list(`List ${round}`),
         s.restAs(
-          user,
+          { ...user, selectedWebsite: id },
           "PATCH",
           `/web-studio/api/pages/${child.id}?draft=true&depth=0`,
           {

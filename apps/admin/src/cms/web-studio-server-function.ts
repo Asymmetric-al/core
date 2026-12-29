@@ -4,6 +4,7 @@ import {
   WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER,
   WEB_STUDIO_CLAIM_GENERATION_HEADER,
   WEB_STUDIO_CLAIM_TENANT_HEADER,
+  WEB_STUDIO_CLAIM_SITE_HEADER,
   WEB_STUDIO_REFUSAL_MESSAGES,
   webStudioRefusalDigest,
 } from "./auth/web-studio-refusal";
@@ -14,6 +15,7 @@ import { WebStudioServerFunctionUnavailableError } from "./web-studio-server-fun
 import { isJsonBodyRecord, isString } from "../../lib/value-guards";
 
 import type { JsonBodyValue } from "../../lib/value-guards";
+import type { StudioDirectory } from "./website-directory";
 import type { WebStudioSelectionState } from "./web-studio-access";
 import type { ServerFunctionClientArgs } from "payload";
 
@@ -82,11 +84,17 @@ export function webStudioServerFunctionRefusal(
     claims.get(WEB_STUDIO_CLAIM_GENERATION_HEADER) ===
       String(selection.generation);
 
-  return tenantId === selection.tenantId &&
-    assignmentId === selection.assignmentId &&
-    generationHolds
+  if (
+    tenantId !== selection.tenantId ||
+    assignmentId !== selection.assignmentId ||
+    !generationHolds
+  ) {
+    return "scope_mismatch";
+  }
+
+  return claims.get(WEB_STUDIO_CLAIM_SITE_HEADER) === (selection.siteId ?? null)
     ? null
-    : "scope_mismatch";
+    : "site_mismatch";
 }
 
 /**
@@ -95,8 +103,9 @@ export function webStudioServerFunctionRefusal(
  */
 export async function runForWebStudioDocument<T>(
   run: () => Promise<T>,
+  directory?: StudioDirectory,
 ): Promise<T> {
-  const selection = await readWebStudioSelection();
+  const selection = await readWebStudioSelection(directory);
 
   if (selection.kind === "unavailable") {
     throw new WebStudioServerFunctionUnavailableError();
@@ -129,6 +138,7 @@ export const WEB_STUDIO_SERVER_FUNCTIONS: ReadonlySet<string> = new Set([
 export async function runNamedServerFunction<T>(
   args: ServerFunctionClientArgs | JsonBodyValue,
   run: () => Promise<T>,
+  directory?: StudioDirectory,
 ): Promise<T> {
   return await runForWebStudioDocument(async () => {
     const name = isJsonBodyRecord(args) ? args.name : undefined;
@@ -138,5 +148,5 @@ export async function runNamedServerFunction<T>(
     }
 
     return await run();
-  });
+  }, directory);
 }

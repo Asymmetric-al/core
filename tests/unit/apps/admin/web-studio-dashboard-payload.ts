@@ -74,6 +74,8 @@ type Standing = "shown" | "giving_off" | "not_shown" | "unchecked";
 
 export const TENANT = "00000000-0000-4000-8000-0000000000aa";
 
+const WEBSITE = "00000000-0000-4000-8000-0000000000ab";
+
 const SERVER_ROWS = 1000;
 
 type TakenDown = {
@@ -94,6 +96,14 @@ export function coreSession(
   const client = createFakeSupabaseClient(async (input) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const status = searchParams.get("status");
+
+    if (
+      (pathname === "/rest/v1/site_release_heads" ||
+        pathname === "/rest/v1/rpc/site_pages_withdrawn_for_safety") &&
+      searchParams.get("site_id") !== `eq.${WEBSITE}`
+    ) {
+      return Response.json({ message: "wrong website" }, { status: 400 });
+    }
 
     if (
       live === "down" ||
@@ -159,7 +169,7 @@ export function coreSession(
         rows.map(({ kind = "page", id, at, safetyHoldLifted }) => ({
           doc_kind: kind,
           doc_id: id,
-          site_id: TENANT,
+          site_id: WEBSITE,
           locale: "en",
           withdrawn_at: at,
           safety_hold_lifted: safetyHoldLifted,
@@ -175,12 +185,14 @@ export function coreSession(
 
 export async function fakePayload({
   anonymous = false,
+  siteId = WEBSITE,
   failCountFor,
   failEditorsOnlyCount = false,
   failRecentFor = [],
   deleted = [],
 }: {
   anonymous?: boolean;
+  siteId?: string | null;
   failCountFor?: string;
   failEditorsOnlyCount?: boolean;
   failRecentFor?: string[] | "all";
@@ -196,6 +208,7 @@ export async function fakePayload({
 
   const editor = {
     id: "editor",
+    siteId,
     collection: "principal-links",
     tenantId: TENANT,
     assignmentId: "assignment",

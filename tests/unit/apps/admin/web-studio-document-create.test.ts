@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { webStudioRefusalResponse } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
 import {
   createRequests,
   isDocumentCreate,
@@ -486,16 +487,16 @@ describe("Web Studio create requests", () => {
     [403, "no_selection"],
     [403, null],
     [409, "scope_mismatch"],
+    [409, "site_mismatch"],
   ] as const)(
     "recovers one menu after a lost reply and a %i refusal (%s) before receipt lookup",
     async (status, refusal) => {
       const { creates, submit, calls, answer } = editor();
 
       const denied = () =>
-        new Response(null, {
-          status,
-          headers: refusal ? { [REFUSAL]: refusal } : {},
-        });
+        refusal
+          ? webStudioRefusalResponse(refusal)
+          : Response.json({ message: "Forbidden" }, { status });
 
       answer
         .mockRejectedValueOnce(new Error("Lost the reply after commit"))
@@ -509,6 +510,11 @@ describe("Web Studio create requests", () => {
       const refused = await first;
       expect(refused.status).toBe(status);
       expect(refused.headers.get(REFUSAL)).toBe(refusal);
+      await expect(refused.json()).resolves.toEqual({
+        error: creates.paused("/navigation"),
+        errors: [],
+      });
+      expect(creates.paused("/navigation")).not.toMatch(/reload/i);
       expect(creates.paused("/navigation")).toContain(
         "You won't get a second one.",
       );
@@ -542,7 +548,13 @@ describe("Web Studio create requests", () => {
       .mockResolvedValueOnce(success())
       .mockResolvedValueOnce(success());
 
-    expect((await submit()).status).toBe(401);
+    const refused = await submit();
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get(REFUSAL)).toBe("no_session");
+    await expect(refused.json()).resolves.toEqual({
+      error: creates.paused("/navigation"),
+      errors: [],
+    });
     expect(creates.paused("/navigation")).toContain("Sign in again");
     expect(creates.paused("/navigation")).toContain(
       "You won't get a second one.",
@@ -559,6 +571,7 @@ describe("Web Studio create requests", () => {
   it.each([
     [401, "no_session"],
     [409, "scope_mismatch"],
+    [409, "site_mismatch"],
   ] as const)(
     "reports the current refusal %i when checking a missing menu",
     async (status, reason) => {

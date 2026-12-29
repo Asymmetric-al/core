@@ -170,6 +170,12 @@ async function installSession() {
 
         const { pathname } = new URL(request.url);
 
+        if (pathname === "/rest/v1/rpc/web_studio_active_sites") {
+          await expect(request.json()).resolves.toEqual({ p_tenant_id: TA });
+
+          return Response.json([{ id: ROW, host: "give.alpha.example" }]);
+        }
+
         if (pathname === "/rest/v1/site_release_heads") {
           return headRead();
         }
@@ -266,6 +272,10 @@ function installDraftStore() {
         find: async (options: Parameters<BasePayload["find"]>[0]) => {
           if (options.collection === "pages") {
             return await fixture.findPages(options);
+          }
+
+          if (options.collection === "site-presentations") {
+            return { docs: [{ id: ROW, createdAt: SAVED_AT }] };
           }
 
           principalQuery.parse(options);
@@ -549,6 +559,7 @@ describe("Web Studio private preview page", () => {
           staffRole: "development",
           isTenantAdmin: false,
           canPublish: true,
+          siteId: ROW,
         },
       }),
     );

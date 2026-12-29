@@ -91,6 +91,8 @@ describe.skipIf(!ADMIN_URL)(
     // Round 3 (CR6): an administrator whose selected organization is A.
     let adminOfA: Editor;
     let documentOfA: Doc;
+    let firstWebsite: Doc;
+    let otherWebsite: Doc;
     let provider: (request: Request) => Promise<Response>;
     let rest: Record<"GET" | "POST" | "PATCH" | "DELETE", RouteHandler>;
     let createE2EAuthCookieValue: typeof import("../../../../packages/auth/e2e-auth").createE2EAuthCookieValue;
@@ -174,7 +176,8 @@ describe.skipIf(!ADMIN_URL)(
         return doc;
       };
 
-      const siteA = await presentation(tenantA);
+      firstWebsite = await presentation(tenantA);
+      otherWebsite = await presentation(tenantA);
       const siteB = await presentation(tenantB);
       documentOfB = await make("navigation", {
         tenant: tenantB,
@@ -209,7 +212,7 @@ describe.skipIf(!ADMIN_URL)(
 
       documentOfA = await make("navigation", {
         tenant: tenantA,
-        site: siteA.id,
+        site: firstWebsite.id,
         label: `Locks A ${stamp}`,
         items: [HOME],
       });
@@ -388,6 +391,61 @@ describe.skipIf(!ADMIN_URL)(
       expect(idOf(result.lockedState?.user)).toBe(idOf(editorA1.id));
       await expect(locksOn(documentOfA)).resolves.toHaveLength(1);
       await expect(locksSeenBy(editorA2, documentOfA)).resolves.toHaveLength(1);
+    });
+
+    it("shows the current website's locks only, even with the same person and organization", async () => {
+      const here = { ...editorA2, siteId: firstWebsite.id };
+      const elsewhere = { ...editorA2, siteId: otherWebsite.id };
+
+      await expect(locksSeenBy(here, documentOfA)).resolves.toHaveLength(1);
+      await expect(locksSeenBy(elsewhere, documentOfA)).resolves.toEqual([]);
+      await expect(locksOn(documentOfA)).resolves.toHaveLength(1);
+    });
+
+    it("opens empty lists and home without a website while a menu remains locked", async () => {
+      const { loadWebStudioDashboardData } =
+        await import("../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data");
+
+      const noWebsite = { ...editorA2, siteId: null };
+
+      const req = await createPayloadRequest({
+        payload,
+        req: { headers: new Headers(), user: noWebsite },
+      });
+
+      await expect(locksSeenBy(noWebsite, documentOfA)).resolves.toEqual([]);
+
+      const home = await loadWebStudioDashboardData({
+        payload,
+        req,
+        permissions: undefined,
+      });
+
+      expect(home.recentFailedCollections).toBe(0);
+      expect(home.recent).toEqual([]);
+      expect(home.pagesToCheck).toEqual({
+        items: [],
+        more: 0,
+        unchecked: "none",
+      });
+      expect(home.takenDown).toEqual({ items: [], more: 0, failed: false });
+
+      const counts = home.groups.flatMap((group) => group.collections);
+
+      for (const collection of ["pages", "navigation", "forms"] as const) {
+        const list = await payload.find({
+          collection,
+          req,
+          overrideAccess: false,
+          depth: 0,
+        });
+
+        expect(list.docs).toEqual([]);
+        expect(list.totalDocs).toBe(0);
+        expect(counts.find(({ slug }) => slug === collection)?.total).toBe(0);
+      }
+
+      await expect(locksOn(documentOfA)).resolves.toHaveLength(1);
     });
 
     it("a save against another person's live lock is refused, as Payload's REST save makes it", async () => {
@@ -910,6 +968,7 @@ describe.skipIf(!ADMIN_URL)(
               host: new URL(ORIGIN).host,
               cookie: `${e2eCookieName}=${identity}; ${selection.name}=${selection.value}`,
               "x-asym-tenant": sharedOrg,
+              "x-asym-web-studio-site": sharedSite.id,
               "x-asym-assignment": assignmentId,
               "content-type": "application/json",
             },

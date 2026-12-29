@@ -15,6 +15,7 @@ import { PrincipalLinks } from "./src/cms/collections/principal-links";
 import { SitePresentations } from "./src/cms/collections/site-presentations";
 import { webStudioCreateFromTemplateEndpoint } from "./src/cms/create-from-template-endpoint";
 import { keepDocumentLocksInOrganization } from "./src/cms/document-locks";
+import { keepActivityOnWebsite } from "./src/cms/website-preferences";
 import {
   webStudioMediaRegisterEndpoint,
   webStudioMediaRemoveEndpoint,
@@ -210,4 +211,5 @@ export default buildConfig({
 
     return keepDocumentLocksInOrganization(config);
   })
+  .then(keepActivityOnWebsite)
   .then(matchEveryFilterGroup);

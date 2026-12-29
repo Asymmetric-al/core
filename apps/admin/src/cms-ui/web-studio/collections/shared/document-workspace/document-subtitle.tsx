@@ -36,11 +36,13 @@ function SubtitleNote({
  * ("Giving Page for Grace Okafor"), then its slug and a view-only note.
  */
 export function NativeDocumentSubtitle({
+  pageLocale,
   readOnly,
   reference,
   slug,
   titleSingular,
 }: {
+  pageLocale?: string | null;
   readOnly: boolean;
   /** The record the document is for ("for Grace Okafor"), if any. */
   reference: ReactNode;
@@ -67,6 +69,7 @@ export function NativeDocumentSubtitle({
           {shownAddress}
         </SubtitleNote>
       ) : null}
+      {pageLocale === "en" ? <SubtitleNote>English</SubtitleNote> : null}
       {readOnly ? (
         <SubtitleNote>You can view but not save changes.</SubtitleNote>
       ) : null}

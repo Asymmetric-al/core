@@ -92,6 +92,22 @@ afterEach(() => {
 });
 
 describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation and media, and retires the Administration lists)", () => {
+  it("does not read releases for the organization when there is no website", async () => {
+    const fixture = await fakePayload({ siteId: null });
+    const open = vi.fn(coreSession({ [LATEST_PAGE]: "not_shown" }));
+
+    const { pagesToCheck, takenDown } = await loadWebStudioDashboardData({
+      payload: fixture.payload,
+      req: fixture.req,
+      open,
+      permissions: undefined,
+    });
+
+    expect(open).not.toHaveBeenCalled();
+    expect(pagesToCheck).toEqual({ items: [], more: 0, unchecked: "none" });
+    expect(takenDown).toEqual({ items: [], more: 0, failed: false });
+  });
+
   it("counts every native collection through tenant-scoped Local API reads", async () => {
     const fixture = await fakePayload();
 

@@ -41,6 +41,7 @@ import { ParentPagePicker } from "../pages/shared/ParentPagePicker";
 import { useSitePages } from "../pages/shared/use-site-pages";
 import { useRouter, useSearchParams } from "../routing";
 import { useTemplateRetry } from "../shell/web-studio-document-create";
+import { useWebStudioRefusalNotice } from "../shell/web-studio-refusal-notice";
 import { useStudioSites } from "../sites/studio-sites";
 import { slugFromTitle } from "./slug";
 import {
@@ -290,10 +291,17 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
+  const openRefusal = useWebStudioRefusalNotice();
   const retryMessage = useTemplateRetry();
   const retry = Boolean(retryMessage);
   const submitButton = useRef<HTMLButtonElement>(null);
   const submission = useRef("");
+
+  const [submittedReference, setSubmittedReference] = useState<{
+    value: string;
+    label: string;
+  } | null>(null);
+
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
   const [chosenSite, setChosenSite] = useState("");
@@ -436,11 +444,11 @@ function StandardPageFromTemplateViewContent() {
           label: fund.name?.trim() || fund.id,
         }));
 
-  const activeReference = referenceOptions.some(
+  const currentReference = referenceOptions.find(
     (option) => option.value === reference,
-  )
-    ? reference
-    : "";
+  );
+
+  const activeReference = currentReference?.value ?? "";
 
   const {
     config: { routes },
@@ -530,6 +538,10 @@ function StandardPageFromTemplateViewContent() {
         return;
       }
 
+      if (!retry) {
+        setSubmittedReference(currentReference ?? null);
+      }
+
       submission.current = sent;
 
       const res = await fetch(createUrl, {
@@ -603,10 +615,10 @@ function StandardPageFromTemplateViewContent() {
   );
 
   useLayoutEffect(() => {
-    if (retry && !isSubmitting) {
+    if (retry && !isSubmitting && openRefusal === null) {
       submitButton.current?.focus();
     }
-  }, [retry, isSubmitting]);
+  }, [retry, isSubmitting, openRefusal]);
 
   const hasTypedText = useSelector(form.store, ({ values }) =>
     Boolean(values.title.trim() || values.slug.trim()),
@@ -909,8 +921,16 @@ function StandardPageFromTemplateViewContent() {
         <StudioSelectField
           id={FIELD_IDS.reference}
           label={family === "missionary" ? "Missionary" : "Fund"}
-          items={referenceOptions}
-          value={activeReference}
+          items={
+            retry && submittedReference
+              ? [submittedReference]
+              : referenceOptions
+          }
+          value={
+            retry && submittedReference
+              ? submittedReference.value
+              : activeReference
+          }
           onValueChange={(id) => {
             setReference(id);
             fieldErrors.clear("reference");

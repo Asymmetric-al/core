@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { outsideWebsite } from "./access/tenant-context";
+import { webStudioRefusalResponse } from "./auth/web-studio-refusal";
 import { MAX_SITE_PAGES } from "./page-limits";
 import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
@@ -75,6 +77,10 @@ export function createPageOrderEndpoint({
 
       const { siteId, parentPage, pages: wanted } = parsed.value;
       const orderedPageIds = wanted.map((page) => page.id);
+
+      if (outsideWebsite(actor, siteId)) {
+        return webStudioRefusalResponse("site_mismatch");
+      }
 
       const pages = await find(req, {
         collection: "pages",

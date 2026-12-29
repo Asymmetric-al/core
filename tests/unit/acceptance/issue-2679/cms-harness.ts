@@ -17,6 +17,7 @@ export const ORIGIN = "https://admin.example.org";
 export type Doc = PayloadDocument;
 
 export type Person = {
+  selectedWebsite?: string;
   id: string;
   collection: "principal-links";
   tenantId: string;
@@ -188,6 +189,7 @@ export async function bootCmsStack() {
     body?: unknown,
     options: {
       tenantHeader?: string;
+      selectedWebsite?: string;
       signedIn?: boolean;
       asDonor?: boolean;
       extraCookie?: string;
@@ -209,9 +211,14 @@ export async function bootCmsStack() {
       ],
     });
 
+    const selectedWebsite = options.selectedWebsite ?? user.selectedWebsite;
+
     const selection = await webStudioTenantCookie({
       tenantId: user.tenantId,
       assignmentId: user.assignmentId,
+      ...(selectedWebsite === undefined
+        ? undefined
+        : { siteId: selectedWebsite }),
     });
 
     const cookies = [`${selection.name}=${selection.value}`];
@@ -236,6 +243,9 @@ export async function bootCmsStack() {
         cookie: cookies.join("; "),
         "x-asym-tenant": options.tenantHeader ?? user.tenantId,
         "x-asym-assignment": user.assignmentId,
+        ...(selectedWebsite === undefined
+          ? undefined
+          : { "x-asym-web-studio-site": selectedWebsite }),
         "content-type": "application/json",
         ...options.headers,
       },

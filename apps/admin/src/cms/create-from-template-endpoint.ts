@@ -108,7 +108,10 @@ async function chooseSite(
     return {
       ok: false,
       response: jsonResponse(
-        { error: "Site is not in your organization" },
+        {
+          code: "website_unavailable",
+          error: "This website is unavailable. Choose another website.",
+        },
         403,
       ),
     };

@@ -50,6 +50,27 @@ describe("the browser query cache", () => {
     expect(queryClient.getQueryData(KEY)).toEqual([{ id: "donor-a" }]);
   });
 
+  it("separates the same Studio query across websites for one membership", async () => {
+    const key = ["web-studio", "dashboard-documents", "pinned", 1];
+
+    async function hash(webStudioSiteId?: string) {
+      const { queryClient } = await load();
+      const document = await renderDocumentScope({ ...A, webStudioSiteId });
+      queryClient.setQueryData(key, ["welcome"]);
+      const entry = queryClient.getQueryCache().find({ queryKey: key });
+      expect(entry).toBeDefined();
+      document.unmount();
+
+      return entry?.queryHash;
+    }
+
+    const first = await hash("00000000-0000-4000-8000-000000000011");
+    const second = await hash("00000000-0000-4000-8000-000000000012");
+
+    expect(second).not.toBe(first);
+    await expect(hash()).resolves.not.toBe(first);
+  });
+
   it("never serves a scoped page a row cached before its scope was fixed", async () => {
     const { queryClient } = await load();
     queryClient.setQueryData(KEY, [{ id: "donor-cached-unscoped" }]);

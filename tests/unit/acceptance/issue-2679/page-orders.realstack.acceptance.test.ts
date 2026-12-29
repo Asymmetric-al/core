@@ -184,13 +184,14 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
 
   it("rejects stale levels and positions, skips unchanged rows and accepts a retry", async () => {
     const { id: siteId } = await s.site(tenant);
+    const editor = { ...user, selectedWebsite: siteId };
     const a = await s.page(tenant, siteId);
     const b = await s.page(tenant, siteId);
     const c = await s.page(tenant, siteId);
     const ids = [a.id, b.id, c.id];
 
     const order = (wanted: string[], seen: string[] = []) =>
-      s.restAs(user, "POST", "/web-studio/api/web-studio/page-order", {
+      s.restAs(editor, "POST", "/web-studio/api/web-studio/page-order", {
         siteId,
         pages: pageOrder(wanted, seen),
       });
@@ -229,7 +230,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     await expect(order(wanted, wanted)).resolves.toMatchObject(conflict);
 
     const move = await s.restAs(
-      user,
+      editor,
       "PATCH",
       `/web-studio/api/pages/${child.id}?draft=true&depth=0`,
       { parentPage: a.id },
@@ -314,6 +315,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     const siteA = await s.site(tenant);
     const siteB = await s.site(tenant);
     const foreignSite = await s.site(otherTenant);
+    const editor = { ...user, selectedWebsite: siteA.id };
 
     const p1 = await s.page(tenant, siteA.id, { slug: "alpha" });
     const p2 = await s.page(tenant, siteA.id, { slug: "beta" });
@@ -324,7 +326,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     });
 
     const directCreate = await s.providerRestAs(
-      user,
+      editor,
       "POST",
       "/web-studio/api/page-orders",
       {
@@ -339,7 +341,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     expect(directCreate.status).toBe(403);
 
     const crossSite = await s.restAs(
-      user,
+      editor,
       "POST",
       "/web-studio/api/web-studio/page-order",
       {
@@ -358,7 +360,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     });
 
     const crossTenant = await s.restAs(
-      otherUser,
+      { ...otherUser, selectedWebsite: foreignSite.id },
       "POST",
       "/web-studio/api/web-studio/page-order",
       {
@@ -368,16 +370,11 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
       },
     );
 
-    expect(crossTenant).toMatchObject({
-      status: 409,
-      json: {
-        error:
-          "Somebody else changed these pages. Check the order, then move the page again.",
-      },
-    });
+    expect(crossTenant.status).toBe(409);
+    expect(crossTenant.refusal).toBe("site_mismatch");
 
     const mixedTenant = await s.restAs(
-      user,
+      editor,
       "POST",
       "/web-studio/api/web-studio/page-order",
       {
@@ -398,7 +395,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     const beforeUpdatedAt = p1.updatedAt;
 
     const ordered = await s.restAs(
-      user,
+      editor,
       "POST",
       "/web-studio/api/web-studio/page-order",
       {
@@ -426,7 +423,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     expect(afterPage.updatedAt).toBe(beforeUpdatedAt);
 
     const existing = await s.restAs(
-      user,
+      editor,
       "GET",
       `/web-studio/api/page-orders?where[site][equals]=${siteA.id}`,
     );
@@ -441,7 +438,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     expect(orderId).toBeTruthy();
 
     const directPatch = await s.providerRestAs(
-      user,
+      editor,
       "PATCH",
       `/web-studio/api/page-orders/${orderId}`,
       { position: 77 },
@@ -450,7 +447,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     expect(directPatch.status).toBe(403);
 
     const directDelete = await s.providerRestAs(
-      user,
+      editor,
       "DELETE",
       `/web-studio/api/page-orders/${orderId}`,
     );
@@ -504,6 +501,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
 
   it("serializes concurrent level reorders without half-orders and rolls back cleanly on a mid-write fault", async () => {
     const site = await s.site(tenant);
+    const editor = { ...user, selectedWebsite: site.id };
     const pages = [];
 
     for (let index = 0; index < 12; index += 1) {
@@ -513,7 +511,11 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     const forward = pages.map((page) => page.id.toLowerCase());
     const reversed = [...forward].reverse();
 
-    const editor = await s.person(tenant);
+    const colleague = {
+      ...(await s.person(tenant)),
+      selectedWebsite: site.id,
+    };
+
     const seen = [...forward.slice(1), ...forward.slice(0, 1)];
 
     const order = (person: Person, wanted: string[], previous: string[]) =>
@@ -522,12 +524,14 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
         pages: pageOrder(wanted, previous),
       });
 
-    await expect(order(user, seen, [])).resolves.toMatchObject({ status: 200 });
+    await expect(order(editor, seen, [])).resolves.toMatchObject({
+      status: 200,
+    });
     await s.admin.query("begin; lock table cms.page_orders in share mode");
 
     const requests = Promise.all([
-      order(user, forward, seen),
-      order(editor, reversed, seen),
+      order(editor, forward, seen),
+      order(colleague, reversed, seen),
     ]);
 
     try {
@@ -569,7 +573,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     );
     expect(storedIds).toEqual(first.status === 200 ? forward : reversed);
 
-    const reset = await order(user, forward, storedIds);
+    const reset = await order(editor, forward, storedIds);
 
     expect(reset.status).toBe(200);
 
@@ -591,7 +595,7 @@ describe.skipIf(!ADMIN_URL)("Atomic endpoint-only page orders", () => {
     `);
 
     try {
-      const failed = await order(user, reversed, forward);
+      const failed = await order(editor, reversed, forward);
 
       expect(failed.status).toBeGreaterThanOrEqual(500);
     } finally {

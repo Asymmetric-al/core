@@ -50,6 +50,8 @@ describe("AL-1347 Web Studio save receipts", () => {
 
     beforeEach(async () => {
       site = (await s.site(tenant)).id;
+      ana = { ...ana, selectedWebsite: site };
+      ben = { ...ben, selectedWebsite: site };
     });
 
     afterAll(async () => {
@@ -196,7 +198,74 @@ describe("AL-1347 Web Studio save receipts", () => {
       expect(documents.rows).toHaveLength(0);
     });
 
+    it.each(["menu", "template"])(
+      "only the original assignment and website can confirm a %s after a lost reply",
+      async (kind) => {
+        const key = randomUUID();
+        const otherWebsite = await s.site(tenant);
+        const otherRow = { ...ana, assignmentId: randomUUID() };
+        const fromTemplate = kind === "template";
+
+        const path = fromTemplate
+          ? "/web-studio/api/web-studio/create-from-template"
+          : "/web-studio/api/navigation";
+
+        const data = fromTemplate
+          ? {
+              starterKey: "standard",
+              site,
+              title: "About us",
+              slug: randomUUID(),
+            }
+          : menu();
+
+        const send = (user: Person, selectedWebsite = site, claim = site) =>
+          s.restAs(user, "POST", path, data, {
+            selectedWebsite,
+            headers: { [KEY]: key, "x-asym-web-studio-site": claim },
+          });
+
+        const first = await send(ana);
+        expect(first.status, JSON.stringify(first.json)).toBe(
+          fromTemplate ? 200 : 201,
+        );
+
+        const id = fromTemplate
+          ? readText(first.json?.id)
+          : docField(first, "id");
+
+        s.created.push([fromTemplate ? "pages" : "navigation", id]);
+
+        await expect(send(ana, otherWebsite.id)).resolves.toMatchObject({
+          status: 409,
+          refusal: "site_mismatch",
+        });
+
+        for (const result of [
+          await send(otherRow),
+          await send(ben),
+          await send(ana, otherWebsite.id, otherWebsite.id),
+        ]) {
+          expect(result.status).toBe(409);
+          expect(JSON.stringify(result)).not.toContain(id);
+        }
+
+        await expect(send(ana)).resolves.toEqual(first);
+        await expect(receipts(key)).resolves.toHaveLength(1);
+      },
+    );
+
     it("serializes ten callers and a second copy of the same menu", async () => {
+      const menus = async () => {
+        const result = await s.admin.query(
+          "select id from cms.navigation where tenant=$1",
+          [tenant],
+        );
+
+        return result.rows.map((row) => readText(readColumn(row, "id"))).sort();
+      };
+
+      const before = await menus();
       const key = randomUUID();
       const data = menu();
 
@@ -234,12 +303,7 @@ describe("AL-1347 Web Studio save receipts", () => {
       expect(copiedId).not.toBe(id);
       await expect(copy()).resolves.toEqual(copied);
 
-      const rows = await s.admin.query(
-        "select id from cms.navigation where tenant=$1",
-        [tenant],
-      );
-
-      expect(rows.rows).toHaveLength(2);
+      await expect(menus()).resolves.toEqual([...before, id, copiedId].sort());
     });
 
     it.each(["pages", "autosave", "restore", "navigation", "media"] as const)(
@@ -826,10 +890,15 @@ describe("AL-1347 Web Studio save receipts", () => {
       const wrong = await s.person(randomUUID());
       const foreignSite = await s.site(wrong.tenantId);
       await expect(
-        s.restAs(wrong, "POST", templatePath, {
-          ...body,
-          site: foreignSite.id,
-        }),
+        s.restAs(
+          { ...wrong, selectedWebsite: foreignSite.id },
+          "POST",
+          templatePath,
+          {
+            ...body,
+            site: foreignSite.id,
+          },
+        ),
       ).resolves.toMatchObject({ status: 404 });
       await expect(
         s.restAs(ana, "POST", templatePath, {

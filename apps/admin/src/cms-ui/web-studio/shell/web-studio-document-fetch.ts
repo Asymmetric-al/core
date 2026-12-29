@@ -27,6 +27,7 @@ import {
   readWebStudioRefusalDigest,
   WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER,
   WEB_STUDIO_CLAIM_GENERATION_HEADER,
+  WEB_STUDIO_CLAIM_SITE_HEADER,
   WEB_STUDIO_CLAIM_TENANT_HEADER,
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
@@ -285,6 +286,16 @@ export function installWebStudioDocumentFetch(
       return Promise.resolve(refused());
     }
 
+    if (!serverFunction && !isWebStudioApiPath(pathname)) {
+      return original(input, init);
+    }
+
+    if (scope.webStudioSiteId === undefined) {
+      headers.delete(WEB_STUDIO_CLAIM_SITE_HEADER);
+    } else {
+      headers.set(WEB_STUDIO_CLAIM_SITE_HEADER, scope.webStudioSiteId);
+    }
+
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
       headers.set(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER, scope.assignmentId);
@@ -302,10 +313,6 @@ export function installWebStudioDocumentFetch(
 
         return response;
       });
-    }
-
-    if (!isWebStudioApiPath(pathname)) {
-      return original(input, init);
     }
 
     headers.set(TENANT_HEADER, scope.tenantId);

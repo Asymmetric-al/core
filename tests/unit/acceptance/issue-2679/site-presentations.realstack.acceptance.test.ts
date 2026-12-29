@@ -555,7 +555,11 @@ describe.skipIf(!ADMIN_URL)(
           tenant,
         })),
       ).toEqual([{ id: site.id, tenant: a.tenant }]);
-      const editor = await s.person(a.tenant);
+
+      const editor = {
+        ...(await s.person(a.tenant)),
+        selectedWebsite: site.id,
+      };
 
       const listed = await s.restAs(
         editor,

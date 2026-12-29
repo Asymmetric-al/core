@@ -419,6 +419,7 @@ const STATE_LABELS = {
 function NativeCollectionEditHeader({
   actions,
   heading,
+  pageLocale,
   readOnly,
   reference,
   setStatusTarget,
@@ -428,6 +429,7 @@ function NativeCollectionEditHeader({
 }: {
   actions: ReactNode;
   heading: string;
+  pageLocale: string | null;
   readOnly: boolean;
   /** The record the document is for ("for Grace Okafor"), if any. */
   reference: ReactNode;
@@ -447,6 +449,7 @@ function NativeCollectionEditHeader({
           {readOnly ? <Badge variant="outline">View only</Badge> : null}
         </div>
         <NativeDocumentSubtitle
+          pageLocale={pageLocale}
           readOnly={readOnly}
           reference={reference}
           slug={showSlugChip ? slugOrIdentifier : null}
@@ -1362,6 +1365,9 @@ function NativeCollectionEditor({
               </>
             }
             heading={model.heading}
+            pageLocale={
+              studioCollection === "pages" ? releaseHead.locale : null
+            }
             readOnly={model.readOnly}
             reference={<DocumentReference data={documentData} />}
             setStatusTarget={setStatusTarget}

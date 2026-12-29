@@ -541,11 +541,12 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
   });
 
   it("refuses a Site that is not one of the organization's presentations", async () => {
-    const { status, create } = await respond({
+    const { status, body, create } = await respond({
       body: { starterKey: "standard", site: OTHER_SITE, title: "x", slug: "x" },
     });
 
     expect(status).toBe(403);
+    expect(body).toMatchObject({ code: "website_unavailable" });
     expect(create).not.toHaveBeenCalled();
   });
 

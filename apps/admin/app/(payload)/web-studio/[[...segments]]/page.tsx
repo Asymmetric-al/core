@@ -16,6 +16,8 @@ import type { Metadata } from "next";
 
 import { availableStarterFamilies } from "@/src/cms/starters";
 import { StudioStarterFamilies } from "@/src/cms-ui/web-studio/flows/studio-templates";
+import { LinkedWebsite } from "../../../(auth)/web-studio/organization/linked-website";
+import { findLinkedWebsite } from "@/src/cms/website-directory";
 import { groupedListQuery } from "@/src/cms/web-studio-list-query";
 import { webStudioPage } from "@/src/cms/web-studio-operations";
 import { requireWebStudioAccess } from "@/src/cms/web-studio-access";
@@ -108,7 +110,27 @@ const Page = async ({ params, searchParams }: Args) => {
   }
 
   if (view === "list") {
-    const grouped = groupedListQuery(await searchParams);
+    const query = await searchParams;
+
+    const linked = await findLinkedWebsite(
+      access.otherWebsites,
+      path[1],
+      query.notFound,
+    );
+
+    if (linked) {
+      return (
+        <WebStudioPageScope scope={access.scope}>
+          <LinkedWebsite
+            {...linked}
+            tenantId={access.scope.tenantId}
+            assignmentId={access.scope.assignmentId}
+          />
+        </WebStudioPageScope>
+      );
+    }
+
+    const grouped = groupedListQuery(query);
 
     if (grouped) {
       return await redirectInTenant(

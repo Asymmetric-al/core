@@ -237,7 +237,9 @@ async function makeReq(
   url: string,
   method: "GET" | "POST",
   body?: unknown,
-  user: ReturnType<typeof makeUser> | null = makeUser(),
+  user:
+    | (ReturnType<typeof makeUser> & { siteId?: string | null })
+    | null = makeUser(),
 ) {
   const headers = new Headers({ cookie: "sb-token=1" });
   const init: RequestInit = { method, headers };
@@ -334,6 +336,109 @@ beforeEach(() => {
 });
 
 describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
+  it.each([
+    [
+      webStudioPublishEndpoint,
+      {
+        siteId: SITE,
+        page: {
+          docId: PAGE_DOC,
+          versionId: PAGE_VER,
+          versionUpdatedAt: PAGE_SAVED_AT,
+        },
+        reach: "listed",
+      },
+    ],
+    [webStudioPublishResultEndpoint, { siteId: SITE, requestKey: INTENT }],
+    [
+      webStudioWithdrawEndpoint,
+      {
+        siteId: SITE,
+        docKind: "page",
+        docId: PAGE_DOC,
+        reason: "Event ended",
+        expectedReleaseId: PAGE_REL,
+      },
+    ],
+    [webStudioHeadsEndpoint, undefined],
+    [webStudioPageBranchEndpoint, undefined],
+  ] as const)(
+    "keeps %s on the chosen website (case %#)",
+    async (endpoint, body) => {
+      const url = new URL(`https://admin.test/web-studio/api${endpoint.path}`);
+
+      if (!body) {
+        url.search = new URLSearchParams({
+          siteId: SITE,
+          docKind: "page",
+          docId: PAGE_DOC,
+        }).toString();
+      }
+
+      mocks.open.mockResolvedValue(null);
+
+      for (const siteId of [randomUUID(), null]) {
+        const user = { ...makeUser(), siteId };
+        const req = await makeReq(url.href, body ? "POST" : "GET", body, user);
+        const response = await endpoint.handler(req);
+        expect(response.status).toBe(409);
+        expect(response.headers.get("x-asym-web-studio-refusal")).toBe(
+          "site_mismatch",
+        );
+      }
+
+      expect(mocks.open).not.toHaveBeenCalled();
+      expect(mocks.readPublishDocuments).not.toHaveBeenCalled();
+      expect(mocks.actorFind).not.toHaveBeenCalled();
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["GET", webStudioAddressesEndpoint, { docId: PAGE_DOC }],
+    ["GET", webStudioAddressTargetsEndpoint, { search: "wel" }],
+    [
+      "POST",
+      webStudioRepairEndpoint,
+      {
+        path: "/old-page",
+        targetReleaseId: null,
+        revision: null,
+        requestKey: INTENT,
+      },
+    ],
+  ] as const)(
+    "refuses %s of old addresses for another website before a read or write (case %#)",
+    async (method, endpoint, fields) => {
+      const input = { siteId: SITE, ...fields };
+      const url = new URL(`https://admin.test/web-studio/api${endpoint.path}`);
+
+      if (method === "GET") {
+        url.search = new URLSearchParams(
+          Object.entries(input).map(([key, value]) => [key, String(value)]),
+        ).toString();
+      }
+
+      for (const siteId of [randomUUID(), null]) {
+        const response = await endpoint.handler(
+          await makeReq(
+            url.href,
+            method,
+            method === "POST" ? input : undefined,
+            { ...makeUser(), siteId },
+          ),
+        );
+
+        expect(response.status).toBe(409);
+        expect(response.headers.get("x-asym-web-studio-refusal")).toBe(
+          "site_mismatch",
+        );
+      }
+
+      expect(transport).not.toHaveBeenCalled();
+    },
+  );
+
   it("refuses publish and withdraw when caller lacks web_studio.publish or session", async () => {
     const finance = makeUser("finance");
     await expect(

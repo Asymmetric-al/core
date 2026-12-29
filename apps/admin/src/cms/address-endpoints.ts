@@ -58,7 +58,11 @@ function query(req: PayloadRequest) {
 }
 
 export function addressEndpoints(
-  publisher: (req: PayloadRequest) => Promise<CoreSession>,
+  publisher: (
+    req: PayloadRequest,
+  ) => Promise<
+    CoreSession & { refuseWebsite: (siteId: string) => Response | null }
+  >,
   json: (body: JsonBodyValue, status?: number) => Response,
   refusal: (error: {
     code: string;
@@ -70,11 +74,17 @@ export function addressEndpoints(
     method: "get",
     path: "/web-studio/old-addresses",
     handler: async (req) => {
-      const { client, tenantId } = await publisher(req);
+      const { client, tenantId, refuseWebsite } = await publisher(req);
       const input = historyQuery.safeParse(query(req));
 
       if (!input.success) {
         return json({ error: "Choose a page on this website." }, 400);
+      }
+
+      const outside = refuseWebsite(input.data.siteId);
+
+      if (outside) {
+        return outside;
       }
 
       const { data, error } = await readOldAddresses(client, {
@@ -98,7 +108,7 @@ export function addressEndpoints(
     method: "get",
     path: "/web-studio/address-targets",
     handler: async (req) => {
-      const { client, tenantId } = await publisher(req);
+      const { client, tenantId, refuseWebsite } = await publisher(req);
       const input = targetQuery.safeParse(query(req));
 
       if (!input.success) {
@@ -106,6 +116,12 @@ export function addressEndpoints(
           { error: "Search for a listed page on this website." },
           400,
         );
+      }
+
+      const outside = refuseWebsite(input.data.siteId);
+
+      if (outside) {
+        return outside;
       }
 
       const { data, error } = await searchAddressTargets(client, {
@@ -129,11 +145,17 @@ export function addressEndpoints(
     method: "post",
     path: "/web-studio/repair-address",
     handler: async (req) => {
-      const { client, tenantId } = await publisher(req);
+      const { client, tenantId, refuseWebsite } = await publisher(req);
       const input = await readPayloadJsonBody(req, repairBody, json);
 
       if (!input.ok) {
         return input.response;
+      }
+
+      const outside = refuseWebsite(input.value.siteId);
+
+      if (outside) {
+        return outside;
       }
 
       if (

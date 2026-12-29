@@ -8,7 +8,9 @@ import { z } from "zod";
 import { adminBaseURL } from "./base-urls";
 import { TENANTS } from "./helpers/tenant-address";
 import {
+  chooseSecondWebsite,
   signInAs,
+  siteOf,
   switchOrganization,
   writeHeaders,
   NO_IDLE_CONNECTION,
@@ -20,12 +22,6 @@ import type { Browser, Locator, Page, TestInfo } from "@playwright/test";
 const root = `${adminBaseURL}/web-studio`;
 const menus = `${root}/collections/navigation`;
 const created = z.object({ doc: z.object({ id: z.guid() }) });
-
-const sites = z.object({
-  sites: z.array(z.object({ id: z.guid(), label: z.string() })),
-});
-
-const mainMenus = z.array(z.object({ site: z.guid() }));
 
 const placement = z
   .object({ id: z.guid(), live: z.boolean().nullable() })
@@ -75,17 +71,13 @@ async function capture(
   ).toEqual([]);
 }
 
-async function newMenu(
-  page: Page,
-  siteName: string,
-  title: string,
-  footer = false,
-) {
+async function newMenu(page: Page, title: string, footer = false) {
   await page.goto(`${menus}/create`);
-  const site = page.getByRole("combobox", { name: "Site", exact: true });
-  await site.pressSequentially(siteName);
-  await site.press("Enter");
-  await expect(page.getByText(siteName, { exact: true })).toBeVisible();
+  await expect(
+    page
+      .locator("[data-web-studio-shell] > header")
+      .getByText("Site 2", { exact: true }),
+  ).toBeVisible();
 
   if (footer) {
     const purpose = page.getByRole("combobox", { name: "Menu", exact: true });
@@ -300,6 +292,7 @@ async function checkLockedShortcut(
       TENANTS.second,
       "/web-studio/collections/navigation",
     );
+    await chooseSecondWebsite(other, adminBaseURL);
     await label(row(page, "Home")).fill("Home page");
     await expect
       .poll(async () => {
@@ -344,6 +337,26 @@ async function checkLockedShortcut(
   }
 }
 
+async function createWelcome(page: Page, title: string, slug: string) {
+  const response = await page.request.post(`${root}/api/pages?draft=true`, {
+    headers: {
+      ...(await writeHeaders(page, adminBaseURL)),
+      ...NO_IDLE_CONNECTION,
+    },
+    data: {
+      site: await siteOf(page, adminBaseURL),
+      title,
+      slug,
+      family: "standard",
+      _status: "draft",
+    },
+  });
+
+  expect(response.status(), await response.text()).toBe(201);
+
+  return created.parse(await response.json()).doc.id;
+}
+
 test.describe.configure({ mode: "default" });
 
 for (const width of [390, 820, 1440]) {
@@ -369,54 +382,15 @@ for (const width of [390, 820, 1440]) {
         "/web-studio/collections/navigation",
       );
 
-      const websites = sites.parse(
-        await (await page.request.get(`${root}/api/web-studio/sites`)).json(),
-      ).sites;
+      const slug = `welcome-${stamp}`;
+      ids.push(await createWelcome(page, title, slug));
+      await chooseSecondWebsite(page, adminBaseURL);
+      ids.push(await createWelcome(page, title, slug));
 
-      const { rows } = await db.query(
-        "select site_id as site from cms.navigation where tenant = $1 and purpose = 'primary'",
-        [TENANTS.second],
-      );
-
-      const existing = mainMenus.parse(rows);
-
-      const website = sites.shape.sites.element.parse(
-        websites.find(
-          (site) => !existing.some((menu) => menu.site === site.id),
-        ),
-      );
-
-      for (const site of [
-        website,
-        ...websites.filter((item) => item.id !== website.id),
-      ]) {
-        const response = await page.request.post(
-          `${root}/api/pages?draft=true`,
-          {
-            headers: {
-              ...(await writeHeaders(page, adminBaseURL)),
-              ...NO_IDLE_CONNECTION,
-            },
-            data: {
-              site: site.id,
-              title,
-              slug: `welcome-${stamp}`,
-              family: "standard",
-              _status: "draft",
-            },
-          },
-        );
-
-        expect(response.status(), await response.text()).toBe(201);
-        const { doc } = created.parse(await response.json());
-
-        ids.push(doc.id);
-      }
-
-      const pageId = z.guid().parse(ids[0]);
-      await newMenu(page, website.label, names[0]);
+      const pageId = z.guid().parse(ids[1]);
+      await newMenu(page, names[0]);
       const main = await editMain(page, info);
-      await newMenu(page, website.label, names[1], true);
+      await newMenu(page, names[1], true);
       await addLink(page, "Home", "Home");
       await expect(
         builder(page).getByRole("checkbox", { name: "Show as a button" }),

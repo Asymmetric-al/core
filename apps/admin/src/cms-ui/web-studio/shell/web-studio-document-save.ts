@@ -170,13 +170,19 @@ async function sameSave(first: PendingSave, next: PendingSave) {
   );
 }
 
-function currentScope({ userId, tenantId, assignmentId }: DocumentScope) {
+function currentScope({
+  userId,
+  tenantId,
+  assignmentId,
+  webStudioSiteId,
+}: DocumentScope) {
   const current = readDocumentScopeForSend();
 
   return current.kind === "scoped" &&
     current.scope.userId === userId &&
     current.scope.tenantId === tenantId &&
-    current.scope.assignmentId === assignmentId
+    current.scope.assignmentId === assignmentId &&
+    current.scope.webStudioSiteId === webStudioSiteId
     ? current.scope
     : null;
 }

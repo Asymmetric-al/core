@@ -16,6 +16,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -27,6 +28,7 @@ import {
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView";
+import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { documentCreates } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-create";
 import { hasUnsavedForm } from "../../../../apps/admin/src/cms/web-studio-document-load";
 
@@ -35,6 +37,7 @@ const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
 const fixture = vi.hoisted(() => ({
   push: vi.fn(),
   search: "",
+  api: "/api/cms",
   getPreference: async () => null,
   setPreference: async () => undefined,
   serverFunction: async () => ({ items: [] }),
@@ -64,7 +67,7 @@ vi.mock(
       config: {
         admin: { routes: { account: "/account", logout: "/logout" } },
         collections: fixture.collections,
-        routes: { api: "/api/cms", admin: "/web-studio" },
+        routes: { api: fixture.api, admin: "/web-studio" },
         serverURL: "",
       },
     }),
@@ -103,6 +106,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   fixture.search = "";
+  fixture.api = "/api/cms";
+  Reflect.deleteProperty(window, Symbol.for("asym.webStudio.documentFetch"));
 
   if (unexpected.length > 0) {
     throw new Error(unexpected.splice(0).join(", "));
@@ -130,7 +135,7 @@ function renderFlow(
 
     if (
       (init?.method ?? "GET") === "GET" &&
-      url === "/api/cms/web-studio/sites"
+      url === `${fixture.api}/web-studio/sites`
     ) {
       return Response.json({ sites: [{ id: SITE, label: "Site 1" }] });
     }
@@ -495,7 +500,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       await act(async () => {
         await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
       });
-      await waitFor(() => expect(field.textContent).not.toContain("Grace"));
+      await screen.findByRole("combobox", { name: "Site" });
+      expect(field.textContent).toContain("Grace");
+      expect(field.hasAttribute("disabled")).toBe(true);
 
       fireEvent.click(retry);
       await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
@@ -510,6 +517,138 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       client.clear();
     },
   );
+
+  it.each([
+    [401, "no_session", /Sign in again/],
+    [409, "scope_mismatch", /original organization/],
+    [409, "site_mismatch", /original website/],
+    [403, "no_selection", /original organization/],
+  ] as const)(
+    "keeps the form open after losing the reply and receiving %i %s",
+    async (status, refusal, instruction) => {
+      fixture.search = "template=project";
+      fixture.api = "/web-studio/api";
+      window.history.replaceState(
+        null,
+        "",
+        "/web-studio/pages/new-from-template",
+      );
+
+      const { form, client, fetchMock } = renderFlow(() =>
+        Response.json(GRACE),
+      );
+
+      await chooseGrace("Fund");
+
+      const sent: {
+        key: string | null;
+        website: string | null;
+        body: string;
+      }[] = [];
+
+      const deliver = async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (!(input instanceof Request)) {
+          return await fetchMock(input.toString(), init);
+        }
+
+        sent.push({
+          body: await input.text(),
+          key: input.headers.get("x-asym-web-studio-save-key"),
+          website: input.headers.get("x-asym-web-studio-site"),
+        });
+
+        if (sent.length === 1) {
+          throw new Error("Lost reply");
+        }
+
+        if (sent.length === 2) {
+          return new Response(null, {
+            status,
+            headers: { "x-asym-web-studio-refusal": refusal },
+          });
+        }
+
+        return Response.json({ id: SITE, collectionSlug: "pages" });
+      };
+
+      vi.stubGlobal("fetch", deliver);
+      render(
+        <WebStudioDocument
+          scope={{
+            userId: "editor",
+            tenantId: "tenant",
+            assignmentId: "row",
+            addressPrefix: "",
+            webStudioSiteId: SITE,
+          }}
+          organization={{
+            name: "Alpha",
+            canSwitch: true,
+            missionControlHref: "/",
+          }}
+        >
+          <span />
+        </WebStudioDocument>,
+      );
+      fireEvent.submit(form());
+
+      const dialog = await screen.findByRole(
+        "alertdialog",
+        {},
+        { timeout: 3000 },
+      );
+
+      expect(dialog.textContent).toMatch(instruction);
+      expect(dialog.textContent).toContain("You won't get a second one.");
+      expect(
+        within(dialog).queryByRole("button", { name: "Reload" }),
+      ).toBeNull();
+
+      const keep = within(dialog).getByRole("button", {
+        name: "Keep form open",
+      });
+
+      await waitFor(() => expect(document.activeElement).toBe(keep));
+      fireEvent.click(keep);
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+      const retry = screen.getByRole("button", { name: "Try again" });
+      await waitFor(() => expect(document.activeElement).toBe(retry));
+      fireEvent.click(retry);
+      await waitFor(() => expect(fixture.push).toHaveBeenCalledOnce());
+      expect(sent).toHaveLength(3);
+      expect(sent[0]?.key).toBeTruthy();
+      expect(sent[0]?.website).toBe(SITE);
+      expect(sent[1]).toEqual(sent[0]);
+      expect(sent[2]).toEqual(sent[0]);
+      expect(hasUnsavedWork()).toBe(false);
+      client.clear();
+    },
+  );
+
+  it("releases a locked template after the receipt lookup confirms the website is unavailable", async () => {
+    fixture.search = "template=project";
+    const { create, form, client } = renderFlow(() => Response.json(GRACE));
+    const field = await chooseGrace("Fund");
+
+    const deliver = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { code: "website_unavailable", error: "Choose another website." },
+          { status: 403 },
+        ),
+      );
+
+    create.mockImplementation(rememberedCreate(deliver));
+    fireEvent.submit(form());
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await screen.findByText("Choose another website.");
+    expect(field.hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: "Create draft" })).toBeTruthy();
+    client.clear();
+  });
 
   it("asks for a new choice once the server has refused the draft that was waiting", async () => {
     fixture.search = "template=project";

@@ -19,6 +19,7 @@ import { strictTableClient } from "../../../../../packages/api/tests/fixtures/st
 
 const TENANT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const WEBSITE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const LIVE = "11111111-1111-4111-8111-111111111111";
 const LINK = "22222222-2222-4222-8222-222222222222";
 const WITHDRAWN = "33333333-3333-4333-8333-333333333333";
@@ -80,6 +81,7 @@ const head = (
 ) => ({
   id: doc,
   tenant_id: tenant,
+  site_id: WEBSITE,
   doc_kind: "page",
   doc_id: doc,
   locale,
@@ -424,6 +426,17 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
     });
   });
 
+  it("excludes live and withdrawn pages from another website of the same organization", async () => {
+    const input = { tenantId: TENANT, siteId: OTHER, locale: "en" };
+
+    await expect(
+      readLivePageVisibility(clientOf(store()), input),
+    ).resolves.toEqual(new Map());
+    await expect(
+      readWithdrawnPageIds(clientOf(store()), input),
+    ).resolves.toEqual([]);
+  });
+
   it("reads every live page of one organization with what visitors get, and nothing when it cannot read them all", async () => {
     await expect(
       readLivePageVisibility(
@@ -433,7 +446,7 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
             stands(R_LINK, { giving_list_empty: true }),
           ]),
         ),
-        { tenantId: TENANT, locale: "en" },
+        { tenantId: TENANT, siteId: WEBSITE, locale: "en" },
       ),
     ).resolves.toEqual(
       new Map([
@@ -444,7 +457,7 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
     await expect(
       readLivePageVisibility(
         clientOf(store({ site_release_heads: { message: "refused" } })),
-        { tenantId: TENANT, locale: "en" },
+        { tenantId: TENANT, siteId: WEBSITE, locale: "en" },
       ),
     ).resolves.toBeNull();
 
@@ -455,12 +468,16 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
     );
 
     await expect(
-      readLivePageVisibility(cut, { tenantId: TENANT, locale: "en" }),
+      readLivePageVisibility(cut, {
+        tenantId: TENANT,
+        siteId: WEBSITE,
+        locale: "en",
+      }),
     ).resolves.toBeNull();
   });
 
   it("AL-2671 FR-168: names every withdrawn page of one organization, and nothing when it cannot read them all", async () => {
-    const input = { tenantId: TENANT, locale: "en" };
+    const input = { tenantId: TENANT, siteId: WEBSITE, locale: "en" };
 
     await expect(
       readWithdrawnPageIds(clientOf(store()), input),
@@ -495,6 +512,7 @@ describe("ISM-03: a page's publication state comes from its Core release head, n
 
     const named = await readWithdrawnPageIds(clientOf(tables), {
       tenantId: TENANT,
+      siteId: WEBSITE,
       locale: "en",
     });
 

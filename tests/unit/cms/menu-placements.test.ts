@@ -53,7 +53,10 @@ const ports = { find: vi.fn<Ports["find"]>(), live: vi.fn<Ports["live"]>() };
 async function read(
   params: Record<string, string> = {},
   user:
-    | (Omit<typeof staff, "staffRole"> & { staffRole: string | null })
+    | (Omit<typeof staff, "staffRole"> & {
+        staffRole: string | null;
+        siteId?: string | null;
+      })
     | null = staff,
 ) {
   const payload = new BasePayload();
@@ -149,6 +152,19 @@ test("requires an editor and allows staff who can edit without publishing", asyn
   expect((await read({}, { ...staff, staffRole: "finance" })).status).toBe(200);
   expect(ports.live).toHaveBeenCalledOnce();
 });
+
+test.each([randomUUID(), null])(
+  "refuses menus of a website that is not selected (case %#) before reading",
+  async (selected) => {
+    const response = await read({}, { ...staff, siteId: selected });
+    expect(response.status).toBe(409);
+    expect(response.headers.get("x-asym-web-studio-refusal")).toBe(
+      "site_mismatch",
+    );
+    expect(ports.find).not.toHaveBeenCalled();
+    expect(ports.live).not.toHaveBeenCalled();
+  },
+);
 
 test("keeps a failed live read distinct from an absent link", async () => {
   ports.live.mockResolvedValue(null);

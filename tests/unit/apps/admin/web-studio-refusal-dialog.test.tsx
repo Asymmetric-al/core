@@ -162,6 +162,92 @@ test("opens one dialog with a Reload action when a call is refused, and leaves t
   expect(reload).toHaveBeenCalledOnce();
 });
 
+function changedWebsite() {
+  return Response.json(
+    { message: "Reload the page to continue." },
+    {
+      status: 409,
+      headers: { "x-asym-web-studio-refusal": "site_mismatch" },
+    },
+  );
+}
+
+function submitMenu() {
+  return window.fetch("/web-studio/api/navigation", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ label: "Main" }),
+  });
+}
+
+test("a refusal during an unanswered create never offers to discard the request by reloading", async () => {
+  openDocument();
+  const delivery = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<boolean>();
+
+  underlyingFetch.mockImplementationOnce(() => {
+    started.resolve(true);
+
+    return delivery.promise;
+  });
+
+  let pending: Promise<Response> | undefined;
+
+  await act(async () => {
+    pending = submitMenu();
+    await started.promise;
+  });
+
+  try {
+    underlyingFetch.mockResolvedValueOnce(changedWebsite());
+    await act(async () => {
+      await window.fetch("/web-studio/api/pages?limit=10");
+    });
+
+    expect(screen.getByRole("alertdialog").textContent).toContain(
+      "Keep this form open",
+    );
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Keep form open" }));
+  } finally {
+    underlyingFetch.mockResolvedValueOnce(changedWebsite());
+    await act(async () => {
+      delivery.reject(new Error("Lost reply"));
+      await pending;
+    });
+  }
+
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("a kept create waits for an explicit retry before asking again", async () => {
+  openDocument();
+  underlyingFetch
+    .mockRejectedValueOnce(new Error("Lost reply"))
+    .mockResolvedValueOnce(changedWebsite());
+  await act(async () => {
+    await submitMenu();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Keep form open" }));
+  underlyingFetch.mockResolvedValueOnce(changedWebsite());
+  await act(async () => {
+    await window.fetch("/web-studio/api/pages?limit=10");
+  });
+
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  underlyingFetch.mockResolvedValueOnce(changedWebsite());
+  await act(async () => {
+    await submitMenu();
+  });
+
+  expect(screen.getByRole("alertdialog").textContent).toContain(
+    "original website",
+  );
+  expect(screen.getByRole("button", { name: "Keep form open" })).toBeTruthy();
+});
+
 async function dismissFirstRefusal() {
   openDocument();
   await save();

@@ -30,9 +30,13 @@ import { z } from "zod";
 import { isCallable, isJsonBodyRecord, isString } from "../../lib/value-guards";
 import {
   canPublishWebStudio,
+  outsideWebsite,
   readPublishingActor,
 } from "./access/tenant-context";
-import { markWebStudioRefusal } from "./auth/web-studio-refusal";
+import {
+  markWebStudioRefusal,
+  webStudioRefusalResponse,
+} from "./auth/web-studio-refusal";
 import { addressEndpoints } from "./address-endpoints";
 import {
   ParentPageRequiredError,
@@ -521,6 +525,10 @@ function resultHandler(open: typeof openCoreSession): Endpoint["handler"] {
       return body.response;
     }
 
+    if (outsideWebsite(actor, body.value.siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     const session = await openSession(req, open);
 
     try {
@@ -637,6 +645,10 @@ function publishHandler({
 
     const { siteId, page, navigation, reach } = body.value;
     const locale = body.value.locale || "en";
+
+    if (outsideWebsite(actor, siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
 
     if (!page && !navigation) {
       return json(
@@ -1009,6 +1021,10 @@ function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
       return body.response;
     }
 
+    if (outsideWebsite(actor, body.value.siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     if (normalizesToNothing(body.value.reason)) {
       return json(
         { error: "A reason is required to withdraw a published document." },
@@ -1343,6 +1359,11 @@ function headsHandler({
 
     const docId = docIdRaw.toLowerCase();
     const siteId = siteIdRaw.toLowerCase();
+
+    if (outsideWebsite(actor, siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     const session = await open(req);
 
     if (!session) {
@@ -1631,6 +1652,11 @@ function pageBranchHandler({
     }
 
     const { siteId, docId } = parsed.data;
+
+    if (outsideWebsite(actor, siteId)) {
+      return webStudioRefusalResponse("site_mismatch");
+    }
+
     const session = await openSession(req, open);
 
     try {
@@ -1752,7 +1778,13 @@ export function createPublishEndpoints(ports: typeof publishPorts) {
           throw new Forbidden(req.t);
         }
 
-        return session;
+        return {
+          ...session,
+          refuseWebsite: (siteId: string) =>
+            outsideWebsite(actor, siteId)
+              ? webStudioRefusalResponse("site_mismatch")
+              : null,
+        };
       },
       json,
       mapRpcError,

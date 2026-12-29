@@ -133,6 +133,7 @@ export interface DocumentScope {
    */
   readonly addressPrefix: string;
   readonly generation?: number;
+  readonly webStudioSiteId?: string;
   readonly sessionSignal?: string | null;
   readonly isTenantAdmin?: boolean;
 }
@@ -425,7 +426,8 @@ function sameScope(a: DocumentScope, b: DocumentScope): boolean {
     a.tenantId === b.tenantId &&
     a.assignmentId === b.assignmentId &&
     a.addressPrefix === b.addressPrefix &&
-    a.generation === b.generation
+    a.generation === b.generation &&
+    a.webStudioSiteId === b.webStudioSiteId
   );
 }
 

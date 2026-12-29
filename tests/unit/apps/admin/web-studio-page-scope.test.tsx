@@ -14,7 +14,10 @@ import {
 } from "vitest";
 
 import { WebStudioPageScope } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
-import { WEB_STUDIO_SEGMENT } from "../../../../packages/auth/web-studio";
+import {
+  WEB_STUDIO_SEGMENT,
+  WEB_STUDIO_TENANT_COOKIE,
+} from "../../../../packages/auth/web-studio";
 import { DocumentScopeProvider } from "../../../../packages/database/document-scope";
 
 /**
@@ -31,7 +34,13 @@ import { DocumentScopeProvider } from "../../../../packages/database/document-sc
  * resolves only when Vitest transforms for the server.
  */
 
+const WEBSITE = "00000000-0000-4000-8000-0000000000ee";
+
+const SIBLING = "00000000-0000-4000-8000-0000000000ef";
+const LINKED_DOC = "00000000-0000-4000-8000-000000000007";
+
 const SCOPE_B = {
+  webStudioSiteId: WEBSITE,
   userId: "00000000-0000-4000-8000-0000000000c1",
   tenantId: "00000000-0000-0000-0000-000000000002",
   assignmentId: "00000000-0000-4000-8000-0000000000b1",
@@ -45,6 +54,8 @@ const state = vi.hoisted(() => ({
   studioAvailable: true,
   order: new Array<string>(),
   metadata: 0,
+  selection: "",
+  linked: vi.fn<(query: unknown) => { docs: object[] }>(),
 }));
 
 const session = JSON.stringify({
@@ -60,7 +71,10 @@ vi.mock("next/server", () => ({ connection: async () => undefined }));
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Provide the catch-all document pathname to the draft render outside the Next request store.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
-    get: () => undefined,
+    get: (key: string) =>
+      key === WEB_STUDIO_TENANT_COOKIE && state.selection
+        ? { value: state.selection }
+        : undefined,
     getAll: () =>
       state.signedIn
         ? [{ name: "__Host-sb-example-auth-token", value: session }]
@@ -68,6 +82,7 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () =>
     new Headers({
+      "x-forwarded-proto": "https",
       "x-asym-pathname":
         "/web-studio/collections/pages/00000000-0000-4000-8000-000000000007",
       cookie: state.signedIn
@@ -143,8 +158,16 @@ vi.mock(
     ...(await original<
       typeof import("../../../../apps/admin/node_modules/payload/dist/index.js")
     >()),
-    getPayload: async ({ config }: Parameters<BasePayload["init"]>[0]) => {
-      state.order.push("payload");
+    getPayload: async ({
+      config,
+      importMap,
+    }: Parameters<BasePayload["init"]>[0]) => {
+      assert.equal(state.order[0], "gate");
+
+      if (importMap) {
+        state.order.push("payload");
+      }
+
       const payload = new BasePayload();
       payload.config = await config;
 
@@ -156,16 +179,40 @@ vi.mock(
       payload.authStrategies = principal.auth.strategies;
 
       return Object.assign(payload, {
-        find: async () => ({ docs: [{ id: SCOPE_B.userId, email: null }] }),
-        findByID: async () => ({
-          id: "00000000-0000-4000-8000-000000000007",
-          _status: "draft",
-          title: "Draft preview title",
-          tenant: SCOPE_B.tenantId,
-          layout: [],
-          content: null,
-          summary: null,
-        }),
+        find: async (query: { collection: string }) => {
+          const { collection } = query;
+
+          if (["pages", "forms", "navigation"].includes(collection)) {
+            return state.linked(query);
+          }
+
+          if (collection === "site-presentations") {
+            assert.equal(state.order[0], "gate");
+
+            return {
+              docs: [WEBSITE, SIBLING].map((id) => ({
+                id,
+                createdAt: "2026-01-01",
+              })),
+            };
+          }
+
+          return { docs: [{ id: SCOPE_B.userId, email: null }] };
+        },
+        findByID: async () => {
+          state.order.push("payload");
+
+          return {
+            id: "00000000-0000-4000-8000-000000000007",
+            _status: "draft",
+            title: "Draft preview title",
+            tenant: SCOPE_B.tenantId,
+            layout: [],
+            content: null,
+            summary: null,
+            site: WEBSITE,
+          };
+        },
       });
     },
   }),
@@ -184,8 +231,11 @@ beforeEach(() => {
   state.studioAvailable = true;
   state.order = [];
   state.metadata = 0;
+  state.selection = "";
+  state.linked.mockReset();
   state.userReads = 0;
   vi.stubEnv("E2E_AUTH_BYPASS", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
   vi.stubGlobal(
@@ -200,6 +250,22 @@ beforeEach(() => {
 
         const operation = `${req.method} ${req.url}`;
 
+        if (
+          operation.startsWith(
+            "GET https://example.supabase.co/rest/v1/site_release_heads?",
+          )
+        ) {
+          const { searchParams } = new URL(req.url);
+          assert.equal(searchParams.get("tenant_id"), `eq.${SCOPE_B.tenantId}`);
+          assert.equal(searchParams.get("doc_kind"), "eq.page");
+          assert.equal(
+            searchParams.get("doc_id"),
+            "in.(00000000-0000-4000-8000-000000000007)",
+          );
+
+          return Response.json([]);
+        }
+
         switch (operation) {
           case "GET https://example.supabase.co/auth/v1/user": {
             state.userReads += 1;
@@ -207,7 +273,7 @@ beforeEach(() => {
             if (state.userReads === 1) {
               state.order.push("gate");
             } else {
-              assert.deepEqual(state.order, ["gate", "payload"]);
+              assert.equal(state.order[0], "gate");
 
               if (!state.studioAvailable) {
                 return Response.json(
@@ -218,6 +284,15 @@ beforeEach(() => {
             }
 
             return Response.json({ id: SCOPE_B.userId });
+          }
+
+          case "POST https://example.supabase.co/rest/v1/rpc/web_studio_active_sites": {
+            return Response.json([
+              { id: WEBSITE, host: "bravo.example.org" },
+              ...(state.selection
+                ? [{ id: SIBLING, host: "other.example.org" }]
+                : []),
+            ]);
           }
 
           case "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments": {
@@ -628,4 +703,113 @@ describe("Studio list filters", () => {
     const other = { ...call, name: "form-state" };
     expect(studioListArguments(other)).toBe(other);
   });
+});
+
+describe("a link that the editor could not open on this website", () => {
+  beforeEach(async () => {
+    state.signedIn = true;
+
+    const { webStudioTenantCookie } =
+      await import("../../../../apps/admin/src/cms/web-studio-tenant-cookie");
+
+    state.selection = (
+      await webStudioTenantCookie({
+        tenantId: SCOPE_B.tenantId,
+        assignmentId: SCOPE_B.assignmentId,
+        siteId: WEBSITE,
+      })
+    ).value;
+  });
+
+  async function visit(slug: string, notFound: string | string[]) {
+    const result = await CatchAllPage({
+      params: Promise.resolve({ segments: ["collections", slug] }),
+      searchParams: Promise.resolve({ notFound }),
+    });
+
+    if (!isValidElement<Parameters<typeof WebStudioPageScope>[0]>(result)) {
+      throw new Error("Expected a scoped response");
+    }
+
+    expect(result.type).toBe(WebStudioPageScope);
+    expect(result.props.scope).toEqual(SCOPE_B);
+
+    return await result.props.children;
+  }
+
+  it.each(["pages", "navigation", "forms"])(
+    "offers an explicit switch for a %s link on another eligible website",
+    async (slug) => {
+      state.linked.mockReturnValue({
+        docs: [
+          {
+            id: LINKED_DOC,
+            site: SIBLING,
+            tenant: SCOPE_B.tenantId,
+            title: "Private title",
+          },
+        ],
+      });
+
+      const screen = await visit(slug, LINKED_DOC);
+      expect(state.linked).toHaveBeenCalledOnce();
+      expect(state.linked.mock.calls[0]?.[0]).toMatchObject({
+        collection: slug,
+        overrideAccess: false,
+        limit: 1,
+        depth: 0,
+        draft: slug === "pages",
+        user: {
+          id: SCOPE_B.userId,
+          assignmentId: SCOPE_B.assignmentId,
+        },
+        where: {
+          and: [
+            { id: { equals: LINKED_DOC }, site: { in: [SIBLING] } },
+            { tenant: { equals: SCOPE_B.tenantId } },
+          ],
+        },
+        select: { site: true, tenant: true },
+      });
+
+      expect(state.order).toEqual(["gate"]);
+      expect(screen).toMatchObject({
+        props: {
+          website: { id: SIBLING, label: "other.example.org" },
+          collection: slug,
+          documentId: LINKED_DOC,
+        },
+      });
+      expect(JSON.stringify(screen)).not.toContain("Private title");
+    },
+  );
+
+  it.each(
+    [
+      [],
+      [{ id: LINKED_DOC, site: SIBLING, tenant: "elsewhere" }],
+      [{ id: LINKED_DOC, site: "inactive", tenant: SCOPE_B.tenantId }],
+      [{ id: LINKED_DOC, site: WEBSITE, tenant: SCOPE_B.tenantId }],
+      [{ id: "different", site: SIBLING, tenant: SCOPE_B.tenantId }],
+    ].map((docs) => ({ docs })),
+  )("keeps the normal missing-document answer for $docs", async ({ docs }) => {
+    state.linked.mockReturnValue({ docs });
+
+    expect(renderToStaticMarkup(await visit("pages", LINKED_DOC))).toContain(
+      "Payload view",
+    );
+    expect(state.linked).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    { slug: "pages", value: "create" },
+    { slug: "navigation", value: [LINKED_DOC, LINKED_DOC] },
+    { slug: "media", value: LINKED_DOC },
+  ])(
+    "does not seek another website for $slug with $value",
+    async ({ slug, value }) => {
+      await visit(slug, value);
+      expect(state.linked).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -17,6 +17,7 @@ import {
 } from "@asym/ui/components/shadcn/alert-dialog";
 import { Button } from "@asym/ui/components/shadcn/button";
 
+import { useUnconfirmedCreate } from "./web-studio-document-create";
 import {
   dismissWebStudioRefusal,
   useWebStudioRefusalNotice,
@@ -30,7 +31,15 @@ import type { WebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
 const TITLES: Record<WebStudioRefusal, string> = {
   no_session: "Your session has ended",
   no_selection: "Choose an organization first",
+  site_mismatch: "This page belongs to another website",
   scope_mismatch: "This page belongs to another organization",
+};
+
+const RECOVERY: Record<WebStudioRefusal, string> = {
+  no_session: "Sign in again as the same person in another tab.",
+  no_selection: "Choose the original organization and website in another tab.",
+  scope_mismatch: "Switch back to the original organization in another tab.",
+  site_mismatch: "Switch back to the original website in another tab.",
 };
 
 /**
@@ -59,17 +68,10 @@ function WebStudioStaleNotice({ refusal }: { refusal: WebStudioRefusal }) {
   );
 }
 
-/**
- * Asks the person to reload once a Web Studio REST call is refused (AL-2675,
- * council C2), on any screen, including those where Payload shows no error
- * of its own, such as a bulk action. It opens once per document; "Not now"
- * keeps the page so the person can copy what they typed, and nothing was
- * saved. Reloading takes them to sign-in, the chooser or the organization
- * now chosen, as the proxy decides.
- */
 export function WebStudioRefusalDialog() {
   const refusal = useWebStudioRefusalNotice();
   const stale = useWebStudioStaleRefusal();
+  const unconfirmed = useUnconfirmedCreate();
 
   if (stale !== null) {
     return <WebStudioStaleNotice refusal={stale} />;
@@ -84,7 +86,7 @@ export function WebStudioRefusalDialog() {
       open
       onOpenChange={(open) => {
         if (!open) {
-          dismissWebStudioRefusal();
+          dismissWebStudioRefusal(unconfirmed);
         }
       }}
     >
@@ -92,14 +94,22 @@ export function WebStudioRefusalDialog() {
         <AlertDialogHeader>
           <AlertDialogTitle>{TITLES[refusal]}</AlertDialogTitle>
           <AlertDialogDescription>
-            {WEB_STUDIO_REFUSAL_MESSAGES[refusal]}
+            {unconfirmed
+              ? `Keep this form open. ${RECOVERY[refusal]} Then try again here. You won't get a second one.`
+              : WEB_STUDIO_REFUSAL_MESSAGES[refusal]}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Not now</AlertDialogCancel>
-          <AlertDialogAction onClick={() => reloadWebStudioDocument()}>
-            Reload
-          </AlertDialogAction>
+          {unconfirmed ? (
+            <AlertDialogCancel>Keep form open</AlertDialogCancel>
+          ) : (
+            <>
+              <AlertDialogCancel>Not now</AlertDialogCancel>
+              <AlertDialogAction onClick={() => reloadWebStudioDocument()}>
+                Reload
+              </AlertDialogAction>
+            </>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

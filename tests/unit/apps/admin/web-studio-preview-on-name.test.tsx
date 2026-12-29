@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { NextRequest } from "next/server";
 import {
   BasePayload,
@@ -51,8 +53,31 @@ vi.mock("next/server", async (original) => ({
 
 const unexpected: unknown[] = [];
 
+const WEBSITE = "00000000-0000-4000-8000-0000000000ee";
+
+const OTHER = "00000000-0000-4000-8000-0000000000ff";
+const DOCUMENT = "00000000-0000-4000-8000-000000000123";
+let linkedTenant: string | undefined;
+
 const payloadStore = {
-  find: vi.fn(async () => ({ docs: [] })),
+  find: vi.fn(async ({ collection }: { collection: string }) => {
+    if (collection === "site-presentations") {
+      const docs = [{ id: WEBSITE, createdAt: "2026-01-01" }];
+
+      if (linkedTenant) {
+        docs.push({ id: OTHER, createdAt: "2026-01-02" });
+      }
+
+      return { docs };
+    }
+
+    return {
+      docs:
+        collection === "pages" && linkedTenant
+          ? [{ id: DOCUMENT, site: OTHER, tenant: linkedTenant }]
+          : [],
+    };
+  }),
   create: vi.fn(async (options: { data: object }) => ({
     id: 5,
     ...options.data,
@@ -117,6 +142,7 @@ async function signedInAs(
   userId: string,
   rows: ReturnType<typeof row>[],
   selected: ReturnType<typeof row>,
+  siteId?: string,
 ) {
   state.userId = userId;
   state.rows = rows;
@@ -125,7 +151,7 @@ async function signedInAs(
   state.assignmentReads = 0;
 
   const cookie = await signWebStudioSelection(
-    { tenantId: selected.tenant_id, assignmentId: selected.id },
+    { tenantId: selected.tenant_id, assignmentId: selected.id, siteId },
     SECRET,
   );
 
@@ -140,12 +166,14 @@ async function signedInAs(
 
   state.headers = new Headers({
     cookie: `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${cookie}; __Host-sb-example-auth-token=base64-${session}`,
+    "x-forwarded-proto": "https",
     "x-asym-name-tenant": TA,
     "x-asym-name-generation": "7",
   });
 }
 
 beforeEach(() => {
+  linkedTenant = undefined;
   installDraftStore();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
@@ -163,6 +191,19 @@ beforeEach(() => {
 
         const operation = `${method} ${url}`;
 
+        if (
+          operation.startsWith(
+            "GET https://example.supabase.co/rest/v1/site_release_heads?",
+          )
+        ) {
+          const { searchParams } = new URL(url);
+          assert.equal(searchParams.get("tenant_id"), `eq.${TA}`);
+          assert.equal(searchParams.get("doc_kind"), "eq.page");
+          assert.equal(searchParams.get("doc_id"), "in.(page-1)");
+
+          return Response.json([]);
+        }
+
         switch (operation) {
           case "GET https://example.supabase.co/auth/v1/user": {
             state.userReads += 1;
@@ -171,6 +212,16 @@ beforeEach(() => {
               id: state.userId,
               email: "staff@example.org",
             });
+          }
+
+          case "POST https://example.supabase.co/rest/v1/rpc/web_studio_active_sites": {
+            const sites = [{ id: WEBSITE, host: "alpha.example.org" }];
+
+            if (linkedTenant) {
+              sites.push({ id: OTHER, host: "other.example.org" });
+            }
+
+            return Response.json(sites);
           }
 
           case "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments": {
@@ -208,6 +259,7 @@ beforeEach(() => {
             id: DRAFT_PAGE,
             tenant: TA,
             title: "Draft of the year",
+            site: WEBSITE,
             _status: "draft",
           }
         : null,
@@ -222,18 +274,77 @@ afterEach(() => {
   assert.deepEqual(unexpected.splice(0), []);
 });
 
-async function renderPreview() {
+async function previewResponse(id: string) {
   vi.resetModules();
 
   const { default: PreviewPage } =
     await import("../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page");
 
-  return render(
-    await PreviewPage({
-      params: Promise.resolve({ collection: "pages", id: DRAFT_PAGE }),
-    }),
-  );
+  return await PreviewPage({
+    params: Promise.resolve({ collection: "pages", id }),
+  });
 }
+
+async function renderPreview() {
+  return render(await previewResponse(DRAFT_PAGE));
+}
+
+describe("a preview on another website", () => {
+  beforeEach(async () => {
+    linkedTenant = TA;
+    state.findByID.mockResolvedValue(null);
+    await signedInAs(P, [P_DEV], P_DEV, WEBSITE);
+  });
+
+  it("offers the website switch and keeps the preview destination", async () => {
+    await expect(previewResponse(DOCUMENT)).resolves.toMatchObject({
+      props: {
+        children: {
+          props: {
+            tenantId: TA,
+            assignmentId: P_DEV.id,
+            website: { id: OTHER, label: "other.example.org" },
+            documentId: DOCUMENT,
+            collection: "pages",
+            preview: true,
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps a document outside the organization indistinguishable from a missing one", async () => {
+    linkedTenant = TB;
+    await expect(previewResponse(DOCUMENT)).rejects.toMatchObject({
+      digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    });
+  });
+
+  it.each(["preview", "collections"])(
+    "redirects to the %s link within the website switch action",
+    async (area) => {
+      vi.resetModules();
+      state.headers.set("next-action", "switch");
+
+      const { openLinkedWebsite } =
+        await import("../../../../apps/admin/app/(auth)/web-studio/organization/actions");
+
+      const next = `/web-studio/${area}/pages/${DOCUMENT}`;
+      const data = new FormData();
+      data.set("tenant", TA);
+      data.set("assignment", P_DEV.id);
+      data.set("website", OTHER);
+      data.set("next", next);
+
+      const redirect = await openLinkedWebsite(data).catch(
+        (error: unknown) => error,
+      );
+
+      assert(isRedirectError(redirect));
+      expect(getURLFromRedirectError(redirect)).toBe(next);
+    },
+  );
+});
 
 function actedAs() {
   expect(state.userReads).toBe(2);

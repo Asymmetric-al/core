@@ -85,9 +85,9 @@ describe.skipIf(!ADMIN_URL)(
       mediaB = await s.media(B);
       pageB = await s.page(B, siteB.id);
       navA = await s.navigation(A, siteA.id);
-      ana = await s.person(A);
-      ben = await s.person(A);
-      eve = await s.person(B);
+      ana = { ...(await s.person(A)), selectedWebsite: siteA.id };
+      ben = { ...(await s.person(A)), selectedWebsite: siteA.id };
+      eve = { ...(await s.person(B)), selectedWebsite: siteB.id };
       anasPage = await createPage(ana, siteA, "Ana's page");
       bensPage = await createPage(ben, siteA, "Ben's page");
     }, 180_000);
@@ -196,16 +196,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("filters", () => {
-      const samplePages = async (title: string) => {
-        const site = await s.site(A);
-
-        return {
-          title,
-          match: await createPage(ana, site, title),
-          sameTitle: await createPage(ana, site, title),
-          sameList: await createPage(ana, site, "Listed"),
-        };
-      };
+      const samplePages = async (title: string) => ({
+        title,
+        match: await createPage(ana, siteA, title),
+        sameTitle: await createPage(ana, siteA, title),
+        sameList: await createPage(ana, siteA, "Listed"),
+      });
 
       type SamplePages = Awaited<ReturnType<typeof samplePages>>;
 
@@ -433,6 +429,81 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await expect(label(ana)).resolves.toContain(`${ana.id}@`);
+      });
+
+      it("keeps the raw activity response and a reset on the selected website", async () => {
+        const tenant = randomUUID();
+        const user = await s.person(tenant);
+        const first = await s.site(tenant);
+        const second = await s.site(tenant);
+        const root = `${API}/payload-preferences`;
+        const keys = ["pinned-documents", "recently-viewed"];
+        const firstItem = randomUUID();
+        const secondItem = randomUUID();
+
+        for (const [selectedWebsite, id] of [
+          [first.id, firstItem],
+          [second.id, secondItem],
+        ] as const) {
+          for (const key of keys) {
+            const written = await s.restAs(
+              user,
+              "POST",
+              `${root}/${key}`,
+              { value: { items: [{ collectionSlug: "pages", id }] } },
+              { selectedWebsite },
+            );
+
+            expect(written.status).toBe(200);
+          }
+        }
+
+        const list = (selectedWebsite: string) =>
+          s.providerRestAs(
+            user,
+            "GET",
+            `${root}?limit=100&depth=0`,
+            undefined,
+            { selectedWebsite },
+          );
+
+        for (const [selectedWebsite, wanted, absent] of [
+          [first.id, firstItem, secondItem],
+          [second.id, secondItem, firstItem],
+        ] as const) {
+          const answer = await list(selectedWebsite);
+          expect(answer.status).toBe(200);
+          expect(answer.json?.totalDocs).toBe(2);
+          expect(JSON.stringify(answer.json)).toContain(wanted);
+          expect(JSON.stringify(answer.json)).not.toContain(absent);
+        }
+
+        const reset = await s.restAs(
+          user,
+          "DELETE",
+          `${root}?where[key][exists]=true`,
+          undefined,
+          { selectedWebsite: first.id },
+        );
+
+        expect(reset.status).toBe(200);
+        expect((await list(first.id)).json?.totalDocs).toBe(0);
+        expect((await list(second.id)).json?.totalDocs).toBe(2);
+
+        for (const key of keys) {
+          const remaining = await s.restAs(
+            user,
+            "GET",
+            `${root}/${key}`,
+            undefined,
+            { selectedWebsite: second.id },
+          );
+
+          expect(JSON.stringify(remaining.json?.value)).toContain(secondItem);
+          await s.providerRestAs(user, "DELETE", `${root}/${key}`, undefined, {
+            selectedWebsite: second.id,
+          });
+        }
       });
 
       it("preferences belong to one person, and stored editor notes to nobody", async () => {

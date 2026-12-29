@@ -140,13 +140,14 @@ export async function readReleaseStandings(
 
 export async function readLivePageVisibility(
   client: PublishReadClient,
-  input: { tenantId: string; locale: string },
+  input: { tenantId: string; siteId: string; locale: string },
 ): Promise<Map<string, PageVisibility> | null> {
   const heads = await client
     .from("site_release_heads")
     .select("doc_id, release_id", { count: "exact" })
     .eq("tenant_id", input.tenantId)
     .eq("doc_kind", "page")
+    .eq("site_id", input.siteId)
     .eq("locale", input.locale)
     .eq("status", "live");
 
@@ -179,11 +180,12 @@ const safetyWithdrawals = z.array(
 
 export async function readSafetyWithdrawals(
   client: PublishReadClient,
-  input: { locale: string },
+  input: { siteId: string; locale: string },
 ) {
   const rows = await readAllPages((from, to) =>
     client
       .rpc("site_pages_withdrawn_for_safety")
+      .eq("site_id", input.siteId)
       .eq("locale", input.locale)
       .order("withdrawn_at", { ascending: false })
       .order("doc_id")
@@ -196,7 +198,7 @@ export async function readSafetyWithdrawals(
 
 export async function readWithdrawnPageIds(
   client: PublishReadClient,
-  input: { tenantId: string; locale: string },
+  input: { tenantId: string; siteId: string; locale: string },
 ): Promise<string[] | null> {
   const heads = await readAllPages((from, to) =>
     client
@@ -204,6 +206,7 @@ export async function readWithdrawnPageIds(
       .select("doc_id")
       .eq("tenant_id", input.tenantId)
       .eq("doc_kind", "page")
+      .eq("site_id", input.siteId)
       .eq("locale", input.locale)
       .eq("status", "withdrawn")
       .order("id")

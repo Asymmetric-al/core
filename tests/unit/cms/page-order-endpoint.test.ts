@@ -52,7 +52,9 @@ async function makeReq(
     parentPage?: string | null;
     pages: { id: string; position: number | null }[];
   },
-  user: ReturnType<typeof makeUser> | null = makeUser(),
+  user:
+    | (ReturnType<typeof makeUser> & { siteId?: string | null })
+    | null = makeUser(),
 ) {
   const payload = new BasePayload();
   payload.config = config;
@@ -153,6 +155,32 @@ describe("createPageOrderEndpoint", () => {
     expect(response.status).toBe(409);
     expect(writeOrders).toHaveBeenCalledOnce();
   });
+
+  it.each([OTHER_SITE_ID, null])(
+    "refuses an order for a website that is not selected (%s) before reading pages",
+    async (siteId) => {
+      const find = vi.fn(async () => []);
+      const writeOrders = vi.fn<typeof writeSitePageOrders>();
+      const endpoint = createPageOrderEndpoint({ find, writeOrders });
+
+      const { req } = await makeReq(
+        {
+          siteId: SITE_ID,
+          parentPage: null,
+          pages: [{ id: CHILD_A, position: null }],
+        },
+        { ...makeUser(), siteId },
+      );
+
+      const response = await endpoint.handler(req);
+      expect(response.status).toBe(409);
+      expect(response.headers.get("x-asym-web-studio-refusal")).toBe(
+        "site_mismatch",
+      );
+      expect(find).not.toHaveBeenCalled();
+      expect(writeOrders).not.toHaveBeenCalled();
+    },
+  );
 
   it("refuses pages belonging to another website even when the parent matches", async () => {
     const find = vi.fn(async () => [

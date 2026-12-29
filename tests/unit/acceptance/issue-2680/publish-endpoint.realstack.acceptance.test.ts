@@ -1190,6 +1190,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
     describe("AL-1355: links to a repaired or replaced address", () => {
       const ask = async (
+        selectedWebsite: string,
         method: "GET" | "POST",
         command: string,
         body?: JsonBodyObject,
@@ -1200,7 +1201,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           method,
           `/web-studio/api/web-studio/${command}`,
           body,
-          { extraCookie: "sb-test-user=pub-a" },
+          { selectedWebsite, extraCookie: "sb-test-user=pub-a" },
         );
 
         expect(answer.status, JSON.stringify(answer.json)).toBe(status);
@@ -1258,6 +1259,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           } = {},
         ) =>
           await ask(
+            siteId,
             "POST",
             "publish",
             {
@@ -1311,7 +1313,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           publish,
           publishPage,
           withdrawTo: async (page: { id: string }, target?: { id: string }) =>
-            await ask("POST", "withdraw", {
+            await ask(siteId, "POST", "withdraw", {
               siteId,
               docKind: "page",
               docId: page.id,
@@ -1324,7 +1326,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             target: { id: string },
             revision: string | null = null,
           ) =>
-            await ask("POST", "repair-address", {
+            await ask(siteId, "POST", "repair-address", {
               siteId,
               path,
               targetReleaseId: await liveRelease(target.id),
@@ -1343,6 +1345,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             docKind: "page" | "navigation" = "page",
           ) =>
             await ask(
+              siteId,
               "GET",
               `heads?docKind=${docKind}&docId=${doc.id}&siteId=${siteId}`,
             ),
@@ -1428,6 +1431,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         });
 
         const review = await ask(
+          site.siteId,
           "GET",
           `page-branch?siteId=${site.siteId}&docId=${parent.id}`,
         );

@@ -24,6 +24,8 @@ import type { Metadata } from "next";
 import type { PayloadRequest } from "payload";
 
 import { PreviewDocument } from "./PreviewDocument";
+import { LinkedWebsite } from "../../../../../(auth)/web-studio/organization/linked-website";
+import { findLinkedWebsite } from "@/src/cms/website-directory";
 import { actorFind, actorPreviewPage } from "@/src/cms/ports/actor-port";
 import { getPayloadClient } from "@/src/cms/get-payload";
 import { resolvePageTrail } from "@/src/cms/page-address";
@@ -268,6 +270,25 @@ export default async function WebStudioAuthenticatedPreviewPage({
   const doc = await actorPreviewPage(authedReq, id);
 
   if (!doc) {
+    const linked = await findLinkedWebsite(
+      access.otherWebsites,
+      collection,
+      id,
+    );
+
+    if (linked) {
+      return (
+        <WebStudioPageScope scope={access.scope}>
+          <LinkedWebsite
+            {...linked}
+            tenantId={access.scope.tenantId}
+            assignmentId={access.scope.assignmentId}
+            preview
+          />
+        </WebStudioPageScope>
+      );
+    }
+
     notFound();
   }
 
