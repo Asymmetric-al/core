@@ -1,6 +1,7 @@
-import { workerSchema } from "@asym/api/admin/workers/envelopes";
 import { supportAssociationEndReasonSchema } from "@asym/api/field-accounts/answer";
 import { z } from "zod";
+
+import { workerSchema } from "@/features/mission-control/workers/workers-api";
 
 const PASSED = "Choose a time that hasn’t passed.";
 
