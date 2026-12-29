@@ -1945,9 +1945,10 @@ for (const width of [1280, 768, 320]) {
     await page.keyboard.press("Control+a");
     await page.keyboard.type("ana@example.org");
     await page.keyboard.press("Enter");
-    await expect(
-      page.getByRole("gridcell", { name: "ana@example.org" }),
-    ).toBeFocused();
+    const savedCell = page.getByRole("gridcell", { name: "ana@example.org" });
+    await expect(savedCell).toBeFocused();
+    await expect(savedCell).toBeInViewport({ ratio: 1 });
+    await shot(page, `saved-cell-${width}`);
     await tabTo(page, page.getByRole("textbox", { name: "Find", exact: true }));
     await page.keyboard.type("@b@");
     await tabTo(page, page.getByRole("textbox", { name: "Replace with" }));
