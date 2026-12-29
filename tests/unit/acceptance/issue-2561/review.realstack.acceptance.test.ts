@@ -15,6 +15,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { REVIEW_GROUPS } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import {
   asService,
@@ -136,18 +137,86 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     await Promise.all([db.end(), first.end(), second.end()]);
   });
 
+  const actingAs = (member: Member) => {
+    const { assignmentId, userId } = assignmentOf(member);
+
+    return { p_membership_id: assignmentId, p_actor_user_id: userId };
+  };
+
+  const summariesOf = async (id: string, planRevision: number) => {
+    const world = worlds.at(-1);
+
+    if (world === undefined) {
+      throw new Error("No world is open");
+    }
+
+    const summaries: [string, string[]][] = [];
+
+    for (const group of [null, ...REVIEW_GROUPS]) {
+      const answer = await asServiceWithin(db, "read_import_review_records", {
+        ...actingAs(world.staffOf(world.A)),
+        p_import_id: id,
+        p_plan_revision: planRevision,
+        p_group: group,
+        p_outcome: null,
+      });
+
+      const { records } = z
+        .object({ records: z.array(z.json()) })
+        .parse(dataOf(answer));
+
+      summaries.push([
+        group ?? "every group",
+        records.map((record) => JSON.stringify(record)).toSorted(),
+      ]);
+    }
+
+    return summaries;
+  };
+
   const verify = async (id: string) => {
     const { rows } = await db.query(
       `select c.people = tenant_guard.count_writable_import_people(i, '{}') as same,
               c.revision = i.revision as current,
-              c.plan_revision = i.plan_revision as checked
-         from public.imports_migration_imports i
+              c.plan_revision = i.plan_revision as checked,
+              (select array_agg(g.key order by g.key) from jsonb_each(c.groups) as g where g.value = 'null') is not distinct from
+              (select array_agg(m.label order by m.label)
+                 from (select distinct unnest(array[r.planned, '*']) as label
+                         from ${ROWS} r
+                        where (r.tenant_id,r.environment,r.import_id,r.plan_revision) = (i.tenant_id,i.environment,i.id,i.plan_revision)
+                          and r.record_id is not null) as m) as matched
+         from ${IMPORTS} i
          join public.imports_migration_review_counts c on (c.tenant_id,c.environment,c.import_id) = (i.tenant_id,i.environment,i.id)
         where i.id = $1`,
       [id],
     );
 
-    expect(rows).toEqual([{ same: true, current: true, checked: true }]);
+    expect(rows).toEqual([
+      { same: true, current: true, checked: true, matched: true },
+    ]);
+
+    const { rows: plans } = await db.query(
+      `select plan_revision from ${IMPORTS} where id = $1`,
+      [id],
+    );
+
+    const { plan_revision: revision } = z
+      .object({ plan_revision: z.number() })
+      .parse(plans[0]);
+
+    await db.query("begin");
+
+    try {
+      const stored = await summariesOf(id, revision);
+      await db.query(
+        "delete from public.imports_migration_review_counts where import_id = $1",
+        [id],
+      );
+
+      expect(stored).toEqual(await summariesOf(id, revision));
+    } finally {
+      await db.query("rollback");
+    }
   };
 
   describeReview("the shared scenarios", makeWorld, { files: 5, verify });
@@ -270,12 +339,6 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       p_may_wait: true,
       p_left_out_fields: [],
     });
-
-  const actingAs = (member: Member) => {
-    const { assignmentId, userId } = assignmentOf(member);
-
-    return { p_membership_id: assignmentId, p_actor_user_id: userId };
-  };
 
   const decide = (
     member: Member,
