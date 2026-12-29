@@ -1,0 +1,378 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import {
+  DATA_TOOLS_KEYS,
+  keysOfLevel,
+} from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { asServiceWithin } from "../issue-2547/database-world";
+import { dayFromNow } from "../issue-2555/hold-world";
+import {
+  FILE,
+  MATCHES,
+  saved,
+  sendFile,
+  stage,
+  start,
+  startCheck,
+  target,
+  toColumns,
+  turnOn,
+} from "../issue-2557/harness";
+import {
+  confirmedImport,
+  nextEvent,
+  peopleFile,
+} from "../issue-2557/job-scenarios";
+import { addMember, callAs, realWorld } from "../issue-2557/real-world";
+import type { RealWorld } from "../issue-2557/real-world";
+import { migrationBody } from "../issue-2674/harness";
+import { giveImportRights } from "./import-rights";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const prepare = ["imports.prepare"] as const;
+const read = ["imports.prepare", "imports.view"] as const;
+const run = ["imports.run"] as const;
+const legal = ["imports.switch"] as const;
+
+const commands = {
+  start_data_import: prepare,
+  start_data_import_upload: prepare,
+  record_data_import_upload_part: prepare,
+  finish_data_import_upload: prepare,
+  cancel_data_import_upload: prepare,
+  record_data_import_file: prepare,
+  request_data_import_file_read: prepare,
+  confirm_data_import_file_encoding: prepare,
+  read_data_import_header: prepare,
+  read_data_import_first_rows: prepare,
+  record_data_import_columns: prepare,
+  request_data_import_plan: prepare,
+  open_data_import_plan: prepare,
+  stage_data_import_rows: prepare,
+  finish_data_import_plan: prepare,
+  register_imports_source_namespace: prepare,
+  decide_import_review_rows: prepare,
+  read_import_review_rows: prepare,
+  read_import_review_records: prepare,
+  read_import_duplicates: prepare,
+  confirm_data_import: run,
+  end_data_import: run,
+  read_data_import: read,
+  read_data_import_file: read,
+  read_data_import_plan: read,
+  read_data_import_outcomes: read,
+  read_data_import_problems: read,
+  count_data_import_people: read,
+  read_imports_source_namespace: read,
+  list_imports_source_namespaces: read,
+  read_data_imports: ["imports.view"],
+  read_imports_switches: DATA_TOOLS_KEYS,
+  place_import_legal_hold: legal,
+  release_import_legal_hold: legal,
+  list_import_legal_holds: legal,
+} satisfies Record<string, readonly DataToolsKey[]>;
+
+const needed = new Map<string, readonly DataToolsKey[]>(
+  Object.entries(commands),
+);
+
+const jobs = [
+  {
+    subject: "import_file",
+    name: "read_import_file_job",
+    need: "imports.prepare",
+  },
+  {
+    subject: "import_plan",
+    name: "read_import_plan_job",
+    need: "imports.prepare",
+  },
+  { subject: "import", name: "read_import_job", need: "imports.run" },
+] as const;
+
+const holders: { name: string; rights: readonly DataToolsKey[] }[] = [
+  ...DATA_TOOLS_KEYS.map((key) => ({ name: key, rights: [key] })),
+  { name: "View", rights: keysOfLevel("view") },
+  { name: "Manage", rights: keysOfLevel("manage") },
+  { name: "Admin", rights: keysOfLevel("admin") },
+  { name: "imports.commit only", rights: [] },
+];
+
+const catalog = async (db: Client) => {
+  const { rows } = await db.query(`
+    select p.proname as name, p.proargnames as args,
+           has_function_privilege('authenticated',p.oid,'execute') as member,
+           has_function_privilege('anon',p.oid,'execute') as anon,
+           has_function_privilege('service_role',p.oid,'execute') as worker
+      from pg_proc p join pg_proc g on g.proname = p.proname
+     where p.pronamespace = 'public'::regnamespace and g.pronamespace = 'tenant_guard'::regnamespace
+       and p.proname like '%import%'
+       and (p.proargnames && array['p_tenant_id','p_membership_id','p_actor_user_id']::text[] or g.prosrc like '%imports.%')
+       and p.proname not in ('commit_import','issue_import_upload','read_active_import','read_import_batch',
+           'resume_import','reverse_import','start_import_dry_run','create_imported_person','import_bank_statement')
+  `);
+
+  return z
+    .array(
+      z.object({
+        name: z.string(),
+        args: z.array(z.string()),
+        member: z.boolean(),
+        anon: z.boolean(),
+        worker: z.boolean(),
+      }),
+    )
+    .parse(rows);
+};
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job supplies the import rights database",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
+  const db = new Client({ connectionString: ADMIN_URL });
+
+  beforeAll(() => db.connect());
+
+  beforeEach(async () => {
+    await db.query("begin");
+  });
+
+  afterEach(async () => {
+    await db.query("rollback");
+  });
+
+  afterAll(() => db.end());
+
+  it("covers every Data Tools member and delegated command exactly once", async () => {
+    const installed = await catalog(db);
+    expect(installed.map((c) => c.name).sort()).toEqual(
+      Object.keys(commands).sort(),
+    );
+
+    for (const { name, args, ...grants } of installed) {
+      const delegated = args.includes("p_membership_id");
+      expect(grants, name).toEqual({
+        member: !delegated && name !== "list_import_legal_holds",
+        anon: false,
+        worker: delegated,
+      });
+    }
+  });
+
+  it.each(holders)("checks every command for $name", async ({ rights }) => {
+    const world = await realWorld(db);
+    const member = await addMember(db, world.A, { admin: rights.length === 0 });
+    await giveImportRights(db, member.user, member.tenant, rights);
+
+    const input = new Map(
+      Object.entries({
+        p_tenant_id: world.A,
+        p_actor_user_id: member.user,
+        p_membership_id: member.assignment ?? null,
+        p_operation_id: randomUUID(),
+        p_import_id: randomUUID(),
+        p_wish: "cancel",
+        p_left_out_fields: "[]",
+        p_kind: "people_import",
+        p_page: 1,
+        p_page_size: 10,
+        p_needs_attention: false,
+        p_source_system: "sitestacker",
+        p_installation: "Main-01",
+        p_mode: "live",
+        p_review_on: dayFromNow(90),
+        p_reason: "litigation",
+        p_scope: "import",
+        p_hold_id: randomUUID(),
+      }),
+    );
+
+    for (const { name, args } of await catalog(db)) {
+      const values = Object.fromEntries(
+        args.map((key) => [key, input.get(key) ?? null]),
+      );
+
+      const answer = args.includes("p_membership_id")
+        ? await asServiceWithin(db, name, values)
+        : await callAs(db, member, name, values);
+
+      const allowed = rights.some((key) => needed.get(name)?.includes(key));
+      const status = "code" in answer ? answer.code : "answered";
+
+      expect.soft(status, name).toBe(allowed ? "answered" : "42501");
+    }
+  });
+
+  it("does not borrow another ministry's grant, guess between assignments or keep a revoked one", async () => {
+    const world = await realWorld(db);
+    const member = world.staffOf(world.A);
+
+    const ask = (tenant: string, assignment?: string) =>
+      callAs(
+        db,
+        { tenant, user: member.user, assignment },
+        "read_data_import",
+        { p_tenant_id: tenant, p_import_id: randomUUID() },
+      );
+
+    await db.query(
+      `insert into authz.memberships (tenant_id,user_id,role,staff_role) values ($1,$2,'staff','hr'),($3,$2,'staff','hr')`,
+      [world.B, member.user, world.A],
+    );
+    await expect(ask(world.B)).resolves.toMatchObject({ code: "42501" });
+    await expect(ask(world.A)).resolves.toMatchObject({ code: "42501" });
+    await expect(ask(world.A, member.assignment)).resolves.toMatchObject({
+      data: { outcome: "not_found" },
+    });
+    await db.query(
+      "update authz.memberships set is_active=false, revoked_at=now() where id=$1",
+      [member.assignment],
+    );
+    await expect(ask(world.A, member.assignment)).resolves.toMatchObject({
+      code: "42501",
+    });
+  });
+
+  it("names the acting assignment on both append-only facts", async () => {
+    const world = await realWorld(db);
+    const member = world.staffOf(world.A);
+    const id = randomUUID();
+    await expect(
+      callAs(db, member, "place_import_legal_hold", {
+        p_tenant_id: world.A,
+        p_operation_id: id,
+        p_reason: "litigation",
+        p_scope: "ministry",
+        p_import_id: null,
+        p_review_on: dayFromNow(90),
+      }),
+    ).resolves.toHaveProperty("data");
+    await expect(
+      callAs(db, member, "release_import_legal_hold", {
+        p_tenant_id: world.A,
+        p_operation_id: randomUUID(),
+        p_hold_id: id,
+        p_reason: "matter_ended",
+      }),
+    ).resolves.toHaveProperty("data");
+
+    const { rows } = await db.query(
+      `select placed_by, placed_assignment_id, placed_at is not null as placed,
+              released_by, released_assignment_id, released_at is not null as released
+      from public.imports_migration_legal_holds h join public.imports_migration_legal_hold_releases r on r.hold_id=h.id where h.id=$1`,
+      [id],
+    );
+
+    expect(rows).toEqual([
+      {
+        placed_by: member.user,
+        placed_assignment_id: member.assignment,
+        placed: true,
+        released_by: member.user,
+        released_assignment_id: member.assignment,
+        released: true,
+      },
+    ]);
+    await expect(
+      db.query(
+        migrationBody(
+          "supabase/migrations/rollback_20270357460700_al2543_import_rights.sql",
+        ),
+      ),
+    ).rejects.toThrow("A Legal hold records a member assignment");
+  });
+
+  async function request(world: RealWorld, subject: string) {
+    const s = stage(world);
+
+    if (subject === "import_file") {
+      await sendFile(s, target(await start(s)), FILE);
+    } else if (subject === "import_plan") {
+      const mapped = await toColumns(s);
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: MATCHES,
+        }),
+      );
+
+      await startCheck(s, target(confirmed));
+    } else {
+      await confirmedImport(world);
+    }
+
+    return z
+      .string()
+      .parse(
+        (await world.work.requests()).find(
+          (row) => row.subject_type === subject,
+        )?.id,
+      );
+  }
+
+  it.each(jobs)(
+    "rechecks the acting assignment in $name",
+    async ({ name, need, subject }) => {
+      const world = await realWorld(db);
+      await turnOn(world);
+      const member = world.staffOf(world.A);
+      const id = await request(world, subject);
+
+      for (const { name: label, rights } of holders) {
+        await db.query("savepoint attempt");
+        await db.query(
+          "update authz.memberships set is_tenant_admin = $2 where id = $1",
+          [member.assignment, rights.length === 0],
+        );
+        await giveImportRights(db, member.user, world.A, rights);
+        await expect(
+          world.work.rpc(name, { p_dispatch_request_id: id }),
+          label,
+        ).resolves.toMatchObject({
+          data: { outcome: rights.includes(need) ? "found" : "authority_lost" },
+        });
+        await db.query("rollback to savepoint attempt");
+      }
+    },
+  );
+
+  it("stops between chunks when only the database loses Run", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = await confirmedImport(world, peopleFile(101), 1);
+
+    await s.start();
+    await s.run(nextEvent(s));
+
+    await giveImportRights(db, world.staffOf(world.A).user, world.A, [
+      "imports.prepare",
+    ]);
+    await s.drain();
+
+    expect(s.asked).toHaveLength(100);
+    await expect(s.view()).resolves.toMatchObject({
+      status: { code: "needs_attention" },
+      outcomes: { written: 100 },
+    });
+  });
+});

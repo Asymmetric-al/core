@@ -41,38 +41,27 @@ export const refused = (code: string) => ({
   data: { outcome: "refused", code },
 });
 
-const RUN_LINE = "('tenant_administration', 'imports.commit'),";
+export const takeImportsRun = async (db: Client) => {
+  await db.query(
+    "update authz.import_test_rights set rights = array_remove(rights, 'imports.run')",
+  );
+};
 
-const CRM_LINE = "('staff_base', 'admin.crm.manage'),";
-
-const changeCapabilities = async (db: Client, from: string, to: string) => {
+export const takeCrmManage = async (db: Client) => {
   const { rows } = await db.query(
     "select pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure) as text",
   );
 
   const { text } = z.object({ text: z.string() }).parse(rows[0]);
+  const original = "authz.before_import_test(p_assignment_id)";
 
-  if (!text.includes(from)) {
-    throw new Error(`No capability line ${from}`);
+  if (!text.includes(original)) {
+    throw new Error("Missing import capability fixture");
   }
 
-  await db.query(text.replace(from, () => to));
-};
-
-export const grantImportsRun = async (db: Client) => {
-  await changeCapabilities(
-    db,
-    RUN_LINE,
-    `${RUN_LINE} ('tenant_administration', 'imports.run'),`,
+  await db.query(
+    text.replace(original, `array_remove(${original}, 'admin.crm.manage')`),
   );
-};
-
-export const takeImportsRun = async (db: Client) => {
-  await changeCapabilities(db, "'imports.run'", "'imports.commit'");
-};
-
-export const takeCrmManage = async (db: Client) => {
-  await changeCapabilities(db, CRM_LINE, "");
 };
 
 export async function countsOf(db: Client, tenant: string) {
@@ -174,7 +163,6 @@ export async function stagedValues(db: Client, importId: string) {
 
 export async function runningImport(db: Client, count: number) {
   const world = await realWorld(db);
-  await grantImportsRun(db);
   await turnOn(world);
   const { id } = await confirmedImport(world, peopleFile(count), 1);
 
@@ -221,7 +209,6 @@ const PHONE_FILE = [
 
 export async function runningImportWithPhones(db: Client) {
   const world = await realWorld(db);
-  await grantImportsRun(db);
   await turnOn(world);
 
   const staged = stage(world);

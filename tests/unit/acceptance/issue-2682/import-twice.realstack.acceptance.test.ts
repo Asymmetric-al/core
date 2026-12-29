@@ -25,16 +25,18 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { asServiceWithin } from "../issue-2547/database-world";
 import { clientOf, drain } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
-import { readImport, stage, toReview, turnOn } from "../issue-2557/harness";
+import {
+  pressConfirm,
+  readImport,
+  stage,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import { realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { addPerson, ownerWithin } from "../issue-2569/live-people";
 import { boundSources } from "../issue-2569/people";
-import {
-  grantImportsRun,
-  rowsPerTable,
-  tenantTables,
-} from "../issue-620/harness";
+import { rowsPerTable, tenantTables } from "../issue-620/harness";
 import { ADMIN_URL, connectImportSuite } from "../issue-2686/wp13-0-harness";
 import {
   applyUntilSettled,
@@ -211,7 +213,6 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
   };
 
   const sampleOrganization = async () => {
-    await grantImportsRun(db);
     const world = await realWorld(db);
     await turnOn(world);
     const { A: tenant } = world;
@@ -252,11 +253,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
       (await readImport(s, importId)).plan?.groups;
 
     const confirm = async (importId: string) => {
-      const confirmed = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId,
-        planRevision: 1,
-      });
+      const confirmed = await pressConfirm(s, importId);
 
       if (confirmed.outcome === "refused") {
         return confirmed.code;

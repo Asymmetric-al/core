@@ -8725,6 +8725,7 @@ export type Database = {
           operation_id: string;
           reason_code: string;
           released_as: string;
+          released_assignment_id: string | null;
           released_at: string;
           released_by: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8737,6 +8738,7 @@ export type Database = {
           operation_id: string;
           reason_code: string;
           released_as: string;
+          released_assignment_id?: string | null;
           released_at?: string;
           released_by: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8748,6 +8750,7 @@ export type Database = {
           operation_id?: string;
           reason_code?: string;
           released_as?: string;
+          released_assignment_id?: string | null;
           released_at?: string;
           released_by?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
@@ -8776,6 +8779,7 @@ export type Database = {
           id: string;
           import_id: string | null;
           placed_as: string;
+          placed_assignment_id: string | null;
           placed_at: string;
           placed_by: string;
           reason_code: string;
@@ -8790,6 +8794,7 @@ export type Database = {
           id: string;
           import_id?: string | null;
           placed_as: string;
+          placed_assignment_id?: string | null;
           placed_at?: string;
           placed_by: string;
           reason_code: string;
@@ -8803,6 +8808,7 @@ export type Database = {
           id?: string;
           import_id?: string | null;
           placed_as?: string;
+          placed_assignment_id?: string | null;
           placed_at?: string;
           placed_by?: string;
           reason_code?: string;

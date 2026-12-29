@@ -437,7 +437,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(world.recorded()).resolves.toEqual(before);
   });
 
-  it("keeps the tables and public functions closed and the guard commands signed-in only", async () => {
+  it("keeps the tables closed and both layers of the commands signed-in only", async () => {
     for (const databaseRole of ["anon", "authenticated", "service_role"]) {
       for (const table of RECORDS) {
         for (const sql of [
@@ -468,7 +468,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
 
     expect(rows).toEqual([
       { holder: "anon", callable: 0, exposed: 0, functions: 48 },
-      { holder: "authenticated", callable: 24, exposed: 0, functions: 48 },
+      { holder: "authenticated", callable: 48, exposed: 24, functions: 48 },
       { holder: "service_role", callable: 0, exposed: 0, functions: 48 },
     ]);
   });
