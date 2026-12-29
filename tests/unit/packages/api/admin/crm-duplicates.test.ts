@@ -1,3 +1,7 @@
+import { hasContextCapability, hasContextRoleClass } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
+import { createDuplicatePairsGet } from "../../../../../packages/api/src/admin/crm/duplicates/index";
+import { createDuplicatePairGet } from "../../../../../packages/api/src/admin/crm/duplicates/pair";
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 import {
@@ -420,8 +424,6 @@ describe("duplicate comparison service and routes", () => {
       Response.json({
         ...detailPayload,
         can_read_giving: false,
-        left: { ...detailPayload.left, giving: null },
-        right: { ...detailPayload.right, giving: null },
       }),
     );
 
@@ -429,6 +431,46 @@ describe("duplicate comparison service and routes", () => {
     expect(pair.canReadGiving).toBe(false);
     expect(pair.left.giving).toBeNull();
     expect(pair.right.giving).toBeNull();
+  });
+
+  it("refuses staff without CRM management on both routes", async () => {
+    const context: AuthContext = {
+      userId: administrator.userId,
+      tenantId: administrator.tenantId,
+      profileId: administrator.profileId,
+      email: administrator.email,
+      role: "staff",
+      isAuthenticated: true,
+      memberships: [
+        {
+          tenantId: administrator.tenantId,
+          role: "staff",
+          staffRole: null,
+          isActive: true,
+          isTenantAdmin: false,
+        },
+      ],
+    };
+
+    expect(hasContextRoleClass(context, "staff")).toBe(true);
+    expect(hasContextCapability(context, "admin.crm.manage")).toBe(false);
+
+    const readAuth = () => Promise.resolve(context);
+    const listGet = createDuplicatePairsGet(readAuth);
+    const pairGet = createDuplicatePairGet(readAuth);
+    const path = "https://admin.example.test/api/admin/crm/duplicates";
+    const headers = staff.headers();
+    const list = await listGet(new NextRequest(path, { headers }));
+
+    const pair = await pairGet(
+      new NextRequest(`${path}/${PAIR_A}`, { headers }),
+      {
+        params: Promise.resolve({ pairId: PAIR_A }),
+      },
+    );
+
+    expect(list.status).toBe(403);
+    expect(pair.status).toBe(403);
   });
 
   it("returns byte-for-byte identical 404 responses for unknown, hidden, and malformed pair ids", async () => {
