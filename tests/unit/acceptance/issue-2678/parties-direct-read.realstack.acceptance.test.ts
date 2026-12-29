@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -342,9 +342,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(now[label]?.account_links, label).toMatchObject({ rows: 1 });
       }
 
-      for (const table of ["donors", "follows", "donor_feed_preferences"]) {
+      for (const table of ["follows", "donor_feed_preferences"]) {
         expect(now.claimedDonor?.[table], table).toMatchObject({ rows: 1 });
       }
+
+      const nothing = createHash("md5").digest("hex");
+      const record = now.claimedDonor?.["donor_own_record()"]?.content;
+      expect(now.claimedDonor?.donors).toMatchObject({ rows: 0 });
+      expect(record).toMatch(/^[0-9a-f]{32}$/);
+      expect(record).not.toBe(nothing);
 
       expect(now.missionary?.missionaries).toMatchObject({ rows: 1 });
       expect(readerNames.length).toBeGreaterThan(10);

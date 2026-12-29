@@ -65,10 +65,18 @@ const OLD_POLICIES = {
   ],
 } satisfies Record<string, [string, string, string | null]>;
 
+const basePolicies = (table: string, policy: string, using: string) => {
+  const [donorsPolicy, donorsUsing] = OLD_POLICIES.donors;
+
+  return `alter policy "${donorsPolicy}" on public.donors using (${donorsUsing});
+    alter policy "${policy}" on public.${table} using (${using})`;
+};
+
 const CLOSED_READS: Partial<Record<keyof typeof OLD_POLICIES, string[]>> = {
   donations: ["donor", "missionary"],
-  donor_pledges: ["donor"],
+  donor_pledges: ["donor", "missionary"],
   donor_activities: ["donor"],
+  donors: ["donor"],
 };
 
 const FIXTURE_ROWS = {
@@ -178,10 +186,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const expected = {
       donors: {
-        donorA: ["dA"],
-        claimed: ["dC"],
-        donor2: ["d2"],
-        donorAinB: ["dAB"],
+        donorA: [],
+        claimed: [],
+        donor2: [],
+        donorAinB: [],
         donorAforgedB: [],
         missionary: [],
         staff: ["d2", "dA", "dC"],
@@ -205,9 +213,9 @@ describe.skipIf(!ADMIN_URL)(
         donor2: [],
         donorAinB: [],
         donorAforgedB: [],
-        missionary: ["plA"],
-        missionary2: ["pl2", "plC"],
-        missionaryInB: ["plB"],
+        missionary: [],
+        missionary2: [],
+        missionaryInB: [],
         staff: ["pl2", "plA", "plC"],
         staffB: ["plB"],
       },
@@ -283,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it.each(Object.entries(expected))(
-      "%s: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant (AL-2671: donations, donor_activities and donor_pledges answer a donor no row, and donations a missionary none; they read them through the gated readers)",
+      "%s: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant (AL-2671: donors, donations, donor_activities and donor_pledges answer a donor no row, and donations and donor_pledges a missionary none; they read them through the gated readers)",
       async (table, cells) => {
         for (const [person, rows] of Object.entries(cells)) {
           await expect(
@@ -294,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("the claimed donor's row names no profile; every own-row policy names account_links and party_id, never profile_id (AL-2671: the donations and donor_activities policies have no own-row branch left, and donor_pledges has the missionary's alone)", async () => {
+    it("the claimed donor's row names no profile; every own-row policy names account_links and party_id, never profile_id (AL-2671: the donors, donations, donor_activities and donor_pledges policies have no own-row branch left)", async () => {
       const donor = await db.query(
         "select profile_id from public.donors where id = $1",
         [id.dC],
@@ -337,11 +345,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(ownRowSources).toEqual([
         ["donations owner or staff select"],
         ["donor activities owner or staff select"],
-        ["donor pledges owner or staff select", "caller_missionary_ids"],
+        ["donor pledges owner or staff select"],
         ["donor_feed_preferences_own_insert", "caller_donor_ids"],
         ["donor_feed_preferences_own_select", "caller_donor_ids"],
         ["donor_feed_preferences_own_update", "caller_donor_ids"],
-        ["donors owner or staff select", "account_links"],
+        ["donors owner or staff select"],
         ["missionaries own row key read", "account_links"],
         ["tenant scoped own or staff read", "caller_donor_ids"],
       ]);
@@ -361,9 +369,7 @@ describe.skipIf(!ADMIN_URL)(
         const before: Record<string, string[]> = {};
 
         try {
-          await db.query(
-            `alter policy "${policy}" on public.${table} using (${using})`,
-          );
+          await db.query(basePolicies(table, policy, using));
 
           for (const person of people) {
             before[person] = await visible(person, table);
@@ -453,9 +459,7 @@ describe.skipIf(!ADMIN_URL)(
         let before: Record<string, string[]> = {};
 
         try {
-          await db.query(
-            `alter policy "${policy}" on public.${table} using (${using})`,
-          );
+          await db.query(basePolicies(table, policy, using));
           before = await read(table);
         } finally {
           await db.query("rollback to savepoint seeded_old_policy");
