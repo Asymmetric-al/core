@@ -109,11 +109,11 @@
 -- Down: this file's rollback_ file, after the release that calls the readers is
 -- no longer serving. This file replaces texts of 20270357366576, 20270357366405,
 -- 20270357313000 and 20270357295000. When one of them is taken back as well, the
--- order is newest first: 20270357366657, this file, 20270357366576,
+-- order is newest first: 20270357366628, this file, 20270357366576,
 -- 20270357366405, 20270357313000, 20270357295000. Before the last two, every
 -- newer file that changed the same functions is taken back in its place too, for
 -- example 20270357361600 and 20270357348400. They are applied again oldest first,
--- with this file and 20270357366657 last.
+-- with this file and 20270357366628 last.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
