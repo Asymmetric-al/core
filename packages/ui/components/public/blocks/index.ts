@@ -1,3 +1,5 @@
+export { renderPageProse } from "./page-prose";
+
 export {
   PUBLIC_BLOCK_TYPES,
   isPublicBlockType,

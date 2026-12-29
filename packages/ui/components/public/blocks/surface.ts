@@ -1,7 +1,9 @@
+import type { CmsVideo } from "@asym/database/cms-video";
 import type { ReleaseImage } from "@asym/lib/cms/release-image";
 import type { ReactNode } from "react";
 
 export interface PublicBlockSurface {
+  renderVideo?: (video: CmsVideo, key: string) => ReactNode;
   renderMedia: (input: {
     media: unknown;
     releaseImage: ReleaseImage | null;
