@@ -19,9 +19,12 @@ import {
   RadioGroupItem,
 } from "@asym/ui/components/shadcn/radio-group";
 import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
+import { useForm, useSelector } from "@tanstack/react-form";
+import type { DeepKeys } from "@tanstack/react-form";
+import type { z } from "zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import type { ReactNode, RefObject, SubmitEvent } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
 import { Moment } from "../_lib/moment";
@@ -34,6 +37,12 @@ import {
 import type { SupportPersonChange } from "./field-accounts-api";
 import { ProblemSummary } from "./problem-summary";
 import type { Problem } from "./problem-summary";
+import {
+  addPersonSchema,
+  associateSchema,
+  chosenTime,
+  endAssociationSchema,
+} from "./support-person-validation";
 import { readOwnListAgain } from "./read-again";
 import {
   ASSOCIATED,
@@ -56,10 +65,7 @@ import { useWorkers } from "@/features/mission-control/workers/workers-api";
 import type { Worker } from "@/features/mission-control/workers/workers-api";
 
 import { supportAssociationEndReasonSchema } from "@asym/api/field-accounts/answer";
-import type {
-  SupportAssociationEndReason,
-  SupportPerson,
-} from "@asym/api/field-accounts/answer";
+import type { SupportPerson } from "@asym/api/field-accounts/answer";
 
 type KnownWorker = { workerId: string; name: string };
 
@@ -86,36 +92,6 @@ interface FormProps {
 
 const REASONS = supportAssociationEndReasonSchema.options;
 const MAY_BE_SAVED = "It may have been saved";
-const PASSED = "Choose a time that hasn’t passed.";
-
-function chosenTime(value: string) {
-  const at = new Date(value);
-  const [year, month, day, hour, minute] = value.split(/[-T:]/u).map(Number);
-
-  return /^\d{4}-/u.test(value) &&
-    at.getUTCFullYear() <= 9999 &&
-    at.getFullYear() === year &&
-    at.getMonth() + 1 === month &&
-    at.getDate() === day &&
-    at.getHours() === hour &&
-    at.getMinutes() === minute
-    ? at
-    : undefined;
-}
-
-function timeProblem(input: HTMLInputElement | null | undefined) {
-  if (input?.validity.badInput) {
-    return "Enter a complete date and time or clear the field.";
-  }
-
-  if (!input?.value || chosenTime(input.value)) {
-    return null;
-  }
-
-  return /^\d{4}-/u.test(input.value)
-    ? "Choose a time that exists in your time zone."
-    : "Enter a valid date and time with a four-digit year.";
-}
 
 const NAMED_LEVELS = new Set<Worker["securityLevel"]>([
   "standard",
@@ -136,13 +112,10 @@ type Saving = {
   time: SavedTime;
 };
 
-function useSave(
-  {
-    supportAssignmentId,
-    onSaved,
-  }: Pick<FormProps, "supportAssignmentId" | "onSaved">,
-  name: string,
-) {
+function useSave({
+  supportAssignmentId,
+  onSaved,
+}: Pick<FormProps, "supportAssignmentId" | "onSaved">) {
   const queryClient = useQueryClient();
   const flight = useSingleFlight();
   const [unconfirmed, setUnconfirmed] = useState<Attempt | null>(null);
@@ -192,43 +165,130 @@ function useSave(
       unanswered.current?.content === JSON.stringify(change)
         ? unanswered.current.sentAt
         : Date.now(),
-    send: (change: SupportPersonChange, time: SavedTime = "now") =>
-      flight.start(() =>
-        mutate({ change, name, time }, { onSettled: flight.settle }),
-      ),
+    send: (saving: Saving) =>
+      flight.start(() => mutate(saving, { onSettled: flight.settle })),
+  };
+}
+
+function usePersonForm<Values, Name extends string>({
+  defaultValues,
+  fields,
+  dateField,
+  schema,
+  request,
+  save,
+  readFailed,
+}: {
+  defaultValues: Values;
+  fields: readonly Name[];
+  dateField: DeepKeys<Values>;
+  schema: (now: number) => z.ZodType<Values, Values>;
+  request: (values: Values) => Saving | null;
+  save: ReturnType<typeof useSave>;
+  readFailed: boolean;
+}) {
+  const checkedAt = useRef<number | null>(null);
+  const summary = useRef<HTMLDivElement>(null);
+
+  const focusSummary = () => {
+    requestAnimationFrame(() => summary.current?.focus());
+  };
+
+  const form = useForm({
+    defaultValues,
+    validators: {
+      onChange: ({ value, formApi }) => {
+        const { unconfirmed } = save;
+
+        const now =
+          unconfirmed &&
+          unconfirmed.content === JSON.stringify(request(value)?.change)
+            ? unconfirmed.sentAt
+            : checkedAt.current;
+
+        return now === null
+          ? undefined
+          : formApi.parseValuesWithSchema(schema(now));
+      },
+    },
+    onSubmitInvalid: focusSummary,
+    onSubmit: ({ value }) => {
+      const saving = request(value);
+
+      if (
+        saving &&
+        (!readFailed ||
+          save.unconfirmed?.content === JSON.stringify(saving.change))
+      ) {
+        save.send(saving);
+      }
+    },
+  });
+
+  const values = useSelector(form.store, (state) => state.values);
+  const errors = useSelector(form.store, (state) => state.errorMap.onChange);
+  const change = request(values)?.change ?? null;
+
+  const problemOf = (field: Name) => errors?.[field]?.[0]?.message;
+
+  const problems = fields.flatMap((field) => {
+    const text = problemOf(field);
+
+    return text ? [{ field, text }] : [];
+  });
+
+  const submit = () => {
+    if (form.state.isSubmitting) {
+      return;
+    }
+
+    checkedAt.current = save.askedAt(change);
+    runDetached(form.validateField(dateField, "submit"));
+
+    if (!form.state.isValid) {
+      focusSummary();
+
+      return;
+    }
+
+    runDetached(form.handleSubmit());
+  };
+
+  return {
+    values,
+    setFieldValue: form.setFieldValue,
+    problemOf,
+    submission: { change, problems, summary, submit },
   };
 }
 
 function FormShell<Name extends string>({
   title,
-  problemsAt,
   save,
   readFailed,
   submitText,
   change,
-  time,
-  timeField,
+  problems,
+  summary,
+  submit,
   onChoose,
   onCancel,
   children,
 }: {
   title: string;
-  problemsAt: (now: number) => readonly Problem<Name>[];
   save: ReturnType<typeof useSave>;
   readFailed: boolean;
   submitText: string;
   change: SupportPersonChange | null;
-  time?: SavedTime;
-  timeField?: { field: Name; ref: RefObject<HTMLInputElement | null> };
-  onChoose: (field: Name) => void;
+  problems?: readonly Problem<Name>[];
+  summary?: RefObject<HTMLDivElement | null>;
+  submit: () => void;
+  onChoose?: (field: Name) => void;
   onCancel: () => void;
-  children: (problemOf: (field: Name) => string | undefined) => ReactNode;
+  children: ReactNode;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const summary = useRef<HTMLDivElement>(null);
-  const [checkedAt, setCheckedAt] = useState<number | null>(null);
-  const [timeError, setTimeError] = useState<string | null>(null);
   const draft = JSON.stringify(change);
   const { unconfirmed } = save;
   const retry = unconfirmed?.content === draft;
@@ -238,65 +298,17 @@ function FormShell<Name extends string>({
     heading.current?.focus();
   }, []);
 
-  const validate = (now: number, timeIssue: string | null) => {
-    const issues = problemsAt(now);
-
-    if (!timeField || !timeIssue) {
-      return issues;
-    }
-
-    return [
-      ...issues.filter(({ field }) => field !== timeField.field),
-      {
-        field: timeField.field,
-        text: timeIssue,
-      },
-    ];
-  };
-
-  const problems =
-    checkedAt === null
-      ? []
-      : validate(retry ? unconfirmed.sentAt : checkedAt, timeError);
-
-  const clearTimeError = () => {
-    if (timeError) {
-      setTimeError(timeProblem(timeField?.ref.current));
-    }
-  };
-
-  const problemOf = (name: Name) =>
-    problems.find(({ field }) => field === name)?.text;
-
-  const submit = (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    if (disabled) {
-      return;
-    }
-
-    const validationTime = save.askedAt(change);
-    const timeIssue = timeProblem(timeField?.ref.current);
-    setTimeError(timeIssue);
-
-    if (validate(validationTime, timeIssue).length > 0) {
-      setCheckedAt(validationTime);
-      requestAnimationFrame(() => summary.current?.focus());
-
-      return;
-    }
-
-    if (change) {
-      save.send(change, time);
-    }
-  };
-
   return (
     <form
       noValidate
       aria-labelledby={headingId}
-      onInput={clearTimeError}
-      onSubmit={submit}
+      onSubmit={(event) => {
+        event.preventDefault();
+
+        if (!disabled) {
+          submit();
+        }
+      }}
       className="flex max-w-prose min-w-0 flex-col gap-4"
     >
       <h4
@@ -313,7 +325,9 @@ function FormShell<Name extends string>({
         failure={save.submitted === draft ? save.error : null}
         titles={{
           refused:
-            retry && problems.length === 0 ? MAY_BE_SAVED : "It wasn’t saved",
+            retry && (problems?.length ?? 0) === 0
+              ? MAY_BE_SAVED
+              : "It wasn’t saved",
           unknown: MAY_BE_SAVED,
         }}
         onChoose={onChoose}
@@ -324,7 +338,7 @@ function FormShell<Name extends string>({
           sending a different request.
         </p>
       ) : null}
-      {children(problemOf)}
+      {children}
       <p>Responsibilities and notification preferences stay the same.</p>
       <p className="font-medium">{LAST_LINE}</p>
       <div className="flex flex-wrap gap-2">
@@ -372,6 +386,11 @@ function TimeField({
         type="datetime-local"
         value={value}
         readOnly={readOnly}
+        onInput={(event) => {
+          if (event.currentTarget.value === value) {
+            onChange(value);
+          }
+        }}
         onChange={(event) => onChange(event.target.value)}
       />
     </LabeledField>
@@ -528,43 +547,49 @@ function AddForm({
   const missionaryField = useRef<HTMLDivElement>(null);
   const associateField = useRef<HTMLElement>(null);
   const startField = useRef<HTMLInputElement>(null);
-  const [worker, setWorker] = useState<Worker | null>(null);
-  const [associate, setAssociate] = useState(false);
-  const [giveAccess, setGiveAccess] = useState(false);
-  const [starts, setStarts] = useState("");
+  const save = useSave({ supportAssignmentId, onSaved });
 
-  const save = useSave(
-    { supportAssignmentId, onSaved },
-    worker ? listedName(worker) : "",
-  );
+  const { values, setFieldValue, problemOf, submission } = usePersonForm({
+    defaultValues: {
+      missionary: null,
+      associate: false,
+      giveAccess: false,
+      starts: "",
+    },
+    fields: ["missionary", "associate", "starts"],
+    dateField: "starts",
+    schema: (now) =>
+      addPersonSchema(now, startField.current?.validity.badInput ?? false),
+    request: ({ missionary, associate, giveAccess, starts }) => {
+      if (!missionary) {
+        return null;
+      }
 
-  const startsAt = associate ? chosenTime(starts) : undefined;
+      const startsAt = associate ? chosenTime(starts) : undefined;
 
-  const problemsAt = (now: number) => {
-    const problems: Problem<"missionary" | "answer" | "starts">[] = [];
-
-    if (!worker) {
-      problems.push({ field: "missionary", text: "Choose a missionary." });
-    }
-
-    if (!associate && !giveAccess) {
-      problems.push({ field: "answer", text: "Choose at least one." });
-    }
-
-    if (startsAt && startsAt.getTime() < now) {
-      problems.push({ field: "starts", text: PASSED });
-    }
-
-    return problems;
-  };
+      return {
+        name: listedName(missionary),
+        change: {
+          action: "add",
+          supportAssignmentId,
+          workerId: missionary.assignmentId,
+          associate,
+          giveAccess,
+          startsAt: startsAt?.toISOString(),
+        },
+        time: startsAt ? "chosen" : "now",
+      };
+    },
+    save,
+    readFailed,
+  });
 
   return (
     <FormShell
       title="Add a person"
       readFailed={readFailed}
-      timeField={associate ? { field: "starts", ref: startField } : undefined}
       submitText="Save"
-      problemsAt={problemsAt}
+      {...submission}
       save={save}
       onCancel={onCancel}
       onChoose={(field) => {
@@ -574,55 +599,40 @@ function AddForm({
           (field === "starts" ? startField : associateField).current?.focus();
         }
       }}
-      change={
-        worker && {
-          action: "add",
-          supportAssignmentId,
-          workerId: worker.assignmentId,
-          associate,
-          giveAccess,
-          startsAt: startsAt?.toISOString(),
-        }
-      }
-      time={startsAt ? "chosen" : "now"}
     >
-      {(problemOf) => (
-        <>
-          <MissionaryField
-            fieldRef={missionaryField}
-            listed={listed}
-            problem={problemOf("missionary")}
-            value={worker}
-            readOnly={save.isPending}
-            onChange={setWorker}
-          />
-          <Question
-            ref={associateField}
-            label={ASSOCIATED}
-            description="This person takes part in this support. It doesn’t let them see anything."
-            problem={problemOf("answer")}
-            checked={associate}
-            readOnly={save.isPending}
-            onChange={setAssociate}
-          />
-          {associate ? (
-            <StartField
-              ref={startField}
-              problem={problemOf("starts")}
-              value={starts}
-              readOnly={save.isPending}
-              onChange={setStarts}
-            />
-          ) : null}
-          <Question
-            label={MAY_USE}
-            description="This person can open this support account when they sign in."
-            checked={giveAccess}
-            readOnly={save.isPending}
-            onChange={setGiveAccess}
-          />
-        </>
-      )}
+      <MissionaryField
+        fieldRef={missionaryField}
+        listed={listed}
+        problem={problemOf("missionary")}
+        value={values.missionary}
+        readOnly={save.isPending}
+        onChange={(next) => setFieldValue("missionary", next)}
+      />
+      <Question
+        ref={associateField}
+        label={ASSOCIATED}
+        description="This person takes part in this support. It doesn’t let them see anything."
+        problem={problemOf("associate")}
+        checked={values.associate}
+        readOnly={save.isPending}
+        onChange={(next) => setFieldValue("associate", next)}
+      />
+      {values.associate ? (
+        <StartField
+          ref={startField}
+          problem={problemOf("starts")}
+          value={values.starts}
+          readOnly={save.isPending}
+          onChange={(next) => setFieldValue("starts", next)}
+        />
+      ) : null}
+      <Question
+        label={MAY_USE}
+        description="This person can open this support account when they sign in."
+        checked={values.giveAccess}
+        readOnly={save.isPending}
+        onChange={(next) => setFieldValue("giveAccess", next)}
+      />
     </FormShell>
   );
 }
@@ -635,46 +645,52 @@ function AssociateForm({
   onCancel,
 }: FormProps & { person: KnownWorker }) {
   const startField = useRef<HTMLInputElement>(null);
-  const [starts, setStarts] = useState("");
-  const save = useSave({ supportAssignmentId, onSaved }, person.name);
-  const startsAt = chosenTime(starts);
+  const save = useSave({ supportAssignmentId, onSaved });
+
+  const { values, setFieldValue, problemOf, submission } = usePersonForm({
+    defaultValues: { starts: "" },
+    fields: ["starts"],
+    dateField: "starts",
+    schema: (now) =>
+      associateSchema(now, startField.current?.validity.badInput ?? false),
+    request: ({ starts }) => {
+      const startsAt = chosenTime(starts);
+
+      return {
+        name: person.name,
+        change: {
+          action: "add",
+          supportAssignmentId,
+          workerId: person.workerId,
+          associate: true,
+          giveAccess: false,
+          startsAt: startsAt?.toISOString(),
+        },
+        time: startsAt ? "chosen" : "now",
+      };
+    },
+    save,
+    readFailed,
+  });
 
   return (
     <FormShell
       title={`Associate ${person.name}`}
       readFailed={readFailed}
-      timeField={{ field: "starts", ref: startField }}
       submitText="Associate"
-      problemsAt={(now) =>
-        startsAt && startsAt.getTime() < now
-          ? [{ field: "starts", text: PASSED }]
-          : []
-      }
+      {...submission}
       save={save}
       onCancel={onCancel}
       onChoose={() => startField.current?.focus()}
-      change={{
-        action: "add",
-        supportAssignmentId,
-        workerId: person.workerId,
-        associate: true,
-        giveAccess: false,
-        startsAt: startsAt?.toISOString(),
-      }}
-      time={startsAt ? "chosen" : "now"}
     >
-      {(problemOf) => (
-        <>
-          <p>Starting this doesn’t change what they can see.</p>
-          <StartField
-            ref={startField}
-            problem={problemOf("starts")}
-            value={starts}
-            readOnly={save.isPending}
-            onChange={setStarts}
-          />
-        </>
-      )}
+      <p>Starting this doesn’t change what they can see.</p>
+      <StartField
+        ref={startField}
+        problem={problemOf("starts")}
+        value={values.starts}
+        readOnly={save.isPending}
+        onChange={(next) => setFieldValue("starts", next)}
+      />
     </FormShell>
   );
 }
@@ -686,31 +702,30 @@ function GiveForm({
   onSaved,
   onCancel,
 }: FormProps & { person: KnownWorker }) {
-  const save = useSave({ supportAssignmentId, onSaved }, person.name);
+  const save = useSave({ supportAssignmentId, onSaved });
+
+  const change: SupportPersonChange = {
+    action: "add",
+    supportAssignmentId,
+    workerId: person.workerId,
+    associate: false,
+    giveAccess: true,
+  };
 
   return (
     <FormShell
       title={`Give access to ${person.name}`}
       readFailed={readFailed}
       submitText="Give access"
-      problemsAt={() => []}
       save={save}
       onCancel={onCancel}
-      onChoose={onCancel}
-      change={{
-        action: "add",
-        supportAssignmentId,
-        workerId: person.workerId,
-        associate: false,
-        giveAccess: true,
-      }}
+      change={change}
+      submit={() => save.send({ change, name: person.name, time: "now" })}
     >
-      {() => (
-        <p>
-          They can open this support account when they sign in. Giving access
-          doesn’t associate them with this support balance.
-        </p>
-      )}
+      <p>
+        They can open this support account when they sign in. Giving access
+        doesn’t associate them with this support balance.
+      </p>
     </FormShell>
   );
 }
@@ -734,13 +749,7 @@ function EndForm({
   const reasonField = useRef<HTMLFieldSetElement>(null);
   const endField = useRef<HTMLInputElement>(null);
 
-  const [reason, setReason] = useState<SupportAssociationEndReason | null>(
-    null,
-  );
-
-  const [ends, setEnds] = useState("");
-  const save = useSave({ supportAssignmentId, onSaved }, person.name);
-  const endsAt = chosenTime(ends);
+  const save = useSave({ supportAssignmentId, onSaved });
 
   const latest = listed.find(
     ({ personId }) => personId === person.personId,
@@ -762,46 +771,46 @@ function EndForm({
   const presentEnd = association.endsAt;
   const action = presentEnd ? "Change the end" : "End association";
 
-  const endProblem = (now: number) => {
-    if (!endsAt) {
-      return null;
-    }
+  const { values, setFieldValue, problemOf, submission } = usePersonForm({
+    defaultValues: { reason: null, ends: "" },
+    fields: ["reason", "ends"],
+    dateField: "ends",
+    schema: (now) =>
+      endAssociationSchema(
+        now,
+        endField.current?.validity.badInput ?? false,
+        start,
+        presentEnd,
+      ),
+    request: ({ reason, ends }) => {
+      if (!reason) {
+        return null;
+      }
 
-    if (endsAt.getTime() < now) {
-      return PASSED;
-    }
+      const endsAt = chosenTime(ends);
 
-    if (endsAt.getTime() < start) {
-      return "Choose a time after the association starts.";
-    }
-
-    return presentEnd && endsAt.getTime() >= Date.parse(presentEnd)
-      ? "Choose a time before the end it has now."
-      : null;
-  };
-
-  const problemsAt = (now: number) => {
-    const problems: Problem<"reason" | "ends">[] = [];
-    const text = endProblem(now);
-
-    if (!reason) {
-      problems.push({ field: "reason", text: "Choose a reason." });
-    }
-
-    if (text) {
-      problems.push({ field: "ends", text });
-    }
-
-    return problems;
-  };
+      return {
+        name: person.name,
+        change: {
+          action: "end_association",
+          supportAssignmentId,
+          participantId: association.participantId,
+          reason,
+          endsAt: endsAt?.toISOString(),
+        },
+        time: endTime(start, person.observedAt, endsAt),
+      };
+    },
+    save,
+    readFailed,
+  });
 
   return (
     <FormShell
       title={`${action} of ${person.name}`}
       readFailed={readFailed}
-      timeField={{ field: "ends", ref: endField }}
       submitText={action}
-      problemsAt={problemsAt}
+      {...submission}
       save={save}
       onCancel={onCancel}
       onChoose={(field) => {
@@ -813,106 +822,91 @@ function EndForm({
             ?.focus();
         }
       }}
-      change={
-        reason && {
-          action: "end_association",
-          supportAssignmentId,
-          participantId: association.participantId,
-          reason,
-          endsAt: endsAt?.toISOString(),
-        }
-      }
-      time={endTime(start, person.observedAt, endsAt)}
     >
-      {(problemOf) => (
-        <>
-          <div className="flex flex-col gap-2">
-            <p>
-              From <Moment at={association.startsAt} />
-              {presentEnd ? (
-                <>
-                  {" "}
-                  until <Moment at={presentEnd} />
-                </>
-              ) : null}
-            </p>
-            <p>Ending this doesn’t change what they can see.</p>
-            {reviewed === null ? (
-              <p role="status">
-                Access changed. Cancel and review the latest list before
-                withdrawing access.
-              </p>
-            ) : null}
-            {reviewed?.length === 0 ? <p>{NO_ACCESS}</p> : null}
-            {reviewed?.map(({ membershipId, grantVersion }) => (
-              <div
-                key={membershipId}
-                className="flex flex-wrap items-center justify-between gap-2"
-              >
-                <p>{MAY_USE}</p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={save.isPending || readFailed}
-                  onClick={() =>
-                    onWithdraw({
-                      kind: "withdraw",
-                      name: person.name,
-                      membershipId,
-                      grantVersion,
-                    })
-                  }
-                >
-                  Withdraw access
-                </Button>
-              </div>
-            ))}
-          </div>
-          <FieldSet ref={reasonField}>
-            <FieldLegend id={`${id}-reason`} variant="label">
-              Reason
-            </FieldLegend>
-            <RadioGroup
-              aria-labelledby={`${id}-reason`}
-              aria-invalid={problemOf("reason") !== undefined}
-              aria-describedby={problemOf("reason") && `${id}-reason-problem`}
-              value={reason}
-              readOnly={save.isPending}
-              onValueChange={(next) => {
-                const chosen =
-                  supportAssociationEndReasonSchema.safeParse(next);
-
-                setReason(chosen.success ? chosen.data : null);
-              }}
+      <div className="flex flex-col gap-2">
+        <p>
+          From <Moment at={association.startsAt} />
+          {presentEnd ? (
+            <>
+              {" "}
+              until <Moment at={presentEnd} />
+            </>
+          ) : null}
+        </p>
+        <p>Ending this doesn’t change what they can see.</p>
+        {reviewed === null ? (
+          <p role="status">
+            Access changed. Cancel and review the latest list before withdrawing
+            access.
+          </p>
+        ) : null}
+        {reviewed?.length === 0 ? <p>{NO_ACCESS}</p> : null}
+        {reviewed?.map(({ membershipId, grantVersion }) => (
+          <div
+            key={membershipId}
+            className="flex flex-wrap items-center justify-between gap-2"
+          >
+            <p>{MAY_USE}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={save.isPending || readFailed}
+              onClick={() =>
+                onWithdraw({
+                  kind: "withdraw",
+                  name: person.name,
+                  membershipId,
+                  grantVersion,
+                })
+              }
             >
-              {REASONS.map((option) => (
-                <Field key={option} orientation="horizontal">
-                  <RadioGroupItem id={`${id}-${option}`} value={option} />
-                  <FieldLabel htmlFor={`${id}-${option}`}>
-                    {END_REASONS[option]}
-                  </FieldLabel>
-                </Field>
-              ))}
-            </RadioGroup>
-            {problemOf("reason") ? (
-              <FieldError id={`${id}-reason-problem`}>
-                {problemOf("reason")}
-              </FieldError>
-            ) : null}
-          </FieldSet>
-          <TimeField
-            ref={endField}
-            label="Ends"
-            problem={problemOf("ends")}
-            description="In your own time zone. Leave it empty to end an active association now or cancel one that hasn’t started."
-            value={ends}
-            readOnly={save.isPending}
-            onChange={setEnds}
-          />
-          <p>An end can only be moved to an earlier time.</p>
-        </>
-      )}
+              Withdraw access
+            </Button>
+          </div>
+        ))}
+      </div>
+      <FieldSet ref={reasonField}>
+        <FieldLegend id={`${id}-reason`} variant="label">
+          Reason
+        </FieldLegend>
+        <RadioGroup
+          aria-labelledby={`${id}-reason`}
+          aria-invalid={problemOf("reason") !== undefined}
+          aria-describedby={problemOf("reason") && `${id}-reason-problem`}
+          value={values.reason}
+          readOnly={save.isPending}
+          onValueChange={(next) => {
+            const chosen = supportAssociationEndReasonSchema.safeParse(next);
+
+            setFieldValue("reason", chosen.success ? chosen.data : null);
+          }}
+        >
+          {REASONS.map((option) => (
+            <Field key={option} orientation="horizontal">
+              <RadioGroupItem id={`${id}-${option}`} value={option} />
+              <FieldLabel htmlFor={`${id}-${option}`}>
+                {END_REASONS[option]}
+              </FieldLabel>
+            </Field>
+          ))}
+        </RadioGroup>
+        {problemOf("reason") ? (
+          <FieldError id={`${id}-reason-problem`}>
+            {problemOf("reason")}
+          </FieldError>
+        ) : null}
+      </FieldSet>
+      <TimeField
+        ref={endField}
+        label="Ends"
+        problem={problemOf("ends")}
+        description="In your own time zone. Leave it empty to end an active association now or cancel one that hasn’t started."
+        value={values.ends}
+        readOnly={save.isPending}
+        onChange={(next) => setFieldValue("ends", next)}
+      />
+      <p>An end can only be moved to an earlier time.</p>
     </FormShell>
   );
 }
@@ -926,32 +920,27 @@ function WithdrawAccessForm({
   onSaved,
   onCancel,
 }: FormProps & Omit<WithdrawForm, "kind">) {
-  const save = useSave({ supportAssignmentId, onSaved }, name);
+  const save = useSave({ supportAssignmentId, onSaved });
+
+  const change: SupportPersonChange = {
+    action: "withdraw_access",
+    supportAssignmentId,
+    membershipId,
+    grantVersion,
+  };
 
   return (
     <FormShell
       title={`Withdraw access of ${name}`}
       readFailed={readFailed}
       submitText="Withdraw access"
-      problemsAt={() => []}
       save={save}
       onCancel={onCancel}
-      onChoose={onCancel}
-      change={{
-        action: "withdraw_access",
-        supportAssignmentId,
-        membershipId,
-        grantVersion,
-      }}
+      change={change}
+      submit={() => save.send({ change, name, time: "now" })}
     >
-      {() => (
-        <>
-          <p>
-            They can’t open this support account from their next request on.
-          </p>
-          <p>Withdrawing access doesn’t end their association.</p>
-        </>
-      )}
+      <p>They can’t open this support account from their next request on.</p>
+      <p>Withdrawing access doesn’t end their association.</p>
     </FormShell>
   );
 }
