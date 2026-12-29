@@ -539,7 +539,6 @@ const WORKER_UNREACHED_BY_REASON: [string, string[]][] = [
       "public.issue_address_change(uuid, text, uuid, text, text, text, bytea, bytea, text, bytea, bytea, integer, boolean, bigint)",
       "public.issue_invitation_link(text, uuid, text, text, text, bytea, bytea, integer)",
       "public.issue_membership_protected_link(uuid, text, text, uuid, text, text, bytea, bytea, integer)",
-      "public.issue_recurring_proof_link(uuid, uuid, text, bytea, bytea, bytea, uuid)",
       "public.issue_site_protected_link(uuid, text, text, uuid, text, text, bytea, bytea, integer)",
       "public.open_protected_landing(text, text, bytea, bigint, text)",
       "public.press_protected_link(text, text, bytea, bigint, bytea, bytea, bytea)",
@@ -790,6 +789,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "gift_receipt_file_finish.file_id": "public.gift_receipt_files",
     "halt_imports_kind.monitor_id": null,
     "issue_account_claim_token.claim_id": "public.account_claim_requests",
+    "issue_recurring_proof_link.group_id": "public.recurring_groups",
     "login_link_epoch.user_id": "public.profiles:user_id",
     "login_recovery_unused.user_id": "public.profiles:user_id",
     "mail_delivery_claim.id": "receipt delivery",
@@ -1305,8 +1305,14 @@ const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
       value: { status: "succeeded" },
     },
     "find_crm_people.rows": {
-      namesNoRow: "Candidate contact keys matched against the anchored import",
-      value: [],
+      names: (organization) => [
+        {
+          row_number: 1,
+          email: idOf(organization, "public.donors", "email"),
+          first_name: organization.marker,
+          last_name: "donor",
+        },
+      ],
     },
     "fulfil_site_publish.navigation_body": { names: siteBody },
     "fulfil_site_publish.page_body": { names: siteBody },
@@ -2839,7 +2845,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   }),
 );
 
-export const WORKER_ANSWER_DIFF_ONLY_CEILING = 88;
+export const WORKER_ANSWER_DIFF_ONLY_CEILING = 87;
 
 export async function sweepServiceWorkers(
   sweep: Sweep,
