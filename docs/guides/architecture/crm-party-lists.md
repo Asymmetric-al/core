@@ -13,7 +13,7 @@ The API and the database require staff with `admin.crm.manage`. The request's se
 | Parameter | Meaning                                                                                                                                                                                            |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `scope`   | Defaults to `all`. The other choices are `people`, `organizations`, `churches` and `households`. Organizations include churches. An unknown kind appears only in All records, as “Kind not known”. |
-| `q`       | Literal search across the shown name, organization legal name, email and preferred phone. More than 100 characters after trimming returns HTTP 400.                                                |
+| `q`       | Searches shown name, organization legal name, email and preferred phone literally. Phone queries with 2+ digits also ignore phone formatting. Over 100 characters after trimming returns HTTP 400. |
 | `filter`  | A JSON filter group from the definition below. Omit for all rows in scope. The server applies the route scope outside the group with AND.                                                          |
 | `sort`    | `name` by default, or `kind`, `lifecycleStatus`, `lastTouchAt`, `createdAt`, `hasLogin`, `isWorker`.                                                                                               |
 | `dir`     | `asc` by default, or `desc`. Party ID breaks ties in the same direction. Nulls come last in either direction.                                                                                      |

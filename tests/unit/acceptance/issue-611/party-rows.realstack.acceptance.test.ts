@@ -186,6 +186,7 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
         "private.test",
         "78901",
         "78902",
+        "78-902",
         "78903",
         "Hidden town",
         "private-tag",
@@ -505,13 +506,13 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
         [id.TA, member],
       );
       const rows = `public.crm_party_rows('${id.TA}'`;
-      const viaJoin = await staff(`select * from ${rows},'246',true)`);
+      const viaJoin = await staff(`select * from ${rows},'(246)',true)`);
       await expect(
-        staff(`select * from ${rows},'246',false)`),
+        staff(`select * from ${rows},'(246)',false)`),
       ).resolves.toEqual(viaJoin);
       await expect(
         staff(
-          `select party_id,household_party_id, household_name,phone,has_login, last_touch_at='2099-01-01' as latest from ${rows},'246')`,
+          `select party_id,household_party_id, household_name,phone,has_login, last_touch_at='2099-01-01' as latest from ${rows},'(246)')`,
         ),
       ).resolves.toEqual([
         {
@@ -935,6 +936,55 @@ describe.skipIf(!ADMIN_URL)("AL-611 party lists", () => {
         staff(`select public.crm_party_facets('${id.TA}',null,null) facets`),
       ).resolves.toEqual([{ facets: empty }]);
     }));
+
+  it.each([false, true])(
+    "matches phone digits alongside literal text only for visible preferred numbers (join touch %s)",
+    (joinTouch) =>
+      seeded(async (id, staff) => {
+        await db.query(
+          "update donors set phone='+1-555-03 4',mobile='88-99' where id in ($1,$2,$3)",
+          [id.dA, id.dC, id.dAB],
+        );
+        await db.query(
+          "update parties set display_name='Unit 3/4' where id=$1",
+          [id.pD2],
+        );
+        await db.query(
+          "update donors set email='unit@example.test' where id=$1",
+          [id.d2],
+        );
+
+        const read = (term: string) =>
+          staff(
+            `select party_id,phone from public.crm_party_rows('${id.TA}','${term}',${joinTouch}) order by display_name`,
+          );
+
+        const phones = [id.pDC, id.pDA].map((party_id) => ({
+          party_id,
+          phone: "+1-555-03 4",
+        }));
+
+        const unit = { party_id: id.pD2, phone: null };
+
+        for (const term of [
+          "+1-555-03 4",
+          "1555034",
+          "1 (555) 034",
+          "555.034",
+          "+",
+          "5",
+        ]) {
+          await expect(read(term), term).resolves.toEqual(phones);
+        }
+
+        await expect(read("3/4")).resolves.toEqual([...phones, unit]);
+        await expect(read("Unit 3/4")).resolves.toEqual([unit]);
+
+        for (const term of ["88/99", "+4", "()", "155%5034", "155_5034"]) {
+          await expect(read(term), term).resolves.toEqual([]);
+        }
+      }),
+  );
 
   it("prefers phone, then mobile, then work phone", () =>
     seeded(async (id, staff) => {

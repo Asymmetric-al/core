@@ -127,7 +127,14 @@ AS $rows$
          GREATEST(p.updated_at, CASE WHEN p_join_touch THEN touch.updated_at ELSE
            (SELECT d.updated_at FROM public.donors AS d WHERE d.tenant_id = p.tenant_id AND d.party_id = p.id)
          END), p.created_at
-    FROM authz.search_term(p_term) AS term
+    FROM (
+      SELECT t.plain, t.pattern,
+             CASE WHEN p_term ~ '^[+0-9() ./-]+$' THEN
+               pg_catalog.regexp_replace(p_term, '[^0-9]', '', 'g')
+             ELSE '' END AS digits
+        FROM authz.search_term(p_term) AS t
+       OFFSET 0
+    ) AS term
    CROSS JOIN public.parties AS p
     -- A donor contributes a candidate ID on a contact match and, when
     -- requested, a timestamp. Both uses share one pass over the source.
@@ -143,6 +150,8 @@ AS $rows$
          SELECT p_term IS NOT NULL AND (
            authz.search_matches(donor.email, term.plain, term.pattern)
            OR authz.search_matches(preferred.phone, term.plain, term.pattern)
+           OR (pg_catalog.char_length(term.digits) >= 2 AND
+               pg_catalog.strpos(pg_catalog.regexp_replace(preferred.phone, '[^0-9]', '', 'g'), term.digits) > 0)
          ) AS found OFFSET 0
        ) AS hit
        WHERE donor.tenant_id = p_tenant_id AND (p_join_touch OR p_term IS NOT NULL)
