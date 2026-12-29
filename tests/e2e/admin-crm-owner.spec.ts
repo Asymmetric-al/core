@@ -55,6 +55,8 @@ const cleared = {
     status: row.lifecycleStatus,
     kind: "person",
     orgType: null,
+    detailsWithheld: false,
+    hasLogin: false,
     profileId: null,
     missionaryName: null,
     ownerAssignmentId: null,

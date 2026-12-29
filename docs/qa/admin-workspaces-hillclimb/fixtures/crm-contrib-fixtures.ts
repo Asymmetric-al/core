@@ -3325,6 +3325,8 @@ function buildCrmDetailBody(
       notesPreview: previewDonorNotes(donor.notes),
       kind: spec.type === "individual" ? "person" : "org",
       orgType: spec.type === "Church" ? "church" : null,
+      hasLogin: Boolean(donor.profile_id),
+      detailsWithheld: false,
       primaryOrganization:
         spec.type === "individual" ? null : (spec.organization ?? null),
       phone: donor.phone,

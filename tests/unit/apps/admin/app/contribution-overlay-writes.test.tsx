@@ -1144,6 +1144,8 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
         status: null,
         kind: "person",
         orgType: null,
+        detailsWithheld: false,
+        hasLogin: false,
         profileId: null,
         notesPreview: null,
         tags: [],

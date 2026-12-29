@@ -26,6 +26,7 @@ export interface Activity {
 /** Drawer model: grid row plus timeline (loaded incrementally later). */
 export type CrmRecord = CrmGridRow & {
   recordType: PartyListRow["kind"];
+  detailsWithheld: boolean;
   orgType: PartyListRow["orgType"];
   activities: Activity[];
 };
@@ -40,6 +41,7 @@ export function toCrmRecordFromDetail(
   return {
     id: donor.id,
     recordType: donor.kind,
+    detailsWithheld: donor.detailsWithheld,
     orgType: donor.orgType,
     displayName: donor.name,
     title: donor.title,
@@ -52,7 +54,7 @@ export function toCrmRecordFromDetail(
     fundsGivenToSummary: detail.support.byFund[0]?.fundName ?? null,
     lastTouchAt: updatedAt,
     nextTaskSummary: null,
-    portalAccessLabel: donor.profileId ? "linked" : "none",
+    portalAccessLabel: donor.hasLogin ? "linked" : "none",
     linkedAuthUserId: donor.profileId,
     tags: donor.tags,
     // The detail read resolves the owner and name together. Gift totals

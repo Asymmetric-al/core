@@ -255,6 +255,8 @@ function makeCrmDetail(
       status: "active",
       kind: "person",
       orgType: null,
+      detailsWithheld: false,
+      hasLogin: false,
       profileId: null,
       ownerAssignmentId: null,
       notesPreview: null,

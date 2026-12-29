@@ -271,11 +271,11 @@ test.describe("CRM lists on the caller’s session", () => {
   }) => {
     await owner(page);
 
-    for (const [suffix, name, label] of [
-      ["005", "Reese Carter", "Church"],
-      ["007", "Quinn Kim", "Person"],
-      ["013", "Cameron Price", "Kind not known"],
-      ["004", "Casey Brooks", "Person"],
+    for (const [suffix, name, label, status] of [
+      ["005", "Reese Carter", "Church", "Active"],
+      ["007", "Quinn Kim", "Person", "Deceased"],
+      ["013", "Cameron Price", "Kind not known", "Active"],
+      ["004", "Casey Brooks", "Person", "Active"],
     ] as const) {
       await page.goto(
         `/${DEMO}/crm?donor=30000000-0000-0000-0000-000000000${suffix}`,
@@ -285,6 +285,8 @@ test.describe("CRM lists on the caller’s session", () => {
       for (const width of [390, 820, 1440]) {
         await page.setViewportSize({ width, height: 900 });
         await expect(dialog.getByText(label, { exact: true })).toBeVisible();
+
+        await expect(dialog.getByText(status, { exact: true })).toBeVisible();
         await expect(
           dialog.getByText("Individual", { exact: true }),
         ).toHaveCount(0);

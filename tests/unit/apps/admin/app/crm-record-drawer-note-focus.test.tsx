@@ -46,6 +46,7 @@ const contact: CrmRecord = {
   id: "donor-theodore",
   recordType: "person" as const,
   orgType: null,
+  detailsWithheld: false,
   displayName: "Theodore Lindqvist",
   title: null,
   primaryOrganization: null,

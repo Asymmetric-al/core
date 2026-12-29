@@ -20,6 +20,8 @@ const detail: CrmDonorDetailResponse = {
     status: null,
     kind: null,
     orgType: null,
+    detailsWithheld: false,
+    hasLogin: false,
     profileId: null,
     ownerAssignmentId: null,
     notesPreview: null,

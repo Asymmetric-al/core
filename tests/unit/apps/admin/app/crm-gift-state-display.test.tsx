@@ -307,6 +307,8 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
         status: null,
         kind: null,
         orgType: null,
+        detailsWithheld: false,
+        hasLogin: false,
         profileId: null,
         notesPreview: null,
         tags: [],
