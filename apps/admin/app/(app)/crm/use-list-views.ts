@@ -8,7 +8,7 @@ import type {
   PartyViewTableId,
 } from "@asym/database/types";
 import { useQueryStates } from "nuqs";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { columnTiers } from "./columns";
 import {
@@ -28,13 +28,53 @@ import {
 } from "./list-address";
 import type { PartyListState, UsablePartyView } from "./list-address";
 import { runDetached } from "../_lib/route-guards";
+import { useLatestCallback } from "../_lib/use-latest-callback";
+
+function correctAddress(patch: Record<string, string | null>) {
+  const url = new URL(window.location.href);
+
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) {
+      url.searchParams.delete(key);
+    } else {
+      url.searchParams.set(key, value);
+    }
+  }
+
+  window.history.replaceState(window.history.state, "", url);
+}
 
 export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   const tableId: PartyViewTableId =
     scope === "all" ? "crm.records" : `crm.${scope}`;
 
   const { query, mutation, readCached } = useCrmPartyViews(tableId);
-  const [params, write] = useQueryStates(listParsers, { history: "push" });
+  const [raw, update] = useQueryStates(listParsers, { history: "push" });
+
+  const [correction, setCorrection] = useState<{
+    source: typeof raw;
+    patch: Partial<typeof raw>;
+  } | null>(null);
+
+  const pending = correction?.source === raw ? correction.patch : null;
+
+  const params = useMemo(
+    () => (pending ? { ...raw, ...pending } : raw),
+    [pending, raw],
+  );
+
+  const correct = useLatestCallback((patch: Partial<typeof raw>) => {
+    correctAddress(patch);
+    setCorrection({ source: raw, patch: { ...pending, ...patch } });
+  });
+
+  function write(
+    next: Partial<typeof raw>,
+    options?: Parameters<typeof update>[1],
+  ) {
+    return update({ ...pending, ...next }, options);
+  }
+
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -129,9 +169,9 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
         : null;
 
     if (patch) {
-      runDetached(write(patch, { history: "replace" }));
+      correct(patch);
     }
-  }, [chosen, notice, params, write]);
+  }, [chosen, notice, params, correct]);
 
   function openView(id: string) {
     if (mounted.current) {
@@ -141,9 +181,7 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
 
   function clearEdited() {
     if (mounted.current && (params.edited === "1" || params.columns !== null)) {
-      runDetached(
-        write({ edited: null, columns: null }, { history: "replace" }),
-      );
+      correct({ edited: null, columns: null });
     }
   }
 

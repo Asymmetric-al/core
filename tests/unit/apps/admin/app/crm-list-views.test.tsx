@@ -152,26 +152,44 @@ function mountList({
 
   vi.stubGlobal("fetch", fetchMock);
 
-  const rendered = render(
+  window.history.replaceState({ __NA: true }, "", `/crm${searchParams}`);
+
+  const tree = (address: string) => (
     <AppRouterContext.Provider value={router}>
       <QueryProvider>
         <NuqsTestingAdapter
           hasMemory
-          searchParams={searchParams}
+          searchParams={address}
           onUrlUpdate={onUrlUpdate}
         >
           <List scope={scope} />
         </NuqsTestingAdapter>
       </QueryProvider>
-    </AppRouterContext.Provider>,
+    </AppRouterContext.Provider>
   );
 
-  return { fetchMock, ...rendered };
+  const rendered = render(tree(searchParams));
+
+  async function travel(direction: "back" | "forward") {
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        window.addEventListener("popstate", () => resolve(), { once: true });
+        window.history[direction]();
+      });
+      rendered.rerender(tree(location.search));
+    });
+  }
+
+  return { fetchMock, travel, ...rendered };
 }
 
 const trigger = () => screen.getByRole("button", { name: /List views/ });
 
 beforeEach(() => {
+  onUrlUpdate.mockImplementation(({ options, queryString }) => {
+    const action = options.history === "replace" ? "replaceState" : "pushState";
+    window.history[action]({ __NA: true }, "", `/crm${queryString}`);
+  });
   resizeListeners = [];
   panelWidth = 1440;
   sessionStorage.clear();
@@ -221,6 +239,77 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it("clears the saved address and follows a newer version through edits, Back and Forward", async () => {
+    const later = Promise.withResolvers<Response>();
+    let wrote = false;
+
+    const { travel } = mountList({
+      searchParams: `?view=${ownChurches.id}&edited=1&columns=tags&filter=%7B%22and%22%3A%5B%5D%7D`,
+      preferences: async (_path, init) => {
+        if (init?.method === "PUT") {
+          wrote = true;
+
+          const { definition } = z
+            .object({ definition: partyDefinitionSchema })
+            .parse(JSON.parse(z.string().parse(init.body)));
+
+          return Response.json({ view: { ...ownChurches, definition } });
+        }
+
+        return wrote ? await later.promise : Response.json(baseChoices);
+      },
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await screen.findByText("View saved.");
+    const saved = new URLSearchParams(location.search);
+    expect(saved.has("edited")).toBe(false);
+    expect(saved.has("columns")).toBe(false);
+    expect(window.history.state).toEqual({ __NA: true });
+    expect(onUrlUpdate).not.toHaveBeenCalled();
+
+    later.resolve(
+      Response.json({
+        ...baseChoices,
+        views: [
+          activeChurches,
+          { ...ownChurches, updatedAt: "2026-04-01T01:02:00.000000Z" },
+        ],
+      }),
+    );
+
+    const active = await screen.findByRole("button", {
+      name: /Remove Status: Active/,
+    });
+
+    expect(screen.getByRole("columnheader", { name: /Phone/ })).toBeTruthy();
+    expect(screen.queryByText("Changed")).toBeNull();
+    expect(new URLSearchParams(location.search).get("filter")).toBe(
+      JSON.stringify(ownChurches.definition.filters),
+    );
+    fireEvent.click(active);
+    await screen.findByText("Changed");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "smith" },
+    });
+    await waitFor(() =>
+      expect(new URLSearchParams(location.search).get("q")).toBe("smith"),
+    );
+    expect(new URLSearchParams(location.search).has("columns")).toBe(false);
+    fireEvent.click(trigger());
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Active churches/ }),
+    );
+    await screen.findByRole("button", { name: /List views.*Active churches/ });
+    await travel("back");
+    await screen.findByRole("button", { name: /List views.*My district/ });
+    expect(screen.getByRole("searchbox")).toHaveProperty("value", "smith");
+    expect(screen.getByText("Changed")).toBeTruthy();
+    await travel("forward");
+    await screen.findByRole("button", { name: /List views.*Active churches/ });
+    expect(screen.queryByText("Changed")).toBeNull();
+  });
+
   it.each([
     [ownChurches.id, false],
     [ownChurches.id, true],
@@ -1195,11 +1284,12 @@ describe("CRM saved view repairs", () => {
       screen.getByRole("button", { name: /Remove Status: Active/ }),
     ).toBeTruthy();
     await waitFor(() =>
-      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("filter")).toBe(
+      expect(new URLSearchParams(location.search).get("filter")).toBe(
         savedFilter,
       ),
     );
-    expect(onUrlUpdate.mock.lastCall?.[0].options.history).toBe("replace");
+    expect(window.history.state).toEqual({ __NA: true });
+    expect(onUrlUpdate).not.toHaveBeenCalled();
     ownerStale.unmount();
     getQueryClient().clear();
     onUrlUpdate.mockClear();
