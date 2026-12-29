@@ -38,7 +38,7 @@ export class PictureProgressError extends ApiHttpError {
 function failureReason(error: ApiHttpError | null) {
   if (error instanceof ApiHttpError) {
     if (error.status === 413) {
-      return "size";
+      return error.code === "output_size" ? "output_size" : "size";
     }
 
     if (error.status === 422) {
@@ -57,7 +57,7 @@ function failureReason(error: ApiHttpError | null) {
   return "service";
 }
 
-export async function beginPicturePreparation(
+export function picturePreparation(
   admin: SupabaseClient<Database>,
   tenantId: string,
   assetId: string,
@@ -91,51 +91,65 @@ export async function beginPicturePreparation(
       );
     }
 
-    if (answer.parse(data).outcome === "current") {
+    if (action !== "status" && answer.parse(data).outcome === "current") {
       throw new PictureProgressError(assetId, preparationState.parse(data));
     }
 
     return data;
   };
 
-  const result = await command("begin", 0, {});
+  async function progress() {
+    const state = preparationState.parse(await command("status", 0, {}));
 
-  const { attempt, since } = started.parse(result);
+    return new PictureProgressError(assetId, state);
+  }
 
-  return {
-    since,
-    async verify(source: {
-      size: number;
-      type: string | null;
-      sha256: string | null;
-    }) {
-      const { outcome } = answer.parse(
-        await command("source", attempt, source),
-      );
+  async function begin() {
+    const result = await command("begin", 0, {});
 
-      if (outcome === "verified") {
-        return;
-      }
+    if (answer.parse(result).outcome === "legacy") {
+      return null;
+    }
 
-      const unsupported = outcome === "invalid";
-      const reason = unsupported ? "unsupported" : outcome;
-      const invalidSize = source.size > MEDIA_MAX_BYTES ? 413 : 422;
+    const { attempt, since } = started.parse(result);
 
-      throw new PictureProgressError(
-        assetId,
-        preparationState.parse({ status: "failed", reason, since }),
-        unsupported ? 415 : invalidSize,
-      );
-    },
-    async write(action: "declare" | "ready", payload: Json) {
-      return { data: await command(action, attempt, payload), error: null };
-    },
-    async fail(error: ApiHttpError | null) {
-      const reason = failureReason(error);
-      const data = await command("fail", attempt, { reason });
-      const state = preparationState.parse(data);
+    return {
+      since,
+      verify: async (source: {
+        size: number;
+        type: string | null;
+        sha256: string | null;
+      }) => {
+        const { outcome } = answer.parse(
+          await command("source", attempt, source),
+        );
 
-      return new PictureProgressError(assetId, state, error?.status);
-    },
-  };
+        if (outcome === "verified") {
+          return;
+        }
+
+        const unsupported = outcome === "invalid";
+        const reason = unsupported ? "unsupported" : outcome;
+        const invalidSize = source.size > MEDIA_MAX_BYTES ? 413 : 422;
+
+        throw new PictureProgressError(
+          assetId,
+          preparationState.parse({ status: "failed", reason, since }),
+          unsupported ? 415 : invalidSize,
+        );
+      },
+      async write(action: "declare" | "ready", payload: Json) {
+        return { data: await command(action, attempt, payload), error: null };
+      },
+      async fail(error: ApiHttpError | null) {
+        const reason = failureReason(error);
+        const data = await command("fail", attempt, { reason });
+        const state = preparationState.parse(data);
+
+        return new PictureProgressError(assetId, state, error?.status);
+      },
+    };
+  }
+
+  return { begin, progress };
 }

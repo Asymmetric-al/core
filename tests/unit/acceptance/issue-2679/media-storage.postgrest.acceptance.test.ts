@@ -892,32 +892,38 @@ describe.skipIf(!required && !configured)(
         },
       );
 
-      let output = "";
-      child.stdout.on("data", (chunk: Buffer) => {
-        output += chunk.toString();
-      });
+      try {
+        let output = "";
+        child.stdout.on("data", (chunk: Buffer) => {
+          output += chunk.toString();
+        });
 
-      const [code, signal] = z
-        .tuple([z.number().nullable(), z.string().nullable()])
-        .parse(await once(child, "close"));
+        const [code, signal] = z
+          .tuple([z.number().nullable(), z.string().nullable()])
+          .parse(await once(child, "close"));
 
-      const killed = point !== "finish";
-      expect(signal).toBe(killed ? "SIGKILL" : null);
-      expect(code).toBe(killed ? null : 0);
-      expect(killed ? output : point).toBe(point);
+        const killed = checkpoints.includes(point);
+        expect(signal).toBe(killed ? "SIGKILL" : null);
+        expect(code).toBe(killed ? null : 0);
+        expect(killed ? output : point).toBe(point);
 
-      if (killed) {
-        return null;
+        if (killed) {
+          return null;
+        }
+
+        return z
+          .object({
+            status: z.literal("ready"),
+            writes: z.number(),
+            ms: z.number(),
+            peakKiB: z.number(),
+          })
+          .parse(JSON.parse(output));
+      } finally {
+        if (child.exitCode === null && child.signalCode === null) {
+          child.kill("SIGKILL");
+        }
       }
-
-      return z
-        .object({
-          status: z.literal("ready"),
-          writes: z.number(),
-          ms: z.number(),
-          peakKiB: z.number(),
-        })
-        .parse(JSON.parse(output));
     }
 
     const checkpoints = [
@@ -930,6 +936,50 @@ describe.skipIf(!required && !configured)(
       "after commit",
       "before cleanup",
     ];
+
+    it.each(["begin", "before declaration", "stored 4"])(
+      "finishes with no service failure when the editor leaves at %s",
+      async (point) => {
+        const { assetId } = await stagePicture(
+          await createDirtyJpeg(1801 + point.length, 1666),
+        );
+
+        await runPictureProcess(assetId, `leave at ${point}`);
+        const { asset } = await storedAsset(assetId);
+        await trackAssetKeys(asset);
+        expect(asset.status).toBe("ready");
+
+        const receipt = await connectedDb().query(
+          "select service_failures,attempt_no::integer from private.cms_media_intakes where asset_id=$1",
+          [assetId],
+        );
+
+        expect(receipt.rows).toEqual([{ service_failures: 0, attempt_no: 1 }]);
+      },
+    );
+
+    it("finishes an upload without a receipt using its original source declaration", async () => {
+      const { assetId } = await stagePicture(await createDirtyJpeg(481, 319));
+      await connectedDb().query(
+        "delete from private.cms_media_intakes where asset_id=$1",
+        [assetId],
+      );
+
+      const asset = await finalizeMediaUpload(
+        makeAdmittedAuth(staffA, tenantA, mStaffA),
+        { lane: "cms", assetId },
+      );
+
+      await trackAssetKeys(asset);
+      expect(asset.status).toBe("ready");
+      expect(asset.preparationStartedAt).toBeUndefined();
+      await expect(
+        connectedDb().query(
+          "select asset_id from private.cms_media_intakes where asset_id=$1",
+          [assetId],
+        ),
+      ).resolves.toMatchObject({ rows: [] });
+    });
 
     it.each(checkpoints)(
       "recovers in a fresh process after SIGKILL at %s",

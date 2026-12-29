@@ -12,7 +12,13 @@ if (!["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)) {
   throw new Error("Local Storage required");
 }
 
+const request = new AbortController();
+
 function checkpoint(step: string) {
+  if (stop === `leave at ${step}`) {
+    request.abort();
+  }
+
   if (stop === step) {
     writeSync(1, step);
     process.kill(process.pid, "SIGKILL");
@@ -50,6 +56,10 @@ globalThis.fetch = async (input, init) => {
   }
 
   const response = await transport(input, init);
+
+  if (response.ok && action === "begin") {
+    checkpoint("begin");
+  }
 
   if (response.ok && object && init?.method === "POST") {
     writes++;
@@ -94,8 +104,12 @@ async function prepare() {
         isTenantAdmin: false,
       },
     },
-    { lane: "cms", assetId },
+    { lane: "cms", assetId, signal: request.signal },
   );
+
+  if (stop.startsWith("leave at ") && !request.signal.aborted) {
+    throw new Error("The request did not reach the interruption point");
+  }
 
   writeSync(
     1,

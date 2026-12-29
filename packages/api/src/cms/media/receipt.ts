@@ -31,6 +31,7 @@ export const preparationState = z.object({
   reason: z
     .enum([
       "size",
+      "output_size",
       "type",
       "source",
       "invalid",

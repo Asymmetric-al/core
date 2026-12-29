@@ -202,6 +202,18 @@ async function mediaRpc(
     const body = z.record(z.string(), z.json()).parse(params.p_payload);
     const target = assetRpc.parse(params);
 
+    if (action === "status") {
+      return {
+        data: {
+          outcome: "current",
+          status: "uploading",
+          since: null,
+          reason: null,
+        },
+        error: null,
+      };
+    }
+
     if (action === "begin") {
       return { data: { outcome: "started", attempt: 1, since }, error: null };
     }
@@ -1506,6 +1518,9 @@ describe("media-store custody and Sharp sanitization", () => {
         ["w960", defined(ready.variants.w960).key],
         ["w1600", defined(ready.variants.w1600).key],
       ] as const) {
+        expect(fakeState.streamDownloadCalls, `${label}:${outLabel}`).toContain(
+          key,
+        );
         const stored = defined(fakeState.objects.get(key));
         const outMeta = await sharp(stored.bytes).metadata();
         expect(outMeta.orientation, `${label}:${outLabel}`).toBeUndefined();
@@ -1991,6 +2006,71 @@ describe("media-store custody and Sharp sanitization", () => {
     }
   });
 
+  it("gives Sharp only the seconds remaining after downloading a picture", async () => {
+    const assetId = randomUUID();
+    fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+    fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+      bytes: await createDirtyJpeg(500, 400),
+      contentType: "image/jpeg",
+      version: 1,
+    });
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const timer = vi.spyOn(sharp.prototype, "timeout");
+    fakeState.onBeforeStagingDownload = () => {
+      clock.mockReturnValue(91_000);
+    };
+
+    fakeState.onAfterUpload = () => {
+      clock.mockReturnValue(106_000);
+    };
+
+    try {
+      await finalizeMediaUpload(authA, { lane: "cms", assetId });
+      expect(timer).toHaveBeenCalledWith({ seconds: 20 });
+      expect(timer).toHaveBeenLastCalledWith({ seconds: 5 });
+    } finally {
+      clock.mockRestore();
+      timer.mockRestore();
+    }
+  });
+
+  it.each(["master", "variant"])(
+    "reports a %s that grows too large after a valid upload",
+    async (part) => {
+      const assetId = randomUUID();
+      const bytes = await createDirtyJpeg(500, 400);
+      fakeState.rows.set(assetId, makeRow({ id: assetId, tenant_id: tenantA }));
+      fakeState.objects.set(buildMediaStagingKey(tenantA, assetId), {
+        bytes,
+        contentType: "image/jpeg",
+        version: 1,
+      });
+      const master = await sharp(bytes).rotate().jpeg().toBuffer();
+
+      const limit =
+        part === "variant" ? MEDIA_MAX_VARIANT_BYTES : MEDIA_MAX_BYTES;
+
+      const encode = vi
+        .spyOn(sharp.prototype, "toBuffer")
+        .mockResolvedValue(Buffer.alloc(limit + 1));
+
+      if (part === "variant") {
+        encode.mockResolvedValueOnce(master);
+      }
+
+      try {
+        await expect(
+          finalizeMediaUpload(authA, { lane: "cms", assetId }),
+        ).rejects.toMatchObject({
+          status: 413,
+          progress: { status: "failed", reason: "output_size", next: "choose" },
+        });
+      } finally {
+        encode.mockRestore();
+      }
+    },
+  );
+
   it("serializes overlapping Sharp finalizes per instance so at most one transform runs at a time", async () => {
     const img1 = await createDirtyJpeg(400, 300);
     const img2 = await createDirtyJpeg(420, 310);
@@ -2069,103 +2149,125 @@ describe("media-store custody and Sharp sanitization", () => {
     });
   });
 
-  it("drops an aborted waiter from the transform slot queue without running work and lets the next waiter proceed (W6-R16 point 9)", async () => {
-    const img1 = await createDirtyJpeg(400, 300);
-    const img2 = await createDirtyJpeg(410, 305);
-    const img3 = await createDirtyJpeg(420, 310);
-    const id1 = randomUUID();
-    const id2 = randomUUID();
-    const id3 = randomUUID();
+  it.each(["disconnect", "timeout"])(
+    "returns current progress without claiming a queued picture on %s",
+    async (reason) => {
+      const img1 = await createDirtyJpeg(400, 300);
+      const img2 = await createDirtyJpeg(410, 305);
+      const img3 = await createDirtyJpeg(420, 310);
+      const id1 = randomUUID();
+      const id2 = randomUUID();
+      const id3 = randomUUID();
 
-    for (const [id, img] of [
-      [id1, img1],
-      [id2, img2],
-      [id3, img3],
-    ] as const) {
-      fakeState.rows.set(id, makeRow({ id, tenant_id: tenantA }));
-      fakeState.objects.set(buildMediaStagingKey(tenantA, id), {
-        bytes: img,
-        contentType: "image/jpeg",
-        version: 1,
-      });
-    }
-
-    let releaseFirst!: () => void;
-
-    const firstReleased = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-
-    const firstEntered = new Promise<void>((resolve) => {
-      fakeState.onBeforeStagingDownload = async (objectPath) => {
-        if (objectPath === buildMediaStagingKey(tenantA, id1)) {
-          resolve();
-          await firstReleased;
-        }
-      };
-    });
-
-    const ac2 = new AbortController();
-    const ac3 = new AbortController();
-    const p1 = finalizeMediaUpload(authA, { lane: "cms", assetId: id1 });
-    await firstEntered;
-
-    const p2 = finalizeMediaUpload(authA, {
-      lane: "cms",
-      assetId: id2,
-      signal: ac2.signal,
-    });
-
-    const p3 = finalizeMediaUpload(authA, {
-      lane: "cms",
-      assetId: id3,
-      signal: ac3.signal,
-    });
-
-    await delay(30);
-
-    ac2.abort();
-
-    const settledStatus = async (pending: Promise<unknown>) => {
-      try {
-        await pending;
-
-        return "resolved" as const;
-      } catch (error) {
-        return (
-          (error instanceof Object && "status" in error
-            ? error.status
-            : undefined) ?? -1
-        );
+      for (const [id, img] of [
+        [id1, img1],
+        [id2, img2],
+        [id3, img3],
+      ] as const) {
+        fakeState.rows.set(id, makeRow({ id, tenant_id: tenantA }));
+        fakeState.objects.set(buildMediaStagingKey(tenantA, id), {
+          bytes: img,
+          contentType: "image/jpeg",
+          version: 1,
+        });
       }
-    };
 
-    const cancelledOutcome = await Promise.race([
-      settledStatus(p2),
-      delay(200, "timed_out" as const),
-    ]);
+      let releaseFirst!: () => void;
 
-    releaseFirst();
+      const firstReleased = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
 
-    const [r1, r3] = await Promise.all([p1, p3]);
-    expect(cancelledOutcome).toBe(499);
-    expect(r1.status).toBe("ready");
-    expect(r3.status).toBe("ready");
-    expect(fakeState.streamDownloadCalls).not.toContain(
-      buildMediaStagingKey(tenantA, id2),
-    );
-    expect(defined(fakeState.rows.get(id2)).status).toBe("uploading");
+      const firstEntered = new Promise<void>((resolve) => {
+        fakeState.onBeforeStagingDownload = async (objectPath) => {
+          if (objectPath === buildMediaStagingKey(tenantA, id1)) {
+            resolve();
+            await firstReleased;
+          }
+        };
+      });
 
-    const preAborted = new AbortController();
-    preAborted.abort();
-    await expect(
-      finalizeMediaUpload(authA, {
-        lane: "cms",
-        assetId: id2,
-        signal: preAborted.signal,
-      }),
-    ).rejects.toMatchObject({ status: 499 });
-  });
+      const ac2 = new AbortController();
+      const limit = new AbortController();
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      let pinned = false;
+      const p1 = finalizeMediaUpload(authA, { lane: "cms", assetId: id1 });
+      await firstEntered;
+
+      const clock = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => {
+          if (ms === 60_000 && !pinned) {
+            pinned = true;
+
+            return limit.signal;
+          }
+
+          return timeout(ms);
+        });
+
+      try {
+        const p2 = finalizeMediaUpload(authA, {
+          lane: "cms",
+          assetId: id2,
+          signal: ac2.signal,
+        });
+
+        const p3 = finalizeMediaUpload(authA, { lane: "cms", assetId: id3 });
+
+        await vi.waitFor(() =>
+          expect(
+            fakeState.rpcCalls.filter((c) => c.params.p_action === "status"),
+          ).toHaveLength(2),
+        );
+
+        const begun = fakeState.rpcCalls
+          .filter((c) => c.params.p_action === "begin")
+          .map((c) => c.params.p_asset_id);
+
+        (reason === "disconnect" ? ac2 : limit).abort();
+
+        const response = await Promise.race([
+          p2.catch((error: unknown) => error),
+          delay(500, "timed out"),
+        ]);
+
+        releaseFirst();
+        const [r1, r3] = await Promise.all([p1, p3]);
+
+        expect(begun).toEqual([id1]);
+        expect(response).toMatchObject({
+          progress: { id: id2, status: "uploading", next: "check" },
+        });
+        expect(
+          fakeState.rpcCalls
+            .filter((c) => c.params.p_asset_id === id2)
+            .map((c) => c.params.p_action),
+        ).not.toContain("fail");
+        expect(r1.status).toBe("ready");
+        expect(r3.status).toBe("ready");
+        expect(fakeState.streamDownloadCalls).not.toContain(
+          buildMediaStagingKey(tenantA, id2),
+        );
+        expect(defined(fakeState.rows.get(id2)).status).toBe("uploading");
+
+        const preAborted = new AbortController();
+        preAborted.abort();
+        await expect(
+          finalizeMediaUpload(authA, {
+            lane: "cms",
+            assetId: id2,
+            signal: preAborted.signal,
+          }),
+        ).rejects.toMatchObject({
+          progress: { status: "uploading", next: "check" },
+        });
+      } finally {
+        releaseFirst();
+        clock.mockRestore();
+      }
+    },
+  );
 
   it("guards Storage mutations in media-store.ts against upsert:true, move, copy, emptyBucket, deleteBucket, and unguarded canonical removal (AL-2679)", () => {
     const mediaStoreSource = readFileSync(
