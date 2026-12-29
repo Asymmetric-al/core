@@ -394,6 +394,10 @@ jobs:
       packages: read
     services: *postgres-services
     env:
+      # Git ends a download that stays below 1 MB/s for a minute, and the
+      # checkout tries again (docs/ci.md, "A stalled checkout").
+      GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+      GIT_HTTP_LOW_SPEED_TIME: "60"
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_SECRET: ci-payload-secret
