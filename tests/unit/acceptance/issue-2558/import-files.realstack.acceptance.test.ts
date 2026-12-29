@@ -86,8 +86,8 @@ const beforeRights = [
   "start_data_import_upload(uuid,uuid,uuid,integer,text,text,bigint,text,text)",
 ];
 
-const CORRECTIONS = "20270357460600_al2567_plan_edits.sql";
-const LATER = "20270357460500_al2564_xlsx_files.sql";
+const CORRECTIONS = "20270357366643_al2567_plan_edits.sql";
+const LATER = "20270357366642_al2564_xlsx_files.sql";
 
 const DIGEST = "a".repeat(64);
 const OTHER_DIGEST = "b".repeat(64);

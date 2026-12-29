@@ -842,6 +842,54 @@ append-only repair and supersession.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-5b013c462dd40ae70b0c"></a>
+
+## D9 Processor Settlement Evidence Is Source-authoritative And Mode-honest
+
+<!-- BEGIN CONTRACT {"id":"5b013c462dd40ae70b0c","name":"D9 Processor Settlement Evidence Is Source-authoritative And Mode-honest"} -->
+
+Phase 20 MUST persist source-labelled Stripe Balance Transactions, fees,
+refunds, disputes, transfers, currencies, and payout evidence through
+idempotent webhook ingestion plus scheduled pagination and repair.
+
+One normalized **Settlement Evidence Snapshot** MUST use exactly one truthful
+mode. **Payout-attributed evidence** MAY be used only when Stripe supports
+exact membership, marks composition complete, and every page has been
+retrieved and verified. **Balance-window evidence** MUST preserve one bounded,
+contiguous account, mode, balance type, currency, and interval when exact
+membership is unavailable; it MUST NOT claim which transactions composed a
+transfer.
+
+Every immutable Settlement Component MUST preserve its provider `amount`,
+`fee`, `net`, currency, classification, source reference, account, environment,
+balance type, source times, and raw-evidence digest. That digest MUST cover the
+Balance Transaction as Stripe sent it, with its source as an ID, except its
+`status`. The status only says whether the same money is available yet. The first
+status received MUST be kept with the component, and a later change of the status
+alone MUST NOT create a new version of it. The payout balance debit
+MUST be retrieved and tracked separately as the provider-owned **Processor
+Payout Transfer** movement; it MUST NOT be treated as another contribution,
+fee, or fund expense. Composition MUST prove the provider amount/fee/net
+equation and MUST NOT subtract an embedded or separately represented fee
+twice.
+
+Unknown, newly introduced, repeated, or double-represented provider types and
+reporting categories MUST remain immutable source-labelled classification
+exceptions. They MUST NOT be dropped, guessed, mapped to `Other` or suspense,
+allocated to a Designation, or admitted into dependent Accounting Releases
+until the exact classification contract resolves them.
+
+Processor payout transfer state, Bank Match, source coverage, Accounting
+Release delivery, and provider reconciliation MUST remain independently
+authoritative lifecycle axes. Missing or changed provider evidence MUST use
+append-only repair and supersession.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-b4eafb6af0837281c2e4"></a>
 
 ## D18 Expense Accounting Consumes One PII-minimized Source-owned Approved Handoff
@@ -1162,6 +1210,65 @@ successor.
 
 <!-- prettier-ignore-start -->
 
+<a id="contract-f99804e8d7d278035c54"></a>
+
+## D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always
+
+<!-- BEGIN CONTRACT {"id":"f99804e8d7d278035c54","name":"D2 Accounting Releases Are Immutable And Use One Exclusive Delivery Lane With Evidence Always"} -->
+
+Every Accounting Release MUST freeze exact source coverage, one Accounting
+Posting Intent, one balanced Canonical Accounting Effect, governing version
+pins, and one Accounting Destination: a QuickBooks Online company, a Xero
+organization, or Core's own ledger. A release for a QuickBooks Online company or
+a Xero organization MUST also freeze one Accounting Destination Connection, one
+Provider Delivery Plan, and one exclusive delivery lane. A release for Core's own
+ledger MUST be posted there and MUST NOT have a connection, a delivery plan, or a
+delivery lane. A release MUST never change after creation and MUST NOT be both
+posted and delivered.
+
+A release for Core's own ledger MAY hold several source facts that were reviewed
+and confirmed together, when they belong to one Legal Entity, one source family,
+one currency, and one month. Each of these facts MUST then have its own
+Accounting Posting Intent, its own balanced Canonical Accounting Effect, and its
+own journal entry in that release, and all of them MUST be posted in one
+transaction or none. Every other release holds exactly one Accounting Posting
+Intent.
+
+Every release MUST create one logical, immutable, human-inspectable and
+machine-verifiable **Accounting Evidence Artifact**, regardless of delivery
+lane. Its identity, manifest, schema and version, digests, lineage, control
+totals, outcomes, hold state, disposal evidence, and tombstone MUST remain
+append-only. Protected payload bytes MUST follow purpose-owned retention,
+legal/privacy holds, and audited staged disposal; byte disposal MUST NOT
+rewrite the release or surviving evidence record. The artifact proves release
+meaning, balance, lineage, and control totals; it does not claim provider
+import or reconciliation.
+
+The release fence MUST be one short database transaction that reauthorizes and
+revalidates the frozen graph, writes the immutable release and transactional
+outbox admissions, and then commits. It MUST NOT perform source or provider
+network I/O, generate artifact bytes, or call a queue. Those effects begin only
+after commit.
+
+Direct QBO/Xero delivery and staff-mediated provider import MUST be mutually
+exclusive for one release. Delivery, provider acceptance, exact readback,
+staff-reported import, verification, drift, Bank Match, and final
+reconciliation MUST remain separate evidence axes. Unknown provider outcomes
+MUST block blind replay.
+
+The original release and its selected lane MUST remain immutable. A separately
+identified, lineage-linked recovery successor MAY select another currently
+certified lane only for the exact units positively proved neither delivered nor
+imported and only when duplicate-prevention proof is complete. An unknown,
+partial, or merely staff-assumed outcome MUST NOT authorize a cross-lane
+successor.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
 <a id="contract-6c46d02714515f92a71f"></a>
 
 ## D10 Bank Match Is Bounded And Source-labelled And Never Final Reconciliation
@@ -1362,6 +1469,60 @@ needless confirmation steps for reversible or non-destructive actions.
 Every Accounting Release MUST combine one typed **Accounting Posting Intent**
 with one exact provider-neutral **Canonical Accounting Effect**. They MUST be
 inseparable views of one release authority.
+
+The Posting Intent MUST freeze exact source identity and version, tenant, Legal
+Entity, source family, economic purpose, currency and amount scale, civil and
+accounting date basis, economic-event date, resolved accounting date and
+period, source eligibility and exclusion evidence, semantic accounting-policy
+identity, version, and digest, posting-owner interval, source-set digest,
+deterministic input ordering, and correction lineage. The release MUST also pin
+the exact builder, mapping, and allocation-algorithm versions and, for a
+QuickBooks Online company or Xero organization, the Posting Profile, compiler,
+and adapter versions used at their respective boundaries.
+
+The Canonical Accounting Effect MUST contain integer-minor-unit or declared-
+scale lines in exactly one currency. Every line MUST have a stable identifier
+and ordinal, one closed account role, bounded semantic dimensions, and either
+one positive debit or one positive credit but never both. Debits MUST equal
+credits exactly. The effect MUST have deterministic canonical serialization
+and a digest that is byte-equivalent for identical frozen inputs and governing
+versions.
+
+Contribution versus exchange activity, conditional versus unconditional
+support, donor restriction versus internal Designation, and natural versus
+functional expense MUST remain separate semantic concepts. No policy, profile,
+mapping, carrier, compiler, or provider adapter may silently collapse one into
+another.
+
+An authorized accountant or finance authority MUST confirm prospective
+semantic accounting-policy versions. Phase 20 MAY enforce mechanics and
+source coverage but MUST NOT claim GAAP certification, determine materiality,
+or replace accountant judgment. Provider compilers MUST prove effect
+equivalence and MUST NOT invent accounting treatment.
+
+Staff review MUST use one progressive surface in this order: **What
+happened**, **How it will be recorded**, and an explicitly unsent
+**QuickBooks/Xero preview**. For Core's own ledger the review has no provider
+preview. Clean proved rows MAY remain collapsed; grouped exceptions MUST retain
+their exact cause and owning authority.
+
+<!-- END CONTRACT -->
+
+<!-- prettier-ignore-end -->
+
+<!-- prettier-ignore-start -->
+
+<a id="contract-324b94771c9a341defcf"></a>
+
+## D4 Each Release Couples Typed Posting Intent To One Balanced Canonical Effect
+
+<!-- BEGIN CONTRACT {"id":"324b94771c9a341defcf","name":"D4 Each Release Couples Typed Posting Intent To One Balanced Canonical Effect"} -->
+
+Every Accounting Release MUST combine one typed **Accounting Posting Intent**
+with one exact provider-neutral **Canonical Accounting Effect**. They MUST be
+inseparable views of one release authority. When a release for Core's own ledger
+holds several source facts, as D2 allows, this MUST hold for each of them, and no
+two facts may share an intent or an effect.
 
 The Posting Intent MUST freeze exact source identity and version, tenant, Legal
 Entity, source family, economic purpose, currency and amount scale, civil and

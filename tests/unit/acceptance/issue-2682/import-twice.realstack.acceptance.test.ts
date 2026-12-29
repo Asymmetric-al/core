@@ -253,7 +253,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
       (await readImport(s, importId)).plan?.groups;
 
     const confirm = async (importId: string) => {
-      const confirmed = await pressConfirm(s, importId);
+      const confirmed = await pressConfirm(s, importId, { planRevision: 1 });
 
       if (confirmed.outcome === "refused") {
         return confirmed.code;

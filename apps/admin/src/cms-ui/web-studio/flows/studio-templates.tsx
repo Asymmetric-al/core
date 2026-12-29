@@ -75,6 +75,7 @@ export function StudioTemplateField({
   value,
   onValueChange,
   galleryHref,
+  disabled,
   error,
 }: {
   id?: string;
@@ -82,6 +83,7 @@ export function StudioTemplateField({
   value: string;
   onValueChange: (value: string) => void;
   galleryHref: string;
+  disabled?: boolean;
   error?: string;
 }) {
   const titleId = useId();
@@ -111,12 +113,14 @@ export function StudioTemplateField({
               </span>
             </p>
           </div>
-          <Link
-            href={galleryHref}
-            className={buttonVariants({ variant: "ghost", size: "sm" })}
-          >
-            Change
-          </Link>
+          {disabled ? null : (
+            <Link
+              href={galleryHref}
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+            >
+              Change
+            </Link>
+          )}
         </div>
       </div>
     );
@@ -126,6 +130,7 @@ export function StudioTemplateField({
     <StudioSelectField
       id={id}
       label="Template"
+      disabled={disabled}
       items={STUDIO_TEMPLATES.map((template) => ({
         value: template.id,
         label: template.name,

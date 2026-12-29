@@ -7210,8 +7210,9 @@ source facts and governing D4 policy/effect, D5 Posting Profile/recipe, D6
 Designation Mapping, provider Carrier Plan, compiler, adapter, and
 provider-contract versions. It is neither an external provider record nor proof
 that delivery or reconciliation succeeded. A release for Native books is posted to
-Core's ledger and has no Posting Profile, Carrier Plan, adapter or delivery lane
-(ADR-0246).
+Core's ledger and has no Posting Profile, Carrier Plan, adapter or delivery lane. It
+may hold several source facts that Finance confirmed together, each with its own
+intent, effect and journal entry (ADR-0246).
 _Avoid_: a mutable export batch, editing a release after provider delivery, one
 release spanning incompatible destinations
 

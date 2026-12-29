@@ -6,6 +6,7 @@ import {
   isString,
 } from "../../../lib/value-guards";
 import { isServicePortRequest, serviceFind } from "../ports/service-port";
+import { unsupportedSection } from "../section-rules";
 import { idOf } from "./reference-id";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../../lib/value-guards";
@@ -363,7 +364,11 @@ function collectFields(
             if (!block) {
               out.refusals.push({
                 path: `${path}.${index}`,
-                message: "This section type is not allowed.",
+                message: unsupportedSection(
+                  isJsonBodyRecord(row) && isString(row.blockType)
+                    ? row.blockType
+                    : "",
+                ),
               });
 
               return;
