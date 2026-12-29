@@ -334,7 +334,33 @@ test("the website and portal link stay available through a sign-in outage", asyn
       "portal refusal headers",
     );
     scan(world, a, await unavailable.text(), "portal refusal");
-    expect(await unavailable.json()).toEqual({ code: "SESSION_UNAVAILABLE" });
+    expect(unavailable.headers()["cache-control"]).toContain("no-store");
+    expect(unavailable.headers()["content-type"]).toContain("text/html");
+    await expect(
+      donor.getByRole("heading", { name: "We can’t open this page right now" }),
+    ).toBeVisible();
+    await expect(
+      donor.getByRole("link", { name: "Try again" }),
+    ).toHaveAttribute("href", "");
+    expect(await readFile(outage, "utf-8")).toBe("refused");
+
+    const sessionCheck = await donor.request.get(dashboard, {
+      headers: { accept: "application/json" },
+    });
+
+    expect(sessionCheck.status()).toBe(503);
+    expect(sessionCheck.headers()["cache-control"]).toContain("no-store");
+    expect(sessionCheck.headers()["content-type"]).toContain(
+      "application/json",
+    );
+    scan(
+      world,
+      a,
+      JSON.stringify(sessionCheck.headers()),
+      "portal request headers",
+    );
+    scan(world, a, await sessionCheck.text(), "portal request");
+    expect(await sessionCheck.json()).toEqual({ code: "SESSION_UNAVAILABLE" });
     expect(await readFile(outage, "utf-8")).toBe("refused");
     await releaseAbout(world, a);
 
