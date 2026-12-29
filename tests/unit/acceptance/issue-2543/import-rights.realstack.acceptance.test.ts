@@ -358,6 +358,38 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
     },
   );
 
+  it("records a row download only for a person with Prepare", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id } = await confirmedImport(world);
+    const member = world.staffOf(world.A);
+
+    for (const { name: label, rights } of holders) {
+      await db.query("savepoint attempt");
+      await db.query(
+        "update authz.memberships set is_tenant_admin = $2 where id = $1",
+        [member.assignment, rights.length === 0],
+      );
+      await giveImportRights(db, member.user, world.A, rights);
+
+      const answer = await world.work.rpc("record_export_audit", {
+        p_membership_id: member.assignment ?? null,
+        p_actor_user_id: member.user,
+        p_action: "import_rows_downloaded",
+        p_resource_type: "import",
+        p_resource_id: id,
+        p_details: { planRevision: 1, rowCount: 2, heldCount: 0 },
+        p_ip_address: null,
+        p_user_agent: null,
+      });
+
+      expect
+        .soft("code" in answer ? answer.code : "recorded", label)
+        .toBe(rights.includes("imports.prepare") ? "recorded" : "42501");
+      await db.query("rollback to savepoint attempt");
+    }
+  });
+
   it("opens a finished import, its rows and its results for a person with View only", async () => {
     const world = await realWorld(db);
     await turnOn(world);
