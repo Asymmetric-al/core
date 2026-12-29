@@ -221,6 +221,87 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it.each([
+    [ownChurches.id, false],
+    [ownChurches.id, true],
+    [activeChurches.id, false],
+    ["11111111-2222-4333-8444-555555555555", true],
+  ] as const)(
+    "keeps edits while loading view %s (retry %s)",
+    async (id, retry) => {
+      const pending = Promise.withResolvers<Response>();
+      let fail = retry;
+
+      mountList({
+        searchParams: `?view=${id}`,
+        preferences: async () =>
+          fail ? Response.json({}, { status: 503 }) : await pending.promise,
+      });
+
+      await screen.findByText(
+        retry
+          ? "Couldn't load the view in this link. Showing active records."
+          : "Loading views…",
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: /Remove Status: Active/ }),
+      );
+      await waitFor(() =>
+        expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("edited")).toBe(
+          "1",
+        ),
+      );
+      expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("sort")).toBe(
+        "name:asc",
+      );
+      fireEvent.click(
+        within(screen.getByRole("columnheader", { name: /Name/ })).getByRole(
+          "button",
+        ),
+      );
+      await waitFor(() =>
+        expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("sort")).toBe(
+          "name:desc",
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+      fireEvent.click(
+        await screen.findByRole("menuitemcheckbox", { name: "Phone" }),
+      );
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: "Escape",
+      });
+
+      await waitFor(() =>
+        expect(onUrlUpdate.mock.lastCall?.[0].searchParams.get("columns")).toBe(
+          "phone",
+        ),
+      );
+      const address = onUrlUpdate.mock.lastCall?.[0].searchParams;
+      expect(address?.get("edited")).toBe("1");
+      expect(address?.get("view")).toBe(id);
+      expect(address?.get("filter")).toBe('{"and":[]}');
+      expect(address?.get("sort")).toBe("name:desc");
+
+      if (retry) {
+        fail = false;
+        fireEvent.click(screen.getByRole("button", { name: "Retry views" }));
+      }
+
+      pending.resolve(Response.json(baseChoices));
+      await screen.findByText("Changed");
+      expect(
+        screen.queryByRole("button", { name: /Remove Status: Active/ }),
+      ).toBeNull();
+      expect(screen.getByRole("columnheader", { name: /Phone/ })).toBeTruthy();
+      expect(
+        screen
+          .getByRole("columnheader", { name: /Name/ })
+          .getAttribute("aria-sort"),
+      ).toBe("descending");
+    },
+  );
+
   it.each(["new", "own"])(
     "keeps a Tags tick through save and reload for %s views",
     async (kind) => {

@@ -189,7 +189,18 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
     );
   }
 
+  const pendingLink = !shown && z.guid().safeParse(params.view).success;
+
   function delta(next: PartyListState) {
+    if (pendingLink) {
+      return {
+        ...listDelta(next),
+        filter: JSON.stringify(next.filters),
+        sort: `${next.sort.field}:${next.sort.dir}`,
+        edited: "1",
+      };
+    }
+
     if (!shown) {
       return { ...listDelta(next), edited: null };
     }
@@ -208,8 +219,16 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
       return;
     }
 
+    const selection = writeColumnOverrides(nextOverrides, viewOverrides);
+
+    if (pendingLink) {
+      runDetached(write({ ...delta(state), columns: selection }));
+
+      return;
+    }
+
     const next = {
-      columns: writeColumnOverrides(nextOverrides, viewOverrides),
+      columns: selection,
       edited:
         shown &&
         !shown.isSystem &&
