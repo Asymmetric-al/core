@@ -81,6 +81,8 @@ const NOTHING = {
   receipts: 0,
 };
 
+const REFUSAL_ONLY = { ...NOTHING, receipts: 1 };
+
 const BOTH = {
   outcome: "applied",
   association: "started",
@@ -431,6 +433,55 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("keeps an access-only refusal on retry after the membership becomes active", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const who = await missionary(db, org);
+        const command = adding(org.x, who.worker, { associate: false });
+        const refused = { outcome: "blocked", reason: "no_login" };
+
+        const activate = async (active: boolean) => {
+          await role(db, null);
+          await db.query(
+            "UPDATE authz.memberships SET is_active = $1 WHERE id = $2",
+            [active, who.assignment],
+          );
+        };
+
+        await activate(false);
+        await expect(save(db, org.finance, command)).resolves.toEqual(refused);
+        await activate(true);
+        await expect(save(db, org.finance, command)).resolves.toEqual(refused);
+        await expect(
+          save(db, org.finance, { ...command, associate: true }),
+        ).resolves.toEqual({
+          outcome: "semantic_conflict",
+          reason: "command_reused",
+        });
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(
+          REFUSAL_ONLY,
+        );
+
+        const receipt = await db.query(
+          "SELECT status, result_summary FROM public.crm_command_logs WHERE tenant_id = $1 AND idempotency_key = $2",
+          [org.tenant, command.commandId],
+        );
+
+        expect(receipt.rows).toEqual([
+          { status: "failed", result_summary: refused },
+        ]);
+        await expect(
+          save(db, org.finance, { ...command, commandId: randomUUID() }),
+        ).resolves.toEqual({ ...BOTH, association: "unchanged" });
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual({
+          ...NOTHING,
+          live: 1,
+          audits: 1,
+          receipts: 2,
+        });
+      });
+    });
+
     it("saves the association of a person without a sign-in and says why there is no access, and makes neither a login nor an invitation", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
@@ -453,19 +504,27 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           save(db, org.finance, adding(org.x, workerId, { associate: false })),
         ).resolves.toEqual({ outcome: "blocked", reason: "no_login" });
-        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(NOTHING);
-        await expect(
-          save(db, org.finance, adding(org.x, workerId)),
-        ).resolves.toEqual({
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(
+          REFUSAL_ONLY,
+        );
+        const command = adding(org.x, workerId);
+
+        const partial = {
           ...BOTH,
           access: "blocked",
           accessProblem: "no_login",
+        };
+
+        await expect(save(db, org.finance, command)).resolves.toEqual(partial);
+        await expect(save(db, org.finance, command)).resolves.toEqual({
+          ...partial,
+          outcome: "exact_replay",
         });
         await expect(effectsOf(db, [org.tenant])).resolves.toEqual({
           ...NOTHING,
           associations: 1,
           audits: 1,
-          receipts: 1,
+          receipts: 2,
         });
         await expect(loginsOf()).resolves.toEqual(before);
       });
@@ -537,7 +596,10 @@ describe.skipIf(!ADMIN_URL)(
         await expect(
           save(db, org.finance, adding(org.x, workerId, { associate: false })),
         ).resolves.toEqual({ outcome: "blocked", reason: "own_access" });
-        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(NOTHING);
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual({
+          ...NOTHING,
+          receipts: 5,
+        });
       });
     });
 
@@ -554,7 +616,9 @@ describe.skipIf(!ADMIN_URL)(
             adding(org.x, other.worker, { associate: false }),
           ),
         ).resolves.toEqual({ outcome: "blocked", reason: "own_access" });
-        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(NOTHING);
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(
+          REFUSAL_ONLY,
+        );
       });
     });
 
@@ -2067,7 +2131,9 @@ describe.skipIf(!ADMIN_URL)(
           reason: "no_login",
         });
         await s2.query("COMMIT");
-        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(NOTHING);
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(
+          REFUSAL_ONLY,
+        );
 
         await role(db, null);
 

@@ -249,11 +249,14 @@ describe("AL-1137: reading people and paging through assignments", () => {
     const view = page.show(VIEW);
     const panel = await openPeople(view);
     await panel.findByText("Avery Stone");
-    press(panel, "Show more people");
+    const more = panel.getByRole("button", { name: "Show more people" });
+    more.focus();
+    expect(document.activeElement).toBe(more);
+    fireEvent.click(more);
     await panel.findByText("Blake Reed");
-    await waitFor(() =>
-      expect(document.activeElement?.textContent).toContain("Blake Reed"),
-    );
+    const [, blake] = panel.getAllByRole("listitem");
+    expect(blake?.textContent).toContain("Blake Reed");
+    await waitFor(() => expect(document.activeElement).toBe(blake));
   });
 
   it("judges each person by the clock of the reading that named them", async () => {

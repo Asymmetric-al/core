@@ -729,6 +729,10 @@ BEGIN
         'outcome', 'semantic_conflict', 'reason', 'command_reused');
     END IF;
 
+    IF v_receipt.result_summary ->> 'outcome' = 'blocked' THEN
+      RETURN v_receipt.result_summary;
+    END IF;
+
     RETURN v_receipt.result_summary || '{"outcome": "exact_replay"}';
   END IF;
 
@@ -828,9 +832,6 @@ BEGIN
   END IF;
 
   IF v_give_access AND v_blocked IS NOT NULL THEN
-    IF NOT v_associate THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'blocked', 'reason', v_blocked);
-    END IF;
     v_access := 'blocked';
   ELSIF v_give_access THEN
     INSERT INTO authz.assignment_support_grants AS g (
@@ -891,12 +892,16 @@ BEGIN
     );
   END IF;
 
-  v_answer := pg_catalog.jsonb_build_object(
-    'outcome', 'applied',
-    'association', v_association,
-    'access', v_access,
-    'access_problem', CASE WHEN v_access = 'blocked' THEN v_blocked END
-  );
+  IF v_access = 'blocked' AND NOT v_associate THEN
+    v_answer := pg_catalog.jsonb_build_object('outcome', 'blocked', 'reason', v_blocked);
+  ELSE
+    v_answer := pg_catalog.jsonb_build_object(
+      'outcome', 'applied',
+      'association', v_association,
+      'access', v_access,
+      'access_problem', CASE WHEN v_access = 'blocked' THEN v_blocked END
+    );
+  END IF;
 
   INSERT INTO public.crm_command_logs (
     tenant_id, actor_user_id, actor_profile_id, request_id, action, resource_type,
@@ -905,7 +910,9 @@ BEGIN
   VALUES (
     v_ctx.tenant_id, v_ctx.actor_id, private.caller_profile_id(), p_correlation_id::TEXT,
     'field_accounts.people.' || v_action, 'field_support_assignment',
-    v_support_id::TEXT, p_command_id::TEXT, 'succeeded', v_digest, v_answer
+    v_support_id::TEXT, p_command_id::TEXT,
+    CASE WHEN v_answer ->> 'outcome' = 'blocked' THEN 'failed' ELSE 'succeeded' END,
+    v_digest, v_answer
   );
 
   RETURN v_answer;

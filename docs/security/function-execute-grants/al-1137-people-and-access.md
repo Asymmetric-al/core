@@ -20,6 +20,8 @@ Staff act only on the support assignments of the Legal Entities their assignment
 
 Each new grant has its own version. A withdrawal must match the live version that staff reviewed, even if access was withdrawn and granted again to the same membership. An exact retry returns the original result. A stale review asks staff to start again and leaves the replacement grant intact.
 
+When staff request only access and the system refuses it, the command records a failed receipt without a grant or an audit row. After the usual caller checks, an identical retry returns `blocked` with the original reason even if the person can now sign in. Staff must use a new command ID to try again. If the association succeeded while access was blocked, the receipt records that success and a retry returns `exact_replay`.
+
 The missionary read checks live grants before deciding what to show. It returns the account details for a single account, a notice without account data for several, and the ordinary missing result for none. The assignment labels that staff use stay private. The accessible selector and names approved for missionaries belong to #1138.
 
 No request role reads or writes the three tables, the service role included. Triggers that stay on in replica mode refuse every change of an association or its end for every role, and refuse two overlapping associations of one person with one support assignment, whoever writes them.
