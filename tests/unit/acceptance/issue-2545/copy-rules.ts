@@ -120,6 +120,8 @@ const normalize = (text: string) =>
   text
     .normalize("NFKC")
     .replaceAll(/[’‘]/g, "'")
+    .replaceAll("\u00AD", "")
+    .replaceAll(/[\u2010-\u2013\u2043\u2212]/g, "-")
     .replaceAll(/\s+/g, " ")
     .trim();
 
@@ -150,10 +152,6 @@ const FIXED_SPELLINGS = FIXED_TERMS.map((term) => ({
   pattern: phrasePattern(term, "giu"),
 }));
 
-const GIFT_FILE_PHRASES = GIFT_FILE_COPY.phrases
-  .toSorted((a, b) => b.length - a.length)
-  .map((phrase) => phrasePattern(phrase, "giu"));
-
 const barePattern = (word: string) =>
   new RegExp(
     String.raw`(?<![\p{L}\p{N}])${word}(?:s|es|d|ed|ped)?(?![\p{L}\p{N}])`,
@@ -180,7 +178,12 @@ export function copyProblems(
     const text = normalize(given);
 
     const allowed =
-      about === GIFT_FILE_COPY.about ? without(text, GIFT_FILE_PHRASES) : text;
+      about === GIFT_FILE_COPY.about
+        ? without(
+            text.replaceAll(GIFT_FILE_COPY.sentence, "|"),
+            GIFT_FILE_COPY.contexts,
+          )
+        : text;
 
     const remaining = labels.has(text) ? "" : without(allowed, phrases);
 

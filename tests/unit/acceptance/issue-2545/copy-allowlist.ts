@@ -84,7 +84,13 @@ export const RATIFIED_COPY = {
 
 export const GIFT_FILE_COPY = {
   about: "Gift file",
-  phrases: ["Gift batch", "Draft gift batch"],
+  sentence:
+    "Nothing is posted and no receipts are sent until someone posts these batches in Contributions.",
+  contexts: [
+    /^(?:draft )?gift batch(?:es)?$/giu,
+    /(?:^|\bcreate[ds]? )[\d,]+ draft gift batch(?:es)?\b/giu,
+    /\b(?:this|that|the) gift is (?:already )?in a gift batch\b/giu,
+  ],
 } as const;
 
 export const FIXED_TERMS = [
