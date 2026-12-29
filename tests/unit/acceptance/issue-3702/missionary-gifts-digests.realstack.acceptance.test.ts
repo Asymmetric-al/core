@@ -189,6 +189,7 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "skip_recurring_gift",
   "staff_receipt_file_projection",
   "stage_accounting_connection",
+  "start_cms_media_upload",
   "start_domain_verification",
   "start_import_dry_run",
   "update_organization_fund",
