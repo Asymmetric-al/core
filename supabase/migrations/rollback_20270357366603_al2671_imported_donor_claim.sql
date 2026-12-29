@@ -1,4 +1,4 @@
--- Down for 20270357366698_al2671_imported_donor_claim.sql. Restores the prior
+-- Down for 20270357366603_al2671_imported_donor_claim.sql. Restores the prior
 -- definitions of private.account_claim_donor, private.account_claim_donor_by_id
 -- and tenant_guard.import_batch_status first, then drops the command, its public
 -- wrapper, the three helpers and the table. Links that donors already made stay

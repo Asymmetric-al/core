@@ -1,4 +1,4 @@
--- Down for 20270357366699_al2671_registration_link_claims_record.sql. Drops the
+-- Down for 20270357366604_al2671_registration_link_claims_record.sql. Drops the
 -- public wrappers, then their commands, and the column that records what a link's mail
 -- said. Links that donors already made stay valid, and an unused registration link
 -- still finishes an account. Roll the app back first, because it issues its
