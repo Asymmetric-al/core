@@ -82,7 +82,7 @@ const LATER_SUPPORT_MIGRATIONS = [
   "20270357366583_al2671_support_reply_plans.sql",
   "20270357366610_al3339_support_move_source.sql",
   "20270357366630_al3339_inbound_dispatch_order.sql",
-  "20270357366627_al3339_inbound_staff_recovery.sql",
+  "20270357366631_al3339_inbound_staff_recovery.sql",
 ];
 
 async function rollBackLaterSupport(db: Client) {
