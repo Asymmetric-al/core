@@ -2886,6 +2886,64 @@ describe.skipIf(!ADMIN_URL)(
       }),
     );
 
+    it.each(["completed", "failed"])(
+      "shows a %s attachment retry separately from the unlinked routing failure",
+      tracked(async (expected) => {
+        const { mail, router } = await routable(active);
+        await db.query(
+          "UPDATE public.email_inbound_messages SET received_via_connection = true WHERE id = $1",
+          [mail.id],
+        );
+        await webhook(mail);
+        const original = requiredFixture(sent()[0]);
+        wire.route.mockRejectedValueOnce(
+          new Error("inbound_route_reply_invalid"),
+        );
+        await notifyFailure(original, await work(original));
+        const listing = await staffRetryFor(mail.id, "attachments");
+        const { states } = await staffSummaries(mail.id);
+        const deliveryId = requiredFixture(original.dispatchRequestId);
+        const listingId = requiredFixture(listing.dispatchRequestId);
+        await expect(states()).resolves.toEqual({
+          [deliveryId]: ["failed", "inbound_routing_failed"],
+          [listingId]: ["processing", null],
+        });
+
+        if (expected === "failed") {
+          wire.settings.mockResolvedValue({
+            ...mailConnection(),
+            is_connected: false,
+          });
+        }
+
+        wire.route.mockImplementation(router.routeInboundToSupportHub);
+        const result = await work(listing);
+        expect(result.error).toBeUndefined();
+
+        const recorded = await db.query(
+          "SELECT outcome FROM private.workflow_mail_outcomes WHERE tenant_id = $1 AND dispatch_id = $2",
+          [active, listingId],
+        );
+
+        expect(recorded.rows).toEqual([
+          {
+            outcome:
+              expected === "failed"
+                ? "attachments_failed"
+                : "attachments_retrieved",
+          },
+        ]);
+        await expect(supportRows(active)).resolves.toEqual({
+          messages: 0,
+          conversations: 0,
+        });
+        await expect(states()).resolves.toEqual({
+          [deliveryId]: ["failed", "inbound_routing_failed"],
+          [listingId]: [expected, null],
+        });
+      }),
+    );
+
     it(
       "only the delivery worker can record the routing failure when a listing is dispatched",
       tracked(async () => {
@@ -3369,12 +3427,24 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
+    async function withdrawMessageAudit(emailId: string) {
+      const removed = await db.query(
+        `DELETE FROM public.support_audit_log
+          WHERE tenant_id = $1 AND metadata->>'inboundEmailId' = $2
+          RETURNING verb`,
+        [active, emailId],
+      );
+
+      expect(removed.rows).toContainEqual({ verb: "inbound_route_saved" });
+    }
+
     it.each([
       "direct",
       "shared recipient",
       "return after an administrator redirect",
       "shared recipient after a redirect",
       "return after another message moved the route",
+      "return after handover removes the other message’s audit",
       "return after two other saves",
     ])(
       "changing the destination while a delivery is in flight supersedes the old inbox (%s)",
@@ -3403,6 +3473,12 @@ describe.skipIf(!ADMIN_URL)(
 
           if (path.startsWith("return after") && other) {
             await save(first, other.id);
+
+            if (
+              path === "return after handover removes the other message’s audit"
+            ) {
+              await withdrawMessageAudit(other.id);
+            }
           }
 
           const old = requiredFixture(
