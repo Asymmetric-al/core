@@ -1308,11 +1308,11 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual({ outcome: "changed_elsewhere" });
       await read(world, request);
 
-      for (const _ of [1, 2]) {
+      for (const outcome of ["recorded", "existing"]) {
         await expect(
           ask(member, "confirm_data_import_file_encoding", session),
         ).resolves.toMatchObject({
-          outcome: "recorded",
+          outcome,
           upload: { encoding_confirmed: true, samples: null },
         });
       }
@@ -1345,7 +1345,7 @@ describe.skipIf(!ADMIN_URL)(
       const again = {
         ...session,
         p_operation_id: randomUUID(),
-        p_expected_revision: 2,
+        p_expected_revision: 3,
         p_read_revision: 1,
         p_separator: ";",
       };
@@ -1376,7 +1376,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       ).resolves.toEqual({ outcome: "replaced" });
       await expect(importOf(importId)).resolves.toMatchObject({
-        revision: 3,
+        revision: 4,
         status: "checking_file",
         file_id: session.p_upload_id,
         file_name: "People of Bangkok.csv",

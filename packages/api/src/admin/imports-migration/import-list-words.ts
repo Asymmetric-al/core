@@ -95,17 +95,35 @@ function zoneOf(timeZone: string): string {
   }
 }
 
-export const momentIn = (moment: string, timeZone: string): string =>
+const DAY = { day: "numeric", month: "short", year: "numeric" } as const;
+
+const CLOCK = {
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+} as const;
+
+const formatIn = (
+  moment: string,
+  timeZone: string,
+  options: Intl.DateTimeFormatOptions,
+): string =>
   new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-    timeZoneName: "long",
+    ...options,
     timeZone: zoneOf(timeZone),
   }).format(new Date(moment));
+
+export const momentIn = (moment: string, timeZone: string): string =>
+  formatIn(moment, timeZone, { ...DAY, ...CLOCK, timeZoneName: "long" });
+
+export const changedWhen = (
+  moment: string,
+  timeZone: string,
+  now: string,
+): string =>
+  formatIn(moment, timeZone, DAY) === formatIn(now, timeZone, DAY)
+    ? `at ${formatIn(moment, timeZone, CLOCK)}`
+    : `on ${momentIn(moment, timeZone)}`;
 
 export const resultOf = (
   {

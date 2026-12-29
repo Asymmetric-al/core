@@ -3,6 +3,12 @@ import { importFileTooLargeText } from "@asym/lib/import/profiles";
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
+  DONE_WORDS,
+  HISTORY_WORDS,
+  latestChangeIn,
+  REBUILT_WORDS,
+} from "../../../../packages/api/src/admin/imports-migration/import-history";
+import {
   importsFound,
   LIST_WORDS,
   LISTED_KIND_WORDS,
@@ -126,6 +132,32 @@ const fileTooLarge = importFileTooLargeText({
 
 const { navigation, tile } = DATA_TOOLS_DESTINATION;
 
+const CHANGED_AT = "2027-05-01T03:42:00Z";
+
+const changesSeen = [
+  { yours: true, name: "Maria Lopez" },
+  { yours: false, name: "Maria Lopez" },
+  { yours: false, name: null },
+].flatMap((by) =>
+  [CHANGED_AT, "2027-05-04T03:42:00Z"].flatMap((now) => {
+    const change = latestChangeIn(
+      [
+        {
+          ...by,
+          kind: "columns_saved",
+          first_at: CHANGED_AT,
+          last_at: CHANGED_AT,
+          revision: 5,
+        },
+      ],
+      "Asia/Bangkok",
+      now,
+    );
+
+    return change === undefined ? [] : [change];
+  }),
+);
+
 export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   ...Object.values(OUTCOMES).flatMap(({ reason, nextStep }) => [
     { text: reason },
@@ -165,6 +197,9 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     SENDING_STOPPED,
     SIGNED_OUT,
     ARRIVED_BEFORE_CANCEL,
+    HISTORY_WORDS,
+    DONE_WORDS,
+    REBUILT_WORDS,
   ].flatMap((words) => Object.values(words).map((text) => ({ text }))),
   ...[
     PROBLEM_WORDS,
@@ -215,6 +250,7 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     doubtfulColumn({ count: 9, rows: [2, 3], kinds: ["card_number", "ssn"] }),
     cannotConfirmWithout(["Last name"]),
     cannotConfirmWithout(["First name", "Last name"]),
+    ...changesSeen,
   ].flatMap(({ happened, nextStep }) => [
     { text: happened },
     { text: nextStep },

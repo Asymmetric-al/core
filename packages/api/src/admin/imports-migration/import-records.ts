@@ -9,6 +9,7 @@ import {
 } from "./column-schemas";
 import type { SentRules } from "./column-schemas";
 import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+import { historySchema } from "./import-history";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import type { ReviewGroup } from "./plan-groups";
@@ -53,6 +54,20 @@ const replacedSchema = z.object({
   left_out: count,
   held: count,
 } satisfies Record<ReviewGroup, typeof count>);
+
+const fileChoiceSchema = z
+  .object({
+    file_id: z.guid(),
+    read_revision: z.int().positive(),
+    separator: z.enum(SEPARATORS).nullable(),
+    header_row: z.int().positive().nullable(),
+  })
+  .transform((row) => ({
+    fileId: row.file_id,
+    readRevision: row.read_revision,
+    separator: row.separator ?? undefined,
+    headerRow: row.header_row ?? undefined,
+  }));
 
 const importSchema = z
   .object({
@@ -99,6 +114,7 @@ const importSchema = z
     acting_profile_id: z.guid().nullable(),
     importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
     source_namespace_id: z.guid().nullish(),
+    file_choice: fileChoiceSchema.nullish(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -161,6 +177,7 @@ const importSchema = z
     actingPersonId: row.acting_profile_id ?? undefined,
     stopped: row.importing_stopped ?? undefined,
     sourceNamespaceId: row.source_namespace_id ?? undefined,
+    fileChoice: row.file_choice ?? undefined,
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;
@@ -395,6 +412,7 @@ const foundSchema = z
     outcomes: z.record(z.string(), count).nullable(),
     reversal_deadline: z.string().nullable(),
     started_by_name: z.string().nullable(),
+    history: historySchema.default([]),
     time_zone: z.string(),
     stopped_for: z.string().nullable(),
     waits_for: waitsForSchema.nullable(),
@@ -471,14 +489,31 @@ export interface Saved {
   readonly import: ImportRecord;
 }
 
+export type FileChoice = Partial<
+  Pick<NonNullable<ImportRecord["fileChoice"]>, "headerRow" | "separator">
+>;
+
 export interface EditTarget {
   readonly operationId: string;
   readonly importId: string;
   readonly expectedRevision: number;
 }
 
-const sentColumns = (columns: readonly GivenColumn[]) =>
-  z.json().parse(columns);
+const sentColumns = (
+  given: readonly GivenColumn[],
+  areChoices: boolean,
+  resetEdits: boolean,
+) => {
+  const columns = z.json().parse(given);
+
+  return areChoices || resetEdits
+    ? {
+        ...(areChoices && { choices: true }),
+        ...(resetEdits && { resetEdits }),
+        columns,
+      }
+    : columns;
+};
 
 export function createImportRecords(client: RpcClient, tenantId: string) {
   const own = <Answer extends { readonly import: ImportRecord }>(
@@ -515,12 +550,14 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       target: EditTarget & { readonly resetEdits?: boolean | undefined },
       {
         columns,
+        areChoices = false,
         ...mapping
       }: Pick<
         ImportMapping,
         "confirmed" | "encoding" | "headerRow" | "separator"
       > & {
         readonly columns: readonly GivenColumn[];
+        readonly areChoices?: boolean;
       },
       sourceNamespaceId?: string,
     ) =>
@@ -534,11 +571,35 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_header_row: mapping.headerRow,
               p_separator: mapping.separator ?? null,
               p_text_encoding: mapping.encoding ?? null,
-              p_columns: target.resetEdits
-                ? { resetEdits: true, columns: sentColumns(columns) }
-                : sentColumns(columns),
+              p_columns: sentColumns(
+                columns,
+                areChoices,
+                target.resetEdits === true,
+              ),
               p_confirmed: mapping.confirmed,
               p_source_namespace_id: sourceNamespaceId ?? null,
+            }),
+          ),
+        ),
+      ),
+
+    recordFileChoice: async (
+      target: EditTarget,
+      { headerRow, separator }: FileChoice,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "record_data_import_columns",
+            rpcArgs("record_data_import_columns", {
+              ...edit(target),
+              p_header_row: headerRow ?? null,
+              p_separator: separator ?? null,
+              p_text_encoding: null,
+              p_columns: { fileChoice: true },
+              p_confirmed: false,
+              p_source_namespace_id: null,
             }),
           ),
         ),

@@ -131,6 +131,10 @@ export interface World extends SwitchWorld {
     tenantId: string,
   ) => Promise<ReviewCaller["assignment"]>;
   readonly replaceStaff: (tenantId: string) => Promise<void>;
+  readonly addStaff: (
+    tenantId: string,
+    name: string | null,
+  ) => Promise<() => void>;
   readonly endAssignment: (tenantId: string) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
@@ -526,6 +530,14 @@ export function stage(
     grants.push(...grantAll());
   };
 
+  const seat = async (name: string | null) => {
+    const sitDown = await world.addStaff(A, name);
+    sitDown();
+    grants.push(...grantAll());
+
+    return sitDown;
+  };
+
   const take = (taken: DataToolsKey) => {
     for (const { key, grant } of grants) {
       if (key === taken) {
@@ -578,6 +590,7 @@ export function stage(
     take,
     limit,
     handToColleague,
+    seat,
   };
 }
 

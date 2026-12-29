@@ -34,6 +34,8 @@ import type {
   MadeDecision,
   ReviewCaller,
 } from "./import-commands";
+import { historyView, latestChangeIn, whyBuiltAgain } from "./import-history";
+import type { HistoryEntry, LatestChange } from "./import-history";
 import { LIST_WORDS, resultOf } from "./import-list-words";
 import { createFileRecords } from "./import-file-records";
 import type { FileSheet, StoredFile } from "./import-file-records";
@@ -343,9 +345,21 @@ function endedNotice(
 const unnamed = (found: FoundImport): FoundImport => ({
   ...found,
   started_by_name: null,
+  history: found.history.map((step) => ({ ...step, name: null })),
   stopped_for: null,
   waits_for: found.waits_for && { ...found.waits_for, started_by: null },
 });
+
+const pickedFor = (
+  { fileChoice, confirmed }: ImportRecord,
+  file: StoredFile | undefined,
+): PickedView | undefined =>
+  !confirmed &&
+  fileChoice !== undefined &&
+  fileChoice.fileId === file?.id &&
+  fileChoice.readRevision === file.readRevision
+    ? { headerRow: fileChoice.headerRow, separator: fileChoice.separator }
+    : undefined;
 
 function noticeOf(
   record: ImportRecord,
@@ -404,8 +418,15 @@ interface SourcesView {
   readonly chosen: string | undefined;
 }
 
+interface PickedView {
+  readonly headerRow: number | undefined;
+  readonly separator: StoredFile["separator"];
+}
+
 export interface ImportView {
   readonly startedBy: string;
+  readonly history: readonly HistoryEntry[];
+  readonly rebuilt: string | undefined;
   readonly followOnly: boolean;
   readonly outcome: "found";
   readonly id: string;
@@ -466,6 +487,7 @@ export interface ImportView {
         readonly hasFile: boolean;
         readonly fileName: string | null | undefined;
         readonly mapping: MappingView | undefined;
+        readonly picked: PickedView | undefined;
         readonly fields: readonly (Pick<
           PeopleField,
           "key" | "label" | "required"
@@ -1731,7 +1753,9 @@ export function createImportQueries({
     subject: AccessSubject,
     { file, confirmed }: ImportRecord,
     mapping: ImportMapping | null,
-  ): Promise<Omit<NonNullable<ImportView["prepared"]>, "file" | "sources">> => {
+  ): Promise<
+    Omit<NonNullable<ImportView["prepared"]>, "file" | "picked" | "sources">
+  > => {
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
 
@@ -1993,17 +2017,21 @@ export function createImportQueries({
                   : file.headerCounts[mapping.headerRow]),
               profiles,
             ),
+          picked: pickedFor(record, file?.file),
           sources,
         }
       : undefined;
 
     const named = hidden ? unnamed(found) : found;
+    const history = prepares || run.allowed ? named.history : [];
 
     return {
       outcome: "found",
       id: record.id,
       name: record.name,
       startedBy: named.started_by_name ?? LIST_WORDS.noStarterName,
+      history: historyView(history, found.time_zone),
+      rebuilt: plan && whyBuiltAgain(history),
       followOnly: !prepares && !run.allowed && run.reason === "not_held",
       kind: { kind, label: KIND_WORDS[kind] },
       status: { code: status, label: STATUS_WORDS[status] },
@@ -2112,6 +2140,34 @@ export function createImportQueries({
       }
 
       return refuse("unexpected_failure");
+    },
+
+    async latestChange(
+      { subject, client }: ImportCaller,
+      importId: string,
+      { hidden = false }: { readonly hidden?: boolean } = {},
+    ): Promise<LatestChange | undefined> {
+      const rights = await Promise.all(
+        (["imports.prepare", "imports.run"] as const).map(
+          async (key) => await decide(subject, { key }),
+        ),
+      );
+
+      if (!rights.some(({ allowed }) => allowed)) {
+        return undefined;
+      }
+
+      const found = await createImportRecords(client, subject.tenantId).read(
+        importId,
+      );
+
+      if (found.outcome === "refused") {
+        return undefined;
+      }
+
+      const { history, time_zone: timeZone } = hidden ? unnamed(found) : found;
+
+      return latestChangeIn(history, timeZone);
     },
 
     async readFileStart(

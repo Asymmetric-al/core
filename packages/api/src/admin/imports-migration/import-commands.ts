@@ -46,6 +46,7 @@ import {
 import type {
   EditTarget,
   FoundImport,
+  GivenColumn,
   ImportMapping,
   ImportRecord,
   ImportRecords,
@@ -178,17 +179,30 @@ const headerSchema = z.union([
   }),
 ]);
 
+const columnChoicesSchema = z.array(
+  z.strictObject({
+    column: z.int32().positive(),
+    field: z.string().nullable(),
+    rules: givenRulesSchema.optional(),
+    chosen: z.boolean().optional(),
+    reason: z.enum(LEFT_OUT_REASONS).optional(),
+  }),
+);
+
+const fileChoiceSchema = z
+  .strictObject({
+    ...edit,
+    headerRow: z.int32().positive().optional(),
+    separator: z.enum(SEPARATORS).optional(),
+  })
+  .refine(
+    ({ headerRow, separator }) =>
+      headerRow !== undefined || separator !== undefined,
+  );
+
 const columnsSchema = z.strictObject({
   ...remap,
-  columns: z.array(
-    z.strictObject({
-      column: z.int32().positive(),
-      field: z.string().nullable(),
-      rules: givenRulesSchema.optional(),
-      chosen: z.boolean().optional(),
-      reason: z.enum(LEFT_OUT_REASONS).optional(),
-    }),
-  ),
+  columns: columnChoicesSchema,
   addressService: z.boolean().optional(),
   source: z
     .union([
@@ -196,6 +210,10 @@ const columnsSchema = z.strictObject({
       z.strictObject({ name: z.string().trim().min(1).max(200) }),
     ])
     .optional(),
+});
+
+const savedColumnsSchema = columnsSchema.extend({
+  columns: columnChoicesSchema.min(1),
 });
 
 const planSchema = z.strictObject(edit);
@@ -247,6 +265,27 @@ const refuseColumns = ({
   present,
 }: ColumnsRefused): Refused & { readonly present?: ColumnsNamed } =>
   present === undefined ? refuse(code) : { ...refuse(code), present };
+
+const unlessLate = <Late extends Refused>(
+  why: Late,
+  { expectedRevision }: { readonly expectedRevision: number },
+  { revision }: ImportRecord,
+): Late | Refused =>
+  expectedRevision === revision ? why : refuse("changed_elsewhere");
+
+const withAddressAnswer = (
+  columns: readonly GivenColumn[],
+  fields: readonly PeopleField[],
+  answer: boolean | undefined,
+): readonly GivenColumn[] => {
+  const addresses = addressColumns(columns, fields);
+
+  return columns.map(({ fromAddressService: _, ...column }) =>
+    answer !== undefined && addresses.has(column.column)
+      ? { ...column, fromAddressService: answer }
+      : column,
+  );
+};
 
 const labelsAmong = (
   fields: readonly PeopleField[],
@@ -700,10 +739,6 @@ export function createImportCommands({
 
       const { headerRow, separator, sheet, ...target } = opened.request;
 
-      if (opened.found.mapping?.hasEdits && !target.resetEdits) {
-        return refuse("request_refused");
-      }
-
       const { confirmed, revision } = opened.found.import;
 
       if (target.expectedRevision > revision) {
@@ -735,7 +770,11 @@ export function createImportCommands({
       }
 
       if (file.stored.separator !== separator || file.stored.sheet !== sheet) {
-        return refuse("changed_elsewhere");
+        return refuse(
+          opened.found.mapping?.hasEdits && !target.resetEdits
+            ? "request_refused"
+            : "changed_elsewhere",
+        );
       }
 
       const encoding = chosenEncoding(file.stored);
@@ -887,10 +926,6 @@ export function createImportCommands({
         ...target
       } = opened.request;
 
-      if (opened.found.mapping?.hasEdits && !target.resetEdits) {
-        return refuse("request_refused");
-      }
-
       const { mapping } = opened.found;
 
       if (mapping === null) {
@@ -923,11 +958,11 @@ export function createImportCommands({
         decisions,
         catalog.fields,
         editable,
-        hidden,
+        { hidden },
       );
 
       if ("code" in decided) {
-        return refuseColumns(decided);
+        return unlessLate(refuseColumns(decided), target, opened.found.import);
       }
 
       const { columns } = decided;
@@ -963,15 +998,113 @@ export function createImportCommands({
         target,
         {
           ...mapping,
-          columns: columns.map(({ fromAddressService: _, ...column }) =>
-            addressService !== undefined && addresses.has(column.column)
-              ? { ...column, fromAddressService: addressService }
-              : column,
-          ),
+          columns: withAddressAnswer(columns, catalog.fields, addressService),
           confirmed: true,
         },
         named?.id,
       );
+    },
+
+    async saveColumns(
+      caller: ImportCaller,
+      given: Json,
+      hidden = false,
+    ): Promise<ColumnsResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        savedColumnsSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const {
+        columns: choices,
+        source,
+        addressService,
+        ...target
+      } = opened.request;
+
+      const { mapping } = opened.found;
+
+      if (mapping === null) {
+        return refuse("changed_elsewhere");
+      }
+
+      const { fields } = await opened.owners.peopleFields(caller.subject);
+
+      const editable = await editableAmong(
+        opened.owners,
+        caller.subject,
+        fields.map(({ key }) => key),
+      );
+
+      const decided = decidedColumns(
+        mapping.columns,
+        choices,
+        fields,
+        editable,
+        { hidden, isDraft: true },
+      );
+
+      if ("code" in decided) {
+        return unlessLate(refuseColumns(decided), target, opened.found.import);
+      }
+
+      const named =
+        source === undefined ? undefined : await nameSource(caller, source);
+
+      if (named?.outcome === "refused") {
+        return named;
+      }
+
+      const answered = mapping.columns.find(
+        ({ fromAddressService }) => fromAddressService !== undefined,
+      );
+
+      return await opened.records.recordColumns(
+        target,
+        {
+          ...mapping,
+          columns: withAddressAnswer(
+            decided.columns,
+            fields,
+            addressService ?? answered?.fromAddressService,
+          ),
+          confirmed: false,
+          areChoices: true,
+        },
+        named?.id,
+      );
+    },
+
+    async saveFileChoice(
+      caller: ImportCaller,
+      given: Json,
+    ): Promise<CommandResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        fileChoiceSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { headerRow, separator, ...target } = opened.request;
+
+      return separator !== undefined &&
+        opened.found.import.file?.type === "xlsx"
+        ? refuse("request_refused")
+        : await opened.records.recordFileChoice(target, {
+            headerRow,
+            separator,
+          });
     },
 
     async buildPlan(caller: ImportCaller, given: Json): Promise<JobResult> {
@@ -990,7 +1123,11 @@ export function createImportCommands({
 
       if (!found.import.confirmed) {
         if (found.mapping?.confirmed !== true) {
-          return refuse("columns_not_confirmed");
+          return unlessLate(
+            refuse("columns_not_confirmed"),
+            request,
+            found.import,
+          );
         }
 
         const file = await currentFile(caller, opened, []);
