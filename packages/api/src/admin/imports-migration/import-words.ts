@@ -786,7 +786,19 @@ export const RESULT_WORDS = {
   othersWithUpdates: "Rows this import didn't add or change",
   showEach: "Show each row",
   hideEach: "Hide the rows",
+  everyRow: "Every row is finished.",
+  someRows: "Some rows weren't added or changed. See the results below.",
+  seeResults: "See the results below.",
+  lookAgain: "Look again",
+  duplicatesListed: "The list of possible duplicates is finished.",
 } as const;
+
+export const ENDED_TITLES = {
+  done: "This import is finished.",
+  needs_attention: "This import needs attention.",
+  stopped: "This import was stopped.",
+  failed: "This import couldn't be finished.",
+} as const satisfies Partial<Record<ImportStatus, string>>;
 
 export const PAGE_WORDS = {
   followOnly:
@@ -1070,6 +1082,9 @@ export const notOpenRows = (group: ReviewGroup, count: number): string => {
 
 const rowsIn = (count: number): string =>
   `${whole(count)} ${count === 1 ? "row" : "rows"}`;
+
+export const savingRows = (done: number, rows: number): string =>
+  `Saving ${whole(done)} of ${rowsIn(rows)}`;
 
 const cellsCounted = (count: number): string =>
   `${whole(count)} ${count === 1 ? "cell" : "cells"}`;
