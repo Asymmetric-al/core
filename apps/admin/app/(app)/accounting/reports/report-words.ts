@@ -118,9 +118,6 @@ export function gapsInWords(gaps: ReportGaps) {
   } = gaps;
 
   return [
-    gaps.openingRecorded
-      ? null
-      : "No opening balances are in these books yet, so what you had before they opened isn’t here.",
     giftsNotReleased > 0
       ? `${counted(giftsNotReleased, "gift isn’t", "gifts aren’t")} released to these books yet.`
       : null,
