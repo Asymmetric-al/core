@@ -42,7 +42,7 @@ const ROLLBACK =
 
 const REPLY_PLANS = "20270357366583_al2671_support_reply_plans.sql";
 
-const CASE_FILES = "20270357366631_al2899_case_files.sql";
+const CASE_FILES = "20270357366632_al2899_case_files.sql";
 
 const PEOPLE = {
   AGENT: ["TA", "development", false, "Ada Agent"],
