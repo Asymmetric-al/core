@@ -235,6 +235,42 @@ const savedPart = (stored: Stored) =>
       (reason === "restriction_partly_saved" || reason === "row_unfinished"),
   );
 
+const REVIEW_TIME_MS = 30 * 24 * HOUR_MS;
+
+const reviewEndsAt = ({ row, firstFinishedAt }: Stored) => {
+  const finished = firstFinishedAt ?? row.finished_at;
+
+  const resumed =
+    firstFinishedAt !== undefined &&
+    (row.status === "importing" || row.status === "stopping");
+
+  return (row.status === "needs_attention" || resumed) &&
+    finished !== null &&
+    (row.held_count ?? 0) > 0
+    ? Date.parse(finished) + REVIEW_TIME_MS
+    : Number.POSITIVE_INFINITY;
+};
+
+const hasReviewEnded = (stored: Stored) => Date.now() >= reviewEndsAt(stored);
+
+const stillHeld = ({ row, plans }: Stored) =>
+  (plans.get(row.plan_revision ?? 0)?.held ?? []).filter(
+    ({ state }) => state === "held",
+  );
+
+const reviewOf = (stored: Stored) => {
+  const { row } = stored;
+  const endsAt = reviewEndsAt(stored);
+
+  return (row.held_count ?? 0) > row.expired_count &&
+    endsAt !== Number.POSITIVE_INFINITY
+    ? {
+        review_deadline: new Date(endsAt).toISOString(),
+        review_ended: hasReviewEnded(stored),
+      }
+    : { review_deadline: null, review_ended: false };
+};
+
 const summaryOf = (stored: Stored) => {
   const { row } = stored;
 
@@ -255,10 +291,14 @@ const summaryOf = (stored: Stored) => {
     row.written_count + row.filled_in_count + row.kept_saved_count > 0;
 
   return {
+    ...reviewOf(stored),
     finished_at: row.finished_at,
     reversal_deadline:
       row.finished_at && saved
-        ? new Date(Date.parse(row.finished_at) + 30 * 86_400_000).toISOString()
+        ? new Date(
+            Date.parse(stored.firstFinishedAt ?? row.finished_at) +
+              REVIEW_TIME_MS,
+          ).toISOString()
         : null,
     outcomes:
       row.confirmed_at === null
@@ -273,9 +313,9 @@ const summaryOf = (stored: Stored) => {
               (row.update_count ?? 0) +
               (row.fill_in_count ?? 0) +
               row.kept_outcome_count,
-            left_out: row.left_out_count ?? 0,
+            left_out: (row.left_out_count ?? 0) + row.expired_count,
             no_change: row.no_change_count ?? 0,
-            held: row.held_count ?? 0,
+            held: (row.held_count ?? 0) - row.expired_count,
             waiting: finished ? 0 : open,
             partly_saved: row.partly_saved_count,
             no_result: row.no_result_count,
@@ -300,6 +340,7 @@ const mappedSchema = z.looseObject({
 const NOT_MAPPED = { confirmed: false, columns: [] };
 
 interface Stored extends Reviewed {
+  firstFinishedAt?: string;
   resumeFirst?: number;
   resumeShift?: number;
   renamedAt?: string;
@@ -1507,6 +1548,7 @@ export function memoryWorld(
       }
     }
 
+    stored.firstFinishedAt ??= row.finished_at;
     stored.resumeFirst = chunk;
     stored.resumeShift =
       chunk - Math.ceil(first.position / (size ?? first.position));
@@ -1937,10 +1979,67 @@ export function memoryWorld(
       .map(([tenant, id]) => ({ tenant_id: tenant, request_id: id }));
   };
 
+  const expireHeld = async (args: Arguments): Promise<Answer> => {
+    const tenant = text.parse(args.p_expected_tenant_id);
+    const requests = await workflows.requests();
+
+    if (
+      !requests.some(
+        ({ id, tenant_id: owner }) =>
+          id === args.p_dispatch_request_id && owner === tenant,
+      )
+    ) {
+      return { data: { outcome: "unknown_anchor" } };
+    }
+
+    const limit = whole.min(1).max(1000).safeParse(args.p_limit);
+
+    if (!limit.success) {
+      return { code: "22023", message: "refused" };
+    }
+
+    const [due] = [...imports.values()]
+      .filter(
+        (stored) =>
+          stored.row.tenant_id === tenant &&
+          hasReviewEnded(stored) &&
+          stillHeld(stored).length > 0,
+      )
+      .toSorted((one, other) => reviewEndsAt(one) - reviewEndsAt(other));
+
+    if (due === undefined) {
+      return { data: { outcome: "nothing_due", tenant_id: tenant } };
+    }
+
+    const moved = stillHeld(due).slice(0, limit.data);
+
+    for (const hold of moved) {
+      hold.state = "expired";
+    }
+
+    due.row = {
+      ...due.row,
+      expired_count: due.row.expired_count + moved.length,
+    };
+
+    return {
+      data: {
+        outcome: "expired",
+        tenant_id: tenant,
+        import_id: due.row.id,
+        rows: moved.length,
+      },
+    };
+  };
+
   const work = async (
     name: string,
     args: Arguments,
   ): Promise<Answer | undefined> => {
+    if (name === "expire_held_import_rows") {
+      return await expireHeld(args);
+    }
+
     if (REVIEW_COMMANDS.has(name)) {
       return await review(name, args);
     }
@@ -3288,6 +3387,7 @@ export function memoryWorld(
           finished_at: null,
           handed_out_to: 0,
           no_result_count: 0,
+          expired_count: 0,
           partly_saved_count: 0,
           look_up_requested: false,
           part_saved: false,
@@ -3610,6 +3710,31 @@ export function memoryWorld(
             [...plans.values()].flatMap(({ held }) => held),
           ),
       ),
+    reviewHeldRow: async (importId, row) => {
+      for (const { row: stored, plans } of imports.values()) {
+        const plan =
+          stored.id === importId
+            ? plans.get(stored.plan_revision ?? 0)
+            : undefined;
+
+        for (const hold of plan?.held ?? []) {
+          if (hold.row_number === row) {
+            hold.state = "reviewed";
+          }
+        }
+      }
+
+      await Promise.resolve();
+    },
+    finishAt: async (importId, moment) => {
+      for (const stored of imports.values()) {
+        if (stored.row.id === importId && stored.row.finished_at !== null) {
+          stored.row = { ...stored.row, finished_at: moment.toISOString() };
+        }
+      }
+
+      await Promise.resolve();
+    },
     loseUpload: async (importId) => {
       files.lose(importId);
       await Promise.resolve();

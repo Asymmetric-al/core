@@ -42,6 +42,7 @@ import type { HistoryEntry, LatestChange } from "./import-history";
 import {
   discardOf,
   LIST_WORDS,
+  momentIn,
   renamedOf,
   resultOf,
 } from "./import-list-words";
@@ -106,6 +107,7 @@ import {
   FILE_STOPPED_WORDS,
   DUPLICATE_WORDS,
   DUPLICATE_UNFINISHED,
+  EXPIRED_ROW_WORDS,
   FILING_ACCESS_LOST,
   FILING_UNFINISHED,
   FILING_WORDS,
@@ -482,6 +484,9 @@ export interface ImportView {
   readonly summary: ReturnType<typeof resultOf>["outcomes"];
   readonly finishedAt: string | null;
   readonly reversalDeadline: string | null;
+  readonly reviewDeadline: string | null;
+  readonly reviewEnded: boolean;
+  readonly notReviewedInTime: number;
   readonly outcomes: {
     readonly written: number;
     readonly notWritten: number;
@@ -1154,6 +1159,17 @@ const isFoundByHidden = (
   hidden.size > 0 &&
   (foundIn ?? []).every((column) => hidden.has(column));
 
+const rowNotice = (
+  { expired, group }: ReviewRow,
+  notice: string | undefined,
+) => {
+  if (expired) {
+    return EXPIRED_ROW_WORDS;
+  }
+
+  return group === "held" ? HELD_ROW_WORDS : notice;
+};
+
 function rowView(
   row: ReviewRow,
   sights: Sights,
@@ -1316,7 +1332,7 @@ function rowView(
       row.address_from_service
         ? REASON_WORDS.address_from_service
         : undefined,
-    notice: row.group === "held" ? HELD_ROW_WORDS : notice,
+    notice: rowNotice(row, notice),
     match: matchOf(row, sights),
     ...(matches && { matches }),
     fits: people > 1 ? peopleFit(people) : undefined,
@@ -2255,6 +2271,12 @@ export function createImportQueries({
       summary: results.outcomes,
       finishedAt: results.finishedAt,
       reversalDeadline: results.reversalDeadline,
+      reviewDeadline:
+        found.review_deadline === null
+          ? null
+          : momentIn(found.review_deadline, found.time_zone),
+      reviewEnded: found.review_ended,
+      notReviewedInTime: record.notReviewedInTime,
       outcomes: {
         ...outcomesOf(found),
         allKept:

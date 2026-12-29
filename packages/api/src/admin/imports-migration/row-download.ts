@@ -6,6 +6,7 @@ import type { ImportReview } from "../../identity/tenant-guard";
 import type { ImportMapping, ImportRecord } from "./import-records";
 import {
   columnName,
+  EXPIRED_ROW_WORDS,
   GROUP_WORDS,
   leftOutOfDownload,
   problemWords,
@@ -27,7 +28,7 @@ const fitsCell = (value: string) =>
   value.length <= LONGEST_CELL && !/\p{Surrogate}/u.test(value);
 
 function reasonFor(
-  { group, problems }: ReviewRow,
+  { expired, group, problems }: ReviewRow,
   headings: ReadonlyMap<number, string>,
   missing: readonly number[],
 ) {
@@ -39,12 +40,14 @@ function reasonFor(
       : heading;
   };
 
+  const groupReason = expired ? EXPIRED_ROW_WORDS : GROUP_WORDS[group];
+
   const reasons = new Set(
     missing.map((column) => leftOutOfDownload(headingOf(column))),
   );
 
   if (group !== "needs_fixing" || problems.length === 0) {
-    reasons.add(GROUP_WORDS[group]);
+    reasons.add(groupReason);
   } else {
     for (const problem of [...problems].sort((a, b) => a.column - b.column)) {
       const heading = headingOf(problem.column);
@@ -64,7 +67,7 @@ function reasonFor(
     written = next;
   }
 
-  return written === "" ? GROUP_WORDS[group] : written;
+  return written === "" ? groupReason : written;
 }
 
 const cellsOf = (row: ReviewRow) => row.file_cells ?? row.cells;

@@ -194,6 +194,14 @@ export const GROUP_WORDS: Readonly<Record<ReviewGroup, string>> = {
 export const HELD_ROW_WORDS =
   "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.";
 
+export const EXPIRED_ROW_WORDS = "Left out: not reviewed in time";
+
+export const reviewUntil = (deadline: string) =>
+  `These rows can be reviewed until ${deadline}. Rows that are still held then are left out.`;
+
+export const reviewEndedOn = (deadline: string) =>
+  `These rows could be reviewed until ${deadline}. Rows that are still held will be left out.`;
+
 export const WITHHELD_ROW_WORDS =
   "This row won't be written. Ask someone else to review it.";
 

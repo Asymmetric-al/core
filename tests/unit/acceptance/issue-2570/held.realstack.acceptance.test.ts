@@ -163,8 +163,12 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
 
     expect(naming).toEqual(
       [
+        "private.guard_imports_migration_import()",
         "tenant_guard.delete_sweep_piece(uuid,text,uuid,integer)",
+        "tenant_guard.expire_held_import_rows(uuid,uuid,integer)",
         "tenant_guard.list_sweep_artifacts(uuid,text,uuid,integer,uuid)",
+        "tenant_guard.read_import_review_records(uuid,uuid,uuid,uuid,integer,text,text)",
+        "tenant_guard.read_import_review_rows(uuid,uuid,uuid,uuid,integer,text,text,text,text,text,integer,integer)",
         "tenant_guard.record_import_plan_rows(uuid,uuid,bigint,jsonb)",
         "tenant_guard.sweep_artifact_size(uuid,text,uuid)",
         "tenant_guard.sweep_sources()",

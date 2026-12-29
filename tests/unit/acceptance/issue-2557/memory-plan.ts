@@ -197,6 +197,7 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
   readonly revision: number;
   readonly status: string;
   readonly confirmed_at: string | null;
+  readonly expired_count: number;
   readonly reviewed_plan_revision: number | null;
   readonly last_plan_revision: number;
   readonly checking_revision: number | null;
@@ -527,10 +528,22 @@ export function decide(
   return found.length;
 }
 
-const groupOf = (
-  { outcomes }: Pick<Reviewed, "outcomes">,
-  { planned, content }: StagedRow,
-) => (outcomes.get(content.ordinal)?.outcome === "kept" ? "kept" : planned);
+const isExpired = (
+  { plans, row }: Pick<Reviewed, "plans" | "row">,
+  { content }: StagedRow,
+) =>
+  (plans.get(row.plan_revision ?? 0)?.held ?? []).some(
+    ({ row_number: number, state }) =>
+      number === content.ordinal && state === "expired",
+  );
+
+const groupOf = (reviewed: Reviewed, staged: StagedRow) => {
+  if (reviewed.outcomes.get(staged.content.ordinal)?.outcome === "kept") {
+    return "kept";
+  }
+
+  return isExpired(reviewed, staged) ? "left_out" : staged.planned;
+};
 
 const endedAs = (
   { outcomes }: Pick<Reviewed, "outcomes">,
@@ -776,6 +789,7 @@ export function rowsOf(
       return {
         row: staged.content.ordinal,
         group: groupOf(reviewed, staged),
+        expired: isExpired(reviewed, staged),
         ...visible(staged, reviewed.edits),
         found_in: search === undefined ? null : foundIn(staged),
         ...((staged.planned === "held" || staged.planned === "left_out") &&
@@ -832,6 +846,7 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
       } = staged;
 
       const excluded = reviewed.excluded.has(number);
+      const expired = isExpired(reviewed, staged);
       const { address_from_service: address } = staged.content;
 
       const multiple = (staged.fitted_record_ids?.length ?? 0) > 1;
@@ -844,11 +859,13 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
         address,
         excluded,
         leftOut,
+        expired,
       ]);
 
       records.set(key, {
         multiple,
         excluded,
+        expired,
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,

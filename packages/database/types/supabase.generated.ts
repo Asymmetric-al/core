@@ -8552,6 +8552,7 @@ export type Database = {
           edited_plan_revision: number | null;
           edits_set_aside_revision: number | null;
           environment: string;
+          expired_count: number;
           failed_start_token: number | null;
           file_bytes: number | null;
           file_choice: Json | null;
@@ -8564,6 +8565,7 @@ export type Database = {
           fill_in_count: number | null;
           filled_in_count: number;
           finished_at: string | null;
+          first_finished_at: string | null;
           handed_out_to: number;
           held_count: number | null;
           id: string;
@@ -8633,6 +8635,7 @@ export type Database = {
           edited_plan_revision?: number | null;
           edits_set_aside_revision?: number | null;
           environment: string;
+          expired_count?: number;
           failed_start_token?: number | null;
           file_bytes?: number | null;
           file_choice?: Json | null;
@@ -8645,6 +8648,7 @@ export type Database = {
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
+          first_finished_at?: string | null;
           handed_out_to?: number;
           held_count?: number | null;
           id: string;
@@ -8713,6 +8717,7 @@ export type Database = {
           edited_plan_revision?: number | null;
           edits_set_aside_revision?: number | null;
           environment?: string;
+          expired_count?: number;
           failed_start_token?: number | null;
           file_bytes?: number | null;
           file_choice?: Json | null;
@@ -8725,6 +8730,7 @@ export type Database = {
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
+          first_finished_at?: string | null;
           handed_out_to?: number;
           held_count?: number | null;
           id?: string;
@@ -22217,6 +22223,14 @@ export type Database = {
       };
       expire_eve_unowned_retention_records: {
         Args: { p_limit: number | null };
+        Returns: Json;
+      };
+      expire_held_import_rows: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_limit: number | null;
+        };
         Returns: Json;
       };
       expired_eve_launch_manifests: {
