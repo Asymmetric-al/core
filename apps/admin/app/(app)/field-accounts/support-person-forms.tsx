@@ -85,7 +85,6 @@ const PASSED = "Choose a time that hasn’t passed.";
 
 function chosenTime(value: string) {
   const at = new Date(value);
-
   const [year, month, day, hour, minute] = value.split(/[-T:]/u).map(Number);
 
   return /^\d{4}-/u.test(value) &&
@@ -183,11 +182,8 @@ function useSave(
   });
 
   return {
-    errorFor: (change: SupportPersonChange | null) =>
-      unconfirmed ||
-      JSON.stringify(variables?.change) === JSON.stringify(change)
-        ? error
-        : null,
+    error,
+    submitted: JSON.stringify(variables?.change),
     isPending,
     unconfirmed,
     askedAt: (change: SupportPersonChange | null) =>
@@ -231,7 +227,8 @@ function FormShell<Name extends string>({
   const summary = useRef<HTMLDivElement>(null);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [timeError, setTimeError] = useState<string | null>(null);
-  const retry = save.unconfirmed === JSON.stringify(change);
+  const draft = JSON.stringify(change);
+  const retry = save.unconfirmed === draft;
   const disabled = save.isPending || (readFailed && !retry);
 
   useEffect(() => {
@@ -272,19 +269,19 @@ function FormShell<Name extends string>({
       return;
     }
 
-    const now = save.askedAt(change);
+    const validationTime = save.askedAt(change);
     const timeIssue = timeProblem(timeField?.ref.current);
     setTimeError(timeIssue);
 
-    if (validate(now, timeIssue).length > 0) {
-      setCheckedAt(now);
+    if (validate(validationTime, timeIssue).length > 0) {
+      setCheckedAt(validationTime);
       requestAnimationFrame(() => summary.current?.focus());
 
       return;
     }
 
     if (change) {
-      save.send(change, timeAt?.(now));
+      save.send(change, timeAt?.(Date.now()));
     }
   };
 
@@ -307,7 +304,7 @@ function FormShell<Name extends string>({
       <ProblemSummary
         ref={summary}
         problems={problems}
-        failure={save.errorFor(change)}
+        failure={save.submitted === draft ? save.error : null}
         titles={{
           refused:
             retry && problems.length === 0 ? MAY_BE_SAVED : "It wasn’t saved",
@@ -315,6 +312,12 @@ function FormShell<Name extends string>({
         }}
         onChoose={onChoose}
       />
+      {save.unconfirmed && !retry && !save.isPending ? (
+        <p role="status">
+          Your earlier request may have been saved. Check the list before
+          sending a different request.
+        </p>
+      ) : null}
       {children(problemOf)}
       <p>Responsibilities and notification preferences stay the same.</p>
       <p className="font-medium">{LAST_LINE}</p>

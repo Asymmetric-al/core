@@ -660,6 +660,44 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(sent[0]).not.toHaveProperty("endsAt");
   });
 
+  it.each(["applied", "exact_replay"] as const)(
+    "retries an empty end across the start and describes the %s response",
+    async (outcome) => {
+      const now = vi
+        .spyOn(Date, "now")
+        .mockReturnValue(Date.parse("2099-01-01T10:00Z"));
+
+      const form = await openEnd(
+        { startsAt: "2099-01-01T10:05:00Z" },
+        "End association",
+      );
+
+      fireEvent.click(form.getByRole("radio", { name: "Recorded in error" }));
+      save = () => Promise.reject(new TypeError("offline"));
+      press(form, "End association");
+      await form.findByText("It may have been saved");
+      now.mockReturnValue(Date.parse("2099-01-01T10:10Z"));
+      save = () => says(saved({ outcome, association: "ended" }));
+      press(form, "End association");
+      await waitFor(() =>
+        expect(
+          within(document.body).queryByRole("form", {
+            name: "End association of Avery Stone",
+          }),
+        ).toBeNull(),
+      );
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toEqual(sent[0]);
+      expect(sent[1]).not.toHaveProperty("endsAt");
+      expect(document.body.textContent).toContain(
+        outcome === "applied"
+          ? "The association of Avery Stone has ended."
+          : "Your earlier request for Avery Stone was recorded. Check the latest People & access list for current details.",
+      );
+      expect(document.body.textContent).not.toContain("won’t start");
+    },
+  );
+
   it("says that it won’t start when the end typed is the planned start itself", async () => {
     const start = new Date(2099, 0, 1, 9).toISOString();
     const form = await openEnd({ startsAt: start }, "End association");
@@ -1457,6 +1495,19 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(panel.queryByText("It wasn’t saved")).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Confirm identity" }));
     fireEvent.click(await view.findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    tick(panel, MAY_USE);
+    tick(panel, ASSOCIATED);
+    expect(panel.queryByText("It wasn’t saved")).toBeNull();
+    expect(panel.queryByText("Confirm your identity to continue.")).toBeNull();
+    expect(
+      panel.getByText(
+        "Your earlier request may have been saved. Check the list before sending a different request.",
+      ),
+    ).toBeTruthy();
+    tick(panel, ASSOCIATED);
+    tick(panel, MAY_USE);
+    expect(panel.getByText("It may have been saved")).toBeTruthy();
     save = () => says(saved({ outcome: "exact_replay", access: "given" }));
     fireEvent.click(await panel.findByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toHaveLength(3));
