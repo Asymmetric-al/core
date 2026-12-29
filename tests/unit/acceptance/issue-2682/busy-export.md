@@ -19,9 +19,9 @@ own organization.
 
 ## What they do not show
 
-- That our requests keep their ordinary speed beside a busy neighbour. Two runs
-  in December 2026, on one shared machine, found the middle answer about a
-  quarter slower, and about a tenth slower in the shared services alone. No
+- That our requests keep their ordinary speed beside a busy neighbour. Three runs
+  in December 2026, on one shared machine, found the middle answer 22 to 33
+  percent slower, and 8 to 11 percent slower in the shared services alone. No
   target says how much is too much.
 - What happens when a neighbour asks for more. Here it has at most five requests
   open at once. The local API has ten connections for all organizations

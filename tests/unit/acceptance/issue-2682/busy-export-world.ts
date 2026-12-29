@@ -189,13 +189,16 @@ export function fakeMail(client: AdminSupabaseClient, tenant: string) {
 
   return {
     sent,
-    work: async (atMost = Number.POSITIVE_INFINITY) =>
-      await runMailPart({
+    work: async (atMost = Number.POSITIVE_INFINITY) => {
+      const { failures, error } = await runMailPart({
         supabaseAdmin: client,
         deps,
         now: () => sent.length,
         budgetMs: atMost,
-      }),
+      });
+
+      expect({ failures, error }).toEqual({ failures: 0 });
+    },
   };
 }
 

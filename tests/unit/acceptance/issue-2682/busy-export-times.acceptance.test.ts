@@ -136,7 +136,7 @@ describe.runIf(timesFile !== "" && !process.env.CI)(
       const pages = new Set<string>();
       const theirFiles = new Set<string>();
       const theirSecondFiles = new Set<string>();
-      const done = { files: 0, gifts: 0, mails: 0 };
+      const done = { files: 0, gifts: 0 };
       let giftsAskedFor = 0;
 
       const ask = {
@@ -238,11 +238,7 @@ describe.runIf(timesFile !== "" && !process.env.CI)(
             await world.importGifts(theirClerk, GIFTS_PER_FILE);
             done.gifts += GIFTS_PER_FILE;
           }),
-          keepAt("mail", async () => {
-            const { sent, failures, error } = await mail.work(1);
-            expect({ failures, error }).toEqual({ failures: 0 });
-            done.mails += sent;
-          }),
+          keepAt("mail", () => mail.work(1)),
           weKeepAsking(),
         ]);
       }
@@ -293,7 +289,11 @@ describe.runIf(timesFile !== "" && !process.env.CI)(
 
       const result = {
         machine: { processors: availableParallelism(), loadBefore, loadAfter },
-        neighbour: { ...done, mailsLeft: receipts - done.mails },
+        neighbour: {
+          ...done,
+          mails: mail.sent.length,
+          mailsLeft: receipts - mail.sent.length,
+        },
         compared: compare(answers),
         answers,
       };
