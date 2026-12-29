@@ -522,7 +522,6 @@ export const FUNCTION_READS: FunctionRead[] = [
 
 export const NO_MONEY_OR_MEDIA_ANSWER = {
   admin_comment_authors: "names of people who comment on updates",
-  admin_workflow_run_summaries: "background work of the organization",
   admit_care_media_finalize: "whether an upload may finish, never the image",
   caller_has_donor_history: "whether the caller's own login is a donor's",
   crm_notes_page:
@@ -588,10 +587,6 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the entry lines behind one figure of a legal entity's books, with dates, accounts, funds and amounts, never a reason, a donor or a gift",
   read_contribution_approval_policy:
     "who approves refunds and corrections, and above which amount",
-  read_data_import_first_rows:
-    "the first ten rows of the sheet a person prepares to import, with long numbers hidden, never a gift or an image",
-  read_data_import_header:
-    "what the check of an import's file found below one row that may name its columns, for the person who prepares the import, never a gift or an image",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
   read_field_support_sources:
@@ -679,13 +674,6 @@ export const CHANGES_SOMETHING = {
   delete_media_asset: UPLOAD,
   invite_worker: "invites a worker",
   issue_import_upload: UPLOAD,
-  start_data_import_upload: UPLOAD,
-  record_data_import_upload_part: UPLOAD,
-  finish_data_import_upload: UPLOAD,
-  cancel_data_import_upload: UPLOAD,
-  confirm_data_import_file_encoding:
-    "keeps a person's answer that the letters of an import's file are right",
-  request_data_import_file_read: "asks for an import's file to be read again",
   pause_recurring_gift: RECURRING,
   pin_organization_fund: FUND,
   platform_eve_retention_claim_artifact: REPLAY,

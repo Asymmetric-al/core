@@ -37,9 +37,9 @@ END;
 $unused$;
 
 DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb);
-DROP FUNCTION public.stop_claimed_import(uuid, bigint, text);
-DROP FUNCTION public.give_up_import(uuid, bigint);
-DROP FUNCTION public.settle_import_stop(uuid, bigint, boolean, boolean);
+DROP FUNCTION public.stop_claimed_import(uuid, uuid, bigint, text);
+DROP FUNCTION public.give_up_import(uuid, uuid, bigint);
+DROP FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, boolean);
 DROP FUNCTION public.end_data_import(uuid, uuid, uuid, text);
 
 CREATE OR REPLACE FUNCTION public.list_given_up_import_starts(
@@ -1070,6 +1070,80 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.record_import_lost_fields(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_fields jsonb,
+  p_outcomes jsonb
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_recorded jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_recorded := tenant_guard.record_import_outcomes(
+    p_tenant_id, p_dispatch_request_id, p_fencing_token, p_outcomes);
+
+  IF v_recorded ->> 'outcome' IS DISTINCT FROM 'recorded' THEN
+    RETURN v_recorded;
+  END IF;
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
+
+  IF pg_catalog.jsonb_typeof(p_fields) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: the lost fields are not a list' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.imports_migration_left_out_fields (
+    tenant_id, environment, import_id, field_key, reason_code, first_row, retention_class
+  )
+  SELECT v_import.tenant_id, v_import.environment, v_import.id,
+         f.field_key, 'right_ended', pg_catalog.min(s.row_number), 'run_evidence'
+    FROM pg_catalog.jsonb_array_elements_text(p_fields) AS f (field_key)
+    JOIN public.imports_migration_staged_rows AS s
+      ON s.tenant_id = v_import.tenant_id
+     AND s.environment = v_import.environment
+     AND s.import_id = v_import.id
+     AND s.plan_revision = v_import.plan_revision
+     AND s.position > v_from
+     AND s.position <= v_from + v_lease.chunk_size
+     AND (s.planned IN ('new', 'fill_in')
+          OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+     AND EXISTS (
+       SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+        WHERE e.item ->> 'field' = f.field_key)
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_row_outcomes AS o
+        WHERE o.tenant_id = s.tenant_id
+          AND o.environment = s.environment
+          AND o.import_id = s.import_id
+          AND o.row_number = s.row_number)
+   GROUP BY f.field_key
+  ON CONFLICT (tenant_id, environment, import_id, field_key) DO NOTHING;
+
+  RETURN v_recorded;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_waiting_import(
   p_tenant_id uuid,
   p_dispatch_request_id uuid
@@ -2030,6 +2104,15 @@ BEGIN
         FROM public.workflow_dispatch_requests AS r
        WHERE r.tenant_id = v_tenant_id
          AND r.subject_type NOT IN ('import_sweep', 'import_legal_hold')
+         AND NOT EXISTS (
+           SELECT 1 FROM private.sealed_care_intake_messages AS mail
+             JOIN private.sealed_care_intakes AS intake
+               ON intake.tenant_id = mail.tenant_id AND intake.id = mail.intake_id
+            WHERE r.subject_type = 'email_inbound_message'
+              AND mail.tenant_id = r.tenant_id AND intake.source = 'email'
+              AND mail.inbound_email_id = CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                                               THEN r.subject_id::UUID END
+         )
        ORDER BY r.created_at DESC
        LIMIT 50
     )
@@ -2039,6 +2122,9 @@ BEGIN
            r.subject_type,
            r.subject_id,
            CASE
+             WHEN inbound.routing_outcome = 'failed' THEN 'failed'
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
+             WHEN inbound.routing_outcome = 'completed' THEN 'completed'
              WHEN r.invitation_key IS NOT NULL OR r.receipt_facts_id IS NOT NULL
                OR r.unversioned_receipt THEN
                CASE
@@ -2091,6 +2177,9 @@ BEGIN
            r.dispatch_attempts,
            CASE
              WHEN invitation.status IN ('sent', 'delivered') THEN NULL
+             WHEN inbound.routing_outcome = 'failed' THEN 'inbound_routing_failed'
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'inbound_routing_unconfirmed'
+             WHEN inbound.routing_outcome = 'completed' THEN NULL
              WHEN r.last_error_code IS NULL AND r.status = 'dispatched'
                AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
                AND r.retry_kind = 'attachments' AND inbound.support_message_id IS NOT NULL
@@ -2200,6 +2289,15 @@ BEGIN
       LEFT JOIN LATERAL (
         SELECT true AS found,
                i.support_message_id,
+               CASE WHEN i.withdrawn_at IS NOT NULL AND r.status <> 'dead_letter'
+                          AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
+                          AND mail.outcome IS DISTINCT FROM 'attachments_failed'
+                    THEN (
+                      SELECT m.routing_outcomes ->> r.id::TEXT
+                        FROM private.sealed_care_intake_messages AS m
+                       WHERE m.tenant_id = i.tenant_id AND m.inbound_email_id = i.id
+                    )
+               END AS routing_outcome,
                i.body_retrieval_status,
                i.attachment_retrieval_status,
                i.attachments_retrieved_at,

@@ -10,10 +10,10 @@
 | `public.admin_workflow_run_summaries()`                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb)`         | INVOKER  | `postgres` (owner)                      |
 | `public.end_data_import(uuid, uuid, uuid, text)`                                                | INVOKER  | `postgres` (owner)                      |
-| `public.give_up_import(uuid, bigint)`                                                           | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.give_up_import(uuid, uuid, bigint)`                                                     | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.list_given_up_import_starts(integer)`                                                   | INVOKER  | `postgres` (owner), `service_role`      |
-| `public.settle_import_stop(uuid, bigint, boolean, boolean)`                                     | INVOKER  | `postgres` (owner), `service_role`      |
-| `public.stop_claimed_import(uuid, bigint, text)`                                                | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.settle_import_stop(uuid, uuid, bigint, boolean, boolean)`                               | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.stop_claimed_import(uuid, uuid, bigint, text)`                                          | INVOKER  | `postgres` (owner), `service_role`      |
 | `tenant_guard.admin_workflow_run_summaries(uuid)`                                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `tenant_guard.ask_import_to_stop(public.imports_migration_imports, text)`                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb)`   | DEFINER  | `tenant_guard` (owner), `authenticated` |
@@ -37,6 +37,7 @@
 | `tenant_guard.read_import_duplicates(uuid, uuid, uuid, uuid, jsonb)`                            | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_import_job(uuid, uuid)`                                                      | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_waiting_import(uuid, uuid)`                                                  | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb, jsonb)`                      | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.record_import_outcomes(uuid, uuid, bigint, jsonb)`                                | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.request_import_look_up(public.imports_migration_imports)`                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.request_waiting_import(uuid, uuid)`                                               | DEFINER  | `tenant_guard` (owner), `service_role`  |

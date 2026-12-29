@@ -1491,6 +1491,9 @@ export function memoryWorld(
         "start_waiting_import",
         "stop_import_job",
         "request_waiting_import",
+        "stop_claimed_import",
+        "settle_import_stop",
+        "give_up_import",
       ].includes(name) &&
         call.tenant_id !== args.p_expected_tenant_id)
     ) {
@@ -1622,7 +1625,10 @@ export function memoryWorld(
       if (name === "start_waiting_import") {
         return {
           data: {
-            outcome: outcome === "held" ? await startWaiting(stored) : outcome,
+            outcome:
+              outcome === "held" || status === "stopping"
+                ? await startWaiting(stored)
+                : outcome,
             tenant_id: tenant,
           },
         };

@@ -20,7 +20,8 @@
 --    An import that is importing has no stored reason, so paused_import_still_writes is gone.
 -- 5. The human command end_data_import: cancel before any row was handed out, stop afterwards.
 --    It works while the kind is switched off. It answers with the request that is to be sent now.
--- 6. Three worker entries. stop_claimed_import checks the worker token before storing a stop.
+-- 6. Three worker entries. Their wrappers require the expected ministry and know no request of
+--    another one. stop_claimed_import checks the worker token before storing a stop.
 --    settle_import_stop ends an import that is stopping after its look-up.
 --    give_up_import is called when a delivery has no retry left, with the fencing token it held.
 --    It closes the request and decides about the import in one transaction, or changes nothing.
@@ -40,6 +41,10 @@
 --     just the line and group for an omitted row. The owner cannot write it. Permission lost
 --     later for a row inside Confirm still stops the batch.
 --
+-- 12. record_import_lost_fields answers like record_import_outcomes when the right to import ended
+--     after rows were written: recorded, with the status stopping. The worker then settles the stop.
+--     start_waiting_import lets a delivery through to an import that is stopping, for the same reason.
+--
 -- Lock order, as before: the dispatch request, its lease, the organization, the assignment, the
 -- own import, the advisory lock. Another import is read after that lock and never locked.
 --
@@ -50,7 +55,7 @@
 -- Recovery. A second run stops at ADD COLUMN handed_out_to (42701) and changes nothing.
 -- An earlier paused import fails imports_migration_imports_pause_check (23514) and rolls back the transaction.
 -- This file has committed when this read-only check is true:
---   SELECT to_regprocedure('public.give_up_import(uuid, bigint)') IS NOT NULL;
+--   SELECT to_regprocedure('public.give_up_import(uuid, uuid, bigint)') IS NOT NULL;
 -- Down: rollback_20270357460400_al2576_every_end.sql, only while no import runs, is stopping or
 -- ended early, and no waiting import has omitted rows.
 
@@ -1280,6 +1285,15 @@ BEGIN
         FROM public.workflow_dispatch_requests AS r
        WHERE r.tenant_id = v_tenant_id
          AND r.subject_type NOT IN ('import_sweep', 'import_legal_hold')
+         AND NOT EXISTS (
+           SELECT 1 FROM private.sealed_care_intake_messages AS mail
+             JOIN private.sealed_care_intakes AS intake
+               ON intake.tenant_id = mail.tenant_id AND intake.id = mail.intake_id
+            WHERE r.subject_type = 'email_inbound_message'
+              AND mail.tenant_id = r.tenant_id AND intake.source = 'email'
+              AND mail.inbound_email_id = CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                                               THEN r.subject_id::UUID END
+         )
        ORDER BY r.created_at DESC
        LIMIT 50
     )
@@ -1289,6 +1303,9 @@ BEGIN
            r.subject_type,
            r.subject_id,
            CASE
+             WHEN inbound.routing_outcome = 'failed' THEN 'failed'
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
+             WHEN inbound.routing_outcome = 'completed' THEN 'completed'
              WHEN r.invitation_key IS NOT NULL OR r.receipt_facts_id IS NOT NULL
                OR r.unversioned_receipt THEN
                CASE
@@ -1341,6 +1358,9 @@ BEGIN
            r.dispatch_attempts,
            CASE
              WHEN invitation.status IN ('sent', 'delivered') THEN NULL
+             WHEN inbound.routing_outcome = 'failed' THEN 'inbound_routing_failed'
+             WHEN inbound.routing_outcome = 'unconfirmed' THEN 'inbound_routing_unconfirmed'
+             WHEN inbound.routing_outcome = 'completed' THEN NULL
              WHEN r.last_error_code IS NULL AND r.status = 'dispatched'
                AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
                AND r.retry_kind = 'attachments' AND inbound.support_message_id IS NOT NULL
@@ -1450,6 +1470,15 @@ BEGIN
       LEFT JOIN LATERAL (
         SELECT true AS found,
                i.support_message_id,
+               CASE WHEN i.withdrawn_at IS NOT NULL AND r.status <> 'dead_letter'
+                          AND r.product_area = 'email' AND r.workflow_name = 'email/inbound-email.process.requested'
+                          AND mail.outcome IS DISTINCT FROM 'attachments_failed'
+                    THEN (
+                      SELECT m.routing_outcomes ->> r.id::TEXT
+                        FROM private.sealed_care_intake_messages AS m
+                       WHERE m.tenant_id = i.tenant_id AND m.inbound_email_id = i.id
+                    )
+               END AS routing_outcome,
                i.body_retrieval_status,
                i.attachment_retrieval_status,
                i.attachments_retrieved_at,
@@ -2712,6 +2741,86 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.record_import_lost_fields(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_fields jsonb,
+  p_outcomes jsonb
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_recorded jsonb;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_recorded := tenant_guard.record_import_outcomes(
+    p_tenant_id, p_dispatch_request_id, p_fencing_token, p_outcomes);
+
+  IF v_recorded ->> 'outcome' IS DISTINCT FROM 'recorded' THEN
+    RETURN v_recorded;
+  END IF;
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  -- The right ended after these rows were written: they are recorded and the import is
+  -- stopping. The worker has to hear that, because it settles the stop.
+  IF v_held.outcome = 'authority_lost' AND v_recorded ->> 'status' = 'stopping' THEN
+    RETURN v_recorded;
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
+
+  IF pg_catalog.jsonb_typeof(p_fields) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: the lost fields are not a list' USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.imports_migration_left_out_fields (
+    tenant_id, environment, import_id, field_key, reason_code, first_row, retention_class
+  )
+  SELECT v_import.tenant_id, v_import.environment, v_import.id,
+         f.field_key, 'right_ended', pg_catalog.min(s.row_number), 'run_evidence'
+    FROM pg_catalog.jsonb_array_elements_text(p_fields) AS f (field_key)
+    JOIN public.imports_migration_staged_rows AS s
+      ON s.tenant_id = v_import.tenant_id
+     AND s.environment = v_import.environment
+     AND s.import_id = v_import.id
+     AND s.plan_revision = v_import.plan_revision
+     AND s.position > v_from
+     AND s.position <= v_from + v_lease.chunk_size
+     AND (s.planned IN ('new', 'fill_in')
+          OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+     AND EXISTS (
+       SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+        WHERE e.item ->> 'field' = f.field_key)
+     AND NOT EXISTS (
+       SELECT FROM public.imports_migration_row_outcomes AS o
+        WHERE o.tenant_id = s.tenant_id
+          AND o.environment = s.environment
+          AND o.import_id = s.import_id
+          AND o.row_number = s.row_number)
+   GROUP BY f.field_key
+  ON CONFLICT (tenant_id, environment, import_id, field_key) DO NOTHING;
+
+  RETURN v_recorded;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_waiting_import(
   p_tenant_id uuid,
   p_dispatch_request_id uuid
@@ -2773,7 +2882,10 @@ BEGIN
 
   v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, NULL, false);
 
-  IF v_held.outcome <> 'held' THEN
+  -- Another delivery started this import and died, and the right ended since: the import is
+  -- stopping, and this delivery settles the stop. A refusal here would close its request.
+  IF v_held.outcome <> 'held'
+     AND NOT (v_held.outcome = 'authority_lost' AND (v_held.import).status = 'stopping') THEN
     RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
@@ -3253,6 +3365,7 @@ REVOKE ALL ON FUNCTION public.end_data_import(uuid, uuid, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE FUNCTION public.stop_claimed_import(
+  p_expected_tenant_id uuid,
   p_dispatch_request_id uuid,
   p_fencing_token bigint,
   p_code text
@@ -3268,7 +3381,7 @@ DECLARE
 BEGIN
   SELECT r.tenant_id INTO v_tenant
     FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id;
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
 
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
@@ -3278,12 +3391,13 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.stop_claimed_import(uuid, bigint, text) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.stop_claimed_import(uuid, bigint, text)
+ALTER FUNCTION public.stop_claimed_import(uuid, uuid, bigint, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.stop_claimed_import(uuid, uuid, bigint, text)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.stop_claimed_import(uuid, bigint, text) TO service_role;
+GRANT EXECUTE ON FUNCTION public.stop_claimed_import(uuid, uuid, bigint, text) TO service_role;
 
 CREATE FUNCTION public.settle_import_stop(
+  p_expected_tenant_id uuid,
   p_dispatch_request_id uuid,
   p_fencing_token bigint,
   p_is_sure boolean,
@@ -3300,7 +3414,7 @@ DECLARE
 BEGIN
   SELECT r.tenant_id INTO v_tenant
     FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id;
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
 
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
@@ -3310,12 +3424,13 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.settle_import_stop(uuid, bigint, boolean, boolean) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.settle_import_stop(uuid, bigint, boolean, boolean)
+ALTER FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.settle_import_stop(uuid, bigint, boolean, boolean) TO service_role;
+GRANT EXECUTE ON FUNCTION public.settle_import_stop(uuid, uuid, bigint, boolean, boolean) TO service_role;
 
 CREATE FUNCTION public.give_up_import(
+  p_expected_tenant_id uuid,
   p_dispatch_request_id uuid,
   p_held_token bigint
 )
@@ -3330,7 +3445,7 @@ DECLARE
 BEGIN
   SELECT r.tenant_id INTO v_tenant
     FROM public.workflow_dispatch_requests AS r
-   WHERE r.id = p_dispatch_request_id;
+   WHERE r.tenant_id = p_expected_tenant_id AND r.id = p_dispatch_request_id;
 
   IF v_tenant IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
@@ -3340,10 +3455,10 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.give_up_import(uuid, bigint) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.give_up_import(uuid, bigint)
+ALTER FUNCTION public.give_up_import(uuid, uuid, bigint) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.give_up_import(uuid, uuid, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.give_up_import(uuid, bigint) TO service_role;
+GRANT EXECUTE ON FUNCTION public.give_up_import(uuid, uuid, bigint) TO service_role;
 
 -- One request for each ministry that has an import whose last request was given up. The scan
 -- reads this across the organizations, so it reads the ledger alone and gives identifiers only;
