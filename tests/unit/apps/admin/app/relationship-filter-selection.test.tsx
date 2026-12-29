@@ -620,7 +620,20 @@ test("accepts an uppercase party ID in the address", async () => {
 });
 
 test.each([
-  ["another record", () => page(second, [row])],
+  [
+    "another record",
+    () => {
+      const data = page(second, [row]);
+
+      if (!data.party) {
+        throw new Error("Missing party");
+      }
+
+      data.party.roles = [];
+
+      return data;
+    },
+  ],
   [
     "a role of somebody else",
     () => {
