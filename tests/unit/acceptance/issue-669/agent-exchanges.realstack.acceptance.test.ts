@@ -1228,16 +1228,255 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       );
     }));
 
-  it("rolls back and replays the refusal-count migration on existing rows without guessing prior refusals", () =>
+  it("refuses upgrade when populated codes have prior refusals or tokens have active try windows", () =>
+    inTx(db, async () => {
+      await db.query(refusalCountBackward());
+
+      for (const setup of [
+        async (w: Allowed) => {
+          await expect(
+            exchange(db, w, { challenge: "B".repeat(43) }),
+          ).resolves.toEqual(credential);
+        },
+        async (w: Allowed) => {
+          for (let i = 0; i < 20; i += 1) {
+            await expect(
+              exchange(db, w, { challenge: "B".repeat(43) }),
+            ).resolves.toEqual(credential);
+          }
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
+          await expect(
+            exchange(db, w, { challenge: "B".repeat(43) }),
+          ).resolves.toEqual(credential);
+        },
+        async (w: Allowed) => {
+          await expect(
+            exchange(db, w, { challenge: "B".repeat(43) }),
+          ).resolves.toEqual(credential);
+          await db.query(
+            "UPDATE authz.agent_authorization_requests SET code_expires_at=now()-interval '1 hour' WHERE id=$1",
+            [w.id],
+          );
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
+          await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
+            credential,
+          );
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
+          await expect(rotate(db, w)).resolves.toMatchObject(issued);
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
+          await expect(end(db, w.first.access, "other")).resolves.toEqual({
+            outcome: "done",
+          });
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
+          await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
+            credential,
+          );
+          await db.query(
+            "UPDATE authz.agent_tokens SET tries_since=now()-interval '60 minutes 30 seconds' WHERE connection_id=$1",
+            [w.id],
+          );
+        },
+        async (w: Allowed) => {
+          await expect(exchange(db, w)).resolves.toMatchObject(issued);
+          await expect(rotate(db, w)).resolves.toMatchObject(issued);
+          await db.query(
+            "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours' WHERE connection_id=$1",
+            [w.id],
+          );
+          await expect(rotate(db, w)).resolves.toEqual(credential);
+        },
+      ]) {
+        await db.query("SAVEPOINT blocked_upgrade");
+        const w = await allowed(db);
+        await setup(w);
+        await expect(attempt(db, refusalCountForward())).resolves.toMatchObject(
+          {
+            ok: false,
+            code: "55000",
+          },
+        );
+        await expect(
+          one(
+            db,
+            "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='authz.agent_tokens'::regclass AND attname='refused_tries' AND NOT attisdropped) AS col",
+          ),
+        ).resolves.toEqual({ col: false });
+        await db.query("ROLLBACK TO SAVEPOINT blocked_upgrade");
+      }
+    }));
+
+  it("refuses rollback while populated codes or active token refusal or try windows exist", () =>
     run(async (w) => {
-      await expect(exchange(db, w)).resolves.toMatchObject(issued);
+      await db.query("SAVEPOINT code_refusal");
+      await expect(
+        exchange(db, w, { challenge: "B".repeat(43) }),
+      ).resolves.toEqual(credential);
+      await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
       await db.query(
-        "UPDATE authz.agent_authorization_requests SET tries=5 WHERE id=$1",
+        "UPDATE authz.agent_authorization_requests SET code_expires_at=now()-interval '1 hour' WHERE id=$1",
         [w.id],
       );
+      await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT code_refusal");
+
+      await expect(exchange(db, w)).resolves.toMatchObject(issued);
+
+      await db.query("SAVEPOINT allowed_rotation");
+      await expect(rotate(db, w)).resolves.toMatchObject(issued);
+      await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT allowed_rotation");
+
+      await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
+        credential,
+      );
+      await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
       await db.query(
-        "UPDATE authz.agent_tokens SET tries=5 WHERE connection_id=$1",
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours' WHERE connection_id=$1",
         [w.id],
+      );
+      await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      await db.query(
+        "UPDATE authz.agent_tokens SET refused_tries_since=now()-interval '60 minutes 30 seconds' WHERE connection_id=$1",
+        [w.id],
+      );
+      await expect(attempt(db, refusalCountBackward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
+      });
+      await expect(
+        one(
+          db,
+          "SELECT refused_tries, refused_tries_since IS NOT NULL AS has_window FROM authz.agent_tokens WHERE connection_id=$1",
+          [w.id],
+        ),
+      ).resolves.toEqual({ refused_tries: 1, has_window: true });
+    }));
+
+  it("upgrades and replays populated tables without active refusal history and preserves the exact 21-refusal bound", () =>
+    inTx(db, async () => {
+      await db.query(refusalCountBackward());
+      const clean = await allowed(db);
+      const freshCode = await allowed(db);
+      const expiredHour = await allowed(db);
+
+      const {
+        service_account_id: _s,
+        credential_epoch: _e,
+        legal_entity_id: _l,
+        capabilities: _c,
+        code_digest: _d,
+        code_expires_at: _x,
+        ...baseRequest
+      } = clean.row;
+
+      await addRow(db, "authz.agent_authorization_requests", {
+        ...baseRequest,
+        id: randomUUID(),
+        decision: null,
+        decided_at: null,
+      });
+      await addRow(db, "authz.agent_authorization_requests", {
+        ...baseRequest,
+        id: randomUUID(),
+        decision: "refused",
+        decided_at: new Date(),
+      });
+      await expect(exchange(db, clean)).resolves.toMatchObject(issued);
+      await expect(exchange(db, expiredHour)).resolves.toMatchObject(issued);
+
+      for (let i = 0; i < 20; i += 1) {
+        await expect(
+          rotate(db, expiredHour, { client: "other" }),
+        ).resolves.toEqual(credential);
+      }
+
+      await db.query(
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours' WHERE connection_id=$1",
+        [expiredHour.id],
+      );
+      await db.query(refusalCountForward());
+
+      await expect(
+        one(
+          db,
+          "SELECT tries, refused_tries FROM authz.agent_authorization_requests WHERE id=$1",
+          [clean.id],
+        ),
+      ).resolves.toEqual({ tries: 1, refused_tries: 0 });
+      await expect(
+        one(
+          db,
+          "SELECT tries, refused_tries, refused_tries_since FROM authz.agent_tokens WHERE connection_id=$1",
+          [expiredHour.id],
+        ),
+      ).resolves.toEqual({
+        tries: 20,
+        refused_tries: 0,
+        refused_tries_since: null,
+      });
+
+      await db.query("SAVEPOINT post_upgrade_bound");
+
+      for (let i = 0; i < 22; i += 1) {
+        await expect(
+          exchange(db, clean, { challenge: "B".repeat(43) }),
+        ).resolves.toEqual(credential);
+      }
+
+      expect((await audit(clean)).map(({ action }) => action)).toEqual([
+        "agent_connected",
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
+        "agent_refresh_limit_reached",
+      ]);
+
+      for (let i = 0; i < 22; i += 1) {
+        await expect(
+          rotate(db, expiredHour, { client: "other" }),
+        ).resolves.toEqual(credential);
+      }
+
+      expect((await audit(expiredHour)).map(({ action }) => action)).toEqual([
+        "agent_connected",
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
+        "agent_refresh_limit_reached",
+      ]);
+      await db.query("ROLLBACK TO SAVEPOINT post_upgrade_bound");
+
+      for (let i = 0; i < 21; i += 1) {
+        await expect(
+          rotate(db, expiredHour, { client: "other" }),
+        ).resolves.toEqual(credential);
+      }
+
+      await db.query(
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '2 hours', refused_tries_since=now()-interval '2 hours' WHERE connection_id=$1",
+        [expiredHour.id],
       );
       await db.query(refusalCountBackward());
       await expect(
@@ -1247,24 +1486,33 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
                   EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='authz.agent_tokens'::regclass AND attname='refused_tries' AND NOT attisdropped) AS col`,
         ),
       ).resolves.toEqual({ overload: null, col: false });
-      await db.query(refusalCountForward());
+
+      await db.query("SAVEPOINT rolled_back_refusal");
       await expect(
-        one(
-          db,
-          "SELECT tries, refused_tries FROM authz.agent_authorization_requests WHERE id=$1",
-          [w.id],
-        ),
-      ).resolves.toEqual({ tries: 5, refused_tries: 0 });
-      await expect(
-        one(
-          db,
-          "SELECT tries, refused_tries, refused_tries_since FROM authz.agent_tokens WHERE connection_id=$1",
-          [w.id],
-        ),
-      ).resolves.toEqual({
-        tries: 5,
-        refused_tries: 0,
-        refused_tries_since: null,
+        exchange(db, freshCode, { challenge: "B".repeat(43) }),
+      ).resolves.toEqual(credential);
+      await expect(attempt(db, refusalCountForward())).resolves.toMatchObject({
+        ok: false,
+        code: "55000",
       });
+      await db.query("ROLLBACK TO SAVEPOINT rolled_back_refusal");
+
+      await db.query(refusalCountForward());
+      await expect(exchange(db, freshCode)).resolves.toMatchObject(issued);
+
+      for (let i = 0; i < 22; i += 1) {
+        await expect(
+          rotate(db, expiredHour, { client: "other" }),
+        ).resolves.toEqual(credential);
+      }
+
+      expect((await audit(expiredHour)).map(({ action }) => action)).toEqual([
+        "agent_connected",
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
+        "agent_refresh_limit_reached",
+        ...Array.from({ length: 20 }, () => "agent_request_refused"),
+        "agent_refresh_limit_reached",
+      ]);
     }));
 });

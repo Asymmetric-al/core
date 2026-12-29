@@ -1,11 +1,73 @@
 -- Rollback of 20270357521100_al2898_refusal_count.sql. Operator use only; the
--- migration runner never applies it. Restores the 20270357366450 exchange and
--- revocation functions, drops the two new private overloads, and drops the
--- separate refused_tries / refused_tries_since columns while keeping all
--- authorization request, connection, token and audit rows intact.
+-- migration runner never applies it. Locks authz.agent_authorization_requests
+-- and authz.agent_tokens in ACCESS EXCLUSIVE MODE and refuses with SQLSTATE
+-- 55000 if any authorization request holds refusal counts (or non-clean tries)
+-- or if any token holds an active refusal or try window within 1 hour 1 minute
+-- of now(), so rollback neither discards active refusal state nor leaves rows
+-- that would break the 21-refusal bound or block forward replay. Otherwise
+-- restores the 20270357366450 exchange and revocation functions, drops the two
+-- new private overloads, and drops the separate refused_tries and
+-- refused_tries_since columns while keeping all rows intact.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+LOCK TABLE authz.agent_authorization_requests, authz.agent_tokens IN ACCESS EXCLUSIVE MODE;
+
+DO $$
+BEGIN
+  IF pg_catalog.row_security_active('authz.agent_authorization_requests'::regclass)
+     OR pg_catalog.row_security_active('authz.agent_connections'::regclass)
+     OR pg_catalog.row_security_active('authz.agent_tokens'::regclass) THEN
+    RAISE EXCEPTION
+      'Rollback requires BYPASSRLS to verify existing agent credential rows'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM authz.agent_authorization_requests AS r
+     WHERE r.refused_tries > 0
+        OR (
+          r.tries > 0
+          AND NOT (
+            r.decision = 'allowed'
+            AND r.tries = 1
+            AND EXISTS (
+              SELECT 1
+                FROM authz.agent_connections AS c
+               WHERE c.tenant_id = r.tenant_id
+                 AND c.id = r.id
+            )
+          )
+        )
+  ) THEN
+    RAISE EXCEPTION
+      'Authorization request refusal counts exist; keep them and fix forward'
+      USING ERRCODE = '55000';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM authz.agent_tokens AS t
+     WHERE (
+       t.refused_tries > 0
+       AND (
+         t.refused_tries_since IS NULL
+         OR t.refused_tries_since > pg_catalog.now() - INTERVAL '1 hour 1 minute'
+       )
+     )
+        OR (
+          t.tries > 0
+          AND t.tries_since > pg_catalog.now() - INTERVAL '1 hour 1 minute'
+        )
+  ) THEN
+    RAISE EXCEPTION
+      'Active agent token refusal or try windows exist; wait for them to expire or fix forward'
+      USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -208,12 +270,12 @@ DROP FUNCTION private.issue_agent_token(authz.agent_connections, BYTEA, BYTEA, I
 REVOKE UPDATE (refused_tries, refused_tries_since) ON authz.agent_tokens FROM tenant_guard;
 REVOKE UPDATE (refused_tries) ON authz.agent_authorization_requests FROM tenant_guard;
 
+ALTER TABLE authz.agent_authorization_requests
+  DROP COLUMN refused_tries;
+
 ALTER TABLE authz.agent_tokens
   DROP COLUMN refused_tries,
   DROP COLUMN refused_tries_since;
-
-ALTER TABLE authz.agent_authorization_requests
-  DROP COLUMN refused_tries;
 
 COMMIT;
 

@@ -5,17 +5,32 @@
 -- hour carried across refresh rotation), lock order, privacy, authorization and
 -- unconditional recording of connection endings stay unchanged.
 --
--- Pre-existing rows receive refused_tries = 0 (and refused_tries_since = NULL
--- on authz.agent_tokens) with no backfill guesses about historical tries.
+-- Pre-existing rows are checked fail-closed while the ALTER TABLE ACCESS
+-- EXCLUSIVE locks are held: any authorization request with tries > 0 (other
+-- than a cleanly exchanged allowed code with tries = 1 and its matching
+-- authz.agent_connections row, which provably has zero prior refusals) or any
+-- token with tries > 0 whose 1-hour try window has not elapsed by at least one
+-- minute (exceeding the 8s statement_timeout of the public exchange and revoke
+-- wrappers) aborts the migration with SQLSTATE 55000. Exact historical refusal
+-- counts cannot be reconstructed in general (tries > 21 and idempotent allowed
+-- revokes write no audit row, mixed histories already emitted an early 21st
+-- marker, and rotated token rows share unindexed audit logs with different
+-- clocks), so zeroing active rows would reopen the 21-refusal bound. Rows that
+-- pass the check provably have zero in-scope prior refusals and receive
+-- refused_tries = 0 (and refused_tries_since = NULL on authz.agent_tokens).
+--
 -- The four CHECK constraints are added NOT VALID (metadata-only, enforced
 -- immediately on every new or updated row without scanning under lock); a later
 -- migration may VALIDATE CONSTRAINT under SHARE UPDATE EXCLUSIVE if desired.
 -- Existing 5-argument private.issue_agent_token and 7-argument
 -- private.refuse_agent_exchange overloads remain intact for expand-only safety.
 --
--- Locks: metadata-only ACCESS EXCLUSIVE on authz.agent_authorization_requests
--- and authz.agent_tokens for ADD COLUMN / ADD CONSTRAINT NOT VALID and GRANT,
--- bounded by SET LOCAL lock_timeout = '5s'. Retry the whole file on 55P03.
+-- Locks: ACCESS EXCLUSIVE on authz.agent_authorization_requests then
+-- authz.agent_tokens (matching runtime lock order) for ADD COLUMN / ADD
+-- CONSTRAINT NOT VALID, the fail-closed read-only EXISTS check (which scans
+-- both tables when populated until the first disqualified row with zero TOCTOU
+-- gap), and GRANT, bounded by SET LOCAL lock_timeout = '5s'. Retry the whole
+-- file on 55P03.
 --
 -- Recovery. One transaction. After commit a second run stops with 42701 at
 -- ADD COLUMN and changes nothing. This read-only check is true only after commit:
@@ -50,6 +65,49 @@ ALTER TABLE authz.agent_tokens
     CHECK (pg_catalog.isfinite(refused_tries_since)) NOT VALID,
   ADD CONSTRAINT agent_tokens_refused_window_check
     CHECK ((refused_tries = 0) = (refused_tries_since IS NULL)) NOT VALID;
+
+DO $$
+BEGIN
+  IF pg_catalog.row_security_active('authz.agent_authorization_requests'::regclass)
+     OR pg_catalog.row_security_active('authz.agent_connections'::regclass)
+     OR pg_catalog.row_security_active('authz.agent_tokens'::regclass) THEN
+    RAISE EXCEPTION
+      'Migration requires BYPASSRLS to verify existing agent credential rows'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM authz.agent_authorization_requests AS r
+     WHERE r.tries > 0
+       AND NOT (
+         r.decision = 'allowed'
+         AND r.tries = 1
+         AND EXISTS (
+           SELECT 1
+             FROM authz.agent_connections AS c
+            WHERE c.tenant_id = r.tenant_id
+              AND c.id = r.id
+         )
+       )
+  ) THEN
+    RAISE EXCEPTION
+      'Existing authorization requests with prior refusal tries cannot be upgraded without losing refusal counts'
+      USING ERRCODE = '55000';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM authz.agent_tokens AS t
+     WHERE t.tries > 0
+       AND t.tries_since > pg_catalog.now() - INTERVAL '1 hour 1 minute'
+  ) THEN
+    RAISE EXCEPTION
+      'Existing agent tokens with active try windows cannot be upgraded without losing refusal counts'
+      USING ERRCODE = '55000';
+  END IF;
+END;
+$$;
 
 GRANT UPDATE (refused_tries) ON authz.agent_authorization_requests TO tenant_guard;
 GRANT UPDATE (refused_tries, refused_tries_since) ON authz.agent_tokens TO tenant_guard;
