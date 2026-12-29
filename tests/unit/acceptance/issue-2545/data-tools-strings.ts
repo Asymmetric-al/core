@@ -1,4 +1,7 @@
-import { importFileTooLargeText } from "@asym/lib/import/profiles";
+import {
+  importFileTooLargeText,
+  switchTotalsExceededText,
+} from "@asym/lib/import/profiles";
 
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
@@ -124,6 +127,26 @@ const fileTooLarge = importFileTooLargeText({
   limitBytes: 2_000_000_000,
 });
 
+const switchBytesTooLarge = switchTotalsExceededText({
+  ok: false,
+  code: "switch_bytes_limit_exceeded",
+  profileId: "switch-import",
+  profileVersion: "1",
+  totalBytes: 10_000_000_001,
+  limitBytes: 10_000_000_000,
+  guidance: "split_by_family_or_year",
+});
+
+const switchRowsTooLarge = switchTotalsExceededText({
+  ok: false,
+  code: "switch_rows_limit_exceeded",
+  profileId: "switch-import",
+  profileVersion: "1",
+  totalRows: 20_000_001,
+  limitRows: 20_000_000,
+  guidance: "split_by_family_or_year",
+});
+
 const { navigation, tile } = DATA_TOOLS_DESTINATION;
 
 export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
@@ -134,6 +157,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   { text: fileTooLarge },
   { text: rowLimitReason(4) },
   { text: sizeLimits(2_000_000_000, 50_000_000, 4) },
+  { text: switchBytesTooLarge },
+  { text: switchRowsTooLarge },
   ...Object.values(DATA_TOOLS_LEVELS).map(({ description }) => ({
     text: description,
   })),

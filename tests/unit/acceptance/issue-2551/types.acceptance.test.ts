@@ -8,7 +8,7 @@ import type { NativeDiagnostic } from "../../../setup/native-compiler";
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const PROBE = path.join(ROOT, "packages/lib/import/profiles/type-probe.ts");
 
-const HEAD = `import type { ImportLimitOperator, ImportProfileChange, QueuedImportProfile, SelfImportProfile } from "./types";
+const HEAD = `import type { ImportArchiveEntryFacts, ImportFileFacts, ImportLimitOperator, ImportProfileChange, QueuedImportProfile, SelfImportProfile, SwitchRunningTotals } from "./types";
 declare const queued: QueuedImportProfile;
 declare const self: SelfImportProfile;
 declare const change: ImportProfileChange;
@@ -21,6 +21,9 @@ const ACCEPTED = [
   "export const a: ImportProfileChange = { ...change, valueReasons: { ...withoutRows, maxRows } };",
   "export const b: SelfImportProfile = { ...withoutHold, holdReviewDays };",
   'export const c: ImportLimitOperator = "phase_30_product_owner";',
+  'export const c2: ImportFileFacts = { type: "zip", sizeBytes: 10 };',
+  'export const c3: ImportArchiveEntryFacts = { type: "csv", compressedBytes: 1, uncompressedBytes: 10 };',
+  "export const c4: SwitchRunningTotals = { totalBytes: 10, totalRows: 5 };",
 ];
 
 const REFUSED = [
@@ -43,6 +46,22 @@ const REFUSED = [
   [
     "a setting that skips the File safety check",
     "export const h: QueuedImportProfile = { ...queued, skipFileSafetyCheck: true };",
+  ],
+  [
+    "Switch totals on a self-import profile",
+    "export const i: SelfImportProfile = { ...self, switchTotals: { maxTotalBytes: 10, maxTotalRows: 10 } };",
+  ],
+  [
+    "a file name on a file check",
+    'export const j: ImportFileFacts = { type: "csv", sizeBytes: 10, fileName: "people.csv" };',
+  ],
+  [
+    "a file name on a ZIP entry check",
+    'export const k: ImportArchiveEntryFacts = { type: "csv", compressedBytes: 1, uncompressedBytes: 10, fileName: "people.csv" };',
+  ],
+  [
+    "a file name on a Switch totals check",
+    'export const l: SwitchRunningTotals = { totalBytes: 10, totalRows: 5, fileName: "people.csv" };',
   ],
 ] as const;
 
