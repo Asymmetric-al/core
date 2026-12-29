@@ -119,9 +119,9 @@ const DYNAMIC_SQL_ROUTINES = new Map<
   [
     "private.frozen_mail_state(uuid, text, uuid, uuid)",
     {
-      digest: "b34bdb28d5d492336ad786852d9feac8",
+      digest: "10cef91adc4ce702a0453b97a2a194e6",
       reason:
-        "It asks the one function private.mail_source_<purpose> whether a message may go; the purpose is one of five words written in the body and it refuses any other, the name is quoted, and the organization, source and recipient are bound parameters, so the text it runs names no table or column, and each source function is read by this test on its own (AL-2113).",
+        "After locking and checking the organization, it accepts five fixed purposes and quotes the name of the corresponding private.mail_source_<purpose> function. It binds the organization, source and recipient IDs as values. The query reads only that function’s result fields. This test checks each source function separately (AL-2113, AL-897).",
     },
   ],
   [
