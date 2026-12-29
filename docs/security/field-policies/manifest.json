@@ -7888,6 +7888,16 @@
         "public": "---",
         "export": "---"
       },
+      "names_giving_history": {
+        "type": "boolean",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "invitation_id": {
         "type": "uuid",
         "nullable": true,

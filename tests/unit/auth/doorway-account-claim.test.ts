@@ -34,6 +34,7 @@ vi.hoisted(() => {
 
 let sessionUser: { id: string; email: string } | null = null;
 let sessionDown = false;
+let othersDown = false;
 let pressed: string | null = null;
 
 const h = {
@@ -283,6 +284,17 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
 
     if (
       endpoint ===
+      "POST https://example.supabase.co/auth/v1/logout?scope=others"
+    ) {
+      h.order.push("others");
+
+      return othersDown
+        ? Response.json({ message: "Unavailable" }, { status: 503 })
+        : new Response(null, { status: 204 });
+    }
+
+    if (
+      endpoint ===
       "POST https://example.supabase.co/rest/v1/rpc/redeem_account_claim"
     ) {
       const name = "redeem_account_claim";
@@ -327,6 +339,7 @@ beforeEach(() => {
 
   sessionUser = USER;
   sessionDown = false;
+  othersDown = false;
   pressed = null;
   h.open.mockResolvedValue(opening());
   h.confirm.mockImplementation(async () => {
@@ -413,7 +426,12 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
         headers: { "x-asym-tenant": TENANT },
       },
     ]);
-    expect(h.order).toEqual(["redeem_account_claim", "confirm", "use"]);
+    expect(h.order).toEqual([
+      "others",
+      "redeem_account_claim",
+      "confirm",
+      "use",
+    ]);
     expect(h.confirm).toHaveBeenCalledWith(
       expect.anything(),
       "account_claim",
@@ -532,8 +550,27 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
     const html = await retry.text();
     expect(html).toContain('href="/auth/claim">Check your request</a>');
     expect(html).not.toMatch(/donor-dashboard|already_redeemed|verified/);
-    expect(h.order).toEqual(["redeem_account_claim", "redeem_account_claim"]);
+    expect(h.order).toEqual([
+      "others",
+      "redeem_account_claim",
+      "others",
+      "redeem_account_claim",
+    ]);
     expect(h.advance).not.toHaveBeenCalled();
+  });
+
+  it("adds nothing while the login's other sessions can't be ended, and finishes on the next try (AL-2671)", async () => {
+    othersDown = true;
+    const response = await producer().act(context(), form({ step: "claim" }));
+    expect(response.status).toBe(503);
+    expect(clearsLanding(response)).toBe(false);
+    expect(h.calls).toEqual([]);
+    expect(h.confirm).not.toHaveBeenCalled();
+
+    othersDown = false;
+    const retry = await producer().act(context(), form({ step: "claim" }));
+    expect(retry.status).toBe(303);
+    expect(h.calls).toHaveLength(1);
   });
 
   it("answers an outage as unavailable and keeps the landing for a retry", async () => {

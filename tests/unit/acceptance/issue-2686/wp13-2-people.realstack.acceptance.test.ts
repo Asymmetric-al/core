@@ -753,6 +753,27 @@ describe.skipIf(!ADMIN_URL)(
         email_source: "unproven",
       });
 
+      await db.query(
+        `INSERT INTO private.import_address_confirmations
+           (tenant_id, batch_id, statement, confirmed_by, confirmed_assignment_id, confirmed_at)
+         VALUES ($1, $2, 'donor_addresses_v1', $3, $4, now())`,
+        [w.A.tenant, batchId, w.A.admin.user, w.A.admin.assignment],
+      );
+
+      await expect(
+        one(
+          "SELECT donor_id, email_source FROM private.account_claim_donor($1, public.normalize_email($2), $3)",
+          [w.A.tenant, email, w.A.donor.user],
+        ),
+      ).resolves.toEqual({ donor_id: giver.id, email_source: "staff" });
+
+      await expect(
+        one(
+          "SELECT email_source FROM private.donor_email_provenance WHERE tenant_id = $1 AND donor_id = $2",
+          [w.A.tenant, giver.id],
+        ),
+      ).resolves.toEqual({ email_source: "unproven" });
+
       const identifiers = await db.query<{
         external_id: string;
         target_type: string;

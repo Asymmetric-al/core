@@ -181,6 +181,8 @@ export interface DoorwayContext {
   nameGeneration: number;
   surface: DoorwaySurface;
   landingId: string;
+  press?: DoorwayAdmission["press"];
+  resumingConfirmation?: boolean;
   csrf: string;
 }
 
@@ -195,6 +197,7 @@ export interface DoorwayAdmission {
 export interface DoorwayProducer {
   kind: string;
   admit?: (admission: DoorwayAdmission) => Promise<Response | null>;
+  stillFinishing?: (context: DoorwayContext) => Promise<Response>;
   landing: (
     context: DoorwayContext,
     error?: string,
