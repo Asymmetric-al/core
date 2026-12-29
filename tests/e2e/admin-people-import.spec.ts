@@ -1103,9 +1103,10 @@ test("hides the values of the file, its name and the name of the import", async 
   await page.getByRole("switch", { name: "Hide values" }).click();
   await expect(heading(page, "Import name hidden")).toBeVisible();
   await expect(page.getByText("File name hidden")).toBeVisible();
-  await expect(
-    page.getByText("5 values. Values hidden.").first(),
-  ).toBeVisible();
+  await expect(page.getByText("1 value. Values hidden.")).toBeVisible();
+  const hiddenRows = page.getByText("4 values. Values hidden.");
+  await expect(hiddenRows).toHaveCount(4);
+  await expect(hiddenRows.first()).toBeVisible();
 
   const shown = await page.content();
 

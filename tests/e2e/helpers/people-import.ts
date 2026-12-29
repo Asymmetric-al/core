@@ -30,6 +30,7 @@ import {
 } from "../../../apps/admin/app/api/admin/data-tools/imports/route";
 import { GET as readKinds } from "../../../apps/admin/app/api/admin/data-tools/import-kinds/route";
 import { runDetached } from "../../../apps/admin/lib/detached";
+import { keysOfLevel } from "../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { HIDE_VALUES_COOKIE } from "../../../packages/api/src/admin/imports-migration/hide-values";
 import {
   importAnswer,
@@ -40,7 +41,6 @@ import { createImportPlanJob } from "../../../packages/api/src/admin/imports-mig
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
-import { dataToolsModule } from "../../unit/acceptance/issue-2548/data-tools-module";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
 import {
   checkRows as checkAgain,
@@ -225,7 +225,7 @@ export async function serveImports(
     }),
   );
 
-  const staged = stage(listed.world, undefined, bound, datasource());
+  const staged = stage(listed.world, [], bound, datasource());
 
   const s = {
     ...staged,
@@ -239,16 +239,27 @@ export async function serveImports(
 
   await turnOn(s.world);
 
-  const access = dataToolsModule({ ownerGroups: {}, now: new Date() });
   const { level, permissions } = PERSONAS[persona];
-
-  if (level) {
-    access.grantLevel(PROFILE, level, { tenantId: TENANTS.demo });
-  }
+  const terms = { tenantId: TENANTS.demo };
+  const role = level && s.permissions.grantLevel(PROFILE, level, terms);
 
   for (const permission of permissions) {
-    access.grant(PROFILE, permission, { tenantId: TENANTS.demo });
+    s.permissions.grant(PROFILE, permission, terms);
   }
+
+  const limit: typeof s.limit = (key, endsAt) => {
+    if (level && role) {
+      role.revoke();
+
+      for (const other of keysOfLevel(level)) {
+        if (other !== key) {
+          s.permissions.grant(PROFILE, other, terms);
+        }
+      }
+    }
+
+    s.limit(key, endsAt);
+  };
 
   const box = s.planBox;
   const waiting: (() => Promise<boolean>)[] = [];
@@ -262,13 +273,12 @@ export async function serveImports(
   const job = createPeopleImportJob({
     owners: s.owners,
     sources: bound.sources,
-    access: access.ports,
+    access: s.ports.access,
     registry: REGISTRY,
   });
 
   const ports = {
     ...s.ports,
-    access: access.ports,
     hidesValues: async (request: NextRequest) =>
       await Promise.resolve(request.cookies.has(HIDE_VALUES_COOKIE)),
     later: (task: () => Promise<boolean>) => {
@@ -442,6 +452,7 @@ export async function serveImports(
 
   return {
     ...s,
+    limit,
     seedList: listed.seed,
     asked,
     parts,

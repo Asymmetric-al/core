@@ -72,7 +72,13 @@ export function DownloadRows({
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <Button type="button" variant="outline" disabled={busy} onClick={begin}>
+      <Button
+        type="button"
+        variant="outline"
+        size="multiline"
+        disabled={busy}
+        onClick={begin}
+      >
         {busy
           ? "Preparing download…"
           : `Download ${count.toLocaleString("en-US")} ${count === 1 ? "row" : "rows"}`}

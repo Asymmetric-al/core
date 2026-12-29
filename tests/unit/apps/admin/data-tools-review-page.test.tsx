@@ -1049,6 +1049,9 @@ describe("#2567 corrections in Review", () => {
     await openReview(server);
     const name = "Download 4 rows";
     expect(button(name)).toBeDefined();
+    expect(button(name).className).toContain("max-w-full");
+    expect(button(name).className).toContain("whitespace-normal");
+    expect(button(name).className).toContain("wrap-anywhere");
     server.shows({ ...view, prepared: null });
     await readAgain();
     expect(screen.queryByRole("button", { name })).toBeNull();
