@@ -2,6 +2,7 @@
 
 import type { SealedCareReceiver } from "@asym/database/sealed-care";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertDescription,
@@ -128,6 +129,21 @@ export function SupportReceivers() {
           <ReceiverSwitch key={person.user_id} person={person} />
         ))}
       </div>
+      {query.isRefetchError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t refresh who receives conversations",
+            message: "This list may be out of date.",
+            retryLabel: "Try again",
+            onRetry: () => {
+              query
+                .refetch({ cancelRefetch: false })
+                .catch(globalThis.reportError);
+            },
+          }}
+        />
+      ) : null}
     </div>
   );
 }

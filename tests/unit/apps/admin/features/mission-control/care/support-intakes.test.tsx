@@ -738,6 +738,18 @@ describe("one conversation from Support", () => {
     }
   });
 
+  it("hides an emergency conversation when the reader has no deadline", async () => {
+    answer(`GET ${API}/intakes/${INTAKE}`, {
+      ...intake,
+      standing: "emergency",
+      case: { id: CASE, personnel_id: WORKER, purpose: "Support after a loss" },
+    });
+    show(<SealedIntakeView intakeId={INTAKE} />);
+
+    await screen.findByText("This conversation is not available");
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
   it("shows an emergency reader until when, and takes the text away at the end", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     answer(`GET ${API}/intakes/${INTAKE}`, {
@@ -949,6 +961,32 @@ describe("who receives conversations from Support", () => {
     expect(document.body.textContent).not.toContain(
       "Nobody can receive one now",
     );
+  });
+
+  it("keeps the receivers on a failed refresh and retries in place", async () => {
+    answer(`GET ${API}/receiving`, { people });
+    show(<SupportReceivers />);
+
+    const yours = await screen.findByRole("switch", {
+      name: "Cam Carer (you)",
+    });
+
+    answer(`GET ${API}/receiving`, { error: "Unavailable" }, 503);
+    comeBack();
+
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toMatch(/may be out of date/i);
+    expect(yours.isConnected).toBe(true);
+    expect(yours.getAttribute("aria-checked")).toBe("false");
+
+    answer(`GET ${API}/receiving`, {
+      people: [{ ...people[0], receives: true }, people[1]],
+    });
+    fireEvent.click(within(notice).getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(yours.getAttribute("aria-checked")).toBe("true"),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps what is stored on the switch when a change fails", async () => {

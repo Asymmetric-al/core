@@ -73,7 +73,7 @@ const staffAnswerSchema = z.discriminatedUnion("outcome", [
 ]);
 
 const importAnswerSchema = z.discriminatedUnion("outcome", [
-  addedSchema,
+  addedSchema.extend({ leftOut: z.tuple([z.literal("email")]).optional() }),
   z.strictObject({
     outcome: z.literal("refused"),
     code: z.enum(["value_not_accepted", "email_taken", "changed_since_check"]),

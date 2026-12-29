@@ -49,6 +49,14 @@ describe("which pull requests get the early database check (AL-3450)", () => {
 describe("which suites the early database check runs (AL-3450)", () => {
   const exists = () => true;
 
+  it("checks every tenant table for a migration that edits no test (AL-2275)", () => {
+    const plan = suitesForChange(["supabase/migrations/20270101000000_a.sql"]);
+
+    expect(plan.schemaWide).toContain(
+      "tests/unit/acceptance/database-guards/tenant-table-sweep.realstack.acceptance.test.ts",
+    );
+  });
+
   it("runs the suites the change edits, then every schema-wide suite", () => {
     expect(
       suitesForChange([suite("b"), "supabase/seed.sql", suite("a")], exists),
