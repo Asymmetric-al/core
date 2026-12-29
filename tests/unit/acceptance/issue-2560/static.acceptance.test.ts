@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { COMMON_HEADERS } from "../../../../packages/api/src/admin/imports-migration/common-headers";
 import { DATA_TOOLS_STRINGS } from "../issue-2545/data-tools-strings";
+import { confirmedImport } from "../issue-2557/job-scenarios";
 import {
   DOMAIN,
   importsOf,
@@ -142,13 +143,20 @@ describe("#2560 nothing leaves Core", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens no connection from the file up to the checked rows", async () => {
+  it("opens no connection from the upload to the last person added", async () => {
     const connect = vi.spyOn(Socket.prototype, "connect");
     const request = vi.spyOn(globalThis, "fetch");
     const world = await columnsStage();
 
     await preparedOf(world, (await named(world, TEMPLATE)).id);
     await checked(world);
+
+    const running = await confirmedImport(world.world);
+
+    await running.start();
+    await expect(running.drain()).resolves.toMatchObject([
+      { outcome: "completed", result: { added: 3, notAdded: 0 } },
+    ]);
 
     expect(request).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
