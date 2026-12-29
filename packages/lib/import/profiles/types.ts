@@ -26,7 +26,9 @@ export interface ImportProfileChangedValue {
 export interface ImportProfileChange {
   readonly reason: string;
   readonly evidence: readonly string[];
-  readonly valueReasons: Readonly<Record<ImportValueWithReason, string>>;
+  readonly valueReasons: Readonly<
+    Record<Exclude<ImportValueWithReason, "maxRowBytes">, string>
+  > & { readonly maxRowBytes?: string };
   readonly changedValues?: readonly ImportProfileChangedValue[];
 }
 

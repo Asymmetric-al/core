@@ -110,38 +110,68 @@ export async function proposeSeparatorInParts(
 }
 
 export async function readFirstRows(
-  source: Pick<ImportTextPartsSource, "parts">,
+  source: Pick<ImportTextPartsSource, "parts"> & {
+    readonly sizeBytes?: number;
+  },
   { separator, encoding }: Omit<ImportTextOptions, "headerRow">,
   profile: ImportTargetProfile,
+  lastRow = Number.POSITIVE_INFINITY,
 ): Promise<ImportTextResult<readonly ImportTextRow[]>> {
-  const blocks = blocksInParts(source.parts);
-  const first = await blocks.next();
-
-  await blocks.return();
-
-  if (first.done === true) {
-    return { ok: true, value: [] };
-  }
-
-  const decoded = createDecoder(encoding)(first.value);
-
-  if (decoded === null) {
-    return { ok: false, code: "encoding_unknown" };
-  }
-
+  const { bounds } = resolveProfile(profile);
+  const readRecords = createRecordReader(separator, bounds);
+  const decode = createDecoder(encoding);
   const rows: ImportTextRow[] = [];
 
-  for (const record of createRecordReader(
-    separator,
-    resolveProfile(profile).bounds,
-  )(decoded.content, first.value.last)) {
-    if (!record.ok) {
-      return record;
+  const rowLimit =
+    bounds.maxRowBytes ?? bounds.maxColumns * bounds.maxCellBytes;
+
+  const scanLimit = rowLimit + bounds.maxColumns;
+  let unread = source.sizeBytes ?? scanLimit;
+
+  for await (const block of blocksInParts(source.parts)) {
+    const decoded = decode(block);
+
+    if (decoded === null) {
+      return { ok: false, code: "encoding_unknown" };
     }
 
-    if (!record.value.cells.every((cell) => isBlank(cell))) {
-      rows.push(record.value);
+    for (const record of readRecords(decoded.content, block.last)) {
+      if (!record.ok) {
+        return record;
+      }
+
+      if (!record.value.cells.every((cell) => isBlank(cell))) {
+        rows.push(record.value);
+
+        if (source.sizeBytes === undefined) {
+          unread = scanLimit;
+        }
+      }
+
+      if (
+        rows.length === HEADER_ROWS_OFFERED ||
+        record.value.ordinal >= lastRow
+      ) {
+        return { ok: true, value: rows };
+      }
     }
+
+    if (
+      block.last ||
+      (unread <= 0 && rows.length > 0 && source.sizeBytes === undefined) ||
+      (bounds.maxRowBytes === undefined && source.sizeBytes === undefined)
+    ) {
+      return { ok: true, value: rows };
+    }
+
+    if (unread <= 0) {
+      return { ok: false, code: "row_exceeded" };
+    }
+
+    unread -=
+      source.sizeBytes === undefined
+        ? decoded.content.replaceAll('"', "").length
+        : block.bytes.length;
   }
 
   return { ok: true, value: rows };
@@ -178,15 +208,42 @@ export function* readRowsInOrder(
   }
 }
 
+export const headedColumns = (
+  names: readonly string[],
+  above: readonly (readonly string[])[],
+  isFilled: (column: number) => boolean,
+): ImportTextSummary["columns"] =>
+  refusedColumns(names, above).map((refused, index) => {
+    const header = names[index] ?? "";
+    const ordinal = index + 1;
+    const empty = !isFilled(ordinal);
+
+    const isRefused =
+      refused !== undefined &&
+      !(refused.because === "around" && isBlank(header) && empty);
+
+    return { ordinal, header, empty, ...(isRefused && { refused }) };
+  });
+
 type CollectedRows = Omit<
   ImportTextSummary,
   "parserVersion" | "encoding" | "separator"
 >;
 
+type PartsOptions = Omit<ImportTextOptions, "headerRow"> & {
+  readonly headerRow: number | "discover";
+};
+
 export function createRowCollector<Row extends ImportTextRow>(
-  headerRow: number,
+  requested: PartsOptions["headerRow"],
   target: ImportTargetProfile,
 ) {
+  const headerRow = requested === "discover" ? 0 : requested;
+
+  const maxRows =
+    target.bounds.maxRows +
+    (requested === "discover" ? HEADER_ROWS_OFFERED : 0);
+
   const filled = new Set<number>();
   const above: (readonly string[])[] = [];
   let header: ImportTextRow | undefined;
@@ -230,7 +287,7 @@ export function createRowCollector<Row extends ImportTextRow>(
         header ??= { ordinal: headerRow, cells: [], malformedColumns: [] };
 
         if (!record.cells.every((cell) => isBlank(cell))) {
-          if (rowCount === target.bounds.maxRows) {
+          if (rowCount === maxRows) {
             return { ok: false, code: "rows_exceeded" };
           }
 
@@ -261,14 +318,6 @@ export function createRowCollector<Row extends ImportTextRow>(
           ? Array.from({ length: widest }, () => "")
           : header.cells;
 
-      const refused = refusedColumns(names, above).map((column, index) =>
-        column?.because === "around" &&
-        isBlank(names[index] ?? "") &&
-        !filled.has(index)
-          ? undefined
-          : column,
-      );
-
       return {
         ok: true,
         value: {
@@ -277,12 +326,9 @@ export function createRowCollector<Row extends ImportTextRow>(
           sourceDigest,
           headerRow,
           target,
-          columns: names.map((cell, index) => ({
-            ordinal: index + 1,
-            header: cell,
-            empty: !filled.has(index),
-            ...(refused[index] && { refused: refused[index] }),
-          })),
+          columns: headedColumns(names, above, (column) =>
+            filled.has(column - 1),
+          ),
           rowCount,
         },
       };
@@ -291,7 +337,7 @@ export function createRowCollector<Row extends ImportTextRow>(
 }
 
 function createRowReader(
-  { separator, headerRow }: ImportTextOptions,
+  { separator, headerRow }: PartsOptions,
   target: ImportTargetProfile,
 ) {
   const readRecords = createRecordReader(separator, target.bounds);
@@ -357,7 +403,7 @@ export function readText(
 
 async function* readGroups(
   source: ImportTextPartsSource,
-  options: ImportTextOptions,
+  options: PartsOptions,
   target: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
   const reader = createRowReader(options, target);
@@ -402,7 +448,7 @@ async function* readGroups(
 
 export function readTextInParts(
   source: ImportTextPartsSource,
-  options: ImportTextOptions,
+  options: PartsOptions,
   profile: ImportTargetProfile,
 ): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
   return readGroups(source, options, resolveProfile(profile));

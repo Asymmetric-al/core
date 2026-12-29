@@ -334,31 +334,6 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         ),
       ),
 
-    recordFile: async (
-      target: EditTarget,
-      file: {
-        readonly id: string;
-        readonly name: string;
-        readonly type: string;
-        readonly sizeBytes: number;
-      },
-    ) =>
-      own(
-        answered<Saved>(
-          savedSchema,
-          await client.rpc(
-            "record_data_import_file",
-            rpcArgs("record_data_import_file", {
-              ...edit(target),
-              p_file_id: file.id,
-              p_file_name: file.name,
-              p_file_type: file.type,
-              p_file_bytes: file.sizeBytes,
-            }),
-          ),
-        ),
-      ),
-
     recordColumns: async (
       target: EditTarget,
       {

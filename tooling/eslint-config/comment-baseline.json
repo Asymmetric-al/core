@@ -934,7 +934,7 @@
   "scripts/cms/lib/supabase.mjs": 2,
   "scripts/cms/phase24-contract-check.mjs": 7,
   "scripts/cms/public-media-remote-pattern.mjs": 9,
-  "scripts/cms/qualify-payload-pin.mjs": 47,
+  "scripts/cms/qualify-payload-pin.mjs": 46,
   "scripts/cms/run-local-e2e.mjs": 4,
   "scripts/cms/run-payload-command.mjs": 14,
   "scripts/cms/seed-local.mjs": 1,
