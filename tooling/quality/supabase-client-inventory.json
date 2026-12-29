@@ -14026,7 +14026,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 218,
+    "line": 243,
     "column": 22,
     "kind": "call",
     "name": "getAdminClient",
@@ -14035,7 +14035,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 289,
+    "line": 335,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
@@ -14045,7 +14045,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 337,
+    "line": 392,
     "column": 3,
     "kind": "wrapper",
     "name": "sessionOf",
@@ -14054,7 +14054,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 338,
+    "line": 393,
     "column": 21,
     "kind": "call",
     "name": "createBearerSessionClient",
@@ -14063,7 +14063,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export-world.ts",
     "scope": "test",
-    "line": 349,
+    "line": 404,
     "column": 34,
     "kind": "call",
     "name": "sessionOf",
@@ -14072,7 +14072,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 173,
+    "line": 160,
     "column": 24,
     "kind": "call",
     "name": "receiptWorker",
@@ -14081,17 +14081,8 @@
   {
     "file": "tests/unit/acceptance/issue-2682/busy-export.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 247,
+    "line": 216,
     "column": 23,
-    "kind": "call",
-    "name": "sessionOf",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2682/busy-export.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 366,
-    "column": 9,
     "kind": "call",
     "name": "sessionOf",
     "database": "generated"

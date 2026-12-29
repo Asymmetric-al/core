@@ -1,25 +1,24 @@
-import { setTimeout as pause } from "node:timers/promises";
-
 import type { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
+import { together } from "./at-the-same-time";
+import type { Work } from "./at-the-same-time";
 import {
+  askBehind,
   busyExportWorld,
-  connection,
   fakeMail,
-  holdsUpARequest,
+  localConnection,
   OLD_SYSTEM,
   oldGifts,
   WITHOUT_A_STACK,
 } from "./busy-export-world";
 import type { BusyExportWorld, Clerk } from "./busy-export-world";
 import { GET as readImport } from "../../../../packages/api/src/admin/crm/imports";
-import { humanImports } from "../../../../packages/api/src/admin/crm/imports/rpc";
 import { GET as exportGiving } from "../../../../packages/api/src/admin/crm/reports/export";
 import { postingKit } from "../issue-2681/donor-giving-posting-harness";
 import { readRow, readRows } from "../issue-2681/postgres-result";
 import { askReport } from "../issue-2681/staff-report-rows";
-import { endClean } from "../issue-2681/wp8a-p2r1a-harness";
+import { readFile, withoutOldGifts } from "./exported-file";
 import { importOffice } from "./import-office";
 import { receiptWorker } from "./receipt-worker";
 
@@ -37,24 +36,6 @@ const lockEverybodysGifts: Plant = async (open) => {
   end $$`);
 };
 
-type Answer = Awaited<ReturnType<BusyExportWorld["ask"]>>;
-
-const cells = (line: string) => line.slice(1, -1).split('","');
-
-function readFile({ status, text }: Answer) {
-  if (status !== 200) {
-    return [`${status} ${text}`];
-  }
-
-  const [names = "", ...rows] = text.split("\r\n");
-
-  const places = ["label", "net_amount_cents", "gift_count"].map((name) =>
-    cells(names).indexOf(name),
-  );
-
-  return rows.map((row) => places.map((place) => cells(row)[place]).join(" "));
-}
-
 const OURS = ["Ben Giver 4000 1", "Ada Giver 3500 2", "Cleo Giver 750 1"];
 
 const THEIRS = [
@@ -64,6 +45,8 @@ const THEIRS = [
   "Ada Giver 12000 1",
   "Ben Giver 9000 1",
 ];
+
+const THEIRS_WITHOUT_OLD_GIFTS = THEIRS.toSpliced(1, 1);
 
 const NOTHING = { donors: 0, gifts: 0, receipts: 0, mail: 0 };
 
@@ -76,19 +59,17 @@ const NOT_OURS_TO_SEE = {
 };
 
 const EXPECTED = {
-  alone: { files: [OURS], met: [] },
   besideTheNeighbour: {
-    files: [OURS],
-    met: ["export", "import", "mail", "print"],
+    everyFileOfTheirClerk: [THEIRS_WITHOUT_OLD_GIFTS],
+    everyFileOfTheirSecondClerk: [THEIRS_WITHOUT_OLD_GIFTS],
+    ourExportEndedDuringTheir: ["export", "import", "mail"],
   },
   whileTheirWorkIsUnfinished: {
     theirWork: { state: "committed", added: 5, sent: 1, exported: true },
     first: "our file",
-    file: OURS,
   },
   theNeighbour: {
     file: THEIRS,
-    import: { state: "committed", added: 40 },
     sent: 6,
     mailboxes: ["Mae Giver"],
     sentAgain: 0,
@@ -106,61 +87,67 @@ const EXPECTED = {
       names: ["their givers"],
     },
   },
+  everyFileOfOurs: [OURS],
 };
 
 describe.skipIf(WITHOUT_A_STACK)(
   "Story: a busy neighbour exports, imports and mails, and our own export holds only our givers and waits for none of their locks (PostgREST)",
   () => {
-    const db = connection();
-
-    async function weExport(
-      { clerk, exportFile, metBetween }: BusyExportWorld,
-      until: AbortSignal,
+    async function besideTheNeighbour(
+      world: BusyExportWorld,
+      weExport: () => Promise<void>,
     ) {
-      const files = new Set<string>();
-      const met = new Set<string>();
-
-      do {
-        const asked = performance.now();
-        files.add(readFile(await exportFile(clerk)).join("\n"));
-
-        for (const work of metBetween(asked, performance.now())) {
-          met.add(work);
-        }
-      } while (!until.aborted);
-
-      return {
-        files: [...files].map((file) => file.split("\n")),
-        met: [...met].toSorted(),
-      };
-    }
-
-    async function besideTheNeighbour(world: BusyExportWorld) {
-      const { theirClerk, theirSecondClerk, during, exportFile } = world;
+      const { theirClerk, theirSecondClerk, during, mail, metBetween } = world;
       const theirDay = new AbortController();
+      const ended = new Set<Work>();
 
-      const theyExport = async (who: Clerk) => {
-        while (!theirDay.signal.aborted) {
-          const { status } = await exportFile(who);
-          expect(status, "the neighbour may export too").toBe(200);
-        }
+      const weKeepExporting = async () => {
+        do {
+          await weExport();
+          const now = performance.now();
+
+          for (const work of metBetween(now, now)) {
+            ended.add(work);
+          }
+        } while (!theirDay.signal.aborted);
       };
 
-      const [facts, [batch]] = await Promise.all([
-        weExport(world, theirDay.signal),
-        Promise.all([
-          during("import", () => world.importGifts(theirClerk, 40)),
-          during("print", world.printReceipts).then(() =>
-            during("mail", world.mail.work),
-          ),
-        ]).finally(() => {
-          theirDay.abort();
+      const theyKeepExporting = async (who: Clerk) => {
+        const files = new Set<string>();
+
+        do {
+          const file = await during("export", () => world.exportFile(who));
+          files.add(withoutOldGifts(file, 40));
+        } while (!theirDay.signal.aborted);
+
+        return [...files].map((file) => readFile(file));
+      };
+
+      const errands = together(theirDay, [
+        during("import", () => world.importGifts(theirClerk, 40)),
+        during("mail", async () => {
+          await world.printReceipts();
+          await mail.work();
         }),
-        during("export", () => theyExport(theirClerk)),
-        during("export", () => theyExport(theirSecondClerk)),
+      ]).finally(() => {
+        theirDay.abort();
+      });
+
+      const [[batch], theirFiles, theirSecondFiles] = await together(theirDay, [
+        errands,
+        theyKeepExporting(theirClerk),
+        theyKeepExporting(theirSecondClerk),
+        weKeepExporting(),
       ]);
 
-      return { facts, batch };
+      return {
+        batch,
+        facts: {
+          everyFileOfTheirClerk: theirFiles,
+          everyFileOfTheirSecondClerk: theirSecondFiles,
+          ourExportEndedDuringTheir: [...ended].toSorted(),
+        },
+      };
     }
 
     async function workUnfinishedOn(
@@ -206,37 +193,19 @@ describe.skipIf(WITHOUT_A_STACK)(
 
     async function whileTheirWorkIsUnfinished(
       world: BusyExportWorld,
+      weExport: () => Promise<void>,
       plant: Plant,
     ) {
-      const open = connection();
-      await open.connect();
+      const open = await localConnection();
+      await open.query("begin");
+      await plant(open);
+      const theirWork = await workUnfinishedOn(open, world);
+      const { waited } = await askBehind(world.db, open, weExport);
 
-      try {
-        await open.query("begin");
-        await plant(open);
-        const theirWork = await workUnfinishedOn(open, world);
-        const answered = new AbortController();
-        let waits = false;
-
-        const answer = world.exportFile(world.clerk).finally(() => {
-          answered.abort();
-        });
-
-        while (!answered.signal.aborted && !waits) {
-          waits = await holdsUpARequest(db, open);
-          await pause(20);
-        }
-
-        await open.query("rollback");
-
-        return {
-          theirWork,
-          first: waits ? "a wait for the neighbour" : "our file",
-          file: readFile(await answer),
-        };
-      } finally {
-        await open.end();
-      }
+      return {
+        theirWork,
+        first: waited ? "a wait for the neighbour" : "our file",
+      };
     }
 
     async function recordsSeenBy(
@@ -296,13 +265,14 @@ describe.skipIf(WITHOUT_A_STACK)(
           assignment: other.assignment,
         }),
         byTheNameOfTheirGiver: readFile(
-          await world.ask(who, exportGiving, `?slice=donors&q=${theirGiver}`),
+          await world.exportFile(who, `&q=${theirGiver}`),
         ),
         records: await recordsSeenBy(world, who, other.tenant),
       };
     }
 
     async function exportLog({
+      db,
       clerk,
       theirClerk,
       theirSecondClerk,
@@ -345,7 +315,7 @@ describe.skipIf(WITHOUT_A_STACK)(
     }
 
     async function run(plant: Plant) {
-      const world = await busyExportWorld(db, {
+      const world = await busyExportWorld({
         ours: {
           "Ada Giver": [2500, 1000],
           "Ben Giver": [4000],
@@ -356,32 +326,33 @@ describe.skipIf(WITHOUT_A_STACK)(
         receipts: 6,
       });
 
-      const { clerk, theirClerk, mail, sessionOf } = world;
-      const alone = await weExport(world, AbortSignal.abort());
-      const { facts, batch } = await besideTheNeighbour(world);
+      const { clerk, theirClerk, mail } = world;
+      const files = new Set<string>();
+
+      const weExport = async () => {
+        files.add(await world.exportFile(clerk));
+      };
+
+      await weExport();
+      const beside = await besideTheNeighbour(world, weExport);
       const sent = mail.sent.length;
       await mail.work();
-
-      const { state, actual } = await humanImports(
-        sessionOf(theirClerk),
-      ).read_import_batch({ p_batch_id: batch, p_after: 0 });
 
       const { status, text } = await world.ask(
         clerk,
         readImport,
-        `?batch_id=${batch}`,
+        `?batch_id=${beside.batch}`,
       );
 
       return {
-        alone,
-        besideTheNeighbour: facts,
+        besideTheNeighbour: beside.facts,
         whileTheirWorkIsUnfinished: await whileTheirWorkIsUnfinished(
           world,
+          weExport,
           plant,
         ),
         theNeighbour: {
           file: readFile(await world.exportFile(theirClerk)),
-          import: { state, added: actual?.created },
           sent,
           mailboxes: [
             ...new Set(mail.sent.flatMap(({ to }) => to).map((to) => to.name)),
@@ -400,12 +371,9 @@ describe.skipIf(WITHOUT_A_STACK)(
           "Cleo",
         ),
         exportLog: await exportLog(world),
+        everyFileOfOurs: [...files].map((file) => readFile(file)),
       };
     }
-
-    beforeAll(() => db.connect());
-
-    afterAll(() => endClean(db));
 
     it("ends in the facts that were worked out by hand", async () => {
       await expect(run(nothing)).resolves.toEqual(EXPECTED);

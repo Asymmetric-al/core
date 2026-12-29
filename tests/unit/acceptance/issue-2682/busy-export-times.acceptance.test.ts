@@ -1,34 +1,35 @@
 import { writeFileSync } from "node:fs";
 import { availableParallelism, loadavg } from "node:os";
-import { setTimeout as pause } from "node:timers/promises";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { together } from "./at-the-same-time";
+import type { Work } from "./at-the-same-time";
 import {
+  askBehind,
   busyExportWorld,
-  connection,
-  holdsUpARequest,
+  localConnection,
 } from "./busy-export-world";
-import type { Clerk, Work } from "./busy-export-world";
+import type { Clerk } from "./busy-export-world";
 import { GET as reportPage } from "../../../../packages/api/src/admin/crm/reports";
-import { endClean } from "../issue-2681/wp8a-p2r1a-harness";
-import { comparedToQuiet, middle, ORDERS } from "./paired-times";
+import { readFile, withoutOldGifts } from "./exported-file";
+import { comparedToQuiet, middle, ORDERS, stackTime } from "./paired-times";
 import type { Condition } from "./paired-times";
 
-const timesFile = process.env.BUSY_EXPORT_TIMES ?? "";
-
-const blocks = z.coerce
-  .number()
-  .int()
-  .min(1)
-  .max(48)
-  .default(24)
-  .parse(process.env.BUSY_EXPORT_BLOCKS);
+const timesFile = (process.env.BUSY_EXPORT_TIMES ?? "").trim();
 
 const PLANTED_MS = 250;
 
 const SEEN_MS = 200;
+
+const GIFTS_PER_FILE = 25;
+
+const ROUNDS = 4;
+
+const ROUNDS_OF = { quiet: ROUNDS, "quiet again": ROUNDS, "held up": 1 };
+
+const OURS = ["Ben Giver 4000 1", "Ada Giver 3500 2"];
 
 const BESIDE: Record<Condition, Work[]> = {
   quiet: [],
@@ -53,6 +54,31 @@ type Answer = Record<(typeof CLOCKS)[number], number> & {
   met: Work[];
 };
 
+const numberOfBlocks = z.coerce
+  .number()
+  .int()
+  .multipleOf(ORDERS.length)
+  .min(ORDERS.length)
+  .max(48);
+
+const pageSchema = z.object({
+  rows: z.array(
+    z.object({
+      label: z.string(),
+      amountCents: z.number(),
+      giftCount: z.number(),
+    }),
+  ),
+});
+
+const readPage = (page: string) =>
+  pageSchema
+    .parse(JSON.parse(page))
+    .rows.map(
+      ({ label, amountCents, giftCount }) =>
+        `${label} ${amountCents} ${giftCount}`,
+    );
+
 const compare = (answers: readonly Answer[]) =>
   QUESTIONS.flatMap((question) =>
     CLOCKS.flatMap((clock) => {
@@ -74,198 +100,205 @@ const compare = (answers: readonly Answer[]) =>
     }),
   );
 
-describe.runIf(timesFile !== "")(
+describe.runIf(timesFile !== "" && !process.env.CI)(
   "Measurement: the times of our export and our report page, beside a busy neighbour and beside a quiet one (runs only when BUSY_EXPORT_TIMES names a file for the times) @manual",
   () => {
-    const db = connection();
-    const stranger = connection();
+    it("gives the same answers in every condition, and the times show a hold-up that was planted", async () => {
+      const blocks = numberOfBlocks.parse(
+        process.env.BUSY_EXPORT_BLOCKS?.trim() || "24",
+      );
 
-    beforeAll(() => Promise.all([db.connect(), stranger.connect()]));
+      const receipts = blocks * 6;
 
-    afterAll(async () => {
-      await stranger.end();
-      await endClean(db);
-    });
+      const world = await busyExportWorld({
+        ours: { "Ada Giver": [2500, 1000], "Ben Giver": [4000] },
+        theirs: { "Ada Giver": [12_000] },
+        many: 10_000,
+        receipts,
+      });
 
-    it(
-      "gives the same answers in every condition, and the times show a hold-up that was planted",
-      async () => {
-        const world = await busyExportWorld(db, {
-          ours: { "Ada Giver": [2500, 1000], "Ben Giver": [4000] },
-          theirs: { "Ada Giver": [12_000] },
-          many: 10_000,
-          receipts: 6 + blocks,
-        });
+      const { clerk, theirClerk, theirSecondClerk, mail } = world;
 
-        const { clerk, theirClerk, theirSecondClerk, mail } = world;
-        await world.printReceipts();
+      const theirs = [
+        "Grace Giver 159985000 10000",
+        `Mae Giver ${receipts * 9900} ${receipts}`,
+        "Ada Giver 12000 1",
+      ];
 
-        const ask = {
-          export: () => world.exportFile(clerk),
-          "report page": () => world.ask(clerk, reportPage, "?slice=donors"),
-        };
+      await expect(world.printReceipts()).resolves.toMatchObject({
+        ready: receipts,
+        failed: 0,
+      });
 
-        const answers: Answer[] = [];
-        const texts = { export: new Set(), "report page": new Set() };
-        const theirs = { files: 0, gifts: 0 };
-        const over = new AbortController();
+      const stranger = await localConnection();
+      const answers: Answer[] = [];
+      const files = new Set<string>();
+      const pages = new Set<string>();
+      const theirFiles = new Set<string>();
+      const theirSecondFiles = new Set<string>();
+      const done = { files: 0, gifts: 0, mails: 0 };
+      let giftsAskedFor = 0;
 
-        const theyAreAllAtWork = () => {
-          over.signal.throwIfAborted();
-          const now = performance.now();
-          const met = world.metBetween(now, now);
-
-          return BESIDE.busy.every((work) => met.has(work));
-        };
-
-        const lockEverybodysGifts = async () => {
-          await stranger.query("begin");
-          await stranger.query(
-            "lock table public.posted_gifts in access exclusive mode",
+      const ask = {
+        export: async () => {
+          files.add(await world.exportFile(clerk));
+        },
+        "report page": async () => {
+          const { status, text } = await world.ask(
+            clerk,
+            reportPage,
+            "?slice=donors",
           );
-        };
 
-        const letGoLater = async () => {
-          await vi.waitUntil(() => holdsUpARequest(db, stranger), {
-            interval: 5,
-            timeout: 30_000,
-          });
-          await pause(PLANTED_MS);
-          await stranger.query("rollback");
-        };
+          expect(status, text).toBe(200);
+          pages.add(text.replace(/"requestId":"[^"]*"/, '"requestId":""'));
+        },
+      };
 
-        async function time(
-          block: number,
-          condition: Condition,
-          question: Question,
-        ) {
-          if (condition === "busy") {
-            await vi.waitUntil(theyAreAllAtWork, {
-              interval: 1,
-              timeout: 30_000,
-            });
-          }
+      async function time(question: Question) {
+        const start = performance.now();
+        const { upstreamMs } = await world.measured(ask[question]);
 
-          if (condition === "held up") {
-            await lockEverybodysGifts();
-          }
+        return { start, end: performance.now(), upstreamMs };
+      }
 
-          const stackTime = world.ourStackTime();
-          const start = performance.now();
+      async function timeHeldUp(question: Question) {
+        await stranger.query("begin");
+        await stranger.query(
+          "lock table public.posted_gifts in access exclusive mode",
+        );
 
-          const [{ status, text, end }] = await Promise.all([
-            ask[question]().then((answer) => ({
-              ...answer,
-              end: performance.now(),
-            })),
-            condition === "held up" ? letGoLater() : null,
-          ]);
+        const { waited, answer } = await askBehind(
+          world.db,
+          stranger,
+          () => time(question),
+          PLANTED_MS,
+        );
 
-          expect(status, `${question}, ${condition}`).toBe(200);
-          texts[question].add(text.replace(/"requestId":"[^"]*"/, ""));
+        expect(waited, "our answer waits for the planted lock").toBe(true);
+
+        return answer;
+      }
+
+      async function askBoth(block: number, condition: Condition) {
+        for (const question of QUESTIONS) {
+          const { start, end, upstreamMs } = await (condition === "held up"
+            ? timeHeldUp(question)
+            : time(question));
+
           answers.push({
             block,
             condition,
             question,
             at: performance.timeOrigin + start,
             answerMs: end - start,
-            stackMs: world.ourStackTime() - stackTime,
-            met: [...world.metBetween(start, end)].toSorted(),
+            stackMs: stackTime(upstreamMs),
+            met: world.metBetween(start, end),
           });
         }
+      }
 
-        async function measure() {
-          const loadBefore = loadavg();
+      async function besideTheNeighbour(weAsk: () => Promise<void>) {
+        const enough = new AbortController();
 
-          for (let block = 0; block < blocks; block += 1) {
-            for (const condition of ORDERS[block % ORDERS.length] ?? []) {
-              if (condition === "busy") {
-                world.letTheNeighbourWork();
-              }
-
-              for (const question of QUESTIONS) {
-                await time(block, condition, question);
-              }
-
-              await world.holdTheNeighbour();
-            }
-          }
-
-          return {
-            machine: {
-              processors: availableParallelism(),
-              loadBefore,
-              loadAfter: loadavg(),
-            },
-            neighbour: { ...theirs, mails: mail.sent.length },
-            compared: compare(answers),
-            answers,
-          };
-        }
-
-        const allDay = async (work: Work, run: () => Promise<void>) => {
-          while (!over.signal.aborted) {
+        const keepAt = async (work: Work, run: () => Promise<void>) => {
+          do {
             await world.during(work, run);
-          }
+          } while (!enough.signal.aborted);
         };
 
-        const exporting = async (who: Clerk) => {
-          await allDay("export", async () => {
-            const { status } = await world.exportFile(who);
-            expect(status, "the neighbour may export too").toBe(200);
-            theirs.files += 1;
+        const keepExporting = async (who: Clerk, found: Set<string>) => {
+          await keepAt("export", async () => {
+            const file = await world.exportFile(who);
+            found.add(withoutOldGifts(file, giftsAskedFor));
+            done.files += 1;
           });
         };
 
-        for (const question of QUESTIONS) {
-          await ask[question]();
-          await ask[question]();
-        }
+        const weKeepAsking = async () => {
+          const giftsBefore = done.gifts;
+          let rounds = 0;
 
-        await world.holdTheNeighbour();
-        const measuring = measure();
-
-        const day = [
-          exporting(theirClerk),
-          exporting(theirSecondClerk),
-          allDay("import", async () => {
-            await world.importGifts(theirClerk, 25);
-            theirs.gifts += 25;
-          }),
-          allDay("mail", async () => {
-            const { called } = await mail.work();
-            expect(called, "receipts are left to mail").toBeGreaterThan(0);
-          }),
-          measuring,
-        ].map(async (work) => {
-          try {
-            await work;
-          } finally {
-            over.abort();
-            world.letTheNeighbourWork();
+          while (
+            !enough.signal.aborted &&
+            (rounds < ROUNDS || done.gifts === giftsBefore)
+          ) {
+            await weAsk();
+            rounds += 1;
           }
-        });
 
-        await Promise.allSettled(day);
-        await Promise.all(day);
+          enough.abort();
+        };
 
-        writeFileSync(timesFile, JSON.stringify(await measuring, null, 2));
+        await together(enough, [
+          keepExporting(theirClerk, theirFiles),
+          keepExporting(theirSecondClerk, theirSecondFiles),
+          keepAt("import", async () => {
+            giftsAskedFor += GIFTS_PER_FILE;
+            await world.importGifts(theirClerk, GIFTS_PER_FILE);
+            done.gifts += GIFTS_PER_FILE;
+          }),
+          keepAt("mail", async () => {
+            const { sent, failures, error } = await mail.work(1);
+            expect({ failures, error }).toEqual({ failures: 0 });
+            done.mails += sent;
+          }),
+          weKeepAsking(),
+        ]);
+      }
 
-        expect(texts.export.size).toBe(1);
-        expect(texts["report page"].size).toBe(1);
+      for (const question of QUESTIONS) {
+        await ask[question]();
+        await ask[question]();
+      }
 
-        for (const { question, condition, met } of answers) {
-          expect(met, `${question}, ${condition}`).toEqual(BESIDE[condition]);
+      const loadBefore = loadavg();
+
+      for (let block = 0; block < blocks; block += 1) {
+        for (const condition of ORDERS[block % ORDERS.length] ?? []) {
+          if (condition === "busy") {
+            await besideTheNeighbour(() => askBoth(block, condition));
+            continue;
+          }
+
+          for (let round = 0; round < ROUNDS_OF[condition]; round += 1) {
+            await askBoth(block, condition);
+          }
         }
+      }
 
-        const heldUp = answers.flatMap(({ condition, answerMs, stackMs }) =>
-          condition === "held up" ? [answerMs, stackMs] : [],
-        );
+      const loadAfter = loadavg();
 
-        expect(heldUp).toHaveLength(blocks * QUESTIONS.length * CLOCKS.length);
-        expect(Math.min(...heldUp)).toBeGreaterThan(SEEN_MS);
-      },
-      60_000 + blocks * 15_000,
-    );
+      expect([...files].map((file) => readFile(file))).toEqual([OURS]);
+      expect([...pages].map((page) => readPage(page))).toEqual([OURS]);
+
+      for (const found of [theirFiles, theirSecondFiles]) {
+        expect([...found].map((file) => readFile(file))).toEqual([theirs]);
+      }
+
+      expect(readFile(await world.exportFile(theirClerk))).toContain(
+        `Old Giver ${done.gifts * 2500} ${done.gifts}`,
+      );
+
+      for (const { question, condition, met } of answers) {
+        expect(met, `${question}, ${condition}`).toEqual(BESIDE[condition]);
+      }
+
+      const heldUp = answers.flatMap(({ condition, answerMs, stackMs }) =>
+        condition === "held up" ? [answerMs, stackMs] : [],
+      );
+
+      expect(heldUp).toHaveLength(blocks * QUESTIONS.length * CLOCKS.length);
+      expect(Math.min(...heldUp)).toBeGreaterThan(SEEN_MS);
+
+      const result = {
+        machine: { processors: availableParallelism(), loadBefore, loadAfter },
+        neighbour: { ...done, mailsLeft: receipts - done.mails },
+        compared: compare(answers),
+        answers,
+      };
+
+      writeFileSync(timesFile, JSON.stringify(result, null, 2));
+    }, 600_000);
   },
 );

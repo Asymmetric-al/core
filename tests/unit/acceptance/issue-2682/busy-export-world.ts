@@ -1,11 +1,12 @@
 import { withRequestStore } from "../../../../packages/api/tests/unit/next-request-store";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { setTimeout as pause } from "node:timers/promises";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
-import { assert, vi } from "vitest";
+import { assert, expect, onTestFinished, vi } from "vitest";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
@@ -29,13 +30,18 @@ import {
   signImportUpload,
 } from "../../../../packages/api/src/storage/import-store";
 import { postgrestRequestUrl } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  isLoopbackDatabaseUrl,
+  LOOPBACK_DATABASE_HOSTS,
+} from "../../../../packages/env/src/database-url.mjs";
 import { readBoolean, readRow, readRowId } from "../issue-2681/postgres-result";
 import { givingKit } from "../issue-2681/staff-report-kit";
-import { seeded } from "../issue-2681/wp8a-p2r1a-harness";
+import { endClean, seeded } from "../issue-2681/wp8a-p2r1a-harness";
 import { existingDonor, uniqueEmail } from "../issue-2681/wp8a-rest2a-harness";
 import type { Side } from "../issue-2681/wp8a-rest2a-harness";
 import { accepted, SENDER } from "../issue-2681/wp8b-3-p3-harness";
 import { proveOnlyProviderSession } from "../shared/provider-session";
+import { workLog } from "./at-the-same-time";
 import { sampleOrganization } from "./sample-organization";
 
 vi.hoisted(() => {
@@ -62,9 +68,20 @@ const {
 
 export const WITHOUT_A_STACK = url === "" && required !== "1";
 
-export const connection = () => new Client({ connectionString });
+export async function localConnection() {
+  assert.isTrue(
+    isLoopbackDatabaseUrl(connectionString),
+    "the database is on this machine",
+  );
 
-export async function holdsUpARequest(db: Client, holder: Client) {
+  const client = new Client({ connectionString });
+  await client.connect();
+  onTestFinished(() => client.end());
+
+  return client;
+}
+
+async function holdsUpARequest(db: Client, holder: Client) {
   const { rows: holders } = await holder.query(
     "select pg_backend_pid() as pid",
   );
@@ -80,9 +97,41 @@ export async function holdsUpARequest(db: Client, holder: Client) {
   return readBoolean(readRow(rows[0]).held_up);
 }
 
-export const OLD_SYSTEM = "old_system";
+export async function askBehind<T>(
+  db: Client,
+  holder: Client,
+  ask: () => Promise<T>,
+  holdOnMs = 0,
+) {
+  const answer = ask();
+  let answered = false;
+  let waited = false;
 
-export type Work = "export" | "import" | "mail" | "print";
+  const settle = async () => {
+    await Promise.allSettled([answer]);
+    answered = true;
+  };
+
+  const settled = settle();
+
+  try {
+    await vi.waitUntil(
+      async () => {
+        waited = !answered && (await holdsUpARequest(db, holder));
+
+        return answered || waited;
+      },
+      { interval: 5, timeout: 30_000 },
+    );
+    await pause(waited ? holdOnMs : 0);
+  } finally {
+    await Promise.all([holder.query("rollback"), settled]);
+  }
+
+  return { waited, answer: await answer };
+}
+
+export const OLD_SYSTEM = "old_system";
 
 export type Clerk = {
   user: string;
@@ -140,17 +189,19 @@ export function fakeMail(client: AdminSupabaseClient, tenant: string) {
 
   return {
     sent,
-    work: async () => await runMailPart({ supabaseAdmin: client, deps }),
+    work: async (atMost = Number.POSITIVE_INFINITY) =>
+      await runMailPart({
+        supabaseAdmin: client,
+        deps,
+        now: () => sent.length,
+        budgetMs: atMost,
+      }),
   };
 }
 
 function watchNetwork(home: string) {
   const send = globalThis.fetch;
-  const doing = new AsyncLocalStorage<Work>();
-  const calls: { work: Work; start: number; end: number }[] = [];
-  const unanswered = new Set<Promise<Response>>();
-  let ourStackMs = 0;
-  let gate: PromiseWithResolvers<void> | null = null;
+  const listening = new AsyncLocalStorage<(string | null)[]>();
 
   const watched: typeof fetch = async (input, init) => {
     const { origin } = postgrestRequestUrl(input);
@@ -159,65 +210,48 @@ function watchNetwork(home: string) {
       throw new Error(`The story may call only its own stack, not ${origin}`);
     }
 
-    const work = doing.getStore();
+    const upstreamMs = listening.getStore() ?? [];
+    const place = upstreamMs.push(null) - 1;
+    const answer = await send(input, { ...init, redirect: "error" });
+    upstreamMs[place] = answer.headers.get("x-kong-upstream-latency");
 
-    if (!work) {
-      const answer = await send(input, init);
-      ourStackMs += Number(answer.headers.get("x-kong-upstream-latency"));
-
-      return answer;
-    }
-
-    await gate?.promise;
-
-    const call = {
-      work,
-      start: performance.now(),
-      end: Number.POSITIVE_INFINITY,
-    };
-
-    calls.push(call);
-
-    const answer = send(input, init).finally(() => {
-      call.end = performance.now();
-      unanswered.delete(answer);
-    });
-
-    unanswered.add(answer);
-
-    return await answer;
+    return answer;
   };
 
   vi.stubGlobal("fetch", watched);
 
-  return {
-    during: async <T>(work: Work, run: () => Promise<T>) =>
-      await doing.run(work, run),
-    metBetween: (start: number, end: number) =>
-      new Set(
-        calls.flatMap((call) =>
-          call.start < end && call.end > start ? [call.work] : [],
-        ),
-      ),
-    ourStackTime: () => ourStackMs,
-    holdTheNeighbour: async () => {
-      gate ??= Promise.withResolvers();
-      await Promise.allSettled(unanswered);
-    },
-    letTheNeighbourWork: () => {
-      gate?.resolve();
-      gate = null;
-    },
+  return async <T>(ask: () => Promise<T>) => {
+    const upstreamMs: (string | null)[] = [];
+    const answer = await listening.run(upstreamMs, ask);
+
+    return { answer, upstreamMs };
   };
 }
 
-export async function busyExportWorld(
-  db: Client,
-  plan: { ours: Gifts; theirs: Gifts; many: number; receipts: number },
-) {
+export async function busyExportWorld(plan: {
+  ours: Gifts;
+  theirs: Gifts;
+  many: number;
+  receipts: number;
+}) {
+  assert.include(
+    LOOPBACK_DATABASE_HOSTS,
+    URL.parse(url)?.hostname,
+    "the API is on this machine",
+  );
+
   const { client } = getAdminClient();
   assert.isNotNull(client);
   const service = client;
+  const db = await localConnection();
+
+  onTestFinished(async () => {
+    vi.unstubAllGlobals();
+
+    if (seeded.tenants.length > 0) {
+      await endClean(db);
+    }
+  });
 
   await db.query("begin");
   const sample = await sampleOrganization(db);
@@ -263,7 +297,19 @@ export async function busyExportWorld(
 
   await db.query("commit");
 
-  const network = watchNetwork(new URL(url).origin);
+  const measured = watchNetwork(new URL(url).origin);
+
+  const { data: made } = await service
+    .from("tenants")
+    .select("id")
+    .in("id", [ours.tenant, neighbour.tenant]);
+
+  assert.lengthOf(
+    made ?? [],
+    2,
+    "the API reads the database that is marked disposable",
+  );
+
   const mail = fakeMail(service, neighbour.tenant);
   const worker = workerImports(service);
 
@@ -331,8 +377,17 @@ export async function busyExportWorld(
     };
   }
 
-  const exportFile = async (who: Clerk) =>
-    await ask(who, exportGiving, "?slice=donors");
+  async function exportFile(who: Clerk, search = "") {
+    const { status, text } = await ask(
+      who,
+      exportGiving,
+      `?slice=donors${search}`,
+    );
+
+    expect(status, text).toBe(200);
+
+    return text;
+  }
 
   function sessionOf(who: Clerk) {
     const session = createBearerSessionClient(requestOf(who, "", who), {
@@ -388,6 +443,16 @@ export async function busyExportWorld(
     });
     await runImports(worker, importStore);
 
+    const { state, actual } = await session.read_import_batch({
+      p_batch_id: place.batch_id,
+      p_after: 0,
+    });
+
+    expect({ state, added: actual?.created }).toEqual({
+      state: "committed",
+      added: count,
+    });
+
     return place.batch_id;
   }
 
@@ -404,7 +469,9 @@ export async function busyExportWorld(
     });
 
   return {
-    ...network,
+    ...workLog(),
+    db,
+    measured,
     sample,
     oldGiver,
     clerk: await signIn(ours),
