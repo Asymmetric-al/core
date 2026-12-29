@@ -891,7 +891,9 @@ describe("missionary handler delegation", () => {
       expect(
         observed.from.mock.calls.map(([table]: unknown[]) => table),
       ).toEqual(
-        role === "staff" ? ["donor_merge_candidates", "field_policies"] : [],
+        role === "staff"
+          ? ["donor_merge_candidates", "field_policies", "donors"]
+          : [],
       );
       expect(observed.rpc.mock.calls.map(([name]) => name)).toEqual(
         role === "staff"

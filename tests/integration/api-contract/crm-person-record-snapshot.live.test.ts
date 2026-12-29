@@ -62,6 +62,7 @@ const routes = (calls: Call[], step: number) =>
 
 const FIRST_STEP = [
   "donor_merge_candidates",
+  "donors",
   "field_policies",
   "rpc/staff_crm_person_record",
   "rpc/staff_donor_activities",
@@ -291,14 +292,15 @@ describeLive(
       await db?.end();
     });
 
-    test("a person with online or legacy gifts takes six calls in two steps", async () => {
+    test("a person with online or legacy gifts takes eight calls in two steps", async () => {
       for (const who of [finance, development]) {
         for (const id of [person.online, person.legacy]) {
           const { calls } = await open(who, id);
 
-          expect(calls).toHaveLength(6);
+          expect(calls).toHaveLength(8);
           expect(routes(calls, 1)).toEqual(FIRST_STEP);
           expect(routes(calls, 2)).toEqual([
+            "rpc/crm_party_rows",
             "rpc/staff_receipt_delivery_states",
           ]);
         }
@@ -405,11 +407,12 @@ describeLive(
       });
     });
 
-    test("a person with only imported gifts takes five calls in one step, and so does one with 1,200 gifts", async () => {
+    test("a person with only imported gifts takes seven calls in two steps, and so does one with 1,200 gifts", async () => {
       for (const id of [person.imported, person.long, person.plain]) {
         const { calls } = await open(finance, id);
 
-        expect(calls).toHaveLength(5);
+        expect(calls).toHaveLength(7);
+        expect(routes(calls, 2)).toEqual(["rpc/crm_party_rows"]);
         expect(routes(calls, 1)).toEqual(FIRST_STEP);
       }
 

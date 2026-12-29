@@ -1961,6 +1961,40 @@ describe("CRM record owner", () => {
     };
   }
 
+  it.each(["Valley team", "Name withheld"])(
+    "refreshes the record and its properties with the list name %s",
+    async (name) => {
+      const initial = detailWith();
+      const { dialog, showDetail } = await openWorkspace(initial);
+
+      showDetail(
+        detailWith({
+          donor: {
+            ...initial.donor,
+            name,
+            email: null,
+            phone: null,
+            title: null,
+            location: null,
+            profileId: null,
+            tags: [],
+          },
+        }),
+        2000,
+      );
+
+      expect(
+        within(dialog).getByRole("heading", { level: 2, name }),
+      ).toBeTruthy();
+      expect(dialog.textContent).not.toMatch(
+        /Theodore|Minneapolis|monthly-donor|555-0137/i,
+      );
+      expect(
+        within(dialog).queryByRole("textbox", { name: /email|phone|name/i }),
+      ).toBeNull();
+    },
+  );
+
   it.each(["worker-a", "worker-b"])(
     "shows one assignment and keeps the same name in gift support for %s",
     async (missionaryId) => {

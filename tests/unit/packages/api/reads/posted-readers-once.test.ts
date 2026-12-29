@@ -636,6 +636,23 @@ function createFakeClient(
       return staffReportAnswer(tables, await request.json());
     }
 
+    if (name === "crm_party_rows") {
+      return Response.json([
+        {
+          tenant_id: TENANT,
+          party_id: "party-1",
+          donor_id: DONOR,
+          display_name: "Ada",
+          party_kind: "person",
+          org_type: null,
+          email: null,
+          phone: null,
+          location: null,
+          tags: [],
+        },
+      ]);
+    }
+
     if (name === "staff_crm_person_record") {
       return Response.json(
         crmPersonRecordDocument(tables, await request.json()),
@@ -1578,6 +1595,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
             id: DONOR,
             tenant_id: TENANT,
             name: "Ada",
+            party_id: "party-1",
             email: "ada@example.test",
             status: "active",
             total_given: 2500,
@@ -1636,6 +1654,7 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
           id: DONOR,
           tenant_id: TENANT,
           name: "Ada",
+          party_id: "party-1",
           email: "ada@example.test",
           status: "active",
           total_given: 0,

@@ -57,16 +57,11 @@ const personRecordSchema = z.object({
     id: z.string(),
     profile_id: text,
     ministry_assignment_id: text,
-    name: text,
-    email: text,
-    phone: text,
     avatar_url: text,
-    location: text,
     organization: text,
     title: text,
     type: text,
     status: text,
-    tags: z.array(z.string()).nullable(),
     notes: text,
     created_at: text,
     updated_at: text,
@@ -196,4 +191,47 @@ export async function loadCrmPersonRecord(
   }
 
   return record.data;
+}
+
+const recordParty = z.object({
+  tenant_id: z.string(),
+  party_id: z.string(),
+  donor_id: text,
+  display_name: z.string().min(1),
+  email: text,
+  phone: text,
+  location: text,
+  tags: z.array(z.string()).nullable(),
+});
+
+export async function loadRecordParty(
+  sessionClient: RequestSessionClient,
+  tenantId: string,
+  partyId: string,
+  donorId: string,
+) {
+  const { data, error } = await sessionClient
+    .rpc("crm_party_rows", { p_tenant_id: tenantId })
+    .select(
+      "tenant_id,party_id,donor_id,display_name,email,phone,location,tags",
+    )
+    .eq("party_id", partyId)
+    .maybeSingle();
+
+  if (error) {
+    throw toApiHttpError(error, "Failed to load the CRM party.");
+  }
+
+  const row = recordParty.nullable().parse(data);
+
+  if (
+    row &&
+    (row.tenant_id !== tenantId ||
+      row.party_id !== partyId ||
+      (row.donor_id !== null && row.donor_id !== donorId))
+  ) {
+    throw new ApiHttpError(500, "Unexpected CRM party.");
+  }
+
+  return row;
 }

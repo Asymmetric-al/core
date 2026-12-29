@@ -91,6 +91,27 @@ function open({
           : Response.json(policies);
       }
 
+      case "donors": {
+        return Response.json([{ party_id: "party-1" }]);
+      }
+
+      case "rpc/crm_party_rows": {
+        return Response.json([
+          {
+            tenant_id: TENANT,
+            party_id: "party-1",
+            donor_id: DONOR,
+            display_name: "Ada Donor",
+            party_kind: "person",
+            org_type: null,
+            email: null,
+            phone: null,
+            location: null,
+            tags: [],
+          },
+        ]);
+      }
+
       case "donor_merge_candidates": {
         return Response.json([]);
       }

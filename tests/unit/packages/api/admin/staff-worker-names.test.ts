@@ -26,6 +26,7 @@ import {
   workerNamesResponse,
 } from "../../../../../packages/api/tests/fixtures/worker-names";
 import type { WorkerRow } from "../../../../../packages/api/tests/fixtures/worker-names";
+import { staffWorkerName } from "../../../../../packages/api/src/shared/staff-worker-name";
 import { crmPersonRecordDocument } from "./crm-person-record-document";
 import {
   OTHER_TENANT,
@@ -197,6 +198,11 @@ const tables = new Map<string, JsonObject[]>(
       pledge_linked: false,
     })),
     donors: [
+      ...PEOPLE.flatMap((at) =>
+        at.worker.tenant_id === TENANT
+          ? [{ id: partyId(at), ministry_assignment_id: null }]
+          : [],
+      ),
       ...PEOPLE.map((at) => ({
         id: recordOf(at),
         ministry_assignment_id: at.worker.id,
@@ -205,7 +211,7 @@ const tables = new Map<string, JsonObject[]>(
     ].map((row) => ({
       ...row,
       tenant_id: TENANT,
-      party_id: null,
+      party_id: row.id,
       name: "Ann Giver",
       email: "ann@giver.test",
       phone: null,
@@ -277,6 +283,33 @@ async function answer(url: URL, request: Request): Promise<Response> {
 
   if (url.pathname.includes("/rpc/") && !giftList) {
     const args: unknown = await request.json();
+
+    if (name === "crm_party_rows") {
+      const id = url.searchParams.get("party_id")?.slice(3);
+      const worker = PEOPLE.find((at) => partyId(at) === id);
+
+      if (worker && worker.worker.tenant_id !== TENANT) {
+        return Response.json([]);
+      }
+
+      const shown = worker ? staffWorkerName(worker.worker.party) : "Ann Giver";
+      const named = !worker || shown === worker.worker.party?.display_name;
+
+      return Response.json([
+        {
+          tenant_id: TENANT,
+          party_id: id,
+          donor_id: named ? id : null,
+          display_name: shown,
+          party_kind: "person",
+          org_type: null,
+          email: null,
+          phone: null,
+          location: null,
+          tags: named ? [] : null,
+        },
+      ]);
+    }
 
     if (name === "staff_giving_report_snapshot") {
       return staffReportAnswer(
@@ -473,6 +506,36 @@ const SURFACES: [string, () => Promise<Shown>][] = [
           ]),
         ),
       };
+    },
+  ],
+  [
+    "the name on a CRM record",
+    async () => {
+      const names = new Map<string, string | null>();
+      const texts: string[] = [];
+
+      for (const at of PEOPLE) {
+        const response = await crmRecord(
+          staffRequest(`/api/admin/crm/records/${partyId(at)}`),
+        );
+
+        if (at.worker.tenant_id !== TENANT) {
+          expect(response.status).toBe(404);
+          names.set(at.key, null);
+          continue;
+        }
+
+        const { text, json } = await bodyOf(response);
+
+        const { donor } = z
+          .object({ donor: z.object({ name: z.string() }) })
+          .parse(json);
+
+        names.set(at.key, donor.name);
+        texts.push(text);
+      }
+
+      return { names, text: texts.join("\n") };
     },
   ],
   [

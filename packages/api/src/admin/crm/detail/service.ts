@@ -9,7 +9,7 @@ import {
   buildCrmGiftHistoryRow,
   buildCrmPostedGiftHistoryRow,
 } from "./gift-history";
-import { loadCrmPersonRecord } from "./person-record";
+import { loadCrmPersonRecord, loadRecordParty } from "./person-record";
 import type { CrmPersonDonation, CrmPersonRecord } from "./person-record";
 import { ApiHttpError, toApiHttpError } from "../../../shared/http-errors";
 import { isText } from "../../../shared/json-coerce";
@@ -309,33 +309,44 @@ export async function getAdminCrmDonorDetail(input: {
   /** Filters which contribution operations surface inline on gift rows (#270). */
   viewerCapabilities?: string[];
 }): Promise<CrmDonorDetailResponse> {
-  const [record, activityResult, duplicateResult, loaded] = await Promise.all([
-    loadCrmPersonRecord(input.sessionClient, input.donorId, GIFT_HISTORY_LIMIT),
-    input.sessionClient
-      .rpc("staff_donor_activities", {
-        p_donor_id: input.donorId,
-        p_limit: TIMELINE_ACTIVITY_LIMIT + 1,
-      })
-      .select("id, type, title, description, amount, date, created_at")
-      .order("date", { ascending: false })
-      .order("id", { ascending: true })
-      .order("title", { ascending: true, nullsFirst: true })
-      .setHeader("x-asym-crm-notes", "1"),
-    input.sessionClient
-      .from("donor_merge_candidates")
-      .select(
-        "id, existing:donors!donor_merge_candidates_existing_donor_same_tenant_fk(id,name,organization), incoming:donors!donor_merge_candidates_incoming_donor_same_tenant_fk(id,name,organization)",
-      )
-      .eq("tenant_id", input.tenantId)
-      .eq("status", "open")
-      .not("incoming_donor_id", "is", null)
-      .or(
-        `existing_donor_id.eq.${input.donorId},incoming_donor_id.eq.${input.donorId}`,
-      )
-      .order("id")
-      .limit(DUPLICATE_WARNING_LIMIT + 1),
-    loadCrmCommunications(input),
-  ]);
+  const [record, activityResult, duplicateResult, loaded, link] =
+    await Promise.all([
+      loadCrmPersonRecord(
+        input.sessionClient,
+        input.donorId,
+        GIFT_HISTORY_LIMIT,
+      ),
+      input.sessionClient
+        .rpc("staff_donor_activities", {
+          p_donor_id: input.donorId,
+          p_limit: TIMELINE_ACTIVITY_LIMIT + 1,
+        })
+        .select("id, type, title, description, amount, date, created_at")
+        .order("date", { ascending: false })
+        .order("id", { ascending: true })
+        .order("title", { ascending: true, nullsFirst: true })
+        .setHeader("x-asym-crm-notes", "1"),
+      input.sessionClient
+        .from("donor_merge_candidates")
+        .select(
+          "id, existing:donors!donor_merge_candidates_existing_donor_same_tenant_fk(id,name,organization), incoming:donors!donor_merge_candidates_incoming_donor_same_tenant_fk(id,name,organization)",
+        )
+        .eq("tenant_id", input.tenantId)
+        .eq("status", "open")
+        .not("incoming_donor_id", "is", null)
+        .or(
+          `existing_donor_id.eq.${input.donorId},incoming_donor_id.eq.${input.donorId}`,
+        )
+        .order("id")
+        .limit(DUPLICATE_WARNING_LIMIT + 1),
+      loadCrmCommunications(input),
+      input.sessionClient
+        .from("donors")
+        .select("party_id")
+        .eq("tenant_id", input.tenantId)
+        .eq("id", input.donorId)
+        .maybeSingle(),
+    ]);
 
   if (!record) {
     throw new ApiHttpError(404, "CRM donor record not found.");
@@ -343,8 +354,34 @@ export async function getAdminCrmDonorDetail(input: {
 
   assertNoError(activityResult.error, "Failed to load donor activities.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
+  assertNoError(link.error, "Failed to load the CRM party.");
+
+  if (!link.data || record.donor.id !== input.donorId.toLowerCase()) {
+    throw new ApiHttpError(404, "CRM donor record not found.");
+  }
+
+  const { donor, donations, staged_gifts: stagedGifts } = record;
   const messages = buildCrmCommunicationTimeline({ ...input, loaded });
-  const activityRows = activityResult.data ?? [];
+
+  const [party, receiptStates] = await Promise.all([
+    loadRecordParty(
+      input.sessionClient,
+      input.tenantId,
+      link.data.party_id,
+      donor.id,
+    ),
+    loadStaffReceiptDeliveryStates(
+      input.sessionClient,
+      donations.map((donation) => donation.id),
+    ),
+  ]);
+
+  if (!party) {
+    throw new ApiHttpError(404, "CRM donor record not found.");
+  }
+
+  const named = party.donor_id === donor.id;
+  const activityRows = named ? (activityResult.data ?? []) : [];
 
   const timelineActivityTruncated =
     activityRows.length > TIMELINE_ACTIVITY_LIMIT;
@@ -354,7 +391,6 @@ export async function getAdminCrmDonorDetail(input: {
   const duplicateWarningsTruncated =
     duplicateRows.length > DUPLICATE_WARNING_LIMIT;
 
-  const { donor, donations, staged_gifts: stagedGifts } = record;
   const sharedInputs = giftRowInputs(record);
 
   const {
@@ -365,11 +401,6 @@ export async function getAdminCrmDonorDetail(input: {
     fundNamesById: fundsById,
     missionaryLabelsById: missionariesById,
   } = sharedInputs;
-
-  const receiptStates = await loadStaffReceiptDeliveryStates(
-    input.sessionClient,
-    donations.map((donation) => donation.id),
-  );
 
   const lineBasedIds = new Set(lineBasedDonationIds(donations));
 
@@ -394,7 +425,11 @@ export async function getAdminCrmDonorDetail(input: {
     stagedGifts.map((gift) => [gift.donation_id, gift]),
   );
 
-  const giftDonor = { id: donor.id, name: donor.name, email: donor.email };
+  const giftDonor = {
+    id: donor.id,
+    name: party.display_name,
+    email: party.email,
+  };
 
   const importedRowsById =
     record.imported_rows &&
@@ -593,26 +628,26 @@ export async function getAdminCrmDonorDetail(input: {
   return {
     donor: {
       avatarUrl:
-        donor.avatar_url && !custodyImagePath(donor.avatar_url)
+        named && donor.avatar_url && !custodyImagePath(donor.avatar_url)
           ? donor.avatar_url
           : null,
       createdAt: donor.created_at,
-      email: donor.email,
+      email: party.email,
       id: donor.id,
-      location: donor.location,
+      location: party.location,
       missionaryName: ownerAssignmentId
         ? (missionariesById.get(ownerAssignmentId) ?? null)
         : null,
       ownerAssignmentId,
-      name: donor.name,
-      notesPreview: previewNotes(donor.notes),
-      organization: donor.organization,
-      phone: donor.phone,
-      profileId: donor.profile_id,
+      name: party.display_name,
+      notesPreview: named ? previewNotes(donor.notes) : null,
+      organization: named ? donor.organization : null,
+      phone: party.phone,
+      profileId: named ? donor.profile_id : null,
       status: donor.status,
-      tags: donor.tags ?? [],
-      title: donor.title,
-      type: donor.type,
+      tags: party.tags ?? [],
+      title: named ? donor.title : null,
+      type: named ? donor.type : null,
       updatedAt: donor.updated_at,
     },
     duplicateWarnings: duplicateWarnings.slice(0, DUPLICATE_WARNING_LIMIT),

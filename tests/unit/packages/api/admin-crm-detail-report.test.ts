@@ -250,6 +250,27 @@ function createSupabaseFixture(
         : Response.json(personRecord(args));
     }
 
+    if (route === "rpc/crm_party_rows") {
+      const rows =
+        own.crm_party_rows ??
+        own.donors?.map((donor) => ({
+          tenant_id: donor.tenant_id,
+          party_id: donor.party_id,
+          donor_id: donor.id,
+          display_name: donor.name,
+          email: donor.email ?? null,
+          phone: donor.phone ?? null,
+          location: null,
+          tags: [],
+          party_kind: "person",
+          org_type: null,
+        }));
+
+      return Response.json(
+        readRows(new QueryBuilder(rows ?? []), searchParams),
+      );
+    }
+
     if (route.startsWith("rpc/")) {
       const args = await parsePostgrestJsonBody(init, parameters);
       const rows = rpc(route.slice(4), args);
@@ -261,6 +282,12 @@ function createSupabaseFixture(
 
     if (route === "field_policies") {
       return Response.json(communicationPolicyRows());
+    }
+
+    if (route === "donors") {
+      return Response.json(
+        readRows(new QueryBuilder(own.donors ?? []), searchParams),
+      );
     }
 
     if (route !== "donor_merge_candidates") {
@@ -346,6 +373,7 @@ const baseTables = {
     {
       email: "ada@example.test",
       id: "donor-1",
+      party_id: "party-1",
       last_gift_date: "2026-05-10T00:00:00.000Z",
       missionary_id: "missionary-1",
       name: "Ada Donor",
@@ -411,6 +439,68 @@ const importedGift = (id: string) =>
   }) satisfies Record<string, Row[]>;
 
 describe("Phase 5 CRM donor detail and reports", () => {
+  it.each(["Valley team", "Name withheld"])(
+    "uses the list name %s on the record and its gifts",
+    async (name) => {
+      const { sessionClient } = createSupabaseFixture({
+        ...baseTables,
+        donors: [
+          {
+            ...baseTables.donors[0],
+            party_id: "party-1",
+            location: "Park Lane",
+            title: "Teacher",
+            avatar_url: "https://example.test/photo",
+            tags: ["school"],
+          },
+        ],
+        crm_party_rows: [
+          {
+            tenant_id: "tenant-1",
+            party_id: "party-1",
+            party_kind: "person",
+            org_type: null,
+            display_name: name,
+            donor_id: null,
+            email: null,
+            phone: null,
+            location: null,
+            tags: null,
+          },
+        ],
+      });
+
+      const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
+        donorId: "donor-1",
+        isTenantAdministrator: true,
+        sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      expect(detail.donor).toMatchObject({
+        name,
+        email: null,
+        phone: null,
+        profileId: null,
+        notesPreview: null,
+        title: null,
+        location: null,
+        avatarUrl: null,
+        tags: [],
+        status: "active",
+      });
+      expect(detail.giftHistory).toMatchObject([
+        { amountCents: 12_500, shared: { donorName: name } },
+      ]);
+      expect(detail.timeline.map((entry) => entry.kind)).toEqual(["gift"]);
+      expect(detail.timelineActivityTruncated).toBe(false);
+      expect(JSON.stringify(detail)).not.toMatch(
+        /Ada Donor|ada@example|Called after/,
+      );
+    },
+  );
+
   it("reads nothing more about a person the selected organization does not have", async () => {
     const client = createSupabaseFixture(baseTables, undefined, {
       tenantId: "tenant-2",
@@ -431,6 +521,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
     expect(client.from.mock.calls).toEqual([
       ["field_policies"],
       ["donor_merge_candidates"],
+      ["donors"],
     ]);
     expect(client.rpc.mock.calls.map(([name]) => name).toSorted()).toEqual([
       "staff_donor_activities",
@@ -1072,6 +1163,7 @@ describe("Phase 5 CRM donor detail and reports", () => {
       expect(client.from.mock.calls).toEqual([
         ["field_policies"],
         ["donor_merge_candidates"],
+        ["donors"],
       ]);
       expect(client.personRecord.mock.calls).toEqual([
         [{ p_donor_id: "donor-1", p_limit: 100 }],

@@ -128,6 +128,7 @@ async function answer(input: RequestInfo | URL, init?: RequestInit) {
     }
 
     case "/rest/v1/rpc/staff_donor_activities":
+    case "/rest/v1/donors":
     case "/rest/v1/donor_merge_candidates": {
       return Response.json([]);
     }
