@@ -8818,7 +8818,11 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     answers({ ...terms, wasAnonymous: true });
     open();
 
-    const box = await screen.findByRole("checkbox", { name: /anonymously/i });
+    const box = await screen.findByRole("checkbox", {
+      name: /anonymously/i,
+      description: /your settings hide your name/,
+    });
+
     expect(box.getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByText(/Your earlier gift was anonymous/)).toBeNull();
     expect(screen.getByText(/your settings hide your name/)).toBeTruthy();
@@ -8845,7 +8849,10 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
       ),
     ).toBeTruthy();
     expect(
-      screen.getByRole("checkbox", { name: /Give anonymously/ }),
+      screen.getByRole("checkbox", {
+        name: /Give anonymously/,
+        description: /Your earlier gift was anonymous/,
+      }),
     ).toHaveProperty("ariaChecked", "true");
 
     typeInto(screen.getByLabelText("Amount (USD)"), "12.00");

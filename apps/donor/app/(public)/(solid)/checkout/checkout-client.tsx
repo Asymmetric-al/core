@@ -2442,10 +2442,12 @@ function GiveForm(props: {
           id="checkout-anonymous"
           aria-labelledby="checkout-anonymous-label"
           aria-describedby={
-            cn(
-              nameStart !== "show" && "checkout-name-start",
-              wasAnonymous && "checkout-was-anonymous",
-            ) || undefined
+            [
+              nameStart === "show" ? null : "checkout-name-start",
+              wasAnonymous ? "checkout-was-anonymous" : null,
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
           }
           disabled={busy}
           checked={anonymous}
