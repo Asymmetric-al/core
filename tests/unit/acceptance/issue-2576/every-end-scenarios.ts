@@ -2051,6 +2051,49 @@ export function describeEveryEnd(
         });
       });
 
+      it("ends, and frees the place, when another delivery started the import, died, and the assignment ended", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        const three = await confirmFile(all, SMALL);
+        await run(all);
+        const event = firstEvent(all);
+        let overtaken = false;
+
+        const late: WorkflowWorld = {
+          ...world.work,
+          rpc: async (name, args) => {
+            if (name === "start_waiting_import" && !overtaken) {
+              overtaken = true;
+              await expect(
+                run(all, event, failingAt("record_import_outcomes")),
+              ).rejects.toThrow();
+              await world.work.expireLeases();
+              await world.endAssignment(world.A);
+            }
+
+            return await world.work.rpc(name, args);
+          },
+        };
+
+        await expect(run(all, event, late)).resolves.toMatchObject({
+          outcome: "stopped",
+          reason: "authority_lost",
+        });
+        expect(overtaken).toBe(true);
+        await all.s.handToColleague();
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "authority_lost",
+        });
+        await net(all);
+        await drainAll(all);
+        await expect(endOf(all, three)).resolves.toMatchObject({
+          status: "stopped",
+          reason: "authority_lost",
+        });
+      });
+
       it("does not count a receipt for a different matched person", async () => {
         const other = randomUUID();
 

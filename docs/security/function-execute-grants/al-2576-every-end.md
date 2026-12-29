@@ -37,6 +37,7 @@
 | `tenant_guard.read_import_duplicates(uuid, uuid, uuid, uuid, jsonb)`                            | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_import_job(uuid, uuid)`                                                      | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.read_waiting_import(uuid, uuid)`                                                  | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb, jsonb)`                      | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.record_import_outcomes(uuid, uuid, bigint, jsonb)`                                | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `tenant_guard.request_import_look_up(public.imports_migration_imports)`                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.request_waiting_import(uuid, uuid)`                                               | DEFINER  | `tenant_guard` (owner), `service_role`  |

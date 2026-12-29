@@ -43,6 +43,7 @@
 --
 -- 12. record_import_lost_fields answers like record_import_outcomes when the right to import ended
 --     after rows were written: recorded, with the status stopping. The worker then settles the stop.
+--     start_waiting_import lets a delivery through to an import that is stopping, for the same reason.
 --
 -- Lock order, as before: the dispatch request, its lease, the organization, the assignment, the
 -- own import, the advisory lock. Another import is read after that lock and never locked.
@@ -2881,7 +2882,10 @@ BEGIN
 
   v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, NULL, false);
 
-  IF v_held.outcome <> 'held' THEN
+  -- Another delivery started this import and died, and the right ended since: the import is
+  -- stopping, and this delivery settles the stop. A refusal here would close its request.
+  IF v_held.outcome <> 'held'
+     AND NOT (v_held.outcome = 'authority_lost' AND (v_held.import).status = 'stopping') THEN
     RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
