@@ -40,14 +40,14 @@ const ACCEPTED_WORDS = [
 const MONEY_WORDS =
   /current_funding|current_amount|donations?\b|posted_gift|amount|balance|\bsum\(|\btotal/iu;
 
-function withoutPeopleLabels(text: string) {
+function pageShowsMoney(text: string) {
   let remaining = text.replaceAll(/\s+/gu, " ");
 
   for (const label of ACCEPTED_WORDS) {
     remaining = remaining.replaceAll(label, "");
   }
 
-  return remaining;
+  return MONEY_WORDS.test(remaining) || /\p{Sc}\s*\d/u.test(remaining);
 }
 
 const SOURCES_MIGRATION =
@@ -175,12 +175,18 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
   });
 
   it("rejects a balance amount even when it borrows an association label", () => {
-    expect(withoutPeopleLabels("<p>this support balance: $100</p>")).toMatch(
-      MONEY_WORDS,
+    expect(pageShowsMoney("<p>this support balance</p>")).toBe(true);
+    expect(pageShowsMoney("<p>this support balance: $100</p>")).toBe(true);
+    expect(pageShowsMoney('"Associated with this support balance: $100"')).toBe(
+      true,
     );
     expect(
-      withoutPeopleLabels('"Associated with this support balance: $100"'),
-    ).toMatch(MONEY_WORDS);
+      pageShowsMoney('<p>{"Associated with this support balance"}</p>'),
+    ).toBe(false);
+    expect(
+      pageShowsMoney('<p>{"Associated with this support balance"}: $100</p>'),
+    ).toBe(true);
+    expect(pageShowsMoney(`Page \${page} of 100`)).toBe(false);
   });
 
   it("reads no gift, fund or stored balance on the way to its answer", () => {
@@ -204,13 +210,13 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
     );
 
     expect(reader).not.toMatch(/currency/iu);
+    expect(pageShowsMoney(sourcesOf(PAGE))).toBe(false);
 
     for (const text of [
       reader,
       assignments,
       people,
       sourcesOf(API),
-      withoutPeopleLabels(sourcesOf(PAGE)),
       MISSIONARY_SUPPORT.map(read).join("\n"),
     ]) {
       expect(text).not.toMatch(MONEY_WORDS);
@@ -234,6 +240,23 @@ describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", 
         "public.read_field_support_assignments",
         "public.create_field_support_assignment",
       ]),
+    );
+  });
+
+  it("resolves support access from memberships and grants alone", () => {
+    const helper =
+      /CREATE FUNCTION authz\.assignment_support_assignments\([^;]*?AS \$\$([^$]*)\$\$;/u.exec(
+        read(PEOPLE_MIGRATION),
+      );
+
+    expect.assert(helper?.[1]);
+
+    const objects = helper[1].match(
+      /\b(?:public|private|authz|platform|tenant_guard)\.[a-z_][a-z_0-9]*/giu,
+    );
+
+    expect(new Set(objects)).toStrictEqual(
+      new Set(["authz.memberships", "authz.assignment_support_grants"]),
     );
   });
 
