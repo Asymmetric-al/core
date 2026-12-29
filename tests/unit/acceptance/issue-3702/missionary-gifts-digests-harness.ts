@@ -190,6 +190,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "redeem_recurring_proof",
   "relink_staged_gift_donor",
   "rename_data_import",
+  "repair_site_address",
   "request_data_import_file_read",
   "request_data_import_plan",
   "request_gift_refund",
@@ -234,6 +235,7 @@ export const TOUCHES_ANOTHER_DIGEST = new Set([
   "update_organization_fund",
   "web_studio_page_links",
   "withdraw_bank_statement",
+  "withdraw_site_page_to",
 ]);
 
 export const rowsOfOn = async (
