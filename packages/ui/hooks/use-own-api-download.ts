@@ -60,10 +60,14 @@ export function useOwnApiDownload() {
       path: string,
       {
         failures = {},
+        onRefusal,
+        onSuccess,
         ...options
       }: {
         fileName?: string;
         failures?: Readonly<Record<number, string>>;
+        onRefusal?: (status: number) => void;
+        onSuccess?: () => void;
       } = {},
     ) => {
       setPending(true);
@@ -71,15 +75,22 @@ export function useOwnApiDownload() {
       try {
         await ownApiDownload(path, options);
       } catch (error) {
+        const refusal = error instanceof OwnApiDownloadError ? error : null;
+
         toast.error("The file didn't download.", {
-          description: downloadFailureDescription(
-            error instanceof OwnApiDownloadError ? error : null,
-            failures,
-          ),
+          description: downloadFailureDescription(refusal, failures),
         });
+
+        if (refusal && !refusal.proofRequired) {
+          onRefusal?.(refusal.status);
+        }
+
+        return;
       } finally {
         setPending(false);
       }
+
+      onSuccess?.();
     },
     [],
   );

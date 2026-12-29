@@ -24,6 +24,7 @@ import {
 } from "vitest";
 
 import { SealedCaseView } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-case-view";
+import { kept, NOTE, sealed as caseWithNotes } from "./sealed-care-fixture";
 
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -73,7 +74,7 @@ const letter = {
   added_at: AT,
 };
 
-const answers = new Map<string, () => Response>();
+const answers = new Map<string, () => Response | Promise<Response>>();
 const sent = vi.fn<(call: string, body: unknown) => void>();
 
 const router = {
@@ -118,6 +119,22 @@ const press = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
 const calls = () => sent.mock.calls.map(([call]) => call);
+
+function expectDownloadWarning() {
+  const files = within(screen.getByRole("region", { name: "Files" }));
+
+  const warning = files.getByText(
+    "Files are type checked, not scanned for viruses.",
+  );
+
+  const download = files.getByRole("button", {
+    name: /^Download Lantern-word/,
+  });
+
+  expect(warning.compareDocumentPosition(download)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
 
 async function openDialog() {
   show();
@@ -165,7 +182,7 @@ beforeEach(() => {
       sent(call, JSON.parse(await new Response(init.body).text()));
     }
 
-    return found();
+    return await found();
   });
 });
 
@@ -190,6 +207,7 @@ describe("the files of a sealed case (AL-2899)", () => {
       });
       expect(screen.queryByRole("button", { name: "Add a file" })).toBeNull();
       expect(screen.getByText(/can’t scan files for viruses/)).toBeDefined();
+      expectDownloadWarning();
     },
   );
 
@@ -216,8 +234,25 @@ describe("the files of a sealed case (AL-2899)", () => {
     ).toBeNull();
   });
 
-  it("downloads one file through its own address", async () => {
-    answer(`GET ${FILES}`, { items: [letter], has_more: false });
+  it("downloads one file through its own address and refreshes the open log", async () => {
+    const log = `GET ${API}/sealed-cases/${CASE}/log`;
+
+    const entry = {
+      id: PERSON,
+      action: "case_started",
+      actor_name: "Lee Lead",
+      person_name: null,
+      care_role: null,
+      file_name: null,
+      logged_at: AT,
+    };
+
+    answer(log, { items: [entry], has_more: false });
+    answer(`GET ${FILES}`, {
+      items: [letter],
+      has_more: false,
+      filesCanBeAdded: true,
+    });
     answers.set(
       `GET ${API}/case-files/${FILE}`,
       () => new Response("%PDF-1.7 letter"),
@@ -239,32 +274,67 @@ describe("the files of a sealed case (AL-2899)", () => {
       },
     );
     show();
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Download Lantern-word letter.pdf",
-      }),
-    );
+    await screen.findByText("Lantern-word letter.pdf");
+    expectDownloadWarning();
+    press("Show the log");
+    await screen.findByText("Lee Lead started this case");
+    answer(log, {
+      items: [
+        {
+          ...entry,
+          id: FILE,
+          action: "file_opened",
+          file_name: letter.file_name,
+        },
+        entry,
+      ],
+      has_more: false,
+    });
+    press("Download Lantern-word letter.pdf");
     await waitFor(() =>
       expect(saved).toHaveBeenCalledWith(
         "blob:letter",
         "Lantern-word letter.pdf",
       ),
     );
+    await screen.findByText(
+      "Lee Lead opened the file “Lantern-word letter.pdf”",
+    );
   });
 
-  it("says that a file can’t be opened now when access has ended", async () => {
-    answer(`GET ${FILES}`, { items: [letter], has_more: false });
-    answer(`GET ${API}/case-files/${FILE}`, { error: "File not found." }, 404);
-    show();
-    fireEvent.click(
-      await screen.findByRole("button", { name: /^Download Lantern-word/ }),
-    );
-    await waitFor(() =>
-      expect(toast.getToasts()).toMatchObject([
-        { description: "You can’t open this file now. Reload the page." },
-      ]),
-    );
-  });
+  it.each([401, 403, 404])(
+    "withdraws the case while rechecking a refused download (%i) without a tab change",
+    async (status) => {
+      const start = toast.getHistory().length;
+      const read = `GET ${API}/sealed-cases/${CASE}`;
+      answer(read, caseWithNotes);
+      answer(`GET ${FILES}`, { items: [letter], has_more: false });
+      answer(
+        `GET ${API}/case-files/${FILE}`,
+        { error: "File not found." },
+        status,
+      );
+      show();
+      await screen.findByText(NOTE);
+      await screen.findByText(letter.file_name);
+      const check = Promise.withResolvers<Response>();
+      answers.set(read, () => check.promise);
+      press("Download Lantern-word letter.pdf");
+      await waitFor(() => expect(screen.queryByText(NOTE)).toBeNull());
+      expect(document.body.textContent).not.toMatch(/Lantern-word|Lee Lead/);
+      await waitFor(() => expect(kept()).not.toMatch(/Lantern-word|Lee Lead/));
+      check.resolve(Response.json({ error: "Not found." }, { status: 404 }));
+      await screen.findByText("This case is not available");
+      expect(toast.getHistory().slice(start)).toMatchObject([
+        {
+          description:
+            status === 401
+              ? "Your session has ended. Sign in again, then try once more."
+              : "You can’t open this file now. Reload the page.",
+        },
+      ]);
+    },
+  );
 
   it("says before the file is sent that nobody can remove it, then uploads and adds it", async () => {
     const dialog = await openDialog();
@@ -334,6 +404,71 @@ describe("the files of a sealed case (AL-2899)", () => {
     expect(calls()).toEqual([START, PUT, ADD, ADD]);
   });
 
+  it("keeps the unanswered upload through a temporary upload closure", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    answers.set(ADD, () => {
+      throw new TypeError("Failed to fetch");
+    });
+    press("Add file");
+    await within(dialog).findByText(/Try again with the same file/);
+
+    answer(
+      ADD,
+      { code: "file_uploads_closed", error: "Uploads are off." },
+      409,
+    );
+    answer(`GET ${FILES}`, {
+      items: [],
+      has_more: false,
+      filesCanBeAdded: false,
+    });
+    press("Add file");
+    await within(dialog).findByText("Uploads are off.");
+
+    answer(ADD, { file_id: UPLOAD }, 201);
+    answer(`GET ${FILES}`, {
+      items: [],
+      has_more: false,
+      filesCanBeAdded: true,
+    });
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, ADD, ADD]);
+  });
+
+  it("does not queue an offline retry or retain the file for reconnect", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    answer(ADD, { error: "x" }, 500);
+    press("Add file");
+    await within(dialog).findByText(/Try again with the same file/);
+    await waitFor(() =>
+      expect(getQueryClient().getMutationCache().getAll()).toHaveLength(0),
+    );
+    answer(ADD, { file_id: UPLOAD }, 201);
+    fireEvent(window, new Event("offline"));
+
+    try {
+      press("Add file");
+      expect(getQueryClient().getMutationCache().getAll()).toHaveLength(0);
+      await within(dialog).findByText(/Check your connection/);
+      press("Cancel");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    } finally {
+      fireEvent(window, new Event("online"));
+    }
+
+    await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+    expect(calls()).toEqual([START, PUT, ADD]);
+    press("Add a file");
+    await screen.findByRole("dialog");
+    choose(pdf());
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, ADD]);
+  });
+
   it("knows the same file again when it is chosen once more after a lost answer", async () => {
     const dialog = await openDialog();
     await sendWithoutAnswer(dialog);
@@ -348,7 +483,7 @@ describe("the files of a sealed case (AL-2899)", () => {
     });
   });
 
-  it("uploads different bytes with identical file metadata after a lost answer", async () => {
+  it("uploads different bytes with identical metadata and still retries the unanswered first file", async () => {
     const dialog = await openDialog();
     const original = pdf();
 
@@ -371,6 +506,13 @@ describe("the files of a sealed case (AL-2899)", () => {
     press("Add file");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+    press("Add a file");
+    await screen.findByRole("dialog");
+    choose(pdf());
+    answer(ADD, { file_id: UPLOAD }, 201);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
     const metadata = { contentType: original.type, byteSize: original.size };
     expect(sent.mock.calls).toEqual([
       [START, metadata],
@@ -379,6 +521,7 @@ describe("the files of a sealed case (AL-2899)", () => {
       [START, metadata],
       [`PUT ${uploadUrl}`, bytes("%PDF-1.7 report")],
       [ADD, { fileId: FILE, fileName: replacement.name }],
+      [ADD, { fileId: UPLOAD, fileName: original.name }],
     ]);
   });
 
@@ -450,7 +593,10 @@ describe("the files of a sealed case (AL-2899)", () => {
     choose(pdf());
     answer(
       ADD,
-      { error: "This case is closed. A lead can reopen it to add to it." },
+      {
+        error: "This case is closed. A lead can reopen it to add to it.",
+        code: "SEALED_CARE_CLOSED",
+      },
       409,
     );
     answer(`GET ${API}/sealed-cases/${CASE}`, { ...sealed, closed_at: AT });
@@ -464,6 +610,12 @@ describe("the files of a sealed case (AL-2899)", () => {
       "This case is closed.",
     );
     expect(dialog.isConnected).toBe(true);
+    answer(`GET ${API}/sealed-cases/${CASE}`, sealed);
+    answer(ADD, { file_id: FILE }, 201);
+    answer(START, { fileId: FILE, uploadUrl: STORE }, 201);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, START, PUT, ADD]);
   });
 
   it("asks for the list again after a refresh failed, and does not call it empty", async () => {
@@ -500,6 +652,41 @@ describe("the files of a sealed case (AL-2899)", () => {
     expect(calls()).toEqual([START, PUT, ADD, START, PUT, ADD]);
   });
 
+  it.each(["offline", 503] as const)(
+    "says nothing was added when starting the upload fails (%s)",
+    async (failure) => {
+      const dialog = await openDialog();
+      choose(pdf());
+      answers.set(START, () => {
+        if (failure === "offline") {
+          throw new TypeError("Failed to fetch");
+        }
+
+        return Response.json({ error: "Internal error" }, { status: failure });
+      });
+      press("Add file");
+      expect((await within(dialog).findByRole("alert")).textContent).toContain(
+        "The file wasn’t uploaded, so nothing was added.",
+      );
+      expect(calls()).toEqual([START]);
+    },
+  );
+
+  it("keeps a specific refusal when starting the upload is forbidden", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    answer(
+      START,
+      { code: "file_uploads_closed", error: "Uploads are off." },
+      409,
+    );
+    press("Add file");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "Uploads are off.",
+    );
+    expect(calls()).toEqual([START]);
+  });
+
   it("says that nothing was added when the upload did not arrive", async () => {
     const dialog = await openDialog();
     choose(pdf());
@@ -531,6 +718,7 @@ describe("the files of a sealed case (AL-2899)", () => {
     show();
     await screen.findByText("Lantern-word letter.pdf");
     expect(screen.queryByRole("button", { name: "Add a file" })).toBeNull();
+    expectDownloadWarning();
   });
 
   it("takes the names of the files away when the case is refused", async () => {

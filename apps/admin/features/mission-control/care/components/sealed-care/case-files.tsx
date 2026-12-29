@@ -27,7 +27,15 @@ const NOT_AVAILABLE = "You can’t open this file now. Reload the page.";
 
 const DOWNLOAD_FAILURES = { 403: NOT_AVAILABLE, 404: NOT_AVAILABLE };
 
-function CaseFile({ file }: { file: SealedCareFile }) {
+type CaseFileList = ReturnType<typeof useSealedCareCaseFiles>;
+
+function CaseFile({
+  file,
+  downloadOptions,
+}: {
+  file: SealedCareFile;
+  downloadOptions: CaseFileList["downloadOptions"];
+}) {
   const { formatDateTime } = useLocaleFormat();
   const { download, buttonProps } = useOwnApiDownload();
 
@@ -47,6 +55,7 @@ function CaseFile({ file }: { file: SealedCareFile }) {
         aria-label={`Download ${file.file_name}`}
         onClick={() => {
           download(sealedCareFileAddress(file.id), {
+            ...downloadOptions,
             fileName: file.file_name,
             failures: DOWNLOAD_FAILURES,
           }).catch(globalThis.reportError);
@@ -59,11 +68,7 @@ function CaseFile({ file }: { file: SealedCareFile }) {
   );
 }
 
-function FileList({
-  query,
-}: {
-  query: ReturnType<typeof useSealedCareCaseFiles>;
-}) {
+function FileList({ query, downloadOptions }: CaseFileList) {
   const files = query.data?.pages.flatMap((page) => page.items) ?? [];
 
   if (query.isPending) {
@@ -82,7 +87,11 @@ function FileList({
       {files.length === 0 ? null : (
         <ul className="flex w-full flex-col gap-3">
           {files.map((file) => (
-            <CaseFile key={file.id} file={file} />
+            <CaseFile
+              key={file.id}
+              file={file}
+              downloadOptions={downloadOptions}
+            />
           ))}
         </ul>
       )}
@@ -102,7 +111,8 @@ export function CaseFiles({
   caseId: string;
   canAdd: boolean;
 }) {
-  const query = useSealedCareCaseFiles(caseId);
+  const files = useSealedCareCaseFiles(caseId);
+  const { query } = files;
   const add = useAddSealedCareFile(caseId);
   const [adding, setAdding] = useState(false);
   const showChoice = canAdd && query.isSuccess;
@@ -116,7 +126,10 @@ export function CaseFiles({
       description="Only the people on this case can open them, unless somebody uses emergency access. Each opening is on record in the log."
     >
       <div className="flex flex-col items-start gap-4">
-        <FileList query={query} />
+        <p className="text-sm text-muted-foreground">
+          Files are type checked, not scanned for viruses.
+        </p>
+        <FileList {...files} />
         {uploadsOpen ? (
           <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
             Add a file
