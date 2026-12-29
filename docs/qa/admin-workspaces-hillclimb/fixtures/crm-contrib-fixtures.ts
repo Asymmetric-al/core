@@ -3323,13 +3323,15 @@ function buildCrmDetailBody(
       missionaryName: missionaryNameForDonor(donor),
       name: donor.name,
       notesPreview: previewDonorNotes(donor.notes),
-      organization: donor.organization,
+      kind: spec.type === "individual" ? "person" : "org",
+      orgType: spec.type === "Church" ? "church" : null,
+      primaryOrganization:
+        spec.type === "individual" ? null : (spec.organization ?? null),
       phone: donor.phone,
       profileId: donor.profile_id,
       status: donor.status,
       tags: donor.tags,
       title: donor.title,
-      type: donor.type,
       updatedAt: donor.updated_at,
     },
     duplicateWarnings: DUPLICATE_CANDIDATES[spec.key]
