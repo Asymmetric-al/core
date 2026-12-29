@@ -181,6 +181,7 @@ export interface DoorwayContext {
   nameGeneration: number;
   surface: DoorwaySurface;
   landingId: string;
+  press?: DoorwayAdmission["press"];
   resumingConfirmation?: boolean;
   csrf: string;
 }

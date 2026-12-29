@@ -1211,7 +1211,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 234,
+    "line": 238,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1220,7 +1220,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 259,
+    "line": 263,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1229,7 +1229,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 313,
+    "line": 317,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1238,7 +1238,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 345,
+    "line": 349,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1247,7 +1247,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 395,
+    "line": 399,
     "column": 26,
     "kind": "call",
     "name": "signedInPerson",

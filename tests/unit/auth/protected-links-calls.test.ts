@@ -144,6 +144,27 @@ describe("AL-2671 N4 2a fix round: every protected-link call names the selector 
     ).rejects.toBeInstanceOf(ProtectedLinksUnavailableError);
   });
 
+  it("opens a freshly bound invitation without looking for a previous confirmation", async () => {
+    const sealed = Buffer.from("invitation");
+    admin.answer = {
+      status: "sealed",
+      recipient_user_id: "user-1",
+      sealed_credential: sealed.toString("base64"),
+      awaits_confirmation: false,
+    };
+    await expect(
+      openProtectedLanding(KEY, "invitation", "fresh"),
+    ).resolves.toEqual({
+      status: "sealed",
+      recipientUserId: "user-1",
+      sealed,
+      awaitsConfirmation: false,
+    });
+    expect(admin.calls).toEqual([
+      ["open_protected_landing", { ...LANDING_ARGS, p_kind: "invitation" }],
+    ]);
+  });
+
   it("keeps the exact landing and live reservation on a new login retry", async () => {
     admin.answer = true;
     await expect(

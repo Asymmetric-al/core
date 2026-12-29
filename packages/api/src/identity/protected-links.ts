@@ -634,6 +634,7 @@ export type LandingOpening =
 export async function openProtectedLanding(
   key: LandingKey,
   kind: string,
+  press?: "fresh" | "resumed",
 ): Promise<LandingOpening> {
   if (key.resumingConfirmation) {
     const retry = await openLoginConfirmation(key);
@@ -654,6 +655,7 @@ export async function openProtectedLanding(
   const confirmationMayHaveFinished =
     (kind === "registration" && answer.status === "refused") ||
     (kind === "invitation" &&
+      press !== "fresh" &&
       answer.status === "sealed" &&
       answer.awaits_confirmation === false);
 

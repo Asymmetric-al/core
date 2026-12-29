@@ -370,7 +370,12 @@ export async function postToDoorway(
         return refused();
       }
 
-      return doorwayResponse(await producer.landing(contextFor(landingId)), {
+      const view = await producer.landing({
+        ...contextFor(landingId),
+        press: answer.status === "redeemed" ? "fresh" : "resumed",
+      });
+
+      return doorwayResponse(view, {
         cookies: [
           doorwayCookie(
             LANDING_COOKIE,

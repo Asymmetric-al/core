@@ -152,7 +152,11 @@ type Route =
   | { to: "existing"; recipientUserId: string; sealed: Buffer };
 
 async function routeOf(context: DoorwayContext): Promise<Route> {
-  const opening = await openProtectedLanding(landingKey(context), KIND);
+  const opening = await openProtectedLanding(
+    landingKey(context),
+    KIND,
+    context.press,
+  );
 
   if (opening.status === "refused" || opening.status === "busy") {
     return { to: opening.status };
