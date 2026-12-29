@@ -51,7 +51,8 @@ const bodyAnswer = z.union([
 const stopped = z.object({ status: z.literal("dead_letter") });
 
 type Receipt =
-  | { kind: "refused" | "unknown" | "answered" }
+  | { kind: "refused" | "answered" }
+  | { kind: "unknown"; checked: boolean }
   | { kind: "active"; retryAfter: number };
 
 const BODY_RETRY_CLAIM_MS = 15 * 60_000;
@@ -121,7 +122,7 @@ async function requestRetry(
   } catch (error) {
     if (!(error instanceof RefusedWrite)) {
       return {
-        receipt: { kind: "unknown" },
+        receipt: { kind: "unknown", checked: false },
         message:
           "Couldn’t confirm the retry. Check its status before trying again.",
       };
@@ -153,7 +154,7 @@ function checkMessage(
   }
 
   return receipt.kind === "unknown"
-    ? "The same failure is still listed. The retry outcome is unconfirmed."
+    ? "The same failure is still listed. The retry outcome is unconfirmed. You can check again or request a retry."
     : "The same failure is still listed. Check again later.";
 }
 
@@ -210,6 +211,7 @@ export function InboundRecovery({
   async function retry(
     issue: InboundProcessingIssue,
     button: HTMLButtonElement,
+    action: "request" | { check: Receipt },
   ) {
     if (pending.current) {
       return;
@@ -218,7 +220,6 @@ export function InboundRecovery({
     pending.current = button;
     setFeedback({ busy: true, message: "Checking the latest workflow runs…" });
     const key = retryKey(issue);
-    const previous = receipts.get(key);
     const next = new Map(receipts);
     const checkedAt = Date.now();
     let latest = await readCurrentTenant();
@@ -228,7 +229,16 @@ export function InboundRecovery({
       return;
     }
 
-    if (previous !== undefined) {
+    if (action !== "request") {
+      const previous = action.check;
+
+      if (previous.kind === "unknown") {
+        next.set(key, {
+          kind: "unknown",
+          checked: latest?.keys.has(key) ?? false,
+        });
+      }
+
       message = latest
         ? checkMessage(previous, latest.keys.has(key), checkedAt)
         : "Couldn’t refresh the workflow runs.";
@@ -293,6 +303,25 @@ export function InboundRecovery({
             const key = retryKey(issue);
             const routing = issue.kind === "routing";
             const label = routing ? "Retry routing" : "Retry body retrieval";
+            const receipt = receipts.get(key);
+
+            const actionButton = (action: "request" | { check: Receipt }) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="multiline"
+                aria-description={`Inbound email ${issue.inboundEmailRowId}`}
+                disabled={feedback.busy}
+                focusableWhenDisabled
+                onClick={(event) => {
+                  retry(issue, event.currentTarget, action).catch(
+                    globalThis.reportError,
+                  );
+                }}
+              >
+                {action === "request" ? label : "Check retry status"}
+              </Button>
+            );
 
             return (
               <Item key={key} variant="outline" size="sm">
@@ -307,22 +336,11 @@ export function InboundRecovery({
                     </span>
                   </ItemDescription>
                 </ItemContent>
-                <ItemActions>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="multiline"
-                    aria-description={`Inbound email ${issue.inboundEmailRowId}`}
-                    disabled={feedback.busy}
-                    focusableWhenDisabled
-                    onClick={(event) => {
-                      retry(issue, event.currentTarget).catch(
-                        globalThis.reportError,
-                      );
-                    }}
-                  >
-                    {receipts.has(key) ? "Check retry status" : label}
-                  </Button>
+                <ItemActions className="flex-wrap">
+                  {receipt ? actionButton({ check: receipt }) : null}
+                  {!receipt || (receipt.kind === "unknown" && receipt.checked)
+                    ? actionButton("request")
+                    : null}
                 </ItemActions>
               </Item>
             );

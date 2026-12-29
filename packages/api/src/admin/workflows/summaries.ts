@@ -259,10 +259,6 @@ async function readPage(
     }
   }
 
-  if (unavailable && retained.length === 0) {
-    throw unavailable;
-  }
-
   return {
     summaries: retained,
     routingUnavailable: unavailable ? (true as const) : undefined,
@@ -302,13 +298,26 @@ export async function readWorkflowSummaries({
   preserveDataApiErrors(request);
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
 
-  const [{ summaries, routingUnavailable, routingError }, issues] =
-    await Promise.all([
-      loadSummaries(sessionClient, auth.tenantId),
-      deferNonRefusal(loadInboundIssues(sessionClient, auth.tenantId)),
-    ]);
+  const [page, issues] = await Promise.all([
+    deferNonRefusal(loadSummaries(sessionClient, auth.tenantId)),
+    deferNonRefusal(loadInboundIssues(sessionClient, auth.tenantId)),
+  ]);
 
+  if (page instanceof Error) {
+    throw page;
+  }
+
+  const { summaries, routingUnavailable, routingError } = page;
   const allowPartial = request.nextUrl.searchParams.get("allowPartial") === "1";
+  const hasRecoveryIssues = !(issues instanceof Error) && issues.length > 0;
+
+  if (
+    routingError &&
+    summaries.length === 0 &&
+    (!allowPartial || !hasRecoveryIssues)
+  ) {
+    throw routingError;
+  }
 
   if (allowPartial) {
     if (routingUnavailable && routingError) {

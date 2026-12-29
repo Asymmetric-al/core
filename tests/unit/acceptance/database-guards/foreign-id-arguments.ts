@@ -126,6 +126,7 @@ const NAMED_ROW = new Map<string, string | null>(
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
     "admin_comment_authors.user_ids": "public.profiles",
+    "admin_inbound_processing_issues.after_id": "first inbound email",
     "confirm_accounting_connection.attempt_id":
       "private.accounting_connection_attempts",
     "consume_accounting_connection.state_sha256":
@@ -230,6 +231,9 @@ const NAMED_ROW = new Map<string, string | null>(
     "run_local_giving_reconciliation.after": "public.donations",
     "support_finish_inbound_dispatch.request_id":
       "public.workflow_dispatch_requests",
+    "support_retry_inbound_body.inbound_email_id": "failed inbound body",
+    "support_retry_inbound_body.expected_dispatch_id":
+      "failed inbound body:initial_dispatch_request_id",
     "update_pdf_template.template_id": "public.pdf_templates",
     "archive_pdf_template.template_id": "public.pdf_templates",
     "worker_records.assignment_id": "public.missionaries",

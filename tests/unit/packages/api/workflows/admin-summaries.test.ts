@@ -489,6 +489,57 @@ describe("mounted workflow summaries", () => {
     state: "completed",
   };
 
+  const currentIssue = {
+    inbound_email_id: neighbor.subject_id,
+    failed_dispatch_id: neighbor.dispatch_request_id,
+    retry_kind: "body",
+  };
+
+  function withoutConfirmedRuns(issues: Response, allowPartial = true) {
+    return mounted(
+      Response.json([]),
+      administrator,
+      Response.json([pendingRun]),
+      { answer: new Response(null, { status: 404 }), allowPartial, issues },
+    );
+  }
+
+  it("keeps verified recovery when routing leaves no confirmed runs", async () => {
+    const { response } = await withoutConfirmedRuns(
+      Response.json([currentIssue]),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      routingUnavailable: true,
+      summaries: [],
+      counts: { urgent: 0, visible: 0 },
+      inboundRecovery: {
+        tenantId: administrator.tenantId,
+        issues: [
+          {
+            inboundEmailRowId: neighbor.subject_id,
+            failedDispatchRequestId: neighbor.dispatch_request_id,
+            kind: "body",
+          },
+        ],
+      },
+    });
+  });
+
+  it.each([
+    ["strict caller", false, () => Response.json([currentIssue])],
+    ["empty recovery", true, () => Response.json([])],
+    ["failed recovery", true, () => new Response(null, { status: 500 })],
+  ] as const)(
+    "rejects a routing outage with no confirmed runs (%s)",
+    async (_, allowPartial, issues) => {
+      const { response } = await withoutConfirmedRuns(issues(), allowPartial);
+      expect(response.status).toBe(500);
+      await expect(response.text()).resolves.not.toContain(neighbor.subject_id);
+    },
+  );
+
   async function withAudit(
     answer: Response,
     options: {

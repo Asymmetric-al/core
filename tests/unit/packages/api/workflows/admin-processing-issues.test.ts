@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
@@ -8,6 +9,30 @@ import { strictReadFetch } from "../admin/organization-funds-fixture";
 import { rows, summaries, summaryReadFetch } from "./workflow-summary-fixture";
 
 describe("current inbound processing issues", () => {
+  it.each([401, 403])(
+    "preserves a later recovery refusal (%i) when the run read fails first",
+    async (status) => {
+      const client = createFakeSupabaseClient(
+        strictReadFetch(
+          { workflow_notification_policies: [] },
+          undefined,
+          async (name) => {
+            if (name === "admin_workflow_run_summaries") {
+              return Response.json({ message: "run outage" }, { status: 500 });
+            }
+
+            expect(name).toBe("admin_inbound_processing_issues");
+            await setImmediate();
+
+            return Response.json({ message: "recovery refused" }, { status });
+          },
+        ),
+      );
+
+      await expect(summaries(client)).rejects.toMatchObject({ status });
+    },
+  );
+
   it("reads every page of current processing issues independently of 50 unrelated runs", async () => {
     const id = (n: number) =>
       `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

@@ -1766,6 +1766,56 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       expect(conversationWrites()).toHaveLength(WRITES);
     });
 
+    test(`Retry an inbound failure from incomplete workflow results at ${viewport.label}`, async ({
+      page,
+    }) => {
+      const issue = {
+        inboundEmailRowId: "10000000-0000-4000-8000-000000000001",
+        failedDispatchRequestId: "20000000-0000-4000-8000-000000000002",
+        kind: "routing",
+      };
+
+      const writes: unknown[] = [];
+      await page.route(
+        "**/api/admin/workflows/summaries?allowPartial=1",
+        (route) =>
+          route.fulfill({
+            json: {
+              routingUnavailable: writes.length ? undefined : true,
+              summaries: [],
+              counts: { urgent: 0, visible: 0 },
+              inboundRecovery: {
+                tenantId: "demo",
+                issues: writes.length ? [] : [issue],
+              },
+            },
+          }),
+      );
+      await page.route("**/api/admin/support-hub/inbound/retry", (route) => {
+        const request = route.request();
+        writes.push({ method: request.method(), body: request.postDataJSON() });
+
+        return route.fulfill({
+          json: {
+            status: "queued_for_recovery",
+            dispatch: "queued_for_recovery",
+          },
+        });
+      });
+
+      const retry = page.getByRole("button", { name: "Retry routing" });
+      await openMissionControl(page, "/workflows", viewport, retry);
+      await expect(page.getByText("Incomplete results")).toBeVisible();
+      await expect(page.getByText("No workflow runs yet")).toHaveCount(0);
+      await retry.press("Enter");
+      await expect(
+        page.getByText("Routing retry queued for recovery.", { exact: true }),
+      ).toBeFocused();
+      await expect(retry).toHaveCount(0);
+      await expect(page.getByText("Incomplete results")).toHaveCount(0);
+      expect(writes).toEqual([{ method: "POST", body: issue }]);
+    });
+
     test(`Move a Support conversation after it was resolved elsewhere at ${viewport.label}`, async ({
       page,
     }) => {
