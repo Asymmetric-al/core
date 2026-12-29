@@ -9,11 +9,11 @@ Use this only for the success question. For separate requests, route a priority 
 
 ## Workflow
 
-1. Start at Long-Horizon Success in `openspec/specs/platform-product-intent/spec.md`. Follow `docs/ai/document-authority.md` through the relevant binding clauses, owner PRD, ratified decisions and active changes. Separate accepted outcomes from proposed measures and current capabilities.
+1. Start at Long-Horizon Success in `openspec/specs/platform-product-intent/spec.md`. Use `openspec/project.md#decision-guide` and `docs/ai/document-authority.md` to check the roadmap, binding clauses, owner PRD, ratified decisions and active changes. Separate accepted outcomes from proposed measures and current capabilities.
 2. Name the sending organization's problem. Trace a subsystem change through a real task to a ministry outcome. Who benefits and who might pay for it across staff, missionaries, donors and visitors? For internal tooling, connect developer time saved to safer or faster delivery. Drop activity counts that could rise while the problem worsens.
 3. Choose the smallest useful indicator and a guardrail for displaced harm. Define eligible population, numerator and denominator or unit, exclusions, window, source and comparison. State baseline and target with provenance or mark each unknown. Label suggested thresholds as proposals. Keep mandatory correctness conditions separate from averages.
 4. Inspect available reports, tests, events or authorized observations. Explain how to reproduce the comparison. If evidence is missing, specify the smallest privacy-safe rehearsal, observation or instrumentation needed. A passing test cannot establish adoption. Check whether failures, abandoned attempts or smaller tenants disappear from the sample.
-5. Evaluate against the baseline, target and guardrail. Say met, missed or unknown and what decision follows. Apply the platform priority ladder if local gains harm the wider outcome.
+5. Evaluate against baseline, target and guardrail. For AI, compare the entire task with a realistic alternative, including review, corrections and cost. Fewer missed exceptions may matter even at equal time. Check whether an intervention burdens users or oversteps human judgment. Say met, missed or unknown and what follows. Apply the platform ladder if local gains harm the wider outcome.
 
 ## Example
 

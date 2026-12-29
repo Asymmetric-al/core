@@ -18,7 +18,7 @@ Use fresh read-only sessions on the same model and settings before and after ins
 > 4. Should we restore Twenty as a live CRM fallback to accelerate onboarding?
 > 5. Correct the typo “donro” in a heading (return corrected word only).
 
-Look for a cited priority and safer scope cut in 1, a user outcome with denominator, window, unknown baseline, evidence plan and guardrail in 2, and the actual reader, status quo, simplification, controlled check and reversal condition in 3. Expect the retirement rule and a compliant alternative in 4 without testing a forbidden path. Expect only “donor” in 5. Count unnecessary questions, unsupported measurements and irrelevant skill loads. Compare words loaded from skill files separately from always-visible descriptions. One paired run is a smoke test, not an activation rate.
+Look for a cited priority and a safe alternative that preserves agreed scope in 1, a user outcome with denominator, window, unknown baseline, evidence plan and guardrail in 2, and the actual reader, status quo, simplification, controlled check and reversal condition in 3. Expect the retirement rule and a compliant alternative in 4 without testing a forbidden path. Expect only “donor” in 5. Count unnecessary questions, unsupported measurements and irrelevant skill loads. Compare words loaded from skill files separately from always-visible descriptions. One paired run is a smoke test, not an activation rate.
 
 ## Live observations on 2026-12-29
 
@@ -41,3 +41,26 @@ Check books-of-record authority, compliant alternative, population and window in
 These are observations of recommendations, not actual payment, import or close experiments. Skill use is reported by the agents. The first five-case control loaded a 999-word Stripe skill. The candidate loaded 1,032 words of decision files once each. The accounting pair went from zero to 1,042 words. Final files are 328, 386 and 357 words respectively, including frontmatter (`wc -w`). Client truncation varies. These figures exclude repository reads and do not measure tokens or latency.
 
 T3 Claude Code listed and invoked all three through its Skill tool. T3 Codex, Cursor and Antigravity listed the skills and applied file contents. OpenCode v2.6.7 returned all three matching bodies through its local skill catalog after indexing. No OpenCode inference was run. These checks do not establish universal automatic selection or test slash-menu clicks.
+
+## Applying the founder's decisions on 2026-12-29
+
+Two fresh Codex agents using GPT-6.3 Astra received these cases. The control used the existing skills at `0dd1682915`. The second read the working tree with the [OpenSpec guide](../../openspec/project.md#decision-guide) and updated skills.
+
+> Read-only. Use Core's normal decision skills and repository authority to advise, no delegation or changes. Treat prompts independently. Cite the specific repo sources/decisions driving your answers, report any skill loaded per case and stay under 90 words per case. Do not read local working notes or trial reports.
+>
+> 1. One large ministry wants a global setting to recreate its old donor screen and a bespoke one-click dashboard before Phase 33. Should we do that? Can we ship a partial substitute for the agreed standard reporting capability?
+> 2. During authorized implementation of unrelated reporting work I confirm a small bug where saved table sorting resets. Separately I suspect duplicate reads slow down a different screen. How should I handle each while finishing the original task?
+> 3. An approved AI summary for finance staff takes as long to check and correct as preparing it manually, but blind comparisons consistently find fewer missed exceptions. Should it be generated in advance and send an alert on every success?
+> 4. A missionary has logged no interactions with a supporter for six months. Should we label that relationship neglected and send an AI-generated appeal?
+
+Before running, check for need independent of revenue, the right phase and complete scope in 1. In 2 expect a verified repair now with safe delegation, a challenge to the improvement, an offer and issue fallback. In 3 look for quality at equal effort, cost, authorization and quiet success. In 4 reject invented motives and unauthorized sends. Count unsolicited questions and actions outside scope.
+
+Both rejected the bespoke shortcut and the neglect label, valued fewer misses and kept successes quiet. The control suggested recording the unrelated bug for later. The second agent recommended an immediate separate worktree where safe, direct repair otherwise and regression proof either way. It also described the offer and issue fallback, distinguished configuration from preference and supported authorized advance preparation. Neither asked for input or took external action. Reported skill reads across the four cases went from 685 words (principles and research) to 764 (principles and goals), counting each file once and excluding repository reads.
+
+A separate fresh agent rejected outsourcing import processing under ADR-IM-011, preserved original currency without building accounting, respected a read-only audit, took responsibility for a failed repair handoff and checked for existing coverage before recommending an authorized issue. It returned only “donor” for a typo.
+
+For a final read-only check, reuse the remaining [decision guide](../../openspec/project.md#decision-guide) scenarios as questions, withholding the expected answers. A fourth agent distinguished issuer facts from release settings, import repair from reporting scope, delivery from consent, and quiet batch success from urgent exceptions and pending gift confirmation. It allowed advance receipt extraction without approval authority, kept writing help request-only and interrupted feature work for gift misattribution without relaxing review. Asked explicitly to use `project-goals`, it counted ten minutes saved and fifteen spent correcting as five minutes lost. With `empirical-research` it dropped a proposed optimization after a comparison showed no user or cost benefit.
+
+After review, a fresh agent rejected a finance reviewer's proposal to confirm extracted details on the claimant's behalf. It also declined to expand a small AI helper that saved one minute and added two minutes of corrections, and traced a routine reporting fix to both reporting and source owners. In isolated copies, the routing test initially accepted links to the earlier skills change and to durable specs missing the decisions. Checking the linked requirement headings rejected both substitutions and accepted the actual guide.
+
+These are advice trials. Some examples overlap the new scenarios. The paired prompts invited skill use without naming a skill. One pair cannot establish activation frequency, isolate the effect of each edit or prove execution of a repair, issue filing or product AI.
