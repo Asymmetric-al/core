@@ -1,74 +1,176 @@
-import {
-  FILE_EXTENSIONS,
-  REQUEST_FILE_BYTES,
-} from "@asym/api/admin/imports-migration/import-answers";
+import { FILE_EXTENSIONS } from "@asym/api/admin/imports-migration/import-answers";
 import {
   FILE_WORDS,
+  PAGE_WORDS,
+  sentOf,
   sizeLimit,
 } from "@asym/api/admin/imports-migration/import-words";
+import {
+  checkImportFile,
+  importFileTooLargeText,
+  importProfiles,
+} from "@asym/lib/import/profiles";
 import { FileDropZone } from "@asym/ui/components/primitives/file-drop-zone";
-import type { FileDropZoneWords } from "@asym/ui/components/primitives/file-drop-zone";
-import { useState } from "react";
+import type {
+  FileDropZoneWords,
+  FileRefusal,
+  FileTransferProgress,
+  FileTransferWords,
+} from "@asym/ui/components/primitives/file-drop-zone";
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
+import { useEffect, useState } from "react";
 
-import { sendFile } from "./import-api";
-import { SubmitButton } from "./parts";
+import { createFileUploads, FileNotReadAnyMoreError } from "./file-uploads";
+import type { FileUploads } from "./file-uploads";
+import { endsTheUpload, refusalOf } from "./import-api";
+
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import type { StepProps } from "./step-props";
+
+const checkSize = (sizeBytes: number) =>
+  checkImportFile(
+    importProfiles.current("staff-import"),
+    { type: "csv", sizeBytes },
+    [],
+  );
+
+const { limitBytes } = checkSize(0);
+
+const isReadable = ({ fileName }: FileRefusal) =>
+  FILE_EXTENSIONS.some((extension) =>
+    fileName.toLowerCase().endsWith(extension),
+  );
+
+function refusedText(
+  refusals: readonly FileRefusal[],
+  isAnotherTaken: boolean,
+): string {
+  const [refusal] = refusals;
+
+  if (refusals.length > 1 || isAnotherTaken) {
+    return FILE_WORDS.oneFile;
+  }
+
+  if (refusal === undefined || !isReadable(refusal)) {
+    return FILE_WORDS.notReadable;
+  }
+
+  const check = checkSize(refusal.fileSize);
+
+  return !check.ok && check.code === "file_too_large"
+    ? importFileTooLargeText(check)
+    : FILE_WORDS.notReadable;
+}
 
 const WORDS: FileDropZoneWords = {
   accepted: FILE_WORDS.accepted,
-  limits: sizeLimit(REQUEST_FILE_BYTES),
+  limits: sizeLimit(limitBytes),
   drop: FILE_WORDS.drop,
   choose: FILE_WORDS.chooseFile,
   replace: FILE_WORDS.replace,
-  remove: FILE_WORDS.remove,
+  remove: FILE_WORDS.cancel,
   chosen: () => FILE_WORDS.chosen,
-  removed: () => FILE_WORDS.removed,
-  refused: (refusals) =>
-    refusals.some(({ fileSize }) => fileSize > REQUEST_FILE_BYTES)
-      ? FILE_WORDS.tooLarge
-      : FILE_WORDS.notReadable,
+  removed: () => FILE_WORDS.cancelled,
+  refused: refusedText,
 };
 
-export function ChooseFile({ view, busy, change }: StepProps) {
-  const [file, setFile] = useState<File | null>(null);
+const sent = ({ receivedBytes, totalBytes }: FileTransferProgress) =>
+  sentOf(receivedBytes, totalBytes);
+
+function failedText(cause: unknown): string {
+  if (cause instanceof FileNotReadAnyMoreError) {
+    return FILE_WORDS.notReadAnyMore;
+  }
+
+  const refusal = cause instanceof Error ? refusalOf(cause) : undefined;
+
+  if (refusal !== undefined) {
+    return `${refusal.error} ${refusal.nextStep}`;
+  }
+
+  if (!isUnknownOutcome(cause)) {
+    return PAGE_WORDS.notDone;
+  }
+
+  return navigator.onLine ? FILE_WORDS.notSent : FILE_WORDS.notSentOffline;
+}
+
+function resumeText(cause: unknown): string | null {
+  if (cause instanceof FileNotReadAnyMoreError) {
+    return null;
+  }
+
+  const code = cause instanceof Error ? refusalOf(cause)?.code : undefined;
+
+  if (code === "file_too_large" || code === "import_not_found") {
+    return null;
+  }
+
+  return cause instanceof Error && endsTheUpload(cause)
+    ? FILE_WORDS.sendAgain
+    : FILE_WORDS.continue;
+}
+
+const TRANSFER_WORDS: FileTransferWords = {
+  progressLabel: FILE_WORDS.sending,
+  resume: resumeText,
+  moving: (progress) => `${sent(progress)} ${FILE_WORDS.stayHere}`,
+  disconnected: () =>
+    navigator.onLine ? FILE_WORDS.cantSendNow : FILE_WORDS.connectionLost,
+  reconnected: () => FILE_WORDS.goesOn,
+  finished: () => FILE_WORDS.arrived,
+  failed: failedText,
+};
+
+export function ChooseFile({
+  view,
+  onSending,
+  onEnded,
+  onArrived,
+  onArrivedBeforeCancel,
+  onRefused,
+}: Pick<StepProps, "view"> & {
+  onSending: (uploads: FileUploads, uploadId: string | undefined) => void;
+  onEnded: () => void;
+  onArrived: () => void;
+  onArrivedBeforeCancel: (isAnotherStopped: boolean) => void;
+  onRefused: (error: Error) => void;
+}) {
+  const [uploads] = useState(() => {
+    const created: FileUploads = createFileUploads({
+      importId: view.id,
+      revision: view.revision,
+      onSending: (uploadId) => {
+        onSending(created, uploadId);
+      },
+      onEnded,
+      onArrived,
+      onArrivedBeforeCancel,
+      onRefused,
+    });
+
+    return created;
+  });
+
+  useEffect(() => registerUnsavedWork(uploads.isSending), [uploads]);
 
   return (
-    <form
-      className="flex max-w-xl flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-
-        if (busy || file === null) {
-          return;
-        }
-
-        change({
-          same: `file/${view.revision}/${file.name}/${file.size}/${file.lastModified}`,
-          carryOut: async (operationId) =>
-            await sendFile(
-              {
-                importId: view.id,
-                operationId: operationId(0),
-                expectedRevision: view.revision,
-              },
-              file,
-            ),
-        });
-      }}
-    >
+    <div className="max-w-xl">
       <FileDropZone
         aria-label={FILE_WORDS.choose}
         words={WORDS}
         accept={FILE_EXTENSIONS}
-        maxSize={REQUEST_FILE_BYTES}
-        onFileChange={setFile}
+        maxSize={limitBytes}
+        transfer={{ port: uploads.port, words: TRANSFER_WORDS }}
+        onFileChange={(file) => {
+          uploads.keepOnly(file);
+
+          if (file === null) {
+            onEnded();
+          }
+        }}
         shownFileName={view.hidden ? FILE_WORDS.hiddenName : undefined}
       />
-      {file === null ? null : (
-        <SubmitButton busy={busy} busyText={FILE_WORDS.sending}>
-          {FILE_WORDS.use}
-        </SubmitButton>
-      )}
-    </form>
+    </div>
   );
 }

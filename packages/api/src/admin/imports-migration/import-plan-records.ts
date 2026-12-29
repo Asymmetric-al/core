@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
 import { columnUseSchema } from "./column-use";
+import { readJobFile } from "./import-file-records";
 import {
   answered,
   readChunkSources,
@@ -212,6 +213,8 @@ export function openPlanChunk(
   return {
     readSource: async () =>
       planAnswer(sourceSchema, await readChunk(), tenantId),
+
+    readFile: async () => await readJobFile(client, anchor),
 
     readRows: async () => planAnswer(rowsSchema, await readChunk(), tenantId),
 

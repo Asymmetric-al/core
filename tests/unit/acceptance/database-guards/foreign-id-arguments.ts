@@ -56,7 +56,6 @@ const NAMED_ROW = new Map<string, string | null>(
     gift_id: "public.posted_gifts",
     goal_id: "public.member_care_goals",
     group: "public.recurring_groups",
-    group_id: "public.funds",
     hold_id: "public.staged_gift_holds",
     host: "public.site_domains:host",
     id: "public.payment_event_cases",
@@ -121,6 +120,7 @@ const NAMED_ROW = new Map<string, string | null>(
     target_id: "public.eve_replay_artifacts",
     task_id: "public.missionary_tasks",
     template_id: "public.email_templates",
+    upload_id: "public.imports_migration_uploads",
     user_id: "public.profiles",
     view_id: "public.crm_table_named_views",
     worker_id: "public.missionaries",
@@ -215,14 +215,12 @@ const NAMED_ROW = new Map<string, string | null>(
     "resolve_external_identifier.source": "public.external_identifiers:source",
     "resolve_signed_in_media_access.asset_id": "approved photo",
     "staff_filtered_contributions.fund_ids": "worker fund",
-    "staff_giving_report_members.group_id": "public.donors",
     "staff_posted_contribution_rows.donation_ids": "posted donation",
     "staff_posted_lines_page.fund_id": "worker fund",
     "staff_receipt_file_projection.contribution_id": "posted donation",
     "authorize_receipt_resend.delivery_id": "receipt delivery",
     "authorize_receipt_resend.identifier": "receipt delivery:idempotency_key",
     "clear_eve_retention_hold.hold_id": "public.eve_retention_holds",
-    "crm_missionary_labels.ids": "public.missionaries",
     "decide_contribution_change_request.request_id":
       "public.contribution_correction_requests",
     "decide_follower_request.request_id": "public.follower_requests",
@@ -235,6 +233,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "archive_pdf_template.template_id": "public.pdf_templates",
     "worker_records.assignment_id": "public.missionaries",
     "admit_donor_avatar_finalize.asset_id": "donor photo",
+    "read_data_import_header.import_id": "import with a read file",
+    "read_data_import_header.upload_id": "read import file",
     "admit_own_media_finalize.asset_id": "missionary photo",
     "confirm_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
     "confirm_bank_evidence.replaces_observation_id":
@@ -392,6 +392,10 @@ const NEW_ROW_ID = new Map(
     "withdraw_workspace_resource.command_id":
       "public.workspace_resource_withdrawals:command_id",
     "start_data_import.operation_id": "public.imports_migration_imports:id",
+    "start_data_import_upload.operation_id":
+      "public.imports_migration_uploads:operation_id",
+    "request_data_import_file_read.operation_id":
+      "public.imports_migration_uploads:read_operation_id",
     "open_data_import_plan.operation_id":
       "public.imports_migration_plan_revisions:operation_id",
     "record_data_import_file.operation_id":
@@ -493,15 +497,35 @@ export function unmappedParameters(routine: Routine) {
   });
 }
 
-const today = new Date();
+const today = () => new Date().toISOString().slice(0, 10);
 
-const TODAY = today.toISOString().slice(0, 10);
+const thisYear = () => new Date().getUTCFullYear();
 
-const FIRST_OF_NEXT_MONTH = new Date(
-  Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1),
-)
-  .toISOString()
-  .slice(0, 10);
+function firstOfNextMonth() {
+  const now = new Date();
+
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+    .toISOString()
+    .slice(0, 10);
+}
+
+const DAY = 86_400_000;
+
+export function waitForOneDay(now: number, needed: number) {
+  const left = DAY - (now % DAY);
+
+  return left > needed ? 0 : left + 1000;
+}
+
+const VALUES_AT_THE_CALL = new Map<string, () => Json>(
+  Object.entries({
+    "donor_annual_activity.year": thisYear,
+    "missionary_giving_summary.month": today,
+    "pause_recurring_gift.starts_on": today,
+    "resume_recurring_gift.ends_on": today,
+    "skip_recurring_gift.date": firstOfNextMonth,
+  }),
+);
 
 const VALUES = new Map<string, Json>(
   Object.entries({
@@ -593,6 +617,8 @@ const VALUES = new Map<string, Json>(
     "confirm_bank_evidence.amount_minor": 5000,
     "confirm_bank_evidence.bank_date": "2026-02-15",
     "confirm_bank_evidence.direction": "money_in",
+    "finish_data_import_upload.file_sha256": "a".repeat(64),
+    "finish_data_import_upload.generation": "1",
     "import_bank_statement.accepts_changes": false,
     "import_bank_statement.file_byte_size": 1024,
     "import_bank_statement.left_out": [],
@@ -658,7 +684,6 @@ const VALUES = new Map<string, Json>(
     "crm_donor_giving_keys.sort": "total_given",
     "crm_donors_by_giving.after_value": "9000000000000000",
     "crm_donors_by_giving.sort": "total_given",
-    "donor_annual_activity.year": new Date().getUTCFullYear(),
     "decide_follower_request.operation": "update",
     "decide_follower_request.status": "approved",
     "invite_worker.display_name": null,
@@ -667,7 +692,6 @@ const VALUES = new Map<string, Json>(
     "invite_worker.precise_location": null,
     "invite_worker.real_country": null,
     "log_care_activity.type": "check_in",
-    "missionary_giving_summary.month": TODAY,
     "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
     "missionary_posted_lines_page.after_line": 1,
@@ -683,7 +707,6 @@ const VALUES = new Map<string, Json>(
     "parked_allocation_destinations.kind": "event_case",
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,
-    "pause_recurring_gift.starts_on": TODAY,
     "place_import_legal_hold.reason": "audit",
     "place_import_legal_hold.review_on": "2100-01-01",
     "place_import_legal_hold.scope": "import",
@@ -711,6 +734,10 @@ const VALUES = new Map<string, Json>(
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",
+    "record_data_import_upload_part.from_byte": 0,
+    "record_data_import_upload_part.received_bytes": 0,
+    "request_data_import_file_read.read_revision": 1,
+    "request_data_import_file_read.separator": ",",
     "register_imports_source_namespace.installation": "sweep",
     "register_imports_source_namespace.mode": "live",
     "register_imports_source_namespace.source_system": "sweep_system",
@@ -718,8 +745,8 @@ const VALUES = new Map<string, Json>(
     "request_contribution_change.action": "fund_correction",
     "resolve_parked_provider_work.kind": "event_case",
     "resolve_parked_provider_work.action": "adopt",
-    "resume_recurring_gift.ends_on": TODAY,
     "restrict_worker_publication.alias_is_pseudonym": false,
+    "confirm_import_addresses.action": "confirm",
     "reverse_import.action": "reverse",
     "review_profile_revision.decision": "approve",
     "save_contribution_approval_policy.mode": "separation_of_duties",
@@ -732,8 +759,6 @@ const VALUES = new Map<string, Json>(
     "search_support_tickets.queue_id": null,
     "search_support_tickets.status": null,
     "search_support_tickets.term": "subject",
-    "staff_giving_report_members.after_source": "legacy",
-    "staff_giving_report_members.currency": "usd",
     "create_eve_admin_memory_entry.source": "manual",
     "review_sealed_care_emergency.saw_take_over": false,
     "save_ministry_update.expected_draft": false,
@@ -754,7 +779,6 @@ const VALUES = new Map<string, Json>(
     "set_site_identity.name": "Sweep site",
     "set_worker_identity.security_level": null,
     "set_worker_identity.public_alias": null,
-    "skip_recurring_gift.date": FIRST_OF_NEXT_MONTH,
     "staff_contribution_list.after_value": "2100-01-01",
     "staff_contribution_list.search_pattern": "%sweep%",
     "staff_donor_intake_gifts.limit": 25,
@@ -769,6 +793,9 @@ const VALUES = new Map<string, Json>(
     "staff_worker_legacy_gifts.after_created_at": "2000-01-01",
     "staff_worker_legacy_gifts.since": "2000-01-01",
     "start_data_import.kind": "people_import",
+    "start_data_import_upload.file_type": "csv",
+    "start_data_import_upload.profile_id": "staff-import",
+    "start_data_import_upload.profile_version": "2",
     "submit_ministry_update.visibility": "public",
     "support_create_ticket.public_id": "SWEEP-1",
     "support_create_ticket.queue_id": "donor_care",
@@ -785,6 +812,12 @@ function plainValue(routine: Routine, parameter: Parameter) {
   const name = bare(parameter);
 
   const specific = `${routine.name}.${name}`;
+
+  const atTheCall = VALUES_AT_THE_CALL.get(specific);
+
+  if (atTheCall !== undefined) {
+    return atTheCall();
+  }
 
   const known = VALUES.has(specific) ? VALUES.get(specific) : VALUES.get(name);
 
@@ -858,8 +891,11 @@ export function buildCall(
       ];
     }
 
+    const specific = `${routine.name}.${bare(parameter)}`;
+
     return parameter.optional &&
-      !VALUES.has(`${routine.name}.${bare(parameter)}`)
+      !VALUES.has(specific) &&
+      !VALUES_AT_THE_CALL.has(specific)
       ? []
       : [{ parameter, value: plainValue(routine, parameter), named: false }];
   });
@@ -947,6 +983,7 @@ export function unusedEntries(routines: Routine[]) {
     ...NAMED_ROW.keys(),
     ...NEW_ROW_ID.keys(),
     ...VALUES.keys(),
+    ...VALUES_AT_THE_CALL.keys(),
     ...JSON_ARGUMENTS.keys(),
     ...CALLER_KEYS,
     ...NOT_A_ROW_ID,

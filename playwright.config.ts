@@ -53,6 +53,7 @@ const DEFAULT_PROJECT_TEST_IGNORE = Object.freeze([
   "**/n2-on-*.spec.ts",
   "**/public-release.spec.ts",
   "**/public-site-frames.spec.ts",
+  "**/cms-scope.local.spec.ts",
 ]);
 
 const DONOR_ONLY_ADDITIONAL_TEST_IGNORE = Object.freeze([

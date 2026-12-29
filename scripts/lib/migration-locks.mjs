@@ -42,6 +42,11 @@ export const LARGE_TABLES = Object.freeze({
     "one row per balance movement of every kept payout list, kept for good",
   "public.donors":
     "one row per donor in every tenant, added by giving, imports and merges",
+  "public.households": "one per household in every organization",
+  "public.household_members": "every membership, including ended intervals",
+  "public.org_profiles": "one per organization recorded in the CRM",
+  "public.org_contacts":
+    "every contact relationship, including ended intervals",
   "public.parties":
     "one row per person or organisation any record in a tenant names",
   "public.posted_gifts":
@@ -175,6 +180,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per decision about a file row of a checked import plan",
   "public.imports_migration_held_rows":
     "one row per file row that is held for review in a checked import plan",
+  "public.imports_migration_uploads":
+    "one row per file that somebody starts to send for an import",
   "public.crm_audit_events":
     "one row per change to a CRM record, kept as its history",
   "private.crm_audit_values":

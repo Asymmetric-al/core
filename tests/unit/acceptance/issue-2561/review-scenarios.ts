@@ -28,6 +28,7 @@ import {
   confirmHeader,
   MATCHES,
   readImport,
+  readWith,
   saved,
   stage,
   startCheck,
@@ -594,6 +595,78 @@ export function describeReview(
           status: { code: "checking_file" },
         });
       });
+
+      it("ends without effect when the file is read with another separator while it runs", async () => {
+        const { s, confirmed, id } = await mapped(["Fresh"]);
+        await startCheck(s, target(confirmed));
+        saved(await readWith(s, await readImport(s, id), ";"));
+
+        await expect(
+          drain(world.work, s.planJob, s.planBox),
+        ).resolves.toMatchObject([{ outcome: "stopped" }]);
+        await expect(view(s, id)).resolves.toMatchObject({
+          check: undefined,
+          plan: undefined,
+          status: { code: "checking_file" },
+        });
+      });
+
+      it.each([
+        [
+          "a read with another separator and back",
+          async (s: Stage, id: string) => {
+            for (const separator of [";", ","]) {
+              saved(await readWith(s, await readImport(s, id), separator));
+              await expect(
+                s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
+              ).resolves.toEqual(refused("changed_elsewhere"));
+              await expect(confirm(s, id)).resolves.toEqual(
+                refused("changed_elsewhere"),
+              );
+            }
+          },
+        ],
+        [
+          "a new file with the same rows",
+          async (s: Stage, id: string, content: string) => {
+            saved(await upload(s, await readImport(s, id), content));
+          },
+        ],
+      ])(
+        "brings a decision back for the same row after %s, in a new plan only",
+        async (_, replace) => {
+          const kinds = ["Mailbox", "Loose", "Fresh"] as const;
+          const { s, id } = await reviewed(kinds);
+
+          saved(
+            await s.commands.decideRow(s.caller(), oneRow(id, 2, "add_as_new")),
+          );
+          await replace(s, id, fileOf(kinds));
+
+          const columns = saved(
+            await confirmHeader(s, await readImport(s, id), 1),
+          );
+
+          const confirmed = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(columns),
+              columns: MATCHES,
+            }),
+          );
+
+          await checkRows(s, target(confirmed));
+          await expect(numbersIn(s, id, "new", 2)).resolves.toEqual([2, 4]);
+          await expect(numbersIn(s, id, "needs_decision", 2)).resolves.toEqual([
+            3,
+          ]);
+          await expect(confirm(s, id)).resolves.toEqual(
+            refused("changed_elsewhere"),
+          );
+          await expect(confirm(s, id, 2)).resolves.toEqual(
+            refused("rows_need_decision"),
+          );
+        },
+      );
 
       it.each([
         [

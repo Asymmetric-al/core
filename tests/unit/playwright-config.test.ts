@@ -13,6 +13,7 @@ describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's spe
     "**/n2-on-*.spec.ts",
     "**/public-release.spec.ts",
     "**/public-site-frames.spec.ts",
+    "**/cms-scope.local.spec.ts",
   ];
 
   const donorOnlyProjectIgnores = [

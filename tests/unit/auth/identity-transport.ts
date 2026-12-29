@@ -39,6 +39,12 @@ type Handlers = Partial<
     | "readSoleRecoveryAssignment"
     | "admitLinkRecipient"
     | "issueProtectedLink"
+    | "issueRegistrationLink"
+    | "linkNamesGivingHistory"
+    | "beginLoginConfirmation"
+    | "openLoginConfirmation"
+    | "resetUnconfirmedLogin"
+    | "reserveLoginFinish"
     | "issueAccountClaimLink"
     | "issueInvitationLink"
     | "issueAddressChange"
@@ -205,6 +211,86 @@ async function answer(name: string, body: unknown, db: Handlers) {
           lifetimeSeconds: args.p_lifetime_seconds,
         }),
       );
+    }
+
+    case "issue_registration_link": {
+      const { p_surface: _surface, ...person } = recipient;
+
+      const args = z
+        .strictObject({ ...credential, ...person, p_site_id: text })
+        .parse(body);
+
+      assert.isDefined(db.issueRegistrationLink);
+
+      return issued(
+        await db.issueRegistrationLink({
+          site: args.p_site_id,
+          recipientUserId: args.p_recipient_user_id,
+          recipientEmail: args.p_recipient_email,
+          selector: args.p_selector,
+          verifierDigest: args.p_verifier_digest,
+          sealedCredential: args.p_sealed_credential,
+          lifetimeSeconds: args.p_lifetime_seconds,
+        }),
+      );
+    }
+
+    case "link_names_giving_history": {
+      const args = z.strictObject(selector).parse(body);
+      assert.isDefined(db.linkNamesGivingHistory);
+
+      return await db.linkNamesGivingHistory(args.p_selector);
+    }
+
+    case "begin_login_confirmation": {
+      const args = z
+        .strictObject({
+          ...landing,
+          p_recipient_user_id: text,
+          p_lease_token: text,
+        })
+        .parse(body);
+
+      assert.isDefined(db.beginLoginConfirmation);
+
+      return await db.beginLoginConfirmation(
+        landingKey(args),
+        args.p_recipient_user_id,
+        args.p_lease_token,
+      );
+    }
+
+    case "open_login_confirmation": {
+      const args = landingSchema.parse(body);
+      const row = await db.openLoginConfirmation?.(landingKey(args));
+
+      if (row?.status === "busy") {
+        return row;
+      }
+
+      return row
+        ? {
+            status: "retry",
+            kind: row.kind,
+            surface: row.surface,
+            recipient_user_id: row.recipientUserId,
+            sealed_credential: row.sealed.toString("base64"),
+          }
+        : { status: "refused" };
+    }
+
+    case "reset_unconfirmed_login": {
+      const args = z.strictObject(user).parse(body);
+      assert.isDefined(db.resetUnconfirmedLogin);
+
+      return await db.resetUnconfirmedLogin(args.p_user_id);
+    }
+
+    case "reserve_login_finish": {
+      const args = z.strictObject(user).parse(body);
+      assert.isDefined(db.reserveLoginFinish);
+
+      return await db.reserveLoginFinish(args.p_user_id);
     }
 
     case "issue_account_claim_link": {
@@ -390,6 +476,12 @@ async function answer(name: string, body: unknown, db: Handlers) {
       const args = z.strictObject(opening).parse(body);
       assert.isDefined(db.openProtectedLanding);
       const row = await db.openProtectedLanding(landingKey(args), args.p_kind);
+
+      if (row.status === "busy" || row.status === "retry") {
+        throw new Error(
+          "Only open_login_confirmation returns a signup status.",
+        );
+      }
 
       if (row.status === "refused") {
         return row;

@@ -162,6 +162,116 @@ describe("Sentry collection and compatibility policy", () => {
     },
   );
 
+  it.each(["url.search", "search", "query", "query_string"])(
+    "filters %s beside a read-only signed upload address",
+    async (key) => {
+      const { scrubInviteFragmentsDeep } =
+        await import("../../../../packages/lib/monitoring/sentry-policy");
+
+      const query = "token=made-up-upload-value";
+
+      const event = Object.defineProperty({ [key]: query }, "url", {
+        value:
+          "https://project.supabase.example/storage/v1/object/upload/sign/staff-import-files/mock/file/part",
+        enumerable: true,
+      });
+
+      expect(scrubInviteFragmentsDeep(event)[key]).toBe("[Filtered]");
+      expect(scrubInviteFragmentsDeep({ [key]: query })[key]).toBe(query);
+    },
+  );
+
+  it("filters separate query fields throughout a signed upload event, span and breadcrumb", async () => {
+    const { getSentryCompatibilityOptions } =
+      await import("../../../../packages/lib/monitoring/sentry-policy");
+
+    const options = getSentryCompatibilityOptions();
+
+    const url =
+      "https://project.supabase.example/storage/v1/object/upload/sign/staff-import-files/mock/file/part";
+
+    const query = "token=made-up-upload-value";
+
+    const data = () => ({
+      "url.query": query,
+      "http.query": query,
+      query_string: query,
+    });
+
+    const seen = [
+      options.beforeSend({
+        type: undefined,
+        request: { url, query_string: query },
+        extra: data(),
+      }),
+      options.beforeBreadcrumb({
+        category: "fetch",
+        message: encodeURIComponent(url),
+        data: data(),
+      }),
+      options.beforeSendSpan({
+        span_id: "0011223344556677",
+        trace_id: "00112233445566770011223344556677",
+        start_timestamp: 1,
+        end_timestamp: 2,
+        name: url,
+        is_segment: false,
+        status: "ok",
+        attributes: data(),
+      }),
+    ];
+
+    expect(JSON.stringify(seen)).not.toContain("made-up-upload-value");
+    expect(options.dataCollection.urlQueryParams.deny).toContain("token");
+    expect(
+      options.beforeBreadcrumb({
+        category: "fetch",
+        data: { "http.query": "page=1" },
+      })?.data?.["http.query"],
+    ).toBe("page=1");
+  });
+
+  it.each(["plain", "percent-encoded"])(
+    "keeps the signed address of an upload out of a recording and a breadcrumb: %s",
+    async (form) => {
+      const { getInviteSafeReplayOptions, getSentryCompatibilityOptions } =
+        await import("../../../../packages/lib/monitoring/sentry-policy");
+
+      const address =
+        "https://project.supabase.example/storage/v1/object/upload/sign/staff-import-files/tenant-1/file-1/part-1?token=signed-token";
+
+      const written = form === "plain" ? address : encodeURIComponent(address);
+      const options = getSentryCompatibilityOptions();
+
+      const seen = JSON.stringify([
+        getInviteSafeReplayOptions().beforeAddRecordingEvent?.({
+          type: 5,
+          timestamp: 1,
+          data: {
+            tag: "performanceSpan",
+            payload: {
+              op: "resource.fetch",
+              description: written,
+              startTimestamp: 1,
+              endTimestamp: 2,
+              data: {},
+            },
+          },
+        }),
+        options.beforeBreadcrumb({
+          category: "fetch",
+          message: `PUT ${written} failed`,
+          data: { url: written, method: "PUT" },
+        }),
+      ]);
+
+      expect(seen).toContain("resource.fetch");
+      expect(seen).toContain("project.supabase.example");
+      expect(seen).toContain(" failed");
+      expect(seen).not.toMatch(/signed-token|tenant-1|file-1|part-1/);
+    },
+  );
+
   it("does not initialize application telemetry when DSNs are absent", async () => {
     vi.stubEnv("SENTRY_DSN", "");
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");

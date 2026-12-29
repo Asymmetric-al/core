@@ -44,6 +44,7 @@
     "create-agent",
     "create-verification-skill",
     "delete-comment",
+    "design-principles",
     "design-taste-frontend",
     "deslop",
     "diagnosing-bugs",
@@ -52,6 +53,7 @@
     "emil-design-eng",
     "emil-design-engineering",
     "emil-prototype",
+    "empirical-research",
     "eve",
     "figure-it-out",
     "find-animation-opportunities",
@@ -150,6 +152,7 @@
     "principle-subtract-before-you-add",
     "principle-test-behavior-not-implementation",
     "principle-type-system-discipline",
+    "project-goals",
     "prompt-audit",
     "prototype",
     "react-component-dev",
@@ -607,6 +610,9 @@
       "SKILL.md",
       "references/classifier-brief.md"
     ],
+    "design-principles": [
+      "SKILL.md"
+    ],
     "design-taste-frontend": [
       "README.md",
       "SKILL.md",
@@ -697,6 +703,9 @@
       "agents/openai.yaml",
       "references/LICENSE.md",
       "references/upstream.md"
+    ],
+    "empirical-research": [
+      "SKILL.md"
     ],
     "eve": [
       "SKILL.md",
@@ -1441,6 +1450,9 @@
       "SKILL.md",
       "agents/openai.yaml",
       "references/upstream.md"
+    ],
+    "project-goals": [
+      "SKILL.md"
     ],
     "prompt-audit": [
       "SKILL.md",

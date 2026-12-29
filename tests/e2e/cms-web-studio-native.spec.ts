@@ -1,3 +1,5 @@
+import { existingPageText } from "../fixtures/existing-page-text";
+import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { ConsoleMessage, Locator, Page } from "@playwright/test";
 import { Client } from "pg";
@@ -300,6 +302,385 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await page.request.post(`${adminBaseURL}/api/auth/signout`, {
         headers: { Origin: new URL(adminBaseURL).origin },
       });
+    }
+  });
+
+  async function readBody(page: Page, id: string | number) {
+    const read = await page.request.get(
+      `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+      { headers: NO_IDLE_CONNECTION },
+    );
+
+    return draftPageSchema.parse(await read.json()).content;
+  }
+
+  test("staff can still edit an existing page with a picture, a separator, a checklist and an automatic link", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `Existing text ${Date.now()}`,
+    );
+
+    const api = `${adminBaseURL}/web-studio/api`;
+
+    try {
+      const response = await page.request.get(`${api}/media?limit=1&depth=0`, {
+        headers: NO_IDLE_CONNECTION,
+      });
+
+      const [picture] = z
+        .tuple([z.object({ id: z.string() })])
+        .parse(docsListSchema.parse(await response.json()).docs);
+
+      const saved = await page.request.patch(
+        `${api}/pages/${id}?draft=true&depth=0`,
+        {
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
+          data: { content: existingPageText(picture.id) },
+        },
+      );
+
+      expect(saved.ok()).toBe(true);
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      const editor = page.getByRole("textbox", { name: "Body text" });
+      await expect(
+        editor.getByRole("heading", { name: "Library news", level: 1 }),
+      ).toHaveCSS("text-align", "center");
+      await expect(editor.getByText("Library news")).toHaveCSS(
+        "text-decoration-line",
+        "underline",
+      );
+      await expect(editor.locator("hr")).toHaveCount(1);
+      await expect(editor.getByText("Books delivered")).toBeVisible();
+      await expect(
+        editor.getByRole("link", { name: "https://library.example.org" }),
+      ).toBeVisible();
+      await editor.getByText("welcomes readers.", { exact: false }).click();
+      await editor.press("End");
+      await page.keyboard.type(" Come visit.");
+
+      await expect
+        .poll(async () => JSON.stringify(await readBody(page, id)), {
+          timeout: 30_000,
+        })
+        .toContain("Come visit.");
+      await page.reload();
+      await expect(editor).toContainText("Come visit.");
+
+      const { root } = await readBody(page, id);
+      expect(root.children).toMatchObject([
+        { tag: "h1", format: "center", children: [{ format: 8 }] },
+        { type: "relationship", relationTo: "media", value: picture.id },
+        { type: "horizontalrule" },
+        { listType: "check", children: [{ checked: true }] },
+        {
+          children: [
+            { type: "autolink" },
+            { text: " welcomes readers. Come visit." },
+          ],
+        },
+      ]);
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
+  test("staff add a typed video within text and reopen the same private preview", async ({
+    page,
+  }, info) => {
+    test.setTimeout(180_000);
+
+    async function capture(view: string, label: Locator) {
+      for (const width of [390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 1000 });
+
+        await label.scrollIntoViewIfNeeded();
+        expect((await label.boundingBox())?.width).toBeGreaterThan(100);
+
+        await page.screenshot({
+          path: info.outputPath(`video-${view}-${width}.png`),
+        });
+      }
+    }
+
+    const contacts: string[] = [];
+
+    await page
+      .context()
+      .route(
+        /^https?:\/\/(?:[a-z0-9.-]+\.)?(?:youtube(?:-nocookie)?\.com|youtu\.be|ytimg\.com|googlevideo\.com|vimeo\.com|vimeocdn\.com)\//i,
+        async (route) => {
+          contacts.push(route.request().url());
+          await route.abort();
+        },
+      );
+
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `Library report ${Date.now()}`,
+    );
+
+    try {
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      const body = page.getByRole("group", { name: "Body text" });
+      const editor = body.getByRole("textbox", { name: "Body text" });
+      await editor.click();
+      await page.keyboard.type("Neighbours open a new library.");
+      await page.keyboard.press("Enter");
+
+      const dialog = page.getByRole("dialog", { name: "Add video" });
+      const input = dialog.getByRole("textbox", { name: "Video link" });
+      const title = dialog.getByRole("textbox", { name: "Video title" });
+      const start = dialog.getByRole("spinbutton");
+
+      const choice = dialog.getByRole("radio", {
+        name: "The video has captions",
+      });
+
+      await body.getByRole("button", { name: "Add video" }).press("Enter");
+      await expect(input).toHaveValue("");
+      await input.fill("https://example.org");
+      await start.fill("1.5");
+      await start.press("Enter");
+      await expect(input).toBeFocused();
+      await expect(input).toHaveAccessibleDescription(/YouTube or Vimeo/);
+      await expect(title).toHaveAccessibleDescription(/title/i);
+      await expect(start).toHaveAccessibleDescription(/whole number/i);
+      const group = dialog.getByRole("radiogroup");
+      await expect(group).toHaveAccessibleDescription(/captions/i);
+
+      for (const field of [input, title, start, group]) {
+        await expect(field).toHaveAttribute("aria-invalid", "true");
+      }
+
+      await capture("error", input);
+
+      await input.fill("https://youtu.be/Qx9_rBdf-H0?t=1m23s&si=share");
+      await title.fill("Before our visit");
+      await start.clear();
+      await title.press("Enter");
+      await expect(choice).toBeFocused();
+      await choice.press("Space");
+      await title.press("Enter");
+      await expect(dialog).toHaveCount(0);
+      await body.getByRole("button", { name: "Edit video" }).press("Enter");
+      const edit = page.getByRole("dialog", { name: "Edit video" });
+      const editTitle = edit.getByRole("textbox", { name: "Video title" });
+      await expect(editTitle).toHaveValue("Before our visit");
+      await expect(edit.getByRole("spinbutton")).toHaveValue("83");
+      await expect(
+        edit.getByRole("radio", { name: "The video has captions" }),
+      ).toBeChecked();
+      await editTitle.fill("A library visit");
+      await editTitle.press("Enter");
+      await expect(
+        body.getByText("A library visit", { exact: true }),
+      ).toBeVisible();
+      await expect(body.getByText("Before our visit")).toHaveCount(0);
+
+      await expect
+        .poll(async () => JSON.stringify(await readBody(page, id)), {
+          timeout: 30_000,
+        })
+        .toContain("A library visit");
+      const saved = JSON.stringify(await readBody(page, id));
+      expect(saved).toContain("Qx9_rBdf-H0");
+      expect(saved).not.toMatch(/youtu\.be|si=share/);
+      await page.reload();
+      const label = body.getByText("A library visit", { exact: true });
+      await expect(label).toBeVisible();
+      await expect(
+        body.getByText("Neighbours open a new library."),
+      ).toBeVisible();
+
+      await capture("editor", label);
+
+      const scan = await new AxeBuilder({ page })
+        .include('[role="group"]:has([data-page-video])')
+        .withTags(["wcag2a", "wcag2aa"])
+        .analyze();
+
+      expect(
+        scan.violations.filter(
+          (v) => v.impact === "critical" || v.impact === "serious",
+        ),
+      ).toEqual([]);
+      await page.goto(`${adminBaseURL}/web-studio/preview/pages/${id}`);
+      const play = page.getByRole("button", { name: /Play video/ });
+      await expect(play).toBeDisabled();
+      await play.focus();
+      await expect(play).toBeFocused();
+      await play.press("Enter");
+      await expect(
+        page.getByText(
+          "Plays from YouTube: https://www.youtube.com/watch?v=Qx9_rBdf-H0&t=83s",
+        ),
+      ).toBeVisible();
+      await expect(
+        page.locator("article iframe, article a[href*=youtube]"),
+      ).toHaveCount(0);
+
+      await capture("preview", page.getByRole("article"));
+
+      expect(contacts).toEqual([]);
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      const change = body.getByRole("button", { name: "Edit video" });
+      const link = edit.getByRole("textbox", { name: "Video link" });
+      const seconds = edit.getByRole("spinbutton");
+      await change.press("Enter");
+      await expect(link).toHaveValue(
+        "https://www.youtube.com/watch?v=Qx9_rBdf-H0",
+      );
+      await seconds.clear();
+      await seconds.press("Enter");
+      await change.press("Enter");
+      await expect(seconds).toHaveValue("");
+      await link.fill("https://youtu.be/Qx9_rBdf-H0?t=45");
+      await link.press("Enter");
+      await change.press("Enter");
+      await expect(seconds).toHaveValue("45");
+      await page.keyboard.press("Escape");
+      await body.getByRole("button", { name: "Remove video" }).press("Enter");
+      await expect(editor).toBeFocused();
+      await expect(label).toHaveCount(0);
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
+  test("staff add, move and undo removal of Cards without losing a nested link", async ({
+    page,
+  }, info) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `Project news ${Date.now()}`,
+    );
+
+    const savedQuestions = {
+      blockType: "faq",
+      items: [{ question: "Can I help?", answer: "Yes, please get in touch." }],
+    };
+
+    const savedCards = {
+      blockType: "cards",
+      items: [{ title: "Reading together", buttonHref: "/about" }],
+    };
+
+    const savedLayout = (
+      layout: (typeof savedQuestions | typeof savedCards)[],
+    ) =>
+      expect
+        .poll(
+          async () => {
+            const response = await page.request.get(
+              `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+              { headers: NO_IDLE_CONNECTION },
+            );
+
+            return z
+              .object({
+                layout: z.array(z.record(z.string(), z.unknown())).nullish(),
+              })
+              .parse(await response.json());
+          },
+          { timeout: 30_000 },
+        )
+        .toMatchObject({ layout });
+
+    try {
+      await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+      const add = page.getByRole("button", { name: /add layout section/i });
+      await add.click();
+      await page.getByRole("button", { name: "FAQ", exact: true }).click();
+      await page.getByRole("button", { name: "Insert", exact: true }).click();
+      await page.getByRole("button", { name: /add item/i }).click();
+      await page
+        .getByRole("textbox", { name: /^Question/ })
+        .fill("Can I help?");
+      await page
+        .getByRole("textbox", { name: /^Answer/ })
+        .fill("Yes, please get in touch.");
+      await savedLayout([savedQuestions]);
+      await add.click();
+      await page.getByRole("button", { name: "Cards", exact: true }).click();
+      await page.getByRole("button", { name: "Insert", exact: true }).click();
+      await page.getByRole("button", { name: /^Add card$/i }).click();
+      const layout = page.locator("#field-layout");
+      await layout
+        .getByRole("textbox", { name: /^Title/ })
+        .fill("Reading together");
+      await layout
+        .getByRole("textbox", { name: /^Text/ })
+        .fill("Help a child learn to read.");
+      await layout
+        .getByRole("textbox", { name: /^Link label/ })
+        .fill("Learn more");
+      await layout
+        .getByRole("textbox", { name: /^Link address/ })
+        .fill("/about");
+
+      const actions = (index: number) =>
+        page
+          .locator(`#layout-row-${index}`)
+          .getByRole("button", { name: /more options/i })
+          .first();
+
+      await savedLayout([savedQuestions, savedCards]);
+      await actions(1).press("Enter");
+      await page.getByRole("menuitem", { name: "Move Up" }).press("Enter");
+      await expect(
+        page.locator("#layout-row-0").getByRole("textbox", { name: /^Title/ }),
+      ).toHaveValue("Reading together");
+      await actions(0).press("Enter");
+      await page.getByRole("menuitem", { name: "Remove" }).press("Enter");
+      await expect(
+        layout.getByRole("textbox", { name: /^Link address/ }),
+      ).toHaveCount(0);
+      const undo = page.getByRole("button", { name: "Undo removal" });
+      await expect(undo).toBeFocused();
+      await expect(undo).toHaveAccessibleDescription("Section removed.");
+      await undo.press("Enter");
+      const address = layout.getByRole("textbox", { name: /^Link address/ });
+      await expect(address).toHaveValue("/about");
+      await savedLayout([savedCards, savedQuestions]);
+      await page.reload();
+      await expect(address).toHaveValue("/about");
+
+      for (const width of [390, 820, 1440]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await address.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: info.outputPath(`cards-editor-${width}.png`),
+        });
+      }
+
+      const scan = await new AxeBuilder({ page })
+        .include("#field-layout")
+        .withTags(["wcag2a", "wcag2aa"])
+        .analyze();
+
+      expect(
+        scan.violations.filter(
+          (v) => v.impact === "critical" || v.impact === "serious",
+        ),
+      ).toEqual([]);
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
     }
   });
 
