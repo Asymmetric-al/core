@@ -427,7 +427,7 @@ describe("useWorkerFeedPageView initial loads", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("keeps last-good posts and records feedError when a refetch fails", async () => {
+  it("clears stale posts and records feedError when a refetch fails (REQ28-Q08)", async () => {
     const publishedPost = {
       id: "post-1",
       content: "Hello partners",
@@ -457,7 +457,7 @@ describe("useWorkerFeedPageView initial loads", () => {
       await result.current.reloadPosts();
     });
 
-    expect(result.current.posts).toEqual([publishedPost]);
+    expect(result.current.posts).toEqual([]);
     expect(result.current.feedError).toBe("Couldn’t load published updates");
     expect(toast.error).toHaveBeenCalledWith("Could not load feed", {
       id: "worker-feed-load-error",
@@ -4044,6 +4044,81 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           view.result.current.posts.find((post) => post.id === "draft-1")
             ?.status,
         ).toBe("published");
+      });
+
+      it("clears stale published posts and follow requests when a reload fails while preserving typed composer text (REQ28-Q08)", async () => {
+        let failReads = false;
+
+        fetchMock.mockImplementation(async (url) => {
+          if (failReads) {
+            return jsonResponse(503, { error: "Unavailable" });
+          }
+
+          if (url.startsWith("/api/posts?status=published")) {
+            return jsonResponse(200, {
+              posts: [
+                {
+                  id: "pub-1",
+                  title: "Field note",
+                  content: "<p>Published body</p>",
+                  status: "published",
+                  visibility: "public",
+                  post_type: "ministry_update",
+                  created_at: "2026-11-01T10:00:00.000Z",
+                },
+              ],
+            });
+          }
+
+          if (url.startsWith("/api/posts?status=draft")) {
+            return jsonResponse(200, { posts: [] });
+          }
+
+          if (url.startsWith("/api/follower-requests")) {
+            return jsonResponse(200, {
+              requests: [
+                {
+                  id: "req-1",
+                  donor_id: "donor-1",
+                  name: "Logan Rivera",
+                  avatar_url: null,
+                  is_donor: true,
+                  access_level: "public",
+                  status: "pending",
+                  created_at: "2026-11-02T12:00:00.000Z",
+                },
+              ],
+            });
+          }
+
+          unexpected.push(url);
+
+          return jsonResponse(404, { error: "Unexpected" });
+        });
+
+        const { result } = renderHook(() => useWorkerFeedPageView());
+        await waitFor(() => expect(result.current.posts).toHaveLength(1));
+        await waitFor(() =>
+          expect(result.current.pendingRequests).toHaveLength(1),
+        );
+
+        act(() => {
+          result.current.setPostContent("<p>Unfinished update draft</p>");
+        });
+
+        failReads = true;
+        await act(async () => {
+          await result.current.reloadPosts();
+          await result.current.reloadRequests();
+        });
+
+        expect(result.current.posts).toEqual([]);
+        expect(result.current.feedError).not.toBeNull();
+        expect(result.current.pendingRequests).toEqual([]);
+        expect(result.current.requestsError).toBe(true);
+        expect(result.current.postContent).toBe(
+          "<p>Unfinished update draft</p>",
+        );
       });
     });
   });

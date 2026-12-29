@@ -318,6 +318,7 @@ export function usePendingFollowRequestCount({
   enabled = true,
 }: { enabled?: boolean } = {}) {
   return useQuery({
+    ...useListLoadOptions(PENDING_FOLLOW_REQUESTS_QUERY_KEY),
     enabled,
     queryKey: PENDING_FOLLOW_REQUESTS_QUERY_KEY,
     queryFn: async () => {

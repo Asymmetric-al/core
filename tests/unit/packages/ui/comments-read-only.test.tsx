@@ -5,7 +5,13 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CommentsDialog } from "../../../../packages/ui/components/ministry-update/comments-dialog";
@@ -21,12 +27,16 @@ function transport(comments: unknown[] = []): EngagementTransport {
   };
 }
 
-function show(t: EngagementTransport, canComment: boolean) {
+function show(
+  t: EngagementTransport,
+  canComment: boolean,
+  retainOnRefreshFailure?: boolean,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <CommentsDialog
         updateId="update-1"
@@ -34,9 +44,12 @@ function show(t: EngagementTransport, canComment: boolean) {
         open
         onOpenChange={vi.fn<() => void>()}
         canComment={canComment}
+        retainOnRefreshFailure={retainOnRefreshFailure}
       />
     </QueryClientProvider>,
   );
+
+  return { client, view };
 }
 
 describe("comments that can only be read", () => {
@@ -68,5 +81,55 @@ describe("comments that can only be read", () => {
     show(transport(), false);
     await expect(screen.findByText("No comments yet.")).resolves.toBeTruthy();
     expect(screen.queryByText(/Be the first/)).toBeNull();
+  });
+
+  it("replaces stale comments with Try again when refresh fails and retainOnRefreshFailure is false (REQ28-Q08)", async () => {
+    const initial = [
+      {
+        id: "c1",
+        content: "Praying for the new classroom",
+        created_at: "2026-11-01T10:00:00.000Z",
+        user: {
+          id: "p1",
+          first_name: "Avery",
+          last_name: "Lopez",
+          avatar_url: null,
+        },
+      },
+    ];
+
+    const listComments = vi
+      .fn<EngagementTransport["listComments"]>()
+      .mockResolvedValueOnce(initial)
+      .mockRejectedValueOnce(new TypeError("Offline"))
+      .mockResolvedValueOnce([]);
+
+    const { client } = show(
+      {
+        listComments,
+        addComment: vi.fn(),
+        setReaction: vi.fn().mockResolvedValue({ applied: true }),
+      },
+      false,
+      false,
+    );
+
+    await screen.findByText("Praying for the new classroom");
+    expect(screen.getByText("Avery Lopez")).toBeTruthy();
+
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: ["ministry-update-comments", "update-1"],
+      });
+    });
+
+    await screen.findByText("Couldn't load comments. Please try again.");
+    expect(screen.queryByText("Praying for the new classroom")).toBeNull();
+    expect(screen.queryByText("Avery Lopez")).toBeNull();
+    expect(screen.queryByText(/last loaded comments/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("No comments yet.");
+    expect(screen.queryByText("Avery Lopez")).toBeNull();
   });
 });

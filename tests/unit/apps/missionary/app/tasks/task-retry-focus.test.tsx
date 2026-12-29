@@ -163,50 +163,42 @@ test("Refresh tasks joins a pending read so a refusal clears loaded tasks", asyn
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-test("keeps the loaded tasks on a transient 500 refresh and shows the retained notice with a working Retry", async () => {
-  let viewCalls = 0;
-
+test("replaces loaded tasks with Try again on a transient 500 refresh and keeps focus across retries (REQ28-Q08)", async () => {
   const pending = Promise.withResolvers<TaskAnswer>();
-
-  const answers = [
-    taskList([task]),
-    failure("Server error"),
-    pending.promise,
-    taskList([task]),
-  ];
-
-  serveTasks(() => {
-    const answer = answers[viewCalls] ?? taskList([task]);
-    viewCalls += 1;
-
-    return answer;
-  });
+  let answer: TaskAnswer | Promise<TaskAnswer> = taskList([task]);
+  const read = vi.fn(() => answer);
+  serveTasks(read);
 
   const { getQueryClient } = await import("@asym/database/providers");
 
   await renderLoaded(<TasksPage />);
   await screen.findByText("Call partner");
 
+  const search = screen.getByPlaceholderText<HTMLInputElement>("Search tasks…");
+
+  fireEvent.change(search, { target: { value: "partner" } });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+
+  answer = failure("Server error");
+
   await act(async () => {
     await getQueryClient().refetchQueries({
       queryKey: ["missionary", "tasks"],
+      type: "active",
     });
   });
 
-  await waitFor(() =>
-    expect(
-      screen.getByText(
-        "These are your last loaded tasks. They may be out of date.",
-      ),
-    ).toBeTruthy(),
-  );
+  await screen.findByText("We couldn’t load your tasks");
+  expect(screen.queryByText("Call partner")).toBeNull();
+  expect(screen.queryByText(/last loaded tasks/)).toBeNull();
+  expect(search.value).toBe("partner");
 
-  expect(screen.getByText("Call partner")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-  const retry = screen.getByRole("button", { name: "Retry" });
+  answer = pending.promise;
+  const beforeRetry = read.mock.calls.length;
+  const retry = screen.getByRole("button", { name: "Try again" });
   retry.focus();
   fireEvent.click(retry);
-  await waitFor(() => expect(viewCalls).toBe(3));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(beforeRetry + 1));
   expect(retry.isConnected).toBe(true);
   expect(document.activeElement).toBe(retry);
   expect(retry.getAttribute("aria-disabled")).toBe("true");
@@ -215,9 +207,12 @@ test("keeps the loaded tasks on a transient 500 refresh and shows the retained n
     expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
   );
   expect(document.activeElement).toBe(retry);
-  expect(screen.getByText("Call partner")).toBeTruthy();
+  expect(screen.queryByText("Call partner")).toBeNull();
+  answer = taskList([task]);
   fireEvent.click(retry);
-  await waitFor(() => expect(retry.isConnected).toBe(false));
+  await screen.findByText("Call partner");
+  expect(retry.isConnected).toBe(false);
+  expect(search.value).toBe("partner");
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { level: 1, name: "Tasks" }),
   );
@@ -244,7 +239,7 @@ test("keeps the loaded empty board during the first manual refresh", async () =>
   expect(screen.queryByText("No tasks yet")).toBeNull();
 });
 
-async function staleEmptyBoard() {
+async function failedEmptyBoard() {
   const pending = Promise.withResolvers<TaskAnswer>();
 
   const read = vi
@@ -256,46 +251,46 @@ async function staleEmptyBoard() {
   serveTasks(read);
   const { getQueryClient } = await import("@asym/database/providers");
   await renderLoaded(<TasksPage />);
-  const empty = await screen.findByRole("heading", { name: "No tasks yet" });
+  await screen.findByRole("heading", { name: "No tasks yet" });
   const client = getQueryClient();
   await act(() =>
     client.refetchQueries({ queryKey: ["missionary", "tasks", "view"] }),
   );
-  const retry = await screen.findByRole("button", { name: "Retry" });
-  expect(screen.getByRole("heading", { name: "No tasks yet" })).toBe(empty);
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByRole("heading", { name: "No tasks yet" })).toBeNull();
 
-  return { client, empty, pending, read, retry };
+  return { client, pending, read, retry };
 }
 
-test("keeps an empty board visible while Retry reloads the last task view after a 500", async () => {
-  const { empty, pending, read, retry } = await staleEmptyBoard();
+test("keeps Try again mounted while reloading an empty task board after a 500 (REQ28-Q08)", async () => {
+  const { pending, read, retry } = await failedEmptyBoard();
   retry.focus();
   fireEvent.click(retry);
   await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
   expect(retry.getAttribute("aria-disabled")).toBe("true");
-  expect(screen.getByText(/last loaded tasks/)).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "No tasks yet" })).toBe(empty);
+  expect(screen.queryByText(/last loaded tasks/)).toBeNull();
+  expect(screen.queryByRole("heading", { name: "No tasks yet" })).toBeNull();
   await act(async () => pending.resolve(taskList([task])));
   await screen.findByText("Call partner");
   expect(screen.queryByText("No tasks yet")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 test("stale counts cannot make a list that has never loaded look empty", async () => {
-  const { client, pending, read } = await staleEmptyBoard();
+  const { client, pending, read } = await failedEmptyBoard();
   await act(() =>
     client.refetchQueries({ queryKey: ["missionary", "tasks", "counts"] }),
   );
   fireEvent.click(screen.getByRole("button", { name: "List view" }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
-  expect(screen.getByText(/last loaded tasks/)).toBeTruthy();
+  expect(screen.queryByText(/last loaded tasks/)).toBeNull();
   expect(screen.queryByText("No tasks yet")).toBeNull();
   expect(screen.queryByText("All caught up")).toBeNull();
   await act(async () => pending.resolve(taskList([task])));
   await screen.findByText("Call partner");
 });
 
-test("the donor panel marks stale tasks, keeps them while retrying and returns to Add task", async () => {
+test("the donor panel replaces stale tasks with Try again on a 500 refresh and returns focus to Add task (REQ28-Q08)", async () => {
   const donorTask = { ...task, donor_id: "donor-1" };
   const fresh = taskList([donorTask]);
   const pending = Promise.withResolvers<TaskAnswer>();
@@ -310,14 +305,15 @@ test("the donor panel marks stale tasks, keeps them while retrying and returns t
       queryKey: ["missionary", "tasks"],
     });
   });
-  const retry = await screen.findByRole("button", { name: "Retry" });
-  expect(screen.getByText("Call partner")).toBeTruthy();
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByText("Call partner")).toBeNull();
+  expect(screen.queryByText(/last loaded tasks/)).toBeNull();
   answer = pending.promise;
   retry.focus();
   fireEvent.click(retry);
   await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
   expect(document.activeElement).toBe(retry);
-  expect(screen.getByText("Call partner")).toBeTruthy();
+  expect(screen.queryByText("Call partner")).toBeNull();
   await act(async () => pending.resolve(fresh));
   await waitFor(() => expect(retry.isConnected).toBe(false));
   expect(screen.getByText("Call partner")).toBeTruthy();
@@ -338,7 +334,7 @@ function completions(count: number) {
   }));
 }
 
-test("keeps older completions visible when their retry finishes before open tasks", async () => {
+test("hides stale completions on a 503 continuation refresh and restores all loaded pages once both retries finish (REQ28-Q08)", async () => {
   const rows = [{ ...task, donor_id: "donor-1" }, ...completions(55)];
   const pending = Promise.withResolvers<TaskAnswer>();
   let open: TaskAnswer | Promise<TaskAnswer> = rows;
@@ -360,8 +356,9 @@ test("keeps older completions visible when their retry finishes before open task
   await screen.findByText("Completion 55");
   older = Response.json({ error: "Busy" }, { status: 503 });
   await act(() => client.refetchQueries({ queryKey: views }));
-  const retry = await screen.findByRole("button", { name: "Retry" });
-  expect(screen.getByText("Completion 55")).toBeTruthy();
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByText("Completion 55")).toBeNull();
+  expect(screen.queryByText("Call partner")).toBeNull();
   older = rows;
   open = pending.promise;
   fireEvent.click(retry);
@@ -378,11 +375,12 @@ test("keeps older completions visible when their retry finishes before open task
   });
 
   expect(retry.getAttribute("aria-disabled")).toBe("true");
-  expect.soft(screen.queryByText("Completion 55")).toBeTruthy();
-  expect.soft(screen.queryByText("Call partner")).toBeTruthy();
+  expect(screen.queryByText("Completion 55")).toBeNull();
+  expect(screen.queryByText("Call partner")).toBeNull();
   await act(async () => pending.resolve(rows));
   await waitFor(() => expect(retry.isConnected).toBe(false));
   expect(screen.getByText("Completion 55")).toBeTruthy();
+  expect(screen.getByText("Call partner")).toBeTruthy();
 });
 
 test.each([403, 404, 410])(
@@ -559,11 +557,11 @@ test("reopening a stale completed row sends its own version instead of a newer a
   await screen.findByText("Completion 6");
 
   rows = [...initial.slice(0, 5), moved, ...initial.slice(6)];
-  failContinuation = true;
   await act(() =>
-    client.refetchQueries({ queryKey: ["missionary", "tasks", "view"] }),
+    client.refetchQueries({
+      queryKey: ["missionary", "tasks", "view", { view: "open" }],
+    }),
   );
-  await screen.findByRole("button", { name: "Retry" });
 
   const staleCompletedCheckbox = screen.getByRole("checkbox", {
     name: "Mark Completion 6 complete",
@@ -595,4 +593,11 @@ test("reopening a stale completed row sends its own version instead of a newer a
       checked: false,
     }),
   ).toBeTruthy();
+
+  failContinuation = true;
+  await act(() =>
+    client.refetchQueries({ queryKey: ["missionary", "tasks", "view"] }),
+  );
+  await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByText("Completion 6")).toBeNull();
 });

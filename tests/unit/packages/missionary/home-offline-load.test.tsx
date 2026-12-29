@@ -192,3 +192,41 @@ test("keeps Try again busy while the retry waits offline, then lands on the page
     expect(button.isConnected).toBe(false);
   });
 });
+
+test("hides loaded Home data when a refresh waits for a lost connection, then recovers online (REQ28-Q08)", async () => {
+  const state = { failing: false };
+  serve(state);
+  render(home());
+  await screen.findByRole("heading", {
+    level: 1,
+    name: "Welcome back, Jordan",
+  });
+
+  setOnline(false);
+  act(() => {
+    getQueryClient()
+      .invalidateQueries({ queryKey: ["missionary", "portal"] })
+      .catch(() => undefined);
+  });
+  await settle();
+
+  expect(screen.getByText("We couldn’t load your home page.")).toBeTruthy();
+  expect(screen.queryByText("Welcome back, Jordan")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Monthly support" })).toBeNull();
+
+  const retry = screen.getByRole("button", { name: "Try again" });
+  retry.focus();
+  fireEvent.click(retry);
+  await settle();
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+
+  setOnline(true);
+  await waitFor(() => {
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Welcome back, Jordan" }),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { level: 1, name: "Welcome back, Jordan" }),
+    );
+  });
+});

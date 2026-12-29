@@ -99,15 +99,15 @@ describe("PublishedFeedPane", () => {
     expect(screen.queryByText(loadError)).toBeNull();
   });
 
-  it("keeps last-good posts visible when a later refresh fails", () => {
+  it("replaces last-good posts with the load error when a later refresh fails (REQ28-Q08)", () => {
     render(
       <PublishedFeedPane feedError={loadError} hasPosts isLoading={false}>
         <div>Hello partners</div>
       </PublishedFeedPane>,
     );
 
-    expect(screen.getByText("Hello partners")).toBeTruthy();
+    expect(screen.queryByText("Hello partners")).toBeNull();
     expect(screen.queryByText(/no published updates/i)).toBeNull();
-    expect(screen.queryByText(loadError)).toBeNull();
+    expect(within(screen.getByRole("alert")).getByText(loadError)).toBeTruthy();
   });
 });

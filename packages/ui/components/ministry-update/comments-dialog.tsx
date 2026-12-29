@@ -47,6 +47,7 @@ export interface CommentsDialogProps {
    * read-only, with no composer that could look like it posted.
    */
   canComment?: boolean;
+  retainOnRefreshFailure?: boolean;
   onCommentAdded?: () => void;
 }
 
@@ -131,6 +132,7 @@ export function CommentsDialog({
   onOpenChange,
   onCommentAdded,
   canComment = true,
+  retainOnRefreshFailure = true,
 }: CommentsDialogProps): React.JSX.Element {
   const [content, setContent] = React.useState("");
   const titleRef = React.useRef<HTMLHeadingElement>(null);
@@ -152,7 +154,15 @@ export function CommentsDialog({
     setRefused(false);
   }
 
-  const { data, error, isPending, isFetching, isSuccess, refetch } = useQuery({
+  const {
+    data,
+    error,
+    fetchStatus,
+    isPending,
+    isFetching,
+    isSuccess,
+    refetch,
+  } = useQuery({
     ...useListLoadOptions(queryKey),
     queryKey,
     queryFn: async ({ signal }) => {
@@ -176,19 +186,26 @@ export function CommentsDialog({
     staleTime: 30_000,
   });
 
-  if (refused && isSuccess) {
+  const pausedRefresh =
+    !retainOnRefreshFailure && data !== undefined && fetchStatus === "paused";
+
+  const effectiveError =
+    error ?? (pausedRefresh ? new Error("Comments refresh paused") : null);
+
+  if (refused && isSuccess && !pausedRefresh && !isFetching) {
     setRefused(false);
   }
 
-  const comments = refused ? [] : (data ?? []);
-
-  const commentsFailure = readLoadFailure(error, {
-    hasRows: data !== undefined && !refused,
+  const commentsFailure = readLoadFailure(effectiveError, {
+    hasRows: retainOnRefreshFailure && data !== undefined && !refused,
   });
 
   if (!refused && commentsFailure.blocking !== null) {
     setRefused(true);
   }
+
+  const comments =
+    refused || commentsFailure.blocking !== null ? [] : (data ?? []);
 
   const isError = commentsFailure.blocking !== null;
 
@@ -323,7 +340,7 @@ export function CommentsDialog({
 
   let commentsBody: React.ReactNode;
 
-  if (isPending) {
+  if (isPending || (refused && isFetching && !isError)) {
     commentsBody = (
       <div className="flex justify-center py-8">
         <Spinner />
@@ -342,7 +359,7 @@ export function CommentsDialog({
           focusableWhenDisabled
           onClick={() => {
             retrying.current = true;
-            runDetached(refetch());
+            runDetached(refetch({ cancelRefetch: false }));
           }}
         >
           Try again

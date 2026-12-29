@@ -97,14 +97,17 @@ const refusedStatus = z.looseObject({ status: z.literal(403) });
 function countsState({
   data,
   error,
+  fetchStatus,
   isError,
   isFetching,
 }: ReturnType<typeof useMissionaryTaskCounts>): TaskCountsState {
-  if (!isError) {
+  const pausedRefresh = data !== undefined && fetchStatus === "paused";
+
+  if (!isError && !pausedRefresh) {
     return data ?? "loading";
   }
 
-  if (isFetching) {
+  if (isFetching && fetchStatus !== "paused") {
     return "loading";
   }
 
@@ -836,46 +839,48 @@ function useTaskSource(
 
   const loading = authLoading || (reading && !refusalStands);
 
+  const mainPaused = main.data !== undefined && main.fetchStatus === "paused";
+
+  const secondPaused =
+    also !== null &&
+    second.data !== undefined &&
+    second.fetchStatus === "paused";
+
   const mainFailure = readLoadFailure(
-    main.error ?? main.data?.refreshError ?? null,
+    main.error ??
+      main.data?.refreshError ??
+      (mainPaused ? new Error("Could not refresh tasks.") : null),
     {
-      hasRows: main.data !== undefined,
+      hasRows: false,
     },
   );
 
   const secondFailure =
     also === null
       ? { blocking: null, retained: null }
-      : readLoadFailure(second.error ?? second.data?.refreshError ?? null, {
-          hasRows: second.data !== undefined,
-        });
+      : readLoadFailure(
+          second.error ??
+            second.data?.refreshError ??
+            (secondPaused ? new Error("Could not refresh tasks.") : null),
+          {
+            hasRows: false,
+          },
+        );
 
   const blockingFailure = mainFailure.blocking ?? secondFailure.blocking;
 
-  const countsFailure = readLoadFailure(totals.error ?? null, {
-    hasRows: totals.data !== undefined,
-  });
-
-  const retainedFailure =
-    mainFailure.retained ?? secondFailure.retained ?? countsFailure.retained;
-
   return {
-    view: main.data,
-    secondView: second.data,
-    changing: main.isPlaceholderData,
-    counts:
-      countsFailure.retained && totals.data ? totals.data : countsState(totals),
+    view: blockingFailure ? undefined : main.data,
+    secondView: blockingFailure ? undefined : second.data,
+    changing: !blockingFailure && main.isPlaceholderData,
+    counts: countsState(totals),
     loading,
-    refreshPending:
-      loading || (countsFailure.retained !== null && totals.isFetching),
+    refreshPending: loading,
     accessRefused:
       readRefusalKind(mainFailure.blocking) !== null ||
       readRefusalKind(secondFailure.blocking) !== null,
     error: loading ? null : (blockingFailure?.message ?? null),
-    refreshError:
-      blockingFailure || refusalStands || !signedIn
-        ? null
-        : (retainedFailure?.message ?? null),
+    refreshError: null,
     notSetUp: refusalStands,
     unavailable: !authLoading && !signedIn,
     sessionPending: authLoading,

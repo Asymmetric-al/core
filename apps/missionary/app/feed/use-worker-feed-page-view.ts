@@ -747,12 +747,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         console.error("Failed to fetch posts:", toError(result.error));
 
         if (status === "published") {
+          setPosts([]);
           setFeedError(PUBLISHED_FEED_ERROR);
         } else {
           if (refusedAsNotSetUp(result.error)) {
             markNotSetUp(takesFocus);
           }
 
+          setDrafts([]);
           setDraftsError(true);
         }
 
@@ -1005,6 +1007,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           });
         }
 
+        setFollowerRequests([]);
         setRequestsError(true);
       }
 
@@ -1115,12 +1118,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         console.error("Failed to fetch posts:", toError(result.error));
 
         if (status === "published") {
+          setPosts([]);
           setFeedError(PUBLISHED_FEED_ERROR);
         } else {
           if (refusedAsNotSetUp(result.error)) {
             markNotSetUp(false);
           }
 
+          setDrafts([]);
           setDraftsError(true);
         }
 

@@ -2,10 +2,12 @@
 
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
@@ -22,12 +24,25 @@ import { SidebarProvider } from "../../../../packages/ui/components/shadcn/sideb
 const counts = { followRequests: 4, overdue: 0 };
 const screenSize = vi.hoisted(() => ({ phone: false }));
 
-function Workspace({ children }: { children: React.ReactNode }) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
-  });
+function Workspace({
+  children,
+  client: providedClient,
+}: {
+  children: React.ReactNode;
+  client?: QueryClient;
+}) {
+  const client =
+    providedClient ??
+    new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
 
-  client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, counts.followRequests);
+  if (!providedClient) {
+    client.setQueryData(
+      PENDING_FOLLOW_REQUESTS_QUERY_KEY,
+      counts.followRequests,
+    );
+  }
 
   return (
     <PathnameContext value="/">
@@ -202,5 +217,84 @@ describe("sidebar attention counts say what they count", () => {
     });
 
     expect(within(link).getByText("4 requests")).toBeTruthy();
+  });
+
+  it("hides the follow-request cue when a refresh fails and restores it on recovery (REQ28-Q08)", async () => {
+    let requestsStatus = 503;
+
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.startsWith("/api/missionary/tasks/counts?")) {
+        return Response.json({
+          by_status: {
+            not_started: 0,
+            in_progress: 0,
+            waiting: 0,
+            completed: 0,
+            deferred: 0,
+          },
+          overdue: 0,
+          due_today: 0,
+          oldest_overdue: null,
+        });
+      }
+
+      if (path === "/api/follower-requests?status=pending") {
+        return requestsStatus === 200
+          ? Response.json({ requests: [{ id: "req-1" }] })
+          : Response.json({ error: "unavailable" }, { status: requestsStatus });
+      }
+
+      if (path === "/api/auth/session?profile=1") {
+        return Response.json({ error: "Signed out" }, { status: 401 });
+      }
+
+      throw new Error(`Unexpected route ${path}`);
+    });
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+    });
+
+    client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, 4);
+
+    render(
+      <Workspace client={client}>
+        <SidebarProvider defaultOpen>
+          <AppSidebar role="missionary" />
+          <AppHeader title="Home" />
+        </SidebarProvider>
+      </Workspace>,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Updates, 4 requests to follow you" }),
+    ).toBeTruthy();
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: PENDING_FOLLOW_REQUESTS_QUERY_KEY,
+      });
+    });
+
+    await waitFor(() => {
+      const link = screen.getByRole("link", { name: "Updates" });
+      expect(within(link).queryByText(/request/)).toBeNull();
+    });
+
+    requestsStatus = 200;
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: PENDING_FOLLOW_REQUESTS_QUERY_KEY,
+      });
+    });
+
+    await waitFor(() => {
+      const link = screen.getByRole("link", {
+        name: "Updates, 1 request to follow you",
+      });
+
+      expect(within(link).getByText("1 request")).toBeTruthy();
+    });
   });
 });
