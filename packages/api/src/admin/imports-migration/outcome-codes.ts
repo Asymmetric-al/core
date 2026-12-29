@@ -102,6 +102,11 @@ export const OUTCOMES = {
     reason: "Import reversal is switched off for this ministry.",
     nextStep: "Switch import reversal on first.",
   },
+  organization_suspended: {
+    status: 403,
+    reason: "This import stopped because your ministry's access was suspended.",
+    nextStep: "Check the import when your ministry has access again.",
+  },
   authority_lost: {
     status: 403,
     reason:

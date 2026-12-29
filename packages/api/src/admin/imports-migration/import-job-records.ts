@@ -30,7 +30,12 @@ export const valueSchema = z.object({
 });
 
 const profileSchema = z.object({
-  outcome: z.enum(["found", "authority_lost", "ended"]),
+  outcome: z.enum([
+    "found",
+    "authority_lost",
+    "ended",
+    "organization_suspended",
+  ]),
   tenant_id: z.guid(),
   profile_id: z.string(),
   profile_version: z.string(),
@@ -52,6 +57,13 @@ const jobSchema = z.object({
     .nullish(),
 });
 
+const jobAnswerSchema = jobSchema.or(
+  z.object({
+    outcome: z.enum(["paused", "organization_suspended"]),
+    tenant_id: z.guid(),
+  }),
+);
+
 const waitingSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -64,6 +76,7 @@ const waitingSchema = z.object({
 const startSchema = z.object({
   outcome: z.enum([
     "started",
+    "paused",
     "not_switched_on",
     "check_out_of_date",
     "other_import_running",
@@ -382,15 +395,25 @@ const askJob = async (
 export async function readImportProfile(
   client: RpcClient,
   anchor: Anchor,
-): Promise<{ readonly id: string; readonly version: string } | undefined> {
+): Promise<
+  { readonly id: string; readonly version: string } | "paused" | undefined
+> {
   const { data, error } = await askJob(client, anchor);
   const rules = profileSchema.safeParse(data).data;
 
   if (rules === undefined || error !== null) {
-    const answer = answeredOrEnded(jobSchema, { data, error }, anchor.tenantId);
+    const answer = answeredOrEnded(
+      jobAnswerSchema,
+      { data, error },
+      anchor.tenantId,
+    );
 
     if (isUnavailable(answer)) {
       return undefined;
+    }
+
+    if (answer.outcome === "paused") {
+      return "paused";
     }
 
     throw new Error("unexpected_failure");
@@ -410,10 +433,12 @@ export async function readImportJob(
   | (JobAuthority & { readonly waiting: WaitingImport | undefined })
   | "authority_lost"
   | "ended"
+  | "organization_suspended"
+  | "paused"
   | undefined
 > {
   const answer = answeredOrEnded(
-    jobSchema,
+    jobAnswerSchema,
     await askJob(client, anchor),
     anchor.tenantId,
   );
@@ -424,6 +449,10 @@ export async function readImportJob(
 
   if (answer === "lease_lost" || answer === "refused") {
     return undefined;
+  }
+
+  if (answer.outcome !== "found") {
+    return answer.outcome;
   }
 
   return {

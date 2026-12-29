@@ -6558,7 +6558,7 @@
   {
     "file": "tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 194,
+    "line": 198,
     "column": 39,
     "kind": "call",
     "name": "caller",
@@ -6567,7 +6567,7 @@
   {
     "file": "tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 760,
+    "line": 770,
     "column": 26,
     "kind": "call",
     "name": "caller",
@@ -10632,7 +10632,7 @@
   {
     "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
     "scope": "test",
-    "line": 399,
+    "line": 400,
     "column": 31,
     "kind": "call",
     "name": "caller",
@@ -10641,7 +10641,7 @@
   {
     "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
     "scope": "test",
-    "line": 473,
+    "line": 474,
     "column": 45,
     "kind": "call",
     "name": "caller",
@@ -10650,7 +10650,7 @@
   {
     "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
     "scope": "test",
-    "line": 480,
+    "line": 481,
     "column": 42,
     "kind": "call",
     "name": "caller",
@@ -10659,7 +10659,7 @@
   {
     "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
     "scope": "test",
-    "line": 489,
+    "line": 490,
     "column": 24,
     "kind": "call",
     "name": "caller",
@@ -10668,16 +10668,7 @@
   {
     "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
     "scope": "test",
-    "line": 517,
-    "column": 45,
-    "kind": "call",
-    "name": "caller",
-    "database": "structural"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
-    "scope": "test",
-    "line": 527,
+    "line": 518,
     "column": 45,
     "kind": "call",
     "name": "caller",
@@ -10687,6 +10678,15 @@
     "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
     "scope": "test",
     "line": 528,
+    "column": 45,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
+    "scope": "test",
+    "line": 529,
     "column": 36,
     "kind": "call",
     "name": "caller",
@@ -10695,7 +10695,7 @@
   {
     "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
     "scope": "test",
-    "line": 545,
+    "line": 546,
     "column": 38,
     "kind": "call",
     "name": "caller",
@@ -10704,7 +10704,7 @@
   {
     "file": "tests/unit/acceptance/issue-2567/corrections.acceptance.test.ts",
     "scope": "test",
-    "line": 551,
+    "line": 552,
     "column": 25,
     "kind": "call",
     "name": "caller",
@@ -13305,7 +13305,25 @@
   {
     "file": "tests/unit/acceptance/issue-2576/every-end.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 667,
+    "line": 265,
+    "column": 34,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2576/every-end.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 338,
+    "column": 30,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2576/every-end.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 982,
     "column": 38,
     "kind": "call",
     "name": "caller",
@@ -13314,7 +13332,7 @@
   {
     "file": "tests/unit/acceptance/issue-2576/every-end.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 678,
+    "line": 993,
     "column": 47,
     "kind": "call",
     "name": "caller",
@@ -17364,6 +17382,15 @@
     "name": "createClient",
     "database": "generated",
     "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-620/button-and-result.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 98,
+    "column": 49,
+    "kind": "call",
+    "name": "caller",
+    "database": "structural"
   },
   {
     "file": "tests/unit/acceptance/issue-620/create-person.realstack.acceptance.test.ts",

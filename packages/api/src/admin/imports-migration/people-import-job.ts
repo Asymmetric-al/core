@@ -1,5 +1,5 @@
 import { importProfiles } from "@asym/lib/import/profiles";
-import { NonRetriableError } from "inngest";
+import { NonRetriableError, RetryAfterError } from "inngest";
 import { z } from "zod";
 
 import { createActingPersonCarrier } from "./acting-person";
@@ -548,7 +548,11 @@ export function createPeopleImportJob({
     const code = await step(checked, async () => {
       const job = await readImportJob(client, ref);
 
-      if (job === "authority_lost") {
+      if (
+        job === "authority_lost" ||
+        job === "paused" ||
+        job === "organization_suspended"
+      ) {
         return job;
       }
 
@@ -565,8 +569,12 @@ export function createPeopleImportJob({
         : await whyOutOfDate(ports, job.actingPerson, job.waiting);
     });
 
-    if (code === "file_being_checked") {
+    if (code === "file_being_checked" || code === "paused") {
       return PAUSED;
+    }
+
+    if (code === "organization_suspended") {
+      return refusedFor(code);
     }
 
     if (code !== undefined) {
@@ -588,7 +596,11 @@ export function createPeopleImportJob({
       return undefined;
     }
 
-    if (answer === "not_switched_on" || answer === "other_import_running") {
+    if (
+      answer === "paused" ||
+      answer === "not_switched_on" ||
+      answer === "other_import_running"
+    ) {
       return PAUSED;
     }
 
@@ -1038,14 +1050,18 @@ export function createPeopleImportJob({
         : boundary;
     },
 
-    limits: async (ref, client) =>
-      await runImportsStep(
+    limits: async (ref, client) => {
+      const limits = await runImportsStep(
         {
           tenantId: identifier(ref.tenantId),
           requestId: identifier(ref.dispatchRequestId),
         },
         async () => {
           const profile = await readImportProfile(client, ref);
+
+          if (profile === "paused") {
+            return PAUSED;
+          }
 
           if (profile === undefined) {
             throw new NonRetriableError("job_request_refused");
@@ -1059,7 +1075,14 @@ export function createPeopleImportJob({
           return { chunkSize: chunkRows, leaseSeconds };
         },
         telemetry,
-      ),
+      );
+
+      if ("paused" in limits) {
+        throw new RetryAfterError("workflow_chunk_paused", 30_000);
+      }
+
+      return limits;
+    },
 
     processChunk: carrier.actingStep(async (work, actingPerson, records) => {
       const acting = [work, actingPerson, records] as const;
