@@ -53,7 +53,7 @@ DROP FUNCTION private.stamp_inbound_staff_dispatch();
 DROP TRIGGER guard_inbound_resume_link ON public.email_inbound_messages;
 DROP FUNCTION private.guard_inbound_resume_link();
 DROP FUNCTION private.withdrawn_inbound_dispatch_link(uuid, uuid);
-DROP FUNCTION public.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz);
+DROP FUNCTION public.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz, boolean);
 DROP FUNCTION public.inbound_email_review_dispatch(uuid, uuid, uuid, text, text[]);
 DROP FUNCTION public.inbound_email_record_dispatch_body(uuid, uuid, uuid, text, integer, text, text, text, text, text[], text);
 DROP FUNCTION public.inbound_email_dispatch_state(uuid, uuid, uuid);
@@ -334,7 +334,7 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION tenant_guard.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz);
+DROP FUNCTION tenant_guard.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz, boolean);
 DROP FUNCTION tenant_guard.inbound_email_review_dispatch(uuid, uuid, uuid, text, text[]);
 DROP FUNCTION tenant_guard.inbound_email_record_dispatch_body(uuid, uuid, uuid, text, integer, text, text, text, text, text[], text);
 DROP FUNCTION tenant_guard.inbound_email_dispatch_state(uuid, uuid, uuid);

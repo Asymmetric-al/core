@@ -22,8 +22,8 @@
 --    pg_catalog.to_regprocedure('public.inbound_email_record_dispatch_body(uuid,uuid,uuid,text,integer,text,text,text,text,text[],text)'),
 --    pg_catalog.to_regprocedure('tenant_guard.inbound_email_review_dispatch(uuid,uuid,uuid,text,text[])'),
 --    pg_catalog.to_regprocedure('public.inbound_email_review_dispatch(uuid,uuid,uuid,text,text[])'),
---    pg_catalog.to_regprocedure('tenant_guard.inbound_email_route_dispatch(uuid,uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)'),
---    pg_catalog.to_regprocedure('public.inbound_email_route_dispatch(uuid,uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)')
+--    pg_catalog.to_regprocedure('tenant_guard.inbound_email_route_dispatch(uuid,uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz,boolean)'),
+--    pg_catalog.to_regprocedure('public.inbound_email_route_dispatch(uuid,uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz,boolean)')
 --  );
 -- Check ends
 --
@@ -252,12 +252,14 @@ CREATE FUNCTION tenant_guard.inbound_email_route_dispatch(
   p_tenant_id uuid, p_inbound_email_id uuid, p_dispatch_request_id uuid, p_inbox_id text,
   p_from_address text, p_from_name text, p_to_addresses text[], p_cc_addresses text[],
   p_bcc_addresses text[], p_subject text, p_message_id_header text, p_in_reply_to_header text,
-  p_references_headers text[], p_body_text text, p_body_html text, p_received_at timestamptz
+  p_references_headers text[], p_body_text text, p_body_html text, p_received_at timestamptz,
+  p_check_saved_route boolean DEFAULT FALSE
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 DECLARE
   had_delivery boolean;
+  destinations text[];
   result jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -266,6 +268,34 @@ BEGIN
     p_tenant_id, p_inbound_email_id, p_dispatch_request_id
   ) ->> 'outcome' IS DISTINCT FROM 'current' THEN
     RETURN '{"outcome":"superseded"}'::jsonb;
+  END IF;
+  -- A second message can redirect this route without replacing the
+  -- first message's dispatch. Lock the matching rules through delivery.
+  -- A fresh attempt must resolve again, including any new ambiguity.
+  IF p_check_saved_route THEN
+    WITH recipients AS MATERIALIZED (
+      SELECT pg_catalog.lower(private.mail_bare_address(address)) AS mailbox
+        FROM pg_catalog.unnest(p_to_addresses || p_cc_addresses || p_bcc_addresses) AS addresses(address)
+    ), matches AS (
+      SELECT r.scope, r.inbox_id
+        FROM public.support_inbound_routes AS r
+       WHERE r.tenant_id = p_tenant_id AND r.is_active
+         AND EXISTS (
+           SELECT 1 FROM recipients
+            WHERE mailbox = pg_catalog.normalize(mailbox, 'NFKC')
+              AND pg_catalog.lower(r.match_value) = CASE WHEN r.scope = 'domain_default'
+                THEN pg_catalog.split_part(mailbox, '@', 2) ELSE mailbox END
+         )
+       ORDER BY r.id
+       FOR SHARE OF r
+    )
+    SELECT COALESCE(
+      pg_catalog.array_agg(DISTINCT inbox_id) FILTER (WHERE scope <> 'domain_default'),
+      pg_catalog.array_agg(DISTINCT inbox_id)
+    ) INTO destinations FROM matches;
+    IF destinations IS DISTINCT FROM ARRAY[p_inbox_id] THEN
+      RAISE EXCEPTION 'inbound_saved_route_changed' USING ERRCODE = '40001';
+    END IF;
   END IF;
   -- The command's created flag describes the conversation. A new reply
   -- to an existing thread also owns its delivery. The message lock above
@@ -297,7 +327,8 @@ CREATE FUNCTION public.inbound_email_route_dispatch(
   p_expected_tenant_id uuid, p_inbound_email_id uuid, p_dispatch_request_id uuid, p_inbox_id text,
   p_from_address text, p_from_name text, p_to_addresses text[], p_cc_addresses text[],
   p_bcc_addresses text[], p_subject text, p_message_id_header text, p_in_reply_to_header text,
-  p_references_headers text[], p_body_text text, p_body_html text, p_received_at timestamptz
+  p_references_headers text[], p_body_text text, p_body_html text, p_received_at timestamptz,
+  p_check_saved_route boolean DEFAULT FALSE
 ) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
 AS $$
@@ -313,7 +344,7 @@ BEGIN
     v_tenant, p_inbound_email_id, p_dispatch_request_id, p_inbox_id, p_from_address,
     p_from_name, p_to_addresses, p_cc_addresses, p_bcc_addresses, p_subject,
     p_message_id_header, p_in_reply_to_header, p_references_headers, p_body_text, p_body_html,
-    p_received_at
+    p_received_at, p_check_saved_route
   );
 END;
 $$;
@@ -325,8 +356,8 @@ REVOKE ALL ON FUNCTION
   public.inbound_email_record_dispatch_body(uuid, uuid, uuid, text, integer, text, text, text, text, text[], text),
   tenant_guard.inbound_email_review_dispatch(uuid, uuid, uuid, text, text[]),
   public.inbound_email_review_dispatch(uuid, uuid, uuid, text, text[]),
-  tenant_guard.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz),
-  public.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz)
+  tenant_guard.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz, boolean),
+  public.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz, boolean)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION
   tenant_guard.inbound_email_dispatch_state(uuid, uuid, uuid),
@@ -335,8 +366,8 @@ GRANT EXECUTE ON FUNCTION
   public.inbound_email_record_dispatch_body(uuid, uuid, uuid, text, integer, text, text, text, text, text[], text),
   tenant_guard.inbound_email_review_dispatch(uuid, uuid, uuid, text, text[]),
   public.inbound_email_review_dispatch(uuid, uuid, uuid, text, text[]),
-  tenant_guard.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz),
-  public.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz)
+  tenant_guard.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz, boolean),
+  public.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz, boolean)
   TO service_role;
 
 -- The staff commands hold the message lock before inserting a dispatch.
@@ -390,7 +421,7 @@ GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 ALTER FUNCTION tenant_guard.inbound_email_dispatch_state(uuid, uuid, uuid) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.inbound_email_record_dispatch_body(uuid, uuid, uuid, text, integer, text, text, text, text, text[], text) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.inbound_email_review_dispatch(uuid, uuid, uuid, text, text[]) OWNER TO tenant_guard;
-ALTER FUNCTION tenant_guard.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.inbound_email_route_dispatch(uuid, uuid, uuid, text, text, text, text[], text[], text[], text, text, text, text[], text, text, timestamptz, boolean) OWNER TO tenant_guard;
 
 -- An identical save reuses the last request. Resolving a review or
 -- redirecting the same route while a worker is running needs a new one.

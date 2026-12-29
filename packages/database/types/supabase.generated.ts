@@ -21994,6 +21994,7 @@ export type Database = {
           p_body_html: string | null;
           p_body_text: string | null;
           p_cc_addresses: string[] | null;
+          p_check_saved_route?: boolean | null;
           p_dispatch_request_id: string | null;
           p_expected_tenant_id: string;
           p_from_address: string | null;
