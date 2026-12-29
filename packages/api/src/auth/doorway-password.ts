@@ -77,6 +77,7 @@ export interface PasswordLanding {
   message: (context: DoorwayContext) => string | Promise<string | null>;
   button: string;
   passwordLabel?: string;
+  wrongPassword?: string;
   checkHeldRecovery?: boolean;
   replaceEarlierPassword?: boolean;
   tokenOf: (
@@ -632,7 +633,10 @@ export function passwordLandingProducer(
     if (error) {
       return providerUnavailable(error)
         ? doorwayUnavailable(context.recoveryPath)
-        : await again(context, "Enter the password you chose a moment ago.");
+        : await again(
+            context,
+            spec.wrongPassword ?? "Enter the password you chose a moment ago.",
+          );
     }
 
     if (data.user.id !== recipientUserId) {

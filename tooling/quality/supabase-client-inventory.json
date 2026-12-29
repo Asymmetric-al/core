@@ -1211,7 +1211,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 206,
+    "line": 232,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1220,7 +1220,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 231,
+    "line": 257,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1229,7 +1229,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 278,
+    "line": 311,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1238,7 +1238,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 310,
+    "line": 343,
     "column": 24,
     "kind": "call",
     "name": "signedInPerson",
@@ -1247,7 +1247,7 @@
   {
     "file": "packages/api/src/auth/doorway-invitation.ts",
     "scope": "production",
-    "line": 359,
+    "line": 392,
     "column": 26,
     "kind": "call",
     "name": "signedInPerson",
@@ -1283,7 +1283,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 220,
+    "line": 221,
     "column": 23,
     "kind": "wrapper",
     "name": "visitorClient",
@@ -1292,7 +1292,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 221,
+    "line": 222,
     "column": 3,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1301,7 +1301,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 615,
+    "line": 616,
     "column": 20,
     "kind": "call",
     "name": "visitorClient",
@@ -1310,7 +1310,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 665,
+    "line": 669,
     "column": 27,
     "kind": "call",
     "name": "createClient",
@@ -1319,7 +1319,7 @@
   {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
-    "line": 824,
+    "line": 828,
     "column": 22,
     "kind": "call",
     "name": "createAnonymousClient",

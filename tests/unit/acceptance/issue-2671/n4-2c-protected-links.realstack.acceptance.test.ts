@@ -333,6 +333,33 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual(refused);
       });
 
+      it("refuses a second use and a second look at a used landing, and a link issued in between still opens", async () => {
+        const who = await login({ confirmed: false });
+        const first = await f.invitation(who.email, "staff");
+        const link = await f.issueInvitation(who, first);
+        const mine = await pressed(link);
+        const recipient: [string, string] = ["invitation", who.user];
+        await admin.query(
+          "update public.membership_invitations set status = 'accepted', accepted_at = now(), accepted_by = $2 where selector = $1",
+          [first, who.user],
+        );
+        await confirm(link, mine, CORE, recipient);
+        await expect(consume(link, mine, CORE, recipient)).resolves.toEqual({
+          status: "landed",
+        });
+        const next = await f.invitation(who.email, "staff");
+        const later = await f.issueInvitation(who, next);
+        await expect(consume(link, mine, CORE, recipient)).resolves.toEqual(
+          refused,
+        );
+        await expect(open(link, mine, CORE, ["invitation"])).resolves.toEqual(
+          refused,
+        );
+        await expect(
+          open(later, await pressed(later), CORE, ["invitation"]),
+        ).resolves.toMatchObject({ status: "sealed" });
+      });
+
       it("caps an invitation link's expiry by its own invitation and issues only for that organization's invitation of that address and role (item 42)", async () => {
         const who = await login({ confirmed: false });
 

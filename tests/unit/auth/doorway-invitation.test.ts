@@ -973,11 +973,61 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
       expect(response.status).toBe(422);
       await expect(response.text()).resolves.toContain(
-        "Enter the password you chose a moment ago.",
+        "That password didn’t work. Enter the one you chose for this account.",
       );
       expect(response.headers.getSetCookie()).toEqual([]);
       expect(h.order).toEqual(["sign-in"]);
       expect(h.auth.signInWithPassword).not.toHaveBeenCalled();
+    });
+
+    it("says that the invitation is already accepted, also beside a password that is missing, too short or wrong", async () => {
+      for (const [password, status] of [
+        ["", 400],
+        ["short", 400],
+        ["another long phrase", 422],
+      ] as const) {
+        const response = await again({ step: "password", password });
+        expect(response.status).toBe(status);
+        const page = await response.text();
+        expect(page).toContain(
+          "You’ve already accepted this invitation. Enter your password to continue.",
+        );
+        expect(page).not.toMatch(
+          /accept your invitation|choose the password|join the organization/i,
+        );
+      }
+    });
+
+    it.each([
+      ["was used by the first try", { status: "refused" }, 0],
+      ["is still open", opened, 1],
+    ])(
+      "ends the login's earlier links only when needed: the landing %s",
+      async (_what, reread, advances) => {
+        sessionUser = USER;
+        h.consume.mockResolvedValue(false);
+        h.open.mockResolvedValueOnce(opened).mockResolvedValueOnce(reread);
+
+        const response = await again({ step: "accept" });
+
+        expect(response.status).toBe(303);
+        expect(h.advance).toHaveBeenCalledTimes(advances);
+      },
+    );
+
+    it("ends the login's earlier links when the use of the landing or the second look at it gets no answer", async () => {
+      sessionUser = USER;
+      h.consume.mockRejectedValueOnce(new ExpectedOutageError("down"));
+      expect((await again({ step: "accept" })).status).toBe(303);
+      expect(h.advance).toHaveBeenCalledOnce();
+
+      h.advance.mockClear();
+      h.consume.mockResolvedValue(false);
+      h.open
+        .mockResolvedValueOnce(opened)
+        .mockRejectedValueOnce(new ExpectedOutageError("down"));
+      expect((await again({ step: "accept" })).status).toBe(303);
+      expect(h.advance).toHaveBeenCalledOnce();
     });
 
     it("takes an existing login signed in here on to the workspace", async () => {
@@ -1006,13 +1056,22 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
 
         sessionUser = USER;
         const back = await producer().landing(context());
-        expect(back.form).toMatchObject({ step: "accept" });
+        expect(back).toMatchObject({
+          title: "You’ve joined the organization",
+          message: "You’ve already accepted this invitation.",
+          form: { step: "accept", button: "Continue" },
+        });
       },
     );
 
     it("asks for the password on the opened page while nobody is signed in, and says so when the session cannot be read", async () => {
       const page = await producer().landing(context());
-      expect(page.form).toMatchObject({ step: "password" });
+      expect(page).toMatchObject({
+        title: "You’ve joined the organization",
+        message:
+          "You’ve already accepted this invitation. Enter your password to continue.",
+        form: { step: "password", button: "Continue" },
+      });
 
       h.auth.getUser.mockResolvedValue(SESSION_DOWN);
       const down = await producer().landing(context());

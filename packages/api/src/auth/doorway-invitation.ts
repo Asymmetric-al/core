@@ -25,7 +25,7 @@ import {
   passwordLandingProducer,
   sharedOriginChanged,
 } from "./doorway-password";
-import type { Supabase } from "./doorway-password";
+import type { PasswordLanding, Supabase } from "./doorway-password";
 import { openWithLanding } from "./link-seal";
 import { signedInPerson } from "./signed-in-person";
 import type { SignedInPerson } from "./signed-in-person";
@@ -95,7 +95,7 @@ async function accept(
   );
 }
 
-const newPerson = passwordLandingProducer({
+const invitationLanding: PasswordLanding = {
   kind: KIND,
   tokenKind: "signup",
   title: "Accept your invitation",
@@ -127,6 +127,20 @@ const newPerson = passwordLandingProducer({
     credential === null
       ? null
       : await accept(context, client, readInvitation(credential)),
+};
+
+const newPerson = passwordLandingProducer(invitationLanding);
+
+const JOINED_TITLE = "You’ve joined the organization";
+const JOINED_MESSAGE = "You’ve already accepted this invitation.";
+
+const joinedPerson = passwordLandingProducer({
+  ...invitationLanding,
+  title: JOINED_TITLE,
+  message: () => `${JOINED_MESSAGE} Enter your password to continue.`,
+  button: "Continue",
+  wrongPassword:
+    "That password didn’t work. Enter the one you chose for this account.",
 });
 
 type Route =
@@ -166,6 +180,18 @@ const acceptView = (context: DoorwayContext, error?: string): DoorwayView => ({
     csrf: context.csrf,
     step: "accept",
     button: "Accept invitation",
+    error,
+  },
+});
+
+const joinedView = (context: DoorwayContext, error?: string): DoorwayView => ({
+  title: JOINED_TITLE,
+  message: JOINED_MESSAGE,
+  form: {
+    action: context.path,
+    csrf: context.csrf,
+    step: "accept",
+    button: "Continue",
     error,
   },
 });
@@ -239,23 +265,30 @@ async function askExisting(
     : doorwayResponse(notInviteeView(person, context), { status: 401 });
 }
 
+async function landingIsUsed(
+  context: DoorwayContext,
+  recipientUserId: string,
+): Promise<boolean> {
+  const key = landingKey(context);
+
+  try {
+    if (await consumeProtectedLanding(key, KIND, recipientUserId)) {
+      return true;
+    }
+
+    const { status } = await openProtectedLanding(key, KIND);
+
+    return status === "refused";
+  } catch {
+    return false;
+  }
+}
+
 async function goHome(
   context: DoorwayContext,
   recipientUserId: string,
 ): Promise<Response> {
-  let used = false;
-
-  try {
-    used = await consumeProtectedLanding(
-      landingKey(context),
-      KIND,
-      recipientUserId,
-    );
-  } catch {
-    used = false;
-  }
-
-  if (!used) {
+  if (!(await landingIsUsed(context, recipientUserId))) {
     console.error("[auth] invitation_landing_not_consumed");
 
     try {
@@ -362,12 +395,16 @@ export const invitationProducer: DoorwayProducer = {
       return unavailableView(context.recoveryPath);
     }
 
-    if (person?.id === route.recipientUserId) {
-      return acceptView(context, error);
+    const invitee = person?.id === route.recipientUserId;
+
+    if (route.to === "accepted") {
+      return invitee
+        ? joinedView(context, error)
+        : await joinedPerson.landing(context, error);
     }
 
-    return route.to === "accepted"
-      ? await newPerson.landing(context, error)
+    return invitee
+      ? acceptView(context, error)
       : notInviteeView(person, context);
   },
   async act(context, form) {
@@ -377,11 +414,13 @@ export const invitationProducer: DoorwayProducer = {
       return doorwayRefused(context);
     }
 
-    if (route.to === "accepted" && form.get("step") === "accept") {
-      return await resumeAccepted(context, route.recipientUserId);
+    if (route.to === "accepted") {
+      return form.get("step") === "accept"
+        ? await resumeAccepted(context, route.recipientUserId)
+        : await joinedPerson.act(context, form);
     }
 
-    if (route.to !== "existing") {
+    if (route.to === "new") {
       return await newPerson.act(context, form);
     }
 
