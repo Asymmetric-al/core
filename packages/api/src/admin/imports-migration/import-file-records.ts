@@ -26,13 +26,20 @@ const requestedSchema = uploadSchema.extend({
   request_id: z.guid().nullable(),
 });
 
+const followedFileSchema = z
+  .strictObject({
+    state: z.enum(FILE_STATES),
+    row_count: z.int().nonnegative().nullable(),
+  })
+  .transform(() => null);
+
 const foundSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   import_revision: z.int().positive(),
   file_id: z.guid().nullable(),
   header_counts: z.record(z.string(), z.int().nonnegative()),
-  file: fileSchema.nullable(),
+  file: z.union([fileSchema, followedFileSchema]).nullable(),
   reading: z.boolean(),
 });
 

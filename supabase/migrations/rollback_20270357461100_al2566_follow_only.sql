@@ -3,6 +3,64 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+DO $patch$
+DECLARE
+  v_old CONSTANT text := $sql$'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id)$sql$;
+  v_new CONSTANT text := $sql$'import', pg_catalog.to_jsonb(v_import)$sql$;
+  v_target regprocedure;
+  v_times integer;
+  v_body text;
+BEGIN
+  FOR v_target, v_times IN
+    SELECT signature::regprocedure, times FROM (VALUES
+      ('tenant_guard.start_data_import(uuid,uuid,text)', 2),
+      ('tenant_guard.start_data_import_upload(uuid,uuid,uuid,integer,text,text,bigint,text,text)', 2),
+      ('tenant_guard.record_data_import_upload_part(uuid,uuid,uuid,bigint,bigint)', 1),
+      ('tenant_guard.finish_data_import_upload(uuid,uuid,uuid,text,text)', 1),
+      ('tenant_guard.cancel_data_import_upload(uuid,uuid,uuid)', 1),
+      ('tenant_guard.record_data_import_file(uuid,uuid,uuid,integer,uuid,text,text,bigint)', 2),
+      ('tenant_guard.request_data_import_file_read(uuid,uuid,uuid,integer,uuid,integer,text,integer)', 3),
+      ('tenant_guard.confirm_data_import_file_encoding(uuid,uuid,uuid)', 1),
+      ('tenant_guard.record_data_import_columns(uuid,uuid,uuid,integer,integer,text,text,jsonb,boolean,uuid)', 2),
+      ('tenant_guard.request_data_import_plan(uuid,uuid,uuid,integer)', 3)
+    ) AS edits(signature, times)
+  LOOP
+    v_body := pg_catalog.pg_get_functiondef(v_target);
+    IF length(v_body) - length(replace(v_body, v_old, '')) <> v_times * length(v_old) THEN
+      RAISE EXCEPTION 'Unexpected definition of %', v_target;
+    END IF;
+    EXECUTE replace(v_body, v_old, v_new);
+  END LOOP;
+END $patch$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.describe_import_upload(p_tenant_id uuid, p_upload_id uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ SET search_path TO ''
+AS $function$
+  SELECT pg_catalog.to_jsonb(described)
+    FROM (
+    SELECT u.tenant_id, u.environment, u.id, u.import_id, u.operation_id,
+           u.import_revision, u.started_by, u.started_at, u.state, u.file_name,
+           u.file_type, u.file_bytes, u.received_bytes, u.profile_id, u.profile_version,
+           u.file_sha256, u.generation, u.finished_at, u.read_revision, u.read_operation_id,
+           u.read_for, u.read_actor_id, u.read_assignment_id, u.read_stopped, u.separator,
+           u.text_encoding, u.encoding_confirmed, u.row_count, u.column_ends, u.samples,
+           u.sheets, u.sheet, u.formula_cells,
+           u.retention_class
+      FROM public.imports_migration_uploads AS u
+     WHERE u.tenant_id = p_tenant_id
+       AND u.environment = private.imports_environment()
+       AND u.id = p_upload_id
+  ) AS described;
+$function$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(p_tenant_id uuid, p_import_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -601,5 +659,7 @@ BEGIN
          AND r.tenant_id = v_ctx.tenant_id));
 END;
 $function$;
+
+DROP FUNCTION tenant_guard.import_for_assignment(public.imports_migration_imports, uuid);
 
 COMMIT;
