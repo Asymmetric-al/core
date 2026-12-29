@@ -181,18 +181,24 @@ topology rulings.
 
 ### 4. Derived edges and derived roles are read-only views and never grant permissions (PRD A6–A7, section D)
 
-- **Derived edges.** Three separately named `security_invoker = true` views
-  derive supports, household membership from the table `household_members`, and
-  organization contacts from the table `org_contacts`. Those two tables own the
-  time-bound source records. No derived edge is stored as a `crm_relationships`
-  row. Derived and stored edges meet in one `UNION ALL` read surface with
-  provenance labels and stable keyset pagination.
+- **Derived edges.** Checked read-only functions (`public.crm_relationship_list`)
+  derive supports, open household memberships from `household_members`, and open
+  organization contacts from `org_contacts`. They replace the SQL views planned
+  here (amended 29 December 2026,
+  [#608](https://github.com/Asymmetric-al/core/issues/608)): the catalog gate
+  allows no staff rights on a view, and
+  [#3859](https://github.com/Asymmetric-al/core/pull/3859) restricts direct
+  reads of giver IDs. Those source tables own the time-bound records; no derived
+  edge is stored in `crm_relationships`. Derived and stored edges meet in one
+  `UNION ALL` read surface with provenance labels and stable keyset pagination.
 - **Supports policy.** The supports edge follows a named, versioned policy
-  (`supports_policy_v1`: a settled, adjustment-folded gift in the trailing 365
-  days, or eligible current recurring intent, or an explicitly qualifying
-  fixed-total pledge) displayed on the edge with provenance. Unknown or stale
-  provider control never appears as healthy current recurring support, and
-  expectations never enter cash-received totals.
+  (`supports_policy_v1`: a settled gift in the last 365 days that is still
+  positive after refunds, or an active monthly gift that Core manages itself
+  and that has a next payment date) displayed on the edge with provenance.
+  Pledges with a fixed total count once something marks them as qualifying;
+  today nothing does. Unknown or stale provider control never appears as
+  healthy current recurring support, and promises never enter cash-received
+  totals.
 - **FINANCE visibility and anonymity.** Giving-derived edges inherit FINANCE
   visibility and respect donor anonymity. Both are enforced by permanent
   negative tests.
@@ -303,7 +309,7 @@ Rejected alternatives map directly to documented failure modes:
 - Imports and legacy paths that lack a documented kind leave `party_kind` as
   `NULL` until staff or a documented source classifies the party. The database
   refuses a merge or redirect with an unknown kind at either end.
-- Every future relationship screen, derived view, and staff list reads one
+- Every future relationship screen, derived read, and staff list reads one
   tenant-scoped party spine and one `UNION ALL` graph surface with explicit
   provenance and caller-token or guarded-command enforcement.
 - Structural CI checks (authz import gate, derived-roles schema-shape test,
