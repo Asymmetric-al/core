@@ -144,3 +144,35 @@ export async function seedScopeCore(databaseUrl) {
     await scopeImage(site, databaseUrl, true);
   }
 }
+
+export async function seedStrictScopeCore(
+  databaseUrl,
+  env = process.env,
+  seedCore = seedScopeCore,
+) {
+  if (env.CMS_LOCAL_STRICT !== "1") {
+    return false;
+  }
+
+  await seedCore(databaseUrl);
+
+  return true;
+}
+
+export async function seedStrictScopeDocuments(
+  payload,
+  databaseUrl,
+  summary,
+  { seedDocs, verifySites },
+  env = process.env,
+) {
+  if (env.CMS_LOCAL_STRICT !== "1") {
+    return false;
+  }
+
+  await seedDocs(payload);
+  verifySites(databaseUrl);
+  summary["verified scope fixtures"] = "A1, A2, B1";
+
+  return true;
+}

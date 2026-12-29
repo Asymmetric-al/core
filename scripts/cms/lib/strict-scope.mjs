@@ -124,8 +124,17 @@ export function verifyMigrationLedgers() {
 
 export { checkScopeRows, readScopeSites } from "./scope-sites.mjs";
 
-export async function verifyScopePeople(env) {
-  for (const [key, person] of Object.entries(CMS_SCOPE.people)) {
+export function selectedScopePeople(strict) {
+  return strict ? Object.keys(CMS_SCOPE.people) : ["staffB"];
+}
+
+export async function verifyScopePeople(
+  env,
+  keys = Object.keys(CMS_SCOPE.people),
+) {
+  for (const key of keys) {
+    const person = CMS_SCOPE.people[key];
+
     const response = await fetch(
       new URL(
         "/auth/v1/token?grant_type=password",

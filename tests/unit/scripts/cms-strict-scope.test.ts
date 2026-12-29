@@ -14,6 +14,10 @@ import ts from "typescript";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { CMS_SCOPE } from "../../../scripts/cms/lib/local-data.mjs";
+import {
+  seedStrictScopeCore,
+  seedStrictScopeDocuments,
+} from "../../../scripts/cms/lib/scope-seed.mjs";
 import StrictCmsReporter, {
   happyFile,
   scopeFile,
@@ -27,6 +31,7 @@ import {
   checkLedger,
   checkScopeRows,
   requireStrictSettings,
+  selectedScopePeople,
 } from "../../../scripts/cms/lib/strict-scope.mjs";
 
 const db = "postgresql://postgres@localhost:3901/postgres";
@@ -631,4 +636,48 @@ test("runStrictCases prints second loads on success and fails closed on missing,
       label,
     ).toThrow(expectedError);
   }
+});
+
+test("strict scope fixtures and people run only when CMS_LOCAL_STRICT=1", async () => {
+  const seedCore = vi.fn(async () => undefined);
+  const seedDocs = vi.fn(async () => undefined);
+  const verifySites = vi.fn(() => undefined);
+
+  await expect(seedStrictScopeCore(db, {}, seedCore)).resolves.toBe(false);
+  expect(seedCore).not.toHaveBeenCalled();
+
+  await expect(
+    seedStrictScopeCore(db, { CMS_LOCAL_STRICT: "1" }, seedCore),
+  ).resolves.toBe(true);
+  expect(seedCore).toHaveBeenCalledExactlyOnceWith(db);
+
+  const summary: Record<string, string> = {};
+
+  await expect(
+    seedStrictScopeDocuments({}, db, summary, { seedDocs, verifySites }, {}),
+  ).resolves.toBe(false);
+  expect(seedDocs).not.toHaveBeenCalled();
+  expect(verifySites).not.toHaveBeenCalled();
+  expect(summary).toEqual({});
+
+  await expect(
+    seedStrictScopeDocuments(
+      {},
+      db,
+      summary,
+      { seedDocs, verifySites },
+      { CMS_LOCAL_STRICT: "1" },
+    ),
+  ).resolves.toBe(true);
+  expect(seedDocs).toHaveBeenCalledOnce();
+  expect(verifySites).toHaveBeenCalledExactlyOnceWith(db);
+  expect(summary).toEqual({ "verified scope fixtures": "A1, A2, B1" });
+
+  expect(selectedScopePeople(false)).toEqual(["staffB"]);
+  expect(selectedScopePeople(true)).toEqual([
+    "staffA",
+    "staffB",
+    "both",
+    "donor",
+  ]);
 });

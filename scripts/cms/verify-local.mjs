@@ -7,9 +7,10 @@ import nextEnv from "@next/env";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { scopeImage } from "./lib/scope-seed.mjs";
 import {
-  requireStrictSettings,
-  verifyMigrationLedgers,
   readScopeSites,
+  requireStrictSettings,
+  selectedScopePeople,
+  verifyMigrationLedgers,
   verifyScopePeople,
 } from "./lib/strict-scope.mjs";
 import { isLocalCmsVerificationTarget } from "./lib/env.mjs";
@@ -272,15 +273,24 @@ async function main() {
     action: "verify strict CMS fixtures on",
   });
   pass("migration ledgers", verifyMigrationLedgers());
-  await verifyScopePeople(process.env);
-  pass("real password sign-ins", "four people and their assignments");
-  const sites = readScopeSites(databaseUrl);
+  await verifyScopePeople(process.env, selectedScopePeople(strict));
+  pass(
+    "real password sign-ins",
+    strict
+      ? "four people and their assignments"
+      : "seeded administrator and active staff assignment",
+  );
 
-  for (const site of Object.values(sites)) {
-    await scopeImage(site, databaseUrl);
+  if (strict) {
+    const sites = readScopeSites(databaseUrl);
+
+    for (const site of Object.values(sites)) {
+      await scopeImage(site, databaseUrl);
+    }
+
+    pass("scope fixtures", "A1, A2, B1 including Storage");
   }
 
-  pass("scope fixtures", "A1, A2, B1 including Storage");
   runPsql("select 1;");
   pass("postgres reachable", "loopback database");
 

@@ -55,6 +55,9 @@ different page, menu and picture at the shared page path `/scope-story`.
 The strict runner requires all named cases, even if Playwright filters are
 supplied. Add a case to `scripts/cms/lib/strict-cases.mjs` when extending the
 coverage. Use the existing scope helpers in `tests/e2e/helpers/cms-scope.ts`.
+Run `CMS_LOCAL_STRICT=1 bun run cms:local:seed` (or `CMS_LOCAL_STRICT=1 bun run cms:fixtures`)
+to add the strict journey people, domain, pictures and pages manually; the strict
+runner seeds them itself.
 
 `cms:local:reset` resets the local Supabase database for this checkout. It does
 not target hosted databases. Commands are noninteractive.

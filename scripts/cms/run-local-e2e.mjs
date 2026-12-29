@@ -10,6 +10,8 @@ if (process.argv.includes("--phase24-contract-check")) {
   const [
     { default: nextEnv },
     { repoRoot },
+    { runCommand },
+    { requireDisposableDatabase },
     { authMailRunEnv },
     { runStrictCases, happyFile, scopeFile },
     { requireStrictSettings },
@@ -17,6 +19,8 @@ if (process.argv.includes("--phase24-contract-check")) {
   ] = await Promise.all([
     import("@next/env"),
     import("./lib/paths.mjs"),
+    import("./lib/process.mjs"),
+    import("../lib/environment-marker.mjs"),
     import("../e2e/run-auth-mail.mjs"),
     import("./lib/strict-cases.mjs"),
     import("./lib/strict-scope.mjs"),
@@ -39,6 +43,15 @@ if (process.argv.includes("--phase24-contract-check")) {
     },
     local,
   );
+
+  requireDisposableDatabase({
+    databaseUrl: env.PAYLOAD_DATABASE_URI,
+    action: "prepare strict CMS cases on",
+  });
+  runCommand("seed strict CMS fixtures", "bun", ["run", "cms:fixtures"], {
+    cwd: repoRoot,
+    env,
+  });
 
   runStrictCases(env, [
     `tests/e2e/${happyFile}`,

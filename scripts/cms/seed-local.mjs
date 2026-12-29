@@ -13,7 +13,10 @@ import {
   SECOND_PUBLIC_TENANT_NAME,
   SECOND_PUBLIC_TENANT_SLUG,
 } from "./lib/local-data.mjs";
-import { seedScopeCore } from "./lib/scope-seed.mjs";
+import {
+  seedStrictScopeCore,
+  seedStrictScopeDocuments,
+} from "./lib/scope-seed.mjs";
 import { readScopeSites } from "./lib/strict-scope.mjs";
 import { executeSql, getLocalDatabaseUrl, queryJson } from "./lib/postgres.mjs";
 import { adminAppDir, repoRoot } from "./lib/paths.mjs";
@@ -154,7 +157,7 @@ async function main() {
     action: "seed local CMS content into",
   });
   await ensurePublicSeedRows();
-  await seedScopeCore(databaseUrl);
+  await seedStrictScopeCore(databaseUrl);
 
   const sites = queryJson(SEED_SITES_SQL, { databaseUrl });
 
@@ -178,9 +181,10 @@ async function main() {
   try {
     const summary = await seedCmsFixtures(payload, sites);
 
-    await seedScopeDocuments(payload);
-    readScopeSites(databaseUrl);
-    summary["verified scope fixtures"] = "A1, A2, B1";
+    await seedStrictScopeDocuments(payload, databaseUrl, summary, {
+      seedDocs: seedScopeDocuments,
+      verifySites: readScopeSites,
+    });
 
     printSummary(summary);
   } finally {
