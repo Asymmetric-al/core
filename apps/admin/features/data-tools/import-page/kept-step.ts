@@ -213,7 +213,7 @@ function heldDraft(
   };
 }
 
-function mergedDraft(
+function draftOver(
   { confirmed, columns: saved }: Mapping,
   { columns, typed, source, address }: KeptDraft,
 ): ColumnDraft {
@@ -602,7 +602,7 @@ function useColumnDraft(view: ImportAnswer | undefined) {
     partSavedIn: held.partSavedIn,
     sourceBeforeSave:
       held.source === undefined ? held.sourceBeforeSave : undefined,
-    draft: mergedDraft(mapping, held),
+    draft: draftOver(mapping, held),
     unsaved: { columns: unsaved, source, address },
     waiting: waitingAmong([...unsaved.values(), source, address]),
     hasDraft:

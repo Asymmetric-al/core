@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2566: import_history lists the steps of the entered organization's import with the guard's rights. It gives a name only through import_person_name, which withholds a protected one, and it holds no cell value."
+  ],
+  "entries": [
+    "tenant_guard.import_history(public.imports_migration_imports, uuid) EXECUTE"
+  ]
+}

@@ -8504,6 +8504,7 @@ export type Database = {
           environment: string;
           failed_start_token: number | null;
           file_bytes: number | null;
+          file_choice: Json | null;
           file_id: string | null;
           file_name: string | null;
           file_sha256: string | null;
@@ -8579,6 +8580,7 @@ export type Database = {
           environment: string;
           failed_start_token?: number | null;
           file_bytes?: number | null;
+          file_choice?: Json | null;
           file_id?: string | null;
           file_name?: string | null;
           file_sha256?: string | null;
@@ -8653,6 +8655,7 @@ export type Database = {
           environment?: string;
           failed_start_token?: number | null;
           file_bytes?: number | null;
+          file_choice?: Json | null;
           file_id?: string | null;
           file_name?: string | null;
           file_sha256?: string | null;
