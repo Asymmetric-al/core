@@ -1018,6 +1018,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.resolve_donor_account_name(text)": "an organization's label and name",
   "public.site_pages_withdrawn_for_safety()":
     "document ids, a date and whether worker safety still holds the document back",
+  "public.web_studio_menu_placements(uuid,uuid,uuid)":
+    "only the IDs of menus that link to the page",
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",

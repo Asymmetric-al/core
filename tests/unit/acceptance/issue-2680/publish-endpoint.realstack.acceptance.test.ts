@@ -80,16 +80,23 @@ vi.mock("@supabase/ssr", () => ({
 
       return {
         ...client,
-        rpc: async (...args: Parameters<typeof rpc>) => {
-          const answer = await rpc(...args);
-
-          if (args[0] === "request_site_publish" && afterIntent) {
-            const hook = afterIntent;
-            afterIntent = null;
-            await hook();
+        rpc: (name: string, params?: unknown) => {
+          if (name === "web_studio_release_standing") {
+            return {
+              setHeader: (key: string, value: string) =>
+                rpc(name, params, { [key.toLowerCase()]: value }),
+            };
           }
 
-          return answer;
+          return rpc(name, params).then(async (answer) => {
+            if (name === "request_site_publish" && afterIntent) {
+              const hook = afterIntent;
+              afterIntent = null;
+              await hook();
+            }
+
+            return answer;
+          });
         },
       };
     },
@@ -979,16 +986,24 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       );
 
       expect(readColumn(navRelease.rows[0], "body")).toMatchObject({
-        items: [{ label: "About Us", href: `/${aboutSlug}` }],
+        items: [
+          { label: "About Us", href: `/${aboutSlug}`, pageId: aboutPage.id },
+        ],
       });
 
-      const navDraftTarget = await s.navigation(A, siteB1, [
-        {
-          label: "Unpublished Item",
-          page: draftOnlyPage.id,
-          openInNewTab: false,
+      const navDraftTarget = await s.service.serviceUpdate(s.payload, {
+        collection: "navigation",
+        id: navLiveTarget.id,
+        data: {
+          items: [
+            {
+              label: "Unpublished Item",
+              page: draftOnlyPage.id,
+              openInNewTab: false,
+            },
+          ],
         },
-      ]);
+      });
 
       const pubNavDraft = await callPublish({
         siteId: siteB1,

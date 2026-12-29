@@ -75,6 +75,7 @@ describe.skipIf(!ADMIN_URL)(
       headers: {
         "x-asym-tenant": tenantOf[person],
         "x-asym-assignment": assignments[person],
+        "x-asym-live-fund-links": "1",
       },
     });
 
@@ -239,10 +240,10 @@ describe.skipIf(!ADMIN_URL)(
     ])(
       "says a live page with %s is served, and that a fund on it takes no gifts",
       async (_name, path, isSubject) => {
-        await expect(
-          standingOf(releaseFor(seeded.releases, path)),
-        ).resolves.toEqual({
-          release_id: releaseFor(seeded.releases, path),
+        const release = releaseFor(seeded.releases, path);
+        await expect(admitted(id.hosts.a, path)).resolves.toBe(release);
+        await expect(standingOf(release)).resolves.toEqual({
+          release_id: release,
           served: true,
           fund_unavailable: true,
           giving_list_empty: false,
@@ -476,6 +477,27 @@ describe.skipIf(!ADMIN_URL)(
           served: true,
         });
         await expect(admitted(host, "/late")).resolves.toBe(release);
+      });
+    });
+
+    it("agrees with visitor refusal when the website is switched off", async () => {
+      await aside(async () => {
+        const release = await publish(
+          "/switched-off",
+          { site: id.sites.a3 },
+          id.hosts.a3,
+        );
+
+        await db.query(
+          "update public.sites set status='inactive' where id=$1",
+          [id.sites.a3],
+        );
+        await expect(
+          admitted(id.hosts.a3, "/switched-off"),
+        ).resolves.toBeNull();
+        await expect(standingOf(release)).resolves.toMatchObject({
+          served: false,
+        });
       });
     });
 

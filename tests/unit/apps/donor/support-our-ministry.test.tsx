@@ -100,6 +100,7 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     });
 
     expect(section.id).toBe("");
+    expect(section.hasAttribute("data-release-section")).toBe(true);
     const list = within(section).getByRole("list");
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);

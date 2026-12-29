@@ -455,6 +455,20 @@ receipts is still undecided.
 `en`, only). The general page kind called `general_page` in the issue is
 stored as `standard`. The page address is its slug.
 
+### Where does my menu appear?
+
+Each website has a Main menu at the top and a Footer menu at the bottom.
+Existing menus are main menus. Open the existing menu to change it. Publish
+each menu separately, or choose one to publish with a page. Publishing one
+leaves the other in place. A group holds up to eight links. One link at the
+top of the main menu can appear as a button.
+
+When you take down a page or change it to Shared by link, visitors stop
+seeing links to it in either menu. A group disappears when it has no links
+left. Publishing the page as Listed brings the links back. Choose a page
+directly so its link follows the page when its address changes. If the page
+was deleted, choose a new destination or remove that link before publishing.
+
 ### Did my page get published?
 
 If a reply goes missing, leave the dialog open. Web Studio can retry the same confirmation up to three times before checking the result. In the dialog, **Try again** sends the same choice. After you close the dialog, **Try again** only checks the result. Reloading the editor in the same tab also checks once if Web Studio could save the question for this publisher. The tab keeps no page text or withdrawal reason.

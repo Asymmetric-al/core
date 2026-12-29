@@ -250,6 +250,7 @@ export function guardReferences(
         req,
         collection.slug,
         firstRefusalPerPath(refusalsAtTextFields(refusals)),
+        merged.items,
       );
     }
 

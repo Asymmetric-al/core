@@ -1,5 +1,8 @@
 import { pageVideo, prose } from "../../../fixtures/existing-page-text";
-import { serializePageForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
+import {
+  serializeNavigationForPublish,
+  serializePageForPublish,
+} from "../../../../apps/admin/src/cms/publish-serializer";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -1601,6 +1604,449 @@ describe.skipIf(!ADMIN_URL)(
       expect(direct.result.hint).toBe("worker_listed_restricted");
     });
 
+    function grouped(href: string, label = "Letters", heading = "Updates") {
+      return {
+        schemaVersion: 2,
+        purpose: "footer",
+        label: "Footer",
+        items: [{ label: heading, items: [{ label, href }] }],
+      };
+    }
+
+    it("keeps both menu releases independent and names a second live main menu", async () => {
+      const site = await newSite("two menus");
+      const host = `menus-${randomUUID()}.example.test`;
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+
+      const main = {
+        doc: randomUUID(),
+        body: {
+          ...navBody([{ label: "Home", href: "/" }]),
+          label: "School links",
+        },
+      };
+
+      const footer = { doc: randomUUID(), body: grouped("/privacy") };
+
+      const snapshot = async (doc: string) =>
+        readText(
+          readColumn(
+            (
+              await db.query(
+                "select (to_jsonb(h)||jsonb_build_object('release',to_jsonb(r)))::text as snapshot from public.site_release_heads h join public.site_releases r on r.id=h.release_id where h.doc_id=$1",
+                [doc],
+              )
+            ).rows[0],
+            "snapshot",
+          ),
+        );
+
+      await published({ site, page: { slug: "home" }, nav: main });
+      const first = await snapshot(main.doc);
+      await published({ site, nav: footer });
+      await expect(snapshot(main.doc)).resolves.toBe(first);
+      const other = await snapshot(footer.doc);
+      await published({ site, nav: main });
+      await expect(snapshot(footer.doc)).resolves.toBe(other);
+
+      const read = await db.query(
+        "select navigation from public.read_public_site($1)",
+        [host],
+      );
+
+      expect(read.rows).toEqual([
+        { navigation: { ...main.body, footer: footer.body } },
+      ]);
+
+      const duplicate = await publish({
+        site,
+        nav: { body: { ...main.body, label: "New links" } },
+      });
+
+      expect(duplicate.result).toMatchObject({
+        ok: false,
+        hint: "navigation_purpose_taken",
+      });
+      expect(duplicate.result.message).toContain("main menu");
+      expect(duplicate.result.message).toContain("School links");
+      expect(duplicate.result.message).not.toContain("New links");
+
+      const changed = await publish({
+        site,
+        nav: { doc: main.doc, body: grouped("/privacy") },
+      });
+
+      expect(changed.result).toMatchObject({
+        ok: false,
+        code: "22023",
+        hint: "navigation_purpose_taken",
+        message: "A menu keeps its purpose. Create a new menu instead.",
+      });
+      await expect(snapshot(footer.doc)).resolves.toBe(other);
+    });
+
+    const homeLink = { label: "Home", href: "/" };
+
+    it.each([
+      ["an item outside a list", { items: homeLink }],
+      [
+        "a group without a list of links",
+        { items: [{ label: "Group", items: homeLink }] },
+      ],
+      [
+        "an embedded footer",
+        { items: [homeLink], footer: grouped("/privacy") },
+      ],
+      [
+        "a child group",
+        {
+          items: [
+            { label: "Group", items: [{ label: "Nested", items: [homeLink] }] },
+          ],
+        },
+      ],
+    ] as const)("refuses to release a menu with %s", async (_name, fields) => {
+      const site = await newSite("menu structure");
+      await published({ site, page: { slug: "home" } });
+
+      const result = await publish({
+        site,
+        nav: { body: { label: "Menu", ...fields } },
+      });
+
+      expect(result.stage).toBe("fulfil");
+      expect(result.result).toMatchObject({ ok: false, code: "22023" });
+      await expect(statusOf(result.navDoc)).resolves.toBeUndefined();
+    });
+
+    it("hides an older menu link when the latest page adds a worker who is later protected", async () => {
+      const site = await newSite("current worker on an older link");
+      const host = `current-${randomUUID()}.example.test`;
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+      const page = { doc: randomUUID(), slug: "letters" };
+      await published({ site, page: { slug: "home" } });
+      await published({ site, page });
+      const body = grouped("/letters");
+      const menu = await published({ site, nav: { body } });
+      const worker = await newWorker({ name: "Green Meadow" });
+
+      const current = await published({
+        site,
+        page: {
+          ...page,
+          body: pageBody(page.slug, {
+            blocks: [cta(`/workers/${worker.worker}`)],
+          }),
+        },
+      });
+
+      const read = async () =>
+        (
+          await db.query<{ footer: JsonBodyObject }>(
+            "select navigation->'footer' as footer from public.read_public_site($1)",
+            [host],
+          )
+        ).rows;
+
+      await expect(read()).resolves.toEqual([{ footer: body }]);
+      await db.query(
+        "update public.parties set security_level_source='unreviewed_default' where tenant_id=$1 and id=$2",
+        [id.TA, worker.party],
+      );
+      await expect(statusOf(current.pageDoc)).resolves.toBe("live");
+      await expect(statusOf(menu.navDoc)).resolves.toBe("live");
+      await expect(read()).resolves.toEqual([
+        { footer: { ...body, items: [] } },
+      ]);
+      await db.query(
+        "update public.parties set do_not_publish=true where tenant_id=$1 and id=$2",
+        [id.TA, worker.party],
+      );
+      await expect(statusOf(menu.navDoc)).resolves.toBe("live");
+      await expect(read()).resolves.toEqual([
+        { footer: { ...body, items: [] } },
+      ]);
+    });
+
+    it("serializes two publishers racing to replace the same footer", async () => {
+      const site = await newSite("same footer");
+      const nav = { doc: randomUUID(), body: grouped("/privacy") };
+      await published({ site, nav });
+      const a = await request({ site, nav });
+      const b = await request({ site, nav });
+
+      const results = await Promise.all([
+        runAs("service", FULFIL_SQL, fulfilParams(a), sessA),
+        runAs("service", FULFIL_SQL, fulfilParams(b), sessB),
+      ]);
+
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      expect(results.find((result) => !result.ok)?.hint).toBe(
+        "head_cas_conflict",
+      );
+    });
+
+    it("screens both a group's heading and its child and rejects unlisted destinations inside a group", async () => {
+      const site = await newSite("group screening");
+      await newWorker({ name: "Elm Juniper", level: "restricted" });
+
+      for (const body of [
+        grouped("/privacy", "Elm Juniper"),
+        grouped("/privacy", "Links", "Elm Juniper"),
+      ]) {
+        const denied = await publish({ site, nav: { body } });
+        expect(denied.result.code).toBe("42501");
+      }
+
+      await published({ site, page: { slug: "letters" }, reach: "link_only" });
+
+      const result = await publish({
+        site,
+        nav: { body: grouped("/letters") },
+      });
+
+      expect(result.result.hint).toBe("navigation_page_link_only");
+    });
+
+    it("shows editors only the current website's live menu placements and distinguishes Home from a link to the page at /", async () => {
+      const site = await newSite("page menus");
+      const host = `menus-${randomUUID()}.example.test`;
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+      const page = { doc: randomUUID(), slug: "home" };
+
+      const main = {
+        doc: randomUUID(),
+        body: navBody([{ label: "Home", href: "/" }]),
+      };
+
+      const footer = {
+        doc: randomUUID(),
+        body: {
+          ...grouped("/"),
+          items: [
+            {
+              label: "About",
+              items: [{ label: "Welcome", href: "/", pageId: page.doc }],
+            },
+          ],
+        },
+      };
+
+      await published({ site, page, nav: main });
+      await published({ site, nav: footer });
+
+      const read = async (
+        tenant = id.TA,
+        website = site,
+        doc = page.doc,
+        person = dev,
+      ) => {
+        const result = await runAs(
+          person,
+          "select public.web_studio_menu_placements($1,$2,$3) as res",
+          [tenant, website, doc],
+        );
+
+        expect(result.ok, result.message).toBe(true);
+
+        return result.row?.res;
+      };
+
+      await expect(read()).resolves.toEqual([footer.doc]);
+      await expect(
+        read(id.TA, site, page.doc, who(id, "U_finance", "m_finance", "TA")),
+      ).resolves.toEqual([footer.doc]);
+      await expect(
+        read(id.TA, site, page.doc, who(id, "UMR", "mMRD", "TA")),
+      ).resolves.toBeNull();
+      await expect(read(id.TB)).resolves.toBeNull();
+      await expect(
+        read(id.TA, await newSite("same organization")),
+      ).resolves.toEqual([]);
+      await expect(read(id.TA, site, randomUUID())).resolves.toEqual([]);
+      await published({ site, page, reach: "link_only" });
+      await expect(read()).resolves.toEqual([]);
+    });
+
+    it("matches live menu placements to the public menu after a linked organization fund closes", async () => {
+      const site = await newSite("live fund links");
+      const host = `fund-links-${randomUUID()}.example.test`;
+      const fund = randomUUID();
+      const doc = randomUUID();
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+      await db.query(
+        "insert into public.funds (id, tenant_id, legal_entity_id, name, is_active) values ($1, $2, $2, 'School supplies', true)",
+        [fund, id.TA],
+      );
+      await published({ site, page: { slug: "home" } });
+      await published({
+        site,
+        page: {
+          doc,
+          slug: "school",
+          funds: [fund],
+          body: pageBody("school", {
+            blocks: [cta(`/checkout?fund_id=${fund}`)],
+          }),
+        },
+      });
+
+      const menu = serializeNavigationForPublish(
+        {
+          label: "Main menu",
+          purpose: "primary",
+          items: [{ label: "School", page: doc }],
+        },
+        new Map([[doc, "/school"]]),
+      );
+
+      const { navDoc } = await published({
+        site,
+        nav: { body: menu.body, paths: menu.referencedPagePaths },
+      });
+
+      const placements = async (person: Who) => {
+        const result = await runAs(
+          person,
+          "select public.web_studio_menu_placements($1,$2,$3) as res",
+          [id.TA, site, doc],
+        );
+
+        expect(result.ok, result.message).toBe(true);
+
+        return result.row?.res;
+      };
+
+      await expect(placements(dev)).resolves.toEqual([navDoc]);
+      await db.query(
+        "update public.funds set is_active = false where id = $1",
+        [fund],
+      );
+
+      const visible = await db.query(
+        "select navigation #>> '{items,0,href}' as href from public.read_public_site($1)",
+        [host],
+      );
+
+      expect(visible.rows).toEqual([{ href: "/school" }]);
+      await expect(placements(dev)).resolves.toEqual([]);
+      await expect(
+        placements({
+          ...dev,
+          headers: { ...dev.headers, "x-asym-live-fund-links": "1" },
+        }),
+      ).resolves.toEqual([navDoc]);
+    });
+
+    it("keeps Home at / while a link to the original page follows its move", async () => {
+      const site = await newSite("replacement home");
+      const host = `replacement-${randomUUID()}.example.test`;
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+      const doc = randomUUID();
+      await published({ site, page: { doc, slug: "home" } });
+
+      const menu = serializeNavigationForPublish(
+        {
+          label: "Main menu",
+          purpose: "primary",
+          items: [
+            { label: "Home", sitePath: "/" },
+            { label: "Welcome", page: doc, prominent: true },
+          ],
+        },
+        new Map([[doc, "/"]]),
+      );
+
+      await published({
+        site,
+        nav: { body: menu.body, paths: menu.referencedPagePaths },
+      });
+      await published({ site, page: { doc, slug: "welcome" } });
+      await published({ site, page: { slug: "home" } });
+
+      const read = await db.query(
+        "select navigation->'items' as items from public.read_public_site($1)",
+        [host],
+      );
+
+      expect(read.rows).toEqual([
+        {
+          items: [
+            { label: "Home", href: "/", openInNewTab: false },
+            {
+              label: "Welcome",
+              href: "/welcome",
+              openInNewTab: false,
+              prominent: true,
+            },
+          ],
+        },
+      ]);
+    });
+
+    it("strips page IDs, follows moves, hides empty groups and restores the original menu when the page comes back", async () => {
+      const site = await newSite("menu identity");
+      const host = `identity-${randomUUID()}.example.test`;
+      await db.query(claimSql({ host, tenant: id.TA, site }));
+      await published({ site, page: { slug: "home" } });
+      const page = { doc: randomUUID(), slug: "letters" };
+      await published({ site, page });
+      const body = grouped("/letters");
+
+      const source = {
+        ...body,
+        items: [
+          {
+            label: "Updates",
+            items: [{ label: "Letters", href: "/letters", pageId: page.doc }],
+          },
+        ],
+      };
+
+      const other = await newSite("other website");
+      await published({ site: other, page: { slug: "letters" } });
+      const wrong = await publish({ site: other, nav: { body: source } });
+      expect(wrong.result.hint).toBe("navigation_page_moved");
+
+      const menu = await published({ site, nav: { body: source } });
+
+      const read = async () =>
+        (
+          await db.query<{ footer: JsonBodyObject }>(
+            "select navigation->'footer' as footer from public.read_public_site($1)",
+            [host],
+          )
+        ).rows;
+
+      await expect(read()).resolves.toEqual([{ footer: body }]);
+      await published({ site, page, reach: "link_only" });
+      const missing = [{ footer: { ...body, items: [] } }];
+      await expect(read()).resolves.toEqual(missing);
+      const moved = { ...page, slug: "news" };
+      const current = await published({ site, page: moved });
+      await expect(read()).resolves.toEqual([{ footer: grouped("/news") }]);
+
+      const down = await runAs(dev, WITHDRAW_SQL, [
+        id.TA,
+        site,
+        page.doc,
+        "Taking it down",
+        current.pageReleaseId,
+      ]);
+
+      expect(down.ok, down.message).toBe(true);
+      await expect(read()).resolves.toEqual(missing);
+      await published({ site, page: moved });
+      await expect(read()).resolves.toEqual([{ footer: grouped("/news") }]);
+      expect(
+        (
+          await db.query("select body from public.site_releases where id=$1", [
+            menu.navReleaseId,
+          ])
+        ).rows,
+      ).toEqual([{ body: source }]);
+    });
+
     it("refuses a paired menu under the intent's Shared by link default and leaves both Listed heads intact", async () => {
       const site = await newSite("paired reach");
       const page = { doc: randomUUID(), slug: "letters" };
@@ -1643,8 +2089,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("allows a Listed menu destination whose language-shaped prefix also gives a shorter safety reference", async () => {
       const site = await newSite("menu paths");
-      await published({ site, page: { slug: "letters" }, reach: "link_only" });
       await published({ site, page: { slug: "in-asia" } });
+      await published({ site, page: { slug: "letters" }, reach: "link_only" });
       const listed = { label: "Letters from Asia", href: "/in-asia/letters" };
       const paths = ["/in-asia/letters", "/letters"];
       const doc = randomUUID();
@@ -1739,7 +2185,9 @@ describe.skipIf(!ADMIN_URL)(
           [host],
         );
 
-        expect(read.rows).toEqual([{ navigation: nav.body, listed: false }]);
+        expect(read.rows).toEqual([
+          { navigation: { ...nav.body, items: [] }, listed: false },
+        ]);
         expect(result.hint).toBe("navigation_page_link_only");
       });
 
@@ -1976,6 +2424,10 @@ describe.skipIf(!ADMIN_URL)(
         "a listed menu and a restricted worker's link-only page at %s never both go live (%s)",
         async (path, order) => {
           const site = await newSite(`item 12 ${path} ${order}`);
+
+          if (path.startsWith("/in-asia/")) {
+            await published({ site, page: { slug: "in-asia" } });
+          }
 
           const juno = await newWorker({
             name: "Juno Laird",

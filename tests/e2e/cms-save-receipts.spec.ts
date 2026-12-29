@@ -20,7 +20,7 @@ import type { Page, TestInfo } from "@playwright/test";
 const confirm =
   "We couldn't confirm that this was created. Check your connection, then try again. You won't get a second one.";
 
-async function openForm(page: Page, kind: "page" | "menu") {
+async function openForm(page: Page, kind: "page" | "menu" | "form") {
   const failure = attachPayloadDbConsoleListener(page);
   const membership = fixturePerson("demoAdmin").memberships[0];
 
@@ -33,9 +33,11 @@ async function openForm(page: Page, kind: "page" | "menu") {
     page,
     adminBaseURL,
     membership.tenantId,
-    kind === "page"
-      ? "/web-studio/pages/new-from-template"
-      : "/web-studio/collections/navigation/create",
+    {
+      page: "/web-studio/pages/new-from-template",
+      menu: "/web-studio/collections/navigation/create",
+      form: "/web-studio/collections/forms/create",
+    }[kind],
   );
   await waitForWebStudioShellOrSkip(page, failure);
 
@@ -57,7 +59,7 @@ function readId(ids: string[]) {
   return z.guid().parse(ids[0]);
 }
 
-async function retryDuplicate(page: Page, db: Client, original: string) {
+async function retryDuplicateForm(page: Page, db: Client, original: string) {
   const copies: string[] = [];
   const release = Promise.withResolvers<boolean>();
   const keys = new Set<string>();
@@ -73,7 +75,7 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
   };
 
   await page.route(
-    (url) => url.pathname.endsWith(`/navigation/${original}/duplicate`),
+    (url) => url.pathname.endsWith(`/forms/${original}/duplicate`),
     async (route) => {
       const reply = await route.fetch({ maxRetries: 2 });
       expect(reply.status(), await reply.text()).toBe(200);
@@ -117,8 +119,10 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
     );
     drop = false;
     await duplicate();
-    await expect(page).toHaveURL(new RegExp(`/navigation/${readId(copies)}`));
+    await expect(page).toHaveURL(new RegExp(`/forms/${readId(copies)}`));
+    expect(copies.length).toBeGreaterThan(1);
     expect(new Set(copies).size).toBe(1);
+    expect(readId(copies)).not.toBe(original);
     expect(keys.size).toBe(1);
   } finally {
     release.resolve(true);
@@ -126,10 +130,39 @@ async function retryDuplicate(page: Page, db: Client, original: string) {
       "delete from cms.save_receipts where document_id=any($1::uuid[])",
       [copies],
     );
-    await db.query("delete from cms.navigation where id=any($1::uuid[])", [
-      copies,
-    ]);
+    await db.query("delete from cms.forms where id=any($1::uuid[])", [copies]);
   }
+}
+
+async function checkMenuActions(page: Page, original: string) {
+  await page.getByRole("button", { name: /more options.*document/i }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Create New" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: "Duplicate", exact: true }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  const refused = await page.evaluate(async (url) => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+
+    return { status: response.status, text: await response.text() };
+  }, `${adminBaseURL}/web-studio/api/navigation/${original}/duplicate`);
+
+  expect(refused.status).toBe(400);
+  expect(refused.text).toContain(
+    "This website already has a footer menu. Open it to change it.",
+  );
+  await expect(page).toHaveURL(new RegExp(`/navigation/${original}`));
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 }
 
 async function stored(db: Client, id: string) {
@@ -435,6 +468,12 @@ async function exerciseCreate(
       await page
         .getByRole("textbox", { name: /Web address/ })
         .fill("https://example.org");
+      const purpose = page.getByRole("combobox", { name: "Menu", exact: true });
+      await purpose.fill("Footer menu");
+      await purpose.press("Enter");
+      await expect(
+        page.getByText("Footer menu", { exact: true }),
+      ).toBeVisible();
     }
 
     if (pause && !isPage && !edit) {
@@ -473,6 +512,10 @@ async function exerciseCreate(
         await page.setViewportSize({ width, height: 940 });
 
         if (!isPage && width === 390) {
+          await expect(retry).toBeFocused();
+          await expect(
+            page.locator(".doc-controls__controls").filter({ has: retry }),
+          ).toHaveCSS("overflow", "visible");
           await page
             .getByRole("button", { name: /Add Item/i })
             .click({ trial: true });
@@ -539,7 +582,7 @@ async function exerciseCreate(
     }
 
     if (duplicate) {
-      await retryDuplicate(page, db, readId(ids));
+      await checkMenuActions(page, readId(ids));
     }
 
     return ids;
@@ -740,10 +783,41 @@ test("@cms retry saves a changed menu on the original document even after a refu
   expect(new Set(ids).size).toBe(1);
 });
 
-test("@cms Duplicate retries the copy without relabeling Save on the original menu", async ({
+test("@cms a menu omits Duplicate and a refused copy keeps Save on the original menu", async ({
   page,
 }, info) => {
   test.setTimeout(180_000);
   const ids = await exerciseCreate(page, info, "menu", false, false, true);
   expect(new Set(ids).size).toBe(1);
+});
+
+test("@cms Duplicate reuses a form copy after losing the reply and keeps Save on the original", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await openForm(page, "form");
+  const title = `Form ${randomUUID()}`;
+  await page.getByRole("textbox", { name: /Form title/ }).fill(title);
+
+  const created = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname.endsWith("/web-studio/api/forms"),
+  );
+
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const response = await created;
+  expect(response.status(), await response.text()).toBe(201);
+  const { id } = answer.parse(await response.json());
+  const db = new Client({ connectionString: process.env.DATABASE_URL });
+  await db.connect();
+
+  try {
+    await expect(page).toHaveURL(new RegExp(`/forms/${id}`));
+    await retryDuplicateForm(page, db, id);
+  } finally {
+    await db.query("delete from cms.save_receipts where document_id=$1", [id]);
+    await db.query("delete from cms.forms where id=$1", [id]);
+    await db.end();
+  }
 });

@@ -581,7 +581,7 @@ describe.skipIf(!ADMIN_URL)(
           collection: "navigation",
           data: {
             id: supplied,
-            site: siteA.id,
+            site: (await s.site(A)).id,
             label: "Supplied",
             items: [{ label: "x", href: "https://x.test" }],
           },
@@ -629,7 +629,7 @@ describe.skipIf(!ADMIN_URL)(
           data: {
             id: supplied,
             tenant: A,
-            site: siteA.id,
+            site: (await s.site(A)).id,
             label: "Service",
             items: [{ label: "x", href: "https://x.test" }],
           },
@@ -1422,12 +1422,13 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("test 7: navigation items", () => {
-      const save = async (item: JsonBodyObject) =>
+      const save = async (item: JsonBodyObject, site = siteA.id) =>
         await s.settle(
           s.actor.actorCreate(await s.reqFor(editorA), {
             collection: "navigation",
             data: {
-              site: siteA.id,
+              site,
+              purpose: "footer",
               label: "Nav",
               items: [{ label: "x", ...item }],
             },
@@ -1437,7 +1438,7 @@ describe.skipIf(!ADMIN_URL)(
       it.each(["https://x.test/a", "HTTPS://x.test"])(
         "keeps %s",
         async (href) => {
-          const outcome = await save({ href });
+          const outcome = await save({ href }, (await s.site(A)).id);
           expect(outcome.ok).toBe(true);
 
           if (outcome.ok) {
@@ -1466,7 +1467,7 @@ describe.skipIf(!ADMIN_URL)(
           "POST",
           "/web-studio/api/navigation",
           {
-            site: siteA.id,
+            site: siteA2.id,
             label: "Switched",
             items: [{ label: "Give", href: "https://x.test/give" }],
           },
@@ -1495,12 +1496,12 @@ describe.skipIf(!ADMIN_URL)(
             editorA,
             "PATCH",
             `/web-studio/api/navigation/${id}`,
-            { items: [{ label: "Give", page: pageA.id, href }] },
+            { items: [{ label: "Give", page: pageA2.id, href }] },
           );
 
           expect(switched.status).toBe(200);
           await expect(stored()).resolves.toEqual([
-            { page_id: pageA.id, href: null },
+            { page_id: pageA2.id, href: null },
           ]);
         }
       });

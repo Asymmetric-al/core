@@ -1991,6 +1991,7 @@ test("@cms Switch organization with unsaved changes asks once, then loads the ch
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
+      purpose: "footer",
       site: await siteOf(page, base),
       label: `Leave ${stamp}`,
       items: [{ label: "Home", href: "https://example.org/" }],
@@ -2034,6 +2035,7 @@ test("@cms Back with unsaved changes asks once, keeps the text on Stay and goes 
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
+      purpose: "footer",
       site: await siteOf(page, base),
       label: `Back ${stamp}`,
       items: [{ label: "Home", href: "https://example.org/" }],
@@ -2091,6 +2093,7 @@ async function createMenu(page: Page, label: string) {
   const created = await page.request.post(`${base}/web-studio/api/navigation`, {
     headers: { ...(await writeHeaders(page, base)), ...NO_IDLE_CONNECTION },
     data: {
+      purpose: "footer",
       site: await siteOf(page, base, NO_IDLE_CONNECTION),
       label,
       items: [{ label: "Home", href: "https://example.org/" }],

@@ -62,7 +62,11 @@ function FrameShell({
   children: ReactNode;
 }) {
   return (
-    <section aria-labelledby={HEADING_ID} className="mt-10">
+    <section
+      data-release-section=""
+      aria-labelledby={HEADING_ID}
+      className="mt-10"
+    >
       <Card>
         <CardContent className="flex flex-col gap-4 p-6">
           <h2

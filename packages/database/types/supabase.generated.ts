@@ -16999,6 +16999,7 @@ export type Database = {
           head_revision: number;
           id: string;
           locale: string;
+          menu_purpose: string;
           path: string | null;
           release_id: string | null;
           site_id: string;
@@ -17014,6 +17015,7 @@ export type Database = {
           head_revision?: number;
           id?: string;
           locale?: string;
+          menu_purpose?: string;
           path?: string | null;
           release_id?: string | null;
           site_id: string;
@@ -17028,6 +17030,7 @@ export type Database = {
           head_revision?: number;
           id?: string;
           locale?: string;
+          menu_purpose?: string;
           path?: string | null;
           release_id?: string | null;
           site_id?: string;
@@ -29919,6 +29922,14 @@ export type Database = {
           doc_id: string;
           path: string;
         }[];
+      };
+      web_studio_menu_placements: {
+        Args: {
+          p_page_doc_id: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
       };
       web_studio_missionary_subject: {
         Args: { p_missionary_id: string | null; p_tenant_id: string };

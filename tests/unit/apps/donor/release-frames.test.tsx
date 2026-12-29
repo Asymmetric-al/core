@@ -129,6 +129,7 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
     assert.isNotNull(view);
     expect(state.reads).toEqual([["worker", HOST, "/w-ok", R1]]);
     const frame = screen.getByRole("region", { name: "Alias ok" });
+    expect(frame.hasAttribute("data-release-section")).toBe(true);
     expect(
       within(frame).getByRole("heading", { level: 2, name: "Alias ok" }),
     ).toBeTruthy();
@@ -356,6 +357,11 @@ describe("AL-2680 WP7 4e: the project frame", () => {
   it("reads the frame and shows the fund's name and note, and offers Give to the fund by its ID", async () => {
     await show(ProjectFrame(PROJECT));
     expect(state.reads).toEqual([["project", HOST, "/p-open", R1]]);
+    expect(
+      screen
+        .getByRole("region", { name: "Clean water" })
+        .hasAttribute("data-release-section"),
+    ).toBe(true);
     expect(
       screen.getByRole("heading", { level: 2, name: "Clean water" }),
     ).toBeTruthy();

@@ -163,6 +163,30 @@ test.describe("giving from a worker page by touch", () => {
   });
 });
 
+test.describe("without scripts", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the giving list and both page frames keep their names and Give links", async ({
+    page,
+  }) => {
+    const activeWorld = requireWorld();
+
+    for (const path of [
+      "/",
+      activeWorld.paths.worker,
+      activeWorld.paths.project,
+    ]) {
+      expect((await page.goto(at(path)))?.status(), path).toBe(200);
+      const region = page.locator("section[data-release-section]");
+      await expect(region).toBeVisible();
+      await expect(region.getByRole("heading", { level: 2 })).toBeVisible();
+      const give = region.getByRole("link", { name: /Give/ }).first();
+      await expect(give).toBeVisible();
+      await expect(give).toHaveAttribute("href", GIVE_ADDRESS);
+    }
+  });
+});
+
 test("a worker's page shows the worker's frame by the alias, with the approved tagline, story and public update as text, and Give to the worker by its ID where checkout takes the gift", async ({
   page,
 }) => {

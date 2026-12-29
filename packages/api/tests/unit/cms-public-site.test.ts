@@ -1,5 +1,5 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { entryAt } from "../fixtures/defined";
 import {
@@ -135,9 +135,9 @@ describe("readPublicSite", () => {
       error: null,
     };
     const site = await readPublicSite(HOST);
-    expect(site?.menu.map((item) => item.href)).toEqual(
-      Array.from({ length: 12 }, (_, index) => `/page-${index + 1}`),
-    );
+    expect(
+      site?.menu.map((item) => ("href" in item ? item.href : null)),
+    ).toEqual(Array.from({ length: 12 }, (_, index) => `/page-${index + 1}`));
   });
 
   it("keeps the name and shows no menu when the Site has no menu it may show, or one of another shape", async () => {
@@ -365,5 +365,44 @@ describe("readPublicSite", () => {
       siteId: SITE_ID,
       generation: GEN,
     });
+  });
+});
+
+test("reads groups and one button separately from the footer, skipping unknown and empty items and private IDs", async () => {
+  const child = { label: "Visit", href: "/about" };
+  const group = { label: "About", items: [child] };
+  const button = { ...child, prominent: true };
+
+  const navigation = {
+    schemaVersion: 2,
+    purpose: "primary",
+    items: [
+      { kind: "unknown", label: "Bad", href: "/bad" },
+      { label: "Empty", items: [{ kind: "unknown", ...child }] },
+      { ...group, items: [{ ...child, pageId: SITE_ID }] },
+      button,
+    ],
+    footer: {
+      schemaVersion: 2,
+      purpose: "footer",
+      items: [group, { label: "Legal", href: "/terms" }],
+    },
+  };
+
+  state.answer = {
+    data: [
+      {
+        name: "Mission",
+        footer_credit: false,
+        site_id: SITE_ID,
+        generation: GEN,
+        navigation,
+      },
+    ],
+    error: null,
+  };
+  await expect(readPublicSite(HOST)).resolves.toMatchObject({
+    menu: [group, button],
+    footerMenu: [group, { label: "Legal", href: "/terms" }],
   });
 });

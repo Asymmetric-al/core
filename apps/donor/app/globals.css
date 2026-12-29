@@ -14,3 +14,100 @@ html:has([data-slot="donor-portal"]) {
 /* The repo-wide `prefers-reduced-motion` baseline lives in
  * `@asym/ui/styles/globals.css` (imported above). Do not redeclare it
  * here — see `docs/ai/skills/anim/SKILL.md`. */
+
+@media (scripting: none) {
+  body:has(.app-root [data-site-header]) {
+    display: flex;
+    flex-direction: column;
+    reading-flow: flex-visual;
+
+    > .app-root {
+      display: contents;
+    }
+
+    &:has(> div[hidden] > [data-site-header]) .app-root [data-site-header],
+    &:has(> div[hidden] > article) [data-release-loading],
+    [data-menu-trigger] {
+      display: none;
+    }
+
+    > div[hidden] > [data-site-header] {
+      order: -1;
+    }
+
+    [data-site-header] > nav {
+      position: static;
+
+      > div,
+      [data-menu-list] {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+      }
+
+      > div > div:has(> [data-menu-list]) {
+        margin-inline: 0;
+      }
+
+      [data-menu-list] > li {
+        text-align: center;
+      }
+
+      [data-menu-list] :is(summary, a) {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      [data-menu-disclosure] {
+        position: static;
+        width: auto;
+        max-height: none;
+      }
+    }
+
+    > div[hidden] > [data-release-section] {
+      order: 1;
+    }
+
+    > div[hidden] > :is([data-footer-part], [aria-label="Footer navigation"]) {
+      order: 2;
+      margin: 0;
+      max-width: none;
+      padding: 1rem max(1rem, (100% - 72rem) / 2);
+      background: var(--invert);
+      color: var(--invert-foreground);
+    }
+
+    > div[hidden] > [aria-label="Footer navigation"] {
+      order: 3;
+    }
+
+    > div[hidden] > [data-footer-part="links"] {
+      order: 4;
+    }
+
+    > div[hidden] > [data-footer-part="credit"] {
+      order: 5;
+    }
+
+    footer {
+      order: 6;
+    }
+  }
+
+  @layer base {
+    body:has(.app-root [data-site-header])
+      > div[hidden]:has(
+        > :is(
+          [data-site-header],
+          article,
+          [data-release-section],
+          [data-footer-part],
+          [aria-label="Footer navigation"]
+        )
+      ) {
+      display: contents !important;
+    }
+  }
+}

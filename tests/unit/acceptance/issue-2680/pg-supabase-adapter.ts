@@ -86,6 +86,7 @@ async function withPgRole<T>(
   role: "authenticated" | "service_role",
   session: RealPgSessionSpec | null,
   fn: (client: Client) => Promise<T>,
+  headers: Record<string, string> = {},
 ): Promise<T> {
   const client = new Client({ connectionString });
   await client.connect();
@@ -106,6 +107,7 @@ async function withPgRole<T>(
           }),
           session.userId,
           JSON.stringify({
+            ...headers,
             "x-asym-tenant": session.tenantId,
             "x-asym-assignment": session.assignmentId,
           }),
@@ -134,12 +136,16 @@ export function createRealPgSupabaseClient(
     | { role: "authenticated"; session: RealPgSessionSpec }
     | { role: "service_role" },
 ) {
-  const run = <T>(fn: (client: Client) => Promise<T>) =>
+  const run = <T>(
+    fn: (client: Client) => Promise<T>,
+    headers?: Record<string, string>,
+  ) =>
     withPgRole(
       connectionString,
       mode.role,
       mode.role === "authenticated" ? mode.session : null,
       fn,
+      headers,
     );
 
   return {
@@ -257,7 +263,11 @@ export function createRealPgSupabaseClient(
 
       return chain;
     },
-    rpc: async (name: string, params: unknown = {}) => {
+    rpc: async (
+      name: string,
+      params: unknown = {},
+      headers?: Record<string, string>,
+    ) => {
       const safeName = assertIdent(name);
 
       if (!isRecord(params)) {
@@ -289,7 +299,7 @@ export function createRealPgSupabaseClient(
           );
 
           return queryRes.rows[0]?.res ?? null;
-        });
+        }, headers);
 
         return { data: res, error: null };
       } catch (error) {

@@ -17,6 +17,7 @@ import { databaseStaffRefusal } from "@asym/api/identity/staff-refusal";
 import { ApiHttpError } from "@asym/api/shared/http-errors";
 import { isSessionRootPath } from "@asym/auth/organization-name";
 import { rpcArgs, toJson } from "@asym/database/types";
+import { MENU_NAMES } from "@asym/lib/cms/public-menu";
 import { isPublicSiteScreen } from "@asym/lib/cms/public-page";
 import {
   opensGivingList,
@@ -725,6 +726,7 @@ function publishHandler({
               sitePagePaths,
               sitePageSubjects,
               ownHosts,
+              resolved.linkedHosts.siteHosts,
             )
           : null,
       };
@@ -1130,6 +1132,7 @@ async function checkDraftLinks(
           sitePagePaths,
           undefined,
           ownHosts,
+          resolved.linkedHosts.siteHosts,
         );
 
     const links = readLinkAddresses(body);
@@ -1384,11 +1387,21 @@ function headsHandler({
       ...linkChecks,
       siteHost: headRead.value.siteHost,
       head: headRead.value.head,
-      siteNavigations: navDocs.map((nav) => ({
-        id: nav.id.toLowerCase(),
-        label: isString(nav.label) ? nav.label : "Navigation",
-        updatedAt: isString(nav.updatedAt) ? nav.updatedAt : "",
-      })),
+      siteNavigations: navDocs.map((nav) => {
+        const name =
+          nav.purpose === "footer" ? MENU_NAMES.footer : MENU_NAMES.primary;
+
+        const label = isString(nav.label) ? nav.label.trim() : "";
+
+        return {
+          id: nav.id.toLowerCase(),
+          label:
+            label && label.toLowerCase() !== name.toLowerCase()
+              ? `${name} — ${label}`
+              : name,
+          updatedAt: isString(nav.updatedAt) ? nav.updatedAt : "",
+        };
+      }),
     });
   };
 }

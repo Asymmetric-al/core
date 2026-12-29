@@ -181,13 +181,16 @@ async function setMenu(status: "live" | "withdrawn") {
         SET status = $3, release_id = CASE WHEN $3 = 'live' THEN $4::uuid END,
             withdrawal_cause = CASE WHEN $3 = 'live' THEN NULL ELSE 'manual' END,
             head_revision = head_revision + 1, updated_at = now()
-      WHERE tenant_id = $1 AND site_id = $2 AND doc_kind = 'navigation'`,
+      WHERE tenant_id = $1 AND site_id = $2 AND doc_kind = 'navigation' AND menu_purpose = 'primary'`,
     [world.tenant, world.site, status, menuRelease],
   );
 }
 
 async function withTemporaryMenu(
-  items: { label: string; href: string }[],
+  items: (
+    | { label: string; href: string; prominent?: boolean }
+    | { label: string; items: { label: string; href: string }[] }
+  )[],
   inspect: () => Promise<void>,
 ) {
   await setMenu("withdrawn");
@@ -200,7 +203,7 @@ async function withTemporaryMenu(
       site: world.site,
       path: null,
       kind: "navigation",
-      body: { label: "Main", items },
+      body: { schemaVersion: 2, purpose: "primary", label: "Main", items },
     },
   );
 
@@ -2282,4 +2285,294 @@ test("a renamed page keeps the query on one private redirect and every ineligibl
     pageId,
   ]);
   await expect(notFoundBytes(path)).resolves.toEqual(unknown);
+});
+
+const longWord = "Welcome".repeat(8);
+
+async function withBothMenus(
+  inspect: () => Promise<void>,
+  main: Parameters<typeof withTemporaryMenu>[0] = [
+    { label: "About", items: [{ label: "Our story", href: "/about-us" }] },
+    { label: "More", items: [{ label: longWord, href: "/privacy" }] },
+    { label: "Give", prominent: true, href: "/#support-our-ministry" },
+  ],
+) {
+  const footer = await insertRelease(db, world, {
+    tenant: world.tenant,
+    site: world.site,
+    path: null,
+    kind: "navigation",
+    menuPurpose: "footer",
+    body: {
+      label: "Footer",
+      schemaVersion: 2,
+      purpose: "footer",
+      items: [
+        { label: "Start here", href: "/" },
+        { label: "Our work", items: [{ label: longWord, href: "/about-us" }] },
+      ],
+    },
+  });
+
+  try {
+    await withTemporaryMenu(main, inspect);
+  } finally {
+    await db.query(
+      "DELETE FROM public.site_release_heads WHERE release_id = $1",
+      [footer],
+    );
+  }
+}
+
+async function checkContrastAndStructure(page: Page, scope: string) {
+  const scan = await new AxeBuilder({ page })
+    .include(scope)
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+
+  expect(
+    scan.violations.filter(
+      ({ impact }) => impact === "serious" || impact === "critical",
+    ),
+  ).toEqual([]);
+}
+
+async function switchGroup(page: Page, main: Locator, story: Locator) {
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(main.getByText("More", { exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(main.getByText("More", { exact: true })).toBeFocused();
+  await expect(story).toBeHidden();
+  await expect(main.getByRole("link", { name: longWord })).toBeVisible();
+  await page.keyboard.press("Escape");
+}
+
+test("clicking a plain page heading closes the menu and returns focus to its label", async ({
+  page,
+}) => {
+  await withBothMenus(async () => {
+    await page.goto(at("/"));
+    await expectHome(page);
+    const main = page.getByRole("navigation", { name: "Main navigation" });
+    const summary = main.getByText("About", { exact: true });
+    const story = main.getByRole("link", { name: "Our story" });
+    await summary.click();
+    await expect(story).toBeVisible();
+    await page.getByRole("heading", { name: WORDS.homeHeadline }).click();
+    await expect(story).toBeHidden();
+    await expect(summary).toBeFocused();
+  });
+});
+
+test("clicking a checkout field closes a menu group without taking focus from the field", async ({
+  page,
+}) => {
+  await withBothMenus(async () => {
+    await page.goto(at(`/checkout?fund_id=${giving.funds.A1}`));
+    const main = page.getByRole("navigation", { name: "Main navigation" });
+    const story = main.getByRole("link", { name: "Our story" });
+    const amount = page.getByLabel("Amount (USD)");
+    await expect(amount).toBeVisible();
+    await main.getByText("About", { exact: true }).click();
+    await expect(story).toBeVisible();
+    await amount.click();
+    await expect(story).toBeHidden();
+    await expect(amount).toBeFocused();
+  });
+});
+
+for (const width of [390, 820, 1440]) {
+  test(`both menus work by keyboard at ${width}`, async ({ page }, info) => {
+    await withBothMenus(async () => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(at("/"));
+      await expectHome(page);
+      const main = page.getByRole("navigation", { name: "Main navigation" });
+
+      const footer = page.getByRole("navigation", {
+        name: "Footer navigation",
+      });
+
+      await expect(
+        footer.getByRole("heading", { name: "Our work" }),
+      ).toBeVisible();
+      await expect(page.getByText(/Explore missionary profiles/)).toHaveCount(
+        0,
+      );
+      const trigger = main.getByRole("button", { name: "Open menu" });
+      const summary = main.getByText("About", { exact: true });
+      const mobile = width === 390;
+      const opener = mobile ? trigger : summary;
+      await tabUntilFocused(page, opener, 6);
+      await expect(opener).toBeFocused();
+      await page.keyboard.press("Enter");
+
+      const menu = mobile
+        ? page.getByRole("dialog", { name: "Main navigation" })
+        : main;
+
+      await expect(
+        menu.getByRole("link", { name: "Give", exact: true }),
+      ).toHaveAttribute("href", "/#support-our-ministry");
+      const story = menu.getByRole("link", { name: "Our story" });
+      await expect(story).toBeVisible();
+      await tabUntilFocused(page, story, 5);
+      await expect(story).toBeFocused();
+      await page.screenshot({
+        path: info.outputPath("main.png"),
+        fullPage: true,
+      });
+      await checkContrastAndStructure(
+        page,
+        mobile ? "#mobile-menu" : "[data-site-header]",
+      );
+      await page.keyboard.press("Escape");
+      await expect(opener).toBeFocused();
+
+      if (!mobile) {
+        await switchGroup(page, main, story);
+      }
+
+      const bottom = footer.getByRole("link", { name: longWord });
+      await tabUntilFocused(page, bottom, 30);
+      await expect(bottom).toBeFocused();
+      await checkContrastAndStructure(
+        page,
+        'nav[aria-label="Footer navigation"]',
+      );
+      await page.screenshot({
+        path: info.outputPath("footer.png"),
+        fullPage: true,
+      });
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("heading", { name: WORDS.aboutTitle }),
+      ).toBeVisible();
+    });
+  });
+
+  test.describe(`200 percent zoom at ${width}`, () => {
+    test.use({
+      viewport: { width: width / 2, height: 450 },
+      deviceScaleFactor: 2,
+    });
+
+    test("both menus fit and the last of six long groups is reachable", async ({
+      page,
+    }, info) => {
+      const groups = Array.from({ length: 6 }, (_, index) => ({
+        label: `${longWord} ${index + 1}`,
+        items: [
+          { label: `Story ${index + 1}`, href: `/about-us?story=${index + 1}` },
+        ],
+      }));
+
+      await withBothMenus(async () => {
+        await page.goto(at("/"));
+        await expectHome(page);
+        expect(await page.evaluate(() => window.innerWidth)).toBe(width / 2);
+        expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2);
+        const trigger = page.getByRole("button", { name: "Open menu" });
+        await expect(trigger).toBeInViewport({ ratio: 1 });
+        await tabUntilFocused(page, trigger, 6);
+        await expect(trigger).toBeFocused();
+        await page.keyboard.press("Enter");
+        const menu = page.getByRole("dialog", { name: "Main navigation" });
+        await expect(
+          menu.getByRole("heading", { level: 2, name: /Welcome/ }),
+        ).toHaveCount(6);
+        const last = menu.getByRole("link", { name: "Story 6" });
+        await tabUntilFocused(page, last, 10);
+        await expect(last).toBeFocused();
+        await expect(last).toBeInViewport({ ratio: 1 });
+        expect(
+          await menu.evaluate((node) => node.scrollWidth <= node.clientWidth),
+        ).toBe(true);
+        await page.screenshot({ path: info.outputPath("zoom-menu.png") });
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+
+        const footer = page.getByRole("navigation", {
+          name: "Footer navigation",
+        });
+
+        const link = footer.getByRole("link", { name: longWord });
+        await link.scrollIntoViewIfNeeded();
+        await expect(link).toBeInViewport();
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+        ).toBe(true);
+        await page.screenshot({ path: info.outputPath("zoom-footer.png") });
+      }, groups);
+    });
+  });
+}
+
+test.describe("without scripts", () => {
+  test.use({ javaScriptEnabled: false });
+
+  for (const width of [390, 1440]) {
+    test(`both menus surround the article at ${width}`, async ({
+      page,
+    }, info) => {
+      await withBothMenus(async () => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(at("/"));
+        const main = page.getByRole("navigation", { name: "Main navigation" });
+
+        const footer = page.getByRole("navigation", {
+          name: "Footer navigation",
+        });
+
+        const title = page.getByRole("heading", { name: WORDS.homeHeadline });
+        await expect(main).toBeVisible();
+        await expect(title).toBeVisible();
+        await expect(page.getByText(SITE_NAME, { exact: true })).toHaveCount(2);
+        await expect(
+          page.getByText(SITE_NAME, { exact: true }).last(),
+        ).toBeVisible();
+        await expect(footer).toBeVisible();
+
+        const top = (loc: Locator) =>
+          loc.evaluate((el) => el.getBoundingClientRect().top);
+
+        expect(await top(main)).toBeLessThan(await top(title));
+        const brand = page.getByText(SITE_NAME, { exact: true }).last();
+
+        const givingHeading = page.getByRole("heading", {
+          name: "Giving",
+          exact: true,
+        });
+
+        expect(await top(title)).toBeLessThan(await top(brand));
+        expect(await top(brand)).toBeLessThan(await top(footer));
+        expect(await top(footer)).toBeLessThan(await top(givingHeading));
+        const summary = main.getByText("About", { exact: true });
+        await tabUntilFocused(page, summary, 5);
+        await expect(summary).toBeFocused();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Tab");
+        await expect(
+          main.getByRole("link", { name: "Our story" }),
+        ).toBeFocused();
+        await page.screenshot({
+          path: info.outputPath("no-scripts.png"),
+          fullPage: true,
+        });
+        await page.keyboard.press("Enter");
+        await expect(
+          page.getByRole("heading", { name: WORDS.aboutTitle }),
+        ).toBeVisible();
+        const home = footer.getByRole("link", { name: "Start here" });
+        await tabUntilFocused(page, home, 30);
+        await expect(home).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expectHome(page);
+      });
+    });
+  }
 });

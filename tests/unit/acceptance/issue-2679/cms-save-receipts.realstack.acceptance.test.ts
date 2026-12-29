@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   afterAll,
   beforeAll,
+  beforeEach,
   describe,
   expect,
   it,
@@ -29,7 +30,6 @@ const LOADED = "x-asym-web-studio-loaded-at";
 const KEY = "x-asym-web-studio-save-key";
 const ACKNOWLEDGED = "x-asym-web-studio-acknowledged-at";
 const tenant = randomUUID();
-const site = randomUUID();
 
 describe("AL-1347 Web Studio save receipts", () => {
   it.skipIf(!IN_MIGRATE_JOB)("migrate supplies its database", () => {
@@ -38,6 +38,7 @@ describe("AL-1347 Web Studio save receipts", () => {
 
   describe.skipIf(!ADMIN_URL)("through Payload REST and Postgres", () => {
     let s: CmsStack;
+    let site: string;
     let ana: Person;
     let ben: Person;
 
@@ -45,8 +46,11 @@ describe("AL-1347 Web Studio save receipts", () => {
       s = await bootCmsStack();
       ana = await s.person(tenant);
       ben = await s.person(tenant);
-      await s.site(tenant, site);
     }, 120_000);
+
+    beforeEach(async () => {
+      site = (await s.site(tenant)).id;
+    });
 
     afterAll(async () => {
       await s?.admin.query("delete from cms.save_receipts where tenant=$1", [
@@ -219,7 +223,7 @@ describe("AL-1347 Web Studio save receipts", () => {
           ana,
           "POST",
           `/web-studio/api/navigation/${id}/duplicate?depth=0`,
-          { label: "Copy" },
+          { label: "Copy", purpose: "footer" },
           { headers: { [KEY]: copyKey } },
         );
 
@@ -1789,9 +1793,11 @@ describe("AL-1347 Web Studio save receipts", () => {
           )
         ).rows;
 
+      data.site = (await s.site(tenant)).id;
       s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
       await expect(counts()).resolves.toEqual([{ n: 5 }]);
       await expect(receipts(key)).resolves.toHaveLength(0);
+      data.site = (await s.site(tenant)).id;
       s.created.push(["navigation", docField(await save(randomUUID()), "id")]);
       await expect(counts()).resolves.toEqual([{ n: 2 }]);
       await expect(receipts(recent)).resolves.toHaveLength(1);

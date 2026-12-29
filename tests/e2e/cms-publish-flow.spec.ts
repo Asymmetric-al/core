@@ -133,9 +133,16 @@ test.describe("@cms CMS publish flow guards", () => {
             ...NO_IDLE_CONNECTION,
           },
           data: {
+            purpose: "footer",
             label: originalLabel,
             site: siteId,
-            items: [{ label: "Home", href: "https://example.org/" }],
+            items: [
+              {
+                kind: "group",
+                label: "Explore",
+                links: [{ label: "Home", href: "https://example.org/" }],
+              },
+            ],
           },
         },
       );
@@ -261,6 +268,15 @@ test.describe("@cms CMS publish flow guards", () => {
       );
       const labelInput = page.getByRole("textbox", { name: /^Label/ }).first();
       await expect(labelInput).toHaveValue(originalLabel);
+      await expect(
+        page.getByText("Footer menu", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("textbox", { name: /^Label/ }).nth(1),
+      ).toHaveValue("Explore");
+      await expect(
+        page.getByRole("textbox", { name: /^Label/ }).nth(2),
+      ).toHaveValue("Home");
 
       const publishButton = page.getByRole("button", { name: /^Publish$/ });
       await expect(publishButton).toBeVisible();

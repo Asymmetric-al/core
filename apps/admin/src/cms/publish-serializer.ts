@@ -9,6 +9,7 @@ import {
 import {
   normalizeCoreHost,
   readCoreLinkTargets,
+  readLinkedPageAddress,
   readPublicLinkAddress,
 } from "@asym/lib/payments/checkout-designations";
 
@@ -19,20 +20,18 @@ import {
   isNumber,
   isString,
 } from "../../lib/value-guards";
+import type { DraftLink } from "@asym/lib/cms/public-menu";
 import {
-  createMenuRepeatCheck,
-  isSafeExternalHref,
-  menuLabelProblem,
-  menuLengthProblem,
+  checkMenu,
+  MAX_MENU_ITEMS,
   WRITE_VISIBLE_TEXT,
-} from "./tenancy/navigation-rules";
+} from "@asym/lib/cms/public-menu";
 import { FORM_PUBLICATION_REFUSAL } from "./form-placement";
 import { articleRefusals, isPageFamily } from "./page-family";
 import type { PageFamily } from "./page-family";
 import { pageProseRefusals } from "./page-prose";
 import { projectCards, repeaterPublishProblem } from "./page-repeaters";
 import { sectionProblem, unsupportedSection } from "./section-rules";
-import { navigationLinkLabel } from "./tenancy/refusal";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 
@@ -1016,11 +1015,20 @@ export function serializePageForPublish(
   };
 }
 
+type PublishedMenuLink = {
+  label: string;
+  href: string;
+  openInNewTab: boolean;
+  pageId?: string;
+  prominent?: true;
+};
+
 export function serializeNavigationForPublish(
   doc: JsonBodyObject,
   sitePagePaths: ReadonlyMap<string, string>,
   sitePageSubjects?: ReadonlyMap<string, SitePageSubject>,
   ownHosts?: ReadonlySet<string>,
+  siteHosts: ReadonlySet<string> = ownHosts ?? new Set(),
 ): SerializedNavigationPublish {
   const label = optionalText(doc.label);
 
@@ -1039,47 +1047,51 @@ export function serializeNavigationForPublish(
     funds: new Map<string, Set<string>>(),
   };
 
-  const rawItems = isJsonBodyArray(doc.items) ? doc.items : [];
-  const tooLong = menuLengthProblem(rawItems.length);
+  const checked = checkMenu(
+    doc.purpose,
+    doc.items,
+    isString(doc.id) || doc.purpose === undefined ? MAX_MENU_ITEMS : 0,
+    isString(doc.id) ? doc.items : undefined,
+  );
 
-  if (tooLong) {
-    throw new Error(tooLong);
+  const [problem] = checked.problems;
+
+  if (problem) {
+    throw new Error(
+      problem.path === "items"
+        ? problem.message
+        : `${problem.label.replace(/ > Label$/, "")}: ${problem.message}`,
+    );
   }
 
-  const repeatProblem = createMenuRepeatCheck();
+  const seen = new Set<string>();
 
-  const items = rawItems.map((item, index) => {
-    if (!isJsonBodyRecord(item)) {
-      throw new Error("Invalid navigation item.");
-    }
+  function serializeLink(item: DraftLink) {
+    const sourceLabel = `Navigation item "${item.label}"`;
+    const href = item.page ? sitePagePaths.get(item.page) : item.href;
 
-    const itemLabel = optionalText(item.label);
-
-    if (!itemLabel) {
-      throw new Error("Navigation item label is required.");
-    }
-
-    const pageId = normalizeUuid(item.page);
-    const rawHref = optionalText(item.href);
-
-    if (Boolean(pageId) === Boolean(rawHref)) {
+    if (!href) {
       throw new Error(
-        "Each navigation item must reference either one page or one external URL.",
+        `${item.position}: ${sourceLabel} links to a page that is not live.`,
       );
     }
 
-    const sourceLabel = `Navigation item "${itemLabel}"`;
-    let href: string;
-    let isExternalWebAddress = false;
+    const address = readPublicLinkAddress(href);
 
-    if (pageId) {
-      const resolved = sitePagePaths.get(pageId);
-
-      if (!resolved) {
-        throw new Error(`${sourceLabel} links to a page that is not live.`);
+    if (!item.prominent && address) {
+      if (seen.has(address)) {
+        throw new Error(
+          `${sourceLabel} repeats a destination. Remove one link.`,
+        );
       }
 
-      href = resolved;
+      seen.add(address);
+    }
+
+    const path = readLinkedPageAddress(href, siteHosts);
+    const pageId = item.page ?? (path ? pageIdByPath.get(path) : undefined);
+
+    if (pageId) {
       collectPageSubjectRefs(
         pageId,
         sourceLabel,
@@ -1088,56 +1100,47 @@ export function serializeNavigationForPublish(
         fundIds,
         sources,
       );
-      collectAddressRefs(
-        href,
-        sourceLabel,
-        normalizedOwnHosts,
-        pageIdByPath,
-        sitePageSubjects,
-        workerIds,
-        fundIds,
-        referencedPagePaths,
-        sources,
-      );
-    } else if (rawHref && isSafeExternalHref(rawHref)) {
-      href = rawHref;
-      isExternalWebAddress = true;
-      collectAddressRefs(
-        href,
-        sourceLabel,
-        normalizedOwnHosts,
-        pageIdByPath,
-        sitePageSubjects,
-        workerIds,
-        fundIds,
-        referencedPagePaths,
-        sources,
-      );
-    } else {
-      throw new Error(
-        `Navigation item ${index + 1} ("${itemLabel}") needs a full web address starting with https://.`,
-      );
     }
 
-    const problem =
-      menuLabelProblem(itemLabel) ??
-      repeatProblem(readPublicLinkAddress(href), index);
-
-    if (problem) {
-      throw new Error(
-        `${navigationLinkLabel(index, { name: itemLabel })}: ${problem}`,
-      );
-    }
-
-    return {
-      label: itemLabel,
+    collectAddressRefs(
       href,
-      openInNewTab: isExternalWebAddress && item.openInNewTab === true,
+      sourceLabel,
+      normalizedOwnHosts,
+      pageIdByPath,
+      sitePageSubjects,
+      workerIds,
+      fundIds,
+      referencedPagePaths,
+      sources,
+    );
+
+    const link: PublishedMenuLink = {
+      label: item.label,
+      href,
+      openInNewTab: item.openInNewTab,
     };
-  });
+
+    if (pageId && (item.page || path !== "/")) {
+      link.pageId = pageId;
+    }
+
+    if (item.prominent) {
+      link.prominent = true;
+    }
+
+    return link;
+  }
+
+  const items = checked.items.map((item) =>
+    "items" in item
+      ? { label: item.label, items: item.items.map(serializeLink) }
+      : serializeLink(item),
+  );
 
   return {
     body: {
+      schemaVersion: 2,
+      purpose: checked.purpose,
       label,
       items,
     },

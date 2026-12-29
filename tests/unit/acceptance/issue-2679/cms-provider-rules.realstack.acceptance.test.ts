@@ -96,6 +96,105 @@ describe.skipIf(!ADMIN_URL)(
       await s?.cleanup();
     }, 120_000);
 
+    it("keeps one menu per purpose even for simultaneous creates and protects pages in groups", async () => {
+      const site = await s.site(A);
+      const page = await s.page(A, site.id);
+
+      const data = {
+        site: site.id,
+        label: "Links",
+        purpose: "footer",
+        items: [
+          {
+            kind: "group",
+            label: "Our work",
+            links: [{ page: page.id, label: "Visit" }],
+          },
+        ],
+      };
+
+      const create = () => s.restAs(ana, "POST", `${API}/navigation`, data);
+      const results = await Promise.all([create(), create()]);
+
+      for (const result of results) {
+        if (result.status === 201) {
+          s.created.push([
+            "navigation",
+            readText(readColumn(readRow(result.json?.doc), "id")),
+          ]);
+        }
+      }
+
+      expect(
+        results.map((answer) => answer.status).toSorted((a, b) => a - b),
+      ).toEqual([201, 400]);
+      expect(
+        JSON.stringify(results.find((answer) => answer.status === 400)?.json),
+      ).toContain(
+        "This website already has a footer menu. Open it to change it.",
+      );
+
+      const saved = readRow(
+        results.find((answer) => answer.status === 201)?.json?.doc,
+      );
+
+      const menu = readText(readColumn(saved, "id"));
+      expect(saved).toMatchObject({
+        purpose: "footer",
+        items: [{ kind: "group", links: [{ label: "Visit" }] }],
+      });
+      await s.navigation(A, site.id);
+
+      for (const foreign of [anasPage, pageB.id]) {
+        const change = await s.restAs(
+          ana,
+          "PATCH",
+          `${API}/navigation/${menu}`,
+          {
+            items: [
+              {
+                kind: "group",
+                label: "Our work",
+                links: [{ page: foreign, label: "Visit" }],
+              },
+            ],
+          },
+        );
+
+        expect(change.status).toBe(400);
+        expect(JSON.stringify(change.json)).toContain("items.0.links.0.page");
+        expect(JSON.stringify(change.json)).toContain("Link 1 in “Our work”");
+      }
+
+      for (const change of [{ site: siteA.id }, { purpose: "primary" }]) {
+        const result = await s.restAs(
+          ana,
+          "PATCH",
+          `${API}/navigation/${menu}`,
+          change,
+        );
+
+        expect(result.status).toBe(400);
+      }
+
+      const stolen = await s.restAs(eve, "PATCH", `${API}/navigation/${menu}`, {
+        label: "Foreign",
+      });
+
+      expect(stolen.status).toBeGreaterThanOrEqual(400);
+      await s.service.serviceDelete(s.payload, {
+        collection: "pages",
+        id: page.id,
+      });
+
+      const broken = await s.restAs(ana, "PATCH", `${API}/navigation/${menu}`, {
+        label: "Edited",
+      });
+
+      expect(broken.status).toBe(400);
+      expect(JSON.stringify(broken.json)).toContain("This page was deleted.");
+    });
+
     describe("filters", () => {
       const samplePages = async (title: string) => {
         const site = await s.site(A);

@@ -191,6 +191,7 @@ export async function seedScopeDocuments(payload) {
           tenant: tenantId,
           site: siteId,
           label: marker,
+          purpose: "footer",
           items: [{ label: marker, page: page.doc.id }],
         },
       });

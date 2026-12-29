@@ -9,6 +9,7 @@ import {
   publicLayoutMetadata,
   SiteFooterBrand,
   SiteFooterCredit,
+  SiteFooterMenu,
   SiteHeader,
 } from "./site-chrome";
 import { FooterPortalSection } from "./website-portal-link";
@@ -33,6 +34,11 @@ export default function PublicLayout({
         {children}
       </main>
       <Footer
+        menu={
+          <Suspense fallback={null}>
+            <SiteFooterMenu />
+          </Suspense>
+        }
         brand={
           <Suspense fallback={null}>
             <SiteFooterBrand />

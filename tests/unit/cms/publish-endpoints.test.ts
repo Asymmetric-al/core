@@ -1292,6 +1292,10 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
   it("publishes an atomic page + navigation set through request_site_publish then fulfilSitePublish", async () => {
     const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+    const todayPageId = randomUUID();
+
+    mocks.links.mockReturnValue({ "/previous": "/today" });
+    mocks.livePages.mockReturnValue([{ doc_id: todayPageId, path: "/today" }]);
 
     const readyRead = {
       ok: true as const,
@@ -1315,7 +1319,20 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         site: SITE,
         label: "Primary",
         updatedAt: navUpdatedAt,
-        items: [{ label: "Home", page: PAGE_DOC, openInNewTab: false }],
+        items: [
+          { label: "Home", page: PAGE_DOC, openInNewTab: false },
+          {
+            kind: "group",
+            label: "Work",
+            links: [
+              {
+                label: "Today",
+                href: "https://hope.example/previous?news#work",
+              },
+              { label: "Other", href: "https://org-a.example/today" },
+            ],
+          },
+        ],
       },
       sitePageSubjects: new Map(),
       sitePagePaths: new Map([[PAGE_DOC, "/"]]),
@@ -1376,6 +1393,30 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         pageVersionId: PAGE_VER,
         pageVersionUpdatedAt: PAGE_SAVED_AT,
         navigationDocId: NAV_DOC,
+        navigationBody: {
+          schemaVersion: 2,
+          purpose: "primary",
+          label: "Primary",
+          items: [
+            { label: "Home", pageId: PAGE_DOC, href: "/", openInNewTab: false },
+            {
+              label: "Work",
+              items: [
+                {
+                  label: "Today",
+                  pageId: todayPageId,
+                  href: "https://hope.example/today?news#work",
+                  openInNewTab: false,
+                },
+                {
+                  label: "Other",
+                  href: "https://org-a.example/today",
+                  openInNewTab: false,
+                },
+              ],
+            },
+          ],
+        },
         navigationUpdatedAt: navUpdatedAt,
       }),
     );
@@ -1616,6 +1657,12 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         label: "Main Menu",
         updatedAt: "2026-12-01T07:00:00.000Z",
       },
+      {
+        id: NAV_REL,
+        purpose: "footer",
+        label: "Our resources",
+        updatedAt: "2026-12-02T07:00:00.000Z",
+      },
     ]);
 
     const findVersions = vi.fn().mockResolvedValue({
@@ -1705,8 +1752,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       siteNavigations: [
         {
           id: NAV_DOC,
-          label: "Main Menu",
+          label: "Main menu",
           updatedAt: "2026-12-01T07:00:00.000Z",
+        },
+        {
+          id: NAV_REL,
+          label: "Footer menu — Our resources",
+          updatedAt: "2026-12-02T07:00:00.000Z",
         },
       ],
     });

@@ -14,11 +14,16 @@ import {
 } from "@asym/auth/request-headers";
 import { siteConfig } from "@asym/config/site";
 import { pageMetadata } from "@asym/lib/seo";
-import { FooterBrand, FooterCredit } from "@asym/ui/components/public/footer";
+import {
+  CoreFooterIntroduction,
+  FooterBrand,
+  FooterCredit,
+} from "@asym/ui/components/public/footer";
 import {
   Navbar,
   NavbarClient,
   SiteFooterBrandSlot,
+  SiteFooterMenuSlot,
   SiteFooterCreditSlot,
   SiteNavbar,
   SyncSiteChrome,
@@ -145,7 +150,13 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
 
     if (served.kind === "core") {
       return (
-        <FooterBrand name={siteConfig.name} shortName={siteConfig.shortName} />
+        <>
+          <FooterBrand
+            name={siteConfig.name}
+            shortName={siteConfig.shortName}
+          />
+          <CoreFooterIntroduction />
+        </>
       );
     }
 
@@ -167,6 +178,14 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
 export const { servedSite, SiteHeader, SiteFooterBrand } = createSiteChrome(
   verifySiteChromeProof,
 );
+
+export async function SiteFooterMenu() {
+  const served = await servedSite();
+
+  return served.kind === "organization" ? (
+    <SiteFooterMenuSlot initialMenu={served.site?.footerMenu ?? []} />
+  ) : null;
+}
 
 export async function SiteFooterCredit() {
   const served = await servedSite();

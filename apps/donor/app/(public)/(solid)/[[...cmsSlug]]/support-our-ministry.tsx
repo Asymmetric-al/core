@@ -28,6 +28,7 @@ export async function SupportOurMinistry({
 
   return (
     <section
+      data-release-section=""
       aria-labelledby="support-our-ministry-heading"
       className="border-t border-border bg-background py-16"
     >
