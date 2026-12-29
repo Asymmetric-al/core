@@ -11,16 +11,35 @@ export default class StrictCmsReporter {
     const file = path.basename(test.location.file);
 
     if ([scopeFile, happyFile].includes(file)) {
+      const annotations = result.annotations ?? test.annotations ?? [];
+
+      const reloads = annotations.filter(
+        (entry) => entry.type === "reload",
+      ).length;
+
       this.results.push({
         file,
         title: test.title,
         project: test.parent.project()?.name,
         status: result.status,
+        reloads,
       });
     }
   }
 
   onEnd() {
-    writeFileSync(process.env.CMS_LOCAL_RESULTS, JSON.stringify(this.results));
+    const target = process.env.CMS_LOCAL_RESULTS;
+
+    if (!target) {
+      throw new Error("Strict CMS reporter requires CMS_LOCAL_RESULTS.");
+    }
+
+    writeFileSync(
+      target,
+      JSON.stringify({
+        runId: process.env.CMS_LOCAL_RUN_ID ?? null,
+        cases: this.results,
+      }),
+    );
   }
 }

@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -11,6 +12,8 @@ import { requireStrictSettings } from "./strict-scope.mjs";
 import { happyFile, scopeFile } from "./strict-reporter.mjs";
 
 export { happyFile, scopeFile } from "./strict-reporter.mjs";
+
+export const MAX_SECOND_LOADS = 2;
 
 export const requiredCases = [
   {
@@ -36,7 +39,22 @@ const caseResult = z.object({
   title: z.string(),
   project: z.string(),
   status: z.string(),
+  reloads: z.number().int().min(0).default(0),
 });
+
+const caseReport = z.object({
+  runId: z.string().min(1),
+  cases: z.array(caseResult),
+});
+
+function matchesRequiredCase(row, required) {
+  return (
+    row.file === required.file &&
+    (required.file === scopeFile
+      ? row.title === required.name
+      : row.title.startsWith(required.name))
+  );
+}
 
 export function checkCaseResults(input) {
   const results = z.array(caseResult).parse(input);
@@ -49,30 +67,88 @@ export function checkCaseResults(input) {
     }
   }
 
-  for (const { file, name } of requiredCases) {
-    const matches = results.filter(
-      (row) =>
-        row.file === file &&
-        (file === scopeFile ? row.title === name : row.title.startsWith(name)),
+  const unlisted = results.filter(
+    (row) =>
+      !requiredCases.some((required) => matchesRequiredCase(row, required)),
+  );
+
+  if (unlisted.length > 0) {
+    const names = unlisted
+      .map((row) => `${row.file} — ${row.title}`)
+      .join(", ");
+
+    throw new Error(
+      `Strict CMS saw unlisted case result(s): ${names}. Add each case to requiredCases.`,
     );
+  }
+
+  for (const required of requiredCases) {
+    const matches = results.filter((row) => matchesRequiredCase(row, required));
 
     if (matches.length !== 1) {
       throw new Error(
-        `Strict CMS requires one passing auth-mail-admin case for ${file} — ${name}. Found ${matches.length} (${matches[0]?.status ?? "missing or filtered"}).`,
+        `Strict CMS requires one passing auth-mail-admin case for ${required.file} — ${required.name}. Found ${matches.length} (${matches[0]?.status ?? "missing or filtered"}).`,
       );
     }
   }
 
-  return { passed: results.length, reloads: 0 };
+  if (results.length !== requiredCases.length) {
+    throw new Error(
+      `Strict CMS expected ${requiredCases.length} case results, found ${results.length}.`,
+    );
+  }
+
+  const reloads = results.reduce((total, row) => total + row.reloads, 0);
+
+  if (reloads > MAX_SECOND_LOADS) {
+    throw new Error(
+      `Strict CMS saw ${reloads} second loads (at most ${MAX_SECOND_LOADS} allowed in one run).`,
+    );
+  }
+
+  return { passed: results.length, reloads };
 }
 
-export function runStrictCases(env, args) {
+export function readCaseResultsFile(file, expectedRunId) {
+  if (!existsSync(file)) {
+    throw new Error(`Strict CMS result file is missing (${file}).`);
+  }
+
+  const raw = readFileSync(file, "utf-8").trim();
+
+  if (!raw) {
+    throw new Error(`Strict CMS result file is empty (${file}).`);
+  }
+
+  let parsed;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Strict CMS result file is broken JSON (${file}).`, {
+      cause: error,
+    });
+  }
+
+  const report = caseReport.parse(parsed);
+
+  if (report.runId !== expectedRunId) {
+    throw new Error(
+      "Strict CMS result file belongs to an earlier run and cannot be reused.",
+    );
+  }
+
+  return checkCaseResults(report.cases);
+}
+
+export function runStrictCases(env, args, { run = runCommand } = {}) {
   requireStrictSettings(env);
   const folder = mkdtempSync(path.join(tmpdir(), "cms-results-"));
   const file = path.join(folder, "cases.json");
+  const runId = randomUUID();
 
   try {
-    runCommand(
+    run(
       "run strict CMS cases",
       process.execPath,
       [
@@ -82,11 +158,23 @@ export function runStrictCases(env, args) {
         "playwright.auth-mail.config.ts",
         ...args,
       ],
-      { cwd: repoRoot, env: { ...env, CMS_LOCAL_RESULTS: file } },
+      {
+        cwd: repoRoot,
+        env: {
+          ...env,
+          CMS_LOCAL_RESULTS: file,
+          CMS_LOCAL_RUN_ID: runId,
+        },
+      },
     );
 
-    checkCaseResults(JSON.parse(readFileSync(file, "utf-8")));
-    console.log(`[ok] ${requiredCases.length} required CMS cases passed once.`);
+    const summary = readCaseResultsFile(file, runId);
+
+    console.log(
+      `[ok] ${summary.passed} required CMS cases passed once (${summary.reloads} second loads).`,
+    );
+
+    return summary;
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
