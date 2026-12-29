@@ -162,4 +162,40 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.count_data_import_people(p_tenant_id uuid, p_import_id uuid, p_left_out_fields jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
+  PERFORM tenant_guard.require_import_reader(v_ctx);
+
+  IF pg_catalog.jsonb_typeof(p_left_out_fields) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: the fields to leave out are not a list' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'people', tenant_guard.count_writable_import_people(v_import, ARRAY(
+      SELECT f.field_key FROM pg_catalog.jsonb_array_elements_text(p_left_out_fields) AS f (field_key))));
+END;
+$function$;
+
 COMMIT;

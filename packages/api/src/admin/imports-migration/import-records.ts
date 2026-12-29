@@ -360,30 +360,53 @@ const peopleSchema = z.object({
   source_conflict: z.boolean().optional(),
 });
 
-const foundSchema = z.object({
-  outcome: z.literal("found"),
-  import: importSchema,
-  started_by_name: z.string().nullable(),
-  time_zone: z.string(),
-  stopped_for: z.string().nullable(),
-  waits_for: waitsForSchema.nullable(),
-  people: peopleSchema.nullable(),
-  check_opened: z.boolean(),
-  mapping: mappingSchema.nullable(),
-  left_out_fields: z.array(
-    z.discriminatedUnion("reason_code", [
-      z.object({
-        field_key: z.string(),
-        reason_code: z.literal("confirmer_cannot_edit"),
-      }),
-      z.object({
-        field_key: z.string(),
-        reason_code: z.literal("right_ended"),
-        first_row: z.int().positive(),
-      }),
-    ]),
-  ),
+const confirmationMapping = z.strictObject({
+  confirmed: z.boolean(),
+  columns: z.array(z.strictObject({ field: z.string().nullable() })),
 });
+
+const foundSchema = z
+  .object({
+    outcome: z.literal("found"),
+    import: z.preprocess(
+      (value) => ({
+        file_id: null,
+        file_name: null,
+        file_type: null,
+        file_bytes: null,
+        mapping_version: null,
+        checking_profile_id: null,
+        acting_profile_id: null,
+        ...z.record(z.string(), z.unknown()).safeParse(value).data,
+      }),
+      importSchema,
+    ),
+    started_by_name: z.string().nullable(),
+    time_zone: z.string(),
+    stopped_for: z.string().nullable(),
+    waits_for: waitsForSchema.nullable(),
+    people: peopleSchema.nullable(),
+    check_opened: z.boolean(),
+    mapping: z.union([mappingSchema, confirmationMapping]).nullable(),
+    left_out_fields: z.array(
+      z.discriminatedUnion("reason_code", [
+        z.object({
+          field_key: z.string(),
+          reason_code: z.literal("confirmer_cannot_edit"),
+        }),
+        z.object({
+          field_key: z.string(),
+          reason_code: z.literal("right_ended"),
+          first_row: z.int().positive(),
+        }),
+      ]),
+    ),
+  })
+  .transform(({ mapping, ...rest }) => ({
+    ...rest,
+    mapping: mapping !== null && "version" in mapping ? mapping : null,
+    confirmationMapping: mapping,
+  }));
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
 

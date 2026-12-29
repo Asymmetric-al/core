@@ -1087,6 +1087,17 @@ export function describeConfirm(
         expect(s.asked).toEqual([]);
       });
 
+      it("keeps Review while Run is unchecked without Prepare", async () => {
+        const { s, id } = await reviewed(["Fresh"]);
+        s.take("imports.prepare");
+        const access = failRead(s, 4);
+        await expect(view(s, id)).resolves.toMatchObject({
+          confirmUnchecked: true,
+          followOnly: false,
+          prepared: undefined,
+        });
+        access.mockRestore();
+      });
       it("is said to be unchecked when the right to start can't be read, not to be missing", async () => {
         const { s, id } = await reviewed(["Fresh"]);
 

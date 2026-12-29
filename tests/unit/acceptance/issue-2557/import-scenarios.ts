@@ -122,6 +122,10 @@ export function describeImports(
 
       const draft = await start(s);
 
+      const runner = stage(world, ["imports.view", "imports.run"]);
+      await expect(
+        runner.queries.readImport(caller(), draft.id),
+      ).resolves.toMatchObject({ followOnly: false, confirm: undefined });
       expect(draft).toMatchObject({ kind: "people_import", status: "draft" });
       expect(draft.name).toMatch(
         /^People import, \d{1,2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}$/,
@@ -789,9 +793,11 @@ export function describeImports(
         id,
       );
 
+      expect(
+        viewer.outcome === "found" ? viewer.startedBy : undefined,
+      ).toBeTypeOf("string");
       expect(viewer).toMatchObject({
         followOnly: true,
-        startedBy: expect.any(String),
         prepared: undefined,
         status: { code: "ready_to_review" },
         plan: { rows: 3 },

@@ -1636,7 +1636,11 @@ export function createImportQueries({
 
   const notWrittenFor = async (
     subject: AccessSubject,
-    { import: record, mapping, left_out_fields: recorded }: FoundImport,
+    {
+      import: record,
+      confirmationMapping: mapping,
+      left_out_fields: recorded,
+    }: FoundImport,
   ): Promise<
     Pick<ImportView, "cannotConfirm" | "notWritten"> & NotEditable
   > => {
@@ -1898,9 +1902,8 @@ export function createImportQueries({
       plan.needsFixing === 0 &&
       plan.groups.needs_decision === 0;
 
-    const mayRun = ready
-      ? await decide(subject, { key: "imports.run" })
-      : undefined;
+    const run = await decide(subject, { key: "imports.run" });
+    const mayRun = ready ? run : undefined;
 
     const { fields, locked, ...left } = await notWrittenFor(subject, found);
 
@@ -1930,10 +1933,7 @@ export function createImportQueries({
     const filing = await filingState(caller, record);
     const possibleEnd = endFor(record);
 
-    const mayEnd =
-      possibleEnd === undefined
-        ? undefined
-        : await decide(subject, { key: "imports.run" });
+    const mayEnd = possibleEnd === undefined ? undefined : run;
 
     if (
       filing !== true &&
@@ -1967,7 +1967,7 @@ export function createImportQueries({
       id: record.id,
       name: record.name,
       startedBy: found.started_by_name ?? LIST_WORDS.noStarterName,
-      followOnly: !prepares && !mayStart && !mayEnd?.allowed,
+      followOnly: !prepares && !run.allowed && run.reason === "not_held",
       kind: { kind, label: KIND_WORDS[kind] },
       status: { code: status, label: STATUS_WORDS[status] },
       revision: record.revision,

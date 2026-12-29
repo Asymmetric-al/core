@@ -1108,12 +1108,71 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
         ...args,
       });
 
+    await db.query(
+      `insert into public.imports_migration_left_out_fields
+         (tenant_id, environment, import_id, field_key, reason_code, retention_class)
+       values ($1, 'preview', $2, 'employer', 'confirmer_cannot_edit', 'run_evidence')`,
+      [world.A, id],
+    );
     const summary = await read("read_data_import");
+
+    const details = z
+      .object({ data: z.object({ import: z.record(z.string(), z.unknown()) }) })
+      .parse(summary);
+
+    expect
+      .soft(Object.keys(details.data.import).sort())
+      .toEqual([
+        "checking_revision",
+        "checking_started_at",
+        "checking_stopped",
+        "confirmed_at",
+        "edited_plan_revision",
+        "fill_in_count",
+        "filled_in_count",
+        "finished_at",
+        "handed_out_to",
+        "held_count",
+        "id",
+        "importing_stopped",
+        "kept_count",
+        "kept_outcome_count",
+        "kept_saved_count",
+        "kind",
+        "left_out_count",
+        "moved_to_kept_count",
+        "name",
+        "needs_decision_count",
+        "needs_fixing_count",
+        "new_count",
+        "no_change_count",
+        "not_filled_in_count",
+        "not_written_count",
+        "part_saved",
+        "plan_revision",
+        "replaced_counts",
+        "revision",
+        "row_count",
+        "status",
+        "tenant_id",
+        "update_count",
+        "updated_at",
+        "written_count",
+      ]);
+    expect.soft(summary).toMatchObject({ data: { left_out_fields: [] } });
+    await expect
+      .soft(
+        read("count_data_import_people", { p_left_out_fields: ["first_name"] }),
+      )
+      .resolves.toMatchObject({ code: "42501" });
+    await expect(
+      read("count_data_import_people", { p_left_out_fields: [] }),
+    ).resolves.toMatchObject({ data: { outcome: "found" } });
     expect(summary).toMatchObject({
       data: {
         started_by_name: "Grace Field",
         mapping: null,
-        import: { row_count: 3, file_name: null },
+        import: { row_count: 3 },
       },
     });
     const file = await read("read_data_import_file");
@@ -1141,12 +1200,48 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       );
     }
 
+    await giveImportRights(db, member.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    const runner = await read("read_data_import");
+    expect.soft(runner).toMatchObject({ data: { left_out_fields: [] } });
+
+    const slim = z.object({
+      data: z.object({
+        mapping: z.strictObject({
+          confirmed: z.literal(true),
+          columns: z
+            .array(z.strictObject({ field: z.string().nullable() }))
+            .min(1),
+        }),
+      }),
+    });
+
+    expect.soft(slim.safeParse(runner).success).toBe(true);
+    await expect
+      .soft(read("read_data_import_plan", { p_plan_revision: 1 }))
+      .resolves.toEqual({ data: { outcome: "found", content: null } });
+    await expect(
+      read("count_data_import_people", { p_left_out_fields: ["first_name"] }),
+    ).resolves.toMatchObject({ data: { outcome: "found" } });
     await giveImportRights(db, member.user, world.A, ["imports.prepare"]);
     await expect(read("read_data_import")).resolves.toMatchObject({
       data: { import: { file_name: null } },
     });
     expect(JSON.stringify(await read("read_data_import_file"))).not.toContain(
       "people of may",
+    );
+    await db.query(
+      "update public.profiles set display_name=null,full_name=null,first_name=null,last_name=null where user_id=$1",
+      [starter.user],
+    );
+    await expect
+      .soft(read("read_data_import"))
+      .resolves.toMatchObject({ data: { started_by_name: null } });
+    await db.query(
+      "update public.profiles set display_name='Grace Field' where user_id=$1",
+      [starter.user],
     );
     await linkRecord(db, world.A, starter.user, "restricted");
     await expect(read("read_data_import")).resolves.toMatchObject({
@@ -1157,7 +1252,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       [starter.user],
     );
     await expect(read("read_data_import")).resolves.toMatchObject({
-      data: { started_by_name: "Former staff member" },
+      data: { started_by_name: null },
     });
   });
 
