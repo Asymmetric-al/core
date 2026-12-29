@@ -344,7 +344,7 @@ BEGIN
       CONTINUE WHEN NOT FOUND;
 
       SELECT authz.staff_party_name(
-               COALESCE(NULLIF(pg_catalog.btrim(p.display_name), ''), d.name),
+               p.display_name,
                p.public_alias,
                p.security_level
              ) AS shown_name,
@@ -357,7 +357,7 @@ BEGIN
        WHERE d.tenant_id = p_tenant_id AND d.id = v_vis.left_donor_id;
 
       SELECT authz.staff_party_name(
-               COALESCE(NULLIF(pg_catalog.btrim(p.display_name), ''), d.name),
+               p.display_name,
                p.public_alias,
                p.security_level
              ) AS shown_name,
@@ -449,7 +449,7 @@ BEGIN
       CONTINUE WHEN NOT FOUND;
 
       SELECT authz.staff_party_name(
-               COALESCE(NULLIF(pg_catalog.btrim(p.display_name), ''), d.name),
+               p.display_name,
                p.public_alias,
                p.security_level
              ) AS shown_name,
@@ -462,7 +462,7 @@ BEGIN
        WHERE d.tenant_id = p_tenant_id AND d.id = v_vis.left_donor_id;
 
       SELECT authz.staff_party_name(
-               COALESCE(NULLIF(pg_catalog.btrim(p.display_name), ''), d.name),
+               p.display_name,
                p.public_alias,
                p.security_level
              ) AS shown_name,
@@ -689,7 +689,7 @@ BEGIN
         'donor_id', v_side_donor.id,
         'party_id', v_side_party.id,
         'display_name', authz.staff_party_name(
-          COALESCE(NULLIF(pg_catalog.btrim(v_side_party.display_name), ''), v_side_donor.name),
+          v_side_party.display_name,
           v_side_party.public_alias,
           v_side_party.security_level
         ),

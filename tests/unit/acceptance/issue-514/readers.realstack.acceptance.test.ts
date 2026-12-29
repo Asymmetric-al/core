@@ -212,6 +212,49 @@ describe.skipIf(!ADMIN_URL)("AL-514 duplicate comparison readers", () => {
       }
     }));
 
+  it("uses the party list names on both sides even when the party name is blank", () =>
+    setup(async () => {
+      const left = await createDonor(db, { name: "Donor A" });
+      const right = await createDonor(db, { name: "Donor B" });
+
+      await db.query(
+        "update public.parties set display_name=case when id=$1 then '   ' else 'Party B' end where id in ($1,$2)",
+        [left.partyId, right.partyId],
+      );
+
+      const pair = await createPair(db, {
+        existingDonorId: left.donorId,
+        incomingDonorId: right.donorId,
+      });
+
+      const names =
+        await read(`select display_name from public.crm_party_rows('${tenant}')
+        where party_id in ('${left.partyId}','${right.partyId}') order by party_id='${left.partyId}' desc`);
+
+      expect(names).toEqual([
+        { display_name: "Name not set" },
+        { display_name: "Party B" },
+      ]);
+
+      const expected = [
+        { a: names[0]?.display_name, b: names[1]?.display_name },
+      ];
+
+      for (const donorId of [null, left.donorId]) {
+        await expect(
+          read(
+            `select left_display_name as a, right_display_name as b from (${pairsSql({ donorId })}) scoped`,
+          ),
+        ).resolves.toEqual(expected);
+      }
+
+      await expect(
+        read(
+          `select pair #>> '{left,display_name}' as a, pair #>> '{right,display_name}' as b from (${pairSql(pair)}) compared`,
+        ),
+      ).resolves.toEqual(expected);
+    }));
+
   it("returns surviving records, unknown-kind flags, relationship counts from crm_relationship_list, and giving figures only with contributions.view_detail", () =>
     setup(async () => {
       const oldLeft = await createDonor(db, {
