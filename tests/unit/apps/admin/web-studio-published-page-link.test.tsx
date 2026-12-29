@@ -388,6 +388,18 @@ describe("Web Studio published page address from Core heads", () => {
     await expectPublishedLinks("https://www.mission.example/");
   });
 
+  it("leaves a newer draft to the Visibility state and lists no second answer among the details", async () => {
+    fetchMock.mockResolvedValueOnce(headResponse({ latestVersionId: VER_2 }));
+    render(editor());
+    await screen.findAllByText("Older version public");
+
+    const details = within(screen.getByRole("region", { name: "Details" }));
+
+    expect(
+      details.getAllByRole("term").map((term) => term.textContent),
+    ).toEqual(["Document ID", "Organization ID", "Versions", "Your access"]);
+  });
+
   it("warns editors about the live version’s fund even with a newer draft, and clears the warning on recovery", async () => {
     fetchMock.mockResolvedValueOnce(
       headResponse({
