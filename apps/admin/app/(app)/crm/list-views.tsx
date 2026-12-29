@@ -149,7 +149,17 @@ export function ListViews({ model }: { model: ListViewsState }) {
     stateKey,
   } = model;
 
-  const [dialog, setDialog] = useState<Action | null>(null);
+  const [opened, setDialog] = useState<{
+    action: Action;
+    viewId: string | undefined;
+  } | null>(null);
+
+  const dialog = opened?.action ?? null;
+
+  if (opened && opened.viewId !== chosen?.id) {
+    setDialog(null);
+  }
+
   const [conflicted, setConflicted] = useState(false);
   const [name, setName] = useState("");
 
@@ -267,7 +277,7 @@ export function ListViews({ model }: { model: ListViewsState }) {
     setConflicted(false);
     setStatus(null);
     setName(action === "rename" ? (chosen?.name ?? "") : "");
-    setDialog(action);
+    setDialog({ action, viewId: chosen?.id });
   }
 
   function close() {

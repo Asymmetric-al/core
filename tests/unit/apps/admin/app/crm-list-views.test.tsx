@@ -239,6 +239,43 @@ afterEach(() => {
 });
 
 describe("CRM saved view repairs", () => {
+  it("closes Rename when Back changes the selected view", async () => {
+    const second = {
+      ...ownChurches,
+      id: "7a9596c8-fc0a-459b-9f92-25fa6e440931",
+      name: "Second",
+    };
+
+    const { travel, fetchMock } = mountList({
+      preferences: async () =>
+        Response.json({
+          ...baseChoices,
+          views: [...baseChoices.views, second],
+        }),
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: /List views.*My district/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitemradio", { name: /Second/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: /List views.*Second/ }),
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    fireEvent.change(
+      await screen.findByRole("textbox", { name: "View name" }),
+      { target: { value: "New district" } },
+    );
+    await travel("back");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(trigger().textContent).toContain("My district");
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "PUT"),
+    ).toBe(false);
+  });
+
   it("reports an offline save, allows Cancel and sends nothing on reconnect", async () => {
     let attempts = 0;
     mountList({
