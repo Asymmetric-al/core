@@ -884,17 +884,17 @@ describe.skipIf(!ADMIN_URL)(
           unanswered: 0,
           live: true,
         });
-        steps.push(problem(422, "validation_error"));
+        steps.push(problem(422, "missing_required_field"));
         await expect(deliver(a, id)).resolves.toMatchObject({
           status: "failed",
-          errorCode: "validation_error",
+          errorCode: "missing_required_field",
         });
         expect(calls).toHaveLength(5);
       });
 
       it("does not believe a refusal after a call without an answer", async () => {
         const id = await opened(a);
-        steps.push(noAnswer(), problem(422, "validation_error"));
+        steps.push(noAnswer(), problem(422, "missing_required_field"));
         await deliver(a, id);
         await takeUpAgain(id);
 
@@ -903,21 +903,95 @@ describe.skipIf(!ADMIN_URL)(
           errorCode: "refused_after_unanswered",
         });
         await expect(frozenOf(id)).resolves.toMatchObject({
-          last_answer: "validation_error",
+          last_answer: "missing_required_field",
           live: false,
         });
       });
 
-      it("ends as unknown on an answer nobody can read", async () => {
-        const id = await opened(a);
-        steps.push(problem(409, "invalid_idempotent_request"));
+      it.each<[string, () => Response, string]>([
+        [
+          "a reused error type",
+          () => problem(403, "validation_error"),
+          "provider_contract_drift",
+        ],
+        [
+          "an error type that does not belong to a send",
+          () => problem(401, "restricted_api_key"),
+          "provider_contract_drift",
+        ],
+        [
+          "a known error type at another status",
+          () => problem(400, "missing_required_field"),
+          "provider_contract_drift",
+        ],
+        [
+          "an unknown error type",
+          () => problem(422, "something_new"),
+          "unknown_provider_code",
+        ],
+        [
+          "other bytes under its key",
+          () => problem(409, "invalid_idempotent_request"),
+          "idempotency_payload_conflict",
+        ],
+        [
+          "a page that is not the provider's own answer",
+          () =>
+            new Response("<h1>Server error</h1>", {
+              status: 500,
+              headers: { "Content-Type": "text/html" },
+            }),
+          "malformed_or_missing_provider_code",
+        ],
+        [
+          "an acceptance without a message id",
+          () => Response.json({}),
+          "malformed_or_missing_provider_code",
+        ],
+      ])(
+        "ends as unknown after %s, and never calls again",
+        async (_case, reply, code) => {
+          const mail = await freeze(a);
+          const id = readRowId(await open(a.tenant, mail));
+          steps.push(reply());
 
-        await expect(deliver(a, id)).resolves.toMatchObject({
-          status: "unknown",
-        });
-        await expect(deliver(a, id)).resolves.toMatchObject({ called: false });
-        expect(calls).toHaveLength(1);
-      });
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "unknown",
+            errorCode: code,
+            called: true,
+          });
+          await takeUpAgain(id);
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "unknown",
+            errorCode: code,
+            called: false,
+          });
+
+          await expect(frozenOf(id)).resolves.toMatchObject({
+            calls: 1,
+            answered: 1,
+            unanswered: 0,
+            last_answer: code,
+            live: false,
+            purged: true,
+          });
+          await expect(open(a.tenant, mail)).resolves.toMatchObject({
+            id,
+            created: false,
+            status: "unknown",
+          });
+
+          const submissionKey = readText(mail.request.submission_key);
+
+          await expect(
+            open(a.tenant, await freeze(a, { submissionKey, text: "Changed" })),
+          ).rejects.toMatchObject({
+            code: "23505",
+            message: "mail_request_conflict",
+          });
+          expect(calls).toHaveLength(1);
+        },
+      );
 
       it("counts an answer once and only for the open call", async () => {
         const id = await opened(a);
@@ -945,7 +1019,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await settle(a, id, 1, "no_answer", "network_or_timeout");
         await settle(a, id, 1, "no_answer", "network_or_timeout");
-        await settle(a, id, 1, "refused", "validation_error");
+        await settle(a, id, 1, "refused", "missing_required_field");
         await expect(frozenOf(id)).resolves.toMatchObject({
           answered: 1,
           unanswered: 1,

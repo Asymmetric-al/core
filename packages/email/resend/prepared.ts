@@ -1,40 +1,18 @@
 import { z } from "zod";
 
-import { HTTP_STATUS, RESEND_LIMITS } from "../constants";
+import { RESEND_LIMITS } from "../constants";
 import { extractResendErrorDetails } from "./errors";
+import { asString } from "./json";
 import { createResendClientInstance } from "./sdk";
 import { buildTags, formatAddress } from "./send";
 
 import type { EmailRecipient } from "../types";
-import type { ResendErrorDetails } from "./types";
+import type { ErrorResponse } from "resend";
 
 const CONTROL_CHARACTERS = /\p{Cc}/u;
 
 const ONE_MAILBOX =
   /^(?:(?:"(?:[^"\\\p{Cc}]|\\.)*"|[^()<>[\]:;@\\,."\p{Cc}]+) <[^\s<>,;"@]+@[^\s<>,;"@]+>|[^\s<>,;"@]+@[^\s<>,;"@]+)$/u;
-
-const HELD_BACK: ReadonlyMap<string, string> = new Map([
-  ["daily_quota_exceeded", "daily_quota_exceeded"],
-  ["monthly_quota_exceeded", "monthly_quota_exceeded"],
-  ["rate_limit_exceeded", "rate_limited"],
-]);
-
-const REFUSALS: ReadonlySet<string> = new Set([
-  "invalid_access",
-  "invalid_api_key",
-  "invalid_attachment",
-  "invalid_from_address",
-  "invalid_idempotency_key",
-  "invalid_parameter",
-  "invalid_region",
-  "method_not_allowed",
-  "missing_api_key",
-  "missing_required_field",
-  "not_found",
-  "restricted_api_key",
-  "security_error",
-  "validation_error",
-]);
 
 const HEADERS: ReadonlySet<string> = new Set([
   "In-Reply-To",
@@ -106,61 +84,100 @@ export function prepareEmail(input: PrepareEmailInput): PreparedEmail {
   });
 }
 
+interface UnacceptedAnswer {
+  answer: "held_back" | "no_answer" | "refused" | "unclear";
+  code: string;
+  message: string | null;
+}
+
 export type PreparedSendAnswer =
   | { answer: "accepted"; messageId: string }
-  | {
-      answer: "held_back" | "no_answer" | "refused" | "unclear";
-      code: string;
-      message: string | null;
-    };
+  | UnacceptedAnswer;
 
-function classify(details: ResendErrorDetails): PreparedSendAnswer {
-  const { message, name = "", statusCode } = details;
+interface ExactError {
+  statusCode: number;
+  answer: UnacceptedAnswer["answer"];
+  code?: string;
+}
 
-  if (statusCode === undefined && name === "application_error") {
+const SEND_ERRORS: ReadonlyMap<string, ExactError | null> = new Map(
+  Object.entries<ExactError | null>({
+    application_error: {
+      statusCode: 500,
+      answer: "no_answer",
+      code: "provider_5xx",
+    },
+    concurrent_idempotent_requests: {
+      statusCode: 409,
+      answer: "no_answer",
+      code: "concurrent_idempotent_request",
+    },
+    daily_quota_exceeded: { statusCode: 429, answer: "held_back" },
+    internal_server_error: {
+      statusCode: 500,
+      answer: "no_answer",
+      code: "provider_5xx",
+    },
+    invalid_access: null,
+    invalid_api_key: { statusCode: 403, answer: "refused" },
+    invalid_attachment: { statusCode: 422, answer: "refused" },
+    invalid_from_address: { statusCode: 422, answer: "refused" },
+    invalid_idempotency_key: { statusCode: 400, answer: "refused" },
+    invalid_idempotent_request: {
+      statusCode: 409,
+      answer: "unclear",
+      code: "idempotency_payload_conflict",
+    },
+    invalid_parameter: null,
+    invalid_region: null,
+    method_not_allowed: { statusCode: 405, answer: "refused" },
+    missing_api_key: { statusCode: 401, answer: "refused" },
+    missing_required_field: { statusCode: 422, answer: "refused" },
+    monthly_quota_exceeded: { statusCode: 429, answer: "held_back" },
+    not_found: { statusCode: 404, answer: "refused" },
+    rate_limit_exceeded: {
+      statusCode: 429,
+      answer: "held_back",
+      code: "rate_limited",
+    },
+    restricted_api_key: null,
+    security_error: { statusCode: 451, answer: "refused" },
+    validation_error: null,
+  } satisfies Record<ErrorResponse["name"], ExactError | null>),
+);
+
+function classify(
+  error: ErrorResponse,
+  headers: Record<string, string> | null,
+): UnacceptedAnswer {
+  const { message, name } = extractResendErrorDetails(error);
+
+  if (!headers) {
     return { answer: "no_answer", code: "network_or_timeout", message };
   }
 
-  if (
-    statusCode === HTTP_STATUS.SERVER_ERROR &&
-    (name === "application_error" || name === "internal_server_error")
-  ) {
-    return { answer: "no_answer", code: "provider_5xx", message };
+  const isMadeByLibrary =
+    name === "application_error" && !headers["content-type"]?.includes("json");
+
+  if (!name || isMadeByLibrary) {
+    return {
+      answer: "unclear",
+      code: "malformed_or_missing_provider_code",
+      message,
+    };
   }
 
-  if (statusCode === HTTP_STATUS.CONFLICT) {
-    if (name === "concurrent_idempotent_requests") {
-      return {
-        answer: "no_answer",
-        code: "concurrent_idempotent_request",
-        message,
-      };
-    }
+  const exact = SEND_ERRORS.get(name);
 
-    if (name === "invalid_idempotent_request") {
-      return {
-        answer: "unclear",
-        code: "idempotency_payload_conflict",
-        message,
-      };
-    }
+  if (exact === undefined) {
+    return { answer: "unclear", code: "unknown_provider_code", message };
   }
 
-  const heldBack = HELD_BACK.get(name);
-
-  if (statusCode === HTTP_STATUS.TOO_MANY_REQUESTS && heldBack) {
-    return { answer: "held_back", code: heldBack, message };
+  if (exact === null || exact.statusCode !== error.statusCode) {
+    return { answer: "unclear", code: "provider_contract_drift", message };
   }
 
-  const isRefusal =
-    REFUSALS.has(name) &&
-    statusCode !== undefined &&
-    statusCode >= HTTP_STATUS.BAD_REQUEST &&
-    statusCode < HTTP_STATUS.SERVER_ERROR;
-
-  return isRefusal
-    ? { answer: "refused", code: name, message }
-    : { answer: "unclear", code: "provider_answer_unclear", message };
+  return { answer: exact.answer, code: exact.code ?? name, message };
 }
 
 export async function sendPreparedEmail(
@@ -177,14 +194,18 @@ export async function sendPreparedEmail(
     );
 
     if (response.error) {
-      return classify(extractResendErrorDetails(response.error));
+      return classify(response.error, response.headers);
     }
 
-    const messageId = response.data?.id;
+    const messageId = asString(response.data?.id);
 
-    return messageId
+    return messageId?.trim()
       ? { answer: "accepted", messageId }
-      : { answer: "unclear", code: "accepted_without_id", message: null };
+      : {
+          answer: "unclear",
+          code: "malformed_or_missing_provider_code",
+          message: null,
+        };
   } catch (error) {
     return {
       answer: "no_answer",

@@ -308,11 +308,23 @@ code that sends it.
   a worker that can send it. It does end a message that may no longer go, because
   the deadline, the source, the recipient, the restrictions and the sender are
   checked first.
-- A call without an answer may be repeated twice, with the same bytes and the same
-  key, ten minutes apart. A rate limit or a used-up quota means the provider did not
-  take the message: it is tried again until its deadline and not counted. A worker
-  that vanished, a refusal after a call without an answer, and an answer nobody can
-  read all end as `unknown`, and are never sent again.
+- An error from the provider counts only as an exact pair of type and status.
+  `SEND_ERRORS` in [`prepared.ts`](../../../packages/email/resend/prepared.ts) lists
+  each pair and what it means for one message. An error outside that list never ends
+  a message as `failed`.
+- Three causes leave the outcome open and allow the same call again: a lost
+  connection or a timeout, the provider's own typed 500, and another request still
+  running under the same key. It may be repeated twice, with the same bytes and the
+  same key, ten minutes apart. A rate limit or a used-up quota means the provider did
+  not take the message: it is tried again until its deadline and not counted.
+- A worker that vanished, a refusal after a call without an answer, and any other
+  error or malformed answer end as `unknown`, and are never sent again. The code says
+  why an answer does not count: `provider_contract_drift` is a known type at another
+  status, or a type that does not say by itself what became of the message, such as
+  `validation_error`; `unknown_provider_code` is a type the list does not have;
+  `malformed_or_missing_provider_code` is an error without a type of its own, or an
+  acceptance without a message id; `idempotency_payload_conflict` means the key was
+  used for other bytes.
 - A message lives at most 23 hours. Its sealed text is cleared when its record
   ends; digests, versions and call counts stay.
 - A class of message can be stored only when the database has its function
