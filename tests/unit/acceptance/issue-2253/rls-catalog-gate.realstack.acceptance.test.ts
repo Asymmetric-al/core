@@ -55,6 +55,11 @@ import {
   queryTenantRlsCatalog,
   runTenantRlsCatalogGate,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import {
+  CMS_CATALOG_SQL,
+  evaluateCmsCatalog,
+} from "../../../../scripts/lib/catalog-cms.mjs";
+import { tx } from "../shared/postgres";
 import { EMPTY_TARGET_PROBE } from "../../../../scripts/verify/supabase-migrations.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
@@ -162,12 +167,18 @@ const CASES: [string, string, string[][]][] = [
   [
     "a tenant_id outside public with no key",
     "create schema acc2253_absent; create table acc2253_absent.child(tenant_id uuid)",
-    [["TENANT_KEY_MISSING", "child"]],
+    [
+      ["TENANT_KEY_MISSING", "child"],
+      ["TENANT_SCHEMA_UNLISTED", "child"],
+    ],
   ],
   [
     "a key cascading tenant updates",
     "create schema acc2253_update; create table acc2253_update.child(tenant_id uuid references public.tenants on delete restrict on update cascade)",
-    [["TENANT_UPDATE_ACTION", "child"]],
+    [
+      ["TENANT_SCHEMA_UNLISTED", "child"],
+      ["TENANT_UPDATE_ACTION", "child"],
+    ],
   ],
   [
     "a cascading key to tenants outside public",
@@ -199,9 +210,9 @@ const CASES: [string, string, string[][]][] = [
     ],
   ],
   [
-    "nothing for a non-tenant table, a dropped tenant_id, a view or a non-public schema (5)",
+    "only the unlisted schema fails among a plain table, dropped tenant_id and view",
     `create table public.acc2253_plain (id int); ${TENANT("acc2253_dropped")} alter table public.acc2253_dropped drop column tenant_id; create view public.acc2253_v as select null::uuid tenant_id; create schema acc2253_s; create table acc2253_s.t (tenant_id uuid references public.tenants on delete restrict); ${NOBYPASS} alter table public.acc2253_plain owner to acc2253_nobypass;`,
-    [],
+    [["TENANT_SCHEMA_UNLISTED", "t"]],
   ],
   [
     "stale exceptions: gained a policy, dropped, lost tenant_id (3) (D-18, AL-2671: and the dropped table's profile key, a reviewed same-tenant key exception, is stale too)",
@@ -265,6 +276,7 @@ const CASES: [string, string, string[][]][] = [
       ["GRANT_TO_PUBLIC", "tenants"],
       ["GRANT_UNSAFE_PRIVILEGE", "funds"],
       ["GRANT_WITHOUT_POLICY", "donors"],
+      ["LOCKED_READ_COLUMN_GRANTED", "donors"],
     ],
   ],
   // Amended by AL-2675's fixcheck F4 (record D-18): the gate now reads a
@@ -294,7 +306,7 @@ async function catalogCounts() {
 
   const { rows } =
     await db.query(`select count(*)::int n, count(*) filter (where exists (select 1 from pg_policy p where p.polrelid = c.oid))::int pol
-      from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind in ('r', 'p')
+      from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname in ('public','authz','private','platform') and c.relkind in ('r', 'p')
       and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and a.attnum > 0 and not a.attisdropped)`);
 
   await db.end();
@@ -433,7 +445,10 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    async function judgeRolledBack(mutationSql: string) {
+    async function judgeRolledBack(
+      mutationSql: string,
+      exceptions: unknown = jsonFile(TENANT_RLS_EXCEPTIONS_PATH),
+    ) {
       await db.query("BEGIN");
 
       try {
@@ -454,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
           .parse(
             evaluateTenantRlsCatalog(
               snapshot,
-              jsonFile(TENANT_RLS_EXCEPTIONS_PATH),
+              exceptions,
               jsonFile(ANON_DEFINER_ALLOWLIST_PATH),
               jsonFile(TENANT_POLICY_EXCEPTIONS_PATH),
               undefined,
@@ -471,6 +486,252 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK");
       }
     }
+
+    const fixture =
+      "create table authz.gate_fixture(tenant_id uuid references public.tenants on delete restrict);";
+
+    const secured = `${fixture} alter table authz.gate_fixture enable row level security, force row level security;`;
+
+    const policy =
+      "create policy closed on authz.gate_fixture for select using (false);";
+
+    const collection = `set local role cms_owner;
+      create table cms.gate_collection(id serial primary key, tenant text);
+      reset role;`;
+
+    it.each([
+      [
+        "FORCE_MISSING",
+        "authz.memberships",
+        "alter table authz.memberships no force row level security",
+      ],
+      [
+        "RLS_DISABLED",
+        "authz.gate_fixture",
+        `${fixture} alter table authz.gate_fixture force row level security; ${policy}`,
+      ],
+      [
+        "FORCE_MISSING",
+        "authz.gate_fixture",
+        `${fixture} alter table authz.gate_fixture enable row level security; ${policy}`,
+      ],
+      ["NO_POLICY_UNLISTED", "authz.gate_fixture", secured],
+      [
+        "OWNER_NO_BYPASS",
+        "authz.gate_fixture",
+        `${secured} ${policy} create role al2266_limited nosuperuser nobypassrls; alter table authz.gate_fixture owner to al2266_limited`,
+      ],
+      [
+        "RLS_DISABLED",
+        "private.donor_giving",
+        "alter table private.donor_giving disable row level security",
+      ],
+      [
+        "NO_POLICY_UNLISTED",
+        "private.gate_fixture",
+        secured.replaceAll("authz.", "private."),
+      ],
+      [
+        "TENANT_SCHEMA_UNLISTED",
+        "new2266.gate_fixture",
+        `create schema new2266; ${secured.replaceAll("authz.", "new2266.")}`,
+      ],
+      [
+        "PARENT_SCOPED_POLICY_NOT_PINNED",
+        "private.child",
+        `create table authz.parent(org uuid references public.tenants on delete restrict, id int primary key);
+        create table private.child(parent_id int references authz.parent); create policy extra on private.child for select to authenticated using (false)`,
+      ],
+      [
+        "CMS_GRANT",
+        "cms.gate_collection",
+        `${collection} grant select on cms.gate_collection to authenticated`,
+      ],
+      [
+        "CMS_TENANT_MISSING",
+        "cms.orphans_rels",
+        "set local role cms_owner; create table cms.orphans_rels(parent_id int); reset role",
+      ],
+      [
+        "TENANT_SCHEMA_UNLISTED",
+        "tenant_guard.gate_fixture",
+        secured.replaceAll("authz.", "tenant_guard."),
+      ],
+      [
+        "TENANT_CONDITION_MISSING",
+        "authz.memberships",
+        "create policy extra on authz.memberships for select to authenticated using (true)",
+      ],
+      [
+        "GRANT_TO_PUBLIC",
+        "authz.memberships",
+        "grant select on authz.memberships to public",
+      ],
+      [
+        "GRANT_ON_VIEW",
+        "authz.exposed",
+        "create view authz.exposed as select id from authz.memberships; grant select on authz.exposed to authenticated",
+      ],
+      [
+        "TENANT_TABLE_PUBLISHED",
+        "authz.memberships",
+        "create publication al2266 for table authz.memberships",
+      ],
+      [
+        "TABLE_NAME_AMBIGUOUS",
+        "public.disguised",
+        'create table public."public.disguised"(id int)',
+      ],
+    ])("AL-2266 reports %s for %s", async (code, table, sql) => {
+      const result = await judgeRolledBack(sql);
+
+      expect(result.ok).toBe(false);
+      expect(
+        result.failures.map(({ code: reason, table: name }) => [reason, name]),
+      ).toEqual([[code, table]]);
+    });
+
+    it("AL-2266 rejects both unadmitted membership column grants", async () => {
+      const result = await judgeRolledBack(
+        "grant update (is_tenant_admin, role) on authz.memberships to authenticated",
+      );
+
+      expect(result.failures).toHaveLength(2);
+
+      for (const column of ["is_tenant_admin", "role"]) {
+        const rejected = result.failures.find((item) =>
+          String(item.detail).includes(`on column ${column}`),
+        );
+
+        expect(rejected).toMatchObject({
+          code: "GRANT_WITHOUT_POLICY",
+          table: "authz.memberships",
+        });
+      }
+    });
+
+    const cmsFacts = async () => {
+      const result = await db.query(`select (${CMS_CATALOG_SQL}) as facts`);
+
+      return z
+        .array(failure)
+        .parse(
+          evaluateCmsCatalog(
+            z.object({ facts: z.array(z.json()) }).parse(result.rows[0]).facts,
+          ),
+        );
+    };
+
+    it.each([
+      ["cms", "grant usage on schema cms to tenant_guard"],
+      [
+        "cms.gate_collection_id_seq",
+        "grant usage on sequence cms.gate_collection_id_seq to public",
+      ],
+      [
+        "cms.gate_collection.tenant",
+        "grant select(tenant) on cms.gate_collection to service_role",
+      ],
+      ["cms_runtime", "grant cms_runtime to authenticated"],
+      ["pg_read_all_data", "grant pg_read_all_data to cms_runtime"],
+      ["service_role", "grant service_role to cms_runtime"],
+      ["service_role", "grant service_role to cms_owner"],
+    ])("AL-2266 detects a grant on %s", async (table, sql) => {
+      await tx(db, async () => {
+        await db.query(collection + sql);
+        await expect(cmsFacts()).resolves.toEqual([
+          expect.objectContaining({ code: "CMS_GRANT", table }),
+        ]);
+      });
+    });
+
+    it("AL-2266 admits the installed, owner-only receipt cleanup trigger", async () => {
+      await expect(cmsFacts()).resolves.toEqual([]);
+    });
+
+    it.each([
+      "alter function cms.prune_save_receipts() owner to postgres",
+      "alter function cms.prune_save_receipts() reset search_path",
+      "alter function cms.prune_save_receipts() security invoker",
+      "alter function cms.prune_save_receipts() stable",
+      "grant execute on function cms.prune_save_receipts() to cms_runtime",
+      "grant execute on function cms.prune_save_receipts() to public",
+      "grant update on cms.save_receipts to cms_runtime",
+      "grant update (saved_at) on cms.save_receipts to cms_runtime",
+      "revoke delete on cms.save_receipts from cms_runtime",
+      "alter table cms.save_receipts disable trigger prune_save_receipts",
+      "drop trigger prune_save_receipts on cms.save_receipts",
+      "create trigger second_use after insert on cms.gate_collection for each row execute function cms.prune_save_receipts()",
+      "create or replace trigger prune_save_receipts before insert on cms.save_receipts for each row execute function cms.prune_save_receipts()",
+      `create or replace function cms.prune_save_receipts() returns trigger
+       language plpgsql security definer set search_path = ''
+       as 'begin return null; end;'`,
+    ])(
+      "AL-2266 refuses drift in the receipt cleanup trigger (%s)",
+      async (sql) => {
+        await tx(db, async () => {
+          await db.query(collection + sql);
+          await expect(cmsFacts()).resolves.toContainEqual(
+            expect.objectContaining({
+              code: "CMS_DEFINER",
+              table: "cms.prune_save_receipts()",
+            }),
+          );
+        });
+      },
+    );
+
+    it("AL-2266 rejects CMS security definers", async () => {
+      await tx(db, async () => {
+        await db.query(
+          "set local role cms_owner; create function cms.extra() returns integer language sql security definer as 'select 1'",
+        );
+        await expect(cmsFacts()).resolves.toEqual([
+          expect.objectContaining({
+            code: "CMS_DEFINER",
+            table: "cms.extra()",
+          }),
+        ]);
+      });
+    });
+
+    it("AL-2266 follows required parent keys through two levels and rejects a broken link", async () => {
+      await tx(db, async () => {
+        await db.query(`${collection} set local role cms_owner;
+          create table cms.items(id int primary key, _parent_id int not null references cms.gate_collection(id));
+          create table cms.items_rels(parent_id int not null references cms.items(id))`);
+        await expect(cmsFacts()).resolves.toEqual([]);
+        await db.query(
+          "alter table cms.items alter column _parent_id drop not null",
+        );
+        await expect(cmsFacts()).resolves.toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              code: "CMS_TENANT_MISSING",
+              table: "cms.items",
+            }),
+            expect.objectContaining({
+              code: "CMS_TENANT_MISSING",
+              table: "cms.items_rels",
+            }),
+          ]),
+        );
+      });
+    });
+
+    it("AL-2266 refuses an unnecessary schema-qualified exception", async () => {
+      const doc = exceptionFile.parse(jsonFile(TENANT_RLS_EXCEPTIONS_PATH));
+
+      doc.entries.push({ table: "authz.memberships" });
+      const result = await judgeRolledBack("select 1", doc);
+
+      expect(result.failures).toEqual([
+        expect.objectContaining({
+          code: "STALE_HAS_POLICY",
+          table: "authz.memberships",
+        }),
+      ]);
+    });
 
     it("passes the clean migrated catalog, catches public.support_member_names stripped of its caller check inside a rolled-back transaction, and passes again once undone", async () => {
       const before = runTenantRlsCatalogGate({

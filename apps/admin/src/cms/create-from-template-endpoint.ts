@@ -3,16 +3,21 @@ import { defaultRichTextValue } from "@payloadcms/richtext-lexical";
 import { ValidationError } from "payload";
 import { z } from "zod";
 
-import { readEditingActor } from "./access/tenant-context";
 import { cmsRichTextDocumentSchema } from "./create-from-template-payload-shapes";
 import { parsePayloadJsonBody } from "./payload-request-json";
-import { actorCreate, actorFind, actorFindOne } from "./ports/actor-port";
+import {
+  actorCreate,
+  actorFind,
+  actorFindOne,
+  requireEditingActor,
+} from "./ports/actor-port";
 import { findPageStarter } from "./starters";
 import {
   openCoreSession,
   readFund,
   readMissionary,
 } from "./tenancy/core-session";
+import { createWithReceipt } from "./tenancy/save-receipt";
 import { CANONICAL_UUID } from "./tenancy/reference-guard";
 import { normalizeWebAddressSegment as slugifySegment } from "./web-address";
 
@@ -283,13 +288,72 @@ function refusalResponse(cause: unknown): Response | null {
   return null;
 }
 
+async function createFromTemplate(
+  req: PayloadRequest,
+  parsed: ParsedBody,
+): Promise<Response> {
+  if (parsed.slug !== undefined && !slugifySegment(parsed.slug)) {
+    const message = "Enter an address with at least one letter or number.";
+
+    return jsonResponse(
+      { error: message, fieldErrors: { slug: [message] } },
+      400,
+    );
+  }
+
+  const starter = findPageStarter(parsed.starterKey);
+
+  if (!starter) {
+    return jsonResponse({ error: "Starter not found" }, 404);
+  }
+
+  const site = await chooseSite(req, parsed.site);
+
+  if (!site.ok) {
+    return site.response;
+  }
+
+  const target = await resolveTarget(req, starter.family, parsed);
+
+  if (!target.ok) {
+    return target.response;
+  }
+
+  const data: PageCreateFields = {
+    site: site.site,
+    family: starter.family,
+    summary: starter.summary || null,
+    ...target.fields,
+    templateKey: starter.key,
+    layout: starter.layout(),
+    content: createDefaultRichTextValue(),
+    legacyContentFallback: true,
+  };
+
+  try {
+    const doc = await actorCreate(req, {
+      collection: "pages",
+      data,
+      draft: true,
+    });
+
+    return jsonResponse({ id: doc.id, collectionSlug: "pages" });
+  } catch (error) {
+    const response = refusalResponse(error);
+
+    if (response) {
+      return response;
+    }
+
+    throw error;
+  }
+}
+
 export const webStudioCreateFromTemplateEndpoint: Endpoint = {
   method: "post",
   path: "/web-studio/create-from-template",
   handler: async (req): Promise<Response> => {
-    if (!readEditingActor(req)) {
-      return jsonResponse({ error: "Forbidden" }, 403);
-    }
+    requireEditingActor(req);
 
     let parsed: ParsedBody;
 
@@ -303,60 +367,8 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
       return jsonResponse({ error: "Invalid request body" }, 400);
     }
 
-    if (parsed.slug !== undefined && !slugifySegment(parsed.slug)) {
-      const message = "Enter an address with at least one letter or number.";
-
-      return jsonResponse(
-        { error: message, fieldErrors: { slug: [message] } },
-        400,
-      );
-    }
-
-    const starter = findPageStarter(parsed.starterKey);
-
-    if (!starter) {
-      return jsonResponse({ error: "Starter not found" }, 404);
-    }
-
-    const site = await chooseSite(req, parsed.site);
-
-    if (!site.ok) {
-      return site.response;
-    }
-
-    const target = await resolveTarget(req, starter.family, parsed);
-
-    if (!target.ok) {
-      return target.response;
-    }
-
-    const data: PageCreateFields = {
-      site: site.site,
-      family: starter.family,
-      summary: starter.summary || null,
-      ...target.fields,
-      templateKey: starter.key,
-      layout: starter.layout(),
-      content: createDefaultRichTextValue(),
-      legacyContentFallback: true,
-    };
-
-    try {
-      const doc = await actorCreate(req, {
-        collection: "pages",
-        data,
-        draft: true,
-      });
-
-      return jsonResponse({ id: doc.id, collectionSlug: "pages" });
-    } catch (error) {
-      const response = refusalResponse(error);
-
-      if (response) {
-        return response;
-      }
-
-      throw error;
-    }
+    return await createWithReceipt(req, parsed, () =>
+      createFromTemplate(req, parsed),
+    );
   },
 };

@@ -31,8 +31,10 @@ import {
   removeLeftWorlds,
   signInOnCore,
   stubStripeAtTheNetwork,
+  withImportWorld,
 } from "./helpers/guest-giving";
 import type { GivingAccounts, GivingWorld } from "./helpers/guest-giving";
+import { importConfirmedDonor } from "./helpers/imported-donor";
 import { mailStub, sealSenderKey } from "./helpers/n2-on-mail";
 import type { MailStub } from "./helpers/n2-on-mail";
 
@@ -2129,6 +2131,13 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
   let stub: MailStub | null = null;
   let savedHosts: string | null = null;
 
+  async function connectSender(tenant: string) {
+    await db.query(
+      "INSERT INTO public.tenant_email_settings (tenant_id, is_connected, domain_authenticated, default_from_email, default_from_name, resend_api_key_encrypted) VALUES ($1, true, true, $2, $3, $4)",
+      [tenant, SENDER_EMAIL, SENDER_NAME, sealSenderKey(SENDER_KEY, RUN_KEY)],
+    );
+  }
+
   test.beforeAll(async () => {
     if (!RUN_KEY) {
       expect(
@@ -2156,15 +2165,7 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       "INSERT INTO private.core_surface_hosts (surface, host) VALUES ('donor_account', $1) ON CONFLICT (surface) DO UPDATE SET host = excluded.host",
       [`${CORE_DONOR_HOST}:${GUEST_GIVING_PORTS.donor}`],
     );
-    await db.query(
-      "INSERT INTO public.tenant_email_settings (tenant_id, is_connected, domain_authenticated, default_from_email, default_from_name, resend_api_key_encrypted) VALUES ($1, true, true, $2, $3, $4)",
-      [
-        world.tenants.A,
-        SENDER_EMAIL,
-        SENDER_NAME,
-        sealSenderKey(SENDER_KEY, RUN_KEY),
-      ],
-    );
+    await connectSender(world.tenants.A);
   });
 
   test.afterAll(async () => {
@@ -2413,6 +2414,81 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
       }
 
       expect(mailTo(email)).toHaveLength(1);
+    });
+  });
+
+  test("AL-2671 FR-114: a donor from an import whose addresses an administrator confirmed opens the one link and sees the imported gift, and the account's other browser is signed out", async ({
+    page,
+    browser,
+  }) => {
+    test.skip(
+      !RUN_KEY,
+      "outside CI the claim journey needs bun run test:e2e:guest-giving, which sets the mail catcher's key",
+    );
+    await withDonorLogin("imported", null, async (email, password, loginId) => {
+      await db.query("DELETE FROM authz.memberships WHERE user_id = $1", [
+        loginId,
+      ]);
+      await withImportWorld(db, async (kept, adminId) => {
+        await connectSender(kept.tenants.A);
+        await importConfirmedDonor(
+          db,
+          kept.tenants.A,
+          email,
+          kept.funds.A1,
+          adminId,
+        );
+        const claimPage = `${core()}/auth/hand-off?site=${kept.sites.siteA}&to=claim`;
+        const elsewhere = await browser.newContext();
+
+        try {
+          const other = await elsewhere.newPage();
+          await other.goto(claimPage);
+          await signInOnCore(other, email, password, "/auth/claim");
+
+          await page.goto(claimPage);
+          await signInOnCore(page, email, password, "/auth/claim");
+          await page.getByRole("button", { name: "Email me a link" }).click();
+          await expect(
+            page.getByRole("status").filter({ hasText: "Request received." }),
+          ).toBeVisible();
+          await expect
+            .poll(() => mailTo(email).length, { timeout: 120_000 })
+            .toBe(1);
+
+          const link =
+            /open this link: (\S+)/.exec(
+              mailTo(email)[0]?.body.text ?? "",
+            )?.[1] ?? "";
+
+          expect(await pressCoreLink(page, link, new URL(link).pathname)).toBe(
+            200,
+          );
+          await page
+            .getByRole("button", { name: "Add your giving history" })
+            .click();
+          await expect(page).toHaveURL(`${core()}/donor-dashboard`, {
+            timeout: 120_000,
+          });
+
+          await page.goto(`${core()}/donor-dashboard/history`);
+          await page.getByRole("combobox", { name: "Year" }).click();
+          await page.getByRole("option", { name: "2024" }).click();
+          await expect(
+            page
+              .getByText("Recorded outside Asym")
+              .filter({ visible: true })
+              .first(),
+          ).toBeVisible();
+
+          await other.goto(`${core()}/donor-dashboard`);
+          await expect(other).toHaveURL(
+            (url) => url.origin === core() && url.pathname === "/login",
+          );
+        } finally {
+          await elsewhere.close();
+        }
+      });
     });
   });
 });

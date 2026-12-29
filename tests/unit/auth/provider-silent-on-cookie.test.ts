@@ -202,23 +202,44 @@ describe.each(requests)("%s with a session cookie", (_route, send) => {
 });
 
 describe("a page with a session cookie", () => {
+  const visit = (headers: Record<string, string> = {}) =>
+    new NextRequest(`${ORIGIN}/tasks`, { headers: { cookie, ...headers } });
+
+  function expectRefusal(response: Response) {
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(response.headers.has("x-middleware-next")).toBe(false);
+    expect(h.signOut).not.toHaveBeenCalled();
+    expect(h.rpc).not.toHaveBeenCalled();
+  }
+
   it.each(silences)(
-    "gets the answer the session check gives when the provider is down: %s",
+    "opens on a page that says try again when the provider is down: %s",
     async (_silence, read) => {
       h.proxyRead.mockImplementation(read);
-
-      const response = await proxy(
-        new NextRequest(`${ORIGIN}/tasks`, { headers: { cookie } }),
+      const response = await proxy(visit({ "sec-fetch-dest": "document" }));
+      expectRefusal(response);
+      expect(response.headers.get("content-type")).toBe(
+        "text/html; charset=utf-8",
       );
+      await expect(response.text()).resolves.toContain(
+        '<a href="">Try again</a>',
+      );
+    },
+  );
 
-      expect(response.status).toBe(503);
+  it.each(silences)(
+    "gets the answer the session check gives when a script asks for it and the provider is down: %s",
+    async (_silence, read) => {
+      h.proxyRead.mockImplementation(read);
+      const response = await proxy(visit());
+      expectRefusal(response);
       await expect(response.json()).resolves.toEqual({
         code: "SESSION_UNAVAILABLE",
       });
-      expect(response.headers.get("cache-control")).toBe(
-        "private, no-cache, no-store, must-revalidate, max-age=0",
-      );
-      expect(response.headers.get("set-cookie")).toBeNull();
     },
   );
 });

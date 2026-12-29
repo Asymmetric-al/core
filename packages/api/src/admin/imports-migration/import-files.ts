@@ -565,7 +565,7 @@ export async function readFacts(
 
 export const tooManyRows = (file: CleanFile): Refused => ({
   ...refuse("rows_exceeded"),
-  maxRows: file.accepted.target.bounds.maxRows,
+  rowLimit: file.accepted.target.bounds.maxRows,
 });
 
 export function notReadYet(file: CleanFile): Refused | undefined {
