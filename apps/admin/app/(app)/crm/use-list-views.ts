@@ -278,7 +278,10 @@ export function useListViews(scope: PartyScope, onResetWindow?: () => void) {
   }, [chosen, notice, params, correct]);
 
   function openView(view: UsablePartyView) {
-    if (mounted.current && matchesAddress(params)) {
+    if (
+      mounted.current &&
+      (matchesAddress(params) || (pending && matchesAddress(raw)))
+    ) {
       runDetached(
         write({
           ...partyViewAddress(view, {

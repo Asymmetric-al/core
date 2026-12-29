@@ -223,11 +223,11 @@ function writableView(definition: PartyDefinition) {
   return { view, preferences };
 }
 
-async function saveAsNew() {
+async function saveAsNew(name = ownChurches.name) {
   fireEvent.click(trigger());
   fireEvent.click(await screen.findByRole("menuitem", { name: "Save as new" }));
   fireEvent.change(await screen.findByRole("textbox", { name: "View name" }), {
-    target: { value: ownChurches.name },
+    target: { value: name },
   });
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }),
@@ -909,6 +909,69 @@ describe("CRM saved view repairs", () => {
     await screen.findByRole("button", { name: /List views.*My district/ });
     expect(screen.queryByText("Changed")).toBeNull();
   });
+
+  it.each([false, true])(
+    "opens a copy after a late drawer restores the saved edit marker unless the address changes (moved %s)",
+    async (moved) => {
+      const gate = Promise.withResolvers<boolean>();
+      const { view, preferences } = writableView(ownChurches.definition);
+      const copyId = "4c00215a-ba2a-4666-b8f7-d2563fed312a";
+      const copyName = "District copy";
+      let created = false;
+
+      const original = `?view=${view.id}&edited=1&sort=name:desc&filter=${encodeURIComponent(JSON.stringify(view.definition.filters))}`;
+
+      mountList({
+        searchParams: original,
+        preferences: async (path, init) => {
+          const copy = { ...view, id: copyId, name: copyName };
+
+          if (init?.method === "POST") {
+            await gate.promise;
+            created = true;
+
+            return Response.json({ view: copy });
+          }
+
+          if (created) {
+            return Response.json({
+              ...baseChoices,
+              views: [activeChurches, view, copy],
+            });
+          }
+
+          return await preferences(path, init);
+        },
+      });
+
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      await screen.findByText("View saved.");
+      expect(new URLSearchParams(location.search).has("edited")).toBe(false);
+      window.history.replaceState(window.history.state, "", `/crm${original}`);
+      await saveAsNew(copyName);
+
+      if (moved) {
+        window.history.pushState({ __NA: true }, "", "/crm?q=an");
+      }
+
+      gate.resolve(true);
+      await waitFor(() => expect(getQueryClient().isMutating()).toBe(0));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+      const address = Object.fromEntries(new URLSearchParams(location.search));
+
+      expect(address).toEqual(
+        moved
+          ? { q: "an" }
+          : {
+              view: copyId,
+              filter: JSON.stringify(view.definition.filters),
+              sort: "name:desc",
+            },
+      );
+      expect(trigger().textContent).toBe(moved ? view.name : copyName);
+    },
+  );
 
   it("does not follow a late Save as new after Back", async () => {
     const gate = Promise.withResolvers<boolean>();
