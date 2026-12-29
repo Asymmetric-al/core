@@ -1,3 +1,4 @@
+import { readPublicOldAddress } from "@asym/api/cms/public/old-address";
 import { frontNotFound } from "@asym/auth/front";
 import { anonymousPassThrough } from "@asym/auth/middleware";
 import { anonymousRequest } from "@asym/auth/organization-name";
@@ -32,14 +33,22 @@ import type { NextRequest } from "next/server";
 
 export { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
 
-export function homeRedirect(request: NextRequest): NextResponse {
-  const home = request.nextUrl.clone();
-  home.pathname = "/";
+function redirectToPath(
+  request: NextRequest,
+  path: string,
+  cacheControl: string,
+) {
+  const target = new URL(request.nextUrl.href);
+  target.pathname = path;
 
-  return NextResponse.redirect(home, {
+  return NextResponse.redirect(target, {
     status: 308,
-    headers: { "cache-control": "no-store" },
+    headers: { "cache-control": cacheControl },
   });
+}
+
+export function homeRedirect(request: NextRequest): NextResponse {
+  return redirectToPath(request, "/", "no-store");
 }
 
 export async function answerHomeAlias(
@@ -152,9 +161,31 @@ export async function admitOnOrganizationName(
   }
 
   if (admission.kind === "refused") {
-    return admission.site && !codeOwned
-      ? await siteNotFound(request, host, resolved, admission.site)
-      : frontNotFound();
+    if (!admission.site || codeOwned) {
+      return frontNotFound();
+    }
+
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      resolved.transport === "none" &&
+      pathname !== "/"
+    ) {
+      const previous = await readPublicOldAddress(
+        host,
+        pathname,
+        admission.site,
+      );
+
+      if (previous.kind === "unavailable") {
+        return verifiedNameUnavailable();
+      }
+
+      if (previous.kind === "redirect") {
+        return redirectToPath(request, previous.path, "private, no-store");
+      }
+    }
+
+    return await siteNotFound(request, host, resolved, admission.site);
   }
 
   const siteChromeStamp = await signSiteChromeProof(host, pathname);

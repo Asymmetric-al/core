@@ -231,6 +231,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "post_comment_authors.post_id": "approved update",
     "post_comments_for_reader.post_id": "approved update",
     "posted_gift_effective_lines_for_staff.fund_id": "worker fund",
+    "read_public_old_address.path": "former address:path",
     "read_public_project_frame.path": "project page:path",
     "read_public_project_frame.release_id": "project page",
     "read_public_worker_frame.path": "worker page:path",

@@ -47,7 +47,12 @@ async function settle(promise: Promise<unknown>) {
   } catch (error) {
     const err = pgError(error);
 
-    return { ok: false, code: err.code ?? null, message: err.message ?? "" };
+    return {
+      ok: false,
+      code: err.code ?? null,
+      message: err.message ?? "",
+      hint: err.hint,
+    };
   }
 }
 
@@ -676,6 +681,84 @@ describe.skipIf(!ADMIN_URL)(
       });
     }, 60_000);
 
+    it("an older publisher can update a page in place, but cannot reverse a move or take another page's address", async () => {
+      await withFixture(async (f, [writer, , admin]) => {
+        const about = randomUUID();
+        const news = randomUUID();
+
+        async function publish(
+          pageDoc: string,
+          pageSlug: string,
+          title: string,
+        ) {
+          const pageVersion = randomUUID();
+          const page = { pageDoc, pageVersion, pageSlug };
+
+          const intentId = await requestIntent(admin, f, {
+            ...page,
+            subjectKind: "standard",
+          });
+
+          await beginAsService(writer);
+
+          const result = await settle(
+            fulfilQuery(writer, {
+              ...page,
+              intentId,
+              pageBody: { title, blocks: [] },
+              digest: sha256(pageVersion),
+            }),
+          );
+
+          await writer.query(result.ok ? "commit" : "rollback");
+
+          return result;
+        }
+
+        await expect(publish(about, "about", "About")).resolves.toMatchObject({
+          ok: true,
+        });
+        await expect(
+          publish(about, "about-us", "About us"),
+        ).resolves.toMatchObject({ ok: true });
+        await expect(
+          publish(about, "about-us", "About us"),
+        ).resolves.toMatchObject({ ok: true });
+        await expect(publish(news, "news", "News")).resolves.toMatchObject({
+          ok: true,
+        });
+
+        for (const doc of [about, news]) {
+          await expect(publish(doc, "about", "New")).resolves.toMatchObject({
+            ok: false,
+            code: "23505",
+            hint: "address_reserved",
+            message:
+              "“/about” is an old address of the page “About us”. It can't be used again.",
+          });
+        }
+
+        await expect(publish(news, "about-us", "News")).resolves.toMatchObject({
+          hint: "address_reserved",
+        });
+        await expect(publish(about, "news", "About")).resolves.toMatchObject({
+          hint: "address_reserved",
+        });
+
+        const remaining = await admin.query(
+          "select path from public.site_releases where tenant_id = $1 order by path",
+          [f.tenant],
+        );
+
+        expect(remaining.rows).toEqual([
+          { path: "/about" },
+          { path: "/about-us" },
+          { path: "/about-us" },
+          { path: "/news" },
+        ]);
+      });
+    });
+
     it("two distinct pages racing for one path end with exactly 1 live head (23505)", async () => {
       await withFixture(async (f, [first, second, admin]) => {
         const doc1 = randomUUID();
@@ -729,7 +812,7 @@ describe.skipIf(!ADMIN_URL)(
         const res2 = await pendingSecond;
         await second.query("rollback").catch(() => undefined);
         expect(res2.ok).toBe(false);
-        expect(res2.code).toBe("23505");
+        expect(res2).toMatchObject({ code: "23505", hint: "address_reserved" });
 
         const heads = (
           await admin.query(

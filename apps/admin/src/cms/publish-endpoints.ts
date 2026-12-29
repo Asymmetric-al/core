@@ -808,6 +808,10 @@ function publishHandler({
           return publishConflict(error.code);
         }
 
+        if (error.code === "address_reserved") {
+          return json({ code: error.code, error: error.message }, 409);
+        }
+
         if (confirmation && error.code === "intent_already_fulfilled") {
           return (
             (await previousReceipt(session, confirmation)) ?? unconfirmed()
@@ -1032,6 +1036,36 @@ async function checkDraftLinks(
   }
 }
 
+function addressChange(
+  livePath: string | null,
+  slug: JsonBodyValue,
+  family: JsonBodyValue,
+) {
+  const unchanged = { addressChanging: false, oldLinksCanFollow: false };
+
+  if (!livePath) {
+    return unchanged;
+  }
+
+  try {
+    const next = normalizeSitePagePath(slug);
+
+    if (next === livePath) {
+      return unchanged;
+    }
+
+    return {
+      addressChanging: true,
+      oldLinksCanFollow:
+        (family === "standard" || family === "article") &&
+        livePath !== "/" &&
+        next !== "/",
+    };
+  } catch {
+    return unchanged;
+  }
+}
+
 function headsHandler({
   open,
   find,
@@ -1158,6 +1192,13 @@ function headsHandler({
       canPublish,
       ...(canPublish
         ? {
+            ...addressChange(
+              headRead.value.head?.status === "live"
+                ? headRead.value.head.path
+                : null,
+              latestPageVersion?.version.slug,
+              latestPageVersion?.version.family ?? "standard",
+            ),
             confirmationScope: createHash("sha256")
               .update(
                 [actor.tenantId, actor.userId, actor.assignmentId].join(":"),

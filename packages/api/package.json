@@ -284,6 +284,7 @@
     "./security/error-tunnel": "./src/security/error-tunnel.ts",
     "./security/policy-report": "./src/security/policy-report.ts",
     "./cms/public": "./src/cms/public/index.ts",
+    "./cms/public/old-address": "./src/cms/public/old-address.ts",
     "./cms/media/start": "./src/cms/media/start.ts",
     "./cms/media/status": "./src/cms/media/status.ts",
     "./cms/media/reads": "./src/cms/media/reads.ts",

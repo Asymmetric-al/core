@@ -290,7 +290,7 @@ export function publishPlainPage(
   );
 }
 
-async function seedWorker(
+export async function seedWorker(
   db: pg.Client,
   tenant: string,
   entity: string,

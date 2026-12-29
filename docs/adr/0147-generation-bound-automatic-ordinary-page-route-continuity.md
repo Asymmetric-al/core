@@ -1,6 +1,6 @@
 # ADR-0147: Generation-bound automatic ordinary Page route continuity
 
-**Status:** Accepted (founder-ratified Phase 23 D3 C-prime-R, 2026-08-15; first-release scope narrowed 2026-11-17, see below)
+**Status:** Accepted (founder-ratified Phase 23 D3 C-prime-R, 2026-08-15; first-release scope narrowed 2026-11-17, amended 2026-12-28, see below)
 
 ## Context
 
@@ -87,6 +87,11 @@ leaves no redirect and the old path returns `404`
 above is the later target. The
 [Phase 23 decision log](../prds/sitestacker-parity/phase-23-web-studio-cms-decision-log.md#crm-cms-and-database-foundation-first-release-amendment--2026-11-17)
 records the same narrowing of D3.
+
+## Owner decision, 28 December 2026
+
+Page trees and redirects may be built now, in English only. This replaces
+the 17 November postponement for those two features alone.
 
 ## Rejected alternatives
 
