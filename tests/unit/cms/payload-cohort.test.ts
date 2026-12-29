@@ -154,6 +154,26 @@ describe("Payload at implementation start", () => {
     expect(problemsWhenWriting(repo)).toContain("npm:payload");
   });
 
+  it("refuses a package alias in a nested lock entry", () => {
+    const repo = structuredClone(repository);
+    repo.lock.packages["parent/alias"] = required(repo.lock.packages.payload);
+    expect(problemsWhenWriting(repo)).toContain("parent/alias");
+  });
+
+  it("refuses a tag in a locked workspace", () => {
+    const repo = structuredClone(repository);
+    required(repo.lock.workspaces["apps/admin"]?.dependencies).payload = "beta";
+    expect(problemsWhenWriting(repo)).toContain("payload uses beta");
+  });
+
+  it("requires the recorded pin to match the manifest", () => {
+    const repo = structuredClone(repository);
+    fields(repo, "inputs").version = otherVersion;
+    expect(inspectPayloadCohort(repo).problems).toEqual([
+      expect.stringContaining("version"),
+    ]);
+  });
+
   it("refuses an override even for the exact version", () => {
     const repo = structuredClone(repository);
     required(repo.manifests[root]?.overrides)[ui] = version;
@@ -342,7 +362,7 @@ describe("renewing only local evidence", () => {
     fields(repo, "inputs").extra = "preserve";
     expect(inspectPayloadCohort(repo, { release: true }).problems).toEqual([]);
     const renewed = inspectPayloadCohort(repo, { write: true });
-    expect(renewed.record.inputs).toMatchObject({ extra: "preserve" });
+    expect(renewed.record).toMatchObject({ inputs: { extra: "preserve" } });
   });
 
   it("preserves reviewed evidence when refreshing the map", () => {
