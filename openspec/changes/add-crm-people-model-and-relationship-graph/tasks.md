@@ -47,7 +47,7 @@ remain unchecked until each slice merges with its tests and migration proof.
 - [ ] 6.2 (#616, #617) Add party-keyed notes and the activity timeline composed at read, with Member Care excluded.
 - [x] 6.3a (#625) Read relationships, roles and commitments at `/crm/relationships`. Signed-in journeys cover both tabs.
 - [ ] 6.3b (#625) Add, change and end relationships, and show relationships on the record page.
-- [ ] 6.3c (#612) Build `/crm/tasks` for current tasks. Tasks on a party stay with #618.
+- [x] 6.3c (#612) Build `/crm/tasks` (`My tasks` / `All tasks` over projected attention items with hidden/empty `Record` column, `GET /api/admin/crm/tasks`, `public.crm_task_rows` with bounded `summary_sort`, `tenant_guard.crm_task_assignments`, shared keyset list hook, URL-as-state, live PostgREST contract tests, and sixth-route e2e a11y coverage). Party-linked tasks and task mutations stay with #618.
 - [ ] 6.4 Add governed CSV export of lists under ADR-0212.
 
 ## 7. Cross-Slice Integration And Guardrails (Planned)
@@ -72,6 +72,8 @@ remain unchecked until each slice merges with its tests and migration proof.
   - `tests/unit/acceptance/issue-611/party-rows.realstack.acceptance.test.ts` (#611: two-tenant list/facet isolation, protected masking, Member Care exclusion)
   - `tests/unit/acceptance/issue-611/party-views.realstack.acceptance.test.ts` (#611: saved-view privacy, tenant isolation, system/sharing/board refusals)
   - `tests/integration/api-contract/crm-party-lists.live.test.ts` (#611: literal `, % ( )` round-trip, keyset boundaries, cross-scope cursor refusals)
+  - `tests/unit/acceptance/issue-612/tasks.realstack.acceptance.test.ts` (#612: two-tenant isolation, per-issue-type capability gates, zero broadened grants, raw-detail/synthetic/dismissed/suppressed/Member-Care exclusion, My/All scope, bounded `summary_sort`, and `, % ( )` search)
+  - `tests/integration/api-contract/crm-tasks.live.test.ts` (#612: live PostgREST 5-sort bi-directional paging, NULLS LAST `dueAt` transitions, 1500-ASCII/500-Thai/400-emoji cursor bounds with tie-breaking, and outer-AND `mine` pinning)
   - `tests/unit/acceptance/issue-619/search.realstack.acceptance.test.ts` (#619: cross-tenant, protected-alias, Member Care, finance-provenance, and `, % ( )` search checks)
   - `tests/unit/acceptance/issue-619/search-plans.realstack.acceptance.test.ts` (#619: structural check limiting search to allowed relations and one `UNION ALL`)
   - `tests/unit/acceptance/issue-513/scan.realstack.acceptance.test.ts` (#513: tenant isolation and protected/merged/withdrawn exclusion in duplicate scans)
