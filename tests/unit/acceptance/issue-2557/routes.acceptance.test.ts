@@ -774,7 +774,7 @@ describe("#2557 import routes", () => {
 
     const { notice } = await view(id);
     expect(notice).toMatch(
-      /^Stopped: Grace Field no longer has permission \(/u,
+      /^This import stopped because Grace Field no longer had permission \(/u,
     );
 
     hidden = true;
@@ -783,7 +783,7 @@ describe("#2557 import routes", () => {
     expect(JSON.stringify(body)).not.toContain("Grace Field");
     expect(importAnswer.parse(body)).toMatchObject({
       hidden: true,
-      notice: notice?.replace("Grace Field", "the person who started it"),
+      notice: notice?.replace("Grace Field", "the person running it"),
     });
 
     hidden = false;
