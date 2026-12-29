@@ -3,6 +3,8 @@ import { z } from "zod";
 import { changedWhen, LIST_WORDS, momentIn } from "./import-list-words";
 
 const HISTORY_KINDS = [
+  "draft_discarded",
+  "draft_expired",
   "draft_started",
   "file_recorded",
   "file_read_again",
@@ -25,6 +27,8 @@ const HISTORY_KINDS = [
 type HistoryKind = (typeof HISTORY_KINDS)[number];
 
 export const DONE_WORDS: Readonly<Record<HistoryKind, string>> = {
+  draft_discarded: "Discarded the draft",
+  draft_expired: "Discarded the draft after 14 days without changes",
   draft_started: "Created this import",
   file_recorded: "Chose a file",
   file_read_again: "Had the file read in another way",
@@ -108,7 +112,7 @@ export const historyView = (
   timeZone: string,
 ): readonly HistoryEntry[] =>
   newestFirst(rows).map(({ kind, name, last_at: at }) => ({
-    who: name ?? LIST_WORDS.noStarterName,
+    who: kind === "draft_expired" ? "Asym" : (name ?? LIST_WORDS.noStarterName),
     did: DONE_WORDS[kind],
     when: momentIn(at, timeZone),
     at,

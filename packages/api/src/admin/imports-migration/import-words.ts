@@ -841,6 +841,18 @@ export const PAGE_WORDS = {
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
+export const DISCARD_WORDS = {
+  discard: "Discard draft",
+  ask: "Discard this draft?",
+  consequences:
+    "You cannot reopen this draft or use its file again. Asym keeps a summary and the history of changes. Nothing will be imported.",
+  keep: "Keep draft",
+  closed: "Draft discarded",
+  manual: "A staff member discarded this draft. Nothing was imported.",
+  expired:
+    "Asym discarded this draft after 14 days without changes. Nothing was imported.",
+} as const;
+
 export const NAME_WORDS = {
   rename: "Rename import",
   name: "Import name",

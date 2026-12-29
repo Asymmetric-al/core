@@ -8485,7 +8485,7 @@ export type Database = {
       };
       imports_migration_import_steps: {
         Row: {
-          actor_id: string;
+          actor_id: string | null;
           environment: string;
           import_id: string;
           operation_id: string;
@@ -8497,7 +8497,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
-          actor_id: string;
+          actor_id?: string | null;
           environment: string;
           import_id: string;
           operation_id: string;
@@ -8508,7 +8508,7 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
-          actor_id?: string;
+          actor_id?: string | null;
           environment?: string;
           import_id?: string;
           operation_id?: string;
@@ -8544,6 +8544,7 @@ export type Database = {
           confirmed_by: string | null;
           created_at: string;
           created_by: string;
+          discarded_at: string | null;
           edited_plan_revision: number | null;
           edits_set_aside_revision: number | null;
           environment: string;
@@ -8623,6 +8624,7 @@ export type Database = {
           confirmed_by?: string | null;
           created_at?: string;
           created_by: string;
+          discarded_at?: string | null;
           edited_plan_revision?: number | null;
           edits_set_aside_revision?: number | null;
           environment: string;
@@ -8701,6 +8703,7 @@ export type Database = {
           confirmed_by?: string | null;
           created_at?: string;
           created_by?: string;
+          discarded_at?: string | null;
           edited_plan_revision?: number | null;
           edits_set_aside_revision?: number | null;
           environment?: string;
@@ -21595,6 +21598,15 @@ export type Database = {
           p_donor_id: string | null;
           p_tenant_id: string;
           p_user_id: string | null;
+        };
+        Returns: Json;
+      };
+      discard_data_import: {
+        Args: {
+          p_expected_revision: number | null;
+          p_import_id: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

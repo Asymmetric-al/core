@@ -190,6 +190,35 @@ const inTable = (page: Page, name: string) =>
 const onCard = (page: Page, name: string) =>
   main(page).getByRole("term").filter({ hasText: name }).first();
 
+test("shows the same draft deadline on cards and in the table", async ({
+  page,
+}) => {
+  await serve(page, "manage", [
+    { name: "May letter", at: "2027-04-24T09:00:00Z" },
+    { name: "Newer letter", at: "2027-04-24T09:00:01Z" },
+    {
+      name: "Earlier gift file",
+      status: "discarded",
+      at: "2027-04-27T09:00:00Z",
+      kind: "gift_file",
+    },
+    { name: "Switch", kind: "switch_run", at: "2027-04-24T09:00:00Z" },
+  ]);
+  await page.goto(LIST);
+
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(
+      count(page, "Discard date: 8 May 2027, 16:00 Indochina Time (in 7 days)"),
+    ).toBeVisible();
+    await expect(main(page).getByText(/^Discard date/)).toHaveCount(1);
+    await expect(
+      count(page, "Discarded on 27 Apr 2027, 16:00 Indochina Time"),
+    ).toBeVisible();
+    await check(page, `dates-${width}`);
+  }
+});
+
 const headingFits = (heading: Locator) =>
   heading.evaluate(
     (node) =>

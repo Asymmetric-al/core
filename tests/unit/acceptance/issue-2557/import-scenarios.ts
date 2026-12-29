@@ -33,6 +33,7 @@ type CommandName = keyof Stage["commands"];
 
 const PREPARE: readonly CommandName[] = [
   "start",
+  "discard",
   "startUpload",
   "nextPart",
   "cancelUpload",
@@ -91,6 +92,7 @@ const requestOf = (
       seenRevision: 1,
     },
     confirm: { ...edit, planRevision: 1 },
+    discard: edit,
     resume: edit,
     end: { operationId, importId, wish: "cancel" as const },
     rename: {

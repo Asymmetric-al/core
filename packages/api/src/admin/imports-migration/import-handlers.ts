@@ -827,6 +827,20 @@ export function createImportHandlers({
       );
     },
 
+    async discard(asked: ImportRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      if (await hidesValues(asked.request, asked.subject)) {
+        throw refusal("access_refused");
+      }
+
+      const given = await givenIn(asked.request);
+      const closed = await commands.discard(asked, { ...given, importId });
+      requireAccepted(closed);
+
+      return savedAs(closed);
+    },
+
     async rename(asked: ImportRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
 

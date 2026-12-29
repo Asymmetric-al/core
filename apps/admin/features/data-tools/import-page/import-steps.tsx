@@ -34,6 +34,8 @@ import {
 import type { ReactNode, RefObject } from "react";
 
 import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
+import { DiscardDate } from "../components/discard-date";
+import { DiscardDraft, DiscardedDraft } from "./discard-draft";
 import { RequestAccess } from "../components/request-access";
 import { GroupCounts } from "./group-counts";
 import { DownloadRows } from "./download-rows";
@@ -827,6 +829,7 @@ function OpenImport({
 
   return (
     <>
+      <DiscardDate notice={view.discard} />
       {isUnread || beingPrepared || view.followOnly ? null : (
         <Stepper
           aria-label={STEP_WORDS.steps}
@@ -985,6 +988,19 @@ function OpenImport({
         ) : null}
         {showsResults ? null : problem}
       </Section>
+      {current && isRefreshed && view.mayDiscard ? (
+        <DiscardDraft
+          key={view.revision}
+          {...step}
+          busy={
+            step.busy ||
+            behind ||
+            isUnread ||
+            hasUnsaved ||
+            sending !== undefined
+          }
+        />
+      ) : null}
     </>
   );
 }
@@ -1086,6 +1102,21 @@ function CurrentImport({
     }
   }, [latest, sayPhase]);
 
+  const discarded = latest?.status.code === "discarded";
+  const wasOpen = useRef(false);
+
+  useEffect(() => {
+    if (
+      discarded &&
+      wasOpen.current &&
+      document.activeElement === document.body
+    ) {
+      heading.current?.focus();
+    }
+
+    wasOpen.current = latest !== undefined && !discarded;
+  }, [discarded, latest]);
+
   const kept = useKeptStep(found.data?.view);
   const refused = isWithdrawn(found.error);
   const shown = refused ? undefined : latest;
@@ -1117,6 +1148,10 @@ function CurrentImport({
         <TryAgain query={askOnce} />
       </Problem>
     );
+  }
+
+  if (discarded) {
+    return <DiscardedDraft view={found.data.view} heading={heading} />;
   }
 
   const { turn, view } = found.data;

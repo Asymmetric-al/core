@@ -828,6 +828,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "public.imports_migration_import_steps": () => ({
       ...runEvidence,
       step: "draft_started",
+      actor_id: randomUUID(),
     }),
     "public.imports_migration_imports": () => ({
       ...runEvidence,

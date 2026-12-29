@@ -287,6 +287,7 @@ const summaryOf = (stored: Stored) => {
 interface Stored extends Reviewed {
   resumeFirst?: number;
   resumeShift?: number;
+  renamedAt?: string;
   readonly activity: StoredActivity[];
   failedStartToken?: number;
   filingGivenUp?: boolean;
@@ -437,6 +438,7 @@ export function memoryWorld(
   A?: string,
   person = randomUUID(),
   member = newMember(),
+  staffTime: () => Date = () => new Date(),
 ): World {
   const switches = switchWorld(A);
   const workflows = workflowWorld(switches.A, switches.B);
@@ -523,7 +525,7 @@ export function memoryWorld(
     stored.history.push({
       step,
       actor,
-      at: new Date().toISOString(),
+      at: staffTime().toISOString(),
       revision: stored.row.revision,
       operation,
     });
@@ -2460,14 +2462,36 @@ export function memoryWorld(
     };
   };
 
-  const lastRenameOf = ({ activity }: Stored) => {
+  const discardDates = (stored: Stored) => {
+    const { row, history } = stored;
+    const latest = history.findLast(({ step }) => step !== "plan_built");
+    const discarded = row.status === "discarded";
+
+    const changedAt = Math.max(
+      Date.parse(latest?.at ?? "") || 0,
+      Date.parse(row.checking_started_at ?? "") || 0,
+      Date.parse(row.plan_started_at ?? "") || 0,
+      Date.parse(lastRenameOf(stored)?.renamed_at ?? "") || 0,
+    );
+
+    return {
+      discard_at:
+        !discarded && row.confirmed_at === null
+          ? new Date(changedAt + 14 * 24 * HOUR_MS).toISOString()
+          : null,
+      discarded_at: discarded ? (latest?.at ?? null) : null,
+      expired: latest?.step === "draft_expired",
+    };
+  };
+
+  const lastRenameOf = ({ activity, renamedAt }: Stored) => {
     const last = activity.at(-1);
 
-    return last === undefined
+    return last === undefined || !renamedAt
       ? null
       : {
           version: last.sequence,
-          renamed_at: "2027-05-01T02:00:00Z",
+          renamed_at: renamedAt,
           renamed_by_name: names.get(last.actor_id) ?? null,
         };
   };
@@ -2506,6 +2530,7 @@ export function memoryWorld(
     }
 
     stored.row = { ...stored.row, name };
+    stored.renamedAt = staffTime().toISOString();
     activity.push({
       sequence: activity.length + 1,
       activity: "renamed",
@@ -2781,6 +2806,7 @@ export function memoryWorld(
         ...summaryOf(stored),
         started_by_name: names.get(stored.startedBy) ?? null,
         history: historyOf(stored, userOf(row.tenant_id)),
+        ...discardDates(stored),
         last_rename: lastRenameOf(stored),
         shown_status: await shownStatus(stored),
         time_zone: "Asia/Bangkok",
@@ -2806,7 +2832,7 @@ export function memoryWorld(
     if (name === "read_data_import_plan") {
       const plan = plans.get(whole.parse(args.p_plan_revision));
 
-      return plan === undefined
+      return row.status === "discarded" || plan === undefined
         ? { outcome: "not_found" }
         : { outcome: "found", content: plan.content };
     }
@@ -2861,6 +2887,7 @@ export function memoryWorld(
           name: entry.row.name,
           status: entry.row.status,
           started_by_name: names.get(entry.startedBy) ?? null,
+          ...discardDates(entry),
           last_rename: lastRenameOf(entry),
           created_at: "2026-11-04T03:42:00Z",
           row_count: entry.row.row_count,
@@ -3041,6 +3068,47 @@ export function memoryWorld(
 
     if (name === "request_data_import_plan" && confirmations.has(operation)) {
       return undefined;
+    }
+
+    if (name === "discard_data_import") {
+      const actor = userOf(tenant);
+
+      const previous = stored.history.find(
+        (step) => step.operation === operation,
+      );
+
+      if (steps.has(operation)) {
+        return previous?.actor === actor &&
+          previous.step === "draft_discarded" &&
+          previous.revision - 1 === args.p_expected_revision
+          ? answer("existing", stored)
+          : undefined;
+      }
+
+      if (
+        stored.row.confirmed_at !== null ||
+        stored.row.status === "discarded" ||
+        stored.row.revision !== args.p_expected_revision
+      ) {
+        return { outcome: "changed_elsewhere" };
+      }
+
+      return change(stored, operation, "draft_discarded", {
+        status: "discarded",
+        file_id: null,
+        file_type: null,
+        file_name: null,
+        file_bytes: null,
+        file_choice: null,
+        mapping_version: null,
+        plan_revision: null,
+        plan_started_at: null,
+        ...NO_CHECK,
+      });
+    }
+
+    if (stored.row.status === "discarded") {
+      return { outcome: "changed_elsewhere" };
     }
 
     if (name === "rename_data_import") {

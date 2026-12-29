@@ -15,7 +15,13 @@ import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { LEDGER } from "../issue-2547/database-world";
-import { claimArgs, dataOf, deliver, LEASE_LOST } from "../issue-2547/harness";
+import {
+  claimArgs,
+  dataOf,
+  deliver,
+  drain,
+  LEASE_LOST,
+} from "../issue-2547/harness";
 import {
   checkRows,
   MATCHES,
@@ -26,6 +32,7 @@ import {
   toColumns,
   toReview,
   turnOn,
+  upload,
   pressConfirm,
 } from "../issue-2557/harness";
 import {
@@ -37,6 +44,7 @@ import {
 } from "../issue-2557/job-scenarios";
 import { codeOf, realWorld } from "../issue-2557/real-world";
 import { fileOf, knownPeople } from "../issue-2561/people";
+import { holding, holdOf } from "./hold-world";
 import { REVIEWED_RULES } from "./artifact-tables";
 import {
   age,
@@ -573,10 +581,10 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       expect(rows).toEqual([
         {
           changed: true,
-          status: "ready_to_review",
+          status: "discarded",
           plan_revision: null,
           mapping_version: null,
-          row_count: null,
+          row_count: 5,
         },
       ]);
 
@@ -587,7 +595,93 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(logOf(db, ready.id)).resolves.toHaveLength(1);
     });
 
-    it("deletes a draft 14 days after its last step, with the rows of its checks", async () => {
+    it("verifies custody before removing a discarded draft's uploads and keeps a held file", async () => {
+      const { world, sweeps } = await setup();
+      const s = stage(world);
+      const ready = await toReview(s, peopleFile(2), 1);
+      const { id } = ready;
+      await upload(s, ready, peopleFile(3));
+      const holds = holding(db, world, sweeps);
+
+      await db.query(
+        `
+        create temporary table files_in_custody on commit drop as
+          select tenant_id, environment, id, generation, true as present, false as can_remove
+            from ${T("uploads")} where import_id=$1`,
+        [id],
+      );
+      await db.query(`
+        grant select,update on pg_temp.files_in_custody to tenant_guard;
+        create or replace function private.remove_discarded_import_file(p_tenant_id uuid,p_environment text,p_file_id uuid,p_generation text)
+        returns boolean language plpgsql set search_path='' as $$
+        begin
+          update pg_temp.files_in_custody f set present=false
+           where (f.tenant_id,f.environment,f.id,f.generation)=(p_tenant_id,p_environment,p_file_id,p_generation)
+             and f.can_remove;
+          return (select not f.present from pg_temp.files_in_custody f
+             where (f.tenant_id,f.environment,f.id,f.generation)=(p_tenant_id,p_environment,p_file_id,p_generation));
+        end;
+        $$;`);
+
+      const files = z
+        .array(z.object({ id: z.guid() }))
+        .parse(
+          (await db.query("select id from pg_temp.files_in_custody")).rows,
+        );
+
+      const stillHeld = async () =>
+        await countOf(db, "pg_temp.files_in_custody", "present");
+
+      const uploads = async () =>
+        await countOf(db, T("uploads"), "import_id=$1", [id]);
+
+      expect(files).toHaveLength(2);
+      await sweeps.startDeleting("import_draft");
+      await age(db, id, 15);
+      await sweeps.sweep();
+      await expect(stillHeld()).resolves.toBe(2);
+      await expect(uploads()).resolves.toBe(2);
+
+      for (const file of files) {
+        await expect(answersOf(db, file.id)).resolves.toEqual(["to_delete"]);
+        await expect(logOf(db, file.id)).resolves.toEqual([]);
+      }
+
+      const hold = holdOf(await holds.placeOn(id));
+      await db.query("update pg_temp.files_in_custody set can_remove=true");
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(stillHeld()).resolves.toBe(2);
+      await expect(uploads()).resolves.toBe(2);
+      await holds.release(hold.id);
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(stillHeld()).resolves.toBe(0);
+      await expect(uploads()).resolves.toBe(0);
+      await sweeps.nextDay();
+      await sweeps.sweep();
+
+      for (const file of files) {
+        await expect(answersOf(db, file.id)).resolves.toEqual([
+          "to_delete",
+          "held",
+          "to_delete",
+          "deleted",
+        ]);
+        await expect(logOf(db, file.id)).resolves.toMatchObject([
+          {
+            artifact_retention_class: "import_draft",
+            verification_result: "confirmed_absent",
+          },
+        ]);
+      }
+
+      await expect(
+        countOf(db, T("imports"), "id=$1 and status='discarded'", [id]),
+      ).resolves.toBe(1);
+    });
+
+    it("discards a draft after 14 days and deletes its rows only when both classes allow it", async () => {
       const { world, sweeps } = await setup();
       const s = stage(world);
       const { id } = await toReview(s, peopleFile(2), 1);
@@ -606,7 +700,14 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await sweeps.nextDay();
       await sweeps.startDeleting("run_staging");
       await sweeps.sweep();
-      await expect(countOf(db, T("imports"), "id = $1", [id])).resolves.toBe(0);
+      await expect(
+        countOf(
+          db,
+          T("imports"),
+          "id = $1 and status = 'discarded' and row_count = 2",
+          [id],
+        ),
+      ).resolves.toBe(1);
       await expect(stagingOf(id)).resolves.toBe(0);
       await expect(logOf(db, id)).resolves.toMatchObject([
         { artifact_retention_class: "import_draft" },
@@ -629,49 +730,164 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await expect(answersOf(db, id)).resolves.toEqual(["would_delete"]);
     });
 
-    it("says that a draft is no longer due once somebody goes on with it", async () => {
+    it("discards a draft just once in report-only, keeping the summary and file in custody", async () => {
+      const { world, sweeps } = await setup();
+      const s = stage(world);
+      const ready = await toReview(s, peopleFile(2), 1);
+      const { id } = ready;
+      const file = ready.file?.id;
+
+      if (!file) {
+        throw new Error("The draft needs an upload");
+      }
+
+      const staging = await stagingOf(id);
+
+      const state = async () =>
+        (
+          await db.query<{
+            status: string;
+            revision: number;
+            row_count: number;
+            retention_class: string;
+          }>(
+            `select status, revision, row_count, retention_class from ${T("imports")} where id = $1`,
+            [id],
+          )
+        ).rows;
+
+      await age(db, id, 15);
+      await sweeps.sweep();
+
+      const discarded = [
+        {
+          status: "discarded",
+          revision: ready.revision + 1,
+          row_count: 2,
+          retention_class: "run_evidence",
+        },
+      ];
+
+      await expect(state()).resolves.toEqual(discarded);
+
+      const expired = await s.queries.readImport(s.caller(), id);
+
+      expect(expired).toMatchObject({
+        outcome: "found",
+        status: { code: "discarded" },
+        mayDiscard: false,
+        discard: { state: "expired", rows: 2 },
+      });
+
+      if (expired.outcome !== "found") {
+        throw new Error(expired.code);
+      }
+
+      expect(expired.discard?.when).toBeTruthy();
+      expect(expired.history[0]).toMatchObject({
+        who: "Asym",
+        did: "Discarded the draft after 14 days without changes",
+        when: expired.discard?.when,
+      });
+      expect(expired.prepared).toBeUndefined();
+
+      const done = async () =>
+        (
+          await db.query<{
+            step: string;
+            actor_id: string | null;
+            dated: boolean;
+          }>(
+            `select s.step, s.actor_id, s.recorded_at = i.discarded_at as dated
+              from ${T("import_steps")} s
+              join ${T("imports")} i on i.id = s.import_id
+             where s.import_id = $1 and s.revision > $2`,
+            [id, ready.revision],
+          )
+        ).rows;
+
+      const evidence = [{ step: "draft_expired", actor_id: null, dated: true }];
+      await expect(done()).resolves.toEqual(evidence);
+      await expect(answersOf(db, file)).resolves.toEqual(["would_delete"]);
+      await expect(logOf(db, file)).resolves.toEqual([]);
+      await expect(stagingOf(id)).resolves.toBe(staging);
+      await expect(
+        pressConfirm(s, id, { planRevision: 1 }),
+      ).resolves.toMatchObject({ outcome: "refused" });
+      await expect(
+        refusal(`update ${T("imports")} set name = 'New draft' where id = $1`, [
+          id,
+        ]),
+      ).resolves.toBe("23514");
+      await expect(
+        refusal(`delete from ${T("imports")} where id = $1`, [id]),
+      ).resolves.toBe("23514");
+      await sweeps.nextDay();
+      await sweeps.sweep();
+      await expect(state()).resolves.toEqual(discarded);
+      await expect(done()).resolves.toEqual(evidence);
+      await expect(answersOf(db, file)).resolves.toEqual(["would_delete"]);
+      await expect(countOf(db, T("uploads"), "id = $1", [file])).resolves.toBe(
+        1,
+      );
+    });
+
+    it("restarts the draft clock for a saved choice before the sweep", async () => {
       const { world, sweeps } = await setup();
       const s = stage(world);
       const draft = await toColumns(s, peopleFile(2), 1);
       await age(db, draft.id, 15);
+      const asked = { ...target(draft), columns: MATCHES };
+      await expect(
+        s.commands.confirmColumns(s.caller(), asked),
+      ).resolves.toMatchObject({ outcome: "recorded" });
       await sweeps.sweep();
-      await s.commands.confirmColumns(s.caller(), {
-        ...target(draft),
-        columns: MATCHES,
-      });
+      await expect(answersOf(db, draft.id)).resolves.toEqual([]);
+      await age(db, draft.id, 15);
+      await expect(
+        s.commands.confirmColumns(s.caller(), asked),
+      ).resolves.toMatchObject({ outcome: "existing" });
       await sweeps.nextDay();
       await sweeps.sweep();
-
-      await expect(answersOf(db, draft.id)).resolves.toEqual([
-        "would_delete",
-        "no_longer_due",
-      ]);
+      await expect(answersOf(db, draft.id)).resolves.toEqual(["would_delete"]);
     });
 
-    it("says that a draft is no longer due once somebody gives it another name", async () => {
+    it("restarts the clock once for a rename and refuses another name after discard", async () => {
       const { world, sweeps } = await setup();
       const s = stage(world);
       const { id } = await toColumns(s, peopleFile(2), 1);
       await age(db, id, 15);
-      await sweeps.sweep();
       s.permissions.grantLevel(world.personOf(world.A), "manage", {
         tenantId: world.A,
       });
+
+      const request = {
+        operationId: randomUUID(),
+        importId: id,
+        expectedVersion: 0,
+        name: "Spring letter",
+      };
+
       await expect(
-        s.commands.rename(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          expectedVersion: 0,
-          name: "Spring letter",
-        }),
+        s.commands.rename(s.caller(), request),
       ).resolves.toMatchObject({ outcome: "recorded" });
+      await sweeps.sweep();
+      await expect(answersOf(db, id)).resolves.toEqual([]);
+      await age(db, id, 15);
+      await expect(
+        s.commands.rename(s.caller(), request),
+      ).resolves.toMatchObject({ outcome: "existing" });
       await sweeps.nextDay();
       await sweeps.sweep();
-
-      await expect(answersOf(db, id)).resolves.toEqual([
-        "would_delete",
-        "no_longer_due",
-      ]);
+      await expect(answersOf(db, id)).resolves.toEqual(["would_delete"]);
+      await expect(
+        s.commands.rename(s.caller(), {
+          ...request,
+          expectedVersion: 1,
+          operationId: randomUUID(),
+          name: "New name",
+        }),
+      ).resolves.toMatchObject({ outcome: "refused" });
     });
   });
 
@@ -733,6 +949,38 @@ describe.skipIf(!ADMIN_URL)("#2555 the sweep on a real database", () => {
       await sweeps.sweep();
       await expect(stagingOf(id)).resolves.toBe(0);
       await expect(logOf(db, id)).resolves.toHaveLength(1);
+    });
+
+    it("refuses a late check after the person has discarded the draft", async () => {
+      const { world } = await setup();
+      const s = stage(world);
+      const mapped = await toColumns(s, peopleFile(2), 1);
+
+      const columns = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: MATCHES,
+        }),
+      );
+
+      const checking = await startCheck(s, target(columns));
+
+      const closed = saved(
+        await s.commands.discard(s.caller(), target(checking)),
+      );
+
+      expect(closed.status).toBe("discarded");
+      await drain(world.work, s.planJob, s.planBox);
+      await expect(
+        s.queries.readImport(s.caller(), mapped.id),
+      ).resolves.toMatchObject({
+        status: { code: "discarded" },
+        revision: closed.revision,
+        mayDiscard: false,
+      });
+      await expect(
+        countOf(db, T("staged_rows"), "import_id=$1", [mapped.id]),
+      ).resolves.toBe(0);
     });
 
     it("keeps a draft whose check is running", async () => {

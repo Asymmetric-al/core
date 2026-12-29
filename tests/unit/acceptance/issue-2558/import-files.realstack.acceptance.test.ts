@@ -420,6 +420,33 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("cancels the first unfinished upload on discard and keeps its original 24 hours", async () => {
+      const { member, importId } = await opened();
+      const session = await startIn(ask, member, importId);
+      const before = await rowOf(session.p_upload_id);
+
+      await expect(
+        ask(member, "discard_data_import", {
+          p_import_id: importId,
+          p_operation_id: randomUUID(),
+          p_expected_revision: 1,
+        }),
+      ).resolves.toMatchObject({ outcome: "recorded" });
+
+      const stopped = await rowOf(session.p_upload_id);
+
+      expect(stopped).toMatchObject({
+        state: "cancelled",
+        file_name: null,
+        retention_class: "unfinished_upload",
+        started_at: before.started_at,
+      });
+      await expect(
+        ask(member, "record_data_import_upload_part", partArgs(session, 0, 10)),
+      ).resolves.toMatchObject({ outcome: "not_found" });
+      await expect(rowOf(session.p_upload_id)).resolves.toEqual(stopped);
+    });
+
     it("stores no upload without its class, and none that does not start empty", async () => {
       const { member, importId, world } = await opened();
 
@@ -1211,20 +1238,20 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toBe(403);
 
       const { rows } = await db.query(
-        "select from public.imports_migration_imports where id = $1",
+        "select status, file_id from public.imports_migration_imports where id = $1",
         [draft.id],
       );
 
-      expect(rows).toEqual([]);
+      expect(rows).toEqual([{ status: "discarded", file_id: null }]);
       await expect(rowOf(fileId)).resolves.toEqual({
         ...before,
-        import_id: null,
+        import_id: draft.id,
         samples: null,
         header_reads: null,
         header_counts: null,
       });
       await expect(rowOf(open.p_upload_id)).resolves.toMatchObject({
-        import_id: null,
+        import_id: draft.id,
         state: "cancelled",
         file_name: null,
       });
@@ -1234,8 +1261,8 @@ describe.skipIf(!ADMIN_URL)(
       await expect(
         s.queries.readImport(s.caller(), draft.id),
       ).resolves.toMatchObject({
-        outcome: "refused",
-        code: "import_not_found",
+        outcome: "found",
+        status: { code: "discarded" },
       });
     });
 
@@ -1811,9 +1838,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows).toEqual([{ installed, callable: 0 }]);
       };
 
+      await db.query("set local search_path = ''");
       const before = await names();
       expect(before.length).toBeGreaterThan(100);
       await db.query(stepsAfter(CORRECTIONS).back);
+      const afterCorrections = await names();
       await expectClosed(beforeRights.length);
       await db.query(withoutTransaction(inMigration(`rollback_${LATER}`)));
       await db.query(rollback);
@@ -1831,9 +1860,10 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await db.query(withoutTransaction(inMigration(FORWARD)));
       await db.query(withoutTransaction(inMigration(LATER)));
-      await expect(names()).resolves.toHaveLength(before.length);
+      await expect(names()).resolves.toEqual(afterCorrections);
       await expectClosed(beforeRights.length);
       await db.query(stepsAfter(CORRECTIONS).forward);
+      await expect(names()).resolves.toEqual(before);
     });
   },
 );

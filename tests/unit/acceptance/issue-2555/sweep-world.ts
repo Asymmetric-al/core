@@ -133,21 +133,31 @@ export const editing = async (
 };
 
 export const age = async (db: Client, importId: string, days: number) => {
-  await editing(db, ["imports", "import_steps"], async () => {
-    await db.query(
-      `update ${T("imports")}
+  await editing(
+    db,
+    ["imports", "import_steps", "import_activity"],
+    async () => {
+      await db.query(
+        `update ${T("imports")}
           set created_at = created_at - make_interval(days => $2),
               finished_at = finished_at - make_interval(days => $2),
+              plan_started_at = plan_started_at - make_interval(days => $2),
               checking_started_at = checking_started_at - make_interval(days => $2)
         where id = $1`,
-      [importId, days],
-    );
-    await db.query(
-      `update ${T("import_steps")} set recorded_at = recorded_at - make_interval(days => $2)
+        [importId, days],
+      );
+      await db.query(
+        `update ${T("import_activity")} set recorded_at = recorded_at - make_interval(days => $2)
         where import_id = $1`,
-      [importId, days],
-    );
-  });
+        [importId, days],
+      );
+      await db.query(
+        `update ${T("import_steps")} set recorded_at = recorded_at - make_interval(days => $2)
+        where import_id = $1`,
+        [importId, days],
+      );
+    },
+  );
 };
 
 const nextDay = async (db: Client) => {

@@ -315,6 +315,60 @@ async function confirmEach(page: Page, row = "Row 1") {
   await expect(heading(page, "Review and import")).toBeFocused();
 }
 
+for (const width of [390, 768, 1280]) {
+  test(`discards a draft with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 830 });
+    await startImport(page);
+
+    const opener = page
+      .getByRole("main")
+      .getByRole("button", { name: "Discard draft", exact: true });
+
+    await expect(opener).toBeVisible();
+    await expect(page.getByText(/^Discard date:/)).toHaveCount(0);
+    await press(page, opener);
+
+    const dialog = page.getByRole("alertdialog", {
+      name: "Discard this draft?",
+    });
+
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(/cannot reopen/)).toBeVisible();
+    await expect(button(page, "Keep draft")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(opener).toBeFocused();
+    expect(imports().asked).not.toContain("POST discard");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await page.screenshot({
+      animations: "disabled",
+      path: test.info().outputPath(`discard-${width}.png`),
+    });
+    await press(page, dialog.getByRole("button", { name: "Discard draft" }));
+    await expect(heading(page, "Draft discarded")).toBeFocused();
+    await expect(opener).toHaveCount(0);
+    await expect(button(page, "Choose a file")).toHaveCount(0);
+    await expect(
+      page.getByRole("navigation", { name: "Steps of this import" }),
+    ).toHaveCount(0);
+    await expect(page.getByText(/Discarded the draft/)).toBeVisible();
+    expect(
+      imports().asked.filter((call) => call === "POST discard"),
+    ).toHaveLength(1);
+    await check(page);
+    await page.screenshot({
+      path: test.info().outputPath(`closed-${width}.png`),
+      fullPage: true,
+    });
+    await page.reload();
+    await expect(heading(page, "Draft discarded")).toBeVisible();
+    await expect(opener).toHaveCount(0);
+  });
+}
+
 for (const width of [1280, 320]) {
   test(`walks from the file to the result with the keyboard at ${width} px`, async ({
     page,

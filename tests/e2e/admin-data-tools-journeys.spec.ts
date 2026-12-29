@@ -388,6 +388,7 @@ test("takes a person who may only prepare to Review with the keyboard, and says 
     ...AROUND_IT,
     "New1",
     "Choose another file",
+    "Discard draft",
     "Earlier steps",
   ]);
   expect(own.asked).not.toContain("POST confirm");
@@ -816,6 +817,7 @@ test("ties what is wrong with a file to the file, with one next step", async ({
     ...AROUND_IT,
     "Rename import",
     "Choose another file",
+    "Discard draft",
   ]);
   await expect(words(page, "people.csv")).toBeVisible();
   await expect(step(page, "File")).toContainText("Needs fixing");

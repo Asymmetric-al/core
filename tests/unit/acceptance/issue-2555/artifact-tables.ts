@@ -1,4 +1,9 @@
-export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map();
+export const WITHOUT_A_SOURCE: ReadonlyMap<string, string> = new Map([
+  [
+    "imports_migration_imports",
+    "Discard keeps the import summary as evidence. Its file and rows have their own sources.",
+  ],
+]);
 
 export const IN_CUSTODY: ReadonlyMap<string, string> = new Map([
   [
@@ -22,7 +27,7 @@ export const STAYS_WITH_THE_IMPORT: ReadonlyMap<string, string> = new Map([
   ],
   [
     "imports_migration_uploads",
-    "It stops no deletion: deleting a draft empties the reference (ON DELETE SET NULL). The row stays until custody has deleted the bytes.",
+    "The reference points to the retained summary. The upload stays until custody has deleted the bytes.",
   ],
 ]);
 
@@ -43,6 +48,10 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
     "waiting_to_start",
     "In use: its staging stays until the import has started and ended.",
   ],
+  [
+    "discarded",
+    "The summary stays. Its staging and file are due once discarded.",
+  ],
   ["importing", "In use: its staging stays until the import has ended."],
   ["stopping", "In use: its staging stays until the import has ended."],
   [
@@ -58,6 +67,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 10,
-  digest: "12b754b42d7bd460d8f9bf553e8cc96d5f06a6dc07680dfa8a1d68157b584308",
+  version: 11,
+  digest: "ee8084e083985f600e9c58d490abb6e907e8faff23d53386580d19d933ef7d55",
 } as const;

@@ -106,6 +106,74 @@ describe.skipIf(!ADMIN_URL)("#2566 one draft in one transaction", () => {
       }),
     ).data.history;
 
+  it("closes the earlier plan even when its staging is still retained", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id, revision } = await toReview(stage(world));
+    const member = world.staffOf(world.A);
+    const target = { p_tenant_id: world.A, p_import_id: id };
+
+    const read = async () =>
+      await callAs(db, member, "read_data_import_plan", {
+        ...target,
+        p_plan_revision: 1,
+      });
+
+    await expect(read()).resolves.toMatchObject({ data: { outcome: "found" } });
+    await expect(
+      callAs(db, member, "discard_data_import", {
+        ...target,
+        p_operation_id: randomUUID(),
+        p_expected_revision: revision,
+      }),
+    ).resolves.toMatchObject(WON);
+    await expect(read()).resolves.toMatchObject({
+      data: { outcome: "not_found" },
+    });
+  });
+
+  it("requires Prepare on every discard attempt and attributes the one change", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const { id, revision } = await start(stage(world));
+    const member = world.staffOf(world.A);
+    const colleague = await addMember(db, world.A);
+
+    const request = {
+      p_tenant_id: world.A,
+      p_import_id: id,
+      p_expected_revision: revision,
+      p_operation_id: randomUUID(),
+    };
+
+    const discard = async (who: Member) =>
+      await callAs(db, who, "discard_data_import", request);
+
+    await giveImportRights(db, colleague.user, world.A, [
+      "imports.view",
+      "imports.run",
+    ]);
+    await expect(discard(colleague)).resolves.toMatchObject({ code: "42501" });
+    await giveImportRights(db, colleague.user, world.A, ["imports.prepare"]);
+    await expect(discard(colleague)).resolves.toMatchObject({
+      data: {
+        outcome: "recorded",
+        import: { status: "discarded", revision: revision + 1 },
+      },
+    });
+    await expect(discard(colleague)).resolves.toMatchObject({
+      data: { outcome: "existing" },
+    });
+    await expect(discard(member)).resolves.toMatchObject({ code: "22023" });
+    await giveImportRights(db, colleague.user, world.A, ["imports.view"]);
+    await expect(discard(colleague)).resolves.toMatchObject({ code: "42501" });
+
+    await expect(historyFor(member, id)).resolves.toMatchObject([
+      { kind: "draft_started", yours: true },
+      { kind: "draft_discarded", yours: false },
+    ]);
+  });
+
   it("answers the history only to somebody who may prepare or confirm in this organization", async () => {
     const world = await realWorld(db);
     await turnOn(world);
@@ -398,6 +466,53 @@ describe.skipIf(!ADMIN_URL)("#2566 two connections on one draft", () => {
 
       expect(again).toMatchObject({ data: { outcome: "existing" } });
       await expect(stateOf(id)).resolves.toEqual(after);
+    },
+  );
+
+  it.each(["discard", "confirm"] as const)(
+    "lets %s win the race between discarding and confirming",
+    async (winner) => {
+      const { s, maria, tom } = await opened();
+      const { id, revision } = await toReview(s);
+
+      const args = {
+        p_tenant_id: maria.tenant,
+        p_import_id: id,
+        p_expected_revision: revision,
+      };
+
+      const discard: Step = async (client) =>
+        await callAs(client, maria, "discard_data_import", {
+          ...args,
+          p_operation_id: randomUUID(),
+        });
+
+      const confirm: Step = async (client) =>
+        await callAs(client, tom, "confirm_data_import", {
+          ...args,
+          p_operation_id: randomUUID(),
+          p_plan_revision: 1,
+          p_may_wait: true,
+          p_left_out_fields: [],
+          p_omitted_rows: [],
+        });
+
+      const [early, late] = await inOrder(
+        { first, second, watcher: db },
+        winner === "discard" ? discard : confirm,
+        winner === "discard" ? confirm : discard,
+      );
+
+      expect(early).toMatchObject(WON);
+      expect(late).toMatchObject(LOST);
+
+      const result = await stateOf(id);
+      expect(result.steps.at(-1)).toEqual(
+        winner === "discard"
+          ? [revision + 1, "draft_discarded", maria.user]
+          : [revision + 1, "import_confirmed", tom.user],
+      );
+      expect(result.revision).toBe(revision + 1);
     },
   );
 

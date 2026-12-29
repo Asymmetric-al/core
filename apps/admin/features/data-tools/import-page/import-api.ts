@@ -434,6 +434,9 @@ export const confirmImport = async (
     CHANGE_FAILED,
   );
 
+export const discardImport = async ({ importId, ...edit }: Edit) =>
+  await post(`${importRoute(importId)}/discard`, { ...edit });
+
 export const resumeImport = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/resume`, { ...edit });
 

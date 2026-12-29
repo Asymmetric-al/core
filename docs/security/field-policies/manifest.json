@@ -13192,7 +13192,7 @@
       },
       "actor_id": {
         "type": "uuid",
-        "nullable": false,
+        "nullable": true,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",
@@ -13563,6 +13563,16 @@
         "export": "---"
       },
       "finished_at": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "discarded_at": {
         "type": "timestamp with time zone",
         "nullable": true,
         "category": "internal",

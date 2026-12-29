@@ -52,6 +52,7 @@ const legal = ["imports.switch"] as const;
 
 const commands = {
   start_data_import: prepare,
+  discard_data_import: prepare,
   start_data_import_upload: prepare,
   record_data_import_upload_part: prepare,
   finish_data_import_upload: prepare,
@@ -209,6 +210,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
         p_reason: "litigation",
         p_scope: "import",
         p_hold_id: randomUUID(),
+        p_expected_revision: 1,
         p_expected_name_version: 0,
         p_name: "Spring letter",
       }),

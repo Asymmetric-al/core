@@ -367,6 +367,8 @@ const endSchema = z.object({
   wish: z.enum(["cancel", "stop"]),
 });
 
+const discardSchema = z.strictObject(edit);
+
 const renameSchema = z.strictObject({
   operationId: z.guid(),
   importId: z.guid(),
@@ -1489,6 +1491,27 @@ export function createImportCommands({
       const resumed = await records.resume(request, checked?.fields ?? []);
 
       return resumed.outcome === "refused" ? resumed : withNextJob(resumed);
+    },
+
+    async discard(caller: ImportCaller, given: Json): Promise<CommandResult> {
+      const opened = await open(
+        caller,
+        "imports.prepare",
+        discardSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { operationId, importId, expectedRevision } = opened.request;
+
+      return await opened.records.discard(
+        operationId,
+        importId,
+        expectedRevision,
+      );
     },
 
     async rename(caller: ImportCaller, given: Json): Promise<CommandResult> {

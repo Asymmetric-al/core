@@ -26,6 +26,7 @@ import {
   PATCH as keepHeaderRow,
   POST as sendHeaderRow,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
+import { POST as discardImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/discard/route";
 import { POST as renameImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/name/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
 import { GET as readRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/rows/route";
@@ -102,6 +103,7 @@ const ROUTES = {
   "POST confirm": confirmImport,
   "POST end": endImport,
   "POST resume": resumeImport,
+  "POST discard": discardImport,
   "POST name": renameImport,
   "GET outcomes": readOutcomes,
 } satisfies Readonly<Record<string, Route>>;
@@ -134,6 +136,7 @@ const routeName = z.enum([
   "POST confirm",
   "POST end",
   "POST resume",
+  "POST discard",
   "POST name",
   "GET outcomes",
 ]);
@@ -256,10 +259,15 @@ export async function serveImports(
   const bound = boundSources();
 
   const listed = listWorldOn(
-    cellWorld(TENANTS.demo, PROFILE, {
-      assignmentId: ASSIGNMENT,
-      userId: USER,
-    }),
+    cellWorld(
+      TENANTS.demo,
+      PROFILE,
+      {
+        assignmentId: ASSIGNMENT,
+        userId: USER,
+      },
+      (): Date => staged.permissions.ports.now(),
+    ),
   );
 
   const staged = stage(listed.world, [], bound, datasource());

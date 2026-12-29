@@ -36,7 +36,12 @@ import type {
 } from "./import-commands";
 import { historyView, latestChangeIn, whyBuiltAgain } from "./import-history";
 import type { HistoryEntry, LatestChange } from "./import-history";
-import { LIST_WORDS, renamedOf, resultOf } from "./import-list-words";
+import {
+  discardOf,
+  LIST_WORDS,
+  renamedOf,
+  resultOf,
+} from "./import-list-words";
 import type { Renamed } from "./import-list-words";
 import { progressOf } from "./import-progress";
 import { createFileRecords } from "./import-file-records";
@@ -443,6 +448,8 @@ export interface ImportView {
   readonly startedBy: string;
   readonly history: readonly HistoryEntry[];
   readonly rebuilt: string | undefined;
+  readonly discard: ReturnType<typeof discardOf>;
+  readonly mayDiscard: boolean;
   readonly renamed: Renamed | null;
   readonly rename: { readonly version: number } | null;
   readonly followOnly: boolean;
@@ -2120,25 +2127,28 @@ export function createImportQueries({
 
     const manage = await decideManage(subject);
 
-    const prepared = prepares
-      ? {
-          ...(await preparedFor(subject, record, mapping, manage.allowed)),
-          file:
-            file?.file &&
-            fileView(
-              file.file,
-              file.reading,
-              mapping,
-              plan?.rows ??
-                (mapping === null
-                  ? undefined
-                  : file.headerCounts[mapping.headerRow]),
-              profiles,
-            ),
-          picked: pickedFor(record, file?.file),
-          sources,
-        }
-      : undefined;
+    const discarded = status === "discarded";
+
+    const prepared =
+      prepares && !discarded
+        ? {
+            ...(await preparedFor(subject, record, mapping, manage.allowed)),
+            file:
+              file?.file &&
+              fileView(
+                file.file,
+                file.reading,
+                mapping,
+                plan?.rows ??
+                  (mapping === null
+                    ? undefined
+                    : file.headerCounts[mapping.headerRow]),
+                profiles,
+              ),
+            picked: pickedFor(record, file?.file),
+            sources,
+          }
+        : undefined;
 
     const fileState = prepared?.file?.state;
 
@@ -2159,9 +2169,29 @@ export function createImportQueries({
       startedBy: named.started_by_name ?? LIST_WORDS.noStarterName,
       history: historyView(history, found.time_zone),
       rebuilt: plan && whyBuiltAgain(history),
+      discard: discardOf(
+        { ...found, row_count: record.discardedRows },
+        found.time_zone,
+        access?.now() ?? new Date(),
+      ),
+      mayDiscard:
+        prepares &&
+        !hidden &&
+        !confirmed &&
+        !discarded &&
+        Boolean(found.discard_at) &&
+        owners !== undefined &&
+        (
+          await checkTarget(
+            staffSwitchReader(client),
+            subject.tenantId,
+            kind,
+            registry,
+          )
+        ).on,
       renamed: renamedOf(named.last_rename, found.time_zone),
       rename:
-        manage.allowed && !hidden
+        manage.allowed && !hidden && !discarded
           ? { version: found.last_rename?.version ?? 0 }
           : null,
       followOnly: !prepares && !run.allowed && run.reason === "not_held",

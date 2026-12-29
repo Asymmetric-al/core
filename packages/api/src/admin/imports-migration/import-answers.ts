@@ -2,7 +2,7 @@ import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
 import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
-import { renamedAnswer } from "./import-list-answer";
+import { discardAnswer, renamedAnswer } from "./import-list-answer";
 
 export { matchesSourceLabel } from "./source-names";
 
@@ -269,6 +269,8 @@ export const importAnswer = z.object({
   notWritten: z.array(z.object({ field: z.string(), happened: z.string() })),
   cannotConfirm: adviceSchema.nullable(),
   confirmNote: z.string().nullable(),
+  discard: discardAnswer.optional(),
+  mayDiscard: z.boolean().optional(),
   renamed: renamedAnswer,
   rename: z.object({ version: count }).nullable().optional(),
   summary: z

@@ -123,6 +123,7 @@ const importSchema = z
     name: row.name,
     status: row.status,
     revision: row.revision,
+    ...(row.status === "discarded" && { discardedRows: row.row_count }),
     ...(row.updated_at && { updatedAt: row.updated_at }),
     file:
       row.file_id === null || row.file_type === null
@@ -399,6 +400,14 @@ const confirmationMapping = z.strictObject({
   ),
 });
 
+const dateOfDiscard = z.iso.datetime({ offset: true }).nullish();
+
+export const discardFields = {
+  discard_at: dateOfDiscard,
+  discarded_at: dateOfDiscard,
+  expired: z.boolean().optional(),
+};
+
 export const renameSchema = z
   .object({
     version: z.int().positive(),
@@ -426,6 +435,7 @@ const foundSchema = z
     outcomes: z.record(z.string(), count).nullable(),
     reversal_deadline: z.string().nullable(),
     started_by_name: z.string().nullable(),
+    ...discardFields,
     last_rename: renameSchema,
     shown_status: z.enum(IMPORT_STATUSES),
     history: historySchema.default([]),
@@ -681,6 +691,26 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_operation_id: operationId,
               p_import_id: importId,
               p_wish: wish,
+            }),
+          ),
+        ),
+      ),
+
+    discard: async (
+      operationId: string,
+      importId: string,
+      expectedRevision: number,
+    ) =>
+      own(
+        answered<Saved>(
+          savedSchema,
+          await client.rpc(
+            "discard_data_import",
+            rpcArgs("discard_data_import", {
+              p_tenant_id: tenantId,
+              p_operation_id: operationId,
+              p_import_id: importId,
+              p_expected_revision: expectedRevision,
             }),
           ),
         ),
