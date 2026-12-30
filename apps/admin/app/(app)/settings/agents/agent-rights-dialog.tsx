@@ -127,7 +127,8 @@ export function AgentRightsDialog({
       : endOfDay(draft.lastDay);
 
   const endWrong =
-    endIsPartial || (draft.lastDay !== "" && isPast(expiresAt ?? ""));
+    endIsPartial ||
+    (draft.lastDay !== "" && (expiresAt === null || isPast(expiresAt)));
 
   const save = useMutation({
     mutationFn: async () => {

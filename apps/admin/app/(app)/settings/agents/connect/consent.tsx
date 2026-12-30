@@ -77,8 +77,11 @@ function Choices({
 
   return (
     <FieldSet disabled={disabled}>
-      <FieldLegend variant="label">{legend}</FieldLegend>
+      <FieldLegend id={`${id}-legend`} variant="label">
+        {legend}
+      </FieldLegend>
       <RadioGroup
+        aria-labelledby={`${id}-legend`}
         value={value ?? ""}
         disabled={disabled}
         onValueChange={(next) => {

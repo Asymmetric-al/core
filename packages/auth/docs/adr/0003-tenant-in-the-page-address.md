@@ -35,6 +35,17 @@ In Mission Control and the missionary workspace, the address identifies the orga
    instead of a canonical redirect. See
    [0015](0015-organization-from-the-verified-name.md), decisions 21 to 24.
 
+10. **Resolve a program’s organization before checking a single role.** Mission
+    Control lists only `/oauth/authorize` in `organizationChoicePaths` in
+    `apps/admin/lib/proxy-pipeline.ts`. The exact path still requires sign-in.
+    The middleware skips the unscoped role check so someone on staff at two
+    organizations can reach the right one. In `packages/api/src/oauth/authorize.ts`,
+    `answerAuthorizeRequest` requires a Core address and an enabled issuer.
+    `destinationFor` checks the requested website name and requires an active
+    staff assignment in the organization that owns it. The redirect to that
+    organization’s connection page grants no rights. The page and its API
+    enforce their usual access checks.
+
 ## Accepted records this code implements
 
 - `TENANT_SEGMENT` in `packages/auth/tenant-address.ts`: [ADR-0227][accepted], clause 5 (canonical lower-case tenant UUID, optional staff suffix and proxy rewrite). Cited: [plan §5.2][tenant-plan], [AL-2675][issue].

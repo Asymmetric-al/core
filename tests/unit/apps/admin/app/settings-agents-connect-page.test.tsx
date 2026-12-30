@@ -232,6 +232,14 @@ async function chooseLettersAndSouth() {
 
 test("lets the person choose between agents and between Legal Entities, and chooses for nobody", async () => {
   await chooseLettersAndSouth();
+  expect(
+    screen.getByRole("radiogroup", {
+      name: "Which of your agents it works as",
+    }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("radiogroup", { name: "Whose books it can read" }),
+  ).toBeTruthy();
   fireEvent.click(button("Allow"));
   await waitFor(() =>
     expect(sent).toHaveBeenLastCalledWith("/connections/allow", {

@@ -464,6 +464,25 @@ test("reads the agents again when a change of rights is refused, and lets the pe
   expect(sent.mock.lastCall?.[1]).toMatchObject({ updatedAt: NEWER });
 });
 
+test("refuses an unrepresentable last day instead of removing the expiry", async () => {
+  await openBooksRights();
+  const lastDay = screen.getByLabelText<HTMLInputElement>(/^Last day/);
+  type(/^Last day/, "20277-01-01");
+  expect(lastDay.value).toBe("20277-01-01");
+  expect(lastDay.validity.badInput).toBe(false);
+  fireEvent.click(button("Save rights"));
+  expect(screen.getByText(/^Choose a complete date/)).toBeTruthy();
+  expect(document.activeElement).toBe(lastDay);
+  expect(sent).not.toHaveBeenCalled();
+
+  type(/^Last day/, "2099-03-26");
+  fireEvent.click(button("Save rights"));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent.mock.lastCall?.[1]).toMatchObject({
+    expiresAt: new Date(2099, 2, 27).toISOString(),
+  });
+});
+
 test("never takes half a date for no end", async () => {
   await openBooksRights();
 
