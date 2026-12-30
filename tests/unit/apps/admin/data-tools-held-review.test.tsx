@@ -387,6 +387,40 @@ describe("#2579 the held rows a person can review", () => {
     expect(leaveOutButtons()).toEqual([button("Leave out row 9")]);
   });
 
+  it("announces each returned attempt once even with the same reason before the first poll", async () => {
+    const says = "Row 5 is still held. We couldn't use this row.";
+
+    holding(server, eligible(5));
+    server.shows(
+      finished(1, 0, { ownReviews: [{ row: 5, state: "came_back", says }] }),
+    );
+    server.on("POST held-rows", () => {
+      server.on("GET held-rows", () => {
+        server.on("GET held-rows", () => answer(listOf([eligible(5, "b")])));
+
+        return answer(listOf([{ ...held(5), open: "own", choices: [] }]));
+      });
+
+      return answer({ ...saved(), refused: [] });
+    });
+    await openReview(server);
+    await pass(2000);
+    expect(server.messages.filter((line) => line === says)).toHaveLength(1);
+    await press(choose(5));
+    await press(button("Bring in 1 row"));
+    await pass(3000);
+    await pass(3000);
+
+    expect(screen.queryByText(openRow.says)).toBeNull();
+    expect(choose(5).getAttribute("aria-checked")).toBe("false");
+    expect(server.messages.filter((line) => line === says)).toHaveLength(2);
+    const reads = server.askedFor("GET").length;
+    await readAgain();
+    await pass(3000);
+    expect(server.askedFor("GET")).toHaveLength(reads + 1);
+    expect(server.messages.filter((line) => line === says)).toHaveLength(2);
+  });
+
   it("keeps Stop and the latest authorized progress when the list alone fails", async () => {
     holding(server, { ...held(5), open: "own", choices: [] });
     server.shows(

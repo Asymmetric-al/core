@@ -1163,6 +1163,7 @@ function OpenImport({
             {problem}
             <Results
               {...step}
+              turn={turn}
               busy={step.busy || behind}
               readImportAgain={readImportAgain}
               heading={heading}

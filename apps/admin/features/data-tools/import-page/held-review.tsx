@@ -57,6 +57,7 @@ import { Notice, TryAgain } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
 import { Side } from "./review-row";
 import { Cells, Changes, PLAIN_TABLE, Value } from "./row-values";
+import { nextTurn } from "./import-turns";
 import { changeProblem, useImportChange } from "./use-import-change";
 
 import { runDetached } from "@/lib/detached";
@@ -353,12 +354,14 @@ function buttonAt(section: HTMLElement | null, row: number) {
 }
 
 export function HeldReview({
+  turn,
   view,
   busy,
   heading,
   refresh,
   onRowAccess,
 }: {
+  turn: number;
   view: ImportAnswer;
   busy: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
@@ -374,6 +377,8 @@ export function HeldReview({
   const place = useRef<number>(null);
   const more = useRef<HTMLButtonElement>(null);
   const firstNew = useRef<number>(null);
+  const submitted = useRef<readonly HeldChoice[]>([]);
+  const accepted = useRef<{ from: number; rows: Set<number> }>(null);
 
   const { pages, rows, hasMore, valuesHidden, failed } = useHeldRows(
     view,
@@ -444,6 +449,14 @@ export function HeldReview({
         return;
       }
 
+      if (asked.same.includes("/bring_in/")) {
+        const acceptedRows = submitted.current
+          .map(({ row }) => row)
+          .filter((row) => !saved.refused?.includes(row));
+
+        accepted.current = { from: nextTurn(), rows: new Set(acceptedRows) };
+      }
+
       setDenied(saved.refused ?? []);
       await refreshReview();
     },
@@ -495,6 +508,7 @@ export function HeldReview({
 
   const bringIn = () => {
     const items = choices;
+    submitted.current = items;
     place.current = items[0]?.row ?? null;
     mutate({
       refreshOnRefusal: true,
@@ -522,12 +536,20 @@ export function HeldReview({
     const before = previous.current;
     previous.current = own;
 
-    if (!own || own === before) {
+    const next = accepted.current;
+    const started = next && turn >= next.from ? next.rows : undefined;
+
+    if (started) {
+      accepted.current = null;
+    }
+
+    if (!own || (own === before && !started)) {
       return;
     }
 
     const changed = own.filter(
       (line) =>
+        started?.has(line.row) ||
         !before?.some(
           (old) =>
             old.row === line.row &&
@@ -540,6 +562,10 @@ export function HeldReview({
       return;
     }
 
+    if (started) {
+      announce("");
+    }
+
     announce(changed.map(({ says }) => says).join(" "));
 
     if (changed.some(({ state }) => state !== "open")) {
@@ -550,7 +576,7 @@ export function HeldReview({
         client.invalidateQueries({ queryKey: ["data-tools", "imports-list"] }),
       );
     }
-  }, [announce, client, own, view.hidden, view.id]);
+  }, [announce, client, own, turn, view.hidden, view.id]);
 
   const refused = refusalOf(error);
 

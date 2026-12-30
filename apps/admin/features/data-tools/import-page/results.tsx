@@ -208,6 +208,7 @@ function OtherRows({
 }
 
 export function Results({
+  turn,
   view,
   busy,
   change,
@@ -218,7 +219,7 @@ export function Results({
 }: StepProps &
   Pick<
     ComponentProps<typeof HeldReview>,
-    "heading" | "onRowAccess" | "refresh"
+    "heading" | "onRowAccess" | "refresh" | "turn"
   > & { readImportAgain: () => Promise<object> }) {
   const { outcomes, plan, status, notice, end } = view;
 
@@ -350,6 +351,7 @@ export function Results({
         />
       </div>
       <HeldReview
+        turn={turn}
         view={view}
         busy={busy}
         heading={heading}
