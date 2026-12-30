@@ -35,7 +35,8 @@ function delayReads() {
 }
 
 describe("AL-2141: check-in saves across navigation", () => {
-  const { delayAnswer, getClient, openPage, page, server } = setupCheckIn();
+  const { delayAnswer, getClient, openPage, page, refresh, server } =
+    setupCheckIn();
 
   it("keeps unsaved text while the person looks at another page", async () => {
     server.before = OFFLINE;
@@ -120,6 +121,39 @@ describe("AL-2141: check-in saves across navigation", () => {
     expect(server.saves).toHaveLength(1);
   });
 
+  it("waits for the focus refresh when a delayed conflict contains deleted text", async () => {
+    server.stored = written("Original", 1);
+    await openPage();
+    const releaseConflict = delayAnswer();
+    server.stored = written("Removed elsewhere", 2);
+    write("Mine");
+    await wait(3000);
+    write("Mine, still writing");
+    server.stored = null;
+    server.emptyRevision = revision(3);
+    const releaseRead = delayReads();
+    fireEvent(window, new Event("visibilitychange"));
+    await wait(50);
+    expect(getClient().isFetching()).toBe(1);
+    await releaseConflict();
+    await wait(50);
+    expect(document.body.textContent).not.toContain("Removed elsewhere");
+    expect(
+      screen.queryByRole("button", { name: "Use the other text" }),
+    ).toBeNull();
+    expect(field().value).toBe("Mine, still writing");
+    await releaseRead();
+    await screen.findByRole("button", { name: "Discard my text" });
+    expect(field().value).toBe("Mine, still writing");
+    expect(server.saves).toHaveLength(1);
+    press("Save my text");
+    await says(/Draft saved/);
+    expect(server.saves.at(-1)).toMatchObject({
+      text: "Mine, still writing",
+      expectedRevision: revision(3),
+    });
+  });
+
   it("saves a replacement while away even if the menu read after the clear has stalled", async () => {
     server.stored = written("Original", 1);
     const view = await openPage();
@@ -150,6 +184,81 @@ describe("AL-2141: check-in saves across navigation", () => {
     press("Delete saved check-in");
     await wait(3500);
     expect(server.saves).toHaveLength(1);
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
+    await releaseRead();
+    await screen.findByText("Check-ins aren’t available");
+  });
+
+  it.each(["on the page", "after returning"])(
+    "never restores expired writing when discarding a refused edit %s during a stalled read",
+    async (where) => {
+      server.stored = written("Expired", 1);
+      const view = await openPage();
+      const reply = Promise.withResolvers<null>();
+      server.before = () => reply.promise;
+      write("Only here");
+      await wait(3000);
+
+      if (where === "after returning") {
+        view.rerender(page(OWNER, <p>Elsewhere</p>));
+        await wait(50);
+        view.rerender(page());
+        await screen.findByLabelText(FIELD);
+      }
+
+      const releaseRead = delayReads();
+      server.offered = false;
+      server.stored = null;
+      await act(async () => reply.resolve(null));
+      await says(/Not saved\. Check-ins aren’t available any more/);
+      expect(field().value).toBe("Only here");
+      expect(field().readOnly).toBe(true);
+      press("Discard my text");
+      expect(screen.queryByLabelText(FIELD)).toBeNull();
+      expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
+      await releaseRead();
+      await screen.findByText("Check-ins aren’t available");
+      expect(server.saves).toHaveLength(1);
+    },
+  );
+
+  it("keeps a newer read-only revision when an earlier refusal arrives", async () => {
+    server.stored = written("Original", 1);
+    await openPage();
+    const releaseRefusal = delayAnswer();
+    server.offered = false;
+    write("Only here");
+    await wait(3000);
+    server.stored = written("Newer retained copy", 2);
+    await refresh();
+    const releaseRead = delayReads();
+    await releaseRefusal();
+    await says(/Not saved\. Check-ins aren’t available any more/);
+    press("Discard my text");
+    expect(field().value).toBe("Newer retained copy");
+    expect(field().readOnly).toBe(true);
+    await releaseRead();
+    expect(server.saves).toHaveLength(1);
+  });
+
+  it("hides the older cached draft when a rebased clear is refused during a stalled read", async () => {
+    server.stored = written("Older copy", 1);
+    await openPage();
+    const releaseSave = delayAnswer();
+    write("Saved then removed");
+    await wait(3000);
+    expect(server.stored.text).toBe("Saved then removed");
+    write("");
+    const releaseRead = delayReads();
+    server.stored = null;
+    server.offered = false;
+    await releaseSave();
+    await wait(3500);
+    expect(server.saves).toMatchObject([
+      { text: "Saved then removed", expectedRevision: revision(1) },
+      { text: "", expectedRevision: revision(101) },
+    ]);
     expect(screen.queryByLabelText(FIELD)).toBeNull();
     expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
     await releaseRead();
