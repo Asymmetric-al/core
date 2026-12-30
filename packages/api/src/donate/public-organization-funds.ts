@@ -1,4 +1,4 @@
-import { createAnonymousClient } from "@asym/database/supabase/server";
+import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { z } from "zod";
 
 const UUID_PATTERN =

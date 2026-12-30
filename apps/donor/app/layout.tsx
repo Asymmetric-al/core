@@ -10,7 +10,6 @@ import { ScopeReloadNotices } from "@asym/ui/components/scope-reload-notices";
 import { Toaster } from "@asym/ui/components/shadcn/sonner";
 import { TooltipProvider } from "@asym/ui/components/shadcn/tooltip";
 import { fontVariables } from "@asym/ui/fonts";
-import { SessionRetainedDraftProvider } from "@asym/ui/hooks";
 import { ThemeProvider } from "@asym/ui/lib/theme-provider";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 
@@ -78,21 +77,19 @@ export default function RootLayout({
                       runs. Pinned by
                       tests/unit/apps/donor/static-shell-contract.test.ts. */}
                   <NuqsAdapter>
-                    <SessionRetainedDraftProvider>
-                      <OpenPolicyProvider>
-                        {/* Crossing into or out of the donor portal is one
+                    <OpenPolicyProvider>
+                      {/* Crossing into or out of the donor portal is one
                             document load at its source (AL-2675, BR2). */}
-                        <ScopeReloadNotices>
-                          <PortalSegmentBoundary>
-                            <DocumentPolicyBoundary
-                              pages={POLICY_PAGE_PATHS.donor}
-                            >
-                              {children}
-                            </DocumentPolicyBoundary>
-                          </PortalSegmentBoundary>
-                        </ScopeReloadNotices>
-                      </OpenPolicyProvider>
-                    </SessionRetainedDraftProvider>
+                      <ScopeReloadNotices>
+                        <PortalSegmentBoundary>
+                          <DocumentPolicyBoundary
+                            pages={POLICY_PAGE_PATHS.donor}
+                          >
+                            {children}
+                          </DocumentPolicyBoundary>
+                        </PortalSegmentBoundary>
+                      </ScopeReloadNotices>
+                    </OpenPolicyProvider>
                   </NuqsAdapter>
                 </MotionProvider>
               </QueryProvider>

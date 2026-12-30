@@ -2,7 +2,7 @@ import {
   admitPublicRequest,
   withinPublicReadDeadline,
 } from "@asym/auth/release-admission";
-import { createAnonymousClient } from "@asym/database/supabase/server";
+import { createAnonymousClient } from "@asym/database/supabase/anonymous";
 import { cacheLife, cacheTag } from "next/cache";
 import { z } from "zod";
 
@@ -15,6 +15,7 @@ type ReleaseRead = SiteFunctions["read_public_release"];
 export type PublicReleaseFamily = "standard" | "missionary" | "project";
 
 export interface PublicReleasePage {
+  readonly audience: "public";
   family: PublicReleaseFamily;
   title: string;
   summary: string | null;
@@ -52,6 +53,7 @@ function releasePage(row: ReleaseRead["Returns"][number]) {
   }
 
   return {
+    audience: "public" as const,
     hasFundReferences: parsed.data.hasFundReferences,
     family: parsed.data.family,
     title: parsed.data.title,
