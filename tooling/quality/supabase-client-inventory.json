@@ -12320,7 +12320,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/mail-frozen.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1986,
+    "line": 1989,
     "column": 22,
     "kind": "call",
     "name": "receiptClient",
