@@ -961,6 +961,9 @@ test("repeats a Confirm whose answer was lost, and shows each finished part", as
 const ending = (page: Page, name: string) =>
   page.getByRole("group", { name, exact: true });
 
+const progressLine = (page: Page, text: string) =>
+  page.getByText(text, { exact: true });
+
 const importReads = () =>
   imports().asked.filter((name) => name === "GET import").length;
 
@@ -1079,7 +1082,7 @@ test("answers a Stop that comes too late, and says what needs attention", async 
   await giveFile(page, "people.csv", manyPeople(150));
   await confirmEach(page);
   await button(page, "Add 150 people").click();
-  await expect(page.getByText("Saving 0 of 150 rows")).toBeVisible();
+  await expect(progressLine(page, "Saving 0 of 150 rows")).toBeVisible();
   await imports().finishPart();
 
   const stop = button(page, "Stop after this batch");
@@ -1112,7 +1115,7 @@ test("shows the status that came with the page until the first read", async ({
   await confirmEach(page);
   await button(page, "Add 150 people").click();
   await imports().finishPart();
-  await expect(page.getByText("Saving 100 of 150 rows")).toBeVisible();
+  await expect(progressLine(page, "Saving 100 of 150 rows")).toBeVisible();
 
   await imports().streamStatus({
     status: { code: "importing", label: "Importing" },
@@ -1121,12 +1124,12 @@ test("shows the status that came with the page until the first read", async ({
   const release = imports().holdNext("GET import");
   await page.reload();
 
-  await expect(page.getByText("Saving 90 of 150 rows")).toBeVisible();
+  await expect(progressLine(page, "Saving 90 of 150 rows")).toBeVisible();
   await expect(page.locator('[data-status="importing"]')).toBeVisible();
   await expect(page.getByRole("status", { name: /^Loading/ })).toBeVisible();
   await picture(page, "status-with-the-page");
   release();
-  await expect(page.getByText("Saving 100 of 150 rows")).toBeVisible();
+  await expect(progressLine(page, "Saving 100 of 150 rows")).toBeVisible();
   await expect(page.getByText("Saving 90 of 150 rows")).toHaveCount(0);
 });
 
