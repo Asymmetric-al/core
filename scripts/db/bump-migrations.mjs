@@ -73,6 +73,7 @@ export function computeBumpPlan({ baseFiles, branchFiles, after }) {
     );
   }
 
+  const basePathSet = new Set(baseFiles);
   const baseMax = maxMigrationVersion(baseFiles);
   const existingBaseVersions = baseVersionSet(baseFiles);
   const afterFloor = after === undefined ? 0n : BigInt(after);
@@ -82,6 +83,10 @@ export function computeBumpPlan({ baseFiles, branchFiles, after }) {
   const rollbacks = new Map();
 
   for (const file of [...new Set(branchFiles)].sort()) {
+    if (basePathSet.has(file)) {
+      continue;
+    }
+
     const name = path.posix.basename(file);
     const forward = FORWARD_FILE.exec(name);
 
@@ -125,6 +130,15 @@ export function computeBumpPlan({ baseFiles, branchFiles, after }) {
     return { floor: floor.toString().padStart(14, "0"), entries: [] };
   }
 
+  const branchVersionCounts = new Map();
+
+  for (const entry of forwards) {
+    branchVersionCounts.set(
+      entry.version,
+      (branchVersionCounts.get(entry.version) ?? 0) + 1,
+    );
+  }
+
   const entries = forwards.map((entry, index) => {
     const nextVersion = (floor + BigInt(index + 1))
       .toString()
@@ -136,7 +150,9 @@ export function computeBumpPlan({ baseFiles, branchFiles, after }) {
       oldVersion: entry.version,
       newVersion: nextVersion,
       slug: entry.slug,
-      collidesWithBase: existingBaseVersions.has(entry.version),
+      slugScoped:
+        existingBaseVersions.has(entry.version) ||
+        (branchVersionCounts.get(entry.version) ?? 0) > 1,
       from: entry.file,
       to: `${MIGRATION_DIR}/${nextVersion}_${entry.slug}.sql`,
       rollbackFrom: rollbackFrom ?? null,
@@ -158,7 +174,7 @@ export function replaceVersionsSinglePass(text, entries) {
   const patterns = [];
 
   for (const entry of entries) {
-    if (entry.collidesWithBase) {
+    if (entry.slugScoped) {
       const forwardFrom = `${entry.oldVersion}_${entry.slug}`;
       const forwardTo = `${entry.newVersion}_${entry.slug}`;
       const rollbackFrom = `rollback_${entry.oldVersion}_${entry.slug}`;

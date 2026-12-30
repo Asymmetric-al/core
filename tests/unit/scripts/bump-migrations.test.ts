@@ -86,7 +86,7 @@ describe("computeBumpPlan and replaceVersionsSinglePass", () => {
         oldVersion: "20270357366677",
         newVersion: "20270357366681",
         slug: "first",
-        collidesWithBase: false,
+        slugScoped: false,
         from: "supabase/migrations/20270357366677_first.sql",
         to: "supabase/migrations/20270357366681_first.sql",
         rollbackFrom: "supabase/migrations/rollback_20270357366677_first.sql",
@@ -96,7 +96,7 @@ describe("computeBumpPlan and replaceVersionsSinglePass", () => {
         oldVersion: "20270357366678",
         newVersion: "20270357366682",
         slug: "second",
-        collidesWithBase: true,
+        slugScoped: true,
         from: "supabase/migrations/20270357366678_second.sql",
         to: "supabase/migrations/20270357366682_second.sql",
         rollbackFrom: null,
@@ -133,13 +133,13 @@ describe("computeBumpPlan and replaceVersionsSinglePass", () => {
         oldVersion: "20270357366605",
         newVersion: "20270357366606",
         slug: "a",
-        collidesWithBase: true,
+        slugScoped: true,
       },
       {
         oldVersion: "20270357366606",
         newVersion: "20270357366607",
         slug: "b",
-        collidesWithBase: false,
+        slugScoped: false,
       },
     ];
 
@@ -151,6 +151,73 @@ describe("computeBumpPlan and replaceVersionsSinglePass", () => {
     ).toBe(
       "base=20270357366605_existing.sql first=20270357366606_a.sql second=20270357366607_b.sql",
     );
+  });
+
+  it("preserves slug-specific references when two branch migrations share a timestamp", () => {
+    const plan = computeBumpPlan({
+      baseFiles: ["supabase/migrations/20270357366600_base.sql"],
+      branchFiles: [
+        "supabase/migrations/20270357366601_first.sql",
+        "supabase/migrations/rollback_20270357366601_first.sql",
+        "supabase/migrations/20270357366601_second.sql",
+        "supabase/migrations/rollback_20270357366601_second.sql",
+      ],
+    });
+
+    expect(
+      plan.entries.map(({ slug, newVersion, slugScoped }) => ({
+        slug,
+        newVersion,
+        slugScoped,
+      })),
+    ).toEqual([
+      { slug: "first", newVersion: "20270357366601", slugScoped: true },
+      { slug: "second", newVersion: "20270357366602", slugScoped: true },
+    ]);
+
+    expect(
+      replaceVersionsSinglePass(
+        "a=20270357366601_first.sql ra=rollback_20270357366601_first.sql b=20270357366601_second.sql rb=rollback_20270357366601_second.sql",
+        plan.entries,
+      ),
+    ).toBe(
+      "a=20270357366601_first.sql ra=rollback_20270357366601_first.sql b=20270357366602_second.sql rb=rollback_20270357366602_second.sql",
+    );
+  });
+
+  it("ignores migration files that already exist in base (e.g. after a squash merge)", () => {
+    const root = makeRepo({
+      "supabase/migrations/20270357366600_base.sql": "SELECT 1;\n",
+    });
+
+    runGit(root, "switch", "--quiet", "--create", "feature");
+    write(
+      root,
+      "supabase/migrations/20270357366601_squashed.sql",
+      "SELECT 2;\n",
+    );
+    runGit(root, "add", "--all");
+    runGit(root, "commit", "--quiet", "--message=feature-commit");
+
+    runGit(root, "switch", "--quiet", "develop");
+    write(
+      root,
+      "supabase/migrations/20270357366601_squashed.sql",
+      "SELECT 2;\n",
+    );
+    runGit(root, "add", "--all");
+    runGit(root, "commit", "--quiet", "--message=squash-merge-on-develop");
+
+    runGit(root, "switch", "--quiet", "feature");
+
+    const result = bumpMigrations({ root, base: "develop", log: () => {} });
+
+    expect(result.entries).toEqual([]);
+    expect(
+      existsSync(
+        path.join(root, "supabase/migrations/20270357366601_squashed.sql"),
+      ),
+    ).toBe(true);
   });
 });
 
