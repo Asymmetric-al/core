@@ -879,6 +879,23 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
        values ($1, 'preview', $2, 1, 3, $3, 'r1', 'held', $3, 'run_staging')`,
       [world.A, id, randomUUID()],
     );
+    const reviewer = world.staffOf(world.A);
+
+    await db.query(
+      `insert into public.imports_migration_held_review_requests
+         (tenant_id, environment, import_id, plan_revision, import_revision, operation_id, request_id,
+          actor_id, profile_id, assignment_id, asked_at, rows, refused, retention_class)
+       values ($1, 'preview', $2, 1, 1, $3, $4, $5, $6, $7, now(), array[3], '{}', 'run_evidence')`,
+      [
+        world.A,
+        id,
+        randomUUID(),
+        randomUUID(),
+        reviewer.user,
+        world.personOf(world.A),
+        reviewer.assignment,
+      ],
+    );
     await db.query(
       `insert into public.imports_migration_held_reviews
          (tenant_id, environment, import_id, plan_revision, row_number, operation_id, import_revision, decision, outcome, actor_id, retention_class)
