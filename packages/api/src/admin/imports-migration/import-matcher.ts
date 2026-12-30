@@ -10,8 +10,10 @@ import type {
   MatchAnswer,
   MatchReason,
   PersonFound,
+  PersonToFind,
   PersonToMatch,
   PlanQuestion,
+  RecordQuestion,
   RecordVersion,
 } from "./import-owners";
 import { openSource } from "./import-sources";
@@ -135,6 +137,36 @@ const peopleIn = ({ targets }: Bound): readonly string[] => [
   ),
 ];
 
+export async function importRevisions(
+  owners: Pick<MatchOwners, "revisionsOf">,
+  question: RecordQuestion,
+) {
+  const revisions = revisionsSchema.parse(await owners.revisionsOf(question));
+
+  if (revisions.length !== question.recordIds.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return revisions;
+}
+
+export async function findImportPeople(
+  owners: Pick<MatchOwners, "findPeople">,
+  question: PlanQuestion<PersonToFind>,
+) {
+  if (question.people.length === 0) {
+    return [];
+  }
+
+  const found = foundSchema.parse(await owners.findPeople(question));
+
+  if (found.length !== question.people.length) {
+    throw new Error("unexpected_failure");
+  }
+
+  return found;
+}
+
 async function versionsOf(
   owners: MatchOwners,
   { tenantId }: AccessSubject,
@@ -144,13 +176,7 @@ async function versionsOf(
     return new Map();
   }
 
-  const revisions = revisionsSchema.parse(
-    await owners.revisionsOf({ tenantId, recordIds }),
-  );
-
-  if (revisions.length !== recordIds.length) {
-    throw new Error("unexpected_failure");
-  }
+  const revisions = await importRevisions(owners, { tenantId, recordIds });
 
   return new Map(
     recordIds.flatMap((id, index) => {
@@ -219,20 +245,11 @@ export function createImportMatcher({
       ({ row }) => !answers.has(row) && !bound.has(row),
     );
 
-    const found =
-      others.length === 0
-        ? []
-        : foundSchema.parse(
-            await owners.findPeople({
-              actingPerson,
-              importId,
-              people: others.map(({ row, values }) => ({ row, values })),
-            }),
-          );
-
-    if (found.length !== others.length) {
-      throw new Error("unexpected_failure");
-    }
+    const found = await findImportPeople(owners, {
+      actingPerson,
+      importId,
+      people: others.map(({ row, values }) => ({ row, values })),
+    });
 
     const withOwnId = others.flatMap(({ row }, index) => {
       const person = found[index];

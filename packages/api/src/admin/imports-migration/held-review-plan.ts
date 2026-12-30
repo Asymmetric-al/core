@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { canReplace } from "./column-modes";
 import type { ColumnUse } from "./column-use";
 import type { AccessSubject } from "./data-tools-access";
+import { findImportPeople, importRevisions } from "./import-matcher";
 import type {
   FieldChange,
   ImportOwners,
@@ -332,7 +333,7 @@ export async function planHeldRows(
 
   const revisions = inOrder(
     rows,
-    await owners.revisionsOf({
+    await importRevisions(owners, {
       tenantId: actingPerson.tenantId,
       recordIds: rows.map(({ record_id }) => record_id),
     }),
@@ -357,9 +358,7 @@ export async function planHeldRows(
 
   const found = inOrder(
     people,
-    people.length === 0
-      ? []
-      : await owners.findPeople({ actingPerson, importId, people }),
+    await findImportPeople(owners, { actingPerson, importId, people }),
   );
 
   const ready = candidates.flatMap((candidate) => {
