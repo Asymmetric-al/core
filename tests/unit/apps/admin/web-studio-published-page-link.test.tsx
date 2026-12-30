@@ -73,7 +73,12 @@ const fixture = vi.hoisted(() => ({
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The Payload form, locale and live-preview providers require an initialized editor while this test exercises the separate Core release-head requests.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  () => ({
+  async (original) => ({
+    ServerFunctionsContext: (
+      await original<
+        typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+      >()
+    ).ServerFunctionsContext,
     DefaultEditView: ({
       BeforeDocumentControls,
     }: {
@@ -90,6 +95,8 @@ vi.mock(
         routes: { admin: "/web-studio", api: fixture.api },
       },
     }),
+    useDocumentDrawerContext: () => ({}),
+    useModal: () => ({}),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useLocale: () => fixture.locale,

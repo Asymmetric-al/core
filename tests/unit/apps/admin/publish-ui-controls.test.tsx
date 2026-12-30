@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -37,6 +38,16 @@ import {
   useDocumentReleaseHead,
 } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { MediaContainButton } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
+import { loadedSaveKey } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-loaded-save";
+import {
+  LOST_ANSWER,
+  readSaveStatus,
+  settleEarlierSave,
+  settleSave,
+  STALE_SAVE,
+  startSave,
+  useOpenSaveStatus,
+} from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-save-status";
 
 import type { JsonObject } from "../../../../apps/admin/lib/value-guards";
 
@@ -151,6 +162,55 @@ const VER_ID = "44444444-4444-4444-8444-444444444444";
 const ASSET_ID = "55555555-5555-4555-8555-555555555555";
 
 const fetchMock = vi.fn<typeof fetch>();
+
+async function openPageWithMenu() {
+  render(
+    <DocumentPublishControls
+      headAvailable
+      apiRoute="/web-studio/api"
+      docKind="page"
+      docId={DOC_ID}
+      siteId={SITE_ID}
+      locale="en"
+      latestVersionId={VER_ID}
+      navigationUpdatedAt={null}
+      modified={false}
+      headState={{
+        siteHost: null,
+        canPublish: true,
+        orgDefaultReach: "listed",
+        latestVersionId: VER_ID,
+        head: null,
+        siteNavigations: [
+          {
+            id: NAV_ID,
+            label: "Main Menu",
+            updatedAt: "2026-12-01T06:00:00.000Z",
+          },
+        ],
+      }}
+      onChanged={vi.fn<() => void>()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+  const dialog = await screen.findByRole("dialog", { name: /Publish page/i });
+
+  const trigger = within(dialog).getByRole("combobox", {
+    name: "Publish navigation together (optional)",
+  });
+
+  const shown = () =>
+    trigger.querySelector('[data-slot="select-value"]')?.textContent;
+
+  const chooseMenu = async () => {
+    const menu = await screen.findByRole("option", { name: "Main Menu" });
+    fireEvent.pointerDown(menu, { pointerType: "touch" });
+    fireEvent.click(menu);
+    await waitFor(() => expect(shown()).toBe("Main Menu"));
+  };
+
+  return { chooseMenu, dialog, shown, trigger };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -321,44 +381,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
   });
 
   it("names the choice not to publish navigation, never its stored value, and sends the menu once chosen", async () => {
-    render(
-      <DocumentPublishControls
-        headAvailable
-        apiRoute="/web-studio/api"
-        docKind="page"
-        docId={DOC_ID}
-        siteId={SITE_ID}
-        locale="en"
-        latestVersionId={VER_ID}
-        navigationUpdatedAt={null}
-        modified={false}
-        headState={{
-          siteHost: null,
-          canPublish: true,
-          orgDefaultReach: "listed",
-          latestVersionId: VER_ID,
-          head: null,
-          siteNavigations: [
-            {
-              id: NAV_ID,
-              label: "Main Menu",
-              updatedAt: "2026-12-01T06:00:00.000Z",
-            },
-          ],
-        }}
-        onChanged={vi.fn<() => void>()}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
-    const dialog = await screen.findByRole("dialog", { name: /Publish page/i });
-
-    const trigger = within(dialog).getByRole("combobox", {
-      name: "Publish navigation together (optional)",
-    });
-
-    const shown = () =>
-      trigger.querySelector('[data-slot="select-value"]')?.textContent;
-
+    const { chooseMenu, dialog, shown, trigger } = await openPageWithMenu();
     expect(shown()).toBe("Don't publish navigation");
     fireEvent.click(trigger);
     expect(
@@ -366,10 +389,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
         ({ textContent }) => textContent,
       ),
     ).toEqual(["Don't publish navigation", "Main Menu"]);
-    const menu = screen.getByRole("option", { name: "Main Menu" });
-    fireEvent.pointerDown(menu, { pointerType: "touch" });
-    fireEvent.click(menu);
-    await waitFor(() => expect(shown()).toBe("Main Menu"));
+    await chooseMenu();
     fetchMock.mockResolvedValueOnce(jsonResponse({ intentId: "x" }, 200));
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Publish now" }),
@@ -380,6 +400,71 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     ).toMatchObject({
       navigation: { docId: NAV_ID, updatedAt: "2026-12-01T06:00:00.000Z" },
     });
+  });
+
+  it("holds a page back while the menu chosen with it has a save without an answer", async () => {
+    const key = loadedSaveKey("navigation", NAV_ID);
+    renderHook(() => useOpenSaveStatus(key));
+    settleSave(key, startSave(key, "One"), LOST_ANSWER, "One", true);
+
+    const { chooseMenu, dialog, trigger } = await openPageWithMenu();
+
+    const publish = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Publish now",
+    });
+
+    expect(publish.disabled).toBe(false);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+
+    fireEvent.click(trigger);
+    await chooseMenu();
+    expect(publish.disabled).toBe(true);
+    expect(within(dialog).getByRole("alert").textContent).toBe(
+      "Unsaved changesWe need to confirm the save of “Main Menu” before publishing it.",
+    );
+    assert(publish.form);
+    fireEvent.submit(publish.form);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    act(() => settleEarlierSave(key));
+    expect(publish.disabled).toBe(false);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("asks to wait while a save is still running, and not to confirm it", async () => {
+    const page = loadedSaveKey("pages", DOC_ID);
+    const menu = loadedSaveKey("navigation", NAV_ID);
+    renderHook(() => useOpenSaveStatus(page));
+    renderHook(() => useOpenSaveStatus(menu));
+    const { chooseMenu, dialog, trigger } = await openPageWithMenu();
+    fireEvent.click(trigger);
+    await chooseMenu();
+
+    const publish = within(dialog).getByRole<HTMLButtonElement>("button", {
+      name: "Publish now",
+    });
+
+    for (const [key, hold] of [
+      [page, "Wait for the save to finish before publishing."],
+      [
+        menu,
+        "Wait for the save of “Main Menu” to finish before publishing it.",
+      ],
+    ] as const) {
+      expect(publish.disabled).toBe(false);
+      act(() => {
+        startSave(key, "One");
+      });
+      expect(publish.disabled).toBe(true);
+      expect(within(dialog).getByRole("alert").textContent).toBe(
+        `Unsaved changes${hold}`,
+      );
+
+      act(() => {
+        settleSave(key, readSaveStatus(key)?.attempt ?? 0, STALE_SAVE);
+      });
+      expect(within(dialog).queryByRole("alert")).toBeNull();
+    }
   });
 
   describe("FR-80: a page that links to pages nobody can open", () => {

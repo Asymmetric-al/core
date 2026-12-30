@@ -41,7 +41,7 @@ function client(answer: () => Response) {
     const url = postgrestRequestUrl(input);
 
     switch (defined(url.pathname.split("/").at(-1))) {
-      case "missionary_monthly_support": {
+      case "missionary_supporter_monthly": {
         asked.push(
           await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
         );
@@ -57,11 +57,11 @@ function client(answer: () => Response) {
         return Response.json({ id: "worker" });
       }
 
-      case "missionary_recent_gifts": {
+      case "missionary_supporter_recent_gifts": {
         return Response.json(["taylor", "avery"].map(giftFrom));
       }
 
-      case "missionary_named_partners": {
+      case "missionary_supporter_names": {
         return Response.json(["taylor", "avery"].map(partner));
       }
 

@@ -315,6 +315,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       first.resolve(new Response(null, { status: 401 }));
 
       const retry = await screen.findByRole("button", { name: "Try again" });
+      await expect(
+        screen.findByText(/Sign in again.*You won't get a second one\./),
+      ).resolves.toBeTruthy();
       expect(hasUnsavedWork()).toBe(true);
       expect(field.hasAttribute("disabled")).toBe(true);
       expect(hasUnsavedForm()).toBe(true);

@@ -346,7 +346,7 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     expect(config.onInit).toBeUndefined();
   });
 
-  it("dispatches form-state through Web Studio's lock rule from the Payload layout", async () => {
+  it("dispatches form-state and render-document through Web Studio's own rules from the Payload layout", async () => {
     const { readFileSync } = await import("node:fs");
     const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf-8");
     expect(layout).toContain("serverFunctions: webStudioServerFunctions");
@@ -356,7 +356,10 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
     const { webStudioServerFunctions } =
       await import("../../../apps/admin/src/cms/web-studio-server-functions");
 
-    expect(Object.keys(webStudioServerFunctions)).toEqual(["form-state"]);
+    expect(Object.keys(webStudioServerFunctions)).toEqual([
+      "form-state",
+      "render-document",
+    ]);
   });
 
   it("uses every server function of the provider but those for scheduling and a second language", async () => {
