@@ -36,6 +36,7 @@ const TABLES = [
   "field_support_sources",
   "field_accounts",
   "field_support_assignments",
+  "field_account_assessment_policies",
   "field_account_default_currencies",
 ];
 

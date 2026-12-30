@@ -583,6 +583,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.field_account_coverage": ({ rows }) => ({
+      source_kind: "line",
+      source_id: rows.get("public.posted_gift_lines")?.id,
+    }),
     "private.accounting_native_decisions": ({ marker }) => ({
       outcome: "approved",
       reason: `${marker} starts these books`,
@@ -2053,6 +2057,38 @@ export function seededRow(organization: Organization, name: string): Row {
   return row;
 }
 
+async function insertFieldAccountEntries(
+  db: pg.Client,
+  organization: Organization,
+) {
+  const { rows } = await db.query(
+    `WITH pair AS (
+       INSERT INTO private.field_account_entries
+         (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+          posted_gift_line_id, side, field_account_id, amount_minor)
+       SELECT c.tenant_id, c.legal_entity_id, c.currency, c.occurrence_id, c.posted_gift_id,
+              c.posted_gift_line_id, leg.side, leg.account, leg.sign * l.amount
+         FROM private.field_account_coverage AS c
+         JOIN public.posted_gift_lines AS l
+           ON l.tenant_id = c.tenant_id AND l.id = c.posted_gift_line_id
+        CROSS JOIN (VALUES ('account', $3::uuid, 1), ('control', NULL, -1)) AS leg(side, account, sign)
+        WHERE c.tenant_id = $1 AND c.occurrence_id = $2 AND c.source_kind = 'line'
+       RETURNING *
+     )
+     SELECT to_jsonb(pair) AS row FROM pair WHERE side = 'account'`,
+    [
+      organization.side.tenant,
+      seededRow(organization, "private.field_account_coverage").occurrence_id,
+      seededRow(organization, "private.field_accounts").id,
+    ],
+  );
+
+  organization.rows.set(
+    "private.field_account_entries",
+    readRow(readRow(rows[0]).row),
+  );
+}
+
 async function seedMembership(
   db: pg.Client,
   side: Side,
@@ -2506,6 +2542,19 @@ async function seedOrganization(
     refusals = new Map();
 
     for (const table of waiting) {
+      if (table === "private.field_account_entries") {
+        if (
+          organization.rows.has("private.field_account_coverage") &&
+          organization.rows.has("private.field_accounts")
+        ) {
+          await insertFieldAccountEntries(db, organization);
+        } else {
+          refusals.set(table, "waits for the covered line and field account");
+        }
+
+        continue;
+      }
+
       if (ordered && lacksParent(table)) {
         refusals.set(table, "waits for its parent row");
         continue;
