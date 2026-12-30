@@ -2569,19 +2569,10 @@ async function shot(page: Page, name: string) {
 async function checkEachLook(page: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
-    await page.evaluate(async (isDark) => {
+    await page.evaluate((isDark) => {
       document.documentElement.classList.toggle("dark", isDark);
-
-      const colors = document
-        .getAnimations()
-        .filter(
-          (animation) =>
-            animation instanceof CSSTransition &&
-            animation.transitionProperty === "color",
-        );
-
-      await Promise.allSettled(colors.map((transition) => transition.finished));
     }, colorScheme === "dark");
+    await waitForMotionToEnd(page.locator("html"));
 
     for (const width of [1280, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 800 });
