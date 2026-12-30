@@ -141,17 +141,19 @@ function HeldCard({ held: { row, cells, person } }: { held: HeldRow }) {
 
   return (
     <Item variant="outline" size="sm" aria-labelledby={id} render={<article />}>
-      <ItemContent className="@container min-w-0 gap-4">
-        <h5 id={id} className="font-medium">
-          {rowName(row)}
-        </h5>
-        <Side title={CHANGE_WORDS.inYourFile}>
-          <Cells row={row} cells={cells} />
-        </Side>
-        <Side title={REVIEW_WORDS.inAsym}>
-          <InAsym person={person} />
-        </Side>
-        <LeaveOut row={row} className="w-full" />
+      <ItemContent className="min-w-0">
+        <div className="@container flex flex-col gap-4">
+          <h5 id={id} className="font-medium">
+            {rowName(row)}
+          </h5>
+          <Side title={CHANGE_WORDS.inYourFile}>
+            <Cells row={row} cells={cells} />
+          </Side>
+          <Side title={REVIEW_WORDS.inAsym}>
+            <InAsym person={person} />
+          </Side>
+          <LeaveOut row={row} className="w-full" />
+        </div>
       </ItemContent>
     </Item>
   );
