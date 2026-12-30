@@ -152,21 +152,17 @@ function Asked({
 
   const failed = request.error ?? (agents.data ? null : agents.error);
 
-  if (failed) {
-    return (
-      <Shell>
-        <Problem
-          title="The program can’t be connected now"
-          message={failed.message}
-          action="Try again"
-          onAction={() => runDetached(readAgain())}
-        />
-      </Shell>
-    );
-  }
+  const readProblem = failed ? (
+    <Problem
+      title="The program can’t be connected now"
+      message={failed.message}
+      action="Try again"
+      onAction={() => runDetached(readAgain())}
+    />
+  ) : null;
 
   if (!request.data || !agents.data) {
-    return <ConnectLoading />;
+    return readProblem ? <Shell>{readProblem}</Shell> : <ConnectLoading />;
   }
 
   if (!request.data.isOpen) {
@@ -183,6 +179,7 @@ function Asked({
     <Shell>
       <Consent
         request={request.data}
+        readProblem={readProblem}
         agents={agents.data.agents.filter(
           ({ isActive, isOwn }) => isActive && isOwn,
         )}
@@ -222,6 +219,7 @@ export default function ConnectPage({
 
   return requestId.success ? (
     <Asked
+      key={requestId.data}
       requestId={requestId.data}
       query={`?${asked.toString()}`}
       leave={leave}

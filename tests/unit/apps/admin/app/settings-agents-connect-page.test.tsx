@@ -63,9 +63,14 @@ const OPEN: ConnectionRequest = {
   legalEntities: [{ id: NORTH, name: "North" }],
 };
 
+const BOTH_ENTITIES: ConnectionRequest = {
+  ...OPEN,
+  legalEntities: [...OPEN.legalEntities, { id: SOUTH, name: "South" }],
+};
+
 const sent = vi.fn<(path: string, body: unknown) => void>();
 
-let request = OPEN;
+let request: ConnectionRequest | null = OPEN;
 let agents: Agent[] = [];
 let decide: () => Response = () => Response.json({ location: BACK });
 
@@ -91,7 +96,9 @@ function answer(url: string, init?: RequestInit) {
   sent(path, JSON.parse(z.string().parse(init.body)));
 
   if (path === "/connections/start") {
-    return Response.json(request);
+    return request === null
+      ? new Response("", { status: 500 })
+      : Response.json(request);
   }
 
   return path === ""
@@ -136,6 +143,9 @@ function show(
 
 const button = (name: string) =>
   screen.getByRole<HTMLButtonElement>("button", { name });
+
+const radio = (name: string, checked: boolean) =>
+  screen.getByRole("radio", { name, checked });
 
 const consent = {
   requestId: REQUEST,
@@ -198,18 +208,20 @@ test("allows exactly what it showed, and goes back to the program", async () => 
   expect(leave).toHaveBeenCalledTimes(2);
 });
 
-test("lets the person choose between agents and between Legal Entities, and chooses for nobody", async () => {
+async function chooseLettersAndSouth() {
   agents = [BOOKS, LETTERS];
-  request = {
-    ...OPEN,
-    legalEntities: [...OPEN.legalEntities, { id: SOUTH, name: "South" }],
-  };
+  request = BOTH_ENTITIES;
   show();
   await screen.findByRole("button", { name: "Allow" });
   expect(button("Allow").disabled).toBe(true);
-  fireEvent.click(screen.getByRole("radio", { name: "Letters" }));
+  fireEvent.click(radio("Letters", false));
   expect(button("Allow").disabled).toBe(true);
-  fireEvent.click(screen.getByRole("radio", { name: "South" }));
+  fireEvent.click(radio("South", false));
+  expect(button("Allow").disabled).toBe(false);
+}
+
+test("lets the person choose between agents and between Legal Entities, and chooses for nobody", async () => {
+  await chooseLettersAndSouth();
   fireEvent.click(button("Allow"));
   await waitFor(() =>
     expect(sent).toHaveBeenLastCalledWith("/connections/allow", {
@@ -218,6 +230,86 @@ test("lets the person choose between agents and between Legal Entities, and choo
       legalEntityId: SOUTH,
     }),
   );
+});
+
+test("requires a new agent if the chosen one stops while the person is away", async () => {
+  await chooseLettersAndSouth();
+  agents = [BOOKS, { ...LETTERS, isActive: false }];
+  window.dispatchEvent(new Event("visibilitychange"));
+  await waitFor(() =>
+    expect(screen.queryByRole("radio", { name: "Letters" })).toBeNull(),
+  );
+  expect(button("Allow").disabled).toBe(true);
+  expect(radio("Books", false)).toBeTruthy();
+  expect(radio("South", true)).toBeTruthy();
+
+  agents = [{ ...BOOKS, name: "Books today" }];
+  window.dispatchEvent(new Event("visibilitychange"));
+
+  const books = await screen.findByRole("radio", {
+    name: "Books today",
+    checked: false,
+  });
+
+  expect(button("Allow").disabled).toBe(true);
+  expect(starts()).toHaveLength(1);
+  fireEvent.click(books);
+  fireEvent.click(button("Allow"));
+  await waitFor(() => expect(leave).toHaveBeenCalledExactlyOnceWith(BACK));
+  expect(sent).toHaveBeenLastCalledWith("/connections/allow", {
+    ...consent,
+    legalEntityId: SOUTH,
+  });
+});
+
+test("requires a new Legal Entity when a failed Allow reloads the books without the chosen one", async () => {
+  await chooseLettersAndSouth();
+  request = OPEN;
+  decide = () => Response.json({ error: "Access changed." }, { status: 409 });
+  fireEvent.click(button("Allow"));
+  await screen.findByText("The program wasn’t allowed");
+  expect(screen.queryByRole("radio", { name: "South" })).toBeNull();
+  expect(button("Allow").disabled).toBe(true);
+  expect(radio("North", false)).toBeTruthy();
+  expect(radio("Letters", true)).toBeTruthy();
+  expect(button("Refuse").disabled).toBe(false);
+
+  request = BOTH_ENTITIES;
+  fireEvent.click(button("Refuse"));
+  await screen.findByText("This didn’t work");
+  expect(starts()).toHaveLength(3);
+  expect(radio("South", false)).toBeTruthy();
+  expect(button("Allow").disabled).toBe(true);
+  decide = () => Response.json({ location: BACK });
+  fireEvent.click(radio("North", false));
+  fireEvent.click(button("Allow"));
+  await waitFor(() => expect(leave).toHaveBeenCalledExactlyOnceWith(BACK));
+  expect(sent).toHaveBeenLastCalledWith("/connections/allow", {
+    ...consent,
+    agentId: LETTERS.id,
+  });
+});
+
+test("keeps the surviving choice when reading the request fails and the person tries again", async () => {
+  await chooseLettersAndSouth();
+  request = null;
+  decide = () => new Response("", { status: 500 });
+  fireEvent.click(button("Allow"));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  request = OPEN;
+  fireEvent.click(retry);
+  await screen.findByRole("radio", { name: "North", checked: false });
+  expect(screen.queryByRole("radio", { name: "South" })).toBeNull();
+  expect(button("Allow").disabled).toBe(true);
+  expect(radio("Letters", true)).toBeTruthy();
+
+  decide = () => Response.json({ location: null });
+  fireEvent.click(button("Refuse"));
+  await screen.findByText("Refused");
+  expect(sent).toHaveBeenLastCalledWith("/connections/refuse", {
+    requestId: REQUEST,
+  });
+  expect(leave).not.toHaveBeenCalled();
 });
 
 test("refuses back to the program, or stays here when Core doesn't know where to go", async () => {
@@ -412,8 +504,9 @@ test("allows nothing when the agent can use none of the rights asked for", async
   expect(screen.getByRole("dialog", { name: "Rights of Books" })).toBeTruthy();
   fireEvent.click(button("Cancel"));
   await expect(
-    screen.findByRole("radio", { name: "Letters" }),
+    screen.findByRole("radio", { name: "Letters", checked: false }),
   ).resolves.toBeTruthy();
+  expect(button("Allow").disabled).toBe(true);
 });
 
 test("offers only the person's own agents that still work", async () => {

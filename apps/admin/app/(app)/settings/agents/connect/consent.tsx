@@ -18,7 +18,7 @@ import {
 } from "@asym/ui/components/shadcn/radio-group";
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import {
   COMMAND_LINE,
@@ -39,6 +39,25 @@ interface Choice {
   readonly id: string;
   readonly label: string;
   readonly hint?: string;
+}
+
+function useChoice<T extends { id: string }>(choices: readonly T[]) {
+  const [id, choose] = useState(
+    choices.length === 1 ? choices[0]?.id : undefined,
+  );
+
+  const selected = choices.find((choice) => choice.id === id);
+  const [lastShownId, setLastShownId] = useState(selected?.id);
+
+  if (lastShownId !== selected?.id) {
+    setLastShownId(selected?.id);
+
+    if (!selected) {
+      choose(undefined);
+    }
+  }
+
+  return [selected, choose] as const;
 }
 
 function Choices({
@@ -147,31 +166,24 @@ function Program({ request }: { request: ConnectionRequest }) {
 export function Consent({
   request,
   agents,
+  readProblem,
   rightsToGive,
   onReadAgain,
   onDecided,
 }: {
   request: ConnectionRequest;
   agents: readonly Agent[];
+  readProblem: ReactElement | null;
   rightsToGive: readonly string[];
   onReadAgain: () => Promise<void>;
   onDecided: (decided: Decided) => void;
 }) {
   const dates = useAgentDates();
-  const [agentId, setAgentId] = useState<string>();
-  const [entityId, setEntityId] = useState<string>();
-  const [editing, setEditing] = useState<{ agent: Agent | null } | null>(null);
-
-  const [latest] = useState(() => inDays(CONNECTION_DAYS));
   const { legalEntities, capabilitiesAsked: asked } = request;
-
-  const agent =
-    agents.find(({ id }) => id === agentId) ??
-    (agents.length === 1 ? agents[0] : undefined);
-
-  const entity =
-    legalEntities.find(({ id }) => id === entityId) ??
-    (legalEntities.length === 1 ? legalEntities[0] : undefined);
+  const [editing, setEditing] = useState<{ agent: Agent | null } | null>(null);
+  const [agent, setAgentId] = useChoice(agents);
+  const [entity, setEntityId] = useChoice(legalEntities);
+  const [latest] = useState(() => inDays(CONNECTION_DAYS));
 
   const rights = agent
     ? usableRights(agent).filter(
@@ -202,6 +214,10 @@ export function Consent({
 
   const isBusy = allow.isPending || refuse.isPending;
   const failed = allow.error ?? refuse.error;
+
+  if (readProblem) {
+    return readProblem;
+  }
 
   return (
     <div className="flex flex-col gap-8">
