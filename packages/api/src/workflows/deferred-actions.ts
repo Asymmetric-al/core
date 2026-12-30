@@ -60,6 +60,14 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     ],
   },
   {
+    name: "workflows/chunk.requested/import_review",
+    class: "proves_assignment",
+    functions: [
+      "tenant_guard.read_held_review",
+      "tenant_guard.settle_held_review",
+    ],
+  },
+  {
     name: "import-schedule",
     class: "proves_assignment",
     functions: IMPORT_CHUNK_FUNCTIONS,
