@@ -161,6 +161,7 @@ export const FOLLOWED_IMPORT = [
   "replaced_counts",
   "revision",
   "row_count",
+  "saved_before_resume",
   "status",
   "tenant_id",
   "update_count",

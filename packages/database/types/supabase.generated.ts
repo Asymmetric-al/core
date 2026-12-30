@@ -8724,6 +8724,7 @@ export type Database = {
           reviewed_plan_revision: number | null;
           revision: number;
           row_count: number | null;
+          saved_before_resume: boolean;
           schema_version: number | null;
           source_namespace_id: string | null;
           started_at: string | null;
@@ -8803,6 +8804,7 @@ export type Database = {
           reviewed_plan_revision?: number | null;
           revision?: number;
           row_count?: number | null;
+          saved_before_resume?: boolean;
           schema_version?: number | null;
           source_namespace_id?: string | null;
           started_at?: string | null;
@@ -8881,6 +8883,7 @@ export type Database = {
           reviewed_plan_revision?: number | null;
           revision?: number;
           row_count?: number | null;
+          saved_before_resume?: boolean;
           schema_version?: number | null;
           source_namespace_id?: string | null;
           started_at?: string | null;

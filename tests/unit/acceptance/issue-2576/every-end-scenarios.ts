@@ -588,6 +588,35 @@ export function describeEveryEnd(
         await sendJob(answer.job, box.dispatcher);
       };
 
+      it("offers only Stop after a colleague resumes a partly written first batch", async () => {
+        const all = setting();
+        const { s } = all;
+        const id = await confirmFile(all, { added: 5, filledIn: 0, same: 0 });
+        s.answers.next = ({ origin }) =>
+          origin.row === 5 ? { outcome: "authority_lost" } : undefined;
+
+        await drainAll(all);
+        await s.handToColleague();
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          written: 3,
+        });
+        await goOn(all, target(await readImport(s, id)));
+        await expect
+          .soft(s.queries.readImport(s.caller(), id))
+          .resolves.toMatchObject({
+            end: { wish: "stop", label: "Stop after this batch" },
+          });
+        await expect(press(all, id, "cancel")).resolves.toEqual(
+          refused("import_has_started_saving"),
+        );
+        await expect(press(all, id, "stop")).resolves.toMatchObject({
+          outcome: "recorded",
+          import: { status: "needs_attention" },
+        });
+        await expect(endOf(all, id)).resolves.toMatchObject({ written: 3 });
+      });
+
       it("refuses the older importer, another run, a stale page and a final result", async () => {
         const all = setting();
         const { s } = all;

@@ -420,6 +420,7 @@ interface Row extends PlannedImport {
   readonly partly_saved_count: number;
   readonly look_up_requested: boolean;
   readonly part_saved: boolean;
+  readonly saved_before_resume: boolean;
   readonly file_choice: {
     readonly file_id: string | null;
     readonly read_revision: number | null;
@@ -1680,6 +1681,11 @@ export function memoryWorld(
         no_result_count: 0,
         partly_saved_count: 0,
         part_saved: false,
+        saved_before_resume:
+          row.saved_before_resume ||
+          row.part_saved ||
+          row.written_count + row.filled_in_count + row.kept_saved_count > 0 ||
+          savedPart(stored),
       },
       actorId,
     );
@@ -2691,7 +2697,7 @@ export function memoryWorld(
       return { outcome: "changed_elsewhere" };
     }
 
-    if (isCancel && row.handed_out_to > 0) {
+    if (isCancel && (row.handed_out_to > 0 || row.saved_before_resume)) {
       return { outcome: "has_started_saving" };
     }
 
@@ -3229,6 +3235,7 @@ export function memoryWorld(
           partly_saved_count: 0,
           look_up_requested: false,
           part_saved: false,
+          saved_before_resume: false,
           file_choice: null,
         },
         startedBy: userOf(tenant),
