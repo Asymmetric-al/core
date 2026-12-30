@@ -78,6 +78,13 @@ export const SERVICE_COMMANDS = {
     "Missing asset is already removed",
     "media-endpoints",
   ),
+  readStarterContracts: command(
+    "Offer a special template only while its reader exists",
+    "database catalog",
+    "No organization's data",
+    "Read only",
+    "starters/index",
+  ),
   readReferenceTargets: command(
     "Validate references on a service write",
     "site-presentations, pages, forms, media",
