@@ -54,7 +54,9 @@ const CARE_RECORD_ADDRESS_PATTERN = new RegExp(
   "gi",
 );
 
-const CASE_PAGE_PATH = `${plainOrPercentEncoded("member-care/sealed-cases/")}${CARE_RECORD_ID}(?:${plainOrPercentEncoded("/files")}|${plainOrPercentEncoded("/log")})`;
+const CASE_PAGE_ID = String.raw`(?:${CARE_RECORD_ID}|(?:\[|%(?:25)*5b)(?:Filtered|id)(?:\]|%(?:25)*5d))`;
+
+const CASE_PAGE_PATH = `${plainOrPercentEncoded("member-care/sealed-cases/")}${CASE_PAGE_ID}(?:${plainOrPercentEncoded("/files")}|${plainOrPercentEncoded("/log")})(?:/|%(?:25)*2f)?`;
 
 const CASE_PAGE_QUERY = new RegExp(CASE_PAGE_PATH, "i");
 

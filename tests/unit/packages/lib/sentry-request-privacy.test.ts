@@ -308,6 +308,58 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     },
   );
 
+  it.each(["files", "log"])(
+    "keeps a case %s cursor private after span processing and route rewriting (AL-2899)",
+    async (part) => {
+      const record = randomUUID();
+      const cursor = randomUUID();
+      const route = "/api/admin/member-care/sealed-cases";
+      const path = `${route}/${record}/${part}`;
+      const template = `${route}/[id]/${part}`;
+      const next = `before=2026-12-24T10%3A00%3A00.000Z&id=${cursor}`;
+
+      Sentry.captureEvent({
+        type: "transaction",
+        transaction: "GET /api/fixture",
+        start_timestamp: 1,
+        timestamp: 2,
+        contexts: {
+          trace: {
+            trace_id: "0".repeat(32),
+            span_id: "0".repeat(16),
+            data: { "url.path": path, "url.query": next },
+          },
+        },
+        sdkProcessingMetadata: {
+          normalizedRequest: {
+            method: "GET",
+            url: `https://core.example.test/care/cases/${record}`,
+            query_string: next,
+            headers: {},
+          },
+        },
+      });
+      await Sentry.flush(1000);
+
+      const transaction = JSON.stringify(envelopes);
+      expect(transaction).toContain(`sealed-cases/[Filtered]/${part}`);
+      expect(transaction).toContain("care/cases/[Filtered]");
+      expect(transaction).not.toContain(record);
+      expect(transaction).not.toContain(cursor);
+
+      Sentry.captureEvent({
+        message: `GET ${template}/?${next} ${encodeURIComponent(`${template}?${next}`)}`,
+        extra: { query_string: next },
+      });
+      await Sentry.flush(1000);
+
+      const delivered = JSON.stringify(envelopes);
+      expect(delivered).toContain(template);
+      expect(delivered).not.toContain(cursor);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("takes a sealed conversation's id out of the address of the next page of its list (AL-2899)", async () => {
     const record = randomUUID();
     const next = `closed=false&before=2026-12-24T10%3A00%3A00.000Z&intake_id=${record}`;
