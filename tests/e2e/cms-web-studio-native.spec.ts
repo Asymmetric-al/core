@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { isJsonBodyRecord } from "../../apps/admin/lib/value-guards";
+import type { JsonBodyObject } from "../../apps/admin/lib/value-guards";
+import { serializePageForPublish } from "../../apps/admin/src/cms/publish-serializer";
 import { newPublicForm } from "@asym/lib/cms/public-form";
 import {
   existingPageText,
@@ -605,6 +609,246 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
       await expect(announcement).toHaveText("Picture added.");
     } finally {
       await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
+  async function publishAndCheck(page: Page, expected: string) {
+    await page
+      .getByRole("button", { name: "Publish", exact: true })
+      .press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Publish page" });
+    await dialog.getByRole("radio", { name: /^Listed/ }).press("Space");
+    await dialog.getByRole("button", { name: "Publish now" }).press("Enter");
+    await expect(
+      page.getByText(expected, { exact: true }).first(),
+    ).toBeVisible();
+
+    if (await dialog.isVisible()) {
+      await page.keyboard.press("Escape");
+    }
+
+    await expect(dialog).toBeHidden();
+  }
+
+  async function checkPublicationLimit(
+    page: Page,
+    id: string,
+    expected: string,
+  ) {
+    const version = randomUUID();
+
+    await page.route("**/web-studio/api/web-studio/heads*", (route) =>
+      route.fulfill({
+        json: {
+          canPublish: true,
+          confirmationScope: version,
+          orgDefaultReach: "listed",
+          latestVersionId: version,
+          head: null,
+          siteNavigations: [],
+        },
+      }),
+    );
+
+    const read = async () => {
+      const response = await page.request.get(
+        `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+        { headers: NO_IDLE_CONNECTION },
+      );
+
+      expect(response.status()).toBe(200);
+      const draft: unknown = await response.json();
+
+      if (!isJsonBodyRecord(draft) || draft.id !== id) {
+        throw new Error("The saved page was not returned");
+      }
+
+      return draft;
+    };
+
+    const serialize = (draft: JsonBodyObject) =>
+      serializePageForPublish(draft, {
+        mediaAltById: new Map(),
+        sitePagePaths: new Map(),
+      });
+
+    await page.route("**/web-studio/api/web-studio/publish", async (route) => {
+      const draft = await read();
+
+      try {
+        serialize(draft);
+      } catch (error) {
+        if (error instanceof Error) {
+          await route.fulfill({ status: 400, json: { error: error.message } });
+
+          return;
+        }
+
+        throw error;
+      }
+
+      await route.fulfill({
+        status: 409,
+        json: {
+          error:
+            "Your organization is publishing a lot of changes right now. Wait a few minutes and publish again.",
+        },
+      });
+    });
+
+    await page.goto(`${adminBaseURL}/web-studio/collections/pages/${id}`);
+    await publishAndCheck(page, expected);
+
+    return async () => serialize(await read());
+  }
+
+  test("a saved draft with too many lists opens and can be repaired without losing its words", async ({
+    page,
+  }) => {
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `School supplies ${Date.now()}`,
+    );
+
+    try {
+      const base = { direction: "ltr", format: "", indent: 0, version: 1 };
+      const words = "School supplies";
+
+      let node: JsonBodyObject = {
+        type: "text",
+        text: words,
+        detail: 0,
+        format: 0,
+        mode: "normal",
+        style: "",
+        version: 1,
+      };
+
+      for (let i = 0; i < 16; i += 1) {
+        const item = { ...base, type: "listitem", value: 1, children: [node] };
+        node = {
+          ...base,
+          type: "list",
+          listType: "bullet",
+          tag: "ul",
+          start: 1,
+          children: [item],
+        };
+      }
+
+      const response = await page.request.patch(
+        `${adminBaseURL}/web-studio/api/pages/${id}?draft=true&depth=0`,
+        {
+          headers: {
+            ...(await writeHeaders(page, adminBaseURL)),
+            ...NO_IDLE_CONNECTION,
+          },
+          data: {
+            content: { root: { ...base, type: "root", children: [node] } },
+            legacyContentFallback: true,
+          },
+        },
+      );
+
+      expect(response.status(), await response.text()).toBe(200);
+
+      const repaired = await checkPublicationLimit(
+        page,
+        id,
+        "The body text has too many lists inside each other to publish. Move some of them out a level.",
+      );
+
+      const editor = page.getByRole("textbox", { name: "Body text" });
+      await expect(editor).toContainText(words);
+      await expect(editor.getByRole("list")).toHaveCount(16);
+      await editor.focus();
+      await expect(editor).toBeFocused();
+      await page.keyboard.press("Control+End");
+      await page.keyboard.press("Control+Shift+Home");
+
+      await expect
+        .poll(() => page.evaluate(() => window.getSelection()?.toString()))
+        .toBe(words);
+
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("Backspace");
+      await expect(editor.getByRole("list")).toHaveCount(15);
+
+      await expect
+        .poll(
+          async () =>
+            JSON.stringify(await readBody(page, id)).match(/"type":"list"/g)
+              ?.length,
+          { timeout: 30_000 },
+        )
+        .toBe(15);
+
+      await page.reload();
+      await expect(editor).toContainText(words);
+      await expect(editor.getByRole("list")).toHaveCount(15);
+      expect(JSON.stringify((await repaired()).body.content)).toContain(words);
+
+      await publishAndCheck(
+        page,
+        "Your organization is publishing a lot of changes right now. Wait a few minutes and publish again.",
+      );
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+    }
+  });
+
+  test("publishing a saved gallery with 101 pictures tells staff the count and the limit", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await signInAsAdmin(page);
+
+    const id = await createDraftPage(
+      page,
+      adminBaseURL,
+      `Gallery ${Date.now()}`,
+    );
+
+    const ids = Array.from({ length: 101 }, () => randomUUID());
+
+    try {
+      await writeDirectly(
+        "insert into cms.media (id,tenant,alt) select asset,$2,'School supplies' from unnest($1::uuid[]) asset",
+        [ids, fixturePerson("demoAdmin").memberships[0]?.tenantId],
+      );
+
+      const layout = [
+        {
+          id: randomUUID(),
+          blockType: "gallery",
+          images: ids.map((media) => ({ media, id: randomUUID() })),
+        },
+      ];
+
+      await writeDirectly("update cms.pages set layout=$2 where id=$1", [
+        id,
+        JSON.stringify(layout),
+      ]);
+      await writeDirectly(
+        "update cms._pages_v set version_layout=$2 where parent_id=$1 and latest",
+        [id, JSON.stringify(layout)],
+      );
+
+      const publishAgain = await checkPublicationLimit(
+        page,
+        id,
+        "This page has too many pictures to publish. It has 101, and a page can have up to 100.",
+      );
+
+      await expect(publishAgain()).rejects.toThrow("It has 101");
+    } finally {
+      await deleteNativeDraftIfCreated(page, id);
+      await writeDirectly("delete from cms.media where id=any($1::uuid[])", [
+        ids,
+      ]);
     }
   });
 

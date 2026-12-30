@@ -28,6 +28,7 @@ import {
   typedLink,
 } from "../issue-2679/cms-harness";
 import type { CmsStack } from "../issue-2679/cms-harness";
+import { removePictureEvidence } from "./picture-fixture";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
 import {
@@ -280,6 +281,16 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       afterIntent = null;
 
       if (s?.admin !== undefined) {
+        await removePictureEvidence(s.admin, [A]);
+        await s.admin.query(
+          "delete from public.media_uses where tenant_id=$1",
+          [A],
+        );
+        await s.admin.query(
+          "delete from public.media_assets where tenant_id=$1",
+          [A],
+        );
+
         await s.admin
           .query("delete from public.audit_logs where tenant_id = $1", [A])
           .catch(() => undefined);
@@ -658,6 +669,143 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       expect(releases).toEqual([{ addresses: typed }]);
     });
+
+    it("publishes 100 different pictures and refuses 101 before creating any publication records", async () => {
+      const session = SESSION_SPECS.get("pub-a");
+
+      if (!ADMIN_URL || !session) {
+        throw new Error("The publisher must be signed in");
+      }
+
+      const publisher = createRealPgSupabaseClient(ADMIN_URL, {
+        role: "authenticated",
+        session,
+      });
+
+      const host = `pictures-${SITE_A}.example.test`;
+      const ids = Array.from({ length: 101 }, () => randomUUID());
+      const visitor = new Client({ connectionString: ADMIN_URL });
+      await visitor.connect();
+
+      onTestFinished(async () => {
+        await visitor.end();
+        await s.admin.query("delete from public.site_domains where host=$1", [
+          host,
+        ]);
+      });
+
+      await visitor.query("set role anon");
+      await s.admin.query(claimSql({ host, site: SITE_A, tenant: A }));
+
+      await s.admin.query(
+        `insert into public.media_assets(id,tenant_id,status,declared_byte_size,declared_mime_type,mime_type,content_hash,master_key,byte_size,width,height,created_by)
+        select id,$1,'ready',1024,'image/webp','image/webp',encode(sha256(convert_to(id::text,'UTF8')),'hex'),id::text,1024,800,600,$2
+        from unnest($3::uuid[]) id`,
+        [A, publisherA.id, ids],
+      );
+
+      for (const id of ids) {
+        await s.media(A, id, "Picture");
+
+        const result = await publisher.rpc("record_cms_picture_use", {
+          p_tenant_id: A,
+          p_site_id: SITE_A,
+          p_asset_id: id,
+          p_expected_revision: 0,
+          p_source: "own",
+          p_last_day: null,
+          p_safety: "no",
+          p_action: "confirm",
+          p_reason: null,
+        });
+
+        expect(result.error).toBeNull();
+      }
+
+      const layout = (count: number) => [
+        {
+          blockType: "gallery",
+          images: ids.slice(0, count).map((media) => ({ media })),
+        },
+      ];
+
+      const page = await s.page(A, SITE_A, {
+        slug: "pictures",
+        layout: layout(100),
+      });
+
+      const publish = async () => {
+        const { rows } = await s.admin.query(
+          "select id from cms._pages_v where parent_id=$1 and latest",
+          [page.id],
+        );
+
+        return await callPublish({
+          siteId: SITE_A,
+          page: { docId: page.id, versionId: readRowId(rows[0]) },
+          reach: "listed",
+        });
+      };
+
+      const live = async () =>
+        readRows(
+          (
+            await visitor.query(
+              `select image->>'mediaId' as media from public.admit_public_request_v2($1,'/pictures') a
+          cross join lateral public.read_public_release($1,'/pictures',a.release_id) r
+          cross join lateral jsonb_array_elements(r.body->'blocks'->0->'images') image`,
+              [host],
+            )
+          ).rows,
+        );
+
+      const state = async () =>
+        readRow(
+          (
+            await s.admin.query(
+              `select h.release_id,h.head_revision,
+          (select count(*)::int from public.publish_intents where tenant_id=$1) intents,
+          (select count(*)::int from public.site_releases where tenant_id=$1) releases,
+          (select count(*)::int from public.media_uses where tenant_id=$1) uses,
+          (select count(*)::int from public.audit_logs where tenant_id=$1 and action='site_release.published') events
+          from public.site_release_heads h where tenant_id=$1 and doc_id=$2`,
+              [A, page.id],
+            )
+          ).rows[0],
+        );
+
+      const accepted = await publish();
+      expect(accepted.status, await accepted.text()).toBe(200);
+      const shown = ids.slice(0, 100).map((media) => ({ media }));
+      await expect(live()).resolves.toEqual(shown);
+
+      const req = await publishRequest(
+        new Request("https://admin.example.org/web-studio/api/pages", {
+          headers: { cookie: "sb-test-user=pub-a" },
+        }),
+      );
+
+      await s.payload.update({
+        collection: "pages",
+        id: page.id,
+        data: { layout: layout(101) },
+        draft: true,
+        overrideAccess: false,
+        user: publisherA,
+        req,
+      });
+      const before = await state();
+      const refused = await publish();
+      expect(refused.status).toBe(400);
+
+      await expect(refused.json()).resolves.toEqual({
+        error:
+          "This page has too many pictures to publish. It has 101, and a page can have up to 100.",
+      });
+
+      await expect(state()).resolves.toEqual(before);
+      await expect(live()).resolves.toEqual(shown);
+    }, 120_000);
 
     it("saves, publishes and answers a page at its limits with its menu, then refuses one more section and keeps both live", async () => {
       const siteId = randomUUID();

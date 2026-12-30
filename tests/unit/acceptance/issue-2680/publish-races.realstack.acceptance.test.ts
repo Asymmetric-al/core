@@ -361,18 +361,29 @@ describe.skipIf(!ADMIN_URL)(
           [f.tenant, f.site, f.publisher, f.devAssignment, limit - 1],
         );
 
-        const ask = async (client: Client, slug: string) => {
-          await beginAsUser(client, f.publisher, f.tenant, f.devAssignment);
-
-          return await client.query(
+        const ask = (client: Client, slug: string) =>
+          client.query(
             `select public.request_site_publish($1, $2, $3, $4, $5, 'standard', null, null, '{}', '{}',
               null, null, 'listed', 'en')`,
             [f.tenant, f.site, randomUUID(), randomUUID(), slug],
           );
-        };
 
         const firstPid = await backendPid(first);
         const secondPid = await backendPid(second);
+        await beginAsUser(first, f.publisher, f.tenant, f.devAssignment);
+        await beginAsUser(second, f.admin, f.tenant, f.adminAssignment);
+
+        const actor = async (client: Client) =>
+          readColumn(
+            (await client.query("select auth.uid() as actor")).rows[0],
+            "actor",
+          );
+
+        expect([await actor(first), await actor(second)]).toEqual([
+          f.publisher,
+          f.admin,
+        ]);
+
         await ask(first, "one");
         const pending = settle(ask(second, "two"));
         await waitsOn(admin, secondPid, firstPid);
