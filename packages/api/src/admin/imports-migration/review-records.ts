@@ -116,6 +116,7 @@ const reviewRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   confirmed: z.boolean(),
+  omitted_identifiers: z.array(z.enum(["email", "source_id"])).optional(),
   revision: z.int().positive().optional(),
   complete: z.boolean().optional(),
   rows: z.array(reviewRowSchema),

@@ -146,6 +146,7 @@ import {
   REASON_WORDS,
   SHARED_ADDRESS_WORDS,
   relatedWords,
+  separateRows,
   relatedCount,
   sharingWords,
   householdWords,
@@ -1252,11 +1253,30 @@ function sharedAddressView(
   }: NonNullable<ReviewRow["address"]>,
   ownGroup: ReviewGroup,
   row: number,
-  mayDecide: boolean,
-  locked: boolean,
+  {
+    mayDecide,
+    locked,
+    omitted,
+    showsValues,
+  }: {
+    mayDecide: boolean;
+    locked: boolean;
+    omitted: boolean;
+    showsValues: boolean;
+  },
 ) {
   const words = SHARED_ADDRESS_WORDS;
-  const canChoose = mayDecide && !locked;
+  const canChoose = mayDecide && !locked && !omitted;
+
+  const summary = () => {
+    if (locked) {
+      return words.hidden;
+    }
+
+    return omitted
+      ? words.omitted
+      : sharingWords(row, role, firstRows, rows, holderRow);
+  };
 
   return {
     role,
@@ -1264,17 +1284,17 @@ function sharedAddressView(
     seen,
     firstRows,
     ...(firstGroups && { firstGroups }),
-    holderRow,
-    yours: yours === true,
-    summary: locked
-      ? words.hidden
-      : sharingWords(row, role, firstRows, rows, holderRow),
+    holderRow: locked || omitted ? null : holderRow,
+    yours: !locked && !omitted && yours === true,
+    summary: summary(),
     ...(canChoose &&
       role === "open" && { action: words.choose, explain: words.explain }),
     ...(canChoose &&
       role === "shares" &&
       basis === "chosen" && { action: words.change }),
-    ...(!locked &&
+    ...(showsValues &&
+      !locked &&
+      !omitted &&
       role === "holds" &&
       basis &&
       basis !== "chosen" && { evidence: words[basis] }),
@@ -1283,15 +1303,11 @@ function sharedAddressView(
 
 function relatedNumber(
   related: NonNullable<ReviewRow["related"]>,
-  fields: KnownFields,
-  locked?: ReadonlySet<string>,
+  omitted: ReadonlySet<string>,
 ) {
-  const blocked = (kind: string) =>
-    [...fields.values()].some((f) => f.kind === kind && locked?.has(f.key));
-
   const [first] = [
-    blocked("source_id") ? null : related.source_row,
-    blocked("email") ? null : related.email_row,
+    omitted.has("source_id") ? null : related.source_row,
+    omitted.has("email") ? null : related.email_row,
   ]
     .filter((n): n is number => typeof n === "number")
     .sort((a, b) => a - b);
@@ -1306,7 +1322,15 @@ function rowView(
     seesCells,
     mayDecide,
     showsValues,
-  }: { seesCells: boolean; mayDecide: boolean; showsValues: boolean },
+    omitted,
+    emailClosed,
+  }: {
+    seesCells: boolean;
+    mayDecide: boolean;
+    showsValues: boolean;
+    omitted: ReadonlySet<string>;
+    emailClosed: boolean;
+  },
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
   fitting: ReadonlyMap<number, number>,
@@ -1418,9 +1442,14 @@ function rowView(
 
   const notice = noticeFor(decision);
 
-  const other = row.related
-    ? relatedNumber(row.related, fields, locked)
-    : undefined;
+  const separate =
+    (row.related?.relation === "same_source_id" && omitted.has("source_id")) ||
+    (row.related?.relation === "same_person" && omitted.has("email"));
+
+  const other =
+    row.related && !separate
+      ? relatedNumber(row.related, omitted)
+      : row.related?.row;
 
   const planned =
     row.decision === "add_as_new" ? "new" : (row.match_planned ?? "new");
@@ -1433,10 +1462,12 @@ function rowView(
         row.address,
         row.address.role === "open" ? planned : row.group,
         row.row,
-        mayDecide,
-        [...fields.values()].some(
-          (f) => f.kind === "email" && locked.has(f.key),
-        ),
+        {
+          mayDecide,
+          locked: emailClosed,
+          omitted: omitted.has("email"),
+          showsValues,
+        },
       ),
     }),
     ...(row.related &&
@@ -1446,11 +1477,14 @@ function rowView(
           ...(other === row.related.row &&
             row.related.group && { group: row.related.group }),
           relation: row.related.relation,
-          summary:
-            other === row.related.row
-              ? relatedWords(other, row.related.relation)
-              : relatedWords(other, "repeat"),
-          ...(other === row.related.row &&
+          summary: separate
+            ? separateRows(other, row.related.relation)
+            : relatedWords(
+                other,
+                other === row.related.row ? row.related.relation : "repeat",
+              ),
+          ...(showsValues &&
+            other === row.related.row &&
             row.related.same_household && {
               household: householdWords(row.related.row),
             }),
@@ -1582,7 +1616,13 @@ function outcomeRow(
     fields,
     seesCells,
     showsValues,
-  }: { fields: KnownFields; seesCells: boolean; showsValues: boolean },
+    omitted,
+  }: {
+    fields: KnownFields;
+    seesCells: boolean;
+    showsValues: boolean;
+    omitted: ReadonlySet<string>;
+  },
 ): OutcomeView["rows"][number] {
   const { outcome_code: code } = row;
   const reason = code === null ? null : reasonWords(code, outcome);
@@ -1609,7 +1649,7 @@ function outcomeRow(
     if (code === "same_person_in_file" && row.related) {
       return {
         row: row.row,
-        happened: cameFromRow(relatedNumber(row.related, fields)),
+        happened: cameFromRow(relatedNumber(row.related, omitted)),
         notes,
       };
     }
@@ -2245,6 +2285,7 @@ export function createImportQueries({
 
     const listed: { readonly row: ReviewRow; readonly sights: Sights }[] = [];
     let confirmed = false;
+    let omittedIdentifiers: readonly string[] = [];
 
     for await (const page of reviewPages(review, owners, subject, {
       ...wanted,
@@ -2255,7 +2296,7 @@ export function createImportQueries({
       }
 
       const { rows, sights, isLast } = page;
-      ({ confirmed } = page);
+      ({ confirmed, omittedIdentifiers } = page);
 
       listed.push(
         ...rows
@@ -2296,6 +2337,7 @@ export function createImportQueries({
     return {
       outcome: "found",
       confirmed,
+      omittedIdentifiers,
       listed,
       reasoned: reasoned?.visible,
       related:
@@ -3289,6 +3331,16 @@ export function createImportQueries({
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
 
+      const closedKinds = new Set(
+        fields.flatMap(({ key, kind }) => (locked.has(key) ? [kind] : [])),
+      );
+
+      const omitted = found.confirmed
+        ? new Set(found.omittedIdentifiers)
+        : closedKinds;
+
+      const emailClosed = !seesCells || closedKinds.has("email");
+
       return {
         outcome: "found",
         seesCells,
@@ -3296,7 +3348,13 @@ export function createImportQueries({
           rowView(
             row,
             sights,
-            { seesCells, mayDecide, showsValues: !hidden },
+            {
+              seesCells,
+              mayDecide,
+              showsValues: !hidden,
+              omitted,
+              emailClosed,
+            },
             known,
             protectedColumns,
             fitting,
@@ -3380,6 +3438,7 @@ export function createImportQueries({
 
       const seesCells = prepare.isHeld && read.import.prepares;
       const listed = found?.listed ?? [];
+      const omitted = new Set(found?.omittedIdentifiers);
 
       const duplicates =
         outcome === "added"
@@ -3397,6 +3456,7 @@ export function createImportQueries({
 
           const result = outcomeRow(row, outcome, sights, {
             fields,
+            omitted,
             seesCells,
             showsValues: !hidden,
           });

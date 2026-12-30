@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
+import { omittedIdentifiers } from "../issue-2560/memory-rights";
 import type { LeftOutField } from "../issue-2560/memory-rights";
 import { linkRows, peers } from "./memory-addresses";
 import type { Link } from "./memory-addresses";
@@ -847,7 +848,7 @@ export interface RowsInDoubt {
 }
 
 export function rowsOf(
-  reviewed: Reviewed,
+  reviewed: Reviewed & { readonly leftOut: ReadonlyMap<string, LeftOutField> },
   args: Arguments,
   viewer: string,
   doubt: RowsInDoubt | null = null,
@@ -871,8 +872,8 @@ export function rowsOf(
         : [],
     );
 
-  const rows =
-    plans.get(row.plan_revision)?.rows ?? new Map<number, StagedRow>();
+  const plan = plans.get(row.plan_revision);
+  const rows = plan?.rows ?? new Map<number, StagedRow>();
 
   const matchesReason = (staged: StagedRow) => {
     if (args.p_reason_code === "related") {
@@ -912,6 +913,10 @@ export function rowsOf(
     tenant_id: row.tenant_id,
     confirmed: row.confirmed_at !== null,
     revision: row.revision,
+    omitted_identifiers:
+      plan && reviewed.leftOut.size > 0
+        ? omittedIdentifiers(plan.content, reviewed.leftOut)
+        : [],
     rows: wanted.map((staged) => {
       const last = lastDecision(
         reviewed,

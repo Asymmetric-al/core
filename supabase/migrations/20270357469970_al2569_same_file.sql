@@ -1834,6 +1834,19 @@ BEGIN
     'tenant_id', v_import.tenant_id,
     'revision', v_import.revision,
     'confirmed', v_import.confirmed_at IS NOT NULL,
+    -- Review and Results follow the identifiers used by the job, even for readers
+    -- who cannot see the confirmer's list of fields left out.
+    'omitted_identifiers', ARRAY(
+      SELECT DISTINCT f.item ->> 'kind'
+        FROM public.imports_migration_left_out_fields AS l
+        JOIN public.imports_migration_plan_revisions AS p
+          ON p.tenant_id = l.tenant_id AND p.environment = l.environment
+         AND p.import_id = l.import_id AND p.revision = v_import.plan_revision
+       CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+       WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
+         AND l.import_id = v_import.id AND l.reason_code = 'confirmer_cannot_edit'
+         AND f.item ->> 'key' = l.field_key AND f.item ->> 'kind' IN ('source_id', 'email')
+       ORDER BY 1),
     'rows', (
       WITH page AS MATERIALIZED (
           -- The columns that hold the search term, so the caller can leave out

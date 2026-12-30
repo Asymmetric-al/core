@@ -3902,6 +3902,138 @@ for (const width of [1280, 768, 390]) {
   });
 }
 
+async function checkNamedFile(page: Page, content: string) {
+  await startImport(page);
+  await giveFile(page, "people.csv", content);
+  await chooseColumns(page);
+  await press(page, button(page, "Check the rows"));
+  await page
+    .getByRole("textbox", { name: "Name of the system" })
+    .fill("Spring");
+  await press(page, button(page, "Check the rows"));
+}
+
+test("#2569 hides the household and address evidence in Review", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const own = imports();
+  own.offer([
+    ...FIELDS_WITH_ID,
+    {
+      key: "household",
+      label: "Household ID",
+      kind: "household_id",
+      cardinality: "single",
+      required: false,
+    },
+  ]);
+  Object.assign(own.owners, {
+    addressClaims: async () =>
+      await Promise.resolve([
+        { row: 2, claims: [] },
+        { row: 3, claims: ["legacy_payer"] },
+      ]),
+  });
+  await checkNamedFile(
+    page,
+    [
+      "First name,Last name,Email,Donor ID,Household ID",
+      "Ana,Li,x@e.org,1,H1",
+      "Ana,Lee,x@e.org,2,H1",
+    ].join("\n"),
+  );
+  await press(page, page.getByRole("link", { name: /^New/ }));
+  const evidence = page.getByText("This person pays an active recurring gift.");
+  const household = page.getByText(/likely spouses/);
+  await expect(evidence).toBeVisible();
+  await expect(household).toBeVisible();
+  const hide = page.getByRole("switch", { name: "Hide values" });
+  await press(page, hide, "Space");
+  await expect(hide).toBeChecked();
+  await expect(heading(page, "Row 3")).toBeVisible();
+  await expect(evidence).toHaveCount(0);
+  await expect(household).toHaveCount(0);
+  await check(page);
+  await press(page, hide, "Space");
+  await expect(evidence).toBeVisible();
+  await expect(household).toBeVisible();
+  expect(own.failures).toEqual([]);
+});
+
+function matchFirstRowOnly(own: ServedImports) {
+  own.answers.match = ({ row }) =>
+    row === 2
+      ? { match: "uncertain", reason: "uncertain_match" }
+      : { match: "none" };
+}
+
+test("#2569 follows the skipped repeat from the workbook to the right row in Results", async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const own = imports();
+  own.offer(FIELDS_WITH_ID);
+  matchFirstRowOnly(own);
+  await checkNamedFile(
+    page,
+    fileWithIds(
+      "Ana,Reyes,x@e.org,1",
+      "Ben,Lin,y@e.org,1",
+      "Ana,Reyes,x@e.org,",
+      "Ana,Reyes,x@e.org,",
+    ),
+  );
+  await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
+  await press(
+    page,
+    page
+      .getByRole("group", { name: "Your decision: Row 2" })
+      .getByRole("button", { name: "Leave out" }),
+  );
+  await expect(groupCount(page, "Left out")).toHaveText("Left out1");
+  own.answers.mayEdit = (field) => field !== "constituent_id";
+  await page.reload();
+  await expect(
+    page.getByText("Won't be written: you can't edit Donor ID"),
+  ).toBeVisible();
+  await press(page, button(page, "Add 2 people"));
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await own.finish();
+  await expect(counted(page, "Added")).toHaveText("2");
+  own.answers.mayEdit = undefined;
+  await page.reload();
+
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    button(page, "Download 2 rows").click(),
+  ]);
+
+  const rows = await rowsOf(await readFile(await file.path()), undefined, {
+    headerRow: 0,
+  });
+
+  expect(rows.at(-1)?.cells.at(-1)).toBe(
+    "This person came in from another row. Check the other row in Results.",
+  );
+
+  const skipped = page
+    .getByRole("list", { name: "Not added" })
+    .getByRole("listitem");
+
+  await expect(skipped).toContainText("This person came in from row 4.");
+  await press(page, button(page, "Show each row"));
+
+  const added = page
+    .getByRole("list", { name: "Added", exact: true })
+    .getByRole("listitem");
+
+  await expect(added).toHaveCount(2);
+  await expect(added.last()).toContainText("Row 4");
+  await check(page);
+  expect(own.failures).toEqual([]);
+});
+
 test("#2569 chooses a shared address by keyboard and sees another member change it", async ({
   page,
   browser,
@@ -3910,18 +4042,10 @@ test("#2569 chooses a shared address by keyboard and sees another member change 
   const own = imports();
   await own.seatAt(page, FIRST_PERSON);
   own.offer(FIELDS_WITH_ID);
-  await startImport(page);
-  await giveFile(
+  await checkNamedFile(
     page,
-    "people.csv",
     fileWithIds("Ana,Reyes,home@example.org,A", "Ben,Liu,home@example.org,B"),
   );
-  await chooseColumns(page);
-  await press(page, button(page, "Check the rows"));
-  await page
-    .getByRole("textbox", { name: "Name of the system" })
-    .fill("Spring");
-  await press(page, button(page, "Check the rows"));
   await press(page, page.getByRole("link", { name: /^Needs your decision/ }));
 
   const card = (visitor: Page, row: number) =>
