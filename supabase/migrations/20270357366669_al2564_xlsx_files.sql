@@ -38,7 +38,7 @@
 -- Recovery. A second run stops at ADD COLUMN sheet (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.read_data_import_first_rows(uuid,uuid,uuid,integer)') IS NOT NULL;
--- Down: rollback_20270357366668_al2564_xlsx_files.sql, only while no Excel file was sent.
+-- Down: rollback_20270357366669_al2564_xlsx_files.sql, only while no Excel file was sent.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
