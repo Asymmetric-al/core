@@ -181,7 +181,10 @@ export function replaceVersionsSinglePass(text, entries) {
       const rollbackTo = `rollback_${entry.newVersion}_${entry.slug}`;
       replacements.set(forwardFrom, forwardTo);
       replacements.set(rollbackFrom, rollbackTo);
-      patterns.push(escapeRegExp(rollbackFrom), escapeRegExp(forwardFrom));
+      patterns.push(
+        `(?<![\\w-])${escapeRegExp(rollbackFrom)}(?![\\w-])`,
+        `(?<![\\w-])${escapeRegExp(forwardFrom)}(?![\\w-])`,
+      );
     } else {
       replacements.set(entry.oldVersion, entry.newVersion);
       patterns.push(`(?<!\\d)${escapeRegExp(entry.oldVersion)}(?!\\d)`);

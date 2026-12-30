@@ -145,11 +145,11 @@ describe("computeBumpPlan and replaceVersionsSinglePass", () => {
 
     expect(
       replaceVersionsSinglePass(
-        "base=20270357366605_existing.sql first=20270357366605_a.sql second=20270357366606_b.sql",
+        "base=20270357366605_existing.sql prefix=20270357366605_a_extra.sql rprefix=rollback_20270357366605_a_extra.sql first=20270357366605_a.sql rfirst=rollback_20270357366605_a.sql second=20270357366606_b.sql",
         entries,
       ),
     ).toBe(
-      "base=20270357366605_existing.sql first=20270357366606_a.sql second=20270357366607_b.sql",
+      "base=20270357366605_existing.sql prefix=20270357366605_a_extra.sql rprefix=rollback_20270357366605_a_extra.sql first=20270357366606_a.sql rfirst=rollback_20270357366606_a.sql second=20270357366607_b.sql",
     );
   });
 
