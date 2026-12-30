@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import { getDefaultProjectTestIgnore } from "../../playwright.config";
 
 // shouldReuseExistingServer behavior is covered at its module interface in
 // tests/unit/playwright-shared.test.ts.
 
-describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's specs run only through their own configuration; D-18, AL-2680 WP7 4e: so do the public-release job's two specs, which need its production build and its database)", () => {
+describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's specs run only through their own configuration; D-18, AL-2680 WP7 4e: so do the public-release job's specs, which need its production build and its database)", () => {
   const defaultProjectIgnores = [
     "**/missionary-account-frame.spec.ts",
     "**/upload-crop.spec.ts",
@@ -14,6 +14,7 @@ describe("getDefaultProjectTestIgnore (D-18, N2 part 2c: the on-mode proof's spe
     "**/public-release.spec.ts",
     "**/public-site-frames.spec.ts",
     "**/cms-scope.local.spec.ts",
+    "**/public-visitors.spec.ts",
   ];
 
   const donorOnlyProjectIgnores = [
@@ -94,4 +95,20 @@ describe("the dev servers Playwright starts", () => {
       "donor",
     ]);
   });
+});
+
+test("isolates the visitor outage and uses only an admin development server alongside the donor", async () => {
+  const release = (await import("../../playwright.public-release.config"))
+    .default;
+
+  const visitors = (await import("../../playwright.public-visitors.config"))
+    .default;
+
+  expect(Array.isArray(release.webServer)).toBe(false);
+  expect(visitors.testMatch).toEqual(["**/public-visitors.spec.ts"]);
+  const servers = [visitors.webServer ?? []].flat();
+  expect(servers).toHaveLength(2);
+  expect(servers[0]?.command).toContain("public-auth-outage.mjs");
+  expect(servers[0]?.env?.PUBLIC_RELEASE_OUTAGE_FILE).toBeTruthy();
+  expect(servers[1]?.command).toContain("apps/admin dev:playwright");
 });
