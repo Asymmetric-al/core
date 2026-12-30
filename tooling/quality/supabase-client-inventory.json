@@ -8310,7 +8310,7 @@
   {
     "file": "tests/unit/acceptance/issue-2557/memory-world.ts",
     "scope": "test",
-    "line": 629,
+    "line": 631,
     "column": 21,
     "kind": "call",
     "name": "memoryWorld",
@@ -15006,7 +15006,7 @@
   {
     "file": "tests/unit/acceptance/issue-2579/expiry.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 603,
+    "line": 660,
     "column": 16,
     "kind": "call",
     "name": "caller",
@@ -15033,7 +15033,7 @@
   {
     "file": "tests/unit/acceptance/issue-2579/review-scenarios.ts",
     "scope": "test",
-    "line": 444,
+    "line": 476,
     "column": 21,
     "kind": "call",
     "name": "caller",
@@ -15042,7 +15042,7 @@
   {
     "file": "tests/unit/acceptance/issue-2579/review-scenarios.ts",
     "scope": "test",
-    "line": 446,
+    "line": 478,
     "column": 22,
     "kind": "call",
     "name": "caller",
@@ -15051,7 +15051,7 @@
   {
     "file": "tests/unit/acceptance/issue-2579/review-scenarios.ts",
     "scope": "test",
-    "line": 508,
+    "line": 540,
     "column": 24,
     "kind": "call",
     "name": "caller",
@@ -15060,7 +15060,7 @@
   {
     "file": "tests/unit/acceptance/issue-2579/review-scenarios.ts",
     "scope": "test",
-    "line": 509,
+    "line": 541,
     "column": 16,
     "kind": "call",
     "name": "caller",
@@ -15069,7 +15069,7 @@
   {
     "file": "tests/unit/acceptance/issue-2579/review-scenarios.ts",
     "scope": "test",
-    "line": 679,
+    "line": 711,
     "column": 15,
     "kind": "call",
     "name": "clientOf",
@@ -15078,7 +15078,7 @@
   {
     "file": "tests/unit/acceptance/issue-2579/review-scenarios.ts",
     "scope": "test",
-    "line": 679,
+    "line": 711,
     "column": 24,
     "kind": "call",
     "name": "failingOnce",
@@ -15087,7 +15087,7 @@
   {
     "file": "tests/unit/acceptance/issue-2579/review-scenarios.ts",
     "scope": "test",
-    "line": 845,
+    "line": 939,
     "column": 28,
     "kind": "call",
     "name": "caller",
