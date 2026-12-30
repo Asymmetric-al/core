@@ -1495,14 +1495,17 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         });
       },
     );
-    const homeSignIn = await page.goto(`${origin(world.hosts.homeA)}/login`);
-    expect(homeSignIn?.status()).toBe(404);
-    expect(await homeSignIn?.headerValue("cache-control")).toBe("no-store");
-    expect(
-      ((await homeSignIn?.headersArray()) ?? []).filter(
-        (h) => h.name.toLowerCase() === "set-cookie",
-      ),
-    ).toEqual([]);
+
+    const homeSignIn = await page.request.get(`${origin("127.0.0.1")}/login`, {
+      headers: { host: new URL(origin(world.hosts.homeA)).host },
+      maxRedirects: 0,
+    });
+
+    expect(homeSignIn.status()).toBe(404);
+    expect(homeSignIn.headers()["cache-control"]).toBe("no-store");
+    expect(homeSignIn.headers()["set-cookie"]).toBeUndefined();
+    expect(homeSignIn.headers().location).toBeUndefined();
+    expect(await homeSignIn.text()).toBe("");
   });
 
   test("the website's Give signed in carries a worker gift's every term, 29.50, monthly, the fee choice and a ticked choice to give without a name, through Core's hand-off and a real sign-in to Core's checkout; the website omits the return because its name has a port (AL-2671 N5 part 2 PR 2, review note N9)", async ({
