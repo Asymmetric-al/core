@@ -10,9 +10,23 @@
 -- restores the 20270357366450 exchange and revocation functions, drops the two
 -- new private overloads, and drops the separate refused_tries and
 -- refused_tries_since columns while keeping all rows intact.
+-- The same one-second budget as the upgrade covers both scans together.
+-- On 55P03 or 57014 roll back the transaction. Keep the counters and fix
+-- forward if validation cannot finish with exchange and revocation idle.
 
 BEGIN;
-SET LOCAL lock_timeout = '5s';
+SET LOCAL lock_timeout = '1s';
+
+-- One statement checks both histories. Keep a shorter operator timeout.
+SELECT pg_catalog.set_config(
+  'al2898.previous_statement_timeout',
+  pg_catalog.current_setting('statement_timeout'),
+  TRUE
+);
+SELECT pg_catalog.set_config('statement_timeout', '1s', TRUE)
+  FROM pg_catalog.pg_settings
+ WHERE name = 'statement_timeout'
+   AND (setting::INTEGER = 0 OR setting::INTEGER > 1000);
 
 LOCK TABLE authz.agent_authorization_requests, authz.agent_tokens IN ACCESS EXCLUSIVE MODE;
 
@@ -83,6 +97,12 @@ BEGIN
   END IF;
 END;
 $$;
+
+SELECT pg_catalog.set_config(
+  'statement_timeout',
+  pg_catalog.current_setting('al2898.previous_statement_timeout'),
+  TRUE
+);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;

@@ -33,6 +33,45 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
 
   const { audit, run, trim } = exchangeFixture(db);
 
+  it.each(["upgrade", "rollback"])(
+    "cancels a slow history check during %s and keeps the starting schema",
+    (direction) =>
+      inTx(db, async () => {
+        if (direction === "upgrade") {
+          await db.query(refusalCountBackward());
+        }
+
+        await db.query("SET LOCAL statement_timeout = '8s'");
+        await db.query("SAVEPOINT before_history_check");
+
+        const migration =
+          direction === "upgrade"
+            ? refusalCountForward()
+            : refusalCountBackward();
+
+        const validation = "IF pg_catalog.row_security_active(";
+        expect(migration).toContain(validation);
+
+        const slow = migration.replace(
+          validation,
+          `PERFORM pg_catalog.pg_sleep(2);\n  ${validation}`,
+        );
+
+        await expect(db.query(slow)).rejects.toMatchObject({ code: "57014" });
+        await db.query("ROLLBACK TO SAVEPOINT before_history_check");
+        await expect(
+          one(
+            db,
+            "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='authz.agent_tokens'::regclass AND attname='refused_tries' AND NOT attisdropped) AS col",
+          ),
+        ).resolves.toEqual({ col: direction === "rollback" });
+        await db.query(migration);
+        await expect(one(db, "SHOW statement_timeout")).resolves.toEqual({
+          statement_timeout: "8s",
+        });
+      }),
+  );
+
   it("refuses upgrade when populated codes have prior refusals or tokens have recent try windows", () =>
     inTx(db, async () => {
       await db.query(refusalCountBackward());
