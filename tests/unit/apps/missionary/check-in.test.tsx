@@ -290,6 +290,27 @@ function delayAnswer() {
   };
 }
 
+function delayEntryRefresh() {
+  const original = globalThis.fetch;
+  const reply = Promise.withResolvers<Response>();
+  let requested = false;
+  vi.stubGlobal("fetch", (route: string, init?: RequestInit) => {
+    if (route === `${ROUTE}/entry`) {
+      requested = true;
+
+      return reply.promise;
+    }
+
+    return original(route, init);
+  });
+
+  return async (state: "offered" | "not_offered" = "offered") => {
+    expect(requested).toBe(true);
+    vi.stubGlobal("fetch", original);
+    await act(async () => reply.resolve(Response.json({ state })));
+  };
+}
+
 function listenToStatus() {
   const spoken = Array.of<string>();
   const region = screen.getByRole("status");
@@ -1791,6 +1812,71 @@ describe("AL-2141: a missionary's private check-in", () => {
     press("Delete saved check-in");
     await wait(3000);
     await screen.findByText("Check-ins aren’t available");
+  });
+
+  it("keeps a read-only check-in closed throughout a delayed menu refresh", async () => {
+    server.stored = written("Original", 1);
+    server.offered = false;
+    await openPage();
+    const releaseEntry = delayEntryRefresh();
+    press("Delete saved check-in");
+    await wait(3500);
+    expect(server.stored).toBeNull();
+    expect(field().readOnly).toBe(true);
+    await releaseEntry("not_offered");
+    await screen.findByText("Check-ins aren’t available");
+    expect(server.saves).toHaveLength(1);
+  });
+
+  it("keeps a second deletion queued while the first menu refresh finishes", async () => {
+    server.stored = written("Original", 1);
+    await openPage();
+    const releaseEntry = delayEntryRefresh();
+    write("");
+    await wait(3000);
+    expect(server.stored).toBeNull();
+
+    const releaseSave = delayAnswer();
+    write("Delete this too");
+    fireEvent.blur(field());
+    await wait(50);
+    expect(server.stored?.text).toBe("Delete this too");
+    const replacement = server.stored?.revision;
+    write("");
+    await releaseEntry();
+    await releaseSave();
+    await wait(3000);
+    expect(server.saves).toHaveLength(3);
+    expect(server.saves.at(-1)).toMatchObject({
+      text: "",
+      expectedRevision: replacement,
+    });
+    expect(server.stored).toBeNull();
+    await refresh();
+    await says(/Nothing is saved\./);
+  });
+
+  it("autosaves new writing even when the first menu refresh outlasts the timer", async () => {
+    server.stored = written("Original", 1);
+    await openPage();
+    const releaseEntry = delayEntryRefresh();
+    const releaseClear = delayAnswer();
+    write("");
+    await wait(3000);
+    const blank = server.emptyRevision;
+    expect(blank).not.toBeNull();
+    write("My next check-in");
+    await releaseClear();
+    await wait(3500);
+    await releaseEntry();
+    await wait(3000);
+    expect(server.saves).toHaveLength(2);
+    expect(server.saves.at(-1)).toMatchObject({
+      text: "My next check-in",
+      expectedRevision: blank,
+    });
+    expect(server.stored?.text).toBe("My next check-in");
+    await says(/Draft saved/);
   });
 
   it("keeps a replacement local when a delayed clear succeeds after withdrawal", async () => {

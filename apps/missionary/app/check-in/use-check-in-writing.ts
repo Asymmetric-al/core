@@ -295,7 +295,9 @@ export function useCheckInWriting(
       pending.base.revision === blankRevision
     ) {
       if (pending.text === "") {
-        retained.discard();
+        if (!submittedBases.has(pending.base)) {
+          retained.discard();
+        }
       } else if (withdrawn) {
         retained.update({ ...pending, problem: { kind: "not_offered" } });
       }
@@ -387,7 +389,7 @@ export function useCheckInWriting(
       const answer = offered(outcome);
       client.setQueryData<CheckInAnswer>(
         CHECK_IN_KEY,
-        query.data?.state === "offered" && query.data.readOnly && outcome.draft
+        query.data?.state === "offered" && query.data.readOnly
           ? { ...answer, readOnly: true }
           : answer,
       );
@@ -397,6 +399,7 @@ export function useCheckInWriting(
       const current = retained.finishSave(sent, true, (value) => ({
         ...value,
         base: baseFor(outcome),
+        runSave: sharePendingSave(),
         unansweredIds: [],
         problem: null,
       }));
