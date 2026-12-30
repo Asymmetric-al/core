@@ -1056,7 +1056,7 @@
   "tests/e2e/development-smoke/missionary.smoke.spec.ts": 12,
   "tests/e2e/development-smoke/safe-reporter.ts": 10,
   "tests/e2e/dialog-dismissal.spec.ts": 2,
-  "tests/e2e/donor-request-scope.spec.ts": 34,
+  "tests/e2e/donor-request-scope.spec.ts": 23,
   "tests/e2e/donor-wallet-layout.spec.ts": 2,
   "tests/e2e/global-setup.ts": 2,
   "tests/e2e/helpers/auth-mail.ts": 18,

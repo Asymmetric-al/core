@@ -16241,6 +16241,7 @@ export type Database = {
       };
       site_releases: {
         Row: {
+          audience: string;
           body: NonNullable<Json>;
           content_digest: string;
           doc_id: string;
@@ -16267,6 +16268,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          audience?: string;
           body: NonNullable<Json>;
           content_digest: string;
           doc_id: string;
@@ -16292,6 +16294,7 @@ export type Database = {
           tenant_id: string;
         };
         Update: {
+          audience?: string;
           body?: NonNullable<Json>;
           content_digest?: string;
           doc_id?: string;
