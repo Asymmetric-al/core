@@ -1323,7 +1323,7 @@ BEGIN
     'acting_profile_id', v_import.acting_profile_id,
     -- After the end only possible duplicates are left to file.
     'acting_needs', CASE WHEN v_import.finished_at IS NULL THEN v_import.acting_needs
-                         ELSE '[{"key": "imports.run"}]'::jsonb END,
+                         ELSE tenant_guard.import_plan_needs('{}') END,
     'profile_id', v_import.profile_id,
     'profile_version', v_import.profile_version,
     'waiting', CASE WHEN v_import.status = 'waiting_to_start' THEN (
