@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { eveModelPolicyDocumentSchema } from "@asym/api/eve/model-policy";
@@ -40,24 +39,13 @@ import {
   isAssignmentRow,
 } from "../../../../packages/auth/principal/reader";
 import { parsePlatformHealthEnvironment } from "../../../../packages/database/scripts/seed-demo-users";
+import {
+  ALTERNATE_SCHEMA_ALLOWLIST,
+  inventory,
+  verifyInventorySites,
+} from "../../../../scripts/verify/supabase-client-inventory.mts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
-
-const INVENTORY_PATH = path.join(
-  REPO_ROOT,
-  "tooling/quality/supabase-client-inventory.json",
-);
-
-const inventorySiteSchema = z.object({
-  file: z.string(),
-  line: z.number(),
-  column: z.number(),
-  scope: z.string(),
-  kind: z.enum(["factory", "wrapper", "call", "assertion"]),
-  name: z.string(),
-  database: z.enum(["generated", "untyped", "other", "structural"]),
-  generic: z.string().nullish(),
-});
 
 describe("generated Supabase Database types", () => {
   describe("runtime parser boundaries for non-API JSON/RPC responses", () => {
@@ -318,41 +306,9 @@ describe("generated Supabase Database types", () => {
     });
   });
 
-  describe("supabase-client-inventory.json contract", () => {
-    const sites = z
-      .array(inventorySiteSchema)
-      .parse(JSON.parse(readFileSync(INVENTORY_PATH, "utf-8")));
-
-    it("has zero non-generated production factories, wrappers, or calls", () => {
-      const nonGenerated = sites.filter(
-        (site) =>
-          site.scope === "production" &&
-          (site.kind === "factory" ||
-            site.kind === "wrapper" ||
-            site.kind === "call") &&
-          site.database !== "generated",
-      );
-
-      expect(nonGenerated).toEqual([]);
-    });
-
-    it("keeps the database type through scripts, fixtures, and test clients", () => {
-      const untyped = sites.filter((site) => site.database === "untyped");
-
-      expect(untyped).toEqual([]);
-    });
-
-    it("limits alternate schemas to the SDK observer and the read-only catalog probe", () => {
-      expect(
-        sites
-          .filter((site) => site.database === "other")
-          .map(({ file, kind, name, generic }) => ({
-            file,
-            kind,
-            name,
-            generic,
-          })),
-      ).toEqual([
+  describe("stateless Supabase client contract", () => {
+    it("pins the alternate-schema allowlist to the SDK observer and the read-only catalog probe", () => {
+      expect(ALTERNATE_SCHEMA_ALLOWLIST).toEqual([
         {
           file: "tests/integration/api-contract/live-stack.ts",
           kind: "factory",
@@ -368,16 +324,10 @@ describe("generated Supabase Database types", () => {
       ]);
     });
 
-    it("has zero assertions over database reads in any scope", () => {
-      const assertions = sites.filter((site) => site.kind === "assertion");
-
-      expect(assertions).toEqual([]);
-    });
-
-    it("records packages/database/scripts/seed-demo-users.ts as generated with zero assertions", () => {
-      const seedEntries = sites.filter(
-        (site) => site.file === "packages/database/scripts/seed-demo-users.ts",
-      );
+    it("scans packages/database/scripts/seed-demo-users.ts as generated with zero assertions", () => {
+      const seedEntries = inventory(REPO_ROOT, [
+        "packages/database/scripts/seed-demo-users.ts",
+      ]);
 
       expect(seedEntries.length).toBeGreaterThan(0);
       expect(seedEntries.filter((site) => site.kind === "assertion")).toEqual(
@@ -386,6 +336,9 @@ describe("generated Supabase Database types", () => {
       expect(seedEntries.every((site) => site.database === "generated")).toBe(
         true,
       );
+      expect(() =>
+        verifyInventorySites(seedEntries, { full: false }),
+      ).not.toThrow();
     });
   });
 
