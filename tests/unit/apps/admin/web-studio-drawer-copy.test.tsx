@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -13,6 +13,7 @@ import {
   pass,
   payloadForm,
   saved,
+  serverFunctions,
   toasts,
 } from "./web-studio-payload-editor";
 
@@ -27,12 +28,14 @@ beforeEach(() => {
 
 afterEach(closeStudio);
 
-async function openInDrawer() {
+async function openInDrawer(id?: string) {
   await openStudioEditor({
-    summaryField: <PageLink id={ORIGINAL} name="Open page" />,
+    summaryField: <PageLink id={id} name="Open page" />,
   });
   fireEvent.click(screen.getByRole("button", { name: "Open page" }));
   await pass(500);
+
+  return within(screen.getByRole("dialog"));
 }
 
 async function typeInDrawer(title: string) {
@@ -63,7 +66,7 @@ const savesOf = (id: string) =>
 
 describe("a copy that takes the original's place in a drawer", () => {
   it("saves to its own address when the original's save finishes late", async () => {
-    await openInDrawer();
+    await openInDrawer(ORIGINAL);
     const slow = held();
     network.answers.push(slow.answer);
     await typeInDrawer("Original");
@@ -84,7 +87,7 @@ describe("a copy that takes the original's place in a drawer", () => {
   });
 
   it("keeps its text out of a save that the original had waiting", async () => {
-    await openInDrawer();
+    await openInDrawer(ORIGINAL);
     const slow = held();
     network.answers.push(slow.answer);
     await typeInDrawer("First");
@@ -97,5 +100,38 @@ describe("a copy that takes the original's place in a drawer", () => {
 
     expect(savesOf(ORIGINAL)).toEqual(["First"]);
     expect(savesOf(COPY)).toEqual([]);
+  });
+
+  it("takes the keyboard to its own name", async () => {
+    const drawer = await openInDrawer(ORIGINAL);
+    const before = drawer.getByRole("button", { name: "Save Draft" });
+    before.focus();
+
+    await duplicate();
+
+    expect(before.isConnected).toBe(false);
+    expect(document.activeElement).toBe(
+      drawer.getByRole("heading", { level: 1, name: "The title" }),
+    );
+  });
+});
+
+describe("a new page in a drawer", () => {
+  it("stays the same editor, with the keyboard where it was, once it is saved", async () => {
+    const drawer = await openInDrawer();
+    const title = drawer.getByRole("textbox", { name: /^Title/ });
+    title.focus();
+    fireEvent.change(title, { target: { value: "The title" } });
+    network.answers.push((save) =>
+      saved({ ...save, url: `${save.url}/${COPY}` }),
+    );
+    fireEvent.click(drawer.getByRole("button", { name: "Save Draft" }));
+    await pass(1000);
+
+    expect(
+      serverFunctions.filter(({ name }) => name === "render-document"),
+    ).toMatchObject([{ args: {} }, { args: { docID: COPY } }]);
+    expect(document.activeElement).toBe(title);
+    expect(toasts()).toEqual(["Updated successfully."]);
   });
 });

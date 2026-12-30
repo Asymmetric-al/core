@@ -1,10 +1,10 @@
-import { createElement, Fragment } from "react";
+import { StudioDrawerDocument } from "../cms-ui/web-studio/shell/studio-drawer-document";
 
 import type { ReactNode } from "react";
 
 export const withOwnEditor =
   <
-    Args extends { docID?: number | string },
+    Args extends { docID?: number | string; drawerSlug?: string },
     Result extends { Document: ReactNode },
   >(
     render: (args: Args) => Promise<Result>,
@@ -14,10 +14,10 @@ export const withOwnEditor =
 
     return {
       ...rendered,
-      Document: createElement(
-        Fragment,
-        { key: args.docID ?? "new" },
-        rendered.Document,
+      Document: (
+        <StudioDrawerDocument drawer={args.drawerSlug} id={args.docID}>
+          {rendered.Document}
+        </StudioDrawerDocument>
       ),
     };
   };

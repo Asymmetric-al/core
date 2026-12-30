@@ -717,7 +717,10 @@ function Editor({
   );
 }
 
-const documentRequestSchema = z.object({ docID: z.string().optional() });
+const documentRequestSchema = z.object({
+  docID: z.string().optional(),
+  drawerSlug: z.string(),
+});
 
 const renderDocument = withOwnEditor(
   async ({ docID }: z.infer<typeof documentRequestSchema>) => ({
