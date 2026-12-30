@@ -1,6 +1,5 @@
 import {
   ServerFunctionsContext,
-  useDocumentInfo,
   useForm,
   useServerFunctions,
 } from "@payloadcms/ui";
@@ -109,16 +108,15 @@ function keepingTypedText({ getFormState, formId }: Editor): GetFormState {
       current = readForm(formId);
     }
 
-    return { message: "The document that asked is no longer open here." };
+    return answer;
   };
 }
 
 export function DocumentTypedText({ children }: { children: ReactNode }) {
   const functions = useServerFunctions();
   const parent = use(DocumentEditor);
-  const { id } = useDocumentInfo();
   const getFormState = parent?.getFormState ?? functions.getFormState;
-  const formId = `${useId()}/${id ?? ""}`;
+  const formId = useId();
 
   const editor = useMemo(
     () => ({ getFormState, formId }),

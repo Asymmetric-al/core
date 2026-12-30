@@ -36,6 +36,7 @@ import {
   createPayloadRequest,
 } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
+import { withOwnEditor } from "../../../../apps/admin/src/cms/own-editor";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { NavigationNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/navigation/document/NavigationNativeEditView";
 import { PagesNativeEditView } from "../../../../apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView";
@@ -175,13 +176,13 @@ async function readBody(request: Request) {
 
 const clock = { savedAt: Date.parse(OPENED) };
 
-export const saved: Answer = ({ body }) => {
+export const saved: Answer = ({ body, url }) => {
   clock.savedAt += 60_000;
 
   return Response.json({
     doc: {
       ...body,
-      id: DOC,
+      id: /[\da-f]{8}-[\da-f-]{27}/.exec(url)?.[0] ?? DOC,
       updatedAt: new Date(clock.savedAt).toISOString(),
     },
     message: "Updated successfully.",
@@ -718,6 +719,20 @@ function Editor({
 
 const documentRequestSchema = z.object({ docID: z.string().optional() });
 
+const renderDocument = withOwnEditor(
+  async ({ docID }: z.infer<typeof documentRequestSchema>) => ({
+    data: {},
+    Document: (
+      <Editor
+        fields={formStateServer.drawerFields}
+        id={docID}
+        isNew={docID === undefined}
+        summaryField={<PageLink id={DOC} name="Back to the first page" />}
+      />
+    ),
+  }),
+);
+
 const serverFunction: ComponentProps<
   typeof RootProviders
 >["serverFunction"] = async ({ args, name }) => {
@@ -730,19 +745,7 @@ const serverFunction: ComponentProps<
   }
 
   if (name === "render-document") {
-    const { docID } = documentRequestSchema.parse(args);
-
-    return {
-      data: {},
-      Document: (
-        <Editor
-          fields={formStateServer.drawerFields}
-          id={docID}
-          isNew={docID === undefined}
-          summaryField={<PageLink id={DOC} name="Back to the first page" />}
-        />
-      ),
-    };
+    return await renderDocument(documentRequestSchema.parse(args));
   }
 
   if (name !== "form-state") {
