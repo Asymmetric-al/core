@@ -578,6 +578,36 @@ export function describeImportPeople(
         await expect(viewOf(s, id)).resolves.toMatchObject({ peopleLink });
       });
 
+      it.each([
+        ["filled_in", {}],
+        ["kept", { employer: "South" }],
+      ] as const)(
+        "appears for an import that only changed a person: %s",
+        async (outcome, known) => {
+          people.know("Known", known);
+
+          const id = await run.imported([
+            {
+              first_name: "Known",
+              employer: "North",
+              phone: "+1 555 010 0002",
+            },
+          ]);
+
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            {
+              outcome,
+              added_record_id: null,
+              changed_record_id: idOf("Known"),
+            },
+          ]);
+          await expect(viewOf(s, id)).resolves.toMatchObject({
+            peopleLink: { path: `/crm/people?import=${id}` },
+          });
+          await expectPeople(id, idOf("Known"));
+        },
+      );
+
       it("goes away while the import runs again", async () => {
         const rows = Array.from({ length: 101 }, (_value, index) => ({
           first_name: `New${index}`,

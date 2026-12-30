@@ -801,14 +801,17 @@ export function describeResultsDownload(
         },
       );
 
-      it("breaks the file when a counted person went out", async () => {
-        const id = await two();
-        const stream = await results.opened(s, id);
-        people.set(addedIn(id, 3), "hidden");
-        await expect(collectUntilFailure(stream)).resolves.toMatchObject({
-          error: { safeOutcome: { code: "changed_elsewhere" } },
-        });
-      });
+      it.each(["csv", "xlsx"])(
+        "breaks the %s file when a counted person went out",
+        async (form) => {
+          const id = await two();
+          const stream = await results.opened(s, id, { changes: { form } });
+          people.set(addedIn(id, 3), "hidden");
+          await expect(collectUntilFailure(stream)).resolves.toMatchObject({
+            error: { safeOutcome: { code: "changed_elsewhere" } },
+          });
+        },
+      );
 
       it("breaks the file when the import went on", async () => {
         run = importRun(world, s, 2);
