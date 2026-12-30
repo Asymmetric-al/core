@@ -210,7 +210,7 @@ export function createRequests() {
         if (doc && path.endsWith("/duplicate")) {
           form.copied = true;
         } else {
-          if (doc && (path === "/pages" || path === "/navigation")) {
+          if (doc) {
             rememberEditorFocus(doc.id);
           }
 

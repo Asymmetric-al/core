@@ -14,19 +14,12 @@ import type { ReactNode } from "react";
 type RenderDocument = ServerFunctionsContextType["renderDocument"];
 
 export function useFirstSave(
-  collection: string,
   id: string | number | null | undefined,
   savedId: string | null,
   root: HTMLElement | null,
 ) {
-  const supported = collection === "pages" || collection === "navigation";
-
   useLayoutEffect(() => {
-    if (!supported || !root || id === undefined || id === null || id === "") {
-      return () => undefined;
-    }
-
-    if (isOpening(id)) {
+    if (root && isOpening(id)) {
       rememberEditorFocus(null);
       root
         .querySelector<HTMLInputElement>(
@@ -34,19 +27,9 @@ export function useFirstSave(
         )
         ?.focus();
     }
+  }, [id, root]);
 
-    const holdFocus = () => {
-      if (root.contains(document.activeElement)) {
-        rememberEditorFocus(id);
-      }
-    };
-
-    window.addEventListener("pagehide", holdFocus);
-
-    return () => window.removeEventListener("pagehide", holdFocus);
-  }, [id, root, supported]);
-
-  return supported && isCreateForm(id) && savedId !== null;
+  return isCreateForm(id) && savedId !== null;
 }
 
 function OpenSavedDraft({ load }: { load: () => ReturnType<RenderDocument> }) {

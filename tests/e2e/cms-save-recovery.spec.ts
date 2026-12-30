@@ -17,10 +17,37 @@ import { waitForEditableField } from "./helpers/auth-mail";
 
 import type { Page, Locator, CDPSession, Dialog } from "@playwright/test";
 
-type Kind = "page" | "menu" | "template";
+const KINDS = {
+  page: {
+    start: "/web-studio/collections/pages/create",
+    name: /^Title/,
+    field: "#title",
+    save: "Create draft",
+  },
+  menu: {
+    start: "/web-studio/collections/navigation/create",
+    name: /^Label/,
+    field: "#field-label",
+    save: "Save",
+  },
+  form: {
+    start: "/web-studio/collections/forms/create",
+    name: /^Form title/,
+    field: "#field-title",
+    save: "Save",
+  },
+  template: {
+    start: "/web-studio/pages/new-from-template",
+    name: /^Title/,
+    field: "#title",
+    save: "Create draft",
+  },
+};
+
+type Kind = keyof typeof KINDS;
 
 const names = (page: Page, kind: Kind) =>
-  page.getByRole("textbox", { name: kind === "menu" ? /^Label/ : /^Title/ });
+  page.getByRole("textbox", { name: KINDS[kind].name });
 
 async function newDocument(page: Page, kind: Kind) {
   const failure = attachPayloadDbConsoleListener(page);
@@ -35,11 +62,7 @@ async function newDocument(page: Page, kind: Kind) {
     page,
     adminBaseURL,
     membership.tenantId,
-    {
-      menu: "/web-studio/collections/navigation/create",
-      page: "/web-studio/collections/pages/create",
-      template: "/web-studio/pages/new-from-template",
-    }[kind],
+    KINDS[kind].start,
   );
   await waitForWebStudioShellOrSkip(page, failure);
 
@@ -76,7 +99,8 @@ async function newDocument(page: Page, kind: Kind) {
   return slug;
 }
 
-const target = /\/web-studio\/collections\/(pages|navigation)\/[\da-f-]{36}$/;
+const target =
+  /\/web-studio\/collections\/(pages|navigation|forms)\/[\da-f-]{36}$/;
 
 async function firstSave(page: Page, kind: Kind, fail: boolean) {
   const slug = await newDocument(page, kind);
@@ -100,17 +124,12 @@ async function firstSave(page: Page, kind: Kind, fail: boolean) {
   });
 
   const name = names(page, kind).first();
-
-  const save = page.getByRole("button", {
-    name: kind === "menu" ? "Save" : "Create draft",
-    exact: true,
-  });
-
-  await save.click();
+  const { save, field } = KINDS[kind];
+  await page.getByRole("button", { name: save, exact: true }).click();
 
   try {
     await expect.poll(() => opening, { timeout: 20_000 }).toBe(true);
-    const prior = page.locator(kind === "menu" ? "#field-label" : "#title");
+    const prior = page.locator(field);
     await prior.focus();
     await page.keyboard.press("End");
     await page.keyboard.type(" continued");
@@ -134,6 +153,8 @@ async function removeDraft(db: Client, id: string, kind: Kind) {
 
   if (kind === "menu") {
     await db.query("delete from cms.navigation where id=$1", [id]);
+  } else if (kind === "form") {
+    await db.query("delete from cms.forms where id=$1", [id]);
   } else {
     await db.query("delete from cms._pages_v where parent_id=$1", [id]);
     await db.query("delete from cms.pages where id=$1", [id]);
@@ -332,16 +353,16 @@ async function recover(page: Page, kind: Kind, db: Client, id: string) {
   await cdp.detach();
   await page.reload();
   await expect(field).toHaveValue(value);
-  await expect(name).toBeFocused();
+  await expect(name).not.toBeFocused();
   expect(await receipts(db, id)).toBe(before + 1);
   const closing = page.waitForEvent("close");
   await page.close({ runBeforeUnload: true });
   await closing;
 }
 
-for (const kind of ["page", "menu", "template"] as const) {
+for (const kind of ["page", "menu", "form", "template"] as const) {
   for (const fail of [false, true]) {
-    const journey = !fail && kind !== "template";
+    const journey = !fail && (kind === "page" || kind === "menu");
     const check = journey ? recover : async () => undefined;
 
     test(`@cms first save of a ${kind} with a ${fail ? "failed" : "slow"} editor load${journey ? ", offline work and a lost answer" : ""}`, async ({

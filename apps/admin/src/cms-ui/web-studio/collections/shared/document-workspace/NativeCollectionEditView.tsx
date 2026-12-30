@@ -1241,13 +1241,7 @@ function NativeCollectionEditor({
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
 
-  const opening = useFirstSave(
-    studioCollection,
-    id,
-    documentId,
-    payloadEditRoot,
-  );
-
+  const opening = useFirstSave(id, documentId, payloadEditRoot);
   const copying = useOpenCreate(`/${studioCollection}`, id);
   const restoreFocus = useRef(false);
 

@@ -18,7 +18,7 @@ export function rememberEditorFocus(id: string | number | null) {
   }
 }
 
-export function isOpening(id: string | number) {
+export function isOpening(id: string | number | null | undefined) {
   try {
     return (expected ?? window.sessionStorage.getItem(key)) === String(id);
   } catch {

@@ -541,6 +541,7 @@ describe("opening the first save", () => {
   it.each([
     ["pages", "title", "Save Draft"],
     ["navigation", "label", "Save"],
+    ["forms", "title", "Save"],
   ] as const)(
     "holds the new %s form until the new editor arrives",
     async (collection, field, button) => {
