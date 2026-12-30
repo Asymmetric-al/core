@@ -31,10 +31,26 @@ import { refusalBody } from "../issue-2545/harness";
 import { drain } from "../issue-2547/harness";
 import { answerRpc } from "../issue-2552/harness";
 import { workbook } from "../issue-2087/harness";
-import { stage, turnOn } from "../issue-2557/harness";
+import { PERSON } from "../issue-2560/harness";
+import {
+  readImport as currentImport,
+  saved,
+  stage,
+  target,
+  turnOn,
+} from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
-import { LISTED, NAMES, THREE_SHEETS } from "./harness";
+import {
+  LISTED,
+  NAMES,
+  THREE_SHEETS,
+  rowsOf,
+  uploadWorkbook,
+  readSheet,
+  nameSheetRow,
+  THREE_COLUMNS,
+} from "./harness";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
 const BYTES = Uint8Array.from(workbook(THREE_SHEETS));
@@ -142,6 +158,86 @@ describe("#2564 the routes of an Excel file", () => {
 
   const view = async (importId: string) =>
     importAnswer.parse(await bodyOf(readImport, get(`/${importId}`)));
+
+  it("withholds all cells and suggestions on another sheet after a restriction is locked", async () => {
+    s.offer(PERSON);
+
+    const first = rowsOf([
+      ["First name", "Last name", null, "Preference"],
+      ["Ana", "Reyes", null, "yes - legal"],
+    ]);
+
+    const second = rowsOf([
+      ["Moved secret", "Email", "First name"],
+      ["yes - legal", "ana@example.org", "Ana"],
+    ]);
+
+    const uploaded = await uploadWorkbook(s, {
+      sheets: [
+        { name: "May", rows: first },
+        { name: "June", rows: second },
+      ],
+    });
+
+    saved(await readSheet(s, uploaded, 1));
+
+    const matched = saved(
+      await nameSheetRow(s, await currentImport(s, uploaded.id), 1, 1),
+    );
+
+    const ready = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(matched),
+        columns: [
+          ...THREE_COLUMNS.slice(0, 2),
+          { column: 4, field: "no_mail", chosen: true },
+        ],
+      }),
+    );
+
+    s.answers.mayEdit = (key) => key !== "no_mail";
+
+    const previewSheet = async (sheet: number) => {
+      const shown = await view(ready.id);
+
+      return fileStartAnswer.parse(
+        await bodyOf(
+          readStart,
+          get(
+            `/${ready.id}/file?fileId=${ready.file?.id}&expectedRevision=${shown.revision}&sheet=${sheet}`,
+          ),
+        ),
+      );
+    };
+
+    expect
+      .soft((await previewSheet(1)).rows[1])
+      .toEqual({ row: 2, count: 3, cells: ["Ana", "Reyes", ""] });
+    saved(await readSheet(s, ready, 2));
+    expect
+      .soft((await previewSheet(2)).rows[1])
+      .toEqual({ row: 2, count: 3, cells: null });
+    saved(await nameSheetRow(s, await currentImport(s, ready.id), 2, 1));
+    const changed = await view(ready.id);
+
+    expect
+      .soft(JSON.stringify(changed))
+      .not.toMatch(/Moved secret|ana@example|yes - legal/u);
+    expect
+      .soft(changed.prepared?.mapping?.columns.map((column) => column.proposed))
+      .toEqual([null, null, null]);
+    await expect(
+      s.commands.confirmColumns(s.caller(), {
+        ...target(await currentImport(s, ready.id)),
+        columns: THREE_COLUMNS,
+      }),
+    ).resolves.toMatchObject({
+      outcome: "refused",
+      code: "restriction_required",
+    });
+    s.answers.mayEdit = () => true;
+    expect(JSON.stringify(await previewSheet(2))).toContain("yes - legal");
+  });
 
   it("asks for the sheet, reads it, and gives its first rows without opening the file", async () => {
     const { importId, uploadId } = await sent();

@@ -9,7 +9,7 @@ import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
 import {
   addressColumns,
-  hiddenColumns,
+  fileVisibility,
   restrictionFor,
   restrictionKeys,
 } from "./column-use";
@@ -23,6 +23,7 @@ import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
 import { digestHeading } from "./header-reads";
 import { createFileCommands } from "./import-file-commands";
+import type { FileRestrictions } from "./import-file-records";
 import { createFileRecords, readFileValues } from "./import-file-records";
 import {
   chosenEncoding,
@@ -97,11 +98,14 @@ export interface ReviewCaller extends ImportCaller {
 
 interface ColumnsOpened {
   readonly owners: ImportOwners;
-  readonly found: { readonly mapping: ImportMapping | null };
+  readonly found: {
+    readonly mapping: ImportMapping | null;
+    readonly restrictions?: FileRestrictions;
+  };
 }
 
 async function columnRights(
-  { owners, found: { mapping } }: ColumnsOpened,
+  { owners, found: { mapping, restrictions } }: ColumnsOpened,
   subject: AccessSubject,
 ) {
   const { fields } = await owners.peopleFields(subject);
@@ -111,7 +115,12 @@ async function columnRights(
     (await lockedAmong(owners, subject, fields)).map(({ key }) => key),
   );
 
-  const hidden = hiddenColumns(columns, fields, locked);
+  const { hidden } = fileVisibility(
+    mapping,
+    restrictions ?? [],
+    fields,
+    locked,
+  );
 
   return {
     hidden,
@@ -310,6 +319,7 @@ export interface Found {
   readonly outcome: "found";
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
+  readonly restrictions?: FileRestrictions;
 }
 
 const endSchema = z.object({
@@ -460,6 +470,7 @@ export function createImportCommands({
       ...opened,
       found: {
         ...found,
+        restrictions: values.restrictions,
         mapping: values.mapping,
         confirmationMapping: values.mapping,
       },
@@ -952,6 +963,19 @@ export function createImportCommands({
           code: "required_field_not_editable",
           present: { fields: locked },
         });
+      }
+
+      const visibility = fileVisibility(
+        mapping,
+        opened.found.restrictions ?? [],
+        catalog.fields,
+        new Set(
+          catalog.fields.flatMap(({ key }) => (editable.has(key) ? [] : [key])),
+        ),
+      );
+
+      if (visibility.all) {
+        return refuse("restriction_required");
       }
 
       const decided = decidedColumns(

@@ -572,7 +572,7 @@ export function createImportHandlers({
         separator: start.separator,
         rows: start.rows.map(({ row, cells }) => ({
           row,
-          cells: hidden ? null : [...cells],
+          cells: hidden || start.withheld ? null : [...cells],
           count: cells.length,
         })),
       } satisfies FileStartAnswer);

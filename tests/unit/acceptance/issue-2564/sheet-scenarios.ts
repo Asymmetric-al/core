@@ -157,7 +157,27 @@ export function describeSheets(
           ],
         }),
       );
-      await matched(await choose(2));
+      const other = await choose(2);
+      s.answers.mayEdit = (key) => key !== "no_mail";
+
+      const preview = await s.queries.readFileStart(s.caller(), {
+        ...previewOf(other),
+        sheet: 2,
+      });
+
+      expect(preview).toMatchObject({
+        withheld: true,
+        rows: [
+          { row: 1, cells: ["", "", ""] },
+          { row: 2, cells: ["", "", ""] },
+        ],
+      });
+      const view = await s.queries.readImport(s.caller(), id);
+
+      expect(JSON.stringify(view)).not.toMatch(/Okoro|ben@example/u);
+
+      s.answers.mayEdit = () => true;
+      await matched(other);
 
       const back = await choose(1);
 

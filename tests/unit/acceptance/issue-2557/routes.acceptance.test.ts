@@ -43,7 +43,8 @@ import { recordedTelemetry, refusalBody } from "../issue-2545/harness";
 import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { answerRpc, REGISTRY } from "../issue-2552/harness";
 import { drain } from "../issue-2547/harness";
-import { FILE, MATCHES, stage, start, turnOn } from "./harness";
+import { PERSON } from "../issue-2560/harness";
+import { FILE, MATCHES, stage, start, toReview, turnOn } from "./harness";
 import type { Stage } from "./harness";
 import { memoryWorld } from "./memory-world";
 
@@ -268,6 +269,72 @@ describe("#2557 import routes", () => {
       planRevision: 1,
       expectedRevision: CHECKED_REVISION,
     });
+
+  it("applies a lost restriction to the preview, other separators and another header row", async () => {
+    s.offer(PERSON);
+
+    const { id } = await toReview(
+      s,
+      [
+        "First name,Last name,Email,Preference",
+        "Ana,Reyes,a@file,yes - legal",
+        "Bea,Fern,b@file,no",
+        "Cal,Reyes,c@file,yes",
+      ].join("\n"),
+      1,
+      [...MATCHES.slice(0, 3), { column: 4, field: "no_mail", chosen: true }],
+    );
+
+    const first = async (separator: string) => {
+      const request = await preview(id);
+
+      request.nextUrl.searchParams.set("separator", separator);
+
+      return await answered(readColumnsStart, request, fileStartAnswer);
+    };
+
+    expect(JSON.stringify(await first(","))).toContain("yes - legal");
+    s.answers.mayEdit = (key) => key !== "no_mail";
+
+    const current = await first(",");
+
+    expect.soft(JSON.stringify(current)).not.toMatch(/Preference|yes - legal/u);
+    expect
+      .soft(current.rows[1])
+      .toEqual({ row: 2, count: 4, cells: ["Ana", "Reyes", "a@file", ""] });
+    expect
+      .soft(JSON.stringify(await view(id)))
+      .not.toMatch(/Preference|yes - legal/u);
+
+    const alternate = await first(";");
+
+    expect.soft(alternate.rows[1]).toEqual({ row: 2, count: 1, cells: null });
+    hidden = true;
+    expect
+      .soft((await first(",")).rows[1])
+      .toEqual({ row: 2, count: 4, cells: null });
+    hidden = false;
+    const before = await view(id);
+
+    await answered(
+      sendHeaderRow,
+      post(`imports/${id}/header-row`, {
+        ...edit(before.revision),
+        headerRow: 2,
+        separator: ",",
+      }),
+      savedAnswer,
+    );
+
+    const changed = await view(id);
+
+    expect
+      .soft(JSON.stringify(changed))
+      .not.toMatch(/Ana|Reyes|a@file|yes - legal|Bea|Fern/u);
+    expect
+      .soft((await first(",")).rows[1])
+      .toEqual({ row: 2, count: 4, cells: null });
+  });
 
   it("#2567 keeps file presence for Prepare but shows the stored name only with a current Manage or Admin level", async () => {
     const { id } = await mapped();

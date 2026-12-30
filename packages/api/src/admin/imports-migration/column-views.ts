@@ -12,12 +12,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import { findingsOf } from "./column-rules";
-import {
-  hiddenColumns,
-  readAs,
-  restrictionFor,
-  restrictionKeys,
-} from "./column-use";
+import { readAs, restrictionFor, restrictionKeys } from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type {
   FoundImport,
@@ -144,10 +139,10 @@ const leftOutBecause = ({ refused, empty, reason }: ImportColumn) => {
 
 export const leftOutView = (
   { columns, confirmed }: ImportMapping,
-  seesFile: boolean,
+  visible: MappingView | undefined,
 ): readonly LeftOutView[] =>
   columns.flatMap((stored) => {
-    const { column, header, field } = stored;
+    const { column, field } = stored;
     const because = leftOutBecause(stored);
 
     return !confirmed || field !== null || because === undefined
@@ -155,7 +150,9 @@ export const leftOutView = (
       : [
           {
             column,
-            header: seesFile ? header : null,
+            header:
+              visible?.columns.find((item) => item.column === column)?.header ??
+              null,
             reason: LEFT_OUT_WORDS[because],
           },
         ];
@@ -235,11 +232,11 @@ export function mappingView(
   fields: readonly Pick<PeopleField, "key" | "kind">[],
   reader: Reader,
   locked: readonly Pick<PeopleField, "key">[],
+  hidden: ReadonlySet<number>,
 ): MappingView {
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
   const restrictions = restrictionKeys(fields);
   const unavailable = new Set(locked.map(({ key }) => key));
-  const hidden = hiddenColumns(columns, fields, unavailable);
 
   return {
     ...mapping,

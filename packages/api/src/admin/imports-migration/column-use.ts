@@ -4,7 +4,8 @@ import { isNo, isYes } from "./column-labels";
 import { templateKey } from "./column-matcher";
 import { PEOPLE_FIELD_KINDS } from "./import-owners";
 import type { PeopleField, PeopleFieldKind } from "./import-owners";
-import type { ImportColumn } from "./import-records";
+import type { FileRestrictions } from "./import-file-records";
+import type { ImportColumn, ImportMapping } from "./import-records";
 
 const ADDRESS_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
   "address",
@@ -124,6 +125,48 @@ export function hiddenColumns(
         : [];
     }),
   );
+}
+
+export function fileVisibility(
+  mapping: ImportMapping | null,
+  history: FileRestrictions,
+  fields: readonly UsedField[],
+  locked: ReadonlySet<string>,
+  separator = mapping?.separator ?? null,
+  sheet = mapping?.sheet?.ordinal ?? null,
+) {
+  const keys = restrictionKeys(fields);
+  const columns = mapping?.columns ?? [];
+  const hidden = new Set(hiddenColumns(columns, fields, locked));
+
+  let all =
+    hidden.size > 0 &&
+    (separator !== (mapping?.separator ?? null) ||
+      sheet !== (mapping?.sheet?.ordinal ?? null));
+
+  for (const prior of history) {
+    if (keys.has(prior.field) && !locked.has(prior.field)) {
+      continue;
+    }
+
+    if (
+      prior.separator !== separator ||
+      prior.sheet !== sheet ||
+      prior.headerRow !== mapping?.headerRow
+    ) {
+      all = true;
+    }
+
+    hidden.add(prior.column);
+  }
+
+  if (all) {
+    for (const { column } of columns) {
+      hidden.add(column);
+    }
+  }
+
+  return { all, hidden };
 }
 
 export const detailOf = ({ key, kind, partOf }: UsedField): string =>
