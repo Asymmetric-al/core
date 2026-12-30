@@ -19,6 +19,7 @@ import {
 } from "./harness";
 import type { Ids, Who } from "./harness";
 import { claimSql } from "../issue-2676/site-fixture";
+import { blockedOrSettled } from "../shared/postgres";
 import {
   createProviderSession,
   fixtureSessionId,
@@ -848,6 +849,95 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    const articleSchema = `
+      (select jsonb_agg(to_jsonb(c) order by c.oid) from pg_constraint c
+        where c.conrelid in ('public.publish_intents'::regclass, 'public.site_releases'::regclass)
+          and c.contype = 'c') as checks,
+      (select pg_get_functiondef(oid) from pg_proc
+        where pronamespace = 'tenant_guard'::regnamespace and proname = 'request_site_publish') as publish`;
+
+    it("yields the article rollback to a page publisher and succeeds on a quiet retry", async () => {
+      const site = await newSite("rollback contention");
+      const before = await db.query(`select ${articleSchema}`);
+      const checker = await pidOf(sessA);
+      const publisher = await pidOf(db);
+      const holder = await pidOf(sessB);
+      const gate = `pg_catalog.pg_advisory_xact_lock(1353, ${holder})`;
+      const commit = articleRollback.indexOf("COMMIT;");
+      expect(commit).toBeGreaterThan(0);
+
+      const exchange = articleRollback
+        .slice(0, commit)
+        .replace(/\bEND\s+\$check\$;/i, `PERFORM ${gate}; $&`);
+
+      await race([sessB, sessA], async () => {
+        await sessB.query(`begin; select ${gate}`);
+
+        const rollback = sessA
+          .query(exchange)
+          .then(() => null)
+          .catch(pgError);
+
+        await expect(
+          blockedOrSettled(sessB, rollback, checker, holder),
+        ).resolves.toBe(true);
+
+        const publication = publish({ site, page: { slug: "news" } });
+
+        await expect(
+          blockedOrSettled(sessB, publication, publisher, checker),
+        ).resolves.toBe(true);
+
+        const locks = await sessB.query(
+          `select mode, granted from pg_locks where pid = $1 and
+             ((relation = 'public.site_releases'::regclass and mode = 'AccessShareLock')
+             or (relation = 'public.publish_intents'::regclass and mode = 'RowExclusiveLock'))
+           order by granted desc`,
+          [publisher],
+        );
+
+        expect(locks.rows).toEqual([
+          { mode: "AccessShareLock", granted: true },
+          { mode: "RowExclusiveLock", granted: false },
+        ]);
+        await sessB.query("rollback");
+        const refusal = await rollback;
+        await sessA.query("rollback");
+        const { result } = await publication;
+        expect(result.ok, result.message).toBe(true);
+        expect(refusal?.code).toBe("55P03");
+        expect(refusal?.message).toContain("could not obtain lock");
+      });
+
+      await expect(db.query(`select ${articleSchema}`)).resolves.toMatchObject({
+        rows: before.rows,
+      });
+
+      await db.query(articleRollback);
+
+      try {
+        const restored = await db.query(
+          `select conname from pg_constraint where convalidated and
+             conrelid in ('public.publish_intents'::regclass, 'public.site_releases'::regclass)
+             and conname like '%_subject_%_check' order by conname`,
+        );
+
+        expect(restored.rows).toEqual([
+          { conname: "publish_intents_subject_kind_check" },
+          { conname: "publish_intents_subject_ref_check" },
+          { conname: "site_releases_subject_kind_check" },
+          { conname: "site_releases_subject_ref_check" },
+        ]);
+      } finally {
+        for (const file of [
+          "20270357480340_al1353_articles.sql",
+          "20270357480360_al1353_validate_article_checks.sql",
+        ]) {
+          await db.query(readFileSync(`supabase/migrations/${file}`, "utf-8"));
+        }
+      }
+    });
+
     it("refuses the article rollback without changing history, checks or the publish function", async () => {
       const site = await newSite("article rollback");
       await published({
@@ -866,12 +956,7 @@ describe.skipIf(!ADMIN_URL)(
         readRows(
           (
             await db.query(
-              `select to_jsonb(i) as intent, to_jsonb(r) as release,
-            (select jsonb_agg(to_jsonb(c) order by c.oid) from pg_constraint c
-              where c.conrelid in ('public.publish_intents'::regclass, 'public.site_releases'::regclass)
-                and c.contype = 'c') as checks,
-            (select pg_get_functiondef(oid) from pg_proc
-              where pronamespace = 'tenant_guard'::regnamespace and proname = 'request_site_publish') as publish
+              `select to_jsonb(i) as intent, to_jsonb(r) as release, ${articleSchema}
            from public.site_releases r join public.publish_intents i on i.id = r.intent_id
            where r.site_id = $1`,
               [site],
