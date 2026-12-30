@@ -39,7 +39,10 @@ const RETRY_CLEAR =
   "We couldn’t confirm deletion. Keep this tab open. We’ll try again.";
 
 type Problem =
-  | { readonly kind: "conflict" }
+  | {
+      readonly kind: "conflict";
+      readonly receipt?: { revision: string; operationId: string };
+    }
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "not_offered" }
   | { readonly kind: "unreachable" };
@@ -139,6 +142,16 @@ const canSend = (writing: Writing | null): writing is Writing =>
   (writing.problem === null || writing.problem.kind === "unreachable") &&
   fits(writing.text);
 
+function afterSave(value: Writing, base: Writing["base"]): Writing {
+  return {
+    ...value,
+    base,
+    runSave: sharePendingSave(),
+    unansweredIds: [],
+    problem: null,
+  };
+}
+
 export function useCheckInDraft() {
   const retained = useRetainedDraft(writingResource);
 
@@ -204,6 +217,25 @@ export function useCheckInWriting(
   const tooMany = Math.max(length - CHECK_IN_MAX_CHARACTERS, 0);
   const storable = fits(text);
   const problem = writing?.problem ?? null;
+
+  const receipt = problem?.kind === "conflict" ? problem.receipt : null;
+
+  const confirmed =
+    !readFailed && receipt && checkInRevision(saved) === receipt.revision;
+
+  const { read, update, discard } = retained;
+
+  useEffect(() => {
+    if (!confirmed || !writing || read() !== writing) {
+      return;
+    }
+
+    if (writing.operationId === receipt.operationId) {
+      discard();
+    } else {
+      update(afterSave(writing, { revision: receipt.revision }));
+    }
+  }, [confirmed, discard, read, receipt, update, writing]);
 
   const closed =
     saved?.readOnly ||
@@ -346,10 +378,12 @@ export function useCheckInWriting(
       sent.canDispatch() &&
       !sent.metSessionEnd()
     ) {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: checkInEntry.queryKey }),
-        client.invalidateQueries({ queryKey: CHECK_IN_KEY }),
-      ]);
+      client
+        .invalidateQueries({ queryKey: checkInEntry.queryKey })
+        .catch(() => undefined);
+      client
+        .invalidateQueries({ queryKey: CHECK_IN_KEY })
+        .catch(() => undefined);
     }
 
     if (
@@ -373,7 +407,20 @@ export function useCheckInWriting(
       const pending = retained.read();
 
       if (pending) {
-        retained.update({ ...pending, problem: { kind: "conflict" } });
+        const revision =
+          outcome.kind === "saved" && query.status === "error"
+            ? checkInRevision(outcome)
+            : null;
+
+        retained.update({
+          ...pending,
+          problem: {
+            kind: "conflict",
+            receipt: revision
+              ? { revision, operationId: command.operationId }
+              : undefined,
+          },
+        });
       }
 
       return "stop";
@@ -393,16 +440,16 @@ export function useCheckInWriting(
           ? { ...answer, readOnly: true }
           : answer,
       );
+    } else if (refreshDraft && query?.status === "pending") {
+      client
+        .refetchQueries({ queryKey: CHECK_IN_KEY, type: "active" })
+        .catch(() => undefined);
     }
 
     if (outcome.kind === "saved") {
-      const current = retained.finishSave(sent, true, (value) => ({
-        ...value,
-        base: baseFor(outcome),
-        runSave: sharePendingSave(),
-        unansweredIds: [],
-        problem: null,
-      }));
+      const current = retained.finishSave(sent, true, (value) =>
+        afterSave(value, baseFor(outcome)),
+      );
 
       if (current) {
         say.status(
@@ -619,7 +666,7 @@ export function useCheckInWriting(
 
     if (problem?.kind === "conflict" && readFailed) {
       return {
-        kind: text === "" ? "unconfirmed" : "not_saved",
+        kind: text === "" || receipt ? "unconfirmed" : "not_saved",
         reason: "The saved check-in is unavailable. Keep this tab open.",
         canTryAgain: false,
       };
@@ -687,7 +734,7 @@ export function useCheckInWriting(
     discard: retained.discard,
     isSaving: retained.isSaving,
     status: statusOf(),
-    conflict: problem?.kind === "conflict" && !readFailed,
+    conflict: problem?.kind === "conflict" && !readFailed && !confirmed,
     write,
     startComposing: () => {
       composing.current = true;
