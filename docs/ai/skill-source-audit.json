@@ -2656,8 +2656,8 @@
       "sourcePath": "docs/ai/skills/delete-comment/SKILL.md",
       "rawSkillHash": null,
       "lockHash": null,
-      "entrypointHash": "5173242aa2b7e22aaa799e37b5a43d3916e84ef8073f812bb398ff9abef2bfb9",
-      "treeHash": "fa0f046e45506352d862e6c2dcb348ed24bc0eee4c18699bb34a6a58b2caecc2",
+      "entrypointHash": "71a05b70c19248bdef449c9784123e8db4daa1baa8ab558cf3e1c202e9a1b018",
+      "treeHash": "8dfa7c7ca5e0e9b7ad39c758d7f4a11219aa4a254d14a97fc155478adeea546c",
       "license": {
         "identifier": null,
         "status": "not-established-in-this-review",

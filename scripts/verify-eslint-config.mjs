@@ -10,7 +10,7 @@ import { validateSuppressions } from "../tooling/eslint-config/lint.mjs";
 import {
   ESLINT_DIRECTIVE,
   eslintDirectiveIsRead,
-} from "../tooling/eslint-config/no-comments.mjs";
+} from "../tooling/eslint-config/comment-classification.mjs";
 import { usesQuery } from "./lib/eslint-policy.mjs";
 import { invalidOxlintDirectives } from "./lib/oxlint-directives.mjs";
 import { parseSource } from "./lib/source-comments.mjs";
