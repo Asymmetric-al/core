@@ -18,6 +18,15 @@ BEGIN
 END;
 $check$;
 
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+ RETURNS integer
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  SELECT 14;
+$function$;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 

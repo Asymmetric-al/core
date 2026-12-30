@@ -29,6 +29,16 @@ BEGIN
 END;
 $check$;
 
+-- Keep staging while a review is open. Reset the sweep to reporting until the rule is reviewed.
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+ RETURNS integer
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  SELECT 15;
+$function$;
+
 CREATE FUNCTION private.ordered_held_review_rows(p_rows integer[])
  RETURNS boolean
  LANGUAGE sql

@@ -1,0 +1,17 @@
+{
+  "reasons": [
+    "AL-2579 gives tenant_guard two private helpers for row order and the reversal date. Four helpers identify work in progress, saved rows and results. Four more check the review and row locks, store the decision or release the row. These postgres-owned functions run with the caller's rights. The command holds the tenant context and the worker uses the stored dispatch and lease."
+  ],
+  "entries": [
+    "private.import_reversal_deadline(timestamp with time zone) EXECUTE",
+    "private.ordered_held_review_rows(integer[]) EXECUTE",
+    "tenant_guard.held_review_row(public.imports_migration_held_rows,jsonb,text[],jsonb) EXECUTE",
+    "tenant_guard.held_review_saved(public.imports_migration_held_reviews) EXECUTE",
+    "tenant_guard.hold_held_review(uuid,uuid,bigint,boolean,boolean) EXECUTE",
+    "tenant_guard.hold_held_row_write(uuid,uuid,bigint,uuid,integer,uuid,integer) EXECUTE",
+    "tenant_guard.import_with_open_review(uuid) EXECUTE",
+    "tenant_guard.import_wrote(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.release_held_review(public.imports_migration_imports,uuid,text,integer) EXECUTE",
+    "tenant_guard.store_held_review(public.imports_migration_imports,public.imports_migration_held_rows,jsonb) EXECUTE"
+  ]
+}

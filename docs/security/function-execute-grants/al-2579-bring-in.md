@@ -6,6 +6,7 @@
 | `private.guard_imports_migration_held_row()`                                                                            | INVOKER  | `postgres` (owner)                      |
 | `private.guard_imports_migration_import()`                                                                              | INVOKER  | `postgres` (owner)                      |
 | `private.import_reversal_deadline(timestamp with time zone)`                                                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.imports_deletion_rule_version()`                                                                               | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.ordered_held_review_rows(integer[])`                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `public.bring_in_held_import_row(uuid, uuid, uuid, uuid, integer, jsonb, boolean)`                                      | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.give_up_held_review(uuid, uuid, bigint)`                                                                        | INVOKER  | `postgres` (owner), `service_role`      |
