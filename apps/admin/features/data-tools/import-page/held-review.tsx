@@ -166,10 +166,23 @@ const CARDS = {
 const keyOf = ({ id, hidden, plan }: ImportAnswer) =>
   [...importKey(id, hidden), "held", plan?.revision ?? 0] as const;
 
-const allRows = ({ pages }: HeldPages) => ({
-  rows: pages.flatMap(({ rows }) => rows),
-  valuesHidden: pages.some(({ valuesHidden }) => valuesHidden),
-});
+const hiddenIn = ({ pages }: HeldPages) =>
+  pages.find(({ valuesHidden }) => valuesHidden);
+
+const allRows = (known: HeldPages) => {
+  const valuesHidden = hiddenIn(known) !== undefined;
+
+  return {
+    rows: valuesHidden ? NO_ROWS : known.pages.flatMap(({ rows }) => rows),
+    valuesHidden,
+  };
+};
+
+const onlyHidden = (known: HeldPages | undefined): HeldPages | undefined => {
+  const page = known && known.pages.length > 1 ? hiddenIn(known) : undefined;
+
+  return page && { pages: [page], pageParams: [0] };
+};
 
 const without = (row: number) => (known: HeldPages | undefined) =>
   known && {
@@ -224,11 +237,19 @@ function useHeldRows(
     }
   }, [client, isGone, view]);
 
+  const valuesHidden = shown?.valuesHidden === true;
+
+  useLayoutEffect(() => {
+    if (valuesHidden) {
+      client.setQueryData<HeldPages>(keyOf(view), onlyHidden);
+    }
+  }, [client, valuesHidden, view]);
+
   return {
     pages,
     rows: shown?.rows ?? NO_ROWS,
-    hasMore: shown !== undefined && pages.hasNextPage,
-    valuesHidden: shown?.valuesHidden === true,
+    hasMore: shown !== undefined && !valuesHidden && pages.hasNextPage,
+    valuesHidden,
     failed: isOpen && (isError || errorUpdatedAt > dataUpdatedAt),
   };
 }

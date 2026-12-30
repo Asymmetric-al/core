@@ -621,6 +621,43 @@ describe("#2579 the held rows a person can review", () => {
     expect(document.activeElement).toBe(button("Show more rows"));
   });
 
+  it("leave the page and the memory when a later page comes back with values hidden, and are read from the start afterwards", async () => {
+    inPagesOf(2, [3, 4, 6, 7, 9]);
+    await openReview(server);
+    await press(button("Show more rows"));
+    expect(leaveOutButtons()).toHaveLength(4);
+
+    server.on("GET held-rows", () =>
+      answer(listOf([], { valuesHidden: true })),
+    );
+    await press(button("Show more rows"));
+
+    expect(screen.getAllByText(HELD_REVIEW_WORDS.hidden)).toHaveLength(1);
+    expect(leaveOutButtons()).toEqual([]);
+    expect(screen.queryByText(HELD_REVIEW_WORDS.note)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show more rows" })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/Person|Asym \d|File \d/);
+    expect(remembered()).not.toMatch(/Person|Asym \d|File \d/);
+    expect(document.activeElement).toBe(heading());
+
+    inPagesOf(2, [3, 4, 6]);
+    const before = server.askedFor("GET held-rows").length;
+    await readAgain();
+
+    expect(
+      server
+        .askedFor("GET held-rows")
+        .slice(before)
+        .map(({ query }) => query.afterRow),
+    ).toEqual(["0"]);
+    expect(screen.queryByText(HELD_REVIEW_WORDS.hidden)).toBeNull();
+    expect(leaveOutButtons()).toEqual([
+      button("Leave out row 3"),
+      button("Leave out row 4"),
+    ]);
+    expect(button("Show more rows")).toBeDefined();
+  });
+
   it("give the focus back to nobody who has gone on", async () => {
     const { takeOut } = holding(server, held(5), held(9));
     const waiting = Promise.withResolvers<Response>();
