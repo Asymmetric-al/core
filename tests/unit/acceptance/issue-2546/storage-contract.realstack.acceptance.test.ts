@@ -52,8 +52,8 @@ const LIST_OUTCOMES = "20270357366526_al2568_imports_list_outcomes.sql";
 const IMPORT_FILES = "20270357366599_al2558_import_files.sql";
 const CONFIRM = "20270357366638_al2571_confirm_what_was_seen.sql";
 const ONE_HEAVY_JOB = "20270357366639_al2571_one_heavy_job.sql";
-const COLUMNS_STEP = "20270357366657_al2560_columns_step.sql";
-const EVERY_END = "20270357366658_al2576_every_end.sql";
+const COLUMNS_STEP = "20270357366662_al2560_columns_step.sql";
+const EVERY_END = "20270357366663_al2576_every_end.sql";
 
 const CHECK_OF_NOW = {
   checking_revision: "1",
@@ -70,8 +70,8 @@ const PLAN_OF_ONE = {
   needs_fixing_count: "0",
 } as const;
 
-const PLAN_EDITS = "20270357366660_al2567_plan_edits.sql";
-const XLSX_FILES = "20270357366659_al2564_xlsx_files.sql";
+const PLAN_EDITS = "20270357366665_al2567_plan_edits.sql";
+const XLSX_FILES = "20270357366664_al2564_xlsx_files.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
