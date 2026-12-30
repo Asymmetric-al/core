@@ -77,7 +77,7 @@ function extractTransactionBody(filePath: string) {
 }
 
 const LATER_SUPPORT_MIGRATIONS = [
-  "20270357366665_al3339_support_move_source.sql",
+  "20270357366671_al3339_support_move_source.sql",
 ];
 
 async function rollBackLaterSupport(db: Client) {
