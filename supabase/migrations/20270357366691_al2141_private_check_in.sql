@@ -287,6 +287,7 @@ DECLARE
   v_outcome TEXT;
   v_reserving BOOLEAN;
   v_replay BOOLEAN;
+  v_writing_closed BOOLEAN;
   v_expired_id UUID;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
@@ -309,6 +310,7 @@ BEGIN
     )
   );
   v_days := private.share_lock_check_in_draft_period();
+  v_writing_closed := v_days IS NULL;
 
   -- The expiry job takes the row lock too. Decide freshness after every wait.
   SELECT draft.*
@@ -333,7 +335,7 @@ BEGIN
   -- An exact retry can recover the last acknowledgement even after disable.
   IF v_replay THEN
     v_days := v_draft.operation_days;
-  ELSIF v_days IS NULL THEN
+  ELSIF v_writing_closed THEN
     IF v_reserving OR v_draft.revision IS NULL OR p_body <> '' OR v_draft.body = '' THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
     END IF;
@@ -376,52 +378,67 @@ BEGIN
      ) THEN
     v_outcome := 'conflict';
   ELSIF v_draft.revision = p_expected_revision THEN
-    -- The writer lock serializes rotation. Drain two expired IDs per new
-    -- receipt. Also reclaim this exact key if reused after expiry or after
-    -- a fresh reservation started a different draft before the job ran.
-    FOR v_expired_id IN
-       (SELECT due.operation_id FROM private.check_in_draft_operations AS due
-         WHERE due.tenant_id = v_ctx.tenant_id
-           AND due.user_id = v_ctx.actor_id
-           AND due.expires_at <= v_now
-         ORDER BY due.expires_at
-         LIMIT 2)
-       UNION ALL
-       SELECT old.operation_id FROM private.check_in_draft_operations AS old
-        WHERE old.user_id = v_ctx.actor_id
-          AND old.tenant_id = v_ctx.tenant_id
-          AND old.operation_id = v_draft.operation_id
-          AND (old.draft_id <> v_draft.draft_id OR old.expires_at <= v_now)
-    LOOP
-      DELETE FROM private.check_in_draft_operations AS receipt
-       WHERE receipt.user_id = v_ctx.actor_id
-         AND receipt.tenant_id = v_ctx.tenant_id
-         AND receipt.operation_id = v_expired_id;
-    END LOOP;
+    -- Roll back receipt rotation too if the draft expires during the wait.
+    BEGIN
+      -- The writer lock serializes rotation. Drain two expired IDs per new
+      -- receipt. Also reclaim this exact key if reused after expiry or after
+      -- a fresh reservation started a different draft before the job ran.
+      FOR v_expired_id IN
+         (SELECT due.operation_id FROM private.check_in_draft_operations AS due
+           WHERE due.tenant_id = v_ctx.tenant_id
+             AND due.user_id = v_ctx.actor_id
+             AND due.expires_at <= v_now
+           ORDER BY due.expires_at
+           LIMIT 2)
+         UNION ALL
+         SELECT old.operation_id FROM private.check_in_draft_operations AS old
+          WHERE old.user_id = v_ctx.actor_id
+            AND old.tenant_id = v_ctx.tenant_id
+            AND old.operation_id = v_draft.operation_id
+            AND (old.draft_id <> v_draft.draft_id OR old.expires_at <= v_now)
+      LOOP
+        DELETE FROM private.check_in_draft_operations AS receipt
+         WHERE receipt.user_id = v_ctx.actor_id
+           AND receipt.tenant_id = v_ctx.tenant_id
+           AND receipt.operation_id = v_expired_id;
+      END LOOP;
 
-    INSERT INTO private.check_in_draft_operations
-      (tenant_id, user_id, operation_id, draft_id, expires_at)
-    VALUES
-      (v_ctx.tenant_id, v_ctx.actor_id, v_draft.operation_id, v_draft.draft_id, v_draft.kept_until);
+      INSERT INTO private.check_in_draft_operations
+        (tenant_id, user_id, operation_id, draft_id, expires_at)
+      VALUES
+        (v_ctx.tenant_id, v_ctx.actor_id, v_draft.operation_id, v_draft.draft_id, v_draft.kept_until);
 
-    -- Only changed, nonempty writing earns a new lifetime.
-    IF p_body <> '' AND p_body <> v_draft.body THEN
-      v_draft.saved_at := v_now;
-      v_draft.kept_until := v_now + pg_catalog.make_interval(hours => 24 * v_days);
-    END IF;
+      -- Receipt deletion and insertion can wait. Date the change now and
+      -- enforce the original deadline on the locked row at the update.
+      v_now := pg_catalog.clock_timestamp();
+      IF p_body <> '' AND p_body <> v_draft.body THEN
+        v_draft.saved_at := v_now;
+        v_draft.kept_until := v_now + pg_catalog.make_interval(hours => 24 * v_days);
+      END IF;
 
-    UPDATE private.check_in_drafts AS draft
-       SET body = p_body,
-           revision = pg_catalog.gen_random_uuid(),
-           operation_id = p_operation_id,
-           expected_revision = p_expected_revision,
-           operation_days = v_days,
-           saved_at = v_draft.saved_at,
-           kept_until = v_draft.kept_until
-     WHERE draft.tenant_id = v_ctx.tenant_id
-       AND draft.user_id = v_ctx.actor_id
-    RETURNING draft.* INTO STRICT v_draft;
-    v_outcome := 'saved';
+      UPDATE private.check_in_drafts AS draft
+         SET body = p_body,
+             revision = pg_catalog.gen_random_uuid(),
+             operation_id = p_operation_id,
+             expected_revision = p_expected_revision,
+             operation_days = v_days,
+             saved_at = v_draft.saved_at,
+             kept_until = v_draft.kept_until
+       WHERE draft.tenant_id = v_ctx.tenant_id
+         AND draft.user_id = v_ctx.actor_id
+         AND draft.kept_until > pg_catalog.clock_timestamp()
+      RETURNING draft.* INTO v_draft;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'Check-in expired' USING ERRCODE = 'CI001';
+      END IF;
+      v_outcome := 'saved';
+    EXCEPTION WHEN SQLSTATE 'CI001' THEN
+      IF v_writing_closed THEN
+        RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
+      END IF;
+      v_draft := NULL;
+      v_outcome := 'conflict';
+    END;
   ELSE
     v_outcome := 'conflict';
   END IF;

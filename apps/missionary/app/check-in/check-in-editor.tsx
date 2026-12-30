@@ -26,12 +26,11 @@ import type { CheckInStatus } from "./use-check-in-writing";
 import type { CheckInDraft, OfferedCheckIn } from "@asym/api/check-in/answer";
 
 function useWhen() {
-  const { formatDate, formatDateTime } = useLocaleFormat();
+  const { formatDateTime } = useLocaleFormat();
 
   return {
     moment: (value: string) =>
       formatDateTime(value, { dateStyle: "medium", timeStyle: "short" }),
-    day: (value: string) => formatDate(value, { dateStyle: "long" }),
   };
 }
 
@@ -65,7 +64,8 @@ function SaveStatus({ id, status }: { id: string; status: CheckInStatus }) {
         <span>
           <strong className="font-medium text-foreground">Draft saved</strong>{" "}
           {when.moment(status.draft.savedAt)}. If you don’t change it again,
-          it’s deleted on {when.day(status.draft.keptUntil)}.
+          your access ends on {when.moment(status.draft.keptUntil)}. Core
+          deletes it during a later cleanup.
         </span>
       </p>
     );

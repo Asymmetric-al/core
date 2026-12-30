@@ -203,14 +203,22 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     await expect(field(page)).toBeVisible();
     await expect(said(page, "Nothing is saved.")).toBeVisible();
     await expect(
-      said(page, "Core deletes a check-in 90 days after you last change it."),
+      said(
+        page,
+        "You lose access to your check-in 90 days after you last change it. Core deletes it during a later cleanup.",
+      ),
     ).toBeVisible();
     await look(page, "2-empty");
 
     await field(page).focus();
     await page.keyboard.type(FIRST);
     await expect(said(page, "Saving…")).toBeVisible();
-    await expect(said(page, /^Draft saved/)).toBeVisible();
+    await expect(
+      said(
+        page,
+        /^Draft saved.*your access ends on.*Core deletes it during a later cleanup/,
+      ),
+    ).toBeVisible();
     await page.reload();
     await expect(field(page)).toHaveValue(FIRST);
     await look(page, "3-saved");

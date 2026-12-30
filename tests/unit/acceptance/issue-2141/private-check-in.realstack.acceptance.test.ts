@@ -1990,6 +1990,118 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("dates a live edit after a receipt wait and replays exactly that save (AC28-Q15-03)", async () => {
+      await withWriters(async (one, two, writer) => {
+        await one.query("BEGIN");
+        const original = await first(one, writer, "First");
+        await role(one, null);
+        await one.query(
+          `update ${OPERATIONS} set expires_at = now() - interval '1 day' where user_id = $1`,
+          [writer.user],
+        );
+        await one.query("COMMIT");
+        await one.query("BEGIN");
+        await role(one, "service_role");
+        expect((await one.query(DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
+        await two.query("BEGIN");
+        const pid = await pidOf(two);
+        const operation = randomUUID();
+
+        const write = () =>
+          save(two, writer, "Later", original.revision, operation);
+
+        const waiting = write();
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+
+        const release = await one.query<{ at: string }>(
+          "select clock_timestamp()::text as at",
+        );
+
+        await one.query("COMMIT");
+        const saved = await waiting;
+        expect(saved.outcome).toBe("saved");
+        await expect(write()).resolves.toEqual(saved);
+        await two.query("COMMIT");
+
+        const actual = await db.query(
+          `select saved_at >= $2 as after_wait, kept_until - saved_at = interval '90 days' as full_period
+             from ${TABLE} where user_id = $1`,
+          [writer.user, release.rows[0]?.at],
+        );
+
+        expect(actual.rows).toEqual([{ after_wait: true, full_period: true }]);
+      });
+    });
+
+    it.each([
+      { action: "an edit", body: "Later", days: DAYS },
+      { action: "an unchanged save", body: "First", days: DAYS },
+      { action: "a clear after withdrawal", body: "", days: null },
+    ])(
+      "refuses $action that waits on receipt cleanup past expiry (AC28-Q15-03)",
+      async ({ body, days }) => {
+        await withWriters(async (one, two, writer) => {
+          await one.query("BEGIN");
+          const original = await first(one, writer, "First");
+          await age(one, writer, "91 days");
+          await setPeriod(one, days);
+          await one.query(
+            `update ${TABLE}
+                set kept_until = statement_timestamp() + interval '2 seconds',
+                    saved_at = statement_timestamp() + interval '2 seconds' - interval '90 days'
+              where user_id = $1`,
+            [writer.user],
+          );
+          const before = await stored(one, writer);
+          await one.query("COMMIT");
+
+          await one.query("BEGIN");
+          await role(one, "service_role");
+          expect((await one.query(DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
+          await two.query("BEGIN");
+          const pid = await pidOf(two);
+          const operation = randomUUID();
+
+          const write = () =>
+            save(two, writer, body, original.revision, operation);
+
+          const waiting = write();
+          await expect(blockedBy(db, pid)).resolves.toBe(true);
+          await db.query(
+            `select pg_sleep_until(kept_until) from ${TABLE} where user_id = $1`,
+            [writer.user],
+          );
+          await one.query("COMMIT");
+
+          const refused =
+            days === null
+              ? { outcome: "not_offered" }
+              : { outcome: "conflict", days, draft: null, operation_id: null };
+
+          await expect(waiting).resolves.toEqual(refused);
+          await expect(write()).resolves.toEqual(refused);
+          await two.query("COMMIT");
+          await expect(stored(db, writer)).resolves.toEqual(before);
+
+          const receipts = await db.query(
+            `select operation_id from ${OPERATIONS} where user_id = $1`,
+            [writer.user],
+          );
+
+          expect(receipts.rows).toEqual([]);
+
+          await one.query("BEGIN");
+          await role(one, "service_role");
+          expect((await one.query(DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
+          await one.query("COMMIT");
+          await inTx(two, async () => {
+            await expect(write()).resolves.toEqual(refused);
+            await expect(rows(two, writer.tenant)).resolves.toEqual([]);
+          });
+        });
+      },
+    );
+
     it("refuses a lost reply when the writer's assignment is revoked before the retry", async () => {
       await withWriters(async (one, two, writer) => {
         await one.query("BEGIN");

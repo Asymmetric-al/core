@@ -410,7 +410,8 @@ describe("AL-2141: a missionary's private check-in", () => {
     await says(/Saving…/);
     await act(async () => saved.resolve(null));
     await says(/Draft saved Dec 27, 2026/);
-    await says(/it’s deleted on March 27, 2027/);
+    await says(/your access ends on Mar 27, 2027.*\d:\d\d/);
+    await says(/Core deletes it during a later cleanup/);
     expect(field().value).toBe("Tired.\nBut glad.");
     await wait(20_000);
     expect(server.saves).toHaveLength(2);
@@ -1647,8 +1648,9 @@ describe("AL-2141: a missionary's private check-in", () => {
         /Leave out medical and counseling matters/,
         /Core doesn’t check your text for these/,
         new RegExp(
-          `Core deletes a check-in ${spoken} after you last change it`,
+          `You lose access to your check-in ${spoken} after you last change it`,
         ),
+        /Core deletes it during a later cleanup/,
       ]) {
         expect(guidance.textContent).toMatch(text);
       }

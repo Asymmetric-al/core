@@ -44,8 +44,9 @@ function BeforeYouWrite({ keptDays }: { keptDays: number | null }) {
         </li>
         {keptDays === null ? null : (
           <li>
-            Core deletes a check-in {keptDays} {keptDays === 1 ? "day" : "days"}{" "}
-            after you last change it.
+            You lose access to your check-in {keptDays}{" "}
+            {keptDays === 1 ? "day" : "days"} after you last change it. Core
+            deletes it during a later cleanup.
           </li>
         )}
         <li>
