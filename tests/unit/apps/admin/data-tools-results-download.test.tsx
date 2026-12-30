@@ -142,6 +142,14 @@ describe("downloads on the results of an import", () => {
       server.on("POST download-results", () => new Response("file"));
     });
 
+    it("promises the results a person can export and nothing about each row", async () => {
+      await opened(offered());
+
+      expect(
+        screen.getByText("The file lists the results you can export."),
+      ).toBeDefined();
+    });
+
     it("gives all results or one list, for Excel first and as CSV", async () => {
       await opened(offered());
 

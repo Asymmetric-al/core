@@ -969,7 +969,7 @@ export const OUTCOME_TITLES = {
 
 export const RESULTS_DOWNLOAD_WORDS = {
   title: "Download the results",
-  about: "The file says what happened to each row and names the person.",
+  about: "The file lists the results you can export.",
   which: "Which results?",
   all: "All results",
   excel: "Download for Excel",
