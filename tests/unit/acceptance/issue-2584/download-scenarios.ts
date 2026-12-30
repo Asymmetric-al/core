@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { EXPECTED_PROJECT_IDS } from "../../../../packages/api/src/domains/expected-project-ids";
+import { isCoreName } from "../../../../packages/auth/core-names";
+import { parseTenantAddress } from "../../../../packages/auth/tenant-address";
 import { deliver } from "../issue-2547/harness";
 import { collectUntilFailure, inspect } from "../issue-2550/harness";
 import { readImport, saved, stage, turnOn } from "../issue-2557/harness";
@@ -477,6 +480,61 @@ export function describeResultsDownload(
         expect(file[1]?.[4]).toBe(linkTo(addedIn(first, 2)));
         expect(file[1]?.[4]).toContain(`/${world.A}~finance/`);
         await expectRefused(first, "access_refused", { caller });
+      });
+
+      it.each([
+        "https://admin.asymmetric.al",
+        "https://imports-preview.vercel.app",
+      ])(
+        "uses the shared admin address %s without inventing a staff role",
+        async (origin) => {
+          const id = await two();
+          vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+          vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+          vi.stubEnv("NEXT_PUBLIC_APP_URL", origin);
+          vi.stubEnv("VERCEL", "1");
+          vi.stubEnv("VERCEL_PROJECT_ID", EXPECTED_PROJECT_IDS.admin);
+          vi.stubEnv("VERCEL_URL", "imports-preview.vercel.app");
+
+          const how = { exporter: { staffRole: null } };
+          const path = `/crm/people/${addedIn(id, 2)}`;
+
+          for (const file of [
+            await results.csv(s, id, how),
+            await results.sheet(s, id, how),
+          ]) {
+            const link = new URL(file[1]?.[4] ?? "");
+
+            expect(link.origin).toBe(origin);
+            expect(isCoreName(link.hostname)).toBe(true);
+            expect(link.pathname).toBe(`/admin/${world.A}${path}`);
+            expect(
+              parseTenantAddress(link.pathname.slice("/admin".length)),
+            ).toMatchObject({
+              tenantId: world.A,
+              subRole: null,
+              innerPathname: path,
+            });
+          }
+        },
+      );
+
+      it("leaves out the link column on a ministry's own name", async () => {
+        const id = await two();
+        vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+        vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+        vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://mission.example.org");
+
+        for (const file of [
+          await results.csv(s, id),
+          await results.sheet(s, id),
+        ]) {
+          expect(file).toEqual([
+            HEADER.slice(0, 4),
+            ["2", "Added", "", "Ana"],
+            ["3", "Added", "", "Bea"],
+          ]);
+        }
       });
 
       it("are empty for a person whose link is hidden", async () => {
