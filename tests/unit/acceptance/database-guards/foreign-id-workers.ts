@@ -241,6 +241,13 @@ export const CROSS_ORGANIZATION_BY_DESIGN = new Map<
       whyCallerCannotChoose:
         "Takes only p_limit (integer), p_purpose (kind text), and p_source_kind (kind text); scans all organizations with no organization or row argument",
     },
+    "public.mail_frozen_due(integer, text, text, text, text[])": {
+      touches:
+        "Reads private.mail_frozen_messages, public.email_send_logs, and public.tenant_email_settings across all organizations and returns up to p_limit record and organization IDs",
+      whyCallerCannotChoose:
+        "Takes only p_limit (integer), p_purpose, p_source_kind, p_environment, and p_key_ids (process encryption key labels, not organization or record IDs); scans due frozen mail across all organizations in fair per-tenant turn order with no organization or row argument",
+      allowedUuidOrTenantArgs: ["p_key_ids"],
+    },
     "public.money_due_work(integer)": {
       touches:
         "Reads deferred public.stripe_connect_events, due and parked public.donation_saga_outbox operations (with private.posted_refund_reservations), unpaid line-based public.donations, auto-post work via public.auto_post_due_work, and active or disconnected public.payment_provider_accounts and public.payment_account_bindings (with private.ended_payment_cursors) across organizations; only create_payment operations and auto_post_due_work filter to active organizations",
@@ -822,6 +829,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "mail_delivery_settle_anchored.id": "receipt delivery",
     "mail_frozen_claim.id": "receipt delivery",
     "mail_frozen_settle.id": "receipt delivery",
+    "mail_frozen_settle_after.id": "receipt delivery",
     "mail_prepare_test_request.request_id": null,
     "mail_read_test_sender.membership_id": "staff membership",
     "mark_tenant_email_settings_inbound_proven.connection_verified_at":
@@ -855,6 +863,7 @@ const WORKER_NAMED_ROW = new Map<string, string | null>(
     "record_export_audit.membership_id": "staff membership",
     "record_import_duplicates.dispatch_request_id": "import chunk dispatch",
     "record_import_file_verdict.dispatch_request_id": "import file dispatch",
+    "record_import_lost_fields.dispatch_request_id": "import chunk dispatch",
     "record_import_outcomes.dispatch_request_id": "import chunk dispatch",
     "record_staff_proof.session_id": "staff session:id",
     "record_tenant_email_provider_facts.connection_verified_at":
@@ -1430,6 +1439,20 @@ const WORKER_JSON_ARGUMENTS = new Map<string, WorkerJsonArgument>(
         },
       ],
     },
+    "record_import_lost_fields.fields": {
+      namesNoRow: "Field keys whose rights ended during import",
+      value: [],
+    },
+    "record_import_lost_fields.outcomes": {
+      names: (organization) => [
+        {
+          row_number: 2,
+          outcome: "added",
+          reason_code: null,
+          added_record_id: idOf(organization, "public.donors", "party_id"),
+        },
+      ],
+    },
     "record_import_outcomes.outcomes": {
       names: (organization) => [
         {
@@ -1976,6 +1999,11 @@ function plainWorkerScalar(routine: Routine, parameter: Parameter) {
       "mail_delivery_repair_anchored.purpose": "receipt",
       "mail_frozen_settle.answer": "refused",
       "mail_frozen_settle.message_id": null,
+      "mail_frozen_settle_after.answer": "refused",
+      "mail_frozen_settle_after.call": "1",
+      "mail_frozen_settle_after.code": "provider_refused",
+      "mail_frozen_settle_after.message_id": null,
+      "mail_frozen_settle_after.retry_after_seconds": "60",
       "mark_tenant_email_settings_inbound_proven.outcome": "recovered",
       "missionary_follower_request_write.operation": "update",
       "missionary_follower_request_write.status": "approved",
@@ -3260,6 +3288,83 @@ const setupUnconfirmedRecipient: WorkerRoutineSetup = async (
   }
 };
 
+const setupMailFrozenSettleAfter: WorkerRoutineSetup = async (
+  db,
+  organizations,
+) => {
+  await db.query("SET LOCAL session_replication_role = replica");
+
+  for (const organization of [organizations.north, organizations.south]) {
+    const sendLogId = idOf(organization, "receipt delivery");
+
+    await db.query(
+      `UPDATE public.email_send_logs
+          SET status = 'submitting',
+              claimed_at = clock_timestamp() - interval '1 minute',
+              resend_message_id = NULL
+        WHERE id = $1`,
+      [sendLogId],
+    );
+    await db.query(
+      `INSERT INTO private.mail_frozen_messages (
+         id,
+         tenant_id,
+         send_log_id,
+         environment,
+         envelope_version,
+         artifact_version,
+         renderer_version,
+         request_sha256,
+         recipient_ref,
+         profile_ref,
+         connection_sha256,
+         credential_sha256,
+         key_id,
+         sealed,
+         calls,
+         answered,
+         unanswered,
+         created_at,
+         expires_at
+       )
+       VALUES (
+         gen_random_uuid(),
+         $1,
+         $2,
+         'test',
+         'env@1',
+         'art@1',
+         'ren@1',
+         repeat('a', 64),
+         'donor:1',
+         'profile:1',
+         repeat('b', 64),
+         repeat('c', 64),
+         'k1',
+         'v1:sweep',
+         1,
+         0,
+         0,
+         clock_timestamp(),
+         clock_timestamp() + interval '1 hour'
+       )
+       ON CONFLICT (tenant_id, send_log_id)
+       DO UPDATE SET
+         sealed = EXCLUDED.sealed,
+         purged_at = NULL,
+         calls = 1,
+         answered = 0,
+         unanswered = 0,
+         last_answer = NULL,
+         expires_at = EXCLUDED.expires_at,
+         retry_delay_ms = NULL`,
+      [organization.side.tenant, sendLogId],
+    );
+  }
+
+  await db.query("SET LOCAL session_replication_role = origin");
+};
+
 const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
   Object.entries({
     "public.advance_contribution_refund_attempt": async (
@@ -3378,6 +3483,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
     "public.issue_registration_link": setupUnconfirmedRecipient,
     "public.mail_delivery_repair": setupMailDeliveryRepair,
     "public.mail_delivery_repair_anchored": setupMailDeliveryRepair,
+    "public.mail_frozen_settle_after": setupMailFrozenSettleAfter,
     "public.open_login_confirmation": setupOpenLoginConfirmation,
     "public.prepare_media_upload_token": async (db) => {
       await db.query("UPDATE public.media_assets SET status = 'uploading'");
@@ -3428,6 +3534,7 @@ const WORKER_CALL_SETUP = new Map<string, WorkerRoutineSetup>(
       setupIssueAccountClaimAfterLink,
     "tenant_guard.login_confirmation": setupBeginLoginConfirmation,
     "tenant_guard.mail_delivery_repair_anchored": setupMailDeliveryRepair,
+    "tenant_guard.mail_frozen_settle_after": setupMailFrozenSettleAfter,
     "tenant_guard.record_mail_suppression_audit":
       setupRecordMailSuppressionAudit,
     "tenant_guard.reduce_deferred_dispute": setupReduceDeferredDispute,
