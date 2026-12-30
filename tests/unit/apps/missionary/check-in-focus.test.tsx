@@ -419,6 +419,46 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
     },
   );
 
+  it("forgets the deleted draft when writing closes before the clear reaches the server", async () => {
+    server.stored = written("Original", 1);
+    await openPage();
+    const delivery = Promise.withResolvers<null>();
+    server.before = () => delivery.promise;
+    write("");
+    await wait(3100);
+    expect(server.saves.map((save) => save.text)).toEqual([""]);
+    write("Only here");
+    server.offered = false;
+    await refresh();
+    expect(field().readOnly).toBe(true);
+    expect(field().value).toBe("Only here");
+    await act(async () => delivery.resolve(null));
+    expect(server.stored).toBeNull();
+    expect(field().value).toBe("Only here");
+    press("Discard my text");
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(screen.getByRole("main").textContent).not.toMatch(/Draft saved/);
+    await screen.findByText("Check-ins aren’t available");
+    expect(server.saves).toHaveLength(1);
+  });
+
+  it("keeps the other device’s later revision when a withdrawn writer discards a replacement", async () => {
+    const releaseClear = await startClear();
+    write("Only here");
+    server.stored = written("After deletion", 102);
+    server.emptyRevision = null;
+    server.offered = false;
+    await refresh();
+    expect(field().readOnly).toBe(true);
+    await releaseClear();
+    await wait(50);
+    expect(field().value).toBe("Only here");
+    press("Discard my text");
+    expect(field().value).toBe("After deletion");
+    expect(field().readOnly).toBe(true);
+    expect(server.saves).toHaveLength(1);
+  });
+
   it("does not reveal the pre-clear draft when withdrawal lets the writer discard a replacement during verification", async () => {
     const releaseClear = await startClear();
     write("Only here");

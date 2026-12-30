@@ -540,11 +540,13 @@ export function useCheckInWriting(
     submittedBases.set(sent.value.base, command.operationId);
     const outcome = await saveCheckIn(command);
 
+    const cleared = outcome.kind === "saved" && !outcome.draft;
+
     const canApply = () =>
       canConfirm() &&
       (outcome.kind === "ended" ||
         (retained.readDirty() &&
-          retained.read()?.problem?.kind !== "not_offered"));
+          (cleared || retained.read()?.problem?.kind !== "not_offered")));
 
     if (outcome.kind === "not_offered" && canConfirm()) {
       await withdrawDraft(canConfirm, { command, previous: before?.data });
@@ -591,7 +593,28 @@ export function useCheckInWriting(
     }
 
     const pending = retained.read();
-    const cleared = outcome.kind === "saved" && !outcome.draft;
+
+    if (cleared && pending?.problem?.kind === "not_offered") {
+      const cached = client.getQueryData<CheckInAnswer>(CHECK_IN_KEY);
+
+      if (
+        cached?.state === "offered" &&
+        cached.draft?.revision === command.expectedRevision
+      ) {
+        client.setQueryData<CheckInAnswer>(
+          CHECK_IN_KEY,
+          cached.readOnly ? { state: "not_offered" } : offered(outcome),
+        );
+      }
+
+      client
+        .invalidateQueries({ queryKey: checkInEntry.queryKey })
+        .catch(() => undefined);
+      retained.finishSave(sent, false);
+
+      return "stop";
+    }
+
     const alreadyBlank = cleared && pending?.text === "";
 
     const queued =
