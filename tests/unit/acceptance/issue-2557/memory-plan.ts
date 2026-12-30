@@ -806,6 +806,34 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
     return { outcome: "changed_elsewhere" };
   }
 
+  if (args.p_outcome === "awaiting_resume") {
+    const plan = plans.get(row.plan_revision);
+
+    if (!plan) {
+      return { outcome: "rows_no_longer_kept" };
+    }
+
+    const ids: string[] = [];
+
+    for (const staged of plan.rows.values()) {
+      if (!endedAs(reviewed, staged, args)) {
+        continue;
+      }
+
+      if (staged.decision === "use_match" || staged.decision === "add_as_new") {
+        if (!staged.fitted_record_ids) {
+          return { outcome: "changed_elsewhere" };
+        }
+
+        ids.push(...staged.fitted_record_ids);
+      } else if (staged.record_id !== null) {
+        ids.push(staged.record_id);
+      }
+    }
+
+    return { outcome: "found", tenant_id: row.tenant_id, match_ids: ids };
+  }
+
   const records = new Map<string, { [name: string]: Json; rows: number }>();
 
   for (const [number, staged] of plans.get(row.plan_revision)?.rows ?? []) {

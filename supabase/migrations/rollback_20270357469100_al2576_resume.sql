@@ -1646,7 +1646,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION tenant_guard.read_import_review_rows(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_group text, p_reason_code text, p_problem_code text, p_search text, p_outcome text, p_after_row integer, p_limit integer)
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_review_records(p_tenant_id uuid, p_membership_id uuid, p_actor_user_id uuid, p_import_id uuid, p_plan_revision integer, p_group text, p_outcome text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -1656,6 +1656,7 @@ DECLARE
   v_ctx tenant_guard.command_context;
   v_import public.imports_migration_imports%ROWTYPE;
   v_planned text[];
+  v_records jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_ctx.actor_id := p_actor_user_id;
@@ -1680,67 +1681,54 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 
+  IF v_import.confirmed_at IS NULL AND p_outcome IS NULL AND p_group IS DISTINCT FROM '*' THEN
+    SELECT coalesce(c.groups -> coalesce(p_group, '*'), '[]'::jsonb)
+      INTO v_records
+      FROM public.imports_migration_review_counts AS c
+     WHERE c.tenant_id = v_import.tenant_id AND c.environment = v_import.environment
+       AND c.import_id = v_import.id AND c.plan_revision = v_import.plan_revision
+       AND c.revision = v_import.revision
+       AND NOT EXISTS (
+         SELECT FROM public.imports_migration_staged_rows AS r
+          WHERE r.tenant_id = c.tenant_id AND r.environment = c.environment
+            AND r.import_id = c.import_id AND r.plan_revision = c.plan_revision
+            AND r.position > v_import.row_count);
+
+    IF v_records IS NOT NULL AND v_records <> 'null'::jsonb THEN
+      RETURN pg_catalog.jsonb_build_object(
+        'outcome', 'found', 'tenant_id', v_import.tenant_id, 'records', v_records);
+    END IF;
+  END IF;
+
   v_planned := CASE WHEN p_group IN ('fill_in', 'kept') THEN ARRAY['fill_in', 'kept'] ELSE ARRAY[p_group] END;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
-    'revision', v_import.revision,
-    'confirmed', v_import.confirmed_at IS NOT NULL,
-    'rows', (
-      SELECT coalesce(pg_catalog.jsonb_agg(
-               pg_catalog.jsonb_build_object(
-                 'row', page.row_number,
-                 'group', CASE page.outcome WHEN 'kept' THEN 'kept' ELSE page.planned END,
-                 'cells', page.visible_cells,
-                 'file_cells', CASE WHEN page.planned IN ('held','left_out') THEN
-                     coalesce(page.content -> 'file_cells', page.visible_cells)
-                     ELSE page.visible_cells END,
-                 'fixable', page.fixable_cells,
-                 'found_in', page.found_in,
-                 'excluded', page.content ? 'excluded',
-                 'problems', page.content -> 'problems',
-                 'reason_code', page.reason_code,
-                 'record_id', page.record_id,
-                 'multiple', coalesce(pg_catalog.cardinality(page.fitted_record_ids) > 1, false),
-                 'match_options', coalesce(page.content -> 'match_options', '[]'::jsonb),
-                 'matched_by', page.matched_by,
-                 'match_planned', page.match_planned,
-                 'changes', page.changes,
-                 'refused_choice', page.refused_choice,
-                 'refused_fields', page.refused_fields,
-                 'left_out_fields', CASE WHEN page.outcome IS NULL THEN page.left_out_fields ELSE page.outcome_left_out END,
-                 'address_from_service', coalesce((page.content ->> 'address_from_service')::boolean, false),
-                 'decision', page.decision,
-                 'decision_id', last.revision,
-                 'decided_by_viewer', last.actor_id = v_ctx.actor_id,
-                 'outcome_code', page.outcome_code,
-                 'household_rows', CASE WHEN page.household_key IS NULL THEN 0 ELSE (
-                                     SELECT pg_catalog.count(DISTINCT coalesce(
-                                              CASE WHEN h.planned <> 'new' THEN h.record_id::text END, h.row_number::text))
-                                       FROM public.imports_migration_staged_rows AS h
-                                      WHERE h.tenant_id = page.tenant_id
-                                        AND h.environment = page.environment
-                                        AND h.import_id = page.import_id
-                                        AND h.plan_revision = page.plan_revision
-                                        AND h.household_key = page.household_key
-                                        AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')) END)
-               ORDER BY page.row_number), '[]'::jsonb)
+    'records', (
+      SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+               'record_id', r.record_id,
+               'multiple', r.multiple,
+               'reason_code', r.reason_code,
+               'refused_choice', r.refused_choice,
+               'left_out_fields', r.left_out_fields,
+               'excluded', r.excluded,
+               'address_from_service', r.address_from_service,
+               'rows', r.found,
+               'last_row', r.last_row)), '[]'::jsonb)
         FROM (
-          -- The columns that hold the search term, so the caller can leave out
-          -- a row that only a column closed to the person matches.
-          SELECT s.*, o.outcome, o.reason_code AS outcome_code, o.left_out_fields AS outcome_left_out,
-                 CASE WHEN p_search IS NOT NULL THEN (
-                   SELECT pg_catalog.jsonb_agg(c.cell -> 'column')
-                     FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
-                    WHERE authz.search_matches(c.cell ->> 'value', term.plain, term.pattern)) END AS found_in
+          SELECT coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false) AS multiple,
+                 s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, s.content ? 'excluded' AS excluded, f.address_from_service,
+                 pg_catalog.count(*) AS found, pg_catalog.max(s.row_number) AS last_row
             FROM private.import_review_source AS s
-           CROSS JOIN (SELECT t.plain, t.pattern FROM authz.search_term(p_search) AS t OFFSET 0) AS term
             LEFT JOIN public.imports_migration_row_outcomes AS o
               ON o.tenant_id = s.tenant_id
              AND o.environment = s.environment
              AND o.import_id = s.import_id
              AND o.row_number = s.row_number
+           CROSS JOIN LATERAL (
+             SELECT coalesce((s.content ->> 'address_from_service')::boolean, false)
+           ) AS f (address_from_service)
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
@@ -1748,33 +1736,13 @@ BEGIN
              AND (p_group IS NULL
                   OR (s.planned = ANY (v_planned)
                       AND CASE o.outcome WHEN 'kept' THEN 'kept' ELSE s.planned END = p_group))
-             AND s.row_number > p_after_row
-             AND (p_reason_code IS NULL OR s.reason_code = p_reason_code)
-             AND (p_problem_code IS NULL
-                  OR s.content -> 'problems' @> pg_catalog.jsonb_build_array(
-                       pg_catalog.jsonb_build_object('code', p_problem_code)))
-             AND (p_search IS NULL OR EXISTS (
-               SELECT FROM pg_catalog.jsonb_array_elements(s.visible_cells) AS c (cell)
-                WHERE authz.search_matches(c.cell ->> 'value', term.plain, term.pattern)))
              AND (p_outcome IS NULL
                   OR o.outcome = p_outcome
                   OR (p_outcome = 'kept'
                       AND s.planned = 'kept'
                       AND NOT s.changes @> '[{"kept": false}]'::jsonb))
-           ORDER BY s.row_number
-           LIMIT least(greatest(p_limit, 1), 1000)
-        ) AS page
-        LEFT JOIN LATERAL (
-          SELECT d.revision, d.actor_id
-            FROM public.imports_migration_plan_decisions AS d
-           WHERE d.tenant_id = page.tenant_id
-             AND d.environment = page.environment
-             AND d.import_id = page.import_id
-             AND d.plan_revision = page.plan_revision
-             AND d.row_number = page.row_number
-           ORDER BY d.revision DESC
-           LIMIT 1
-        ) AS last ON true));
+           GROUP BY coalesce(pg_catalog.cardinality(s.fitted_record_ids) > 1, false), s.record_id, s.reason_code, s.refused_choice, s.left_out_fields, f.address_from_service, s.content ? 'excluded'
+        ) AS r));
 END;
 $function$;
 

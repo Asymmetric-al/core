@@ -845,6 +845,38 @@ export function describeEveryEnd(
         await expect(requestsOf(start.importId)).resolves.toHaveLength(3);
       });
 
+      it.each([0, 1])(
+        "offers and starts a resume without reading review cells (%i remaining matches)",
+        async (matches) => {
+          const calls: string[] = [];
+
+          const all = setting(
+            stage({
+              ...world,
+              work: {
+                ...world.work,
+                rpc: async (name, args) => {
+                  calls.push(name);
+
+                  return await world.work.rpc(name, args);
+                },
+              },
+            }),
+          );
+
+          const { s } = all;
+          const request = await stopped(all, matches);
+          calls.length = 0;
+          await expect(
+            s.queries.readImport(s.caller(), request.importId),
+          ).resolves.toMatchObject({
+            resume: { remaining: 2 + matches },
+          });
+          await goOn(all, request);
+          expect(calls).not.toContain("read_import_review_rows");
+        },
+      );
+
       it("rechecks sight even for a match in a later batch and refuses a lost run right", async () => {
         const all = setting();
         const { s } = all;

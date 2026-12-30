@@ -10,6 +10,7 @@ import {
   reviewPages,
   seesMatch,
 } from "./record-sight";
+import { ROWS_AT_ONCE } from "./review-records";
 import type {
   createReviewRecords,
   ReviewRow,
@@ -275,46 +276,35 @@ export async function checkResume(
     return refuse("access_refused");
   }
 
-  const wanted = { importId: record.id, planRevision: record.plan.revision };
-  let checked = 0;
+  const matches = await review.readResumeMatches(
+    record.id,
+    record.plan.revision,
+  );
 
-  for await (const page of reviewPages(review, owners, subject, {
-    ...wanted,
-    outcome: "awaiting_resume",
-    afterRow: 0,
-  })) {
-    if (page.outcome === "refused") {
-      return page;
+  if (matches.outcome === "refused") {
+    return matches;
+  }
+
+  const ids = [...new Set(matches.match_ids)];
+
+  for (let first = 0; first < ids.length; first += ROWS_AT_ONCE) {
+    const batch = ids.slice(first, first + ROWS_AT_ONCE);
+    const sights = await owners.sightOf(subject, batch);
+
+    if (sights.length !== batch.length) {
+      throw new Error("unexpected_failure");
     }
 
-    const fits = await visibleFits(
-      review,
-      owners,
-      subject,
-      wanted,
-      page.rows.filter(isDecidedWrite).map(({ row }) => row),
-    );
-
-    if ("outcome" in fits) {
-      return fits;
-    }
-
-    for (const row of page.rows) {
-      if (
-        !seesMatch(row, page.sights) ||
-        isWriteWithheld(row, fits) ||
-        row.match_options?.some((option) => !seesMatch(option, page.sights))
-      ) {
-        return refuse("access_refused");
-      }
-
-      checked += 1;
+    if (sights.some(({ sight }) => sight !== "seen")) {
+      return refuse("access_refused");
     }
   }
 
-  return checked === remaining
-    ? { outcome: "allowed", remaining, fields: locked.map(({ key }) => key) }
-    : refuse("rows_no_longer_kept");
+  return {
+    outcome: "allowed",
+    remaining,
+    fields: locked.map(({ key }) => key),
+  };
 }
 
 export async function visibleWrites(

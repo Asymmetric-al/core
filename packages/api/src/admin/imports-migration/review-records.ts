@@ -87,6 +87,12 @@ export type ReviewRecord = z.output<
   typeof reviewRecordsSchema
 >["records"][number];
 
+const resumeMatchesSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  match_ids: z.array(z.guid()),
+});
+
 const duplicatesSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -123,7 +129,7 @@ export interface RowsWanted {
   readonly reason?: string | undefined;
   readonly problem?: ProblemCode | undefined;
   readonly search?: string | undefined;
-  readonly outcome?: RowOutcome | "awaiting_resume" | undefined;
+  readonly outcome?: RowOutcome | undefined;
   readonly afterRow: number;
   readonly limit: number;
 }
@@ -182,6 +188,19 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
             p_outcome: wanted.outcome ?? null,
             p_after_row: wanted.afterRow,
             p_limit: wanted.limit,
+          }),
+        ),
+      ),
+
+    readResumeMatches: async (importId: string, planRevision: number) =>
+      own(
+        answered(
+          resumeMatchesSchema,
+          await review.readRecords({
+            p_import_id: importId,
+            p_plan_revision: planRevision,
+            p_group: null,
+            p_outcome: "awaiting_resume",
           }),
         ),
       ),
