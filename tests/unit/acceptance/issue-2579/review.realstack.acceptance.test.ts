@@ -178,6 +178,293 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
   const race = async (one: Step, other: Step) =>
     await inOrder({ first, second, watcher: db }, one, other);
 
+  describe("bringing in a held row", () => {
+    const admit = "bring_in_held_import_row";
+
+    const item = (row: number) => ({
+      row_number: row,
+      record_id: recordIdOf(`Held${row}x`),
+      prior_request_id: null,
+      changes: [],
+      household_rows: 0,
+      may_replace: false,
+    });
+
+    const asking = (
+      id: string,
+      person: ReviewPerson,
+      rows: readonly number[] = [3],
+    ) => ({
+      p_membership_id: person.assignmentId,
+      p_actor_user_id: person.userId,
+      p_import_id: id,
+      p_plan_revision: 1,
+      p_operation_id: randomUUID(),
+      p_probe: false,
+      p_items: rows.map(item),
+    });
+
+    const bringIn =
+      (args: JsonObject): Step =>
+      async (client) =>
+        await asServiceWithin(client, admit, args);
+
+    it("checks the plan without starting a job and keeps one ordered request through retries", async () => {
+      const { s, person, world } = await heldImport();
+      const args = asking(s.id, person, [5, 3]);
+
+      const requests = async () =>
+        (
+          await db.query<JsonObject>(
+            `select r.rows, r.actor_id, d.context, d.subject_type, d.idempotency_key
+           from public.imports_migration_held_review_requests r
+           join public.workflow_dispatch_requests d on d.tenant_id = r.tenant_id and d.subject_id = r.request_id::text
+          where r.tenant_id = $1 and r.import_id = $2`,
+            [world.A, s.id],
+          )
+        ).rows;
+
+      await expect(
+        asService(db, admit, { ...args, p_probe: true }),
+      ).resolves.toMatchObject({
+        data: { outcome: "ready", tenant_id: world.A },
+      });
+
+      await expect(requests()).resolves.toEqual([]);
+
+      const result = await asService(db, admit, args);
+
+      expect(result).toMatchObject({
+        data: { outcome: "recorded", refused: [] },
+      });
+
+      const receipt = z
+        .object({
+          data: z.object({
+            review_id: z.guid(),
+            request_id: z.guid(),
+            import: z.object({ revision: z.number() }),
+          }),
+        })
+        .parse(result).data;
+
+      const existing = {
+        data: {
+          outcome: "existing",
+          request_id: null,
+          review_id: null,
+          refused: [],
+          import: { revision: receipt.import.revision },
+        },
+      };
+
+      await expect(
+        asService(db, admit, { ...args, p_items: [item(3), item(5)] }),
+      ).resolves.toMatchObject(existing);
+
+      await expect(
+        asService(db, admit, asking(s.id, person)),
+      ).resolves.toMatchObject(existing);
+
+      await expect(
+        asService(db, admit, { ...args, p_items: [item(3)] }),
+      ).resolves.toMatchObject({
+        code: "22023",
+        message: "operation_id_is_used",
+      });
+
+      await expect(
+        press(s.id, person, { p_operation_id: args.p_operation_id }),
+      ).resolves.toMatchObject({
+        code: "22023",
+        message: "operation_id_is_used",
+      });
+
+      await expect(requests()).resolves.toEqual([
+        {
+          rows: [3, 5],
+          actor_id: person.userId,
+          subject_type: "import_review",
+          context: {
+            planRevision: 1,
+            chunk: 1,
+            actorId: world.personOf(world.A),
+          },
+          idempotency_key: `workflow-chunk/import_review/${receipt.review_id}/1/1`,
+        },
+      ]);
+
+      await expect(reviewsOf(s.id)).resolves.toEqual([]);
+
+      await expect(countsOf(s.id)).resolves.toEqual(counts(0));
+    });
+
+    it("keeps the accepted plan through expiry and counts only unclaimed rows", async () => {
+      const { world, s, person } = await heldImport();
+      const ask = asking(s.id, person);
+      const request = await requestOf(world);
+
+      const expire = async () =>
+        await asService(db, "expire_held_import_rows", {
+          p_expected_tenant_id: world.A,
+          p_dispatch_request_id: request,
+          p_limit: 1000,
+        });
+
+      await expect(asService(db, admit, ask)).resolves.toMatchObject(RECORDED);
+      await endsIn(world, s.id, -HOUR);
+      await expect(
+        asService(db, admit, asking(s.id, person, [5])),
+      ).resolves.toMatchObject({ data: { outcome: "review_time_over" } });
+      await expect(expire()).resolves.toMatchObject({
+        data: { outcome: "expired", rows: 1 },
+      });
+      await expect(expire()).resolves.toMatchObject({
+        data: { outcome: "nothing_due" },
+      });
+      await expect(statesOf(world, s.id)).resolves.toEqual([
+        [1, 3, "held"],
+        [1, 5, "expired"],
+      ]);
+      await expect(asService(db, admit, ask)).resolves.toMatchObject({
+        data: { outcome: "existing", request_id: null },
+      });
+      await expect(countsOf(s.id)).resolves.toEqual(counts(0, 1));
+      await db.query("begin");
+      await db.query("select set_config('app.current_tenant_id', $1, true)", [
+        world.A,
+      ]);
+      await db.query("set local role tenant_guard");
+
+      const staging = await db.query(
+        "select kept_because from tenant_guard.list_sweep_artifacts($1, 'imports', null, 100, $2) where artifact_class = 'run_staging'",
+        [world.A, s.id],
+      );
+
+      await db.query("rollback");
+      expect(staging.rows).toEqual([{ kept_because: "in_use" }]);
+    });
+
+    it("starts only permitted rows and keeps the refused numbers on replay", async () => {
+      const { s, person } = await heldImport();
+
+      const replacement = {
+        ...item(3),
+        changes: [
+          { field: "last_name", result: "Reyes", kept: false, replaces: true },
+        ],
+      };
+
+      const ask = asking(s.id, person);
+
+      await expect(
+        asService(db, admit, { ...ask, p_items: [replacement] }),
+      ).resolves.toMatchObject({
+        data: { outcome: "replace_not_held" },
+      });
+
+      const pair = { ...ask, p_items: [item(5), replacement] };
+
+      await expect(asService(db, admit, pair)).resolves.toMatchObject({
+        data: { outcome: "recorded", refused: [3] },
+      });
+      await expect(asService(db, admit, pair)).resolves.toMatchObject({
+        data: { outcome: "existing", refused: [3], request_id: null },
+      });
+      await expect(
+        asService(db, admit, asking(s.id, person)),
+      ).resolves.toMatchObject({ data: { outcome: "other_import_running" } });
+      await expect(press(s.id, person)).resolves.toMatchObject(RECORDED);
+    });
+
+    it("rejects duplicate, oversized or incomplete choices without starting a request", async () => {
+      const { s, person } = await heldImport();
+      const ask = asking(s.id, person);
+
+      for (const items of [
+        [],
+        [item(3), item(3)],
+        Array.from({ length: 101 }, (_, index) => item(index + 1)),
+        [
+          {
+            ...item(3),
+            changes: [
+              { field: "last_name", kept: false, clears: true, result: "" },
+            ],
+          },
+        ],
+      ]) {
+        await expect(
+          asService(db, admit, { ...ask, p_items: items }),
+        ).resolves.toMatchObject({ code: "22023" });
+      }
+
+      await expect(
+        asService(db, admit, {
+          ...ask,
+          p_items: [{ ...item(3), record_id: randomUUID() }],
+        }),
+      ).resolves.toMatchObject({ data: { outcome: "held_row_not_found" } });
+      await expect(
+        asService(db, admit, {
+          ...ask,
+          p_items: [{ ...item(3), prior_request_id: randomUUID() }],
+        }),
+      ).resolves.toMatchObject({ data: { outcome: "changed_elsewhere" } });
+      await expect(asService(db, admit, ask)).resolves.toMatchObject(RECORDED);
+      await db.query("begin");
+      await expect(
+        db.query(
+          migrationBody(
+            "supabase/migrations/rollback_20270357469980_al2579_bring_held_rows_in.sql",
+          ),
+        ),
+      ).rejects.toMatchObject({ code: "55000" });
+    });
+
+    it("gives a row to the first reviewer and refuses overlapping work", async () => {
+      const { world, s, person } = await heldImport();
+      const other = await world.addColleague(world.A);
+
+      await expect(
+        race(
+          bringIn(asking(s.id, person)),
+          bringIn(asking(s.id, other, [3, 5])),
+        ),
+      ).resolves.toMatchObject([
+        RECORDED,
+        { data: { outcome: "already_reviewed" } },
+      ]);
+
+      await expect(press(s.id, other)).resolves.toMatchObject({
+        data: { outcome: "changed_elsewhere" },
+      });
+
+      await expect(
+        press(s.id, other, {
+          p_row_number: 5,
+          p_record_id: recordIdOf("Held5x"),
+        }),
+      ).resolves.toMatchObject(RECORDED);
+
+      await expect(reviewsOf(s.id)).resolves.toEqual([line(5, other)]);
+    });
+
+    it("leaves out a row before the waiting reviewer can claim it", async () => {
+      const { world, s, person } = await heldImport();
+      const other = await world.addColleague(world.A);
+
+      await expect(
+        race(leaveOut(s.id, person), bringIn(asking(s.id, other))),
+      ).resolves.toMatchObject([
+        RECORDED,
+        { data: { outcome: "already_reviewed" } },
+      ]);
+
+      await expect(reviewsOf(s.id)).resolves.toEqual([line(3, person)]);
+    });
+  });
+
   describe("two connections", () => {
     it("store one review when two people decide about one row", async () => {
       const { world, s, person } = await heldImport();
@@ -324,7 +611,9 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
 
       await expect(press(s.id, person)).resolves.toMatchObject(RECORDED);
 
-      await expect(change(row)).resolves.toEqual({ code: "", message: "" });
+      await expect(change(row)).resolves.toEqual(
+        refused("imports_migration_held_row_is_fixed"),
+      );
       await expect(change(row.replace("= 3", "= 5"))).resolves.toEqual(without);
 
       for (const state of ["held", "expired"]) {
@@ -422,11 +711,26 @@ describe.skipIf(!ADMIN_URL)("#2579 a review on a real database", () => {
 
       for (const changes of [
         {},
-        { decision: "bring_in", outcome: "filled_in" },
-        { decision: "bring_in", outcome: "kept", saved_with_kept: true },
-        { decision: "bring_in", outcome: "no_change" },
         {
           decision: "bring_in",
+          matched_record_id: recordIdOf("Held5x"),
+          outcome: "filled_in",
+          changed: true,
+        },
+        {
+          decision: "bring_in",
+          matched_record_id: recordIdOf("Held5x"),
+          outcome: "kept",
+          saved_with_kept: true,
+        },
+        {
+          decision: "bring_in",
+          matched_record_id: recordIdOf("Held5x"),
+          outcome: "no_change",
+        },
+        {
+          decision: "bring_in",
+          matched_record_id: recordIdOf("Held5x"),
           outcome: "not_filled_in",
           reason_code: "changed_since_check",
         },

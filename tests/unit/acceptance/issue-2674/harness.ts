@@ -41,6 +41,7 @@ export function migrationBody(file: string) {
 }
 
 const LATER_WORKFLOW_READERS_NEWEST_FIRST = [
+  "20270357469980_al2579_bring_held_rows_in.sql",
   "20270357469975_al2575_clear_values.sql",
   "20270357469970_al2569_same_file.sql",
   "20270357469960_al2584_results.sql",

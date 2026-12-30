@@ -34,6 +34,7 @@ export const RECORDS = [
   "plan_revisions",
   "staged_rows",
   "plan_decisions",
+  "held_review_requests",
   "held_rows",
   "held_reviews",
   "row_outcomes",
