@@ -13,7 +13,7 @@
 --   WHERE tenant_id IS NULL AND record_type = 'site_releases' AND field_key = 'audience'
 -- );
 -- Check ends
--- To reverse, use rollback_20270357366654_al1352_public_audience.sql.
+-- To reverse, use rollback_20270357366659_al1352_public_audience.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
