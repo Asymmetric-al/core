@@ -4,6 +4,8 @@
 | ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------- |
 | `private.protected_link_host(uuid, bigint, text)`                                                                                           | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `private.protected_link_host_admits(uuid, bigint, text, text)`                                                                              | DEFINER  | `postgres` (owner), `tenant_guard`     |
+| `private.record_mail_communication()`                                                                                                       | DEFINER  | `postgres` (owner)                     |
+| `private.require_mail_source(uuid, uuid, jsonb)`                                                                                            | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `public.protected_link_origin(text)`                                                                                                        | DEFINER  | `postgres` (owner), `service_role`     |
 | `public.resolve_donor_account_name(text)`                                                                                                   | DEFINER  | `postgres` (owner), `anon`             |
 | `public.organization_account_membership(uuid, text)`                                                                                        | DEFINER  | `postgres` (owner), `service_role`     |
