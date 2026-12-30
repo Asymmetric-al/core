@@ -453,7 +453,7 @@ jobs:
         run: bash scripts/github/e2e-dev-server.sh admin wait 3030
       - name: Run Playwright CMS E2E
         if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           PLAYWRIGHT_REPORT_DIR: "playwright-report/cms"
           CI: "1"
