@@ -639,6 +639,66 @@ export function describeSameFile(
       },
     );
 
+    it.each([
+      ["same address", "Ana,Reyes,x@e.org,1"],
+      ["same source ID", "Ana,Reyes,y@e.org,2"],
+      ["unrelated", "Ana,Reyes,y@e.org,1"],
+    ] as const)(
+      "resumes only when a hidden match is unrelated to the pending row (%s)",
+      async (relation, pending) => {
+        const opened = await prepared(
+          ["Ben,Liu,x@e.org,2", pending],
+          withMatch,
+        );
+
+        if (relation === "same address") {
+          await expect(choose(opened, 2)).resolves.toMatchObject({
+            outcome: "recorded",
+          });
+        }
+
+        const { s, id } = opened;
+        const omitted = relation === "same source ID" ? ["constituent_id"] : [];
+        s.answers.mayEdit = (field) => !omitted.includes(field);
+        s.answers.next = ({ origin }) =>
+          origin.row === 3 ? { outcome: "authority_lost" } : undefined;
+        await expect(run(opened, omitted)).resolves.toMatchObject([
+          { outcome: "filled_in" },
+        ]);
+        await s.handToColleague();
+        const request = target(await readImport(s, id));
+        const view = async () => await s.queries.readImport(s.caller(), id);
+
+        await expect(view()).resolves.toMatchObject({
+          resume: { remaining: 1 },
+        });
+        s.answers.sight = () => ({ sight: "hidden" });
+
+        if (relation === "unrelated") {
+          await expect(view()).resolves.toMatchObject({
+            resume: { remaining: 1 },
+          });
+          await expect(
+            s.commands.resume(s.caller(), request),
+          ).resolves.toMatchObject({
+            outcome: "recorded",
+          });
+
+          return;
+        }
+
+        await expect
+          .soft(view())
+          .resolves.not.toHaveProperty("resume.remaining");
+        await expect(
+          s.commands.resume(s.caller(), request),
+        ).resolves.toMatchObject({
+          outcome: "refused",
+          code: "access_refused",
+        });
+      },
+    );
+
     it("reopens the set when another row decision changes who comes in", async () => {
       const found = await prepared([...address, "Cia,Li,x@e.org,3"], (s) => {
         const record = randomUUID();

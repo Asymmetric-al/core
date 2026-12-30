@@ -982,11 +982,21 @@ export function recordsOf(
       return { outcome: "rows_no_longer_kept" };
     }
 
+    const addresses = new Set<string>();
+    const related = new Set<number>();
     const ids: string[] = [];
 
     for (const staged of plan.rows.values()) {
       if (!endedAs(reviewed, staged, args)) {
         continue;
+      }
+
+      if (staged.related !== undefined) {
+        related.add(staged.related);
+      }
+
+      if ((staged.role || staged.related !== undefined) && staged.addressKey) {
+        addresses.add(staged.addressKey);
       }
 
       if (staged.decision === "use_match" || staged.decision === "add_as_new") {
@@ -997,6 +1007,20 @@ export function recordsOf(
         ids.push(...staged.fitted_record_ids);
       } else if (staged.record_id !== null) {
         ids.push(staged.record_id);
+      }
+    }
+
+    if (addresses.size || related.size) {
+      for (const staged of plan.rows.values()) {
+        if (
+          staged.record_id &&
+          (related.has(staged.content.ordinal) ||
+            (staged.role &&
+              staged.addressKey &&
+              addresses.has(staged.addressKey)))
+        ) {
+          ids.push(staged.record_id);
+        }
       }
     }
 

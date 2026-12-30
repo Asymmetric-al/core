@@ -1610,19 +1610,38 @@ BEGIN
            AND l.import_id = v_import.id AND l.reason_code = 'confirmer_cannot_edit'
          ORDER BY l.field_key),
       'match_ids', ARRAY(
-        SELECT pg_catalog.unnest(CASE WHEN s.decision IN ('add_as_new', 'use_match')
-                                    THEN coalesce(s.fitted_record_ids, ARRAY[NULL::uuid])
-                                    ELSE ARRAY[s.record_id] END)
+        WITH pending AS MATERIALIZED (
+          SELECT s.record_id, s.decision, s.fitted_record_ids, s.related_row,
+                 CASE WHEN s.address_role IS NOT NULL OR s.related_row IS NOT NULL THEN s.address_key END AS address_key
+            FROM public.imports_migration_staged_rows AS s
+           WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
+             AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
+             AND (s.record_id IS NOT NULL OR s.decision IN ('add_as_new', 'use_match')
+                  OR s.address_role IS NOT NULL OR s.related_row IS NOT NULL)
+             AND (s.planned IN ('new', 'fill_in')
+                  OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+             AND s.row_number NOT IN (
+               SELECT o.row_number FROM public.imports_migration_row_outcomes AS o
+                WHERE o.tenant_id = v_import.tenant_id AND o.environment = v_import.environment
+                  AND o.import_id = v_import.id)
+        )
+        SELECT pg_catalog.unnest(CASE WHEN p.decision IN ('add_as_new', 'use_match')
+                                    THEN coalesce(p.fitted_record_ids, ARRAY[NULL::uuid])
+                                    ELSE ARRAY[p.record_id] END)
+          FROM pending AS p
+         WHERE p.record_id IS NOT NULL OR p.decision IN ('add_as_new', 'use_match')
+        UNION ALL
+        -- An earlier match can still decide what gets written on a pending row.
+        -- Collect the whole set once, even when hundreds of rows share an address.
+        SELECT s.record_id
           FROM public.imports_migration_staged_rows AS s
          WHERE s.tenant_id = v_import.tenant_id AND s.environment = v_import.environment
            AND s.import_id = v_import.id AND s.plan_revision = v_import.plan_revision
-           AND (s.record_id IS NOT NULL OR s.decision IN ('add_as_new', 'use_match'))
-           AND (s.planned IN ('new', 'fill_in')
-                OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
-           AND s.row_number NOT IN (
-             SELECT o.row_number FROM public.imports_migration_row_outcomes AS o
-              WHERE o.tenant_id = v_import.tenant_id AND o.environment = v_import.environment
-                AND o.import_id = v_import.id)));
+           AND s.record_id IS NOT NULL
+           AND EXISTS (SELECT FROM pending WHERE address_key IS NOT NULL OR related_row IS NOT NULL)
+           AND (s.row_number IN (SELECT related_row FROM pending WHERE related_row IS NOT NULL)
+                OR (s.address_role IS NOT NULL AND s.address_key IN (
+                  SELECT address_key FROM pending WHERE address_key IS NOT NULL)))));
   END IF;
 
   IF v_import.confirmed_at IS NULL AND p_outcome IS NULL AND p_group IS DISTINCT FROM '*' THEN
