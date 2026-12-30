@@ -9,7 +9,7 @@
 | `private.find_crm_people(uuid,jsonb)`                               | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.check_crm_people(uuid,jsonb)`                              | DEFINER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357472200_al2279_partner_kinds.sql` exposes documented kinds
+Migration `20270357366707_al2279_partner_kinds.sql` exposes documented kinds
 and legal names only for partners named to the calling missionary. It preserves
 the grants of the existing command and import functions. Only the two private
 import readers need the new match rule.

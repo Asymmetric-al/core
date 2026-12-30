@@ -1,4 +1,4 @@
--- Down: rollback_20270357472110_al570_organization_commands.sql
+-- Down: rollback_20270357366706_al570_organization_commands.sql
 -- Recovery. A second run fails at CREATE FUNCTION (42723). Check for commit with
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_proc WHERE oid = pg_catalog.to_regprocedure('public.set_crm_party_kind(uuid,uuid[],text,text)'));
 -- If present, reconcile the ledger. Otherwise retry the file.

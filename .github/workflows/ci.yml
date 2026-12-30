@@ -181,6 +181,8 @@ jobs:
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run repository lint
+        env:
+          QUALITY_RATCHET_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || github.event_name != 'workflow_dispatch' && 'missing-base' || '' }}
         run: bun run lint
       - name: Check the comment ratchet
         env:
