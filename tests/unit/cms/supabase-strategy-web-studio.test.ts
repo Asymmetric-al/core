@@ -1,6 +1,8 @@
 import {
   BasePayload,
   createPayloadRequest,
+  getPayload,
+  handleEndpoints,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import {
   AuthApiError,
@@ -116,7 +118,7 @@ function fakes({
     },
   );
 
-  vi.spyOn(client.auth, "getUser").mockResolvedValue(
+  const getUser = vi.spyOn(client.auth, "getUser").mockResolvedValue(
     signedIn
       ? {
           data: {
@@ -133,6 +135,7 @@ function fakes({
         }
       : { data: { user: null }, error: signInError },
   );
+
   const payload = new BasePayload();
   vi.spyOn(payload, "find").mockResolvedValue({
     docs: [],
@@ -156,7 +159,7 @@ function fakes({
     createSupabaseClient: vi.fn(() => client),
   });
 
-  return { strategy, payload, reads };
+  return { strategy, payload, reads, getUser };
 }
 
 async function webStudioCookie(tenantId: string, assignmentId: string) {
@@ -180,8 +183,7 @@ async function writeHeaders({ id }: ReturnType<typeof row>) {
 }
 
 async function expectTryAgain(request: Awaited<ReturnType<typeof req>>) {
-  const message =
-    "Web Studio could not check your organization just now. Try again.";
+  const message = "Web Studio couldn't verify your access just now. Try again.";
 
   const answer = await webStudioRefusalAfterError({
     context: request.context,
@@ -444,6 +446,64 @@ describe("the organization a Web Studio request acts in", () => {
     expect(readWebStudioRefusal(request)).toBe("no_session");
   });
 
+  it("keeps a failed /me check apart from sign-out and a later scope mismatch", async () => {
+    const key = "studio-me";
+    const config = (await import("../../../apps/admin/payload.config")).default;
+
+    const rest = await getPayload({
+      config,
+      key,
+      disableDBConnect: true,
+      disableOnInit: true,
+    });
+
+    const a = row(TA);
+    const { strategy, getUser } = fakes({ rows: [a] });
+    rest.authStrategies = [strategy];
+
+    const dispatch = (path: string, init?: RequestInit) =>
+      handleEndpoints({
+        config,
+        payloadInstanceCacheKey: key,
+        request: new Request(`https://admin.test/web-studio/api/${path}`, init),
+      });
+
+    try {
+      getUser.mockRejectedValueOnce(new Error("offline"));
+      const unavailable = await dispatch("principal-links/me");
+
+      expect(unavailable.status).toBe(503);
+      expect(unavailable.headers.has("x-asym-web-studio-refusal")).toBe(false);
+      await expect(unavailable.json()).resolves.toMatchObject({
+        message: "Web Studio couldn't verify your access just now. Try again.",
+      });
+
+      getUser.mockResolvedValueOnce({
+        data: { user: null },
+        error: new AuthSessionMissingError(),
+      });
+      const ended = await dispatch("principal-links/me");
+
+      expect(ended.status).toBe(200);
+      await expect(ended.json()).resolves.toMatchObject({ user: null });
+
+      const headers = await writeHeaders(a);
+      headers.set("x-asym-tenant", TB);
+
+      const mismatch = await dispatch("web-studio/media/remove", {
+        method: "POST",
+        headers,
+      });
+
+      expect(mismatch.status).toBe(409);
+      expect(mismatch.headers.get("x-asym-web-studio-refusal")).toBe(
+        "scope_mismatch",
+      );
+    } finally {
+      await rest.destroy();
+    }
+  });
+
   it("takes an E2E bypass identity's organization from the cookie too, never from its signed default", async () => {
     process.env.E2E_AUTH_BYPASS = "true";
     process.env.E2E_AUTH_SECRET = "cms-strategy-test-secret";
@@ -473,7 +533,7 @@ describe("the organization a Web Studio request acts in", () => {
       memberships,
     })}`;
 
-    const { strategy, payload } = fakes({ rows: [], signedIn: false });
+    const { strategy, payload, getUser } = fakes({ rows: [], signedIn: false });
     const host = "localhost:3030";
 
     const none = await strategy.authenticate({
@@ -486,15 +546,26 @@ describe("the organization a Web Studio request acts in", () => {
     const membership = memberships[1];
     assert.isDefined(membership);
 
-    const chosen = await strategy.authenticate({
-      headers: new Headers({
-        cookie: `${e2e}; ${await webStudioCookie(TB, membership.id)}`,
-        host,
-      }),
-      payload,
+    const headers = new Headers({
+      cookie: `${e2e}; ${await webStudioCookie(TB, membership.id)}`,
+      host,
     });
 
+    const chosen = await strategy.authenticate({ headers, payload });
+
     expect(chosen.user).toMatchObject({ tenantId: TB });
+
+    getUser.mockRejectedValueOnce(new Error("offline"));
+    const request = await req(payload, "GET");
+
+    const unanswered = await strategy.authenticate({
+      headers,
+      payload,
+      req: request,
+    });
+
+    expect(unanswered.user).toBeNull();
+    await expectTryAgain(request);
   });
 });
 

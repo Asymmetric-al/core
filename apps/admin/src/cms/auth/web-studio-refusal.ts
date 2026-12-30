@@ -163,8 +163,14 @@ export function markWebStudioUnavailable(
   req.context[UNAVAILABLE_KEY] = true;
 }
 
+export function isWebStudioUnavailable(
+  req: RequestWithContext | null | undefined,
+): boolean {
+  return req?.context?.[UNAVAILABLE_KEY] === true;
+}
+
 const UNAVAILABLE_MESSAGE =
-  "Web Studio could not check your organization just now. Try again.";
+  "Web Studio couldn't verify your access just now. Try again.";
 
 const unavailableAnswer = {
   status: 503,
@@ -235,7 +241,7 @@ export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
   const refusal = readWebStudioRefusal(req);
   const isRefused = REFUSAL_ERROR_NAMES.has(error.name);
 
-  if (isRefused && req.context[UNAVAILABLE_KEY] === true) {
+  if (isRefused && isWebStudioUnavailable(req)) {
     return unavailableAnswer;
   }
 

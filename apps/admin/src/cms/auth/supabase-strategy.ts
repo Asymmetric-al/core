@@ -415,12 +415,11 @@ export function createWebStudioCallerResolver(
     } = await supabase.auth.getUser().catch(rejectedUserRead);
 
     if (!supabaseUser?.id) {
-      return (
-        (await e2e()) ??
-        (providerDidNotAnswer(error)
-          ? { kind: "unavailable" }
-          : refuse("no_session"))
-      );
+      if (providerDidNotAnswer(error)) {
+        return { kind: "unavailable" };
+      }
+
+      return (await e2e()) ?? refuse("no_session");
     }
 
     // Web Studio acts on staff rows (plan 5.1): the row the Web Studio cookie
