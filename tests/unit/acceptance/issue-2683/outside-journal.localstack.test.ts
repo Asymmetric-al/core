@@ -51,7 +51,7 @@ describe.skipIf(!READY)(
 
     const forget = () =>
       db.query(
-        "TRUNCATE private.outside_journal_kinds, private.outside_journal_records",
+        "TRUNCATE private.outside_journal_kinds, private.outside_journal_records, private.outside_journal_sources",
       );
 
     async function journal(command: string, ...options: string[]) {

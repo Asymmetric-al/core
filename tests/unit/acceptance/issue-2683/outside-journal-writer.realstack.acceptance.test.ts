@@ -54,7 +54,7 @@ describe.skipIf(!ADMIN_URL)(
         .filter((key) => key.startsWith("records/"))
         .sort();
 
-    it("starts after the decisions under way, and takes a backup from before that only when told", async () => {
+    it("carries stops into a pre-start copy without certifying its missing interval", async () => {
       const sides = await newSides(bench.db);
       const early = await newGift(bench.db, { sides });
       const gift = await newGift(bench.db, { sides });
@@ -121,12 +121,28 @@ describe.skipIf(!ADMIN_URL)(
       await old.end();
       await expectRun(
         [backup, "replay", "--apply"],
-        0,
+        1,
         "This backup is older than the journal",
-        "Complete for generation 2.",
+        "Not complete.",
       );
-      await expectRun([backup, "write", "--take-over"], 0, "Written: 1");
-      expect(store.held.get(recordKey(3))).toContain(later.group);
+      await expectRun(
+        [backup, "write", "--take-over"],
+        "refused",
+        "has not applied generation 2",
+      );
+      expect(store.held.has(recordKey(3))).toBe(false);
+
+      const isolated = await connected(backup);
+
+      try {
+        for (const stopped of [gift, unfinished, later]) {
+          await expect(stateOf(isolated, stopped)).resolves.toMatchObject({
+            gift: "stop_pending",
+          });
+        }
+      } finally {
+        await isolated.end();
+      }
 
       store.held.clear();
 

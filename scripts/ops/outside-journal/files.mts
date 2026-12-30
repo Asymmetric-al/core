@@ -2,7 +2,13 @@ import { z } from "zod";
 
 import type { FileStore } from "../stored-file-copy/store.mts";
 
-export const KINDS = ["organization_closed", "monthly_gift_stopped"] as const;
+export const HANDOVER = "support_transferred";
+
+export const KINDS = [
+  "organization_closed",
+  "monthly_gift_stopped",
+  HANDOVER,
+] as const;
 
 const GENERATION = "generation.json";
 const HEAD = "head.json";
@@ -19,6 +25,7 @@ const generationFile = z.strictObject({
 const headFile = z.strictObject({
   version,
   writer: z.string().min(1),
+  checkpoint: z.uuid().nullable(),
   first: z.int().positive(),
   last: z.int().nonnegative(),
   completeTo: z.iso.datetime(),
@@ -66,7 +73,15 @@ async function findFile<T>(
     return null;
   }
 
-  const parsed = schema.safeParse(JSON.parse(text));
+  let content: unknown;
+
+  try {
+    content = JSON.parse(text);
+  } catch {
+    throw new Error(`The store holds invalid JSON at ${key}.`);
+  }
+
+  const parsed = schema.safeParse(content);
 
   if (!parsed.success) {
     throw new Error(`This version of the script cannot read ${key}.`);

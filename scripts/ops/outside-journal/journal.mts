@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { FileStore } from "../stored-file-copy/store.mts";
 import type { Answer, JournalDatabase } from "./database.mts";
 import {
+  HANDOVER,
   KINDS,
   addRecord,
   findRecord,
@@ -32,6 +33,15 @@ async function readKinds(database: JournalDatabase, { journal }: Generation) {
     );
   }
 
+  if (
+    kinds.length > 0 &&
+    KINDS.some((kind) => !kinds.some((held) => held.kind === kind))
+  ) {
+    throw new Error(
+      "This backup lacks coverage for all decisions. Keep it offline.",
+    );
+  }
+
   return kinds;
 }
 
@@ -55,6 +65,12 @@ export async function startJournal(
   await requireEmptyStore(store);
 
   const { journal, startedAt } = await database.inTransaction(async () => {
+    const existing = await database.kinds();
+
+    if (existing.length > 0 && existing.length !== KINDS.length) {
+      throw new Error("The existing journal lacks coverage. Keep it offline.");
+    }
+
     const id = await database.turnOn(randomUUID(), 1);
     const kinds = await database.kinds();
 
@@ -63,7 +79,7 @@ export async function startJournal(
       kinds.some(({ generation }) => generation !== 1)
     ) {
       throw new Error(
-        "This database already belongs to a journal. Its two tables must be empty before it can start another.",
+        "This database already belongs to a journal. Keep the existing evidence and check the store.",
       );
     }
 
@@ -73,6 +89,7 @@ export async function startJournal(
   await writeGeneration(store, { journal, generation: 1 });
   await writeHead(store, {
     writer: await database.identity(),
+    checkpoint: null,
     first: 1,
     last: 0,
     completeTo: startedAt,
@@ -114,7 +131,7 @@ export async function writeJournal(
 
   if (behind.length > 0) {
     throw new Error(
-      `This database has not applied generation ${generation.generation} of the journal for: ${behind.join(", ")}. Run replay first.`,
+      `This database has not applied generation ${generation.generation} of the journal for: ${behind.map((kind) => (kind === HANDOVER ? "restricted decisions" : kind)).join(", ")}. Run replay first.`,
     );
   }
 
@@ -125,10 +142,33 @@ export async function writeJournal(
     throw new Error(LACKS_DECISIONS);
   }
 
+  async function requireVerifiedCopy() {
+    if (
+      !(await database.verified(head, await readRecords(store, head), writer))
+    ) {
+      throw new Error(
+        "The restored copy does not match the last verified checkpoint. Keep it offline.",
+      );
+    }
+  }
+
+  if (takeOver) {
+    await requireVerifiedCopy();
+  }
+
   const completeTo = await database.now();
   await database.giveNextPositions();
   const from = Math.max(head.first, head.last);
   const records = await database.recordsAfter(from - 1);
+
+  if (
+    takeOver &&
+    records.some(
+      (record) => record.kind === HANDOVER && record.position > head.last,
+    )
+  ) {
+    throw new Error("The target changed after replay. Keep it offline.");
+  }
 
   for (const [index, record] of records.entries()) {
     if (record.position !== from + index) {
@@ -145,15 +185,27 @@ export async function writeJournal(
       ? head.first
       : Math.max(head.first, await database.firstWithin(keepDays, last));
 
-  await requireUnchanged(store, { head, generation }, "Run write again.");
+  const checkpoint = takeOver ? head.checkpoint : await database.checkpoint();
 
-  await writeHead(store, {
-    writer,
-    first,
-    last,
-    completeTo,
-    startedAt: head.startedAt,
-  });
+  async function publish() {
+    await requireUnchanged(store, { head, generation }, "Run write again.");
+    await writeHead(store, {
+      writer,
+      checkpoint,
+      first,
+      last,
+      completeTo,
+      startedAt: head.startedAt,
+    });
+  }
+
+  async function takeOverWriter() {
+    await database.lockSources();
+    await requireVerifiedCopy();
+    await publish();
+  }
+
+  await (takeOver ? database.inTransaction(takeOverWriter) : publish());
 
   const removed =
     keepDays === undefined ? 0 : await removeRecordsBefore(store, first);
@@ -225,7 +277,7 @@ export async function replayJournal(
     throw new Error(`The store holds no decision at position ${unknown}.`);
   }
 
-  const outcomes = await database.inTransaction(
+  const { outcomes, verified } = await database.inTransaction(
     async () => {
       if (kinds.length === 0) {
         await database.turnOn(journal, 0);
@@ -236,6 +288,15 @@ export async function replayJournal(
 
       for (const record of records) {
         const named = leaveOut.includes(record.position);
+
+        if (record.kind === HANDOVER) {
+          if (named) {
+            throw new Error(`Position ${record.position} can't be left out.`);
+          }
+
+          continue;
+        }
+
         const answer = await database.apply(record, named);
 
         if (named && answer !== "left_out") {
@@ -253,15 +314,6 @@ export async function replayJournal(
         }
       }
 
-      const settled = KINDS.filter(
-        (kind) =>
-          ![...found].some(
-            ([record, answer]) => record.kind === kind && answer === "waiting",
-          ),
-      );
-
-      await database.complete(settled, generation);
-
       await requireUnchanged(
         store,
         { head, generation: expected },
@@ -274,7 +326,31 @@ export async function replayJournal(
         throw new Error(`The store changed during this run. ${STILL_WRITTEN}`);
       }
 
-      return found;
+      await database.lockSources();
+      const confirmed = await database.verified(head, records);
+
+      for (const record of records) {
+        if (record.kind === HANDOVER) {
+          found.set(record, confirmed ? "held" : "waiting");
+        }
+      }
+
+      const settled = KINDS.filter(
+        (kind) =>
+          (kind !== HANDOVER || confirmed) &&
+          ![...found].some(
+            ([record, answer]) => record.kind === kind && answer === "waiting",
+          ),
+      );
+
+      await database.complete(settled, generation, await database.identity());
+      await requireUnchanged(
+        store,
+        { head, generation: expected },
+        STILL_WRITTEN,
+      );
+
+      return { outcomes: found, verified: confirmed };
     },
     apply ? "COMMIT" : "ROLLBACK",
   );
@@ -285,5 +361,6 @@ export async function replayJournal(
     startedAt: head.startedAt,
     older: kinds.length === 0 || kinds.some((held) => held.generation === 0),
     outcomes,
+    verified,
   };
 }

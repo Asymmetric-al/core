@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { connectJournalDatabase } from "./outside-journal/database.mts";
 import type { Answer } from "./outside-journal/database.mts";
+import { HANDOVER } from "./outside-journal/files.mts";
 import type { JournalRecord } from "./outside-journal/files.mts";
 import {
   expectRestore,
@@ -129,10 +130,12 @@ const subjectOf = ({
   organization,
   subject,
 }: JournalRecord) =>
-  [
-    `- ${position}: ${kind} of ${recordedAt}, organization ${organization}`,
-    ...(subject === organization ? [] : [`monthly gift ${subject}`]),
-  ].join(", ");
+  kind === HANDOVER
+    ? `- ${position}: restricted decision`
+    : [
+        `- ${position}: ${kind} of ${recordedAt}, organization ${organization}`,
+        ...(subject === organization ? [] : [`monthly gift ${subject}`]),
+      ].join(", ");
 
 function replayReport(
   {
@@ -140,6 +143,7 @@ function replayReport(
     startedAt,
     generation,
     older,
+    verified,
     outcomes,
   }: Awaited<ReturnType<typeof replayJournal>>,
   apply: boolean,
@@ -155,7 +159,7 @@ function replayReport(
     return [`${title}: ${found.length}`, ...found.map(subjectOf)];
   };
 
-  const complete = records("waiting").length === 0;
+  const complete = verified && records("waiting").length === 0;
 
   const lines = [
     "# Replay of the outside journal",
@@ -175,6 +179,10 @@ function replayReport(
     lines.push(
       `This backup is older than the journal, which started at ${startedAt}. Decisions between the two are not in it: go through the runbook's table for them.`,
     );
+  }
+
+  if (!verified) {
+    lines.push("The restored copy lacks verified coverage. Keep it offline.");
   }
 
   if (!complete) {
