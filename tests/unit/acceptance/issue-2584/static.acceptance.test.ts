@@ -26,8 +26,14 @@ test("#2584 only the two downloads write files, and both with the shared encoder
 });
 
 test("#2584 keeps no copy and tells logs and traces nothing about a row", () => {
-  expect(download).not.toMatch(
-    /\.rpc\(|\.from\(|storage|bucket|custody|console|capture|createTelemetry|headers|host/iu,
+  expect(
+    readers(
+      /\.rpc\(|\.from\(|storage|bucket|custody|console|capture|createTelemetry|headers|host/iu,
+    ),
+  ).not.toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/^(?:results|row)-download/u),
+    ]),
   );
 
   const [, facts = ""] =
