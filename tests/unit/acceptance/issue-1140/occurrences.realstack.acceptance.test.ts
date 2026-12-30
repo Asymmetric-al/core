@@ -78,7 +78,7 @@ describe.skipIf(!ADMIN_URL)(
       return readRows(
         (
           await db.query(
-            `SELECT legal_entity_id, version::int, method, command_id FROM ${POLICIES}
+            `SELECT id, legal_entity_id, version::int, method, command_id FROM ${POLICIES}
               WHERE tenant_id = $1 ORDER BY legal_entity_id, version`,
             [tenant],
           )
@@ -116,6 +116,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe("applied");
         await expect(policiesOf(org.tenant)).resolves.toEqual([
           {
+            id: expect.any(String),
             legal_entity_id: org.entity,
             version: 1,
             method: "no_assessment",
@@ -262,6 +263,15 @@ describe.skipIf(!ADMIN_URL)(
 
         const catalog = await catalogOf(db);
         const policies = await policiesOf(org.tenant);
+
+        const confirmation = (await auditsOf(db, org.tenant)).find(
+          ({ action }) => action === "field_account_currency_confirmed",
+        );
+
+        expect(confirmation?.details).toMatchObject({
+          assessment_policy_id: policies[0]?.id,
+          assessment_method: "no_assessment",
+        });
         await db.query(insideOneTransaction(`rollback_${MIGRATION}`));
 
         const { rows } = await db.query(

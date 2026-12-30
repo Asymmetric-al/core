@@ -32,8 +32,10 @@
 --    Legal Entity, one appended version each (D3, ADR-0092). Version 1 says that
 --    there is none. tenant_guard.create_field_support_assignment, replaced whole
 --    from 20270357270000, writes it with the first confirmed currency, and this
---    file adds it for the entities that have one. A missing policy, or a method
---    that nothing here can calculate, stops the append. It never counts as zero.
+--    file adds it for the entities that have one. Both paths derive the first
+--    policy ID from the legal entity's primary key so the currency confirmation
+--    audit still points to it after rollback and reapplication.
+--    A missing policy or unsupported method stops the append.
 -- 8. private.field_accounts_started_at(...): the cutover instant and frozen
 --    business zone for an entity and currency. It answers NULL until the
 --    Operational Cutover (D17, #1221) replaces it. Nothing else decides this.
@@ -62,8 +64,9 @@
 --       WHERE p.tenant_id = c.tenant_id AND p.legal_entity_id = c.legal_entity_id);
 -- and this repairs them:
 --   INSERT INTO private.field_account_assessment_policies (
---     tenant_id, legal_entity_id, version, method, effective_from, command_id)
---   SELECT c.tenant_id, c.legal_entity_id, 1, 'no_assessment', c.effective_from, c.command_id
+--     id, tenant_id, legal_entity_id, version, method, effective_from, command_id)
+--   SELECT pg_catalog.md5(c.legal_entity_id::TEXT || ':field_account_assessment:1')::UUID,
+--          c.tenant_id, c.legal_entity_id, 1, 'no_assessment', c.effective_from, c.command_id
 --     FROM private.field_account_default_currencies AS c
 --    WHERE c.version = 1 AND NOT EXISTS (
 --      SELECT 1 FROM private.field_account_assessment_policies AS p
@@ -822,9 +825,10 @@ BEGIN
     );
 
     INSERT INTO private.field_account_assessment_policies (
-      tenant_id, legal_entity_id, version, method, effective_from, command_id
+      id, tenant_id, legal_entity_id, version, method, effective_from, command_id
     )
     VALUES (
+      pg_catalog.md5(p_legal_entity_id::TEXT || ':field_account_assessment:1')::UUID,
       v_ctx.tenant_id, p_legal_entity_id, 1, 'no_assessment', v_now, p_command_id
     )
     RETURNING id INTO v_policy_id;
@@ -875,9 +879,10 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 INSERT INTO private.field_account_assessment_policies (
-  tenant_id, legal_entity_id, version, method, effective_from, command_id
+  id, tenant_id, legal_entity_id, version, method, effective_from, command_id
 )
-SELECT c.tenant_id, c.legal_entity_id, 1, 'no_assessment', c.effective_from, c.command_id
+SELECT pg_catalog.md5(c.legal_entity_id::TEXT || ':field_account_assessment:1')::UUID,
+       c.tenant_id, c.legal_entity_id, 1, 'no_assessment', c.effective_from, c.command_id
   FROM private.field_account_default_currencies AS c
  WHERE c.version = 1;
 
