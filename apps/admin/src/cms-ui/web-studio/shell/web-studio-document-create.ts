@@ -267,17 +267,26 @@ export function sendDocumentCreate({
   });
 }
 
-export function useCreateRetry(
-  collection = TEMPLATE,
-  id?: string | number | null,
-) {
-  const duplicate = id !== undefined && id !== null && id !== "";
-  const path = duplicate ? `${collection}/${id}/duplicate` : collection;
-  useEffect(() => () => documentCreates.close(path), [path]);
+type DocumentId = string | number | null | undefined;
 
+export const isCreateForm = (id: DocumentId) =>
+  id === undefined || id === null || id === "";
+
+export function useOpenCreate(collection: string, id: DocumentId) {
+  const path = isCreateForm(id) ? collection : `${collection}/${id}/duplicate`;
+  useEffect(() => () => documentCreates.close(path), [path]);
+}
+
+export function useCreateMessage(collection: string, id: DocumentId) {
   return useSyncExternalStore(
     documentCreates.subscribe,
-    () => (duplicate ? null : documentCreates.paused(path)),
+    () => (isCreateForm(id) ? documentCreates.paused(collection) : null),
     () => null,
   );
+}
+
+export function useTemplateRetry() {
+  useOpenCreate(TEMPLATE, null);
+
+  return useCreateMessage(TEMPLATE, null);
 }

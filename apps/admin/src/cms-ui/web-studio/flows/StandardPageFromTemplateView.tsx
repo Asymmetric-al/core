@@ -35,7 +35,7 @@ import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
 import { useRouter, useSearchParams } from "../routing";
-import { useCreateRetry } from "../shell/web-studio-document-create";
+import { useTemplateRetry } from "../shell/web-studio-document-create";
 import { useStudioSites } from "../sites/studio-sites";
 import { slugFromTitle } from "./slug";
 import {
@@ -280,7 +280,7 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
-  const retryMessage = useCreateRetry();
+  const retryMessage = useTemplateRetry();
   const retry = Boolean(retryMessage);
   const submitButton = useRef<HTMLButtonElement>(null);
   const submission = useRef("");

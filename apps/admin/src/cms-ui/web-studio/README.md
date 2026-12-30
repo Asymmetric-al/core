@@ -36,6 +36,7 @@ One module owns each part; use it rather than a second copy.
 | `…/document-workspace/document-save-announcer.tsx` | The one status region a screen reader hears, once per change                                 |
 | `…/document-workspace/document-leave-guard.tsx`    | The question before leaving unsaved text; a deliberate reload uses `reloadWebStudioDocument` |
 | `…/document-workspace/document-page-data.tsx`      | Keeping typed and saved text when a page's data arrives late                                 |
+| `…/document-workspace/document-open-once.tsx`      | One editor for each document in a tab, and one new page at a time: a drawer over it says so  |
 | `shell/web-studio-saved-texts.tsx`                 | The last saved text of documents that were left, for the editor Back builds anew             |
 | `shell/web-studio-leave-question.tsx`              | That question in words, and Back and Forward for every form                                  |
 

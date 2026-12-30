@@ -19,6 +19,7 @@ import {
   LivePreviewProvider,
   RootProviders,
   RouterAdapterContext,
+  useDocumentDrawer,
   useForm,
   useFormModified,
   useServerFunctions,
@@ -229,6 +230,10 @@ export const savedAs =
   (save) =>
     saved({ ...save, body: change(save.body) });
 
+const preferenceSchema = z.object({ value: z.json() });
+
+type StoredValue = z.infer<typeof preferenceSchema>["value"];
+
 const openGates = new Set<(answer: Answer) => void>();
 
 export function held() {
@@ -256,10 +261,14 @@ function studioNetwork() {
   const saves: Save[] = [];
   const answers: Answer[] = [];
 
+  const preferences = new Map<string, StoredValue>();
+
   const network = {
     answers,
     canPublish: false,
+    losesPreferences: false,
     otherwise: saved,
+    preferences,
     saves,
     session: (
       _pathname: string,
@@ -304,6 +313,27 @@ function studioNetwork() {
         saves.push(save);
 
         return await (answers.shift() ?? network.otherwise)(save);
+      }
+
+      const preference = /\/payload-preferences\/([^/]+)$/.exec(pathname)?.[1];
+
+      if (preference) {
+        if (network.losesPreferences) {
+          throw new TypeError("Failed to fetch");
+        }
+
+        if (method.toUpperCase() === "POST") {
+          const { value } = preferenceSchema.parse(
+            await new Request(
+              request ?? new URL(pathname, window.location.href),
+              init,
+            ).json(),
+          );
+
+          preferences.set(preference, value);
+        }
+
+        return Response.json({ value: preferences.get(preference) ?? null });
       }
 
       if (pathname.endsWith("/web-studio/heads")) {
@@ -409,37 +439,6 @@ type FormStateServer = {
 
 export const formStateServer: FormStateServer = { answer: null };
 
-const serverFunction: ComponentProps<
-  typeof RootProviders
->["serverFunction"] = async ({ args, name }) => {
-  serverFunctions.push({ args, name });
-
-  if (formStatePace.ms > 0) {
-    await new Promise((resolve) => {
-      setTimeout(resolve, formStatePace.ms);
-    });
-  }
-
-  if (name !== "form-state") {
-    return { items: [], page: 1, totalDocs: 0 };
-  }
-
-  if (formStateServer.answer) {
-    return await formStateServer.answer(args);
-  }
-
-  const request = formStateRequestSchema.parse(args);
-
-  return {
-    state: Object.fromEntries(
-      Object.entries(request.formState ?? {}).map(([path, sent]) => [
-        path,
-        fieldAnswer(path, sent, request),
-      ]),
-    ),
-  };
-};
-
 export const router = {
   back: vi.fn(),
   push: vi.fn(),
@@ -532,8 +531,10 @@ type PageData = {
 };
 
 type EditorOptions = {
+  id?: string;
   autosaved?: boolean;
   collection?: StudioCollection;
+  dataId?: string;
   fields?: FormState;
   isLeft?: boolean;
   isTakenOut?: boolean;
@@ -571,10 +572,28 @@ const EDIT_VIEWS = {
   pages: PagesNativeEditView,
 } as const;
 
+export function PageLink({ id, name }: { id?: string; name: string }) {
+  const [DocumentDrawer, , { openDrawer }] = useDocumentDrawer({
+    collectionSlug: "pages",
+    id,
+  });
+
+  return (
+    <>
+      <button type="button" onClick={openDrawer}>
+        {name}
+      </button>
+      <DocumentDrawer />
+    </>
+  );
+}
+
 function Editor({
   autosaved = false,
   collection = "pages",
   fields,
+  id = DOC,
+  dataId = id,
   isNew = false,
   isPublished = false,
   pageData = FIRST_PAGE_DATA,
@@ -594,7 +613,7 @@ function Editor({
     return {
       document: {
         ...loaded,
-        id: DOC,
+        id: dataId,
         _status: "draft",
         site: SITE,
         slug: "about",
@@ -619,7 +638,7 @@ function Editor({
           ]),
         ),
     };
-  }, [collection, fields, isNew, pageData, summaryField]);
+  }, [collection, dataId, fields, isNew, pageData, summaryField]);
 
   const editView = payloadOnly ? (
     <DefaultEditView
@@ -646,7 +665,7 @@ function Editor({
     >
       <EditDepthProvider>
         <DocumentInfoProvider
-          id={isNew ? undefined : DOC}
+          id={isNew ? undefined : id}
           collectionSlug={collection}
           currentEditor={studioUser()}
           docPermissions={ALL_ALLOWED}
@@ -682,6 +701,54 @@ function Editor({
     </EntityVisibilityProvider>
   );
 }
+
+const documentRequestSchema = z.object({ docID: z.string().optional() });
+
+const serverFunction: ComponentProps<
+  typeof RootProviders
+>["serverFunction"] = async ({ args, name }) => {
+  serverFunctions.push({ args, name });
+
+  if (formStatePace.ms > 0) {
+    await new Promise((resolve) => {
+      setTimeout(resolve, formStatePace.ms);
+    });
+  }
+
+  if (name === "render-document") {
+    const { docID } = documentRequestSchema.parse(args);
+
+    return {
+      data: {},
+      Document: (
+        <Editor
+          id={docID}
+          isNew={docID === undefined}
+          summaryField={<PageLink id={DOC} name="Back to the first page" />}
+        />
+      ),
+    };
+  }
+
+  if (name !== "form-state") {
+    return { items: [], page: 1, totalDocs: 0 };
+  }
+
+  if (formStateServer.answer) {
+    return await formStateServer.answer(args);
+  }
+
+  const request = formStateRequestSchema.parse(args);
+
+  return {
+    state: Object.fromEntries(
+      Object.entries(request.formState ?? {}).map(([path, sent]) => [
+        path,
+        fieldAnswer(path, sent, request),
+      ]),
+    ),
+  };
+};
 
 const nothing = () => undefined;
 

@@ -12,7 +12,14 @@ import type {
   SaveOutcome,
   SaveStopReason,
 } from "../../../shell/web-studio-save-status";
+import type { JsonBodyObject } from "../../../../../../lib/value-guards";
 import type { PageVisibility } from "@asym/api/cms/publish/page-publication";
+
+export function documentIdFromData(
+  data: JsonBodyObject | null | undefined,
+): string | null {
+  return isString(data?.id) || isNumber(data?.id) ? String(data.id) : null;
+}
 
 export type UploadStatus = "failed" | "idle" | "uploading";
 

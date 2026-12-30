@@ -53,6 +53,7 @@ import {
 
 import { canPublishDocument } from "./document-access";
 import { DocumentLeaveGuard } from "./document-leave-guard";
+import { DocumentOpenOnce } from "./document-open-once";
 import {
   DocumentPageData,
   DocumentTextRecord,
@@ -68,6 +69,7 @@ import { NativeDocumentSubtitle } from "./document-subtitle";
 import { DocumentUndoneText } from "./document-undone-text";
 import {
   buildNativeDocumentStateItems,
+  documentIdFromData,
   isLockedByAnotherEditor,
   documentHeading,
   glanceNativeDocumentStateItems,
@@ -92,6 +94,7 @@ import { buildWebStudioAuthenticatedPreviewPath } from "../../../adapters/previe
 import { mediaAddress } from "../../../media/media-upload";
 import { Link } from "../../../routing";
 import { StudioLayout } from "../../../shell/studio-layout";
+import { useOpenCreate } from "../../../shell/web-studio-document-create";
 import {
   loadedSaveKey,
   useLoadedSave,
@@ -137,12 +140,6 @@ export type NativeCollectionEditViewProps = DocumentViewClientProps & {
 };
 
 type InspectorItem = { label: string; value: string };
-
-function documentIdFromData(
-  data: JsonBodyObject | null | undefined,
-): string | null {
-  return isString(data?.id) || isNumber(data?.id) ? String(data.id) : null;
-}
 
 /** The tenant's name when the document carries it, else its ID. */
 function tenantItem(tenant: JsonBodyValue): InspectorItem | null {
@@ -1162,7 +1159,7 @@ function NativeDocumentFormBridge({
   );
 }
 
-export function NativeCollectionEditView({
+function NativeCollectionEditor({
   documentActions,
   hideMediaPreview,
   studioCollection,
@@ -1177,6 +1174,7 @@ export function NativeCollectionEditView({
     data,
     docPermissions,
     hasSavePermission,
+    id,
     versionCount,
   } = useDocumentInfo();
 
@@ -1211,6 +1209,7 @@ export function NativeCollectionEditView({
   const documentTextRef = useRef(NO_DOCUMENT_TEXT);
   const isStale = useStaleDocument() !== null;
   const documentId = documentIdFromData(documentData);
+  useOpenCreate(`/${studioCollection}`, id);
   const previewSupported = studioConfig.previewMode !== "none";
   const releaseHead = useDocumentReleaseHead(studioConfig);
 
@@ -1441,5 +1440,13 @@ export function NativeCollectionEditView({
         </div>
       </StudioLayout>
     </div>
+  );
+}
+
+export function NativeCollectionEditView(props: NativeCollectionEditViewProps) {
+  return (
+    <DocumentOpenOnce studioCollection={props.studioCollection}>
+      <NativeCollectionEditor {...props} />
+    </DocumentOpenOnce>
   );
 }
