@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-1389 (D-18): tenant_guard.cms_media_uploads calls private.picture_progress to describe the current uploader’s preparation attempt. The invoker function derives the status, start time and reason from the row supplied by the caller. It reads no tables."
+  ],
+  "entries": [
+    "private.picture_progress(text,private.cms_media_intakes) EXECUTE"
+  ]
+}

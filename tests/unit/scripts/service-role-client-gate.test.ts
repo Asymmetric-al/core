@@ -400,6 +400,7 @@ describe("frozen ceiling", () => {
     expect(Object.isFrozen(CALLER_PRIVILEGED_IMPORT_EXCEPTIONS)).toBe(true);
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).toEqual([
       "issueSignedUpload",
+      "probeCmsUpload",
       "finalizeMediaUpload",
       "readMediaVariant",
       "uploadEveReplayArtifactObject",
