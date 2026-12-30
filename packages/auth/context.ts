@@ -89,6 +89,8 @@ import type {
 import type { RequestScope } from "@asym/database/request-scope-headers";
 import type { Database, UserRole } from "@asym/database/types";
 
+export { AGENT_CAPABILITIES } from "./capabilities/agent-capabilities";
+
 export type { Capability } from "./capabilities/registry";
 
 export type { RoleClass } from "./principal/types";

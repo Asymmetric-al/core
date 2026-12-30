@@ -167,6 +167,7 @@ export default defineConfig({
     "**/auth-sealed-care.spec.ts",
     "**/auth-worker-record.spec.ts",
     "**/auth-accounting-doorway.spec.ts",
+    "**/auth-agents-settings.spec.ts",
     "**/auth-approval-policy-settings.spec.ts",
     "**/auth-bank-evidence.spec.ts",
     "**/auth-field-accounts-doorway.spec.ts",
