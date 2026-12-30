@@ -142,6 +142,10 @@ BEGIN
   -- Who keeps a shared address, and which earlier row a row goes with: nothing else of the row may change.
   -- The relation is a fact of the file and is written once, before the plan can be seen.
   IF OLD.planned <> 'checking' AND current_user = 'tenant_guard' AND NEW.decision IS NOT DISTINCT FROM OLD.decision
+     -- Choosing a different match resets the address before its new holder is calculated.
+     -- Check that change against the stored match options below, like the first choice.
+     AND NOT (NEW.decision IS NOT DISTINCT FROM 'use_match'
+              AND NEW.record_id IS DISTINCT FROM OLD.record_id AND NEW.address_role IS NULL)
      AND (NEW.planned, NEW.address_role, NEW.address_basis, NEW.address_revision, NEW.related_row)
          IS DISTINCT FROM (OLD.planned, OLD.address_role, OLD.address_basis, OLD.address_revision, OLD.related_row)
      AND pg_catalog.num_nonnulls(NEW.address_revision, OLD.address_revision, NEW.related_row) > 0 THEN
