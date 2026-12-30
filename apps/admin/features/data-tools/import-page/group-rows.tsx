@@ -254,7 +254,7 @@ export function GroupRows({
 
   const pages = useRowPages({
     queryKey: [...rowsKey(view.id, hidden), wanted, filter],
-    hidden,
+    keepPreviousRows: !hidden,
     read: async (afterRow, signal) =>
       await readPage({ ...wanted, ...filter }, afterRow, signal),
   });

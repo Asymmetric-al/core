@@ -21,11 +21,11 @@ interface RowPage {
 
 export function useRowPages<Page extends RowPage>({
   queryKey,
-  hidden,
+  keepPreviousRows = false,
   read,
 }: {
   queryKey: readonly unknown[];
-  hidden: boolean;
+  keepPreviousRows?: boolean;
   read: (afterRow: number, signal: AbortSignal) => Promise<Page>;
 }) {
   return useInfiniteQuery({
@@ -33,7 +33,7 @@ export function useRowPages<Page extends RowPage>({
     queryFn: async ({ pageParam, signal }) => await read(pageParam, signal),
     initialPageParam: 0,
     getNextPageParam: ({ nextAfterRow }) => nextAfterRow,
-    placeholderData: hidden ? undefined : keepPreviousData,
+    placeholderData: keepPreviousRows ? keepPreviousData : undefined,
     retry: askAgain,
     gcTime: 0,
   });
