@@ -4,7 +4,6 @@ import {
   TENANT_HEADER,
 } from "@asym/auth/request-headers";
 import { isWebStudioApiPath, isWebStudioPagePath } from "@asym/auth/web-studio";
-import { readJsonBody } from "@asym/lib/http/fetch-result";
 import { appPathname } from "@asym/database/document-reload";
 import {
   checkSessionPerson,
@@ -23,7 +22,7 @@ import {
 } from "@asym/database/session-hold";
 
 import { runDetached } from "../../../../lib/detached";
-import { isJsonBodyRecord, isString } from "../../../../lib/value-guards";
+import { isString } from "../../../../lib/value-guards";
 import {
   readWebStudioRefusalDigest,
   WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER,
@@ -36,6 +35,10 @@ import {
   EDITOR_CALL_HEADER,
   EDITOR_LEFT_HEADER,
 } from "../../../cms/editor-calls";
+import {
+  createPreferenceSender,
+  storedPreferenceKey,
+} from "../preferences/stored-preferences";
 import {
   isDocumentCreate,
   sendDocumentCreate,
@@ -155,22 +158,6 @@ function requestMethod(input: RequestInfo | URL, init?: RequestInit): string {
   ).toUpperCase();
 }
 
-const PREFERENCE_READ = /^\/web-studio\/api\/payload-preferences\/[^/]+\/?$/;
-
-async function preferenceAnswer(answer: Promise<Response>): Promise<Response> {
-  const response = await answer.catch(() => null);
-
-  if (
-    response &&
-    (response.status !== 200 ||
-      isJsonBodyRecord((await readJsonBody(response.clone())).body))
-  ) {
-    return response;
-  }
-
-  return Response.json({ errors: [] }, { status: 503 });
-}
-
 const KEPT_BY_PAYLOAD =
   /\/(?:payload-locked-documents|payload-preferences)(?:\/|$)/;
 
@@ -246,20 +233,11 @@ export function installWebStudioDocumentFetch(
   const send = (input: RequestInfo | URL, init?: RequestInit) =>
     sendAfterSessionCommit(input, init, original, refused);
 
-  target.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  const sendPreference = createPreferenceSender();
+
+  const sendOwn = (url: URL, input: RequestInfo | URL, init?: RequestInit) => {
     // One decision for this call (L1).
     const { retired, scope } = scopeToSend(readDocumentScopeForSend());
-    let url: URL;
-
-    try {
-      url = new URL(requestUrl(input), target.location.href);
-    } catch {
-      return original(input, init);
-    }
-
-    if (url.origin !== target.location.origin) {
-      return original(input, init);
-    }
 
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
@@ -357,14 +335,7 @@ export function installWebStudioDocumentFetch(
       const method = requestMethod(input, init);
 
       if (!isChange || !isDocumentCreate(method, pathname)) {
-        const answer = (isRelease ? original : send)(input, {
-          ...init,
-          headers,
-        });
-
-        return method === "GET" && PREFERENCE_READ.test(pathname)
-          ? preferenceAnswer(answer)
-          : answer;
+        return (isRelease ? original : send)(input, { ...init, headers });
       }
 
       return sendDocumentCreate({
@@ -411,6 +382,33 @@ export function installWebStudioDocumentFetch(
 
       return response;
     });
+  };
+
+  target.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    let url: URL;
+
+    try {
+      url = new URL(requestUrl(input), target.location.href);
+    } catch {
+      return original(input, init);
+    }
+
+    if (url.origin !== target.location.origin) {
+      return original(input, init);
+    }
+
+    const preference = storedPreferenceKey(appPathname(url.pathname));
+
+    if (!preference) {
+      return sendOwn(url, input, init);
+    }
+
+    return sendPreference(
+      preference,
+      requestMethod(input, init),
+      (changed = init) => sendOwn(url, input, changed),
+      init,
+    );
   };
 
   target[WRAPPED] = true;

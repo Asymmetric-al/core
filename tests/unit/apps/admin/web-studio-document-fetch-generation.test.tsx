@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import {
   afterEach,
   assert,
@@ -111,7 +111,7 @@ describe("on: the Web Studio document sends the name's generation", () => {
 
     for (const url of [preference, `${preference}?depth=0`]) {
       const unavailable = await window.fetch(url);
-      expect(unavailable.status).toBe(503);
+      expect(unavailable.status).toBe(200);
       await expect(unavailable.json()).resolves.toEqual({ errors: [] });
     }
 
@@ -121,7 +121,7 @@ describe("on: the Web Studio document sends the name's generation", () => {
     });
   });
 
-  it("preserves a preference refusal and propagates failed writes and unrelated reads", async () => {
+  it("asks the person about a refused preference read, and passes on failed writes, pins and unrelated reads", async () => {
     const fetch = underlyingFetch();
 
     const refused = Response.json(
@@ -136,10 +136,22 @@ describe("on: the Web Studio document sends the name's generation", () => {
     fetch.mockRejectedValue(new TypeError("Offline"));
     await openStudio(7, fetch);
 
-    await expect(window.fetch(preference)).resolves.toBe(refused);
+    const { useWebStudioRefusalNotice } =
+      await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-refusal-notice");
+
+    const notice = renderHook(() => useWebStudioRefusalNotice());
+    const answer = await act(() => window.fetch(preference));
+    await expect(answer.json()).resolves.toEqual({ errors: [] });
+    expect(notice.result.current).toBe("scope_mismatch");
+
     await expect(window.fetch(preference, { method: "POST" })).rejects.toThrow(
       "Offline",
     );
+    await expect(
+      window.fetch(
+        "/admin/web-studio/api/payload-preferences/pinned-documents",
+      ),
+    ).rejects.toThrow("Offline");
     await expect(window.fetch("/admin/web-studio/api/pages")).rejects.toThrow(
       "Offline",
     );
