@@ -8,7 +8,7 @@ import {
   renderedRegions,
 } from "../../e2e/helpers/public-answers";
 
-function browserAnswer(body: string, head = "") {
+function browserAnswer(body: string, head = "", sent = "") {
   const { window } = new JSDOM(
     `<!doctype html><head>${head}</head><body></body>`,
   );
@@ -17,7 +17,7 @@ function browserAnswer(body: string, head = "") {
     vi.stubGlobal("document", window.document);
     window.document.body.innerHTML = body;
 
-    return renderedMarkup(renderedRegions());
+    return renderedMarkup(renderedRegions(sent));
   } finally {
     vi.unstubAllGlobals();
     window.close();
@@ -81,6 +81,32 @@ describe("the public answer comparison", () => {
       expect(compare(first + second)).toEqual(compare(second + first + first));
     },
   );
+
+  it.each([
+    ["HTML", documentMarkup],
+    ["browser", (tags: string) => browserAnswer("", tags)],
+  ] as const)(
+    "compares the address of every %s stylesheet and preload",
+    (_, compare) => {
+      for (const tag of [
+        '<link rel="stylesheet" href="/_next/static/chunks/public.css">',
+        '<link rel="preload" as="script" href="/_next/static/chunks/public.js">',
+      ]) {
+        expect(compare(tag)).toEqual(compare(tag));
+        expect(compare(tag)).not.toEqual(
+          compare(tag.replace("public.", "member.")),
+        );
+      }
+    },
+  );
+
+  it("keeps every inline script that the server's answer doesn't contain", () => {
+    const script = "<script>showBanner()</script>";
+    const empty = browserAnswer("");
+
+    expect(browserAnswer(script)).not.toEqual(empty);
+    expect(browserAnswer(script, "", `<body>${script}</body>`)).toEqual(empty);
+  });
 
   it("compares browser chunks across the head and body together", () => {
     const script = '<script src="/_next/static/chunks/one.js"></script>';

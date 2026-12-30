@@ -47,6 +47,8 @@ const socialPreview: Visitor = {
   agent: "Twitterbot/1.0",
 };
 
+const otherPreview = { "User-Agent": "Slackbot/1.0" };
+
 function broken({ cookies }: Session): Visitor {
   const value = "%not-a-cookie";
 
@@ -174,8 +176,9 @@ async function compareVisits(first: Visitor, second: Visitor) {
   ] as const) {
     if (first === socialPreview || second === socialPreview) {
       const social = first.agent ? cold : warm;
-      const bot = { "User-Agent": "Slackbot/1.0" };
-      expect(await documentAnswer(world, site, bot, false)).toEqual(social);
+      expect(await documentAnswer(world, site, otherPreview, false)).toEqual(
+        social,
+      );
       expect({ ...warm, markup: cold.markup }).toEqual(cold);
     } else {
       expect(warm).toEqual(cold);
@@ -204,8 +207,20 @@ async function compareVisits(first: Visitor, second: Visitor) {
     otherAnswers(world, b, two),
   ]);
 
-  expect(twoA).toEqual(oneA);
-  expect(twoB).toEqual(oneB);
+  for (const [site, plain, other] of [
+    [a, oneA, twoA],
+    [b, oneB, twoB],
+  ] as const) {
+    if (second === socialPreview) {
+      const { prefetched } = plain.flight;
+      expect(await otherAnswers(world, site, otherPreview)).toEqual(other);
+      expect({ ...other, flight: { ...other.flight, prefetched } }).toEqual(
+        plain,
+      );
+    } else {
+      expect(other).toEqual(plain);
+    }
+  }
 }
 
 test("every visitor sees the same release across cold and warm visits to both sites", async ({
@@ -241,7 +256,7 @@ test("every visitor sees the same release across cold and warm visits to both si
 function expectPrivate(answer: APIResponse) {
   const headers = answer.headers();
 
-  if (answer.status() !== 200 || headers["cache-control"] !== "no-store") {
+  if (headers["cache-control"] !== "no-store") {
     expect(headers["cache-control"]).toContain("private");
   }
 
@@ -273,6 +288,7 @@ test("only an editor can see the saved preview between visits to the released pa
     const options = { maxRedirects: 0, timeout: 180_000 };
     const refused = await request.get(url, options);
     expect(refused.status()).toBe(307);
+    expect(refused.headers()["cache-control"]).toContain("private");
     expectPrivate(refused);
     scan(world, a, JSON.stringify(refused.headers()), "refusal headers");
     scan(world, a, await refused.text(), "preview refusal");

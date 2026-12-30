@@ -116,8 +116,12 @@ function stableMarkup(html: string, chunks = new Set<string>()) {
       },
     )
     .replaceAll(
-      /\/_next\/static\/chunks\/[\w.-]+(?=\.(?:js|css)\b)/g,
-      "/_next/static/chunks/build",
+      /(\/_next\/static\/chunks\/)[\w.-]+(\.(?:js|css)\b)/g,
+      (src: string, folder: string, type: string) => {
+        chunks.add(src);
+
+        return `${folder}build${type}`;
+      },
     )
     .replaceAll(/<script\b[^>]*>[\s\S]*?<\/script>/g, (tag) =>
       /^<script>(?:\(self\.__next_f=self\.__next_f\|\|\[\]\)\.push\(\[0\]\)|self\.__next_f\.push\(\[1,"(?:[^"\\]|\\.)*"\]\))<\/script>$/.test(
@@ -424,7 +428,7 @@ export async function components(
     expect(prefetch.body).toBe("");
   }
 
-  return { response, content };
+  return { response, prefetched, content };
 }
 
 export async function otherAnswers(
@@ -482,7 +486,7 @@ export async function otherAnswers(
   };
 }
 
-export function renderedRegions() {
+export function renderedRegions(sent = "") {
   const view = document.defaultView;
 
   if (!view) {
@@ -499,10 +503,16 @@ export function renderedRegions() {
     }
 
     if (copy instanceof view.HTMLBodyElement) {
-      for (const moved of copy.querySelectorAll(
-        `script:not([src]):not([type]), ${metadata}`,
-      )) {
+      for (const moved of copy.querySelectorAll(metadata)) {
         moved.remove();
+      }
+
+      for (const script of copy.querySelectorAll(
+        "script:not([src]):not([type])",
+      )) {
+        if (sent.includes(script.textContent)) {
+          script.remove();
+        }
       }
     }
 
@@ -564,8 +574,12 @@ export function renderedMarkup(regions: string[]) {
 }
 
 async function readAboutPage(page: Page, world: Visitors, site: Site) {
-  const response = await page.goto(`${releaseOrigin(site.host)}/about`);
-  expect(response?.status()).toBe(200);
+  const response = requireValue(
+    await page.goto(`${releaseOrigin(site.host)}/about`),
+    "page answer",
+  );
+
+  expect(response.status()).toBe(200);
   await expect(page.getByRole("heading", { name: site.title })).toBeVisible();
   const current = page.getByRole("link", { name: site.menu });
   await expect(current).toBeVisible();
@@ -584,7 +598,9 @@ async function readAboutPage(page: Page, world: Visitors, site: Site) {
   await expect(page.locator('body > div[hidden][id^="S:"]')).toHaveCount(0);
   scan(world, site, await page.content(), "browser document");
 
-  return renderedMarkup(await page.evaluate(renderedRegions));
+  return renderedMarkup(
+    await page.evaluate(renderedRegions, await response.text()),
+  );
 }
 
 export async function renderedPage(page: Page, world: Visitors, site: Site) {
