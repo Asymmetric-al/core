@@ -2,48 +2,29 @@ import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { ApiHttpError, readJsonBodyOrNull } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
-import {
-  MEDIA_ALLOWED_MIME_TYPES,
-  MEDIA_MAX_BYTES,
-} from "../../storage/media-constants";
-import { issueSignedUpload } from "../../storage/media-store";
+import { issueSignedUpload, probeCmsUpload } from "../../storage/media-store";
+import { declaration } from "./receipt";
+import { readCmsUploads } from "./reads";
 
-import type { Json } from "@asym/database/types";
-
-const startMediaUploadBodySchema = z
-  .object({
-    byteSize: z.number().int().min(1).max(MEDIA_MAX_BYTES),
-    mimeType: z.enum(MEDIA_ALLOWED_MIME_TYPES),
+const requestSchema = declaration
+  .extend({
+    operationId: z.guid().transform((value) => value.toLowerCase()),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
   })
   .strict();
 
-const startRpcPayloadSchema = z.object({
-  asset_id: z.string(),
-  declared_byte_size: z.union([z.number(), z.string()]).optional(),
-  declared_mime_type: z.union([z.string(), z.number(), z.boolean()]).optional(),
-});
+const previousRequest = declaration.omit({ details: true }).strict();
 
-interface StartedMediaUpload {
-  assetId: string;
-  declaredByteSize: number;
-  declaredMimeType: string;
-}
-
-function parseStartRpcPayload(data: Json): StartedMediaUpload {
-  const parsed = startRpcPayloadSchema.safeParse(data);
-
-  if (!parsed.success) {
-    throw new ApiHttpError(500, "Failed to start media upload");
-  }
-
-  return {
-    assetId: parsed.data.asset_id,
-    declaredByteSize: Number(parsed.data.declared_byte_size),
-    declaredMimeType: String(parsed.data.declared_mime_type),
-  };
-}
+const resultSchema = z.union([
+  z.object({ outcome: z.literal("limit") }),
+  declaration.extend({
+    assetId: z.guid(),
+    operationId: z.guid(),
+    outcome: z.enum(["created", "replay", "closed", "conflict"]),
+  }),
+]);
 
 export function createStartMediaPost(
   readAuth: typeof getAuthContext,
@@ -51,50 +32,113 @@ export function createStartMediaPost(
 ) {
   return withOperation(
     async ({ auth, request, sessionClient }) => {
-      const rawBody = await ensureJsonBody(request);
-      const parsed = startMediaUploadBodySchema.parse(rawBody);
+      const body = await readJsonBodyOrNull(request);
+      const validated = requestSchema.safeParse(body);
 
-      const { data, error } = await sessionClient.rpc("start_media_upload", {
-        p_tenant_id: auth.tenantId,
-        p_byte_size: parsed.byteSize,
-        p_mime_type: parsed.mimeType,
-      });
-
-      if (error) {
-        if (error.code === "22023" || error.code === "22004") {
-          throw new ApiHttpError(400, error.message);
+      if (!validated.success) {
+        if (previousRequest.safeParse(body).success) {
+          throw new ApiHttpError(
+            409,
+            "This page is out of date. Reload it, then choose the image again.",
+          );
         }
 
-        if (error.code === "42501") {
-          throw new ApiHttpError(403, "Forbidden");
-        }
-
-        throw new ApiHttpError(500, "Failed to start media upload");
+        throw new ApiHttpError(400, "Check the image and its details.");
       }
 
-      const started = parseStartRpcPayload(data);
+      const parsed = validated.data;
 
-      const signed = await sign(auth, {
-        assetId: started.assetId,
+      const { data, error } = await sessionClient.rpc(
+        "start_cms_media_upload",
+        {
+          p_tenant_id: auth.tenantId,
+          p_operation_id: parsed.operationId,
+          p_byte_size: parsed.byteSize,
+          p_mime_type: parsed.mimeType,
+          p_sha256: parsed.sha256,
+          p_details: parsed.details,
+        },
+      );
+
+      if (error) {
+        if (error.code === "22023" || error.code === "23514") {
+          throw new ApiHttpError(400, "Check the image and its details.");
+        }
+
+        throw new ApiHttpError(
+          error.code === "42501" ? 403 : 503,
+          "We couldn’t confirm the upload.",
+        );
+      }
+
+      const result = resultSchema.safeParse(data);
+
+      if (!result.success) {
+        throw new ApiHttpError(503, "We couldn’t confirm the upload.");
+      }
+
+      const started = result.data;
+
+      if (started.outcome === "limit") {
+        throw new ApiHttpError(
+          409,
+          "Finish or stop an earlier upload before starting another.",
+        );
+      }
+
+      const { assetId, operationId } = started;
+
+      if (started.outcome === "conflict") {
+        return NextResponse.json(
+          {
+            error: "The file or its details have changed.",
+            original: declaration.parse(started),
+            requested: declaration.parse(parsed),
+          },
+          { status: 409 },
+        );
+      }
+
+      if (operationId !== parsed.operationId || started.outcome === "closed") {
+        throw new ApiHttpError(409, "Check the upload before continuing.");
+      }
+
+      if (
+        started.outcome === "replay" &&
+        (await probeCmsUpload(auth, assetId)) !== "waiting"
+      ) {
+        throw new ApiHttpError(
+          409,
+          "Check the upload before sending the image again.",
+        );
+      }
+
+      const signed = await sign(auth, { assetId });
+
+      const [current] = await readCmsUploads(sessionClient, auth.tenantId, {
+        assetId,
+        operationId,
       });
+
+      if (
+        current?.status !== "uploading" ||
+        current.assetId !== signed.assetId ||
+        current.operationId !== operationId
+      ) {
+        throw new ApiHttpError(409, "Check the upload before continuing.");
+      }
 
       return NextResponse.json(
         {
-          assetId: signed.assetId,
-          stagingPath: signed.stagingPath,
-          token: signed.token,
-          signedUrl: signed.signedUrl,
+          ...signed,
           status: "uploading",
-          declaredByteSize: started.declaredByteSize,
-          declaredMimeType: started.declaredMimeType,
+          declaredByteSize: started.byteSize,
+          declaredMimeType: started.mimeType,
         },
-        { status: 201 },
+        { status: 201, headers: { "Cache-Control": "private, no-store" } },
       );
     },
-    {
-      capability: "web_studio.edit",
-      roleClasses: ["staff"],
-    },
+    { capability: "web_studio.edit", roleClasses: ["staff"] },
     { readAuth },
   );
 }
