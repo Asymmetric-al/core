@@ -263,7 +263,7 @@ export const OUTCOMES = {
   },
   check_out_of_date: {
     status: 409,
-    reason: "Something changed after we checked these rows.",
+    reason: "The check of these rows is out of date.",
     nextStep: "Check the file again.",
   },
   rows_need_fixing: {

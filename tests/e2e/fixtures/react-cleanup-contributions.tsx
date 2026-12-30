@@ -7,8 +7,6 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/catalog";
 import { ContributionDetailOverlay } from "../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
 import { ContributionOperationShell } from "../../../apps/admin/app/(app)/contributions/operation-shell";
-import { Header } from "../../../apps/admin/src/cms-ui/root/Header";
-import { Nav } from "../../../apps/admin/src/cms-ui/root/Nav";
 
 const DONATION_ID = "00000000-0000-4000-8000-0000000000aa";
 
@@ -43,8 +41,6 @@ function Fixture() {
       <p className="text-sm">
         Synthetic data; real gift detail and operation components.
       </p>
-      <Header />
-      <Nav />
       <div className="mt-4 flex flex-wrap gap-2">
         <Button onClick={() => handleOpen("contribution_hub")}>
           Open Hub gift

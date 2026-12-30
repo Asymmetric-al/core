@@ -424,7 +424,6 @@ describe.each(surfaces)("%s", (surface, appName, render) => {
     stubSupabasePublicEnv();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     vi.stubEnv("RESEND_API_KEY", undefined);
-    vi.stubEnv("BLOB_READ_WRITE_TOKEN", undefined);
     vi.stubEnv("PAYLOAD_DATABASE_URI", undefined);
     vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", "1");
     vi.stubEnv("PAYLOAD_SECRET", "unit-test-payload-secret");
