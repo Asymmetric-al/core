@@ -116,6 +116,7 @@ const importSchema = z
     importing_stopped: outcomeCode.catch("unexpected_failure").nullable(),
     source_namespace_id: z.guid().nullish(),
     file_choice: fileChoiceSchema.nullish(),
+    prepares: z.boolean().optional(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -179,6 +180,7 @@ const importSchema = z
     stopped: row.importing_stopped ?? undefined,
     sourceNamespaceId: row.source_namespace_id ?? undefined,
     fileChoice: row.file_choice ?? undefined,
+    prepares: row.prepares !== false,
   }));
 
 export type ImportRecord = Readonly<z.output<typeof importSchema>>;

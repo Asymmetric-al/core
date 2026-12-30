@@ -227,10 +227,16 @@ const platformCommands = [
   "set_import_reversal_everywhere",
 ];
 
+const otherReaders = ["admin_workflow_run_summaries"];
+
 const directlyCallable = async (db: Client) => {
   const { rows } = await db.query(`
-    select p.proname as name,coalesce(p.proargnames,'{}') as args from pg_proc p
-     where p.pronamespace='public'::regnamespace and p.proname like '%import%'
+    select p.proname as name,coalesce(p.proargnames[:p.pronargs],'{}') as args from pg_proc p
+     where p.pronamespace='public'::regnamespace
+       and (p.proname like '%import%' or exists (
+         select from pg_proc g
+          where (g.oid=p.oid or (g.pronamespace='tenant_guard'::regnamespace and g.proname=p.proname))
+            and g.prosrc ~ 'imports_migration_|private\\.import_'))
        and has_function_privilege('authenticated',p.oid,'execute')
        and p.proname not in ('commit_import','confirm_import_addresses','issue_import_upload','read_active_import',
            'read_import_batch','resume_import','reverse_import','start_import_dry_run','import_bank_statement')`);
@@ -293,12 +299,14 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
   const sweep = async (
     member: Parameters<typeof callAs>[1],
     input: ReadonlyMap<string, Json>,
+    digest: string,
   ) => {
     const installed = await directlyCallable(db);
 
     expect(installed.map((entry) => entry.name).sort()).toEqual(
       [
         ...platformCommands,
+        ...otherReaders,
         ...Object.keys(commands).filter(
           (name) =>
             !pendingDataToolsWrappers.has(`public.${name}`) &&
@@ -328,6 +336,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
           const tried = `${label} ${attempt}`;
 
           expect.soft(JSON.stringify(answer), tried).not.toMatch(MARKS);
+          expect.soft(JSON.stringify(answer), tried).not.toContain(digest);
           expect.soft(answer, tried).not.toMatchObject({ code: "42883" });
           outcomes.push(
             "code" in answer
@@ -452,9 +461,13 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
       const { id, revision, file } = await checkRows(s, target(columns));
 
       const { rows: shown } = await db.query(
-        "select header_reads from public.imports_migration_uploads where tenant_id=$1 and id=$2",
+        "select header_reads,file_sha256 from public.imports_migration_uploads where tenant_id=$1 and id=$2",
         [world.A, file?.id],
       );
+
+      const [{ file_sha256: digest }] = z
+        .tuple([z.object({ file_sha256: z.string().length(64) })])
+        .parse(shown);
 
       for (const mark of [
         "FirstRowFern",
@@ -470,6 +483,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
       const answered = await sweep(
         member,
         directInput(world.A, id, revision, file?.id ?? ""),
+        digest,
       );
 
       const holds = (key: DataToolsKey) => rights.some((held) => held === key);
@@ -524,16 +538,17 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
       await s.drain();
 
       const { rows } = await db.query(
-        "select revision, file_id, status from public.imports_migration_imports where tenant_id=$1 and id=$2",
+        "select revision, file_id, status, file_sha256 from public.imports_migration_imports where tenant_id=$1 and id=$2",
         [world.A, s.id],
       );
 
-      const [{ revision, file_id: fileId, status }] = z
+      const [{ revision, file_id: fileId, status, file_sha256: digest }] = z
         .tuple([
           z.object({
             revision: z.int(),
             file_id: z.string(),
             status: z.string(),
+            file_sha256: z.string().length(64),
           }),
         ])
         .parse(rows);
@@ -544,6 +559,7 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
       const answered = await sweep(
         member,
         directInput(world.A, s.id, revision, fileId),
+        digest,
       );
 
       expect(answered.get("resume_data_import")).toEqual(
@@ -615,6 +631,24 @@ describe.skipIf(!ADMIN_URL)("AL-2543 import rights by assignment", () => {
       "imports.run",
     ]);
     await expect(obtain()).resolves.toEqual(missing);
+
+    const compared = z
+      .object({
+        data: z.object({
+          file: z.object({
+            file_sha256: z.string().length(64),
+            samples: z.null(),
+            sheets: z.null(),
+          }),
+          plan_digest: z.string(),
+        }),
+      })
+      .parse(await obtain({ p_part: "check" }));
+
+    expect(compared.data.plan_digest).toBe(compared.data.file.file_sha256);
+    expect(JSON.stringify(compared)).not.toMatch(MARKS);
+    await giveImportRights(db, member.user, world.A, ["imports.view"]);
+    await expect(obtain({ p_part: "check" })).resolves.toEqual(missing);
     await giveImportRights(db, member.user, world.A, ["imports.prepare"]);
     await world.endAssignment(world.A);
     await expect(obtain()).resolves.toEqual(missing);

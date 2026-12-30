@@ -129,6 +129,45 @@ export interface StoredActivity {
   readonly actor_id: string;
 }
 
+export const FOLLOWED_IMPORT = [
+  "checking_revision",
+  "checking_started_at",
+  "checking_stopped",
+  "confirmed_at",
+  "edited_plan_revision",
+  "fill_in_count",
+  "filled_in_count",
+  "finished_at",
+  "handed_out_to",
+  "held_count",
+  "id",
+  "importing_stopped",
+  "kept_count",
+  "kept_outcome_count",
+  "kept_saved_count",
+  "kind",
+  "left_out_count",
+  "moved_to_kept_count",
+  "name",
+  "needs_decision_count",
+  "needs_fixing_count",
+  "new_count",
+  "no_change_count",
+  "not_filled_in_count",
+  "not_written_count",
+  "part_saved",
+  "plan_revision",
+  "prepares",
+  "replaced_counts",
+  "revision",
+  "row_count",
+  "status",
+  "tenant_id",
+  "update_count",
+  "updated_at",
+  "written_count",
+];
+
 export interface World extends SwitchWorld {
   readonly activity: (importId: string) => Promise<readonly StoredActivity[]>;
   readonly work: WorkflowWorld;
@@ -145,6 +184,10 @@ export interface World extends SwitchWorld {
     name: string | null,
   ) => Promise<() => void>;
   readonly endAssignment: (tenantId: string) => Promise<void>;
+  readonly limitAssignment: (
+    tenantId: string,
+    rights: readonly DataToolsKey[],
+  ) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
   readonly loseUpload: (importId: string) => Promise<void>;

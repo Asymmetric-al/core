@@ -165,16 +165,26 @@ export function describeSheets(
         sheet: 2,
       });
 
-      expect(preview).toMatchObject({
-        withheld: true,
+      expect(preview).toEqual({
+        separator: null,
         rows: [
-          { row: 1, cells: ["", "", ""] },
-          { row: 2, cells: ["", "", ""] },
+          { row: 1, cells: ["First name", "Last name", ""] },
+          { row: 2, cells: ["Ben", "Okoro", ""] },
         ],
       });
       const view = await s.queries.readImport(s.caller(), id);
 
-      expect(JSON.stringify(view)).not.toMatch(/Okoro|ben@example/u);
+      expect(JSON.stringify(view)).not.toMatch(/ben@example/u);
+      await expect(
+        s.commands.confirmColumns(s.caller(), {
+          ...target(other),
+          columns: THREE_COLUMNS,
+        }),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        code: "restriction_required",
+        present: { columns: [3] },
+      });
 
       s.answers.mayEdit = () => true;
       await matched(other);
@@ -191,6 +201,109 @@ export function describeSheets(
         code: "restriction_required",
         present: { columns: [3] },
       });
+    });
+
+    it("uses the selected header to distinguish a locked heading from a first name on another sheet", async () => {
+      s.offer(PERSON);
+
+      const { id } = await uploadWorkbook(
+        s,
+        twoSheets(
+          rowsOf([
+            ["First name", "Last name", "May"],
+            ["Ana", "Reyes", "yes"],
+          ]),
+          rowsOf([
+            ["New members"],
+            [...NAMES, " May "],
+            ["May", "Okoro", "may@example.org", "no"],
+          ]),
+        ),
+      );
+
+      saved(await readSheet(s, await readImport(s, id), 1));
+      saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(
+            saved(await nameSheetRow(s, await readImport(s, id), 1, 1)),
+          ),
+          columns: [
+            ...THREE_COLUMNS.slice(0, 2),
+            { column: 3, field: "no_mail" },
+          ],
+        }),
+      );
+      s.answers.mayEdit = (key) => key !== "no_mail";
+      saved(await readSheet(s, await readImport(s, id), 2));
+      const named = saved(await nameSheetRow(s, await readImport(s, id), 2, 2));
+
+      await expect(
+        s.queries.readFileStart(s.caller(), { ...previewOf(named), sheet: 2 }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 1 },
+          { row: 2, cells: [...NAMES, ""] },
+          { row: 3, cells: ["May", "Okoro", "may@example.org", ""] },
+        ],
+      });
+    });
+
+    it("keeps the names of the columns after Confirm when an earlier sheet held a restriction", async () => {
+      s.offer(PERSON);
+
+      const { id } = await uploadWorkbook(
+        s,
+        twoSheets(
+          rowsOf([
+            [...NAMES.slice(0, 2), "Preference"],
+            ["Ana", "Reyes", "yes"],
+          ]),
+          rowsOf([
+            [...NAMES, "Shoe size"],
+            ["Ben", "Okoro", "ben@example.org", "41"],
+          ]),
+        ),
+      );
+
+      saved(await readSheet(s, await readImport(s, id), 1));
+      saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(
+            saved(await nameSheetRow(s, await readImport(s, id), 1, 1)),
+          ),
+          columns: [
+            ...THREE_COLUMNS.slice(0, 2),
+            { column: 3, field: "no_mail" },
+          ],
+        }),
+      );
+      saved(await readSheet(s, await readImport(s, id), 2));
+
+      const named = saved(await nameSheetRow(s, await readImport(s, id), 2, 1));
+
+      await checkRows(
+        s,
+        target(
+          saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(named),
+              columns: [...THREE_COLUMNS, { column: 4, ...LEAVE_OUT }],
+            }),
+          ),
+        ),
+      );
+
+      const headings = async () => {
+        const view = await s.queries.readImport(s.caller(), id);
+
+        return view.outcome === "found"
+          ? view.prepared?.mapping?.columns.map(({ header }) => header)
+          : view.code;
+      };
+
+      await expect(headings()).resolves.toEqual([...NAMES, "Shoe size"]);
+      expect((await pressConfirm(s, id)).outcome).toBe("recorded");
+      await expect(headings()).resolves.toEqual([...NAMES, "Shoe size"]);
     });
 
     it.each([false, true])(

@@ -14,6 +14,7 @@ import {
   PEOPLE_FIELDS,
   pressConfirm,
   previewOf,
+  readImport,
   readSentFile,
   saved,
   sendFile,
@@ -845,6 +846,58 @@ export function describeImports(
       await expect(read()).resolves.toMatchObject({
         followOnly: false,
         prepared: { fileName: null },
+      });
+    });
+
+    it("keeps the import open when the assignment in use can't prepare, and starts it", async () => {
+      const s = stage(world);
+      const { id, plan } = await toReview(s);
+
+      const rows = async (search?: string) =>
+        await s.queries.readRows(s.caller(), {
+          importId: id,
+          planRevision: plan?.revision ?? 0,
+          group: "new",
+          afterRow: 0,
+          ...(search !== undefined && { search }),
+        });
+
+      const before = await rows();
+      expect(JSON.stringify(before)).toContain("Reyes");
+
+      await world.limitAssignment(world.A, ["imports.view", "imports.run"]);
+
+      const shown = await s.queries.readImport(s.caller(), id);
+
+      expect(shown).toMatchObject({
+        outcome: "found",
+        prepared: undefined,
+        status: { code: "ready_to_review" },
+        plan: { rows: 3 },
+      });
+      expect(JSON.stringify(shown)).not.toMatch(
+        /people of may|Shoe size|Reyes/u,
+      );
+
+      const after = await rows();
+
+      expect(after).toMatchObject({ outcome: "found", seesCells: false });
+      expect(after.outcome === "found" ? after.rows.length : 0).toBe(
+        before.outcome === "found" ? before.rows.length : 1,
+      );
+      expect(JSON.stringify(after)).not.toContain("Reyes");
+      await expect(rows("Reyes")).resolves.toMatchObject(
+        refused("access_refused"),
+      );
+
+      const { revision } = await readImport(s, id);
+
+      await expect(
+        run(s, "confirmHeader", requestOf("confirmHeader", id, revision)),
+      ).resolves.toMatchObject(refused("access_refused"));
+      await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+        started: true,
       });
     });
   });

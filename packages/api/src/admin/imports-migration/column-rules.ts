@@ -273,6 +273,7 @@ function whyNotUsable(
 }
 
 interface DecidedHow {
+  readonly closed: ReadonlySet<number>;
   readonly hidden?: boolean;
   readonly isDraft?: boolean;
 }
@@ -282,7 +283,7 @@ export function decidedColumns(
   choices: readonly ColumnChoice[],
   fields: readonly PeopleField[],
   editable: ReadonlySet<string>,
-  { hidden = false, isDraft = false }: DecidedHow = {},
+  { closed, hidden = false, isDraft = false }: DecidedHow,
 ): { readonly columns: readonly GivenColumn[] } | ColumnsRefused {
   const given = new Map(choices.map((choice) => [choice.column, choice]));
   const kinds = new Map(fields.map(({ key, kind }) => [key, kind]));
@@ -326,12 +327,14 @@ export function decidedColumns(
   const changed = asked.flatMap((column) => {
     const key = restrictionFor(column, restrictions);
 
-    return key !== undefined &&
-      (!restrictions.has(key) ||
-        given.get(column.column)?.field !== key ||
-        !editable.has(key))
-      ? [column.column]
-      : [];
+    const isBroken =
+      key === undefined
+        ? closed.has(column.column) && !column.empty
+        : !restrictions.has(key) ||
+          given.get(column.column)?.field !== key ||
+          !editable.has(key);
+
+    return isBroken ? [column.column] : [];
   });
 
   if (changed.length > 0) {

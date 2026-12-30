@@ -302,6 +302,22 @@ function summaryTransport(
       throw new Error("Unexpected summary origin");
     }
 
+    if (
+      pathname === "/rest/v1/rpc/admin_inbound_processing_issues" &&
+      init?.method === "POST"
+    ) {
+      const params = z
+        .object({ p_tenant_id: z.guid(), p_after_id: z.guid().nullable() })
+        .parse(await new Response(init.body).json());
+
+      const { data, error } = await session.rpc(
+        "admin_inbound_processing_issues",
+        params,
+      );
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }
+
     if (pathname === "/rest/v1/rpc/admin_workflow_run_summaries") {
       const { data, error } = await session.rpc(
         "admin_workflow_run_summaries",

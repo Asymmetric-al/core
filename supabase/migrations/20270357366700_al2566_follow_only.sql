@@ -23,8 +23,10 @@ CREATE FUNCTION tenant_guard.import_for_assignment(p_import public.imports_migra
 AS $function$
   SELECT CASE WHEN 'imports.prepare' = ANY (held.rights) THEN
            pg_catalog.to_jsonb(p_import) - 'writing_token' - 'failed_start_token' - 'filing_given_up'
-           || '{"file_name": null}'::jsonb
+             - 'file_sha256' - 'plan_sha256' - 'mapped_fields'
+           || '{"file_name": null, "prepares": true}'::jsonb
          ELSE pg_catalog.jsonb_build_object(
+           'prepares', false,
            'tenant_id', p_import.tenant_id,
            'id', p_import.id,
            'kind', p_import.kind,
@@ -104,14 +106,19 @@ DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
   v_upload public.imports_migration_uploads%ROWTYPE;
   v_missing jsonb;
+  v_right text;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
   v_missing := '{"outcome":"not_found"}';
+  -- Confirm compares the checked file with the stored one, also for a person who only runs.
+  v_right := CASE WHEN p_part = 'check'
+                       AND 'imports.prepare' <> ALL (authz.assignment_capabilities(p_membership_id))
+                  THEN 'imports.run' ELSE 'imports.prepare' END;
   v_ctx.actor_id := p_actor_user_id;
   v_ctx.tenant_id := p_tenant_id;
   v_ctx.assignment_id := p_membership_id;
   BEGIN
-    PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.prepare');
+    PERFORM tenant_guard.lock_live_assignment(v_ctx, v_right);
   EXCEPTION WHEN insufficient_privilege THEN
     RETURN v_missing;
   END;
@@ -120,7 +127,8 @@ BEGIN
     FROM public.imports_migration_imports AS i
    WHERE i.tenant_id = v_ctx.tenant_id AND i.environment = private.imports_environment()
      AND i.id = p_import_id AND i.file_id = p_upload_id;
-  IF NOT FOUND THEN
+  IF NOT FOUND OR (v_right = 'imports.run'
+                   AND (v_import.plan_revision IS NULL OR v_import.confirmed_at IS NOT NULL)) THEN
     RETURN v_missing;
   END IF;
 
@@ -129,13 +137,28 @@ BEGIN
    WHERE u.tenant_id = v_import.tenant_id AND u.environment = v_import.environment
      AND u.import_id = v_import.id AND u.id = v_import.file_id;
 
+  IF p_part = 'check' THEN
+    RETURN pg_catalog.jsonb_build_object(
+      'outcome', 'found', 'tenant_id', v_import.tenant_id, 'import_revision', v_import.revision,
+      'file', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id)
+              || pg_catalog.jsonb_build_object(
+                   'file_sha256', v_upload.file_sha256, 'column_ends', v_upload.column_ends),
+      'plan_digest', (
+        SELECT p.content::jsonb -> 'sourceDigest'
+          FROM public.imports_migration_plan_revisions AS p
+         WHERE p.tenant_id = v_import.tenant_id AND p.environment = v_import.environment
+           AND p.import_id = v_import.id AND p.revision = v_import.plan_revision));
+  END IF;
+
   IF p_part = 'file' THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'found', 'tenant_id', v_import.tenant_id,
       'file_id', v_import.file_id, 'import_revision', v_import.revision, 'file_name', v_import.file_name,
       'header_counts', coalesce(v_upload.header_counts, '{}'::jsonb),
       'file', tenant_guard.describe_import_upload(v_upload.tenant_id, v_upload.id)
-              || pg_catalog.jsonb_build_object('samples', v_upload.samples, 'sheets', v_upload.sheets),
+              || pg_catalog.jsonb_build_object(
+                   'samples', v_upload.samples, 'sheets', v_upload.sheets,
+                   'file_sha256', v_upload.file_sha256, 'column_ends', v_upload.column_ends),
       'reading', tenant_guard.import_file_read_open(v_upload.tenant_id, v_upload.id, v_upload.read_revision),
       'mapping', (
         SELECT pg_catalog.jsonb_build_object(
@@ -157,7 +180,8 @@ BEGIN
            AND m.import_id = v_import.id AND m.version = v_import.mapping_version),
       'restrictions', (
         SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT pg_catalog.jsonb_build_object(
-                 'column', c.item -> 'column', 'field', c.item -> 'restrictionField',
+                 'column', c.item -> 'column', 'header', c.item -> 'header',
+                 'field', c.item -> 'restrictionField',
                  'separator', m.separator, 'sheet', m.sheet, 'headerRow', m.header_row)), '[]'::jsonb)
           FROM public.imports_migration_mapping_versions AS m
          CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(m.columns) AS c(item)
@@ -337,7 +361,9 @@ BEGIN
     'tenant_id', p_tenant_id,
     'acting_profile_id', v_upload.read_for,
     'file', tenant_guard.describe_import_upload(p_tenant_id, v_upload.id)
-            || pg_catalog.jsonb_build_object('samples', v_upload.samples, 'sheets', v_upload.sheets));
+            || pg_catalog.jsonb_build_object(
+                 'samples', v_upload.samples, 'sheets', v_upload.sheets,
+                 'file_sha256', v_upload.file_sha256, 'column_ends', v_upload.column_ends));
 END;
 $function$;
 
@@ -473,18 +499,6 @@ BEGIN
     'header_counts', COALESCE(v_upload.header_counts, '{}'::jsonb),
     'file', CASE WHEN 'imports.prepare' = ANY(authz.assignment_capabilities(v_ctx.assignment_id))
                  THEN tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id)
-                 WHEN v_upload.id IS NOT NULL AND 'imports.run' = ANY(authz.assignment_capabilities(v_ctx.assignment_id))
-                      AND v_import.plan_revision IS NOT NULL AND v_import.confirmed_at IS NULL
-                 THEN pg_catalog.jsonb_build_object(
-                   'tenant_id', v_upload.tenant_id, 'id', v_upload.id, 'import_revision', v_upload.import_revision,
-                   'state', v_upload.state, 'file_type', v_upload.file_type, 'file_bytes', v_upload.file_bytes,
-                   'received_bytes', v_upload.received_bytes, 'profile_id', v_upload.profile_id,
-                   'profile_version', v_upload.profile_version, 'file_sha256', v_upload.file_sha256,
-                   'generation', v_upload.generation, 'read_revision', v_upload.read_revision,
-                   'read_stopped', v_upload.read_stopped, 'encoding_confirmed', v_upload.encoding_confirmed,
-                   'row_count', v_upload.row_count, 'sheet', v_upload.sheet,
-                   'read_for', NULL, 'separator', NULL, 'text_encoding', NULL, 'column_ends', NULL,
-                   'sheets', NULL, 'formula_cells', NULL, 'samples', NULL)
                  WHEN v_upload.id IS NOT NULL THEN pg_catalog.jsonb_build_object(
                    'state', v_upload.state, 'row_count', v_upload.row_count) END,
     'reading', tenant_guard.import_file_read_open(v_upload.tenant_id, v_upload.id, v_upload.read_revision));
@@ -519,7 +533,7 @@ BEGIN
                    -- sheet details here and omit rule values and sheet names from the reply.
                    THEN (pg_catalog.jsonb_build_object(
                      'schemaVersion', doc.plan -> 'schemaVersion', 'rulesVersion', doc.plan -> 'rulesVersion',
-                     'parserVersion', doc.plan -> 'parserVersion', 'sourceDigest', doc.plan -> 'sourceDigest',
+                     'parserVersion', doc.plan -> 'parserVersion',
                      'target', pg_catalog.jsonb_build_object(
                        'id', doc.plan #> '{target,id}', 'version', doc.plan #> '{target,version}',
                        'purpose', doc.plan #> '{target,purpose}', 'bounds', doc.plan #> '{target,bounds}',
@@ -1066,9 +1080,9 @@ AS $function$
     SELECT u.tenant_id, u.environment, u.id, u.import_id, u.operation_id,
            u.import_revision, u.started_by, u.started_at, u.state,
            u.file_type, u.file_bytes, u.received_bytes, u.profile_id, u.profile_version,
-           u.file_sha256, u.generation, u.finished_at, u.read_revision, u.read_operation_id,
+           NULL::text AS file_sha256, u.generation, u.finished_at, u.read_revision, u.read_operation_id,
            u.read_for, u.read_actor_id, u.read_assignment_id, u.read_stopped, u.separator,
-           u.text_encoding, u.encoding_confirmed, u.row_count, u.column_ends, NULL::jsonb AS samples,
+           u.text_encoding, u.encoding_confirmed, u.row_count, NULL::jsonb AS column_ends, NULL::jsonb AS samples,
            NULL::jsonb AS sheets, u.sheet, u.formula_cells,
            u.retention_class
       FROM public.imports_migration_uploads AS u
@@ -1112,6 +1126,54 @@ BEGIN
     EXECUTE replace(v_body, v_old, v_new);
   END LOOP;
 END $patch$;
+
+-- The job that writes the rows proves the file by its digest. Direct replies leave it out.
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_job(p_tenant_id uuid, p_dispatch_request_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $function$
+DECLARE
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, NULL, false);
+
+  IF v_held.outcome NOT IN ('held', 'authority_lost', 'ended') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', CASE WHEN v_held.outcome = 'held' OR v_import.status = 'stopping' THEN 'found'
+                    ELSE v_held.outcome END,
+    'is_stopping', v_import.status = 'stopping',
+    'tenant_id', v_import.tenant_id,
+    'import_id', v_import.id,
+    'kind', v_import.kind,
+    'plan_revision', v_import.plan_revision,
+    'acting_profile_id', v_import.acting_profile_id,
+    'acting_needs', v_import.acting_needs,
+    'profile_id', v_import.profile_id,
+    'profile_version', v_import.profile_version,
+    'waiting', CASE WHEN v_import.status = 'waiting_to_start' THEN (
+      SELECT pg_catalog.jsonb_build_object(
+               'upload', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id) || (
+                 SELECT pg_catalog.jsonb_build_object('file_sha256', u.file_sha256, 'column_ends', u.column_ends)
+                   FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = v_import.tenant_id AND u.environment = v_import.environment
+                    AND u.import_id = v_import.id AND u.id = v_import.file_id),
+               'mapping_version', v_import.mapping_version, 'content', p.content,
+               'is_out_of_date',
+               (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE)
+        FROM public.imports_migration_plan_revisions AS p
+       WHERE p.tenant_id = v_import.tenant_id
+         AND p.environment = v_import.environment
+         AND p.import_id = v_import.id
+         AND p.revision = v_import.plan_revision) END);
+END;
+$function$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;

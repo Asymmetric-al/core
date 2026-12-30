@@ -506,6 +506,9 @@ export const FILE_WORDS = {
   otherSeparator: "Read the file with this separator",
   separatorWrong: "We can't read this file with this separator.",
   separatorWrongNextStep: "Choose another separator.",
+  withheld: "This file has a column you can't see.",
+  withheldNextStep:
+    "Choose the separator the file was read with before, or choose another file.",
   firstRows: "First rows",
   comma: "Comma",
   semicolon: "Semicolon",

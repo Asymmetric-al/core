@@ -19,7 +19,10 @@ import {
 } from "../../workflows/summaries";
 
 import type { WorkflowRunSummary } from "../../workflows/summaries";
-import type { WorkflowSummariesAnswer } from "./summaries-answers";
+import type {
+  InboundProcessingIssue,
+  WorkflowSummariesAnswer,
+} from "./summaries-answers";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const summaryRowSchema = z.object({
@@ -137,6 +140,50 @@ async function loadOverrides(
   return parsed.success ? parsed.data : {};
 }
 
+const issuePageSchema = z.array(
+  z.object({
+    inbound_email_id: z.guid(),
+    failed_dispatch_id: z.guid(),
+    retry_kind: z.enum(["body", "routing"]),
+  }),
+);
+
+async function loadInboundIssues(
+  client: RequestSessionClient,
+  tenantId: string,
+) {
+  const issues: InboundProcessingIssue[] = [];
+  let after: string | null = null;
+
+  for (;;) {
+    const result = await client.rpc("admin_inbound_processing_issues", {
+      p_tenant_id: tenantId,
+      p_after_id: after,
+    });
+
+    const page = issuePageSchema.parse(
+      summaryRows(result, "inbound processing issues"),
+    );
+
+    for (const row of page) {
+      if (after !== null && row.inbound_email_id <= after) {
+        throw new Error("workflow_summaries_failed: inbound issue order");
+      }
+
+      after = row.inbound_email_id;
+      issues.push({
+        inboundEmailRowId: row.inbound_email_id,
+        failedDispatchRequestId: row.failed_dispatch_id,
+        kind: row.retry_kind,
+      });
+    }
+
+    if (page.length < 100) {
+      return issues;
+    }
+  }
+}
+
 async function readPage(
   client: RequestSessionClient,
   tenantId: string,
@@ -215,10 +262,6 @@ async function readPage(
     }
   }
 
-  if (unavailable && retained.length === 0) {
-    throw unavailable;
-  }
-
   return {
     summaries: retained,
     routingUnavailable: unavailable ? (true as const) : undefined,
@@ -258,24 +301,55 @@ export async function readWorkflowSummaries({
   preserveDataApiErrors(request);
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
 
-  const { summaries, routingUnavailable, routingError } = await loadSummaries(
-    sessionClient,
-    auth.tenantId,
-  );
+  const [page, issues] = await Promise.all([
+    deferNonRefusal(loadSummaries(sessionClient, auth.tenantId)),
+    deferNonRefusal(loadInboundIssues(sessionClient, auth.tenantId)),
+  ]);
 
-  if (routingUnavailable && routingError) {
-    if (request.nextUrl.searchParams.get("allowPartial") !== "1") {
+  if (page instanceof Error) {
+    throw page;
+  }
+
+  const { summaries, routingUnavailable, routingError } = page;
+  const allowPartial = request.nextUrl.searchParams.get("allowPartial") === "1";
+  const hasRecoveryIssues = !(issues instanceof Error) && issues.length > 0;
+
+  if (
+    routingError &&
+    summaries.length === 0 &&
+    (!allowPartial || !hasRecoveryIssues)
+  ) {
+    throw routingError;
+  }
+
+  if (allowPartial) {
+    if (routingUnavailable && routingError) {
+      await reportOperationFailure(
+        "admin.workflow_summaries.inbound_routing",
+        routingError,
+        requestId,
+        200,
+      );
+    }
+
+    if (issues instanceof Error) {
+      await reportOperationFailure(
+        "admin.workflow_summaries.inbound_recovery",
+        issues,
+        requestId,
+        200,
+      );
+    }
+  } else {
+    if (issues instanceof Error) {
+      throw issues;
+    }
+
+    if (routingUnavailable && routingError) {
       throw new Error("workflow_summaries_failed: inbound routing", {
         cause: routingError,
       });
     }
-
-    await reportOperationFailure(
-      "admin.workflow_summaries.inbound_routing",
-      routingError,
-      requestId,
-      200,
-    );
   }
 
   const withNotifications = summaries.map((summary) => {
@@ -297,6 +371,9 @@ export async function readWorkflowSummaries({
   });
 
   return NextResponse.json({
+    ...(issues instanceof Error
+      ? { recoveryUnavailable: true as const }
+      : { inboundRecovery: { tenantId: auth.tenantId, issues } }),
     summaries: withNotifications,
     routingUnavailable,
     counts: countWorkflowNotifications(

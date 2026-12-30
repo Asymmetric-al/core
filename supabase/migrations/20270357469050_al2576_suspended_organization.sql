@@ -202,7 +202,11 @@ BEGIN
     'profile_version', v_import.profile_version,
     'waiting', CASE WHEN v_import.status = 'waiting_to_start' THEN (
       SELECT pg_catalog.jsonb_build_object(
-               'upload', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id),
+               'upload', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id) || (
+                 SELECT pg_catalog.jsonb_build_object('file_sha256', u.file_sha256, 'column_ends', u.column_ends)
+                   FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = v_import.tenant_id AND u.environment = v_import.environment
+                    AND u.import_id = v_import.id AND u.id = v_import.file_id),
                'mapping_version', v_import.mapping_version, 'content', p.content,
                'is_out_of_date',
                (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE)

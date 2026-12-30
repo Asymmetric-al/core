@@ -766,6 +766,47 @@ describe("#2557 the rows of the file", () => {
     expect(screen.queryByRole("button", { name: "Use this row" })).toBeNull();
   });
 
+  it("keeps the page and the way back when a closed column can't be told apart", async () => {
+    shows(WITH_FILE);
+    replies.set("GET file", () =>
+      answer(
+        asked.at(-1)?.body.query.separator === ";"
+          ? {
+              separator: ";",
+              withheld: true,
+              rows: [{ row: 1, cells: null, count: 1 }],
+            }
+          : {
+              separator: ",",
+              rows: [{ row: 1, cells: ["First name", ""], count: 2 }],
+            },
+      ),
+    );
+    await open();
+    await choose("Semicolon");
+
+    expect(
+      screen.getByText("This file has a column you can't see."),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: "Choose another file" }),
+    ).toBeDefined();
+    expect(screen.queryByText("Your access to these rows changed.")).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Read the file with this separator",
+      }),
+    ).toBeNull();
+    expect(document.body.textContent).not.toContain("Values hidden");
+
+    await choose("Comma");
+
+    expect(
+      screen.queryByText("This file has a column you can't see."),
+    ).toBeNull();
+    expect(screen.getByRole("radio", { name: "Row 1" })).toBeDefined();
+  });
+
   it("can be read again after a failure, with the chosen separator", async () => {
     shows(WITH_FILE);
     showsFile({ separator: ",", rows: [{ row: 1, cells: ["a"], count: 1 }] });

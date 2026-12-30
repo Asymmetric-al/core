@@ -637,6 +637,7 @@ export function createImportHandlers({
 
       return answerWith({
         separator: start.separator,
+        ...(start.withheld && { withheld: start.withheld }),
         rows: start.rows.map(({ row, cells }) => ({
           row,
           cells: hidden || start.withheld ? null : [...cells],

@@ -195,9 +195,12 @@ export function HeaderRow({
   const separator = chosen ?? start.data?.separator ?? null;
   const beingChecked = isBeingChecked(start.error);
 
+  const withheld = start.data?.withheld === true;
+
   const withdrawn =
     isWithdrawn(start.error) ||
     (!view.hidden &&
+      !withheld &&
       start.data?.rows.some((row) => row.cells === null) === true);
 
   const current = start.isSuccess && start.fetchStatus === "idle" && !withdrawn;
@@ -213,10 +216,10 @@ export function HeaderRow({
   }, [current, onRowAccess, withdrawn]);
 
   useLayoutEffect(() => {
-    onPreview(current);
+    onPreview(current && !withheld);
 
     return () => onPreview(false);
-  }, [current, onPreview]);
+  }, [current, onPreview, withheld]);
   const found = current ? start.data.rows : undefined;
   const hide = view.hidden || reading;
   const known = file.state === "stopped" ? tried : file.separator;
@@ -229,7 +232,7 @@ export function HeaderRow({
     mapping?.sheet === file.sheet;
 
   const needsReview = mapping?.hasEdits === true && !resetsEdits && !isMapped;
-  const hasRows = found !== undefined && found.length > 0;
+  const hasRows = found !== undefined && found.length > 0 && !withheld;
   const isUnread = refusalOf(start.error)?.code === "file_over_limits";
   const isTold = isUnread && (isOther || file.state === "stopped");
 
@@ -372,6 +375,12 @@ export function HeaderRow({
             <Notice
               title={FILE_WORDS.separatorWrong}
               nextStep={FILE_WORDS.separatorWrongNextStep}
+            />
+          ) : null}
+          {found !== undefined && withheld ? (
+            <Notice
+              title={FILE_WORDS.withheld}
+              nextStep={FILE_WORDS.withheldNextStep}
             />
           ) : null}
           {found?.length === 0 &&

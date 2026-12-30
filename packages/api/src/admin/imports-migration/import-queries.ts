@@ -5,6 +5,7 @@ import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
+import { templateKey } from "./column-matcher";
 import {
   detailOf,
   fileVisibility,
@@ -1861,10 +1862,15 @@ export function createImportQueries({
     restrictions: FileRestrictions,
   ) => {
     const isOpen = mapping !== null && !confirmed;
-    const fields = isOpen ? await fieldsFor(subject) : [];
 
-    const locked =
-      owners === undefined ? [] : await lockedAmong(owners, subject, fields);
+    const known =
+      isOpen || restrictions.length > 0 ? await fieldsFor(subject) : [];
+
+    const closed =
+      owners === undefined ? [] : await lockedAmong(owners, subject, known);
+
+    const fields = isOpen ? known : [];
+    const locked = isOpen ? closed : [];
 
     const country = isOpen
       ? await owners?.ministryCountry?.(subject)
@@ -1873,8 +1879,8 @@ export function createImportQueries({
     const { hidden, all } = fileVisibility(
       mapping,
       restrictions,
-      fields,
-      new Set(locked.map(({ key }) => key)),
+      known,
+      new Set(closed.map(({ key }) => key)),
     );
 
     return {
@@ -2076,7 +2082,7 @@ export function createImportQueries({
       return prepare;
     }
 
-    const prepares = prepare.isHeld;
+    const prepares = prepare.isHeld && record.prepares;
 
     const file =
       prepares && record.file !== undefined
@@ -2500,35 +2506,52 @@ export function createImportQueries({
       }
 
       const fields = await fieldsFor(subject);
-
-      const locked =
-        owners === undefined ? [] : await lockedAmong(owners, subject, fields);
-
-      const { hidden, all } = fileVisibility(
-        found.mapping,
-        found.restrictions,
-        fields,
-        new Set(locked.map(({ key }) => key)),
-        start.separator,
-        sheet ?? null,
-      );
-
-      if (!all && hidden.size === 0) {
-        return start;
-      }
+      const locked = await lockedAmong(owners, subject, fields);
 
       const active =
         file.stored.columnEnds?.flatMap((end, index) =>
           end > 0 ? [index + 1] : [],
         ) ?? [];
 
+      const header =
+        sheet !== undefined && found.mapping?.sheet?.ordinal === sheet
+          ? start.rows.find(({ row }) => row === found.mapping?.headerRow)
+          : undefined;
+
+      const possibleHeaders = header === undefined ? start.rows : [header];
+
+      const { hidden, all } = fileVisibility(
+        found.mapping,
+        found.restrictions,
+        fields,
+        new Set(locked.map(({ key }) => key)),
+        {
+          separator: start.separator,
+          sheet: sheet ?? null,
+          columnsNamed: (heading) =>
+            possibleHeaders.flatMap(({ cells }) =>
+              cells.flatMap((cell, index) => {
+                const column = active[index];
+
+                return column !== undefined && templateKey(cell) === heading
+                  ? [column]
+                  : [];
+              }),
+            ),
+        },
+      );
+
+      if (!all && hidden.size === 0) {
+        return start;
+      }
+
       return {
         separator: start.separator,
         ...(all && { withheld: true as const }),
         rows: start.rows.map(({ row, cells }) => ({
           row,
-          cells: cells.map((cell, i) => {
-            const column = active[i];
+          cells: cells.map((cell, index) => {
+            const column = active[index];
 
             return all || column === undefined || hidden.has(column)
               ? ""
@@ -2604,14 +2627,7 @@ export function createImportQueries({
         return prepare;
       }
 
-      const { isHeld: seesCells } = prepare;
-      const { search, problem } = request.data;
-
-      if (!seesCells && (search !== undefined || problem !== undefined)) {
-        return refuse("access_refused");
-      }
-
-      const read = seesCells
+      const read = prepare.isHeld
         ? await createImportRecords(client, subject.tenantId).read(
             request.data.importId,
           )
@@ -2621,8 +2637,15 @@ export function createImportQueries({
         return read;
       }
 
+      const seesCells = read?.import.prepares === true;
+      const { search, problem } = request.data;
+
+      if (!seesCells && (search !== undefined || problem !== undefined)) {
+        return refuse("access_refused");
+      }
+
       const values =
-        read?.import.file === undefined
+        !seesCells || read?.import.file === undefined
           ? undefined
           : await readFileValues(
               openReview(caller.assignment),
@@ -2776,8 +2799,7 @@ export function createImportQueries({
         return prepare;
       }
 
-      const { isHeld: seesCells } = prepare;
-
+      const seesCells = prepare.isHeld && read.import.prepares;
       const listed = found?.listed ?? [];
 
       const duplicates =

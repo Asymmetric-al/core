@@ -9,12 +9,17 @@ const DELIVERY_DELAY_MS = 100;
 interface StatusMessage {
   message: string;
   signal: AbortSignal | undefined;
+  onSpoken: (() => void) | undefined;
 }
 
 const waiting: StatusMessage[] = [];
 let speaking = false;
 
-function speakUntilCancelled(message: string, signal: AbortSignal) {
+function speakUntilCancelled(
+  message: string,
+  signal: AbortSignal,
+  onSpoken: (() => void) | undefined,
+) {
   prepareAnnouncements(document);
   const region = document.querySelector('[data-ui-sdk-announcer=""]');
   const previous = region?.firstChild;
@@ -23,6 +28,7 @@ function speakUntilCancelled(message: string, signal: AbortSignal) {
   const timer = setTimeout(() => {
     if (region && (!region.firstChild || region.firstChild === previous)) {
       region.replaceChildren(text);
+      onSpoken?.();
     }
   }, DELIVERY_DELAY_MS);
 
@@ -50,9 +56,10 @@ function speakNext() {
   }
 
   if (next.signal) {
-    speakUntilCancelled(next.message, next.signal);
+    speakUntilCancelled(next.message, next.signal, next.onSpoken);
   } else {
     announce(next.message);
+    next.onSpoken?.();
   }
 
   setTimeout(speakNext, MESSAGE_TURN_MS);
@@ -66,7 +73,11 @@ function queueMessage(message: StatusMessage) {
   }
 }
 
-export type AnnounceStatus = (message: string, signal?: AbortSignal) => void;
+export type AnnounceStatus = (
+  message: string,
+  signal?: AbortSignal,
+  onSpoken?: () => void,
+) => void;
 
 export function useStatusAnnouncer(): AnnounceStatus {
   const last = useRef<StatusMessage | null>(null);
@@ -75,7 +86,7 @@ export function useStatusAnnouncer(): AnnounceStatus {
     prepareAnnouncements(document);
   }, []);
 
-  return useCallback((message: string, signal?: AbortSignal) => {
+  return useCallback<AnnounceStatus>((message, signal, onSpoken) => {
     if (
       signal?.aborted ||
       (message === last.current?.message && !last.current.signal?.aborted)
@@ -83,7 +94,7 @@ export function useStatusAnnouncer(): AnnounceStatus {
       return;
     }
 
-    last.current = { message, signal };
+    last.current = { message, signal, onSpoken };
 
     if (message) {
       queueMessage(last.current);
