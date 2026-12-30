@@ -51,8 +51,9 @@ money. The transaction keeps its raw amount, fee and net. It identifies no
 gift, Fund or processor cost.
 
 When two balance pages disagree about a return, the latest page carries
-the disputed ID in `pending_returns`. This includes two reports of a return
-with the same net but different amounts or fees. Both the payout and cost readers
+the disputed ID in `pending_returns`. The comparison uses the same revisions
+as the balance reader, including the breakdown of fees even when they offset
+one another. Both the payout and cost readers
 withhold attribution until a complete pass with distinct transaction IDs
 includes the movement. An omission leaves the hold in place. A balance
 read that started before the upgrade can leave an observation without a
@@ -62,20 +63,21 @@ observation cannot prove a transfer on its own.
 A possible payment failure still withholds the matching gift while its
 transaction is in dispute. A dispute shares the payment reference but
 cannot establish a failed charge. An unresolved failure cannot clear
-the way for a paid retry. A current payout declaration takes precedence
-over these disputed readings.
+the way for a paid retry. A payout declaring the transaction as its return
+does not settle the disagreement. A current debit still excludes it from
+the payout list.
 
 Once a disputed movement is older than the three-day overlap, the first
 balance page can request one separate lookup on the same connected account.
 The database chooses the next ID in turn, records the attempt in
 `requested_return` and checks the response against the locked account.
 An unanswered lookup leaves the hold in place and gives the next ID a turn.
-A valid answer outside the window pins the revision, digest and request
-ID in `checked_return`. The hold clears when the complete list has distinct
-IDs and no page places the same transaction inside the window. If a page
-does, the two readings disagree on the transaction date. The hold remains
-and this pass cannot establish a balance window. The lookup adds no list
-item and cannot prove window coverage. A current return claim or
+A valid answer pins the revision, digest and request ID in `checked_return`.
+Every page must finish and the list must contain distinct IDs. For a lookup
+dated before the window, no page may place that ID inside it. For a lookup
+dated inside the window, a page must report the same revision. A disagreement
+keeps the hold and prevents this pass from establishing a balance window.
+The lookup adds no list item and cannot prove window coverage. A current return claim or
 a disagreement with the payout list still prevents attribution. In
 particular, a matching net does not resolve a disagreement over the
 gross gift or fee. The net stays in the payout once, outside the Fund

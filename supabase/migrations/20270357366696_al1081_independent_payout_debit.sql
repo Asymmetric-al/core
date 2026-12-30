@@ -167,11 +167,13 @@ DECLARE
   v_page INTEGER := p_account.pass_pages + 1;
   v_more BOOLEAN := (p_page ->> 'has_more')::BOOLEAN;
   v_pins JSONB;
+  v_prior_returns JSONB;
   v_kept INTEGER;
   v_pending JSONB;
   v_requested TEXT;
   v_checked JSONB;
   v_checked_id TEXT;
+  v_checked_revision INTEGER;
   v_return JSONB := p_page -> 'return_check';
   v_confirmed TEXT[];
   v_complete BOOLEAN;
@@ -188,28 +190,19 @@ BEGIN
     v_requested := private.settlement_next_read(p_account.id) ->> 'return_id';
   END IF;
 
-  -- Check the previous observation before recording its replacement. A
-  -- page can be accepted even when the pass later repeats an ID or stops.
+  -- Keep the preceding revisions until this page has its own pins. The
+  -- observation writer already compares the normalized fees and identity.
   IF v_more OR v_page > 1 THEN
-    SELECT COALESCE(v_pending, '{}'::JSONB) ||
-           COALESCE(pg_catalog.jsonb_object_agg(i.id, 'pending'::TEXT), '{}'::JSONB)
-      INTO v_pending
-      FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(
-        id TEXT, type TEXT, reporting_category TEXT, currency TEXT, balance_type TEXT,
-        amount BIGINT, fee BIGINT, net BIGINT, source_kind TEXT, source_id TEXT)
+    SELECT pg_catalog.jsonb_object_agg(i.id, prior.revision) INTO v_prior_returns
+      FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(id TEXT, type TEXT, reporting_category TEXT)
       CROSS JOIN LATERAL (
-        SELECT c.* FROM private.settlement_components AS c
+        SELECT c.revision, c.type, c.reporting_category FROM private.settlement_components AS c
          WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
            AND c.component_id = i.id AND c.from_balance IS NOT FALSE
          ORDER BY c.revision DESC LIMIT 1
       ) AS prior
-     WHERE (private.settlement_component_class(prior.type, prior.reporting_category) = 'payout_reversal'
-         OR private.settlement_component_class(i.type, i.reporting_category) = 'payout_reversal')
-       AND (prior.type, prior.reporting_category, prior.currency, prior.balance_type,
-            prior.amount, prior.fee, prior.net, prior.source_kind, prior.source_id)
-           IS DISTINCT FROM
-           (i.type, i.reporting_category, i.currency, i.balance_type,
-            i.amount, i.fee, i.net, i.source_kind, i.source_id);
+     WHERE private.settlement_component_class(prior.type, prior.reporting_category) = 'payout_reversal'
+        OR private.settlement_component_class(i.type, i.reporting_category) = 'payout_reversal';
   END IF;
 
   v_kept := private.keep_settlement_components(
@@ -230,14 +223,22 @@ BEGIN
     RAISE EXCEPTION 'settlement_balance_observation_missing' USING ERRCODE = '22023';
   END IF;
 
+  IF v_prior_returns IS NOT NULL THEN
+    SELECT COALESCE(v_pending, '{}'::JSONB) ||
+           COALESCE(pg_catalog.jsonb_object_agg(i.id, 'pending'::TEXT), '{}'::JSONB)
+      INTO v_pending
+      FROM pg_catalog.jsonb_to_recordset(v_pins) AS i(id TEXT, revision INTEGER)
+     WHERE (v_prior_returns ->> i.id)::INTEGER <> i.revision;
+  END IF;
+
   -- An ID lookup is independent evidence. It cannot fill a gap in the
   -- window or count towards the page size. In-window IDs still need the list.
-  IF v_return IS NOT NULL AND pg_catalog.to_timestamp((v_return -> 'item' ->> 'created')::DOUBLE PRECISION)
-       < p_account.balance_from THEN
+  IF v_return IS NOT NULL THEN
     v_kept := v_kept + private.keep_settlement_components(
       p_account.tenant_id, p_account.id, pg_catalog.jsonb_build_array(v_return -> 'item'), v_return ->> 'request_id');
     SELECT pg_catalog.jsonb_build_object('revision', c.revision, 'request_id', v_return -> 'request_id',
-             'sha256', v_return -> 'item' ->> 'sha256')
+             'sha256', v_return -> 'item' ->> 'sha256',
+             'requires_list', c.provider_created_at >= p_account.balance_from)
       INTO STRICT v_checked FROM private.settlement_components AS c
      WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
        AND c.component_id = v_requested AND c.from_balance
@@ -245,12 +246,17 @@ BEGIN
   END IF;
 
   IF NOT v_more THEN
-    -- A historical answer and an in-window observation of the same ID
-    -- disagree about its date. Check every page before releasing the hold.
+    -- An older answer must be absent from this window. If the provider
+    -- instead dates it inside the window, the list must pin the same facts.
     IF v_checked IS NOT NULL THEN
       v_checked_id := v_requested;
+      IF (v_checked ->> 'requires_list')::BOOLEAN THEN
+        v_checked_revision := (v_checked ->> 'revision')::INTEGER;
+      END IF;
     ELSIF v_page > 1 THEN
-      SELECT p.requested_return INTO v_checked_id
+      SELECT p.requested_return, CASE WHEN (p.checked_return ->> 'requires_list')::BOOLEAN
+               THEN (p.checked_return ->> 'revision')::INTEGER END
+        INTO v_checked_id, v_checked_revision
         FROM private.settlement_balance_pages AS p
        WHERE p.tenant_id = p_account.tenant_id AND p.settlement_account_id = p_account.id
          AND p.read_started_at = p_account.pass_started_at AND p.page = 1
@@ -265,10 +271,11 @@ BEGIN
     )
     SELECT (SELECT pg_catalog.count(*) FROM pages) = v_page
        AND pg_catalog.count(*) = pg_catalog.count(DISTINCT i.id)
-       AND pg_catalog.count(*) FILTER (WHERE i.id = v_checked_id) = 0,
+       AND (pg_catalog.max(i.revision) FILTER (WHERE i.id = v_checked_id))
+             IS NOT DISTINCT FROM v_checked_revision,
            pg_catalog.array_agg(i.id) FILTER (WHERE v_pending ? i.id)
       INTO v_complete, v_confirmed
-      FROM pages AS p CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.pins) AS i(id TEXT);
+      FROM pages AS p CROSS JOIN LATERAL pg_catalog.jsonb_to_recordset(p.pins) AS i(id TEXT, revision INTEGER);
   END IF;
 
   IF v_complete THEN
@@ -471,19 +478,19 @@ REVOKE ALL ON FUNCTION private.settlement_listed_component(UUID, TEXT, TEXT)
 GRANT EXECUTE ON FUNCTION private.settlement_listed_component(UUID, TEXT, TEXT) TO tenant_guard;
 
 -- Use the latest revision of each payout before discarding cleared IDs.
--- A return can fund another payout, but a current debit takes precedence
--- because it must be excluded from membership altogether.
+-- A declared return does not clear conflicting evidence. A current debit
+-- still takes precedence because it is excluded from membership altogether.
 CREATE FUNCTION private.settlement_debit_ids(p_account_id UUID)
 RETURNS JSONB
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
-  SELECT COALESCE((
+  SELECT COALESCE(pg_catalog.jsonb_object_agg(p.failure_balance_transaction_id, 'return'::TEXT)
+           FILTER (WHERE p.failure_balance_transaction_id IS NOT NULL), '{}'::JSONB)
+      || COALESCE((
            SELECT b.pending_returns FROM private.settlement_balance_pages AS b
             WHERE b.settlement_account_id = p_account_id
             ORDER BY b.read_started_at DESC, b.page DESC LIMIT 1
          ), '{}'::JSONB)
-      || COALESCE(pg_catalog.jsonb_object_agg(p.failure_balance_transaction_id, 'return'::TEXT)
-           FILTER (WHERE p.failure_balance_transaction_id IS NOT NULL), '{}'::JSONB)
       || COALESCE(pg_catalog.jsonb_object_agg(p.balance_transaction_id, 'debit'::TEXT)
            FILTER (WHERE p.balance_transaction_id IS NOT NULL), '{}'::JSONB)
     FROM private.processor_payouts AS p

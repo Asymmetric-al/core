@@ -19,6 +19,28 @@ import { payoutReturn } from "./payout-return-fixtures";
 import type { PayoutReturnFixtures } from "./payout-return-fixtures";
 import { debitOf, providerOf } from "./payout-story";
 
+type PriorReading =
+  | "charge"
+  | "fee-bearing return"
+  | "return with offsetting fees"
+  | "fee-bearing return named by a failed payout";
+
+function earlierReturn(reading: PriorReading, id: string, created: number) {
+  if (reading === "return with offsetting fees") {
+    return {
+      ...payoutReturn("po_earlier"),
+      id,
+      created,
+      fee_parts: [
+        { amount: 59, currency: "usd", type: "stripe_fee" },
+        { amount: -59, currency: "usd", type: "stripe_fee" },
+      ],
+    };
+  }
+
+  return { ...payoutReturn("po_earlier", 59), id, created };
+}
+
 export function registerHistoricalReturnTests({
   chargedReturn,
   db,
@@ -60,7 +82,7 @@ export function registerHistoricalReturnTests({
   async function recordConflict(
     last: string,
     member: "charge" | "return",
-    prior: "charge" | "fee-bearing return" = "charge",
+    prior: PriorReading = "charge",
   ) {
     const { A } = tenants();
     const created = nowSeconds() - 4 * DAY;
@@ -79,13 +101,24 @@ export function registerHistoricalReturnTests({
       members: { [paid.id]: [member === "return" ? movement : charge] },
     };
 
+    if (prior === "fee-bearing return named by a failed payout") {
+      const failed = payout({
+        id: "po_earlier",
+        amount: 941,
+        status: "failed",
+        created: created - 60,
+        failure_balance_transaction: movement.id,
+      });
+
+      provider.payouts.push(failed);
+      provider.members[failed.id] = [component({ amount: 941, fee: 0 })];
+    }
+
     const id = await accountId(db, A.account);
     const initial = await start(db, id);
 
     const first =
-      prior === "charge"
-        ? charge
-        : { ...payoutReturn("po_earlier", 59), id: charge.id, created };
+      prior === "charge" ? charge : earlierReturn(prior, charge.id, created);
 
     const items =
       last === "charge"
@@ -116,7 +149,7 @@ export function registerHistoricalReturnTests({
     return story;
   }
 
-  async function confirmFeeFreeReturn(prior: "charge" | "fee-bearing return") {
+  async function confirmFeeFreeReturn(prior: PriorReading) {
     const { A } = tenants();
 
     const { id, movement, paid, provider } = await recordConflict(
@@ -160,9 +193,65 @@ export function registerHistoricalReturnTests({
     });
   }
 
-  it.each(["charge", "fee-bearing return"] as const)(
+  it.each([
+    "charge",
+    "fee-bearing return",
+    "return with offsetting fees",
+    "fee-bearing return named by a failed payout",
+  ] as const)(
     "withholds even a zero cost until a fee-free return previously read as a %s is confirmed",
     confirmFeeFreeReturn,
+  );
+
+  it.each(["first", "later", "matching"])(
+    "compares a lookup now inside the window against the %s page before releasing a charge",
+    async (place) => {
+      const { A } = tenants();
+
+      const { charge, id, movement, paid, provider } =
+        await conflictingHistory("return");
+
+      const retry = await start(db, id);
+      const current = { ...charge, created: nowSeconds() - DAY };
+      const later = place === "later";
+
+      const lookup =
+        place === "matching"
+          ? current
+          : { ...movement, created: current.created };
+
+      const first = later
+        ? component({ created: current.created + 3600 })
+        : current;
+
+      expect(retry.next).toMatchObject({ return_id: charge.id });
+
+      let answer = await record(db, id, retry.ticket, {
+        ...listed(A.account, nextOf(retry), [first], later),
+        return_check: { item: lookup, request_id: "req_current" },
+      });
+
+      if (later) {
+        expect(answer.outcome).toBe("kept");
+        answer = await record(
+          db,
+          id,
+          retry.ticket,
+          listed(A.account, nextOf(answer), [current]),
+        );
+      }
+
+      await finishHistoricalPass(id, retry.ticket, answer, provider);
+
+      if (place !== "matching") {
+        await expectHeld(paid.id, charge.id);
+        await keep({ ...provider, components: [current] });
+      }
+
+      await expect(readCosts([charge.id])).resolves.toMatchObject([
+        { state: "cost", cost_minor: 59 },
+      ]);
+    },
   );
 
   it.each(["first", "later"])(
