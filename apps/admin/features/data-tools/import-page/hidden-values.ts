@@ -11,7 +11,7 @@ interface HideablePage {
   readonly valuesHidden?: boolean | undefined;
 }
 
-type Pages<Page extends HideablePage> = InfiniteData<Page, unknown>;
+type Pages<Page extends HideablePage> = InfiniteData<Page>;
 
 export type Sight = "open" | "hidden" | "mixed";
 
