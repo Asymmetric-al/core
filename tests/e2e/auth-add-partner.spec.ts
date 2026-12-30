@@ -145,6 +145,35 @@ async function fill(page: Page, partner: typeof first) {
   return dialog;
 }
 
+async function addNamedPartner(name: string) {
+  const partner = randomUUID();
+  await withOwner(requireEnv(), async (db) => {
+    await db.query(
+      "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
+      [partner, DEMO, name],
+    );
+    await db.query(
+      `insert into public.donors (id, tenant_id, party_id, name, missionary_id, ministry_assignment_id, giving_preferences)
+       select $1, $2, $1, $3, $4, id, '{"defaultAnonymousToRecipient": false}'::jsonb
+         from public.missionaries where tenant_id = $2 and party_id = $5`,
+      [partner, DEMO, name, requireWorker().userId, workerParty],
+    );
+  });
+
+  return partner;
+}
+
+async function followStatuses(partner: string) {
+  return await withOwner(requireEnv(), async (db) => {
+    const { rows } = await db.query<{ status: string }>(
+      "select status from public.follows where tenant_id = $1 and donor_id = $2",
+      [DEMO, partner],
+    );
+
+    return rows.map((row) => row.status);
+  });
+}
+
 function partnerPosts(page: Page) {
   return page.waitForResponse(
     (response) =>
@@ -194,6 +223,11 @@ test.afterAll(async () => {
   const currentWorker = worker;
 
   await withOwner(env, async (db) => {
+    await db.query(
+      "delete from public.follows where tenant_id = $1 and ministry_assignment_id in (select id from public.missionaries where tenant_id = $1 and party_id = $2)",
+      [DEMO, workerParty],
+    );
+
     const donors = await db.query<{ party_id: string | null }>(
       "delete from public.donors where tenant_id = $1 and missionary_id = $2 returning party_id",
       [DEMO, currentWorker.userId],
@@ -340,5 +374,47 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
     await expect(page.getByText(second.name).first()).toBeVisible();
     await expect(page.getByText("Anonymous partner")).toHaveCount(0);
     await expect(page.locator('a[href^="mailto:"]')).toHaveCount(0);
+  });
+
+  test("removes a partner from the partners-only updates, still says so after a reload, and lets them back in", async ({
+    page,
+  }) => {
+    const currentWorker = requireWorker();
+    const name = `Reading Partner ${tag}`;
+    const partner = await addNamedPartner(name);
+    await signIn(page, currentWorker.email, currentWorker.password);
+    await page.goto(`/${DEMO}/donors`);
+
+    const standing = page.getByText("Removed from partners-only updates");
+
+    const openPartner = async () => {
+      await page.getByText(name).first().click();
+      await expect(page.getByRole("heading", { name })).toBeVisible();
+    };
+
+    const choose = async (item: string) => {
+      await page.getByRole("button", { name: "Partner actions" }).click();
+      await page.getByRole("menuitem", { name: item }).click();
+    };
+
+    await openPartner();
+    await expect(standing).toHaveCount(0);
+    await choose("Remove from partners-only updates");
+    await page
+      .getByRole("alertdialog", {
+        name: `Remove ${name} from your partners-only updates?`,
+      })
+      .getByRole("button", { name: "Remove", exact: true })
+      .click();
+    await expect(standing).toBeVisible();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(followStatuses(partner)).resolves.toEqual(["removed"]);
+
+    await page.reload();
+    await openPartner();
+    await expect(standing).toBeVisible();
+    await choose("Let back into partners-only updates");
+    await expect(standing).toHaveCount(0);
+    await expect(followStatuses(partner)).resolves.toEqual([]);
   });
 });

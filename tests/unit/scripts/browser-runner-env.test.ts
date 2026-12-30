@@ -160,7 +160,7 @@ describe("FR-106: what each runner starts receives the values the runner names, 
     });
   });
 
-  it("the two-organization proof: its builds, its three servers and its specs", () => {
+  it("the proof of organization names: its builds, its three servers and its specs", () => {
     const stack = stackValuesFromStatus(STATUS);
     const ports = proofPorts({});
     const secrets = freshSecrets();
@@ -180,9 +180,9 @@ describe("FR-106: what each runner starts receives the values the runner names, 
       });
     }
 
-    const specs = startedWith(proofEnvironment(stack, ports, secrets, shell));
+    const specs = startedWith(proofEnvironment(ports, secrets, shell));
     expect(plantedNames(specs)).toEqual([]);
-    expect(specs.N2_ON_REQUIRED).toBe("1");
+    expect(specs.N2_ON_PASSWORD).toBe(secrets.password);
   });
 
   it("the opt-in Stripe test proof: the test values it was given, by name, and no other credential", () => {
@@ -208,15 +208,24 @@ describe("FR-106: what each runner starts receives the values the runner names, 
   });
 
   it("the strict local CMS run: the three apps' addresses, the missionary app's for the bodyless-delete case, and never a hosted database or stack key", () => {
-    const received = startedWith(strictLocalE2eEnv(shell));
+    const received = startedWith(
+      strictLocalE2eEnv({
+        ...shell,
+        PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:3901",
+        PLAYWRIGHT_BASE_URL: "http://localhost:3902",
+        PLAYWRIGHT_MISSIONARY_BASE_URL: "http://localhost:3903",
+      }),
+    );
+
+    expect(received).not.toHaveProperty("CMS_BASE_URL");
 
     expect(plantedNames(received)).toEqual([]);
     expect(received).toMatchObject({
       CMS_LOCAL_STRICT: "1",
       E2E_AUTH_BYPASS: "false",
-      CMS_BASE_URL: "http://localhost:3030",
-      PLAYWRIGHT_BASE_URL: "http://localhost:3005",
-      PLAYWRIGHT_MISSIONARY_BASE_URL: "http://localhost:4000",
+      PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:3901",
+      PLAYWRIGHT_BASE_URL: "http://localhost:3902",
+      PLAYWRIGHT_MISSIONARY_BASE_URL: "http://localhost:3903",
     });
     expect(
       startedWith(

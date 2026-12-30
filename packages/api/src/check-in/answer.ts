@@ -20,7 +20,7 @@ export const canBeStored = (text: string) =>
 
 export const checkInDraftSchema = z.object({
   text: z.string().min(1),
-  revision: z.uuid(),
+  revision: z.guid(),
   savedAt: z.iso.datetime({ offset: true }),
   keptUntil: z.iso.datetime({ offset: true }),
 });
@@ -28,17 +28,17 @@ export const checkInDraftSchema = z.object({
 export const checkInSavedSchema = z.object({
   keptDays: z.int().positive(),
   draft: checkInDraftSchema.nullable(),
-  blankRevision: z.uuid().optional(),
+  blankRevision: z.guid().optional(),
 });
 
 export const checkInReadySchema = z.object({
   state: z.literal("ready"),
-  revision: z.uuid(),
+  revision: z.guid(),
 });
 
 export const checkInConflictSchema = checkInSavedSchema.extend({
   code: z.literal("conflict"),
-  operationId: z.uuid().nullable(),
+  operationId: z.guid().nullable(),
 });
 
 export const checkInAnswerSchema = z.discriminatedUnion("state", [
@@ -53,8 +53,8 @@ export const checkInEntrySchema = z.object({
 export const checkInSaveSchema = z
   .strictObject({
     text: z.string(),
-    expectedRevision: z.uuid().nullable(),
-    operationId: z.uuid(),
+    expectedRevision: z.guid().nullable(),
+    operationId: z.guid(),
   })
   .refine(
     ({ text, expectedRevision }) => text === "" || expectedRevision !== null,

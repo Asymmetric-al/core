@@ -1,6 +1,8 @@
+import { isText } from "../../../lib/guards";
 import {
   isRawBlock,
   parseCallToActionBlock,
+  parseCardsBlock,
   parseFaqBlock,
   parseHeroBlock,
   parseImpactStatsBlock,
@@ -11,6 +13,7 @@ import {
 import type { RawBlock } from "./block-data";
 import {
   CallToActionSection,
+  CardsSection,
   FaqSection,
   HeroSection,
   ImpactStatsSection,
@@ -51,6 +54,7 @@ export const publicBlockRegistry = {
   "rich-text": defineBlock(parseRichTextBlock, RichTextSection),
   "media-feature": defineBlock(parseMediaFeatureBlock, MediaFeatureSection),
   "call-to-action": defineBlock(parseCallToActionBlock, CallToActionSection),
+  cards: defineBlock(parseCardsBlock, CardsSection),
   faq: defineBlock(parseFaqBlock, FaqSection),
   "impact-stats": defineBlock(parseImpactStatsBlock, ImpactStatsSection),
   testimonial: defineBlock(parseTestimonialBlock, TestimonialSection),
@@ -68,7 +72,11 @@ export const PUBLIC_BLOCK_TYPES = Object.freeze(
 
 export function renderPublicBlocks(
   layout: readonly unknown[] | PublicCmsField,
-  options: { keyPrefix: string; surface: PublicBlockSurface },
+  options: {
+    keyPrefix: string;
+    surface: PublicBlockSurface;
+    preview?: boolean;
+  },
 ): ReactNode[] {
   if (!Array.isArray(layout)) {
     return [];
@@ -78,7 +86,18 @@ export function renderPublicBlocks(
   const entries: readonly unknown[] = layout;
 
   for (const entry of entries) {
-    if (!isRawBlock(entry) || !isPublicBlockType(entry.blockType)) {
+    const key = `${options.keyPrefix}-layout-${rendered.length}`;
+
+    if (options.preview && isRawBlock(entry) && isText(entry.previewProblem)) {
+      rendered.push(<p key={key}>{entry.previewProblem}</p>);
+      continue;
+    }
+
+    if (
+      !isRawBlock(entry) ||
+      !isPublicBlockType(entry.blockType) ||
+      (entry.schemaVersion !== undefined && entry.schemaVersion !== 1)
+    ) {
       continue;
     }
 
@@ -87,7 +106,7 @@ export function renderPublicBlocks(
 
     rendered.push(
       definition.render(entry, {
-        key: `${options.keyPrefix}-layout-${rendered.length}`,
+        key,
         surface: options.surface,
       }),
     );

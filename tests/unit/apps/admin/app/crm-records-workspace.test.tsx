@@ -45,6 +45,8 @@ import {
 } from "../../../../../apps/admin/app/(app)/crm/crm-url-state";
 import { toast } from "sonner";
 
+const boardViewButtonName = "Show CRM kanban board by status";
+
 const route = {
   search: "",
   listeners: new Set<() => void>(),
@@ -632,6 +634,23 @@ describe("CRM records workspace", () => {
     expect(screen.getByRole("region", { name: "CRM records" })).toBeTruthy();
   });
 
+  it("describes the searchable fields even for prospects without gifts", async () => {
+    const prospect = makeRow(0, {
+      lifecycleStatus: "prospect",
+      lifetimeGiving: 0,
+      lastGiftAt: null,
+    });
+
+    seed(gridState({ rows: [prospect] }));
+    renderWorkspace();
+
+    await screen.findByText("Prospect");
+    const heading = screen.getByRole("heading", { level: 1, name: "CRM" });
+    expect(requiredParent(heading).textContent).toContain(
+      "Search records by name, email, phone or organization.",
+    );
+  });
+
   it("says how many records are listed in the toolbar, not only at the end", async () => {
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
@@ -778,7 +797,7 @@ describe("CRM records workspace", () => {
     expect(screen.queryByText("$241,000.00")).toBeNull();
   });
 
-  it("distinguishes an unnamed assignment from an empty Owner cell", async () => {
+  it("distinguishes an unnamed assignment from no visible owner in the table", async () => {
     seed(gridState({ rows: ownerRows() }));
     renderWorkspace();
     const table = await screen.findByRole("table");
@@ -798,7 +817,7 @@ describe("CRM records workspace", () => {
     expect(within(cell1).getByText("Priya Nair")).toBeTruthy();
     const cell2 = cells[2];
     assert.isDefined(cell2);
-    expect(within(cell2).getByText("Not set")).toBeTruthy();
+    expect(cell2.textContent).toBe("No owner shown");
 
     for (const cell of [cells[1], cells[3]]) {
       assert.isDefined(cell);
@@ -832,7 +851,7 @@ describe("CRM records workspace", () => {
     expect(cells).toEqual(["Church", "Not known", "Not known"]);
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     expect(within(board).getByText("Church")).toBeTruthy();
@@ -1838,7 +1857,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     fireEvent.click(screen.getByRole("link", { name: "Skip to records" }));
@@ -1901,6 +1920,7 @@ describe("CRM records workspace", () => {
       .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
       .join(" ");
 
+    expect(description).toContain("The CSV shows giving by donor.");
     expect(description).toContain("Search and filters don't apply");
   });
 
@@ -1910,14 +1930,22 @@ describe("CRM records workspace", () => {
     seed(state);
     renderWorkspace();
 
-    const next = await waitFor(() => {
-      const filters = addressState().columnFilters;
-      expect(filters).toHaveLength(1);
-
-      return filters;
-    });
-
-    expect(next).toEqual([{ id: "displayName", value: "alice@example.org" }]);
+    await waitFor(() =>
+      expect(currentList()).toEqual([
+        {
+          filters: [{ id: "displayName", value: "alice@example.org" }],
+          sorting: [{ id: "lastTouchAt", desc: true }],
+        },
+      ]),
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>("searchbox", {
+        name: "Search CRM records",
+      }).value,
+    ).toBe("alice@example.org");
+    expect(addressState().columnFilters).toEqual([
+      { id: "displayName", value: "alice@example.org" },
+    ]);
   });
 
   describe("list state in the address", () => {
@@ -2020,7 +2048,7 @@ describe("CRM records workspace", () => {
       );
       fireEvent.click(
         screen.getByRole("button", {
-          name: "Show CRM kanban view",
+          name: boardViewButtonName,
           hidden: true,
         }),
       );
@@ -2128,12 +2156,12 @@ describe("CRM records workspace", () => {
       searchFor("person");
       fireEvent.click(screen.getByRole("button", { name: /^Lifetime giving/ }));
       fireEvent.click(
-        screen.getByRole("button", { name: "Show CRM kanban view" }),
+        screen.getByRole("button", { name: boardViewButtonName }),
       );
 
       const boardViewPressed = () =>
         screen
-          .getByRole("button", { name: "Show CRM kanban view" })
+          .getByRole("button", { name: boardViewButtonName })
           .getAttribute("aria-pressed");
 
       const chosen =
@@ -2221,6 +2249,123 @@ describe("CRM records workspace", () => {
         ]),
       );
       expect(liveAddress()).toBe("/crm");
+    });
+
+    describe("opened from a Support Hub email link (ISM-09)", () => {
+      const emailLink = "/crm?email=alice%40example.org";
+
+      async function expectSearch(value: string) {
+        await waitFor(() =>
+          expect(currentList()).toEqual([
+            {
+              filters: value ? [{ id: "displayName", value }] : [],
+              sorting: [{ id: "lastTouchAt", desc: true }],
+            },
+          ]),
+        );
+        expect(searchBoxText()).toBe(value);
+      }
+
+      async function openEmailLink() {
+        followReplaceState();
+        openAddress(emailLink);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("alice@example.org");
+      }
+
+      it.each([
+        "/crm?email=alice%2Bcare%40example.org",
+        "/crm?q=alice%2Bcare%40example.org&ref=one",
+      ])(
+        "restores %s on Back before the edit reaches useSearchParams",
+        async (previous) => {
+          const search = "alice+care@example.org";
+          const current = "/crm?q=alice%2Bcare%40example.org";
+          await openWorkspaceAheadOfSearchParams(current);
+          await expectSearch(search);
+
+          searchFor("hale");
+          expect(liveAddress()).toBe("/crm?q=hale");
+          expect(route.search).toBe(current.slice("/crm?".length));
+
+          act(() => openAddress(previous));
+          expect(liveAddress()).toBe(previous);
+          await expectSearch(search);
+
+          act(() => openAddress("/crm?q=hale"));
+          await expectSearch("hale");
+        },
+      );
+
+      it("restores a repeated address on Back even if Next keeps the same search params", async () => {
+        const crm = "/00000000-0000-0000-0000-000000000002/crm";
+        const original = `${crm}?q=alice%2Bcare%40example.org`;
+        await openWorkspaceAheadOfSearchParams(original);
+        searchFor("hale");
+        expect(liveAddress()).toBe(`${crm}?q=hale`);
+
+        window.history.pushState(null, "", original);
+        fireEvent.popState(window);
+        await expectSearch("alice+care@example.org");
+        expect(liveAddress()).toBe(original);
+
+        window.history.pushState(null, "", `${crm}?q=hale`);
+        fireEvent.popState(window);
+        await expectSearch("hale");
+      });
+
+      it("ignores history events for a different route", async () => {
+        await openWorkspaceAheadOfSearchParams("/crm?q=alice");
+        window.history.pushState(null, "", "/support?q=unrelated");
+        fireEvent.popState(window);
+        expect(liveAddress()).toBe("/support?q=unrelated");
+        await expectSearch("alice");
+      });
+
+      it("keeps a later search, in the address and after a reload", async () => {
+        await openEmailLink();
+        searchFor("hale");
+        await expectSearch("hale");
+        expect(liveAddress()).toBe("/crm?q=hale");
+
+        cleanup();
+        client.clear();
+        client.setQueryData(["admin-crm-tag-options"], []);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("hale");
+        expect(liveAddress()).toBe("/crm?q=hale");
+      });
+
+      it("keeps the search from an address that still carries both", async () => {
+        followReplaceState();
+        openAddress(`${emailLink}&q=hale`);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("hale");
+        expect(searchBoxText()).toBe("hale");
+      });
+
+      it("leaves a clean address when the search is cleared", async () => {
+        await openEmailLink();
+        fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+        await expectSearch("");
+        expect(liveAddress()).toBe("/crm");
+      });
+
+      it.each([
+        { link: "another", email: "bob@example.org" },
+        { link: "the same", email: "alice@example.org" },
+      ])("applies $link email link after a later search", async ({ email }) => {
+        await openEmailLink();
+        searchFor("hale");
+        await expectSearch("hale");
+
+        act(() => openAddress(`/crm?email=${encodeURIComponent(email)}`));
+        await expectSearch(email);
+        expect(searchBoxText()).toBe(email);
+      });
     });
 
     it("follows Back and Forward to another list state", async () => {
@@ -2403,7 +2548,7 @@ describe("CRM records workspace", () => {
     seed(state);
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     fireEvent.click(within(board).getByRole("button", { name: "Refresh" }));
@@ -2441,7 +2586,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     expect(within(board).getByRole("button", { name: "Retry" })).toBeTruthy();
@@ -2454,11 +2599,29 @@ describe("CRM records workspace", () => {
     await expect(screen.findByText("No CRM records")).resolves.toBeTruthy();
   });
 
-  it("reserves No owner on the board for records without an assignment", async () => {
+  it.each([
+    ["CRM records", "q=nonexistent"],
+    ["CRM board", "q=nonexistent&view=board"],
+  ])(
+    "guides staff when a search finds no matches in %s",
+    async (name, query) => {
+      route.search = query;
+      seed(gridState({ rows: [] }));
+      renderWorkspace();
+
+      const results = within(await screen.findByRole("region", { name }));
+      expect(results.getByText("No matching records")).toBeTruthy();
+      expect(
+        results.getByText("Try a different search or change your filters."),
+      ).toBeTruthy();
+    },
+  );
+
+  it("describes only the visible owner on the board when the API omits an assignment", async () => {
     seed(gridState({ rows: ownerRows() }));
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const active = await screen.findByRole("region", { name: /^Active/ });
     const cards = within(active).getAllByRole("listitem");
@@ -2470,8 +2633,11 @@ describe("CRM records workspace", () => {
     expect(within(card5).getByText("Assigned (name unavailable)")).toBeTruthy();
     const card6 = cards[2];
     assert.isDefined(card6);
-    expect(within(card6).getByText("No owner")).toBeTruthy();
-    expect(within(active).getAllByText("No owner")).toHaveLength(1);
+    expect(within(card6).getByText("No owner shown")).toBeTruthy();
+    expect(within(active).getAllByText("No owner shown")).toHaveLength(1);
+    expect(
+      within(active).getAllByText("Assigned (name unavailable)"),
+    ).toHaveLength(2);
     expect(active.innerHTML).not.toContain("worker-");
   });
 
@@ -2492,7 +2658,7 @@ describe("CRM records workspace", () => {
     followReplaceState();
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const active = await screen.findByRole("region", { name: /^Active/ });
     expect(within(active).getAllByRole("listitem")).toHaveLength(2);
@@ -2523,7 +2689,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const atRisk = await screen.findByRole("region", { name: /^At risk/ });
     expect(within(atRisk).getAllByRole("listitem")).toHaveLength(3);
@@ -2548,7 +2714,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
 
@@ -2564,7 +2730,7 @@ describe("CRM records workspace", () => {
     seed(gridState({ rows: [makeRow(0, { lifecycleStatus: "active" })] }));
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     expect(within(board).queryByText(/Scroll sideways/)).toBeNull();
@@ -2581,7 +2747,7 @@ describe("CRM records workspace", () => {
     seed(state);
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
 
@@ -2610,7 +2776,7 @@ describe("CRM records workspace", () => {
   it("titles the board under the page heading before its status columns", async () => {
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     const board = await screen.findByRole("region", { name: "CRM board" });
     expect(within(board).getByRole("heading", { level: 2 }).textContent).toBe(
@@ -2632,7 +2798,7 @@ describe("CRM records workspace", () => {
     );
     renderWorkspace();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+      await screen.findByRole("button", { name: boardViewButtonName }),
     );
     await expect(
       screen.findByRole("region", { name: "Active, 2 loaded records" }),

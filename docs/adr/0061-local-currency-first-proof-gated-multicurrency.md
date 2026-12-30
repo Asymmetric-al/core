@@ -1,7 +1,8 @@
 # Local-currency-first, proof-gated multicurrency accounting
 
 **Status:** Accepted (founder ruling, Phase 20 grill session — D20; amended 2026-12-22 by
-[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md))
+[ADR-0246](./0246-native-nonprofit-fund-accounting-ledger.md) and 2026-12-28 with
+[ADR-0060](./0060-processor-cost-attribution-policy.md))
 
 > Working record:
 > `docs/prds/sitestacker-parity/phase-20-accounting-exports-reconciliation-decision-log.md`
@@ -100,12 +101,10 @@ currency and rate when present. It creates an append-only D11 compensating
 release rather than mechanically reversing the original local amount or
 rewriting historical conversion evidence.
 
-The D19 ordinary processor-cost allocator excludes foreign-exchange and
-conversion-cost categories. Designation-borne ordinary processor cost is not
-available when the eligible processor cost and source Designation allocation
-do not share one proved currency basis. Asym never prorates a local-currency
-fee across foreign-currency source lines. The affected exact ordinary cost is
-organization-borne through D19's central target; if that target or its provider
+Foreign-exchange and conversion costs are not ordinary D19 processor costs and
+keep their own accounting roles. An exact ordinary cost is the organization's
+expense in its settlement currency, whatever currency the gift was given in, and
+is never restated in the gift's currency. If D19's central target or its provider
 capability is missing, the work remains not ready rather than accepting a staff
 override.
 
@@ -319,5 +318,5 @@ liability.
 ### Allocate local processor costs across foreign source amounts
 
 Rejected because a numeric proportion does not establish a common currency
-basis. D19 remains available only where exact source and processor-cost
-evidence share one proved currency.
+basis. Since 2026-12-28 D19 allocates no processor cost across source amounts in
+any currency.

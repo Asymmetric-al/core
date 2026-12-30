@@ -52,7 +52,7 @@ const commandSchema = z.object({
   contentSha256: z.string().regex(/^[0-9a-f]{64}$/u),
   accepted: z.boolean(),
   reason: z.string().nullable(),
-  commandId: z.uuid(),
+  commandId: z.guid(),
 });
 
 const COMMAND = Object.keys(commandSchema.shape);

@@ -1,14 +1,22 @@
 import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
-export const REQUEST_FILE_BYTES = 4_000_000;
+import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
 
-export const FILE_HEADERS = {
-  name: "x-import-file-name",
-  size: "x-import-file-size",
-} as const;
+export { matchesSourceLabel } from "./source-names";
+
+export const PART_BYTES = 4_194_304;
+
+export const FILE_BUCKET = "staff-import-files";
 
 export const SEARCH_HEADER = "x-import-search";
+
+export const ENDS_THE_UPLOAD = [
+  "changed_elsewhere",
+  "file_incomplete",
+  "file_too_large",
+  "upload_out_of_date",
+] as const;
 
 export const FILE_EXTENSIONS = [".csv", ".tsv", ".txt"] as const;
 
@@ -27,9 +35,11 @@ const statusSchema = z.enum([
   "draft",
   "checking_file",
   "ready_to_review",
+  "waiting_to_start",
   "importing",
   "done",
   "needs_attention",
+  "stopped",
 ]);
 
 export const kindsAnswer = z.object({
@@ -41,6 +51,24 @@ export type KindsAnswer = z.output<typeof kindsAnswer>;
 export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
+
+export const confirmedAnswer = savedAnswer.extend({ started: z.boolean() });
+
+export type ConfirmedAnswer = z.output<typeof confirmedAnswer>;
+
+export const uploadAnswer = savedAnswer.extend({
+  uploadId: z.guid(),
+  receivedBytes: count,
+  finished: z.boolean(),
+  nextPart: z
+    .object({
+      address: z.url(),
+      byteLength: z.int().positive().max(PART_BYTES),
+    })
+    .nullable(),
+});
+
+export type UploadAnswer = z.output<typeof uploadAnswer>;
 
 const adviceSchema = z.object({ happened: z.string(), nextStep: z.string() });
 
@@ -60,6 +88,7 @@ const columnRulesSchema = z.object({
 });
 
 const mappingSchema = z.object({
+  version: row.optional(),
   headerRow: row,
   separator: separatorSchema,
   confirmed: z.boolean(),
@@ -70,9 +99,13 @@ const mappingSchema = z.object({
       header: z.string(),
       empty: z.boolean(),
       proposed: z.string().nullable(),
+      proposedAs: z.enum(PROPOSED_AS).optional(),
+      restriction: z.string().nullable().optional(),
+      examples: z.array(z.string()),
       field: z.string().nullable(),
+      chosen: z.boolean().optional(),
+      reason: z.enum(LEFT_OUT_REASONS).optional(),
       fromAddressService: z.boolean().optional(),
-      kind: z.string().optional(),
       refused: adviceSchema.optional(),
       doubt: adviceSchema.optional(),
       dates: z
@@ -91,7 +124,6 @@ const mappingSchema = z.object({
           ),
         })
         .optional(),
-      blankTokens: z.array(z.string()).optional(),
       rules: columnRulesSchema.optional(),
     }),
   ),
@@ -114,6 +146,37 @@ const offeredSchema = z.object({
 });
 
 const decisionSchema = offeredSchema.extend({ id: row });
+
+const fileSchema = z.object({
+  id: z.guid(),
+  name: z.string().nullable(),
+  state: z.enum([
+    "waiting",
+    "reading",
+    "read",
+    "separator_needed",
+    "stopped",
+    "refused",
+    "infected",
+  ]),
+  advice: adviceSchema.nullable(),
+  readRevision: z.int().positive(),
+  readAgain: z.boolean(),
+  otherSeparator: z.boolean(),
+  separator: separatorSchema.nullable(),
+  summary: z
+    .object({
+      rows: count,
+      allRows: count.optional(),
+      columns: count,
+      sheet: z.string(),
+      text: z.string(),
+    })
+    .nullable(),
+  letters: z.object({ samples: z.array(z.string()).nullable() }).nullable(),
+});
+
+export type FileAnswer = z.output<typeof fileSchema>;
 
 export const importAnswer = z.object({
   id: z.guid(),
@@ -148,6 +211,16 @@ export const importAnswer = z.object({
   overrides: z
     .array(reasonSchema.extend({ column: row, header: z.string().nullable() }))
     .optional(),
+  leftOut: z.array(
+    z.object({
+      column: row,
+      header: z.string().nullable(),
+      reason: z.string(),
+    }),
+  ),
+  notWritten: z.array(z.object({ field: z.string(), happened: z.string() })),
+  cannotConfirm: adviceSchema.nullable(),
+  confirmNote: z.string().nullable(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -156,12 +229,24 @@ export const importAnswer = z.object({
     kept: count,
     allKept: count,
   }),
+  whatChanged: z
+    .array(
+      z.object({
+        group: groupSchema,
+        label: z.string(),
+        before: count,
+        now: count,
+      }),
+    )
+    .nullable(),
   confirm: z.string().nullable(),
+  confirmUnchecked: z.boolean(),
+  accessEnds: z.string().nullable(),
   notice: z.string().nullable(),
   filing: z.boolean().optional(),
   prepared: z
     .object({
-      file: z.object({ name: z.string().nullable() }).nullable(),
+      file: fileSchema.nullable(),
       mapping: mappingSchema.nullable(),
       fields: z.array(
         z.object({
@@ -169,8 +254,11 @@ export const importAnswer = z.object({
           label: z.string(),
           required: z.boolean(),
           address: z.boolean(),
+          kind: z.string(),
+          blankTokens: z.array(z.string()),
         }),
       ),
+      lockedFields: z.array(z.string()),
       sources: z
         .object({
           fields: z.array(z.string()),
@@ -301,7 +389,15 @@ export const refusalAnswer = z.object({
   error: z.string(),
   code: z.string(),
   nextStep: z.string(),
-  present: decisionSchema.extend({ yours: z.boolean() }).optional(),
+  present: z
+    .union([
+      decisionSchema.extend({ yours: z.boolean() }),
+      z.object({
+        columns: z.array(row).optional(),
+        fields: z.array(z.string()).optional(),
+      }),
+    ])
+    .optional(),
 });
 
 export type RefusalAnswer = z.output<typeof refusalAnswer>;

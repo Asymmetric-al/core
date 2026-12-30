@@ -1,8 +1,6 @@
 # Site Studio (Payload CMS) development guide
 
-This guide explains how to run and validate the Site Studio integration that lives inside `apps/admin`.
-
-**Canonical architecture & inventory:** [`web-studio-living-spec.md`](../architecture/web-studio-living-spec.md) · **Local CMS runbook:** [`site-studio-local.md`](./site-studio-local.md) · **Operations runbook:** [`web-studio-runbook.md`](./web-studio-runbook.md) · **Handoff:** [`web-studio-handoff.md`](./web-studio-handoff.md)
+> **Historical development guide · 28 December 2026.** Early collection names, routes and setup examples below describe the prototype. For current work, use the [CMS runtime guide](../architecture/cms-runtime.md), [local setup](./site-studio-local.md) and [operations runbook](./web-studio-runbook.md).
 
 ## What is included
 
@@ -14,18 +12,17 @@ This guide explains how to run and validate the Site Studio integration that liv
   - `navigation`
   - `media` (editorial records; no upload until WP6 part 2c)
 - Two more collections without a Web Studio list: `site-presentations` (one per Core Site, made by provisioning) and `principal-links` (Payload's auth collection, one row per login)
-- Collection-specific native rollout flags (see rollback section) so each collection can fall back to stock Payload independently
 - Authenticated draft preview at `/web-studio/preview/pages/:id`
 - Editor state strip for dirty, saving, autosave, validation, lock, trash, preview, and publish state
 - CMS tables in Postgres `cms` schema
 - Tenant-aware collection access controls
-- Donor-side empty CMS reader (`apps/donor/lib/cms/client.ts`) until WP7 replaces the retired prototype `/api/cms/public/*` routes
+- The donor catch-all reads released pages through `@asym/api/cms/public`.
 
 `@payloadcms/drizzle@4.0.0-beta.9` carries a maintained [Bun compatibility patch](../../../apps/admin/patches/README.md), registered in root `patchedDependencies`, replacing strict RFC 4122 `uuid` `validate` with PostgreSQL canonical 128-bit hex UUID matching at all query-sanitization sites (`sanitizeQueryValue.js`, `getTableColumnFromPath.js`; upstream `payloadcms/payload#16483`) so Core's deterministic seed and PostgreSQL UUIDs work without turning `equals`/`not_equals`/`in`/`not_in` into `IS NULL`/`IS NOT NULL`/`false`/`true`; `tests/unit/cms/payload-drizzle-uuid-patch.test.ts` and `bun run cms:qualify` gate removal on upgrade.
 
 ### Current parity boundary (Phase 7)
 
-- Native by default for editorial collections — see the **living spec** for the full list.
+- Native for editorial collections (pages, navigation and media) — see the **living spec** for the full list.
 - Still stock Payload for:
   - nested `versions`, `version`, `api`, and `live preview` document subviews
 
@@ -42,15 +39,10 @@ PAYLOAD_SECRET=local-payload-secret
 PAYLOAD_DATABASE_URI=<payload-database-uri>
 # Optional for hosted/Vercel runtime; defaults to 2 there.
 # PAYLOAD_DATABASE_POOL_MAX=2
-CMS_BASE_URL=http://127.0.0.1:3030
 # Optional: donor origin for published public links from editor chrome (defaults to http://127.0.0.1:3000)
 NEXT_PUBLIC_DONOR_URL=http://127.0.0.1:3000
 # Optional: server-only donor origin (same resolution order as preview-url; use when NEXT_PUBLIC_* is unset in CI)
 # DONOR_APP_URL=http://127.0.0.1:3000
-# Optional: disable native collection UIs (stock Payload views)
-# CMS_WEB_STUDIO_NATIVE_PAGES=false
-# CMS_WEB_STUDIO_NATIVE_NAVIGATION=false
-# CMS_WEB_STUDIO_NATIVE_MEDIA=false
 ```
 
 `PAYLOAD_DATABASE_URI` can point at local Supabase Postgres or a hosted Postgres test database. Run `cms:migrate` against a database on this machine only: a hosted CMS schema is migrated by the release job ([`docs/ops/release-job.md`](../../ops/release-job.md)). On Vercel and protected deployments, Web Studio bounds Payload's Postgres pool to `2` by default so the Supavisor session pool is not exhausted by node-postgres's default 10-client pool.
@@ -94,11 +86,7 @@ bun run cms:importmap
 
 `cms:importmap` runs Payload generation and post-processes **every** existing Payload import map under `apps/admin/app/(payload)/` — today `web-studio/importMap.js` and, if present, legacy `admin/importMap.js` — for eslint, typed export, and formatting consistency.
 
-### CMS smoke E2E and native shell
-
-`bun run test:e2e:smoke:cms` sets **`CMS_WEB_STUDIO_NATIVE_PAGES=true`** for the Playwright process so native Web Studio assertions in `tests/e2e/cms-web-studio-native.spec.ts` match the intended rollout (native editorial shell on by default).
-
-If you run that spec locally with **`CMS_WEB_STUDIO_NATIVE_PAGES=false`** (or `0`), the native-shell tests **skip** because stock Payload views replace the Mission Control shell for Pages (and the spec targets native-only UI).
+`bunx vitest run tests/unit/cms/payload-generated-files.test.ts` shows whether the committed files still match the configuration. It makes the import map, a migration and the types again in a temporary folder, without a database, and fails when the import map differs, when a collection changed without its migration, or when Web Studio does not compile with the generated types. It runs in the merge queue, and on a pull request that changes what these files are made from.
 
 **CI / agents:** run `bun run cms:importmap` with the repo-root `.env.local`
 available. If you deliberately use `NODE_ENV=test`, export the required public
@@ -132,14 +120,14 @@ bun run dev:donor
   - `/web-studio/collections/media`
 - Open a saved draft from `pages` and confirm Payload's preview button opens `/web-studio/preview/pages/<id>` while unauthenticated access redirects to `/login`.
 - Confirm the edit shell state strip changes for unsaved edits, save/publish, autosave, validation errors, and preview availability.
-- Confirm collection lists are tenant-filtered for non-super-admin users.
+- Confirm collection lists show only the signed-in person's organization.
 - Confirm retired `/api/cms/public/*` paths and `/web-studio/api/graphql` return `404` and donor unmatched CMS routes render the not-found page.
 
 ## API endpoint quick reference
 
 ### Public endpoints (retired in WP6 part 2a)
 
-The five prototype `/api/cms/public/*` endpoints and `resolve-tenant.ts` were retired in WP6 part 2a (AL-2679): the route itself answers `404`, and with `CORE_SERVE_UNDER_PATHS=1` an unstamped request to those paths is refused by the staff app's proxy with `403` before any route is reached. `apps/donor/lib/cms/client.ts` is an empty reader until WP7 implements the target public reader behind `packages/api/src/cms/public`. The preview serializer was moved to `apps/admin/src/cms/preview/serialize-published-page.ts`.
+The five prototype `/api/cms/public/*` endpoints and `resolve-tenant.ts` were retired in WP6 part 2a (AL-2679): the route itself answers `404`, and with `CORE_SERVE_UNDER_PATHS=1` an unstamped request to those paths is refused by the staff app's proxy with `403` before any route is reached. The preview serializer was moved to `apps/admin/src/cms/preview/serialize-published-page.ts`.
 
 ### Staff endpoints (auth required)
 
@@ -149,7 +137,7 @@ The five prototype `/api/cms/public/*` endpoints and `resolve-tenant.ts` were re
 - `GET /web-studio/preview/:collection/:id` (authenticated draft preview; uses Payload access control with `overrideAccess: false`)
 - `GET /api/admin/missionaries`, `GET /api/admin/funds` (thin re-exports to `@asym/api` — Web Studio wizards)
 
-These are guarded by Mission Control auth middleware and require `staff`, `admin`, or `super_admin` (except Payload’s own auth rules where applicable).
+These are guarded by Mission Control auth middleware and require `staff` or `admin` (except Payload’s own auth rules where applicable).
 
 ### Ownership boundary
 
@@ -167,9 +155,9 @@ These are guarded by Mission Control auth middleware and require `staff`, `admin
 
 ### Phase 22 D20-D21 authority qualification
 
-The current Payload blocks, templates, public endpoints, serializers, feature
-flags, and published-only reads are implementation and migration seams. They do
-not establish either D20 family-catalog compatibility or D21 public-reader
+The current Payload blocks, templates, public endpoints, serializers, and
+published-only reads are implementation and migration seams. They do not
+establish either D20 family-catalog compatibility or D21 public-reader
 authority. Private preparation may reuse them only behind the certified family-
 qualified adapter and the production-shaped, side-effect-dark shadow. Public
 traffic changes once for a complete dependency-closed cohort through the D21
@@ -236,26 +224,15 @@ paths against the exact installed Payload prerelease.
 
 ## Rollback notes
 
-### Collection-level Web Studio rollback
+Pages, navigation and media have one editor each, so there is no switch to an
+older one. A faulty editor goes back with the admin app's previous release or
+forward with a fix. For a D21-adopted cohort neither may change the Public
+Ministry Surface Authority Head, restore the legacy public reader, republish
+raw Payload documents, or bypass any D1-D20 command.
 
-Each editorial collection can be disabled independently:
-
-```bash
-export CMS_WEB_STUDIO_NATIVE_PAGES=false
-export CMS_WEB_STUDIO_NATIVE_NAVIGATION=false
-export CMS_WEB_STUDIO_NATIVE_MEDIA=false
-bun run cms:importmap
-```
-
-Then redeploy. Disabled collections fall back to stock Payload list/edit views while the rest of Web Studio remains native.
-
-This is an **editor UI fallback only**. For a D21-adopted cohort it must not
-change the Public Ministry Surface Authority Head, restore the legacy public
-reader, republish raw Payload documents, or bypass any D1-D20 command.
-
-For import-map-only repairs, prefer `bun run cms:importmap` without
-`NODE_ENV=test` so the command sees `.env.local` and the same plugin/env shape as
-local development.
+The committed import map includes every native view: run `bun run cms:importmap`
+with no `CMS_WEB_STUDIO_NATIVE_*` variable set (and without `NODE_ENV=test` so
+`.env.local` loads as in local development).
 
 For a runtime/schema rollback, follow the [operations runbook's public-v4
 migration boundary](web-studio-runbook.md#public-v4-migration-and-rollback-boundary).

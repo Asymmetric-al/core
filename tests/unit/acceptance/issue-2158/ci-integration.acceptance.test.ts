@@ -40,6 +40,8 @@ const EXPECTED_RUNS_ON = {
   smoke: "ubuntu-latest",
   "test-e2e-smoke": "ubuntu-latest",
   "test-e2e": "ubuntu-latest",
+  "test-e2e-cms": "ubuntu-latest",
+  "test-e2e-data-tools": "ubuntu-latest",
   "e2e-smoke-gate": "ubuntu-slim",
   "instant-nav": "ubuntu-latest",
   "tenant-address-production": "ubuntu-latest",
@@ -53,6 +55,8 @@ const MOVED_JOBS = [
   "smoke",
   "test-e2e-smoke",
   "test-e2e",
+  "test-e2e-cms",
+  "test-e2e-data-tools",
   "instant-nav",
 ] as const;
 
@@ -65,6 +69,8 @@ const MOVED_JOB_EXACT_TIMEOUT_MINUTES: Record<
   "test-e2e-smoke": 25,
   // D-18 / #2874 item 36: normal runs take 24-29m; the 45-minute job cap leaves headroom for slower hosted runners.
   "test-e2e": 45,
+  "test-e2e-cms": 45,
+  "test-e2e-data-tools": 45,
   "instant-nav": 35,
 };
 
@@ -160,14 +166,16 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   });
 
   describe("(e) same-repo guard G on moved non-required heavy jobs", () => {
-    it.each(["test-e2e-smoke", "test-e2e"] as const)(
-      "%s skips fork PRs via G",
-      (jobId) => {
-        const expr = ifExpression(jobFor(jobId));
-        expect(expr.length).toBeGreaterThan(0);
-        expect(containsSameRepoGuard(expr)).toBe(true);
-      },
-    );
+    it.each([
+      "test-e2e-smoke",
+      "test-e2e",
+      "test-e2e-cms",
+      "test-e2e-data-tools",
+    ] as const)("%s skips fork PRs via G", (jobId) => {
+      const expr = ifExpression(jobFor(jobId));
+      expect(expr.length).toBeGreaterThan(0);
+      expect(containsSameRepoGuard(expr)).toBe(true);
+    });
 
     it("instant-nav keeps production/dispatch if and adds G", () => {
       const expr = ifExpression(jobFor("instant-nav"));

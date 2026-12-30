@@ -18,6 +18,7 @@ import {
   staffNamespaceReader,
 } from "../../../../packages/api/src/admin/imports-migration/source-namespaces";
 import type { RegisterResult } from "../../../../packages/api/src/admin/imports-migration/source-namespaces";
+import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { readPhase30Contract } from "../issue-2546/harness";
 import { clientOf, staffTenant } from "../issue-2552/harness";
@@ -155,7 +156,7 @@ describe.skipIf(!ADMIN_URL)(
           .join(", ");
 
         const { rows } = await db.query(
-          `select public.${name}(${names}) as data`,
+          `select ${dataToolsTestSchema(name)}.${name}(${names}) as data`,
           Object.values(args),
         );
 

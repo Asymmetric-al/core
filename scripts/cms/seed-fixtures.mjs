@@ -4,6 +4,11 @@ import path from "node:path";
 import { isLoopbackDatabaseUrl } from "../../packages/env/src/database-url.mjs";
 import { requireDisposableDatabase } from "../lib/environment-marker.mjs";
 import { SEED_SITES_SQL } from "./lib/local-data.mjs";
+import {
+  seedStrictScopeCore,
+  seedStrictScopeDocuments,
+} from "./lib/scope-seed.mjs";
+import { readScopeSites } from "./lib/strict-scope.mjs";
 import { queryJson } from "./lib/postgres.mjs";
 import { adminAppDir } from "./lib/paths.mjs";
 
@@ -23,6 +28,9 @@ async function main() {
     databaseUrl,
     action: "seed CMS fixtures into",
   });
+
+  await seedStrictScopeCore(databaseUrl);
+
   const sites = queryJson(SEED_SITES_SQL, { databaseUrl });
 
   if (!Array.isArray(sites) || sites.length === 0) {
@@ -44,10 +52,17 @@ async function main() {
   ]);
 
   const payload = await getPayload({ config, importMap: {} });
-  const { seedCmsFixtures } = await import("./lib/cms-fixtures.mjs");
+
+  const { seedCmsFixtures, seedScopeDocuments } =
+    await import("./lib/cms-fixtures.mjs");
 
   try {
     const summary = await seedCmsFixtures(payload, sites);
+
+    await seedStrictScopeDocuments(payload, databaseUrl, summary, {
+      seedDocs: seedScopeDocuments,
+      verifySites: readScopeSites,
+    });
 
     for (const [key, value] of Object.entries(summary)) {
       process.stdout.write(`[ok] ${key}: ${value}\n`);

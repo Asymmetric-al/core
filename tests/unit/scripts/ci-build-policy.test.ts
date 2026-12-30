@@ -195,7 +195,7 @@ function policyFolders(job: "compilation-plan" | "ci-gate") {
 describe("changed-file reading", () => {
   // Git quotes paths with non-ASCII bytes (and quotes, backslashes or tabs)
   // in plain --name-only output; the lists must keep the real names.
-  it("returns paths git would quote exactly as they are named", () => {
+  it("keeps quoted names and additions that exist only in the index", () => {
     const root = mkdtempSync(path.join(tmpdir(), "changed-files-"));
 
     const git = (...args: string[]) =>
@@ -222,6 +222,9 @@ describe("changed-file reading", () => {
       git("commit", "-q", "-m", "change");
       write("docs/base.md", "edited\n");
       write("docs/über.md", "untracked\n");
+      write("docs/tsconfig.staged.json", "{}\n");
+      git("add", "docs/tsconfig.staged.json");
+      rmSync(path.join(root, "docs/tsconfig.staged.json"));
 
       const options = {
         base: "develop",
@@ -235,6 +238,7 @@ describe("changed-file reading", () => {
           "apps/donor/app/(public)/naïve page.tsx",
           "docs/base.md",
           "docs/café.md",
+          "docs/tsconfig.staged.json",
           "docs/über.md",
         ].sort(),
       );
@@ -732,7 +736,6 @@ describe("ci-integration hosted gates require success from each heavy need (#215
     };
 
     it("runs whenever its heavy jobs do and needs exactly them", () => {
-      expect(job, `missing job ${gateId}`).toBeDefined();
       assert.isDefined(job, `missing job ${gateId}`);
       expect(isQueueGateExpression(ifExpression(job))).toBe(true);
       expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());
@@ -759,7 +762,7 @@ describe("ci-integration hosted gates require success from each heavy need (#215
   });
 });
 
-describe("ci-integration e2e-gate requires success from test-e2e and instant-nav on production", () => {
+describe("ci-integration e2e-gate requires the three extended browser jobs and instant-nav on production", () => {
   const jobs = loadWorkflowJobs(".github/workflows/ci-integration.yml");
   const e2eGate = jobs["e2e-gate"];
 
@@ -770,13 +773,21 @@ describe("ci-integration e2e-gate requires success from test-e2e and instant-nav
   }
 
   const job = e2eGate;
-  const heavyNeeds = ["test-e2e", "instant-nav"] as const;
+
+  const heavyNeeds = [
+    "test-e2e",
+    "test-e2e-cms",
+    "test-e2e-data-tools",
+    "instant-nav",
+  ] as const;
 
   const productionEvents = EVENT_SCENARIOS.filter((scenario) =>
     evaluateIfCondition(
       ifExpression(job),
       scenarioContext(scenario, {
         "test-e2e": { result: "failure", outputs: {} },
+        "test-e2e-cms": { result: "failure", outputs: {} },
+        "test-e2e-data-tools": { result: "failure", outputs: {} },
         "instant-nav": { result: "failure", outputs: {} },
       }),
     ),

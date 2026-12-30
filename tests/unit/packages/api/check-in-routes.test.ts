@@ -244,6 +244,26 @@ describe("AL-2141: the private check-in's routes", () => {
     await expect((await save("")).json()).resolves.toEqual(expected);
   });
 
+  it("recovers a conflict with PostgreSQL IDs that have no UUID version bits", async () => {
+    const revision = "00000000-0000-0000-0000-00000000c0c1";
+    const operationId = "00000000-0000-0000-0000-00000000c0c2";
+    const other = "00000000-0000-0000-0000-00000000c0c3";
+    answers({
+      outcome: "conflict",
+      days: 90,
+      draft: null,
+      blank_revision: revision,
+      operation_id: other,
+    });
+    const answer = await save("Mine", { operationId });
+    expect(answer.status).toBe(409);
+    await expect(answer.json()).resolves.toMatchObject({
+      code: "conflict",
+      operationId: other,
+      blankRevision: revision,
+    });
+  });
+
   it("takes nothing while no period is set (AC28-C33-05)", async () => {
     answers({ outcome: "not_offered" });
     await expect((await GET(ask(PATH))).json()).resolves.toEqual({

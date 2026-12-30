@@ -140,6 +140,7 @@ export type OrgIds = {
   leg: string;
   organizationFund: string;
   recurringOrganizationLine: string;
+  supportAssignment: string;
   workers: Record<Level, WorkerIds>;
 };
 
@@ -195,6 +196,7 @@ function orgIds(): OrgIds {
     leg: randomUUID(),
     organizationFund: randomUUID(),
     recurringOrganizationLine: randomUUID(),
+    supportAssignment: randomUUID(),
     workers: {
       standard: workerIds(),
       sensitive: workerIds(),
@@ -260,6 +262,7 @@ function orgSql(org: Org, o: OrgIds) {
       `insert into public.funds (id, tenant_id, legal_entity_id, name, fund_kind, missionary_id, public_visibility, is_active) values (${q(w.fund)}, ${q(o.tenant)}, ${q(o.entity)}, ${q(n.fund)}, 'missionary', ${q(w.worker)}, 'listed', true)`,
       `insert into public.posts (id, tenant_id, ministry_assignment_id, author_user_id, content, visibility, status) values (${q(w.post)}, ${q(o.tenant)}, ${q(w.worker)}, ${q(w.user)}, 'Sweep update', 'public', 'published')`,
       `update public.posts set review_state = 'approved' where id = ${q(w.post)}`,
+      `insert into public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type, author_profile_id) values (${q(o.tenant)}, 'Sweep note', 'Sweep note', 'standard', ${q(o.donor)}, 'donor_profile', ${q(w.user)})`,
       `insert into public.donations (id, tenant_id, donor_id, missionary_id, amount, status, gift_date) values (${q(w.legacyGift)}, ${q(o.tenant)}, ${q(o.donor)}, ${q(w.worker)}, ${101 + i}, 'completed', ${day(2 + i)})`,
       `insert into public.donations (id, tenant_id, donor_id, fund_id, amount, status, gift_date) values (${q(w.fundGift)}, ${q(o.tenant)}, ${q(o.donor)}, ${q(w.fund)}, ${201 + i}, 'completed', ${day(10 + i)})`,
       `insert into public.donor_pledges (id, tenant_id, donor_id, missionary_id, amount) values (${q(w.pledge)}, ${q(o.tenant)}, ${q(o.donor)}, ${q(w.worker)}, ${11 + i})`,
@@ -292,6 +295,25 @@ export function booksSql(o: OrgIds) {
      values (${q(o.tenant)}, ${q(o.entity)}, gen_random_uuid(), ${q(finance.user)}, ${q(finance.membership)})`,
     `insert into private.accounting_native_preparations (tenant_id, legal_entity_id, preparation, fiscal_year_first_month, opening_date, content, content_sha256, attested_at, attested_by, attested_by_assignment_id, command_id)
      values (${q(o.tenant)}, ${q(o.entity)}, 1, 1, '${SWEEP_YEAR}-01-01', '{}', encode(sha256(convert_to('{}', 'UTF8')), 'hex'), now(), ${q(finance.user)}, ${q(finance.membership)}, gen_random_uuid())`,
+  ];
+}
+
+export function supportSql(o: OrgIds) {
+  const by = `gen_random_uuid(), now(), ${q(o.staff.finance.user)}, ${q(o.staff.finance.membership)}`;
+
+  return [
+    `insert into private.field_support_assignments (id, tenant_id, legal_entity_id, label, command_id, created_at, created_by, created_by_assignment_id)
+       values (${q(o.supportAssignment)}, ${q(o.tenant)}, ${q(o.entity)}, 'Sweep support', ${by})`,
+    ...LEVELS.map(
+      (level) =>
+        `insert into private.field_support_participants (tenant_id, legal_entity_id, support_assignment_id, party_id, starts_at, command_id, recorded_at, recorded_by, recorded_by_assignment_id)
+           values (${q(o.tenant)}, ${q(o.entity)}, ${q(o.supportAssignment)}, ${q(o.workers[level].party)}, now(), ${by})`,
+    ),
+    ...LEVELS.map(
+      (level) =>
+        `insert into authz.assignment_support_grants (tenant_id, membership_id, legal_entity_id, support_assignment_id, granted_at, granted_by)
+           values (${q(o.tenant)}, ${q(o.workers[level].membership)}, ${q(o.entity)}, ${q(o.supportAssignment)}, now(), ${q(o.staff.finance.user)})`,
+    ),
   ];
 }
 

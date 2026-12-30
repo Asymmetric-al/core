@@ -59,6 +59,11 @@ const OWN_RECORD_READERS_MIGRATION =
   /^\d{14}_al2671_donor_and_missionary_gated_readers\.sql$/;
 
 const CALLER_DONORS_DEFINER = "authz.caller_donor_ids()";
+
+const PERSON_RECORD_NOTES_MIGRATION =
+  /^\d{14}_al2671_person_record_notes\.sql$/;
+
+const NOTE_AUTHORS_DEFINER = "authz.crm_note_author_names()";
 const ENGAGEMENT_MIGRATION = /^\d{14}_al2671_engagement_privacy\.sql$/;
 
 const POLICIES = [
@@ -114,7 +119,7 @@ function statements(sql: string) {
 }
 
 describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
-  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back; AL-2671: the editor-image migration adds caller_member_care_tenant_ids and the gated readers migration caller_donor_ids)", () => {
+  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back; AL-2671: the editor-image migration adds caller_member_care_tenant_ids and the gated readers migration caller_donor_ids; AL-3534: the partner updates migration adds caller_partner_assignments)", () => {
     const definers = new Set<string>();
 
     for (const { sql } of forwardMigrations()) {
@@ -138,6 +143,8 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "caller_donor_ids",
         "caller_is_verified_operator",
         "caller_member_care_tenant_ids",
+        "caller_partner_assignments",
+        "crm_note_author_names",
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
@@ -147,6 +154,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "reconciled_receipt_parent_accepted",
         "reissued_receipt_owed",
         "reissued_receipt_still_due",
+        "staff_pending_support_mail",
       ].sort(),
     );
   });
@@ -189,7 +197,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         ({ filename }) => filename === file,
       );
 
-      expect(migration).toBeDefined();
       assert.isDefined(migration);
       const sql = statements(migration.sql);
       const fn = `authz.${name}(${args})`;
@@ -254,7 +261,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       IDENTITY_KEYS_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
 
@@ -278,7 +284,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       EVE_OPERATOR_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
     expect(all).toContain(
@@ -298,7 +303,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       EDITOR_IMAGES_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
     expect(all).toContain(
@@ -338,12 +342,50 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
     ]);
   });
 
+  it("grants the names of CRM note authors to the signed-in user role only, owned by postgres and revoked from every role by name first (AL-2671)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      PERSON_RECORD_NOTES_MIGRATION.test(filename),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    expect(all).toContain(
+      `ALTER FUNCTION ${NOTE_AUTHORS_DEFINER} OWNER TO postgres`,
+    );
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${NOTE_AUTHORS_DEFINER} FROM PUBLIC, anon, authenticated, service_role, tenant_guard`,
+    );
+    expect(
+      all.filter(
+        (s) => /^GRANT\b/i.test(s) && s.includes(NOTE_AUTHORS_DEFINER),
+      ),
+    ).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${NOTE_AUTHORS_DEFINER} TO authenticated`,
+    ]);
+  });
+
+  it("allows only signed-in callers to ask for pending Support mail ids (AL-2899)", () => {
+    const migration = forwardMigrations().find(({ filename }) =>
+      filename.endsWith("_al2899_support_handover.sql"),
+    );
+
+    assert.isDefined(migration);
+    const all = statements(migration.sql);
+    const fn = "authz.staff_pending_support_mail()";
+    expect(all).toContain(`ALTER FUNCTION ${fn} OWNER TO postgres`);
+    expect(all).toContain(
+      `REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC, anon, authenticated, service_role, tenant_guard`,
+    );
+    expect(all.filter((s) => /^GRANT\b/i.test(s) && s.includes(fn))).toEqual([
+      `GRANT EXECUTE ON FUNCTION ${fn} TO authenticated`,
+    ]);
+  });
+
   it("takes EXECUTE on authz.post_comment_author_names back from every role and grants it to none, as only the postgres-owned member comment read calls it (AL-2671)", () => {
     const migration = forwardMigrations().find(({ filename }) =>
       ENGAGEMENT_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const fn = "authz.post_comment_author_names(uuid)";
 
@@ -361,7 +403,6 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       REQUEST_TENANT_MIGRATION.test(filename),
     );
 
-    expect(migration).toBeDefined();
     assert.isDefined(migration);
     const all = statements(migration.sql);
 
@@ -417,8 +458,7 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
       ({ filename }) => filename === LOCKDOWN,
     );
 
-    expect(lockdown, LOCKDOWN).toBeDefined();
-    assert.isDefined(lockdown);
+    assert.isDefined(lockdown, LOCKDOWN);
     expect(statements(lockdown.sql)).toEqual(EXPECTED_LOCKDOWN);
     expect(lockdown.sql).toMatch(/^BEGIN;$[\s\S]*^COMMIT;$/m);
 
@@ -522,8 +562,7 @@ describe("CRM table-preference EXECUTE grants (#2402)", () => {
       ({ filename }) => filename === CRM_SESSION_IDENTITY,
     );
 
-    expect(migration, CRM_SESSION_IDENTITY).toBeDefined();
-    assert.isDefined(migration);
+    assert.isDefined(migration, CRM_SESSION_IDENTITY);
     expect(
       statements(migration.sql).filter((statement) =>
         /^(?:GRANT|REVOKE)\b/i.test(statement),

@@ -1,6 +1,7 @@
 import type {
   SharedContributionCorrectionState,
   SharedContributionPaymentStatus,
+  SharedContributionReceiptStatus,
   SharedContributionRefundState,
   SharedContributionRowFields,
 } from "./contribution-shared";
@@ -73,6 +74,7 @@ export interface CrmGiftHistoryRow {
   recordedOutsideAsym?: true;
   voided?: true;
   receiptLabel?: string;
+  receiptDisplayStatus?: SharedContributionReceiptStatus;
 }
 
 export interface CrmTimelineEntry {
@@ -82,6 +84,7 @@ export interface CrmTimelineEntry {
   dateKind?: "started";
   title: string;
   description: string | null;
+  authorName?: string;
   amountCents: number | null;
   currencyCode: string | null;
   /** A gift's payment state; only "completed" is money received. Null otherwise. */
@@ -151,6 +154,7 @@ export interface CrmDonorDetailResponse {
   timelineActivityTruncated: boolean;
   timelineCommunicationTruncated: boolean;
   duplicateWarnings: CrmDuplicateWarning[];
+  duplicateWarningsTruncated?: boolean;
   support: CrmSupportSummary;
   privacy: {
     roleGate: "staff" | "admin";

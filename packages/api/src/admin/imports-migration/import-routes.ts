@@ -56,14 +56,49 @@ export const fileStart = withImportsOperation(
     }),
 );
 
-export const upload = withImportsOperation(
+export const startUpload = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
-    await handlers().upload({
+    await handlers().startUpload({
       subject: accessSubject(auth),
       request,
       client: sessionClient,
     }),
-  { fileBytes: true },
+);
+
+export const nextPart = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().nextPart({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const cancelUpload = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().cancelUpload({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const readAgain = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().readAgain({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const letters = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().letters({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
 );
 
 export const headerRow = withImportsOperation(
@@ -126,6 +161,7 @@ export const confirm = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().confirm({
       subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
       request,
       client: sessionClient,
     }),

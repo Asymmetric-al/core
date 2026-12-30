@@ -158,7 +158,7 @@ ruleTester.run("core/no-comments", rule, {
   invalid: [
     {
       name: "an authored module inside a public subdirectory",
-      filename: at("packages/api/src/cms/public/reader.ts"),
+      filename: at("packages/api/src/cms/public/release.ts"),
       code: "// explains the next line\nexport const answer = 42;",
       errors: banned,
     },

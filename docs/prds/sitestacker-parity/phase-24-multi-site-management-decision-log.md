@@ -11556,7 +11556,9 @@ Record this corrected decision:
 > support and recurring-gift cancellation because the portal domain may be
 > unavailable.
 >
-> **Amended 2026-11-24 (AL-2671).** Under the owner's decision of 21 November 2026 on tenant-owned domains, the one Tenant Donor Portal host is the organization's designated verified home domain. It may also be a Site's Primary Site Domain; the Donor Portal is served under its account path and the dashboards under paths of the same domain. Everything else in D57 stands. OpenSpec change `adopt-tenant-owned-domains` records the decision.
+> **Amended 2026-11-24 (AL-2671; superseded 2026-12-02).** Under the owner's decision of 21 November 2026 on tenant-owned domains, the one Tenant Donor Portal host is the organization's designated verified home domain. It may also be a Site's Primary Site Domain; the Donor Portal is served under its account path and the dashboards under paths of the same domain. Everything else in D57 stands. OpenSpec change `adopt-tenant-owned-domains` records the decision.
+>
+> **Amended 2026-12-02 (item 61 of #2877).** The Donor Portal, sign-in, callbacks and session cookies are served only on names Core controls. This supersedes the Tenant-owned host above, and the promise that a donor never sees an `asymmetric.al` address. One Tenant-wide account, its Tenant brand and the authorization rules stand. See the [ADR-0185 amendment](../../adr/0185-tenant-owned-donor-portal-host.md#2026-12-02-sign-in-and-the-donor-account-stay-on-cores-own-names).
 
 > D57 is documentation and domain intent only. It creates no runtime row,
 > provider call, DNS record, callback, cookie policy, passkey support, setting,

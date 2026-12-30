@@ -35,7 +35,7 @@ const DELETE_EXPIRED = "select public.delete_expired_check_in_drafts() as r";
 const TABLE = "private.check_in_drafts";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357366583_al2141_private_check_in.sql";
+  "supabase/migrations/rollback_20270357366687_al2141_private_check_in.sql";
 
 const DAYS = 90;
 const PERSON = "👩🏽‍⚕️";

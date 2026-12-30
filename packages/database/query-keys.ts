@@ -92,11 +92,39 @@ export async function invalidateSupabaseTableQuery(
   });
 }
 
+type InvalidationListener = (surface: AdminSurfaceQueryName) => void;
+
+const adminInvalidations = new WeakMap<
+  QueryClient,
+  Set<InvalidationListener>
+>();
+
+export function subscribeToAdminInvalidations(
+  queryClient: QueryClient,
+  listener: InvalidationListener,
+) {
+  const listeners =
+    adminInvalidations.get(queryClient) ?? new Set<InvalidationListener>();
+
+  listeners.add(listener);
+  adminInvalidations.set(queryClient, listeners);
+
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export async function invalidateAdminSurfaceQuery(
   queryClient: QueryClient,
   name: AdminSurfaceQueryName,
 ): Promise<void> {
-  await queryClient.invalidateQueries({
+  const refresh = queryClient.invalidateQueries({
     queryKey: getAdminSurfaceQueryKey(name),
   });
+
+  for (const notify of adminInvalidations.get(queryClient) ?? []) {
+    notify(name);
+  }
+
+  await refresh;
 }

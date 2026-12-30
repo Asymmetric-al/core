@@ -36,7 +36,7 @@ export async function fetchEmailTemplates(): Promise<EmailTemplateListEntry[]> {
 export async function persistEmailTemplate(
   metadata: EmailMetadata,
   exportResult: EmailStudioExportResult,
-): Promise<{ id: string; name: string }> {
+): Promise<EmailTemplateListEntry> {
   const payload = {
     name: metadata.name.trim(),
     category: "campaign" as const,
@@ -69,7 +69,7 @@ export async function persistEmailTemplate(
     { refused: "Failed to save template", unknown: UNKNOWN_TEMPLATE_SAVE },
   );
 
-  return { id: template.id, name: template.name };
+  return template;
 }
 
 export async function sendTemplateTestEmail(

@@ -186,7 +186,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
       { first_name: "New" },
     ]);
 
-    const { id } = await toReview(s, file, 1, columns);
+    const { id, revision } = await toReview(s, file, 1, columns);
     await expect(shown(s)).resolves.toMatchObject({
       imports: [{ id, status: { code: "ready_to_review" }, outcomes: [] }],
     });
@@ -194,6 +194,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     const confirmed = await s.commands.confirm(s.caller(), {
       operationId: randomUUID(),
       importId: id,
+      expectedRevision: revision,
       planRevision: 1,
     });
 
@@ -482,7 +483,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     });
   });
 
-  it("is owned by the guard, and only signed-in callers may run it", async () => {
+  it("keeps the guard signed-in only and the public read closed until Phase 12", async () => {
     const { rows } = await db.query(
       `select p.oid::regprocedure::text as name, pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer,
               array(select r from unnest(array['anon', 'authenticated', 'service_role']) as r
@@ -494,7 +495,7 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
     );
 
     expect(rows).toMatchObject([
-      { owner: "postgres", definer: false, callers: ["authenticated"] },
+      { owner: "postgres", definer: false, callers: [] },
       { owner: "tenant_guard", definer: true, callers: ["authenticated"] },
     ]);
   });

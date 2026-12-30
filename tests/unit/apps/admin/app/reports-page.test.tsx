@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -214,6 +215,22 @@ const emptyReport = createReport({
   totals: { amountCents: 0, donorCount: 0, giftCount: 0, rowCount: 0 },
 });
 
+function delayedRefusal(status: number) {
+  const body = Promise.withResolvers<string>();
+
+  const response = new Response(
+    new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new TextEncoder().encode(await body.promise));
+        controller.close();
+      },
+    }),
+    { status },
+  );
+
+  return { response, body };
+}
+
 describe("apps/admin/app/(app)/reports/page-client", () => {
   beforeEach(async () => {
     delay = false;
@@ -290,8 +307,8 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(
       view
         .getByRole("button", { name: /export csv/i })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   it("discloses a capped report and never shows failed figures as zero", () => {
@@ -561,10 +578,12 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     fireEvent.click(view.getByRole("button", { name: "Fund" }));
     expect(view.getByText(/Net giving by donor/)).toBeTruthy();
     expect(view.getByRole("region", { name: "Donors" })).toBeTruthy();
-    expect(view.getByRole("status").textContent).toContain("Updating");
+    expect(view.getByText(/Updating report/).getAttribute("role")).toBe(
+      "status",
+    );
     expect(view.queryByRole("link", { name: "Export CSV" })).toBeNull();
     const button = view.getByRole("button", { name: "Export CSV" });
-    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(
       document.querySelector(
         `[id="${button.getAttribute("aria-describedby")}"]`,
@@ -573,13 +592,217 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(view.queryByText("Giving by fund")).toBeNull();
   });
 
+  it.each([403, 404])(
+    "keeps the same report through a failed refresh, then withdraws it on %i",
+    async (status) => {
+      reportResponse = Response.json(createReport());
+      const view = await renderWithUrl(<ReportsPage />);
+
+      const summary = within(
+        view.getByRole("region", { name: "Giving summary" }),
+      );
+
+      expect(summary.getByText("$8,000.00")).toBeTruthy();
+
+      reportResponse = new Response(null, { status: 500 });
+      await act(() =>
+        client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+      );
+      const retry = await view.findByRole("button", { name: "Retry" });
+      expect(view.getByText(/may be out of date/i)).toBeTruthy();
+      expect(summary.getByText("$8,000.00")).toBeTruthy();
+      expect(view.getByText("Giving by fund")).toBeTruthy();
+      expect(view.getByRole("table").textContent).toContain(
+        "Clean Water Initiative",
+      );
+      expect(
+        view
+          .getByRole("button", { name: "Export CSV" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      expect(view.queryByRole("button", { name: "Summary" })).toBeNull();
+
+      const refusal = delayedRefusal(status);
+      reportResponse = refusal.response;
+
+      try {
+        fireEvent.click(retry);
+        await view.findByText("Could not load reports");
+        expect(view.queryByRole("table")).toBeNull();
+        expect(view.queryByText(/may be out of date/i)).toBeNull();
+        expect(view.container.textContent).not.toMatch(
+          /\$8,000|Clean Water Initiative/,
+        );
+      } finally {
+        refusal.body.resolve('{"error":"Report unavailable"}');
+      }
+
+      await view.findByText("Report unavailable");
+
+      reportResponse = Response.json(
+        { error: "Still offline" },
+        { status: 500 },
+      );
+      fireEvent.click(view.getByRole("button", { name: "Retry" }));
+      await view.findByText("Still offline");
+      expect(view.container.textContent).not.toMatch(
+        /\$8,000|Clean Water Initiative/,
+      );
+    },
+  );
+
+  it("does not restore a refused report when staff retry before the 403 body arrives", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    reportResponse = Response.json({ error: "Still offline" }, { status: 500 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    const retry = await view.findByRole("button", { name: "Retry" });
+    expect(view.getByRole("table")).toBeTruthy();
+
+    const refusal = delayedRefusal(403);
+
+    try {
+      delay = true;
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(requests).toHaveBeenCalledTimes(3);
+      await act(async () => {
+        deferred.resolve(refusal.response);
+        await deferred.promise;
+      });
+      delay = false;
+      fireEvent.click(view.getByRole("button", { name: "Retry" }));
+      await view.findByText("Still offline");
+    } finally {
+      await act(async () => {
+        refusal.body.resolve('{"error":"Forbidden"}');
+        await refusal.body.promise;
+      });
+    }
+
+    expect(view.getByText("Still offline")).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(
+      /\$8,000|Clean Water Initiative|may be out of date/,
+    );
+    expect(view.queryByRole("button", { name: "Summary" })).toBeNull();
+    expect(
+      view
+        .getByRole("button", { name: "Export CSV" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  it("withholds Summary and CSV while reopening the same report for a recheck", async () => {
+    const report = createReport();
+    const [fund] = report.rows;
+    assert.isDefined(fund);
+    reportResponse = Response.json({
+      ...report,
+      completeness: { ...report.completeness, includedGiftCount: 20 },
+      rows: [{ ...fund, amountCents: 8500 }],
+      totals: { amountCents: 8500, rowCount: 1, giftCount: 20, donorCount: 12 },
+    });
+    const first = await renderWithUrl(<ReportsPage />);
+    expect(first.getByRole("button", { name: "Summary" })).toBeTruthy();
+    expect(first.container.textContent).toContain("$85.00");
+    first.unmount();
+
+    await client.invalidateQueries({ queryKey: ["admin", "crm", "report"] });
+    delay = true;
+    const reopened = await renderWithUrl(<ReportsPage />);
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(reopened.queryByRole("button", { name: "Summary" })).toBeNull();
+    expect(
+      reopened
+        .getByRole("button", { name: "Export CSV" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+    expect(reopened.queryByText(/previous selection/)).toBeNull();
+
+    deferred.resolve(Response.json(report));
+    const summary = await reopened.findByRole("button", { name: "Summary" });
+    expect(
+      reopened
+        .getByRole("button", { name: "Export CSV" })
+        .getAttribute("aria-disabled"),
+    ).toBe("false");
+    fireEvent.click(summary);
+
+    const dialog = await reopened.findByRole("dialog", {
+      name: "Giving summary",
+    });
+
+    expect(dialog.textContent).toContain("$8,000.00");
+    expect(dialog.textContent).not.toContain("$85.00");
+  });
+
+  it("keeps the figures for an unreadable refresh and replaces them on Retry", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    reportResponse = new Response("not JSON");
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    const retry = await view.findByRole("button", { name: "Retry" });
+    expect(view.getByRole("table")).toBeTruthy();
+    reportResponse = Response.json(emptyReport);
+    fireEvent.click(retry);
+    await view.findByText("No settled giving to report yet");
+    expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      view
+        .getByRole("button", { name: "Export CSV" })
+        .getAttribute("aria-disabled"),
+    ).toBe("false");
+  });
+
+  it.each(["Last 30 days", "Donor", "Organization funds"])(
+    "blocks the previous report when a new %s selection fails",
+    async (choice) => {
+      reportResponse = Response.json(createReport());
+      const view = await renderWithUrl(<ReportsPage />);
+      delay = true;
+
+      if (choice === "Last 30 days") {
+        fireEvent.click(view.getByRole("combobox", { name: "Period" }));
+        fireEvent.keyDown(await view.findByRole("option", { name: choice }), {
+          key: "Enter",
+        });
+      } else {
+        fireEvent.click(view.getByRole("button", { name: choice }));
+      }
+
+      await view.findByText(/figures below are from the previous selection/);
+      expect(view.getByText(/Net giving by fund, .*All time/)).toBeTruthy();
+      expect(
+        view
+          .getByRole("button", { name: "Export CSV" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+      deferred.resolve(new Response(null, { status: 500 }));
+      await view.findByText("Could not load reports");
+      expect(view.queryByText(/may be out of date/i)).toBeNull();
+      expect(view.queryByRole("table")).toBeNull();
+      expect(view.container.textContent).not.toMatch(
+        /\$8,000|Clean Water Initiative/,
+      );
+      expect(
+        view
+          .getByRole("button", { name: "Export CSV" })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
+    },
+  );
+
   it("asks staff to wait while the first report loads, since the page loads it itself", () => {
     const view = render(
       <ReportsPageView isLoading isError={false} report={null} />,
     );
 
     const button = view.getByRole("button", { name: "Export CSV" });
-    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(
       document.querySelector(
         `[id="${button.getAttribute("aria-describedby")}"]`,
@@ -1283,6 +1506,363 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     ]) {
       expect(source).not.toContain(banned);
     }
+  });
+
+  it("keeps an open Giving summary dialog mounted and keeps focus on Export CSV during a background refresh", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    fireEvent.click(view.getByRole("button", { name: "Summary" }));
+
+    const dialog = await view.findByRole("dialog", { name: "Giving summary" });
+
+    const copyButton = within(dialog).getByRole("button", {
+      name: "Copy summary",
+    });
+
+    copyButton.focus();
+    expect(document.activeElement).toBe(copyButton);
+
+    delay = true;
+    deferred = Promise.withResolvers<Response>();
+
+    const refresh = client.invalidateQueries({
+      queryKey: ["admin", "crm", "report"],
+    });
+
+    await waitFor(() => expect(requests).toHaveBeenCalledTimes(2));
+    expect(view.getByRole("dialog", { name: "Giving summary" })).toBeTruthy();
+    expect(document.activeElement).toBe(copyButton);
+
+    deferred.resolve(Response.json(createReport()));
+    await refresh;
+    delay = false;
+
+    const [closeButton] = within(dialog).getAllByRole("button", {
+      name: "Close",
+    });
+
+    assert.isDefined(closeButton);
+    fireEvent.click(closeButton);
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+    const exportButton = view.getByRole("button", { name: "Export CSV" });
+    exportButton.focus();
+    expect(document.activeElement).toBe(exportButton);
+
+    delay = true;
+    deferred = Promise.withResolvers<Response>();
+
+    const secondRefresh = client.invalidateQueries({
+      queryKey: ["admin", "crm", "report"],
+    });
+
+    await waitFor(() =>
+      expect(exportButton.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(view.getByRole("button", { name: "Export CSV" })).toBe(exportButton);
+    expect(document.activeElement).toBe(exportButton);
+    fireEvent.click(exportButton);
+    expect(
+      transport.mock.calls.some(([address]) => address.includes("/export")),
+    ).toBe(false);
+
+    deferred.resolve(Response.json(createReport()));
+    await secondRefresh;
+  });
+
+  it("moves focus to the Reports heading when refresh Retry recovers while focused, without stealing focus moved elsewhere", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+
+    reportResponse = new Response(null, { status: 500 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    const retry = await view.findByRole("button", { name: "Retry" });
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
+    reportResponse = Response.json(createReport());
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(view.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(
+      view.getByRole("heading", { name: "Reports", level: 1 }),
+    );
+
+    reportResponse = new Response(null, { status: 500 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await view.findByRole("button", { name: "Retry" });
+
+    const period = view.getByRole("combobox", { name: "Period" });
+    period.focus();
+    expect(document.activeElement).toBe(period);
+
+    reportResponse = Response.json(createReport());
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await waitFor(() =>
+      expect(view.queryByRole("button", { name: "Retry" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(period);
+  });
+
+  it("does not resurrect evicted report figures as previous selection after cache expiry and a 403 refusal", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    expect(view.container.textContent).toContain("$8,000.00");
+
+    reportResponse = new Response(null, { status: 500 });
+    fireEvent.click(view.getByRole("button", { name: "Donor" }));
+    await view.findByText("Could not load reports");
+
+    const fundsQuery = client.getQueryCache().find({
+      queryKey: [
+        "admin",
+        "crm",
+        "report",
+        { slice: "funds", dateFrom: null, dateTo: null, fundKind: null },
+      ],
+      exact: true,
+    });
+
+    assert.isDefined(fundsQuery);
+    client.getQueryCache().remove(fundsQuery);
+
+    reportResponse = Response.json({ error: "Forbidden" }, { status: 403 });
+    fireEvent.click(view.getByRole("button", { name: "Retry" }));
+    await view.findByText("Forbidden");
+
+    delay = true;
+    deferred = Promise.withResolvers<Response>();
+    fireEvent.click(view.getByRole("button", { name: "Missionary" }));
+    await waitFor(() => expect(requests).toHaveBeenCalledTimes(4));
+    expect(view.queryByText(/previous selection/)).toBeNull();
+    expect(view.container.textContent).not.toMatch(
+      /\$8,000|Clean Water Initiative/,
+    );
+  });
+
+  it("hands focus to the Reports heading when a focused Summary trigger hides on refresh or refusal and when an open dialog closes or is refused", async () => {
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    const heading = view.getByRole("heading", { name: "Reports", level: 1 });
+
+    const trigger = view.getByRole("button", { name: "Summary" });
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    delay = true;
+    deferred = Promise.withResolvers<Response>();
+
+    const firstRefresh = client.invalidateQueries({
+      queryKey: ["admin", "crm", "report"],
+    });
+
+    await waitFor(() =>
+      expect(view.queryByRole("button", { name: "Summary" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(heading);
+
+    deferred.resolve(Response.json(createReport()));
+    await firstRefresh;
+    delay = false;
+
+    const reopenedTrigger = await view.findByRole("button", {
+      name: "Summary",
+    });
+
+    fireEvent.click(reopenedTrigger);
+    const dialog = await view.findByRole("dialog", { name: "Giving summary" });
+
+    const copyButton = within(dialog).getByRole("button", {
+      name: "Copy summary",
+    });
+
+    copyButton.focus();
+
+    delay = true;
+    deferred = Promise.withResolvers<Response>();
+
+    const secondRefresh = client.invalidateQueries({
+      queryKey: ["admin", "crm", "report"],
+    });
+
+    await waitFor(() => expect(requests).toHaveBeenCalledTimes(3));
+
+    const [closeButton] = within(dialog).getAllByRole("button", {
+      name: "Close",
+    });
+
+    assert.isDefined(closeButton);
+    fireEvent.click(closeButton);
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(heading);
+
+    deferred.resolve(Response.json(createReport()));
+    await secondRefresh;
+    delay = false;
+
+    fireEvent.click(await view.findByRole("button", { name: "Summary" }));
+
+    const refusedDialog = await view.findByRole("dialog", {
+      name: "Giving summary",
+    });
+
+    within(refusedDialog).getByRole("button", { name: "Copy summary" }).focus();
+
+    reportResponse = Response.json({ error: "Forbidden" }, { status: 403 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it("warns inside an open Giving summary and disables Copy summary on a failed refresh until recovery", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    fireEvent.click(view.getByRole("button", { name: "Summary" }));
+
+    const dialog = await view.findByRole("dialog", { name: "Giving summary" });
+
+    const copyButton = within(dialog).getByRole("button", {
+      name: "Copy summary",
+    });
+
+    copyButton.focus();
+    expect(document.activeElement).toBe(copyButton);
+
+    reportResponse = new Response(null, { status: 500 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+
+    const retryButton = await within(dialog).findByRole("button", {
+      name: "Retry",
+    });
+
+    expect(
+      within(dialog).getByText("Couldn’t refresh this report"),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        "These are the last loaded figures. They may be out of date.",
+      ),
+    ).toBeTruthy();
+    expect(copyButton.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      document.querySelector(
+        `[id="${copyButton.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
+    ).toBe("Refresh the report before copying.");
+    expect(document.activeElement).toBe(copyButton);
+
+    fireEvent.click(copyButton);
+    expect(writeText).not.toHaveBeenCalled();
+
+    retryButton.focus();
+    expect(document.activeElement).toBe(retryButton);
+
+    reportResponse = Response.json(createReport());
+    fireEvent.click(retryButton);
+
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("button", { name: "Retry" }),
+      ).toBeNull(),
+    );
+    expect(copyButton.getAttribute("aria-disabled")).toBe("false");
+    expect(copyButton.getAttribute("aria-describedby")).toBeNull();
+    expect(document.activeElement).toBe(copyButton);
+
+    fireEvent.click(copyButton);
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        expect.stringContaining("Top fund: Clean Water Initiative"),
+      ),
+    );
+    await expect(within(dialog).findByText("Copied")).resolves.toBeTruthy();
+
+    reportResponse = new Response(null, { status: 500 });
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await within(dialog).findByRole("button", { name: "Retry" });
+
+    const [closeButton] = within(dialog).getAllByRole("button", {
+      name: "Close",
+    });
+
+    assert.isDefined(closeButton);
+    closeButton.focus();
+    expect(document.activeElement).toBe(closeButton);
+
+    reportResponse = Response.json(createReport());
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("button", { name: "Retry" }),
+      ).toBeNull(),
+    );
+    expect(document.activeElement).toBe(closeButton);
+    expect(within(dialog).queryByText("Copied")).toBeNull();
+  });
+
+  it("ignores a pending Copy summary completion after copying becomes unavailable and new figures load", async () => {
+    const pendingCopy = Promise.withResolvers<undefined>();
+    const writeText = vi.fn(() => pendingCopy.promise);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    reportResponse = Response.json(createReport());
+    const view = await renderWithUrl(<ReportsPage />);
+    fireEvent.click(view.getByRole("button", { name: "Summary" }));
+
+    const dialog = await view.findByRole("dialog", { name: "Giving summary" });
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Copy summary" }),
+    );
+    expect(writeText).toHaveBeenCalledOnce();
+
+    reportResponse = Response.json(
+      createReport({
+        totals: {
+          amountCents: 950_000,
+          donorCount: 25,
+          giftCount: 40,
+          rowCount: 2,
+        },
+      }),
+    );
+    await act(() =>
+      client.invalidateQueries({ queryKey: ["admin", "crm", "report"] }),
+    );
+    await within(dialog).findByText(
+      "Net giving (after refunds): $9,500.00 from 40 gifts by 25 donors.",
+    );
+
+    await act(async () => {
+      pendingCopy.resolve(undefined);
+      await pendingCopy.promise;
+    });
+
+    expect(within(dialog).queryByText("Copied")).toBeNull();
   });
 });
 

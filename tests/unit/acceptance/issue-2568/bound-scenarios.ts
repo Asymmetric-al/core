@@ -21,6 +21,7 @@ import {
   target,
   toColumns,
   turnOn,
+  pressConfirm,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { boundSources } from "../issue-2569/people";
@@ -42,6 +43,15 @@ const MIXED: readonly Row[] = [
 
 const HIDDEN = "hidden from the person who started it";
 
+const hide = ({ answers }: Stage, id: string) => {
+  const { sight } = answers;
+
+  answers.sight = (person, viewer) =>
+    person === id
+      ? { sight: "hidden" }
+      : (sight?.(person, viewer) ?? { sight: "hidden" });
+};
+
 const guards = [
   [
     "a member of staff",
@@ -55,17 +65,7 @@ const guards = [
       answers.deceased = (person) => person === id;
     },
   ],
-  [
-    HIDDEN,
-    ({ answers }: Stage, id: string) => {
-      const { sight } = answers;
-
-      answers.sight = (person, viewer) =>
-        person === id
-          ? { sight: "hidden" }
-          : (sight?.(person, viewer) ?? { sight: "hidden" });
-    },
-  ],
+  [HIDDEN, hide],
 ] as const;
 
 export function describeBound(
@@ -140,11 +140,7 @@ export function describeBound(
     };
 
     const run = async (importId: string, owners?: Partial<ImportOwners>) => {
-      const confirmed = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId,
-        planRevision: 1,
-      });
+      const confirmed = await pressConfirm(s, importId, { planRevision: 1 });
 
       if (confirmed.outcome === "refused" || confirmed.job === undefined) {
         throw new Error("Confirm gave no job");
@@ -163,6 +159,14 @@ export function describeBound(
         s.planBox,
       );
     };
+
+    const importJob = () =>
+      createPeopleImportJob({
+        owners: s.owners,
+        sources: bindings.sources,
+        access: s.ports.access,
+        registry: REGISTRY,
+      });
 
     const stored = async (importId: string) =>
       (await world.outcomes(importId)).map(
@@ -232,6 +236,13 @@ export function describeBound(
         .details.flatMap(({ field, values }) =>
           field === "phone" ? values : [],
         );
+
+    const askedToWrite = (name: string) =>
+      s.crm.asked.filter(
+        ({ request }) =>
+          ("record" in request ? request.record.id : request.personId) ===
+          idOf(name),
+      );
 
     const nothingWritten = (name: string) => {
       const { details, evidence, fields, households, restrictions } =
@@ -577,14 +588,36 @@ export function describeBound(
         return id;
       };
 
+      it("starts no job when the only chosen person is hidden before Confirm", async () => {
+        const id = await chooseAna();
+        const requests = await world.work.requests();
+        hide(s, idOf("Ana"));
+
+        await expect(pressConfirm(s, id)).resolves.toEqual({
+          outcome: "refused",
+          code: "no_writable_rows",
+        });
+        await expect(world.work.requests()).resolves.toEqual(requests);
+        expect(s.crm.asked).toEqual([]);
+        expect(bindings.saved()).toEqual([]);
+        await expect(stored(id)).resolves.toEqual([]);
+      });
+
       it.each(
         guards.flatMap(([who, protect]) =>
           ["Ana", "Anna"].map((name) => [name, who, protect] as const),
         ),
       )("writes nothing when %s becomes %s", async (name, who, protect) => {
         const id = await chooseAna();
+        const confirmed = await pressConfirm(s, id);
+
+        if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+          throw new Error("Confirm gave no job");
+        }
+
         protect(s, idOf(name));
-        await run(id);
+        await sendJob(confirmed.job, s.planBox.dispatcher);
+        await drain(world.work, importJob(), s.planBox);
 
         expect(s.crm.asked).toEqual([]);
         expect(bindings.saved()).toEqual([]);
@@ -603,6 +636,30 @@ export function describeBound(
                 },
               ],
         );
+      });
+
+      it("writes nothing if the unchosen match becomes staff while the import waits", async () => {
+        const first = await plan([{ first_name: "Other", donor: "D-9" }]);
+        const id = await chooseAna();
+        const running = await pressConfirm(s, first.id);
+
+        if (running.outcome === "refused" || running.job === undefined) {
+          throw new Error("Confirm gave no job");
+        }
+
+        await expect(pressConfirm(s, id)).resolves.toMatchObject({
+          import: { status: "waiting_to_start" },
+        });
+        s.answers.staff = (person) => person === idOf("Anna");
+        await sendJob(running.job, s.planBox.dispatcher);
+        await drain(world.work, importJob(), s.planBox);
+
+        expect(askedToWrite("Ana")).toEqual([]);
+        nothingWritten("Ana");
+        expect(boundIds()).not.toHaveProperty("D-1");
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", CHANGED],
+        ]);
       });
 
       it("checks both once, writes only to the chosen person and recognizes the same match on replay", async () => {
@@ -647,6 +704,7 @@ export function describeBound(
           protect(s, idOf(name));
           await run(id);
 
+          expect(askedToWrite(name)).toEqual([]);
           expect(s.crm.personOf(idOf(name))).toEqual(before);
           expect(Object.values(boundIds())).not.toContain(idOf(name));
           expect(Object.keys(boundIds())).toHaveLength(3);
@@ -667,6 +725,67 @@ export function describeBound(
                   notes: [],
                 },
           );
+        },
+      );
+
+      const merged = [
+        "merged into somebody else",
+        ({ crm }: Stage, id: string) => {
+          crm.gone.add(id);
+        },
+      ] as const;
+
+      it.each([...guards, merged])(
+        "gets nothing when it happened while the import waited to start: %s",
+        async (_, protect) => {
+          const first = await plan([{ first_name: "Other", donor: "D-9" }]);
+          const id = await mixed();
+          const running = await pressConfirm(s, first.id);
+
+          if (running.outcome === "refused" || running.job === undefined) {
+            throw new Error("Confirm gave no job");
+          }
+
+          await expect(pressConfirm(s, id)).resolves.toMatchObject({
+            import: { status: "waiting_to_start" },
+          });
+          protect(s, idOf("Fill"));
+          await sendJob(running.job, s.planBox.dispatcher);
+          await drain(world.work, importJob(), s.planBox);
+
+          nothingWritten("Fill");
+          expect(Object.values(boundIds())).not.toContain(idOf("Fill"));
+          await expect(stored(id)).resolves.toEqual([
+            [2, "added", null],
+            [3, "not_filled_in", CHANGED],
+            [4, "kept", null],
+            [5, "filled_in", null],
+            [6, "added", null],
+          ]);
+        },
+      );
+
+      it.each([...guards, merged])(
+        "gets nothing when it happens between the question of the part and the write: %s",
+        async (_, protect) => {
+          const id = await mixed();
+
+          s.crm.hooks.before = ({ request }) => {
+            if ("record" in request && request.record.id === idOf("Fill")) {
+              protect(s, idOf("Fill"));
+            }
+          };
+
+          await run(id);
+
+          nothingWritten("Fill");
+          expect(Object.values(boundIds())).not.toContain(idOf("Fill"));
+          await expect(stored(id)).resolves.toContainEqual([
+            3,
+            "not_filled_in",
+            CHANGED,
+          ]);
+          await expect(stored(id)).resolves.toHaveLength(5);
         },
       );
 

@@ -11,7 +11,7 @@
 | `public.save_check_in_draft(uuid, text, uuid, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.delete_expired_check_in_drafts()`                  | DEFINER  | `postgres` (owner), `service_role`      |
 
-Migration `20270357366583_al2141_private_check_in.sql` adds three guarded human commands with their `public` wrappers, one private lock helper and one function for the daily job. The commands derive the writer from the session and check the missionary assignment in the requested organization. The policy on `private.check_in_drafts` admits only that writer's row in that organization. The guard can select, insert and update it. No staff reader, view, export, search or audit entry exists.
+Migration `20270357366687_al2141_private_check_in.sql` adds three guarded human commands with their `public` wrappers, one private lock helper and one function for the daily job. The commands derive the writer from the session and check the missionary assignment in the requested organization. The policy on `private.check_in_drafts` admits only that writer's row in that organization. The guard can select, insert and update it. No staff reader, view, export, search or audit entry exists.
 
 Opening check-ins writes nothing. When the writer has a live empty row, an offered read returns `draft: null` and the row's `blank_revision`. A successful clear and a conflict against an empty row return the same pair. A fresh tab can use that revision directly for its next save. The field is absent when the writer has text or no live row. An empty row alone never makes check-ins available.
 
@@ -29,12 +29,14 @@ A private check-in is kept for 90 days after its last change (decided on #2141 o
 - Somebody who writes about once a quarter still finds the last one.
 - Confidential text does not stay for years.
 
-This is the period of private check-ins alone. It is not taken from another phase and sets no rule for any other text (AC28-C49-09).
+The 90 days apply only to private check-ins (AC28-C49-09). Core places no hold on this private writing. A staff hold would reveal who writes.
 
-`private.check_in_draft_period` holds the period in days. The page shows it before the first word. This migration leaves the table empty. A later migration adds the 90 days once the daily job runs. Without a period, new writing and reservations are unavailable. A writer can still read and clear existing text and recover an exact acknowledgement until expiry.
+`private.check_in_draft_period` holds the period in days. The page shows it before the first word. This migration leaves the table empty. Ship the daily cleanup job separately and verify a successful run before adding the 90-day row. Without a period, new writing and reservations are unavailable. A writer can still read and clear existing text and recover an exact acknowledgement until expiry.
+
+Before activation, prove that [backup recovery](../../../openspec/contracts/missionary-workspace-depth.md#contract-a42c8c65661d5e4170ea) preserves the original deadline and respects later clears, expiry and loss of access. Keep restored check-ins unavailable until those decisions can be reconciled. Removing the period alone leaves unexpired text readable.
 
 A new blank revision starts with the configured lifetime. Only changed, nonempty text starts a new period. Repeated reservations, retries, unchanged writing and clears preserve the deadline. Clearing removes the text immediately. A subsequent period change leaves stored deadlines intact. Expiry invalidates the revision and receipt even before cleanup. Each call to `delete_expired_check_in_drafts` removes up to 100 expired drafts or empty revisions, oldest first, and returns only the count. A row locked by a writer waits for a later pass.
 
 After expiry the database has no history to distinguish an old reservation request from a first one. If writing is offered and the row is still absent or expired, that request can create only a new empty revision. Replaying a save or clear against any expired revision still conflicts. Sending text with the new revision is a new command.
 
-After callers retire, `rollback_20270357366583_al2141_private_check_in.sql` can discard empty revisions and their receipts. It refuses while any writing remains, including expired text awaiting cleanup.
+After callers retire, `rollback_20270357366687_al2141_private_check_in.sql` can discard empty revisions and their receipts. It refuses while any writing remains, including expired text awaiting cleanup.

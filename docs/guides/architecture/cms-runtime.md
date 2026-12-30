@@ -1,6 +1,10 @@
 # CMS runtime architecture
 
-**Canonical Web Studio narrative (phases 1–3+, diagrams, stack map):** [`web-studio-living-spec.md`](./web-studio-living-spec.md)
+See the [Web Studio prototype inventory](../../audits/web-studio-prototype-leftovers.md) for the cleanup decisions.
+
+**Historical notes on Web Studio (phases 1–3+, diagrams, stack map):** [`web-studio-living-spec.md`](./web-studio-living-spec.md)
+
+The early-phase diagrams and examples describe the prototype. This guide tracks the current implementation as of 28 December 2026.
 
 ## Runtime placement
 
@@ -8,7 +12,7 @@ Payload runs in `apps/admin` and is exposed through:
 
 - Admin UI: `/web-studio`
 - REST routes under `(payload)` route group (`/web-studio/api/*`; Payload GraphQL is disabled and its route was retired in WP6 part 2a)
-- Prototype public CMS routes (`/api/cms/public/*`) were retired in WP6 part 2a (AL-2679) ahead of WP7's public reader
+- Prototype public CMS routes (`/api/cms/public/*`) were retired in WP6 part 2a (AL-2679).
 
 This keeps CMS management inside Mission Control and avoids running multiple Payload runtimes.
 
@@ -62,7 +66,7 @@ Top-level Payload admin views (still under `/web-studio`):
 
 Draft instantiation uses the Payload root endpoint `POST /web-studio/api/web-studio/create-from-template` (see `apps/admin/src/cms/create-from-template-endpoint.ts`), which creates a `pages` draft through the actor port, names a missionary page from `web_studio_missionary_subject` (`worker_published_name`, refusing `do_not_publish`) and a project page from `web_studio_fund_subject` (masking restricted worker funds and refusing `do_not_publish` worker funds) on the caller's own session, and refuses in JSON when the organization has no Site presentation.
 
-The missionary and project starters write their buttons as "Give" to `/give`; the standard starter writes "Give" to `/#support-our-ministry`, the home page's list of ways to give. `resolvePublicCmsCtaHref` in `packages/lib/cms/public-page.ts` is the one rule for a page's buttons, used by the publish serializer, the preview and `@asym/api`'s page serializer: a button still labelled "Give" and still pointing at `/give` leads to that worker's or fund's checkout, and any other label or address is kept as the editor typed it.
+The missionary and project starters write their buttons as "Give" to `/give`; the standard starter writes "Give" to `/#support-our-ministry`, the home page's list of ways to give. `resolvePublicCmsCtaHref` in `packages/lib/cms/public-page.ts` is the one rule for a page's buttons, used by the publish serializer and the preview: a button still labelled "Give" and still pointing at `/give` leads to that worker's or fund's checkout, and any other label or address is kept as the editor typed it.
 
 That list on the home page can be empty: the organization has no open fund of its own, or giving is not set up. Whoever followed a link to it then reads that gifts to the organization can’t be made there right now, with a link to `/missionaries` when that page is public and listed; everyone else sees nothing. The browser asks for that page with a `HEAD` request, and only when someone follows a link to the list, so an ordinary load of the home page still reads admission once. Web Studio tells staff in the publish dialog and on the document screen.
 
@@ -88,11 +92,7 @@ A page save that fails is shown, repeated and guarded. `web-studio-save-status.t
 
 When a staff session expires while a page has unsaved text, the page is covered and keeps that text for the same person ([ADR 0011](../../../packages/auth/docs/adr/0011-document-scope-guards.md), decision 10). The editor reports its unsaved text with `registerUnsavedWork`, because rich text, pickers and sections are not plain fields. Automatic saving stops as the page is covered, and a save that waited behind another one is not sent. After the same person has signed in again the editor says that the session ended before the latest changes were saved, and still asks before leaving. Nothing is sent until they press Save Draft. That save takes the usual queue and stale-save check, so it cannot replace a version saved in the meantime, and autosave goes on once it is accepted. A Publish, Withdraw or other change that met the end is not repeated either, and the page says that it may not have been saved. The publication state is only read, so a read of it that met the end is repeated after the same person is back. Another person, a sign-out or 12 hours wipe the page as before.
 
-Registration is collection-scoped via `admin.components.views` in each collection config and guarded by env rollout flags:
-
-- `CMS_WEB_STUDIO_NATIVE_PAGES`
-- `CMS_WEB_STUDIO_NATIVE_NAVIGATION`
-- `CMS_WEB_STUDIO_NATIVE_MEDIA`
+Registration is collection-scoped via `admin.components.views` in each collection config. Pages, navigation and media have one list and one editor each, Web Studio's own; no setting brings Payload's back.
 
 Payload implements CMS storage schema, bounded collection access, editor list state and the document form runtime (including Lexical, relationships and arrays). Supabase and the Core permission services remain the human identity/access authority; Payload editor status is not the adopted Phase 22–24 public release or serving authority. The native shell currently owns the **default** list/edit surfaces; nested document subviews such as versions/API/live-preview still use stock Payload routing/components unless a collection-specific wrapper is added later.
 
@@ -113,7 +113,7 @@ do not wrap Web Studio views in the Mission Control shell a second time.
 
 - Supabase remains the identity provider.
 - Payload auth uses a custom Supabase session strategy (`supabase-strategy`). It reads the session and the caller's staff assignment, uses no service key and reads no `public.tenants`, and ensures the caller's `principal-links` row through the service port. `req.user` carries the assignment's tenant, row, sub-role and admin flag for the request; none of them is stored.
-- The admin proxy (`apps/admin/proxy.ts`, `createAuthMiddleware`) admits only `staff`, `admin` and `super_admin` roles to every non-public route, including `/web-studio`.
+- The admin proxy (`apps/admin/lib/proxy-pipeline.ts`, `createAuthMiddleware`) admits only `staff` and `admin` roles to every non-public route, including `/web-studio`.
 
 ## Tenant isolation model
 
@@ -121,7 +121,7 @@ do not wrap Web Studio views in the Mission Control shell a second time.
 - Collection access is deny-by-default and scoped to the selected organization's tenant for every actor; a foreign `tenant` on create or a changed `tenant` on update is refused, not rewritten, and a reference to another tenant's Site, page or media is refused with its field path.
 - Two ports carry every Local API call: `apps/admin/src/cms/ports/actor-port.ts` (access on, the user, a tenant condition) and `apps/admin/src/cms/ports/service-port.ts`, the only module that passes `overrideAccess: true`. The CI gate `bun run verify:cms-override-inventory` fails on any `overrideAccess: true` or direct `payload.db.*` elsewhere in `apps/` and `packages/`, outside the lock-access read and the release's pool verdict (`apps/admin/src/cms/payload-pool-verdict.ts`, one connection checked out of Payload's own pool for the session-role check).
 - The gate also fails an import of the service port by a module not in `SERVICE_PORT_CALLERS`: a static or dynamic import, a `require`, a re-export, a relative specifier resolved against the importing file (a sibling in `ports/` included), and a specifier written as a concatenation or a template of string literals (#2839).
-- The prototype admin `/api/cms/public/*` routes, `resolve-tenant.ts`, and `published-content-reader.ts` were retired in WP6 part 2a (AL-2679). The sole-entry gate allowlist (`scripts/verify/cms-public-sole-entry.mjs`) is empty until WP7 implements the target public reader under `packages/api/src/cms/public`.
+- `scripts/verify/cms-public-sole-entry.mjs` rejects donor public routes that read the CMS schema or call the retired HTTP endpoints.
 
 ### What the override gate cannot see
 
@@ -136,24 +136,13 @@ Review covers these; the gate keeps the literal cases out.
 
 ## Public rendering flow
 
-1. The prototype admin `/api/cms/public/*` endpoints were retired in WP6 part 2a (AL-2679) and now return `404`.
-2. `apps/donor/lib/cms/client.ts` is an empty reader making no HTTP requests and no `headers()` calls until WP7 ships the target public reader: page reads return `{ status: "not-found", statusCode: 404, error: "Public CMS reads are retired until WP7." }`, and updates return empty results.
-3. Donor app maps not-found page reads to `notFound()` and omits the home updates section when updates are empty.
+1. The donor catch-all in `apps/donor/app/(public)/(solid)/[[...cmsSlug]]` checks the address and public admission. A missing page returns a 404.
+2. `readPublicRelease` in `packages/api/src/cms/public/release.ts` reads the immutable release by host, path and release ID. The site and frame readers in the same directory supply the menu and the worker or project details. The generation tag identifies the site generation.
+3. `packages/lib/cms/public-page.ts` owns page shapes, paths and giving links. `@asym/ui/components/public/blocks` renders the released sections and `public-page-renderer.tsx` renders rich text. Released images use Core media URLs under `/api/media/<id>` with the requested variant.
 
-### Published page-like content module
+The authenticated draft preview uses `apps/admin/src/cms/preview/serialize-published-page.ts`. Its sibling `closed-fund-buttons.ts` hides a button to a closed fund, as the live page does, and the preview says when it could not check.
 
-Published page-like content has one conceptual module with runtime-owned adapters:
-
-- `packages/api/src/cms/public` owns the provider-neutral reader interface,
-  allowlist serialization, request context and public-content rules (implemented by WP7).
-- `packages/lib/cms/public-page.ts` retains donor transport descriptors,
-  response/result types, path normalization and cache policy; it is an adapter
-  shape, not a competing content-rule owner.
-- `packages/lib/cms/public-page-renderer.tsx` owns the supported server-side Lexical renderer and URL sanitization for public page content.
-- `apps/admin/src/cms/preview/serialize-published-page.ts` owns the page-like serializer kept for authenticated Web Studio draft previews. `closed-fund-buttons.ts` beside it hides a button to a closed fund, as the live page does, and the preview says so when it could not check.
-- `apps/donor/lib/cms/client.ts` is currently an empty reader preserving donor exports (`CMS_BASE_URL` remains for media remote patterns) until WP7 connects it to the target public reader.
-
-Payload runtime access stays in `apps/admin`; donor and shared packages must not import the Payload client directly.
+Payload runtime access stays in `apps/admin`. Neither donor nor shared packages may import its client.
 
 ## API surface and contracts
 
@@ -161,29 +150,17 @@ Payload runtime access stays in `apps/admin`; donor and shared packages must not
 
 Payload's REST routes answer under `/web-studio/api` (`routes.api`; plan 5.2, AL-2675 WP2b), inside Web Studio's path. The organization Web Studio works in travels in a signed, HttpOnly cookie scoped to `/web-studio` (`asym_web_studio_tenant`, keyed from `PAYLOAD_SECRET`), which reaches these routes and never Mission Control's `/api`. It only narrows: Payload's strategy proposes its tenant and membership row to the principal resolver, which checks them against the caller's live staff rows on every request. On these routes the admin proxy only refreshes the session; an ended session gets a JSON 401, a call from a page opened for another organization a JSON 409, and a cross-origin write a JSON 403. Nothing of Payload's answers under `/api`.
 
-**The release that moves these routes.** The release job promotes admin, then donor, then missionary, one after another (`scripts/release/vercel-release.mjs`). Two things follow:
+**The release that moves these routes.** The release job promotes admin, then donor, then missionary, one after another (`scripts/release/vercel-release.mjs`). So a Web Studio tab left open across the deploy still calls `/api/...`; those calls get 404 until the tab is reloaded, and nothing is saved meanwhile.
 
-- A Web Studio tab left open across the deploy still calls `/api/...`; those calls get 404 until the tab is reloaded, and nothing is saved meanwhile.
-- Public pages show CMS images through the donor, which admits only the admin's media route. For this release the donor admits both `/web-studio/api/media/file/` and the old `/api/media/file/` (`packages/lib/cms/public-media.ts`, `scripts/cms/public-media-remote-pattern.mjs`): that covers a donor promoted ahead of its admin, as after an admin rollback. The admin app sends the old address on to the new one with a temporary redirect (`apps/admin/next.config.ts`), so a link that still holds it, pasted into a page or in a donor response cached before the release, keeps working the moment the admin is promoted. The next release removes the old prefix from both files and the redirect. Before that release, find and rewrite any stored text that still holds `/api/media/file/` (rich text and link fields in hosted content; Payload rebuilds the media rows' own addresses on every read), because from then on those links break.
+Staff edit media metadata in Web Studio. Core checks custody and release use when serving a published image.
 
-| Method                              | Endpoint                                    | Auth                    | Source file                                                  | Notes                                                                                                                                                                                                                                                                                                          |
-| ----------------------------------- | ------------------------------------------- | ----------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET/POST/PATCH/PUT/DELETE/OPTIONS` | `/web-studio/api/*` (Payload REST handlers) | Staff/Admin/Super Admin | `apps/admin/app/(payload)/web-studio/api/[...slug]/route.ts` | Includes collection CRUD from Payload REST API; no upload since WP6 part 2b. Writes must be same-origin and refuse (`403`) any query where `overrideLock` appears in any decoded key or value, unless it appears once as the whole of one key with exact value `false`. GraphQL is disabled and returns `404`. |
+| Method                              | Endpoint                                    | Auth        | Source file                                                  | Notes                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------- | ------------------------------------------- | ----------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET/POST/PATCH/PUT/DELETE/OPTIONS` | `/web-studio/api/*` (Payload REST handlers) | Staff/Admin | `apps/admin/app/(payload)/web-studio/api/[...slug]/route.ts` | Includes collection CRUD from Payload REST API; no upload since WP6 part 2b. Writes must be same-origin and refuse (`403`) any query where `overrideLock` appears in any decoded key or value, unless it appears once as the whole of one key with exact value `false`. GraphQL is disabled and returns `404`. |
 
 ### Public, tenant-scoped read APIs
 
-The five prototype `/api/cms/public/*` routes (`pages`, `missionary-pages`, `project-pages`, `navigation`, `updates`) were retired in WP6 part 2a (AL-2679): the route itself answers `404`, and with `CORE_SERVE_UNDER_PATHS=1` an unstamped request to those paths is refused by the staff app's proxy with `403` before any route is reached. Public CMS serving will be introduced by WP7 behind `packages/api/src/cms/public`.
-
-### Consumer contract in donor app
-
-`apps/donor/lib/cms/client.ts` is currently an empty reader (WP6 part 2a, AL-2679) that preserves the donor exports without calling `fetch` or `headers()` until WP7 implements the target public reader:
-
-- `fetchPublishedCmsPageResult(slugSegments, hostOverride?)` and
-  `resolvePublishedCmsPageRouteState(...)`
-- `fetchPublishedMissionaryGivingPageResult(missionaryId, hostOverride?)`
-- `fetchPublishedProjectPageResult(slug, hostOverride?)`
-- `fetchPublishedCmsUpdates(limit?, hostOverride?)` and
-  `fetchPublishedCmsUpdatesResult(limit?, hostOverride?)`
+The five prototype `/api/cms/public/*` routes (`pages`, `missionary-pages`, `project-pages`, `navigation`, `updates`) were retired in WP6 part 2a (AL-2679): the route itself answers `404`, and with `CORE_SERVE_UNDER_PATHS=1` an unstamped request to those paths is refused by the staff app's proxy with `403` before any route is reached. Public reads go through `@asym/api/cms/public`.
 
 ## Operational guarantees
 
@@ -193,9 +170,8 @@ The five prototype `/api/cms/public/*` routes (`pages`, `missionary-pages`, `pro
 
 ## Phase 22 D17 current-state qualification
 
-The shipped fund-backed Project Page wizard, Payload `fundId`, copied fund
-title/description, and public project-page serializer are prototype and migration
-evidence only. They do not establish the Page subject, an operational Ministry
+The earlier project wizard, Payload `fundId`, copied fund details and retired
+project serializer provide migration evidence only. They do not establish the Page subject, an operational Ministry
 Project, the D7 Giving destination, D6 progress, permissions, or publication.
 The target runtime reads one operational D17 Page identity and its immutable
 release-pinned Phase-10-safe subject snapshot; Payload remains presentation only
@@ -203,9 +179,8 @@ and anonymous public requests never join to raw source tables.
 
 ## Phase 22 D18 current-state qualification
 
-The shipped published-only Payload read plus donor fetch cache is Phase 5
-runtime infrastructure, not the complete D18 Public Ministry composition
-contract. Phase 5 executes reader/cache mechanics; Phase 22 owns current-serving
+The donor app reads immutable Core releases. This alone does not establish
+the full D18 Public Ministry composition contract. Phase 5 owns reads and caching. Phase 22 owns current-serving
 admission, public-ministry semantics, and adverse-first controlled-surface
 convergence. No Asym-controlled response may bypass that current-serving
 evaluation, and Payload `_status`, cached bytes, deployment state, or provider
@@ -240,10 +215,9 @@ profile, content, locale, brand, and managed-reference generations. See
 
 ## Phase 22 D21 current-state qualification
 
-The public CMS endpoints and donor helpers listed above, the mock `/workers`
-surface, Payload `_status`, free slugs, serializers, feature flags, and stock-
-admin fallbacks are legacy implementation evidence, not D21 adoption or public-
-reader authority. D21 prepares one complete dependency-closed Site/host/locale
+The retired public CMS endpoints and donor helpers, the mock `/workers`
+surface, Payload `_status`, free slugs and serializers are historical
+implementation evidence. D21 prepares one complete dependency-closed Site/host/locale
 cohort privately, then one separately authorized CAS advances its sole reader-
 generation head. Before that event, legacy responses remain behind the Phase
 5/10/D8 safety choke point or fail closed. After it, every request uses the sole

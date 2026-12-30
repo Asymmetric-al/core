@@ -1,11 +1,9 @@
 import {
   COLUMN_WORDS,
-  columnName,
-  IMPORT_WORDS,
-  fieldUse,
-  RULE_WORDS,
+  columnsLeftOut,
+  columnParts,
 } from "@asym/api/admin/imports-migration/import-words";
-import { Badge } from "@asym/ui/components/shadcn/badge";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
   FieldDescription,
   FieldError,
@@ -13,30 +11,34 @@ import {
   FieldSet,
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { ColumnRules, isMissingRule } from "./column-rules";
+import { ColumnCard } from "./column-card";
+import {
+  canLeaveOut,
+  choiceFor,
+  decideColumn,
+  hasSavedChoices,
+  nameOf,
+  openPoints,
+} from "./column-decisions";
+import type { OpenPoint } from "./column-decisions";
 import { IdProblems } from "./id-report";
-import { checkRows, confirmColumns } from "./import-api";
-import type { ColumnChoice } from "./import-api";
-import type { KeptColumns, Mapping } from "./kept-step";
-import { Choice, Notice, SubmitButton } from "./parts";
+import { checkRows, confirmColumns, readImport, refusalOf } from "./import-api";
+import type { ColumnChoice, GivenRules } from "./import-api";
+import type { Decision, KeptColumns, Mapping } from "./kept-step";
+import { LeaveOutSeveral } from "./leave-out-several";
+import { Choice, SubmitButton } from "./parts";
 import { answerBefore, SourceQuestion, sourceOf } from "./source-question";
 import type { PreparedStepProps } from "./step-props";
 
-const LEFT_OUT = "leave-out";
-const USED = "use";
+import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+
+const NO_PROBLEMS: Parameters<typeof IdProblems>[0]["problems"] = [];
+
 const FROM_SERVICE = "yes";
 const NOT_FROM_SERVICE = "no";
-
-function choiceOf(used: boolean | undefined) {
-  if (used === undefined) {
-    return null;
-  }
-
-  return used ? USED : LEFT_OUT;
-}
 
 function serviceChoice(answer: boolean | undefined) {
   if (answer === undefined) {
@@ -92,76 +94,347 @@ function AddressSource({
   );
 }
 
+function RefusedColumns({
+  columns,
+  problemsOf,
+}: {
+  columns: Mapping["columns"];
+  problemsOf: (column: number) => Parameters<typeof IdProblems>[0]["problems"];
+}) {
+  const id = useId();
+
+  return columns.length === 0 ? null : (
+    <section aria-labelledby={id} className="flex flex-col gap-2 text-sm">
+      <h4 id={id} className="font-medium">
+        {COLUMN_WORDS.leftOut}
+      </h4>
+      <ul className="list-disc pl-5">
+        {columns.map((each) => (
+          <li key={each.column} className="wrap-anywhere">
+            {nameOf(each)}
+            {[each.refused?.happened, each.refused?.nextStep].map((text) =>
+              text === undefined ? null : (
+                <p key={text} className="text-muted-foreground">
+                  {text}
+                </p>
+              ),
+            )}
+            <IdProblems problems={problemsOf(each.column)} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function BeforeNext({
+  id,
+  points,
+}: {
+  id: string;
+  points: readonly OpenPoint[];
+}) {
+  return points.length === 0 ? null : (
+    <section
+      id={id}
+      aria-labelledby={`${id}-heading`}
+      tabIndex={-1}
+      className="flex flex-col gap-2 rounded-lg border p-4 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+    >
+      <h4 id={`${id}-heading`} className="font-medium">
+        {COLUMN_WORDS.beforeNext}
+      </h4>
+      <ul id={`${id}-items`} className="list-disc pl-5">
+        {points.map(({ about, columns, words }, index) => (
+          <li
+            key={`${about}/${columns[0] ?? "all"}/${index}`}
+            className="wrap-anywhere"
+          >
+            {words instanceof Object ? (
+              <>
+                {words.before}
+                {columnParts(words.names).map(({ type, value }, part) =>
+                  type === "element" ? (
+                    <bdi key={`${part}/${value}`}>{value}</bdi>
+                  ) : (
+                    value
+                  ),
+                )}
+                {words.after}
+              </>
+            ) : (
+              words
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const PLACES: Readonly<
+  Record<OpenPoint["about"], (column: number | undefined) => string>
+> = {
+  field: (column) => `[data-column="${column}"]`,
+  reason: (column) => `[data-column="${column}"] [data-reasons]`,
+  twice: (column) => `[data-column="${column}"]`,
+  rules: (column) => `[data-column="${column}"] [data-waits="true"]`,
+  address: () => "[data-address-source]",
+  source: () => '[data-question="source"]',
+  file: () => "",
+};
+
+const ANY_CONTROL = '[role="radio"], [role="combobox"], button';
+
+const FIRST: Readonly<Partial<Record<OpenPoint["about"], string>>> = {
+  field: '[data-pick] [role="combobox"]',
+  twice: '[role="radio"][aria-checked="true"]',
+  source: "input:not([type=radio])",
+};
+
+function controlFor(
+  form: HTMLElement,
+  { about, columns }: OpenPoint,
+): HTMLElement | null {
+  const selector = PLACES[about](columns.at(about === "twice" ? -1 : 0));
+
+  if (selector === "") {
+    return null;
+  }
+
+  const place = form.querySelector<HTMLElement>(selector);
+
+  if (place === null) {
+    return null;
+  }
+
+  const first = FIRST[about];
+
+  return (
+    (first === undefined ? null : place.querySelector<HTMLElement>(first)) ??
+    place.querySelector<HTMLElement>(ANY_CONTROL) ??
+    place
+  );
+}
+
 export function ColumnsStep({
   view,
   prepared,
-  columns: { mapping, draft, keep, partSaved, allSaved },
+  columns: { mapping, draft, keep, partSaved, allSaved, sourceBeforeSave },
   busy,
   change,
 }: PreparedStepProps & { columns: KeptColumns }) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
-  const [missing, setMissing] = useState(false);
-  const [unansweredAddress, setUnansweredAddress] = useState(false);
-  const [unanswered, setUnanswered] = useState(false);
-  const [needed, setNeeded] = useState<ReadonlySet<number>>(new Set());
-  const { used, rules, typed, addressService: fromService } = draft;
+  const announce = useStatusAnnouncer();
+  const [asked, setAsked] = useState<readonly OpenPoint[]>([]);
+  const { addressService: fromService } = draft;
   const { sources } = prepared;
   const answer = sources && (draft.source ?? answerBefore(sources));
 
-  const named = mapping.columns.filter(
-    ({ empty, refused }) => !empty || refused !== undefined,
+  const refused = mapping.columns.filter((each) => each.refused !== undefined);
+
+  const fieldsByKey = new Map(
+    prepared.fields.map((field) => [field.key, field]),
   );
 
-  const matched = named.filter(({ proposed }) => proposed !== null);
-  const others = named.filter(({ proposed }) => proposed === null);
+  const decided = mapping.columns.flatMap((each) =>
+    each.empty || each.refused !== undefined
+      ? []
+      : [decideColumn(each, draft, fieldsByKey, prepared.country, view.hidden)],
+  );
+
+  const undecided = decided.filter(canLeaveOut);
   const required = prepared.fields.filter((field) => field.required);
+  const asksAddress = decided.some(({ field }) => field?.address === true);
 
-  const addresses = new Set(
-    prepared.fields.flatMap(({ key, address }) => (address ? [key] : [])),
-  );
-
-  const asksAddress = matched.some(
-    ({ column, proposed }) =>
-      used.get(column) === true && proposed !== null && addresses.has(proposed),
-  );
-
-  const asked =
+  const question =
     sources !== undefined &&
     answer !== undefined &&
-    matched.some(
-      ({ column, proposed }) =>
-        used.get(column) === true &&
-        proposed !== null &&
-        sources.fields.includes(proposed),
+    decided.some(
+      ({ field }) => field !== undefined && sources.fields.includes(field.key),
     )
       ? { sources, answer }
       : undefined;
 
-  const rulesOf = (column: number) => rules.get(column) ?? {};
+  const source = question && sourceOf(question.answer);
 
-  const idProblems = (column: number) =>
-    prepared.idReport?.find((each) => each.column === column)?.problems ?? [];
+  const points = openPoints(decided, prepared, {
+    address: asksAddress && fromService === undefined,
+    source: question !== undefined && source === undefined,
+  });
 
-  const labelOf = (key: string | null) =>
-    prepared.fields.find((field) => field.key === key)?.label ?? "";
+  const askedFor = (about: OpenPoint["about"]) =>
+    new Set(
+      asked.flatMap((point) => (point.about === about ? point.columns : [])),
+    );
 
-  const isWaiting = (each: Mapping["columns"][number]) =>
-    used.get(each.column) === true &&
-    (isMissingRule(each, rulesOf(each.column)) ||
-      (typed.get(each.column) ?? "").trim() !== "");
+  const needed = askedFor("rules");
+  const missingFields = askedFor("field");
+  const missingReasons = askedFor("reason");
 
-  const headerOf = ({ header, column }: Mapping["columns"][number]) =>
-    header.trim() || columnName(column);
+  const missing = new Set(
+    points.flatMap(({ about, columns }) => {
+      if (about !== "field" && about !== "reason") {
+        return [];
+      }
 
-  const describedBy = ({ column, doubt }: Mapping["columns"][number]) =>
-    [
-      ...(doubt === undefined ? [] : [`${id}-${column}-doubt`]),
-      ...(used.get(column) === false || idProblems(column).length === 0
-        ? []
-        : [`${id}-${column}-ids`]),
-      ...(missing && !used.has(column) ? [`${id}-missing`] : []),
-    ].join(" ") || undefined;
+      const askedColumns = about === "field" ? missingFields : missingReasons;
+
+      return columns.filter((column) => askedColumns.has(column));
+    }),
+  );
+
+  const lacksDecision = missing.size > 0;
+
+  const onDecide = useCallback(
+    (column: number, decision: Decision) => {
+      keep((before) => ({
+        ...before,
+        decisions: new Map(before.decisions).set(column, decision),
+      }));
+
+      setAsked((previous) =>
+        previous.map((point) => ({
+          ...point,
+          columns: point.columns.filter((each) => each !== column),
+        })),
+      );
+    },
+    [keep, setAsked],
+  );
+
+  const onRules = useCallback(
+    (column: number, given: GivenRules, token?: string) => {
+      keep((before) => ({
+        ...before,
+        rules: new Map(before.rules).set(column, given),
+        typed:
+          token === undefined
+            ? before.typed
+            : new Map(before.typed).set(column, token),
+      }));
+    },
+    [keep],
+  );
+
+  const problems = new Map(
+    prepared.idReport?.map((each) => [each.column, each.problems]),
+  );
+
+  const problemsOf = (column: number) => problems.get(column) ?? NO_PROBLEMS;
+
+  const goTo = (point: OpenPoint | undefined) => {
+    const target =
+      point === undefined || form.current === null
+        ? null
+        : controlFor(form.current, point);
+
+    (
+      target ??
+      form.current?.querySelector<HTMLElement>(
+        points.length === 0 ? '[type="submit"]' : `[id="${id}-open"]`,
+      )
+    )?.focus();
+  };
+
+  const send = () => {
+    const addressService = asksAddress ? fromService : undefined;
+
+    const originalSource =
+      question && sourceOf(sourceBeforeSave ?? question.answer);
+
+    const byColumn = new Map(decided.map((each) => [each.column.column, each]));
+
+    const columns = mapping.columns.flatMap((each): readonly ColumnChoice[] => {
+      if (each.refused !== undefined) {
+        return [{ column: each.column, field: null }];
+      }
+
+      const found = byColumn.get(each.column);
+
+      return found === undefined ? [] : [choiceFor(found)];
+    });
+
+    let recorded: Awaited<ReturnType<typeof confirmColumns>> | undefined;
+
+    change({
+      same: `columns/${JSON.stringify([view.id, mapping.fileId, mapping.headerRow, mapping.separator, columns, originalSource, addressService])}`,
+      resume: true,
+      carryOut: async (operationId) => {
+        const importId = view.id;
+        const revision = view.revision + 1;
+
+        try {
+          recorded ??= await confirmColumns(
+            {
+              importId,
+              operationId: operationId(0),
+              expectedRevision: view.revision,
+            },
+            columns,
+            source,
+            addressService,
+          );
+          partSaved(revision);
+
+          const checked = await checkRows({
+            importId,
+            operationId: operationId(1),
+            expectedRevision: revision,
+          });
+
+          allSaved(checked.revision);
+
+          return checked;
+        } catch (error) {
+          if (
+            !isUnknownOutcome(error) &&
+            !(
+              recorded !== undefined &&
+              error instanceof Error &&
+              refusalOf(error)?.code === "changed_elsewhere"
+            )
+          ) {
+            throw error;
+          }
+
+          const latest = await readImport(
+            importId,
+            new AbortController().signal,
+          ).catch(() => undefined);
+
+          if (
+            latest === undefined ||
+            latest.id !== importId ||
+            latest.revision < revision ||
+            !hasSavedChoices(
+              latest.prepared,
+              mapping,
+              columns,
+              source,
+              addressService,
+              latest.hidden,
+            )
+          ) {
+            throw error;
+          }
+
+          if (latest.plan !== null || latest.check !== null) {
+            allSaved(latest.revision);
+
+            return { importId, revision: latest.revision };
+          }
+
+          if (recorded === undefined && latest.revision === revision) {
+            partSaved(revision);
+          }
+
+          throw error;
+        }
+      },
+    });
+  };
 
   return (
     <form
@@ -174,99 +447,16 @@ export function ColumnsStep({
           return;
         }
 
-        const undecided = matched.find(({ column }) => !used.has(column));
-
-        if (undecided !== undefined) {
-          setMissing(true);
-          form.current
-            ?.querySelector<HTMLElement>(
-              `[data-column="${undecided.column}"] [role="radio"]`,
-            )
-            ?.focus();
+        if (points.length === 0) {
+          send();
 
           return;
         }
 
-        const waiting = matched.filter(isWaiting);
-        const [first] = waiting;
-
-        if (first !== undefined) {
-          flushSync(() => {
-            setNeeded(new Set(waiting.map(({ column }) => column)));
-          });
-
-          const control = form.current?.querySelector<HTMLElement>(
-            `[data-column="${first.column}"] [data-waits="true"]`,
-          );
-
-          (
-            control?.querySelector<HTMLElement>('[role="radio"], button') ??
-            control
-          )?.focus();
-
-          return;
-        }
-
-        if (asksAddress && fromService === undefined) {
-          flushSync(() => {
-            setUnansweredAddress(true);
-          });
-          form.current
-            ?.querySelector<HTMLElement>('[data-address-source] [role="radio"]')
-            ?.focus();
-
-          return;
-        }
-
-        const addressService = asksAddress ? fromService : undefined;
-        const source = asked && sourceOf(asked.answer);
-
-        if (asked !== undefined && source === undefined) {
-          flushSync(() => {
-            setUnanswered(true);
-          });
-          form.current
-            ?.querySelector<HTMLElement>(
-              `[data-question="source"] ${asked.answer.picked === null ? '[role="radio"]' : "input:not([type=radio])"}`,
-            )
-            ?.focus();
-
-          return;
-        }
-
-        const columns = named.map(({ column, proposed }): ColumnChoice =>
-          used.get(column) === true
-            ? { column, field: proposed, rules: rulesOf(column) }
-            : { column, field: null },
-        );
-
-        change({
-          same: `columns/${view.revision}/${JSON.stringify([columns, source, addressService ?? null])}`,
-          carryOut: async (operationId) => {
-            const { importId, revision } = await confirmColumns(
-              {
-                importId: view.id,
-                operationId: operationId(0),
-                expectedRevision: view.revision,
-              },
-              columns,
-              source,
-              addressService,
-            );
-
-            partSaved(revision);
-
-            const checked = await checkRows({
-              importId,
-              operationId: operationId(1),
-              expectedRevision: revision,
-            });
-
-            allSaved(checked.revision);
-
-            return checked;
-          },
+        flushSync(() => {
+          setAsked(points);
         });
+        goTo(points[0]);
       }}
     >
       {required.length === 0 ? null : (
@@ -280,152 +470,93 @@ export function ColumnsStep({
         </div>
       )}
       <p className="text-sm text-muted-foreground">
-        {matched.length === 0
-          ? COLUMN_WORDS.noMatches
+        {prepared.fields.length === 0
+          ? COLUMN_WORDS.noFields
           : COLUMN_WORDS.confirmNote}
       </p>
-      {matched.map((each) => (
-        <div
-          key={each.column}
-          data-column={each.column}
-          className="flex flex-col gap-4 rounded-lg border p-4"
-        >
-          <FieldSet>
-            <FieldLegend id={`${id}-${each.column}`} variant="label">
-              <span className="flex flex-wrap items-center gap-2 wrap-anywhere">
-                {headerOf(each)}{" "}
-                <Badge variant="secondary">{IMPORT_WORDS.sameName}</Badge>
-              </span>
-            </FieldLegend>
-            {each.doubt === undefined ? null : (
-              <Notice
-                id={`${id}-${each.column}-doubt`}
-                title={each.doubt.happened}
-                nextStep={each.doubt.nextStep}
-              />
-            )}
-            <RadioGroup
-              aria-labelledby={`${id}-${each.column}`}
-              aria-describedby={describedBy(each)}
-              aria-invalid={
-                missing && !used.has(each.column) ? true : undefined
-              }
-              value={choiceOf(used.get(each.column))}
-              onValueChange={(value: string) => {
-                keep({
-                  ...draft,
-                  used: new Map(used).set(each.column, value === USED),
-                });
-                setMissing(false);
-                setNeeded(
-                  new Set(
-                    [...needed].filter((column) => column !== each.column),
-                  ),
-                );
-              }}
-            >
-              <Choice
-                id={`${id}-${each.column}-use`}
-                value={USED}
-                hint={
-                  each.doubt === undefined
-                    ? undefined
-                    : fieldUse(labelOf(each.proposed))
-                }
-              >
-                {each.doubt === undefined
-                  ? fieldUse(labelOf(each.proposed))
-                  : RULE_WORDS.somethingElse}
-              </Choice>
-              <Choice id={`${id}-${each.column}-leave`} value={LEFT_OUT}>
-                {COLUMN_WORDS.leaveOut}
-              </Choice>
-            </RadioGroup>
-          </FieldSet>
-          {used.get(each.column) === true ? (
-            <ColumnRules
-              column={each}
-              rules={rulesOf(each.column)}
-              hidden={view.hidden}
-              needed={needed.has(each.column)}
-              typed={typed.get(each.column) ?? ""}
-              onChange={(given, token) => {
-                keep({
-                  ...draft,
-                  rules: new Map(rules).set(each.column, given),
-                  typed:
-                    token === undefined
-                      ? typed
-                      : new Map(typed).set(each.column, token),
-                });
-              }}
-            />
-          ) : null}
-          {used.get(each.column) === false ? null : (
-            <IdProblems
-              id={`${id}-${each.column}-ids`}
-              problems={idProblems(each.column)}
-            />
-          )}
-        </div>
-      ))}
+      {undecided.length < 2 ? null : (
+        <LeaveOutSeveral
+          undecided={undecided}
+          onLeaveOut={(columns, reason) => {
+            flushSync(() => {
+              keep((before) => ({
+                ...before,
+                decisions: new Map([
+                  ...before.decisions,
+                  ...columns.map((column): [number, Decision] => [
+                    column,
+                    { way: "leave", reason },
+                  ]),
+                ]),
+              }));
+            });
+            announce(columnsLeftOut(columns.length));
+            form.current
+              ?.querySelector<HTMLElement>(`[id="${id}-open"], [type="submit"]`)
+              ?.focus();
+          }}
+        />
+      )}
+      {decided.map((each) => {
+        const { column } = each.column;
+
+        return (
+          <ColumnCard
+            key={column}
+            id={`${id}-${column}`}
+            decided={each}
+            fields={prepared.fields}
+            problems={problemsOf(column)}
+            hidden={view.hidden}
+            missing={missing.has(column)}
+            missingId={`${id}-missing`}
+            needed={needed.has(column)}
+            onDecide={onDecide}
+            onRules={onRules}
+          />
+        );
+      })}
       {asksAddress ? (
         <AddressSource
           id={`${id}-address-source`}
           answer={fromService}
-          missing={unansweredAddress}
+          missing={
+            asked.some((point) => point.about === "address") &&
+            fromService === undefined
+          }
           onAnswer={(next) => {
-            keep({ ...draft, addressService: next });
-            setUnansweredAddress(false);
+            keep((before) => ({ ...before, addressService: next }));
           }}
         />
       ) : null}
-      {asked === undefined ? null : (
+      {question === undefined ? null : (
         <SourceQuestion
-          {...asked}
-          missing={unanswered}
+          {...question}
+          missing={
+            asked.some((point) => point.about === "source") &&
+            source === undefined
+          }
           onAnswer={(next) => {
-            keep({ ...draft, source: next });
-            setUnanswered(false);
+            keep((before) => ({ ...before, source: next }));
+            setAsked(asked.filter(({ about }) => about !== "source"));
           }}
         />
       )}
-      {others.length === 0 ? null : (
-        <section
-          aria-labelledby={`${id}-others`}
-          className="flex flex-col gap-2 text-sm"
-        >
-          <h4 id={`${id}-others`} className="font-medium">
-            {COLUMN_WORDS.leftOut}
-          </h4>
-          {others.every(({ refused }) => refused !== undefined) ? null : (
-            <p className="text-muted-foreground">{COLUMN_WORDS.leftOutNote}</p>
-          )}
-          <ul className="list-disc pl-5">
-            {others.map((each) => (
-              <li key={each.column} className="wrap-anywhere">
-                {headerOf(each)}
-                {[
-                  each.refused?.happened,
-                  each.refused?.nextStep,
-                  each.doubt?.happened,
-                ].map((text) =>
-                  text === undefined ? null : (
-                    <p key={text} className="text-muted-foreground">
-                      {text}
-                    </p>
-                  ),
-                )}
-                <IdProblems problems={idProblems(each.column)} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {missing ? (
+      <RefusedColumns columns={refused} problemsOf={problemsOf} />
+      {lacksDecision ? (
         <FieldError id={`${id}-missing`}>{COLUMN_WORDS.confirmEach}</FieldError>
       ) : null}
-      <SubmitButton busy={busy} busyText={COLUMN_WORDS.checking}>
+      <BeforeNext id={`${id}-open`} points={points} />
+      <SubmitButton
+        busy={busy}
+        waits={points.length > 0}
+        busyText={COLUMN_WORDS.checking}
+        describedBy={
+          points.length === 0
+            ? undefined
+            : `${id}-open-heading ${id}-open-items`
+        }
+      >
         {COLUMN_WORDS.next}
       </SubmitButton>
     </form>

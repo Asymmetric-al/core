@@ -55,7 +55,7 @@ const draftRow = z
 const held = z.object({
   days: z.int().positive(),
   draft: draftRow,
-  blank_revision: z.uuid().optional(),
+  blank_revision: z.guid().optional(),
 });
 
 function heldAnswer(row: z.infer<typeof held>): CheckInSaved {
@@ -72,11 +72,11 @@ const readRow = z.discriminatedUnion("outcome", [
 ]);
 
 const saveRow = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("ready"), revision: z.uuid() }),
+  z.object({ outcome: z.literal("ready"), revision: z.guid() }),
   held.extend({ outcome: z.literal("saved") }),
   held.extend({
     outcome: z.literal("conflict"),
-    operation_id: z.uuid().nullable(),
+    operation_id: z.guid().nullable(),
   }),
   z.object({ outcome: z.literal("not_offered") }),
 ]);

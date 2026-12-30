@@ -40,6 +40,40 @@ import type {
 
 const GIFT_HISTORY_LIMIT = 100;
 const TIMELINE_ACTIVITY_LIMIT = 50;
+const DUPLICATE_WARNING_LIMIT = 10;
+
+const crmNoteContent = z.object({
+  title: z.string(),
+  body: z.string(),
+  author: z.string().optional(),
+});
+
+function readTimelineNote(row: {
+  title: string | null;
+  type: string | null;
+  description: string | null;
+}) {
+  if (
+    row.title !== null ||
+    (row.type !== "crm_note" && row.type !== "crm_note_restricted")
+  ) {
+    return null;
+  }
+
+  try {
+    const content = crmNoteContent.parse(JSON.parse(row.description ?? ""));
+
+    return {
+      ...content,
+      visibility:
+        row.type === "crm_note_restricted"
+          ? ("restricted" as const)
+          : ("standard" as const),
+    };
+  } catch {
+    throw new ApiHttpError(500, "Failed to read CRM note.");
+  }
+}
 
 const duplicateDonorRefSchema = z
   .object({
@@ -283,7 +317,10 @@ export async function getAdminCrmDonorDetail(input: {
         p_limit: TIMELINE_ACTIVITY_LIMIT + 1,
       })
       .select("id, type, title, description, amount, date, created_at")
-      .order("date", { ascending: false }),
+      .order("date", { ascending: false })
+      .order("id", { ascending: true })
+      .order("title", { ascending: true, nullsFirst: true })
+      .setHeader("x-asym-crm-notes", "1"),
     input.sessionClient
       .from("donor_merge_candidates")
       .select(
@@ -296,7 +333,7 @@ export async function getAdminCrmDonorDetail(input: {
         `existing_donor_id.eq.${input.donorId},incoming_donor_id.eq.${input.donorId}`,
       )
       .order("id")
-      .limit(10),
+      .limit(DUPLICATE_WARNING_LIMIT + 1),
     loadCrmCommunications(input),
   ]);
 
@@ -311,6 +348,11 @@ export async function getAdminCrmDonorDetail(input: {
 
   const timelineActivityTruncated =
     activityRows.length > TIMELINE_ACTIVITY_LIMIT;
+
+  const duplicateRows = duplicateResult.data ?? [];
+
+  const duplicateWarningsTruncated =
+    duplicateRows.length > DUPLICATE_WARNING_LIMIT;
 
   const { donor, donations, staged_gifts: stagedGifts } = record;
   const sharedInputs = giftRowInputs(record);
@@ -491,19 +533,25 @@ export async function getAdminCrmDonorDetail(input: {
         visibility: "standard" as const,
       };
     }),
-    ...activityRows.slice(0, TIMELINE_ACTIVITY_LIMIT).map((activity) => ({
-      amountCents: optionalCents(activity.amount),
-      currencyCode: null,
-      paymentStatus: null,
-      description: activity.description,
-      id: `activity:${activity.id}`,
-      kind: "activity" as const,
-      occurredAt:
-        activity.date ?? activity.created_at ?? new Date(0).toISOString(),
-      source: "platform" as const,
-      title: activity.title ?? activity.type ?? "Donor activity",
-      visibility: "standard" as const,
-    })),
+    ...activityRows.slice(0, TIMELINE_ACTIVITY_LIMIT).map((activity) => {
+      const note = readTimelineNote(activity);
+
+      return {
+        authorName: note?.author,
+        amountCents: note ? null : optionalCents(activity.amount),
+        currencyCode: null,
+        paymentStatus: null,
+        description: note?.body ?? activity.description,
+        id: `${note ? "note" : "activity"}:${activity.id}`,
+        kind: note ? ("note" as const) : ("activity" as const),
+        occurredAt:
+          activity.date ?? activity.created_at ?? new Date(0).toISOString(),
+        source: "platform" as const,
+        title:
+          note?.title ?? activity.title ?? activity.type ?? "Donor activity",
+        visibility: note?.visibility ?? ("standard" as const),
+      };
+    }),
     ...messages.entries,
   ].sort(
     (left, right) =>
@@ -511,9 +559,8 @@ export async function getAdminCrmDonorDetail(input: {
       new Date(left.occurredAt || 0).getTime(),
   );
 
-  const parsedDuplicates = duplicateCandidateRowsSchema.safeParse(
-    duplicateResult.data ?? [],
-  );
+  const parsedDuplicates =
+    duplicateCandidateRowsSchema.safeParse(duplicateRows);
 
   if (!parsedDuplicates.success) {
     throw new ApiHttpError(500, "Failed to load duplicate warnings.");
@@ -568,7 +615,8 @@ export async function getAdminCrmDonorDetail(input: {
       type: donor.type,
       updatedAt: donor.updated_at,
     },
-    duplicateWarnings,
+    duplicateWarnings: duplicateWarnings.slice(0, DUPLICATE_WARNING_LIMIT),
+    duplicateWarningsTruncated,
     giftHistory,
     giftHistoryTruncated: record.gifts_truncated,
     privacy: {

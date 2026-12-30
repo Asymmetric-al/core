@@ -1,24 +1,22 @@
 {
   "summary": {
-    "total": 318,
-    "moduleMocks": 318,
+    "total": 323,
+    "moduleMocks": 323,
     "namespaceSpies": 0,
     "byCategory": {
       "core-internal": 0,
-      "external-boundary": 318,
+      "external-boundary": 323,
       "dynamic": 0
     },
-    "byWorkspace": {
-      "tests": 318
-    },
+    "byWorkspace": { "tests": 323 },
     "byExternalSpecifier": {
-      "@supabase/ssr": 77,
-      "next/headers": 59,
+      "@supabase/ssr": 78,
+      "next/headers": 58,
       "@supabase/supabase-js": 44,
+      "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 20,
       "next/server": 20,
-      "pg": 17,
-      "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 16,
-      "next/font/local": 8,
+      "pg": 18,
+      "next/font/local": 9,
       "next/cache": 7,
       "node:fs": 6,
       "@sentry/nextjs": 5,
@@ -26,13 +24,13 @@
       "maplibre-gl": 4,
       "next/dynamic": 4,
       "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 3,
-      "next/navigation": 3,
       "node:child_process": 3,
       "../../../../../../packages/ui/node_modules/react-email-editor/dist/index.mjs": 2,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js": 2,
       "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Account/index.js": 2,
       "../../../../packages/email/node_modules/resend/dist/index.mjs": 2,
       "@playwright/test": 2,
+      "next/navigation": 2,
       "../../../../../../packages/ui/node_modules/@ui-sdk/react/dist/agent.js": 1,
       "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node.js": 1,
       "../../../../../packages/email/node_modules/resend/dist/index.mjs": 1,
@@ -315,7 +313,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2671/n4-sign-in-through-core.localstack.test.ts",
-      "line": 30,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -335,7 +333,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
-      "line": 64,
+      "line": 69,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -355,7 +353,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2680/publish-endpoint.realstack.acceptance.test.ts",
-      "line": 39,
+      "line": 40,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -375,7 +373,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 72,
+      "line": 71,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -455,7 +453,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/pdf/pdf-studio-answers.test.tsx",
-      "line": 33,
+      "line": 34,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -465,7 +463,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/pdf/pdf-studio-controls.test.tsx",
-      "line": 105,
+      "line": 108,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -475,7 +473,7 @@
     },
     {
       "file": "tests/unit/apps/admin/app/pdf/pdf-studio-controls.test.tsx",
-      "line": 110,
+      "line": 113,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -565,7 +563,7 @@
     },
     {
       "file": "tests/unit/apps/admin/cms-create-feedback.test.tsx",
-      "line": 48,
+      "line": 50,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -585,7 +583,7 @@
     },
     {
       "file": "tests/unit/apps/admin/eve-operations-host-proxy.test.ts",
-      "line": 15,
+      "line": 21,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -595,7 +593,7 @@
     },
     {
       "file": "tests/unit/apps/admin/operations-sign-in-proxy.test.ts",
-      "line": 23,
+      "line": 28,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -664,8 +662,18 @@
       "category": "external-boundary"
     },
     {
+      "file": "tests/unit/apps/admin/operator-landing-proxy.test.ts",
+      "line": 14,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@supabase/ssr",
+      "category": "external-boundary"
+    },
+    {
       "file": "tests/unit/apps/admin/publish-ui-controls.test.tsx",
-      "line": 77,
+      "line": 80,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -704,6 +712,16 @@
       "category": "external-boundary"
     },
     {
+      "file": "tests/unit/apps/admin/web-studio-access-line.test.tsx",
+      "line": 49,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+      "category": "external-boundary"
+    },
+    {
       "file": "tests/unit/apps/admin/web-studio-account.test.tsx",
       "line": 58,
       "column": 1,
@@ -735,7 +753,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-choice-document-load.test.tsx",
-      "line": 116,
+      "line": 61,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -745,7 +763,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-choice-document-load.test.tsx",
-      "line": 119,
+      "line": 64,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -755,7 +773,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-collection-grid.test.tsx",
-      "line": 95,
+      "line": 97,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -765,7 +783,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-collection-list-drawer.test.tsx",
-      "line": 89,
+      "line": 105,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -775,7 +793,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-create-flow-template.test.tsx",
-      "line": 37,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -785,7 +803,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-dashboard.test.tsx",
-      "line": 24,
+      "line": 28,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -795,7 +813,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-document-tabs.test.tsx",
-      "line": 25,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -805,7 +823,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-edit-view-controls.test.tsx",
-      "line": 58,
+      "line": 66,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -815,7 +833,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-entry-on-name.test.tsx",
-      "line": 98,
+      "line": 54,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -825,7 +843,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-entry-on-name.test.tsx",
-      "line": 101,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -835,7 +853,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-media-views.test.tsx",
-      "line": 108,
+      "line": 116,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -855,7 +873,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-not-found.test.tsx",
-      "line": 15,
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -886,6 +904,16 @@
     {
       "file": "tests/unit/apps/admin/web-studio-organization-switch.test.tsx",
       "line": 24,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+      "category": "external-boundary"
+    },
+    {
+      "file": "tests/unit/apps/admin/web-studio-page-publication.test.tsx",
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -995,7 +1023,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-preview-page.test.tsx",
-      "line": 53,
+      "line": 67,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1005,7 +1033,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-preview-page.test.tsx",
-      "line": 59,
+      "line": 73,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1015,7 +1043,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-proxy-wiring.test.ts",
-      "line": 25,
+      "line": 29,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1025,7 +1053,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-published-page-link.test.tsx",
-      "line": 64,
+      "line": 74,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1104,6 +1132,26 @@
       "category": "external-boundary"
     },
     {
+      "file": "tests/unit/apps/admin/web-studio-site-field.test.tsx",
+      "line": 27,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+      "category": "external-boundary"
+    },
+    {
+      "file": "tests/unit/apps/admin/web-studio-stale-save.test.tsx",
+      "line": 93,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+      "category": "external-boundary"
+    },
+    {
       "file": "tests/unit/apps/admin/web-studio-top-bar.test.tsx",
       "line": 17,
       "column": 1,
@@ -1135,7 +1183,7 @@
     },
     {
       "file": "tests/unit/apps/admin/web-studio-your-documents.test.tsx",
-      "line": 66,
+      "line": 72,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1145,7 +1193,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-client.test.tsx",
-      "line": 239,
+      "line": 252,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1155,7 +1203,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-client.test.tsx",
-      "line": 256,
+      "line": 269,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1165,7 +1213,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-page-suspense.test.tsx",
-      "line": 27,
+      "line": 33,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1175,7 +1223,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-page-suspense.test.tsx",
-      "line": 37,
+      "line": 43,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1185,7 +1233,7 @@
     },
     {
       "file": "tests/unit/apps/donor/checkout-page-suspense.test.tsx",
-      "line": 77,
+      "line": 83,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1205,7 +1253,7 @@
     },
     {
       "file": "tests/unit/apps/donor/website-portal-links.test.tsx",
-      "line": 14,
+      "line": 18,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1234,8 +1282,18 @@
       "category": "external-boundary"
     },
     {
+      "file": "tests/unit/apps/missionary/workspace-names.test.tsx",
+      "line": 13,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "next/font/local",
+      "category": "external-boundary"
+    },
+    {
       "file": "tests/unit/apps/shadscan-framework-contracts.test.tsx",
-      "line": 20,
+      "line": 21,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1295,7 +1353,7 @@
     },
     {
       "file": "tests/unit/auth/callback-landing.test.ts",
-      "line": 11,
+      "line": 12,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1305,7 +1363,7 @@
     },
     {
       "file": "tests/unit/auth/callback-landing.test.ts",
-      "line": 17,
+      "line": 55,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1335,7 +1393,7 @@
     },
     {
       "file": "tests/unit/auth/domain-probe.test.ts",
-      "line": 107,
+      "line": 117,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1345,7 +1403,7 @@
     },
     {
       "file": "tests/unit/auth/donor-portal-admission.test.ts",
-      "line": 14,
+      "line": 22,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1355,7 +1413,7 @@
     },
     {
       "file": "tests/unit/auth/donor-portal-admission.test.ts",
-      "line": 20,
+      "line": 28,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1365,7 +1423,7 @@
     },
     {
       "file": "tests/unit/auth/doorway-invitation.test.ts",
-      "line": 158,
+      "line": 167,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1375,7 +1433,7 @@
     },
     {
       "file": "tests/unit/auth/doorway-invitation.test.ts",
-      "line": 163,
+      "line": 172,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1425,7 +1483,7 @@
     },
     {
       "file": "tests/unit/auth/middleware-tenant-address.test.ts",
-      "line": 70,
+      "line": 71,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1435,7 +1493,7 @@
     },
     {
       "file": "tests/unit/auth/middleware-verified-name.test.ts",
-      "line": 53,
+      "line": 60,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1445,7 +1503,7 @@
     },
     {
       "file": "tests/unit/auth/middleware-verified-name.test.ts",
-      "line": 87,
+      "line": 94,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1455,7 +1513,7 @@
     },
     {
       "file": "tests/unit/auth/middleware-web-studio.test.ts",
-      "line": 56,
+      "line": 64,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1475,7 +1533,7 @@
     },
     {
       "file": "tests/unit/auth/operator-api-admission.test.ts",
-      "line": 20,
+      "line": 25,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1485,7 +1543,7 @@
     },
     {
       "file": "tests/unit/auth/operator-area-comparison.test.ts",
-      "line": 16,
+      "line": 20,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1585,7 +1643,7 @@
     },
     {
       "file": "tests/unit/auth/proxy-matcher-scope-headers.test.ts",
-      "line": 82,
+      "line": 87,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1665,7 +1723,7 @@
     },
     {
       "file": "tests/unit/auth/session-route-fields.test.ts",
-      "line": 49,
+      "line": 51,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1865,7 +1923,7 @@
     },
     {
       "file": "tests/unit/auth/tenant-address-public-paths.test.ts",
-      "line": 27,
+      "line": 33,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1875,7 +1933,7 @@
     },
     {
       "file": "tests/unit/auth/tenant-address-rewrite-origin.test.ts",
-      "line": 29,
+      "line": 34,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1905,7 +1963,7 @@
     },
     {
       "file": "tests/unit/auth/visitor-address-callers.test.ts",
-      "line": 28,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1925,7 +1983,7 @@
     },
     {
       "file": "tests/unit/auth/website-hand-off.test.ts",
-      "line": 20,
+      "line": 27,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1935,7 +1993,7 @@
     },
     {
       "file": "tests/unit/cms/create-from-template-endpoint.test.ts",
-      "line": 30,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1945,7 +2003,7 @@
     },
     {
       "file": "tests/unit/cms/media-endpoints.test.ts",
-      "line": 63,
+      "line": 77,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -1955,32 +2013,12 @@
     },
     {
       "file": "tests/unit/cms/page-family-rules.test.ts",
-      "line": 97,
+      "line": 105,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "@supabase/ssr",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/cms/public-content.test.ts",
-      "line": 19,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/headers",
-      "category": "external-boundary"
-    },
-    {
-      "file": "tests/unit/cms/public-content.test.ts",
-      "line": 24,
-      "column": 1,
-      "workspace": "tests",
-      "kind": "module-mock",
-      "method": "vi.mock",
-      "specifier": "next/navigation",
       "category": "external-boundary"
     },
     {
@@ -2005,7 +2043,7 @@
     },
     {
       "file": "tests/unit/cms/reserved-public-paths.test.ts",
-      "line": 35,
+      "line": 40,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2015,7 +2053,7 @@
     },
     {
       "file": "tests/unit/cms/web-studio-nav-rail-semantics.test.tsx",
-      "line": 86,
+      "line": 98,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2025,7 +2063,7 @@
     },
     {
       "file": "tests/unit/e2e/development-smoke-surfaces.test.ts",
-      "line": 21,
+      "line": 22,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2045,7 +2083,7 @@
     },
     {
       "file": "tests/unit/eve-runtime-session-ownership-at-creation.test.ts",
-      "line": 444,
+      "line": 464,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2055,7 +2093,7 @@
     },
     {
       "file": "tests/unit/eve-runtime-session-ownership-at-creation.test.ts",
-      "line": 450,
+      "line": 470,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2065,7 +2103,7 @@
     },
     {
       "file": "tests/unit/front/address-without-id.test.ts",
-      "line": 73,
+      "line": 78,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2075,7 +2113,7 @@
     },
     {
       "file": "tests/unit/front/address-without-id.test.ts",
-      "line": 101,
+      "line": 106,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2125,7 +2163,7 @@
     },
     {
       "file": "tests/unit/front/core-name-dashboard-scope.test.ts",
-      "line": 28,
+      "line": 32,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2135,7 +2173,7 @@
     },
     {
       "file": "tests/unit/front/core-name-dashboard-scope.test.ts",
-      "line": 57,
+      "line": 66,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2145,7 +2183,7 @@
     },
     {
       "file": "tests/unit/front/core-name-dashboard-scope.test.ts",
-      "line": 63,
+      "line": 72,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2165,7 +2203,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/exempt-paths.test.ts",
-      "line": 35,
+      "line": 32,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2175,7 +2213,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/exempt-paths.test.ts",
-      "line": 72,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2185,7 +2223,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/host-and-lookup.test.ts",
-      "line": 35,
+      "line": 32,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2195,7 +2233,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/host-and-lookup.test.ts",
-      "line": 72,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2205,7 +2243,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/hostile-paths.test.ts",
-      "line": 53,
+      "line": 50,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2215,7 +2253,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/hostile-paths.test.ts",
-      "line": 90,
+      "line": 57,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2225,7 +2263,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/off-twins.test.ts",
-      "line": 43,
+      "line": 40,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2235,7 +2273,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/off-twins.test.ts",
-      "line": 80,
+      "line": 47,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2245,7 +2283,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/refused-names.test.ts",
-      "line": 33,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2255,7 +2293,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/refused-names.test.ts",
-      "line": 70,
+      "line": 37,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2285,7 +2323,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/release-id-header.test.ts",
-      "line": 31,
+      "line": 28,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2295,7 +2333,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/release-off-twins.test.ts",
-      "line": 40,
+      "line": 37,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2305,7 +2343,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/release-off-twins.test.ts",
-      "line": 56,
+      "line": 53,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2315,7 +2353,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/reserved-addresses.test.ts",
-      "line": 33,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2325,7 +2363,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/reserved-addresses.test.ts",
-      "line": 70,
+      "line": 37,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2335,7 +2373,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/surface-admission.test.ts",
-      "line": 47,
+      "line": 44,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2345,7 +2383,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/surface-admission.test.ts",
-      "line": 84,
+      "line": 51,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2355,7 +2393,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/transport-paths.test.ts",
-      "line": 41,
+      "line": 38,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2365,7 +2403,7 @@
     },
     {
       "file": "tests/unit/front/donor-admission/transport-paths.test.ts",
-      "line": 78,
+      "line": 45,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2375,7 +2413,7 @@
     },
     {
       "file": "tests/unit/front/donor-root.test.ts",
-      "line": 77,
+      "line": 74,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2395,7 +2433,7 @@
     },
     {
       "file": "tests/unit/front/organization-name-media-bearer.test.ts",
-      "line": 93,
+      "line": 97,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2405,7 +2443,7 @@
     },
     {
       "file": "tests/unit/front/organization-name-refusals.test.ts",
-      "line": 75,
+      "line": 76,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2415,7 +2453,7 @@
     },
     {
       "file": "tests/unit/front/policy-report-admission.test.ts",
-      "line": 34,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2425,7 +2463,7 @@
     },
     {
       "file": "tests/unit/front/policy-report-admission.test.ts",
-      "line": 59,
+      "line": 56,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2435,7 +2473,7 @@
     },
     {
       "file": "tests/unit/front/verified-name-admission.test.ts",
-      "line": 67,
+      "line": 64,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2445,7 +2483,7 @@
     },
     {
       "file": "tests/unit/front/verified-name-admission.test.ts",
-      "line": 104,
+      "line": 71,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2485,7 +2523,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 76,
+      "line": 73,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2495,7 +2533,7 @@
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
-      "line": 110,
+      "line": 107,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2545,7 +2583,7 @@
     },
     {
       "file": "tests/unit/packages/api/auth-activity-route.test.ts",
-      "line": 11,
+      "line": 23,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2605,7 +2643,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
-      "line": 26,
+      "line": 22,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2615,7 +2653,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
-      "line": 42,
+      "line": 38,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2625,7 +2663,7 @@
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
-      "line": 59,
+      "line": 55,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2675,7 +2713,7 @@
     },
     {
       "file": "tests/unit/packages/api/media/media-routes.test.ts",
-      "line": 63,
+      "line": 64,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2705,7 +2743,7 @@
     },
     {
       "file": "tests/unit/packages/api/missionary-portal/workspace-routes.test.ts",
-      "line": 64,
+      "line": 70,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2715,7 +2753,7 @@
     },
     {
       "file": "tests/unit/packages/api/operator-mfa-code-ledger.test.ts",
-      "line": 41,
+      "line": 42,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2725,7 +2763,7 @@
     },
     {
       "file": "tests/unit/packages/api/operator-mfa-code-ledger.test.ts",
-      "line": 47,
+      "line": 48,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2735,7 +2773,7 @@
     },
     {
       "file": "tests/unit/packages/api/operator-mfa-section.test.ts",
-      "line": 66,
+      "line": 78,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2745,7 +2783,7 @@
     },
     {
       "file": "tests/unit/packages/api/operator-mfa-section.test.ts",
-      "line": 72,
+      "line": 84,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2765,7 +2803,7 @@
     },
     {
       "file": "tests/unit/packages/api/profile/index.test.ts",
-      "line": 176,
+      "line": 190,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2795,7 +2833,7 @@
     },
     {
       "file": "tests/unit/packages/api/security/error-tunnel.test.ts",
-      "line": 60,
+      "line": 68,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2825,7 +2863,7 @@
     },
     {
       "file": "tests/unit/packages/api/shared/cache-tags.test.ts",
-      "line": 14,
+      "line": 13,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2865,7 +2903,7 @@
     },
     {
       "file": "tests/unit/packages/database/query-once-helper.test.ts",
-      "line": 31,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -2925,7 +2963,7 @@
     },
     {
       "file": "tests/unit/packages/lib/sentry-browser-privacy.test.ts",
-      "line": 86,
+      "line": 90,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3015,7 +3053,7 @@
     },
     {
       "file": "tests/unit/packages/ui/components/primitives/map-initialization-failed.test.tsx",
-      "line": 40,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3055,7 +3093,7 @@
     },
     {
       "file": "tests/unit/packages/ui/shadscan-navbar.test.tsx",
-      "line": 28,
+      "line": 36,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3065,7 +3103,7 @@
     },
     {
       "file": "tests/unit/packages/ui/studio/legacy-unlayer-editor.test.tsx",
-      "line": 55,
+      "line": 63,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3075,7 +3113,7 @@
     },
     {
       "file": "tests/unit/packages/ui/studio/react-email-editor.test.tsx",
-      "line": 76,
+      "line": 86,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3085,7 +3123,7 @@
     },
     {
       "file": "tests/unit/packages/ui/studio/react-email-editor.test.tsx",
-      "line": 79,
+      "line": 89,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3115,7 +3153,7 @@
     },
     {
       "file": "tests/unit/reaction-route-handlers.test.ts",
-      "line": 56,
+      "line": 53,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3144,8 +3182,18 @@
       "category": "external-boundary"
     },
     {
+      "file": "tests/unit/scripts/cms-qualify-exit-status.test.ts",
+      "line": 4,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "pg",
+      "category": "external-boundary"
+    },
+    {
       "file": "tests/unit/scripts/dashboard-http-fixture.test.ts",
-      "line": 29,
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3175,7 +3223,7 @@
     },
     {
       "file": "tests/unit/scripts/document-cutover-reader-deadline.test.ts",
-      "line": 52,
+      "line": 50,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3185,7 +3233,7 @@
     },
     {
       "file": "tests/unit/scripts/document-cutover-reader-tls.test.ts",
-      "line": 25,
+      "line": 31,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3235,7 +3283,7 @@
     },
     {
       "file": "tests/unit/scripts/supabase-env-smoke.test.ts",
-      "line": 31,
+      "line": 39,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

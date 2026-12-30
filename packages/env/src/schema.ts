@@ -175,6 +175,7 @@ export const env = createEnv({
     PUBLIC_RELEASES_ENABLED: optionalBoolean,
     RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,
     SETTLEMENT_EVIDENCE_ENABLED: optionalBoolean,
+    UNSCANNED_FILE_UPLOADS_ENABLED: optionalBoolean,
     // Required in protected deployments: a keyless deploy would store and
     // ACK provider events whose workflow dispatch can never succeed.
     INNGEST_EVENT_KEY: requireInProtectedDeployments("INNGEST_EVENT_KEY"),
@@ -276,7 +277,6 @@ export const env = createEnv({
     ),
     /** Server-only donor origin for CMS preview links (fallback after `NEXT_PUBLIC_DONOR_URL`). */
     DONOR_APP_URL: z.url().optional(),
-    CMS_BASE_URL: z.url().optional(),
     APP_VERSION: z.string().optional(),
     GIT_REF: z.string().optional(),
     GIT_SHA: z.string().optional(),
@@ -395,6 +395,7 @@ export const env = createEnv({
     PUBLIC_RELEASES_ENABLED: process.env.PUBLIC_RELEASES_ENABLED,
     RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,
     SETTLEMENT_EVIDENCE_ENABLED: process.env.SETTLEMENT_EVIDENCE_ENABLED,
+    UNSCANNED_FILE_UPLOADS_ENABLED: process.env.UNSCANNED_FILE_UPLOADS_ENABLED,
     DOCRAPTOR_API_KEY: process.env.DOCRAPTOR_API_KEY,
     PDF_STUDIO_NATIVE_BUILDER_ENABLED:
       process.env.PDF_STUDIO_NATIVE_BUILDER_ENABLED,
@@ -453,7 +454,6 @@ export const env = createEnv({
     PAYLOAD_DATABASE_SSL_CA: process.env.PAYLOAD_DATABASE_SSL_CA,
     PAYLOAD_DATABASE_POOL_MAX: process.env.PAYLOAD_DATABASE_POOL_MAX,
     DONOR_APP_URL: process.env.DONOR_APP_URL,
-    CMS_BASE_URL: process.env.CMS_BASE_URL,
     APP_VERSION: process.env.APP_VERSION,
     GIT_REF: process.env.GIT_REF,
     GIT_SHA: process.env.GIT_SHA,

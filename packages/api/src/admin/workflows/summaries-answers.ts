@@ -11,6 +11,7 @@ export const workflowSummaryRowSchema = z.object({
   subjectType: z.string(),
   subjectId: z.string(),
   state: z.string(),
+  routingReviewPending: z.literal(true).optional(),
   attempts: count,
   lastErrorCode: z.string().nullable(),
   createdAt: z.string(),
@@ -23,6 +24,7 @@ export const workflowSummaryRowSchema = z.object({
 
 export const workflowSummariesAnswerSchema = z.object({
   summaries: z.array(workflowSummaryRowSchema),
+  routingUnavailable: z.literal(true).optional(),
   counts: z.object({ urgent: count, visible: count }),
 });
 

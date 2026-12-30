@@ -21,25 +21,30 @@ import type {
   ImportAnswer,
   ImportColumnAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const TOKENS = ["N/A", "?", "-"];
 
+type PreparedAnswer = NonNullable<ImportAnswer["prepared"]>;
+
+type FieldKind = Pick<PreparedAnswer["fields"][number], "kind">;
+
 const field = (
   column: number,
   header: string,
   kind: string,
   more: Partial<ImportColumnAnswer> = {},
-): ImportColumnAnswer => ({
+): ImportColumnAnswer & FieldKind => ({
   column,
   header,
   empty: false,
   proposed: header,
   field: null,
+  examples: [],
   kind,
-  blankTokens: TOKENS,
   ...more,
 });
 
@@ -84,10 +89,8 @@ const ONE_WAY = field(1, "Birthday", "date", {
   ]),
 });
 
-type PreparedAnswer = NonNullable<ImportAnswer["prepared"]>;
-
 const importWith = (
-  columns: readonly ImportColumnAnswer[],
+  columns: readonly (ImportColumnAnswer & FieldKind)[],
   more: Partial<PreparedAnswer> = {},
   view: Partial<ImportAnswer> = {},
 ): ImportAnswer => ({
@@ -109,16 +112,32 @@ const importWith = (
     kept: 0,
     allKept: 0,
   },
+  whatChanged: null,
+  accessEnds: null,
+  confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
   confirm: null,
   notice: null,
   prepared: {
-    file: { name: "people.csv" },
-    fields: columns.map(({ header }) => ({
-      key: header,
-      label: header,
-      required: false,
-      address: false,
-    })),
+    file: readFile(),
+    fields: columns.flatMap(({ header, proposed, kind }) =>
+      proposed === null
+        ? []
+        : [
+            {
+              key: header,
+              label: header,
+              required: false,
+              address: false,
+              kind,
+              blankTokens: TOKENS,
+            },
+          ],
+    ),
+    lockedFields: [],
     mapping: {
       headerRow: 1,
       separator: ",",
@@ -428,14 +447,15 @@ describe("#2559 a text to treat as blank", () => {
 describe("#2559 a doubtful column on the Columns step", () => {
   const doubtful = field(1, "Notes", "text", { doubt: DOUBT });
 
-  it("can be left out without a reason", async () => {
+  it("can be left out without saying what else it is", async () => {
     await open(importWith([doubtful]));
     expect(screen.getByText(DOUBT.happened)).toBeDefined();
     expect(isChosen("Leave out")).toBe("false");
     await click("radio", "Leave out");
+    await click("radio", "We aren't sure what it holds");
     await save();
 
-    expect(sent).toEqual([[{ column: 1, field: null }]]);
+    expect(sent).toEqual([[{ column: 1, field: null, reason: "not_sure" }]]);
   });
 
   it("is used only with a reason, and sends no author", async () => {
@@ -614,8 +634,6 @@ describe("#2559 a refused column on the Columns step", () => {
       importWith([
         field(1, "SSN", "text", {
           proposed: null,
-          kind: undefined,
-          blankTokens: undefined,
           refused: { happened, nextStep },
         }),
       ]),

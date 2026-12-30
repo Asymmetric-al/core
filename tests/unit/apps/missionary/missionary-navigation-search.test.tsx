@@ -69,6 +69,7 @@ beforeEach(() => {
         "/api/auth/session?profile=1",
         "/api/missionary/check-in/entry",
         "/api/missionary/starting-guide/entry",
+        "/api/missionary/support",
         "/api/follower-requests?status=pending",
       ].includes(path) ||
         path.startsWith("/api/missionary/tasks/counts?"))

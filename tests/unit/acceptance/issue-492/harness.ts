@@ -62,8 +62,13 @@ export const FIELD_ACCOUNTS = [
   "field_accounts.manage_assignments",
 ];
 
+export const FIELD_ACCOUNT_PEOPLE = ["field_accounts.manage_people"];
+
 export const NEW = [...STAFF_CONTENT, ...TENANT_ADMINISTRATION, "care.access"];
-export const MISSIONARY = ["partners.add"];
+export const MISSIONARY_PARTNERS = ["partners.add"];
+export const MISSIONARY_SUPPORT = ["field_accounts.view_own"];
+
+export const MISSIONARY = [...MISSIONARY_SUPPORT, ...MISSIONARY_PARTNERS];
 
 export const DATA_TOOLS = words(`imports.view imports.prepare imports.run
   imports.replace_values imports.clear_values imports.reverse imports.switch`);
@@ -80,6 +85,7 @@ export const ALL = [
   ...WORKSPACE_GUIDE,
   ...WORKSPACE_RESOURCES,
   ...FIELD_ACCOUNTS,
+  ...FIELD_ACCOUNT_PEOPLE,
   ...MISSIONARY,
   ...HELD_BY_NO_BUNDLE,
 ];
@@ -107,6 +113,7 @@ export const BUNDLES = {
     ...CONTRIB.slice(0, 5),
     ...ACCOUNTING,
     ...FIELD_ACCOUNTS,
+    ...FIELD_ACCOUNT_PEOPLE,
   ],
   staff_mobilizer: [...STAFF_CONTENT, ...CONTRIB.slice(0, 3)],
   staff_development: [
@@ -127,12 +134,13 @@ export const BUNDLES = {
   permissions_viewer: [VIEW],
   permissions_proposer: [VIEW, PROPOSE],
   permissions_approver: PERMS,
-  missionary_partners: MISSIONARY,
+  missionary_partners: MISSIONARY_PARTNERS,
+  missionary_support: MISSIONARY_SUPPORT,
 };
 
 export const DEFAULTS = {
   "member:donor": [],
-  "member:missionary": ["missionary_partners"],
+  "member:missionary": ["missionary_partners", "missionary_support"],
   ...Object.fromEntries(
     SUBROLES.map((s): [string, string[]] => [
       `staff:${s}`,

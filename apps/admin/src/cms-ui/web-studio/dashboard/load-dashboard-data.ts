@@ -9,9 +9,9 @@ import { isPlainObject, isString } from "../../../../lib/value-guards";
 import { payloadFieldValueSchema } from "../../../cms/ports/payload-doc-schema";
 import { openCoreSession } from "../../../cms/tenancy/core-session";
 import {
-  getEnabledWebStudioCollections,
-  getGroupedWebStudioCollections,
   WEB_STUDIO_COLLECTION_CONFIGS,
+  WEB_STUDIO_COLLECTIONS,
+  WEB_STUDIO_GROUPED_COLLECTIONS,
 } from "../collections/config";
 
 import type { JsonBodyObject } from "../../../../lib/value-guards";
@@ -186,6 +186,7 @@ async function readPagePublications(
 async function countEditorsOnlyPages(
   { payload, req }: LoadArgs,
   publications: Promise<PagePublications>,
+  total: Promise<number | null>,
 ): Promise<number | null> {
   const { live, withdrawn } = await publications;
 
@@ -195,12 +196,16 @@ async function countEditorsOnlyPages(
 
   const published = [...new Set([...live.keys(), ...withdrawn])];
 
+  if (published.length === 0) {
+    return await total;
+  }
+
   return await countOrNull(payload, "editors-only page count", () =>
     payload.count({
       collection: "pages",
       overrideAccess: false,
       req,
-      ...(published.length > 0 && { where: { id: { not_in: published } } }),
+      where: { id: { not_in: published } },
     }),
   );
 }
@@ -380,7 +385,7 @@ async function loadRecent({
   failedCollections: number;
 }> {
   const perCollection = await Promise.all(
-    getEnabledWebStudioCollections().map(async (collection) => {
+    WEB_STUDIO_COLLECTIONS.map(async (collection) => {
       const titleField =
         payload.collections[collection.slug]?.config?.admin?.useAsTitle ?? "id";
 
@@ -447,22 +452,29 @@ export async function loadWebStudioDashboardData(
 
   const [groups, recent, pagesToCheck, takenDown] = await Promise.all([
     Promise.all(
-      getGroupedWebStudioCollections().map(async (group) => ({
+      WEB_STUDIO_GROUPED_COLLECTIONS.map(async (group) => ({
         id: group.id,
         label: group.label,
         collections: await Promise.all(
           group.collections.map(async (collection) => {
             const isPages = collection.slug === "pages";
 
-            const [total, editorsOnly] = await Promise.all([
-              countOrNull(payload, `${collection.slug} count`, () =>
+            const totalCount = countOrNull(
+              payload,
+              `${collection.slug} count`,
+              () =>
                 payload.count({
                   collection: collection.slug,
                   overrideAccess: false,
                   req,
                 }),
-              ),
-              isPages ? countEditorsOnlyPages(args, publications) : null,
+            );
+
+            const [total, editorsOnly] = await Promise.all([
+              totalCount,
+              isPages
+                ? countEditorsOnlyPages(args, publications, totalCount)
+                : null,
             ]);
 
             return {

@@ -18,7 +18,6 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import { format } from "date-fns";
 import {
-  X,
   Calendar,
   CheckCircle2,
   Circle,
@@ -28,11 +27,14 @@ import {
   Clock,
   Trash2,
   Edit2,
-  ExternalLink,
 } from "lucide-react";
 import * as React from "react";
 
-import { TASK_TYPE_CONFIG, PRIORITY_CONFIG } from "./task-config";
+import {
+  TASK_TYPE_CONFIG,
+  PRIORITY_CONFIG,
+  STATUS_CONFIG,
+} from "./task-config";
 
 import type { Task, TaskPriority, TaskStatus } from "../../types";
 
@@ -56,35 +58,13 @@ type TaskTypeVisual = (typeof TASK_TYPE_CONFIG)[keyof typeof TASK_TYPE_CONFIG];
 type TaskPriorityVisual =
   (typeof PRIORITY_CONFIG)[keyof typeof PRIORITY_CONFIG];
 
-function taskStatusBadgeClass(status: TaskStatus): string {
-  switch (status) {
-    case "not_started": {
-      return "bg-muted text-muted-foreground";
-    }
-
-    case "in_progress": {
-      return "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300";
-    }
-
-    case "waiting": {
-      return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300";
-    }
-
-    case "completed": {
-      return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300";
-    }
-
-    case "deferred": {
-      return "";
-    }
-
-    default: {
-      const exhaustive: never = status;
-
-      return exhaustive;
-    }
-  }
-}
+const statusBadgeVariants = {
+  not_started: "secondary",
+  in_progress: "info",
+  waiting: "warning",
+  completed: "success",
+  deferred: "outline",
+} satisfies Record<TaskStatus, React.ComponentProps<typeof Badge>["variant"]>;
 
 function taskPriorityDotClass(priority: TaskPriority): string {
   switch (priority) {
@@ -93,15 +73,15 @@ function taskPriorityDotClass(priority: TaskPriority): string {
     }
 
     case "medium": {
-      return "bg-amber-500";
+      return "bg-warning";
     }
 
     case "low": {
-      return "bg-blue-500";
+      return "bg-info";
     }
 
     case "none": {
-      return "bg-muted-foreground/30";
+      return "bg-muted-foreground";
     }
 
     default: {
@@ -116,7 +96,6 @@ function TaskDetailsSheetHeader({
   task,
   isCompleted,
   typeConfig,
-  onOpenChange,
   onStatusChange,
   onEdit,
   onDelete,
@@ -124,81 +103,47 @@ function TaskDetailsSheetHeader({
   task: Task;
   isCompleted: boolean;
   typeConfig: TaskTypeVisual;
-  onOpenChange: (open: boolean) => void;
   onStatusChange: (task: Task) => void;
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
 }) {
   return (
-    <SheetHeader className="p-4 sm:p-6 pb-4 border-b bg-card shrink-0">
+    <SheetHeader className="p-4 sm:p-6 pb-4 shrink-0">
       <div className="flex items-start gap-3">
-        <div
-          className={cn(
-            "size-10 rounded-xl flex items-center justify-center shrink-0",
-            typeConfig.bgColor,
-          )}
-        >
-          <typeConfig.icon className={cn("size-5", typeConfig.color)} />
+        <div className="size-10 rounded-xl flex items-center justify-center shrink-0 bg-muted text-foreground">
+          <typeConfig.icon className="size-5" />
         </div>
         <div className="flex-1 min-w-0 pr-8">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-            <span className="font-medium">{typeConfig.label}</span>
-            <span>•</span>
-            <span className="font-mono">{task.id.slice(0, 8)}</span>
-          </div>
-          <SheetTitle className="text-base sm:text-lg font-semibold text-foreground leading-tight line-clamp-2">
+          <p className="text-xs font-medium text-muted-foreground mb-1">
+            {typeConfig.label}
+          </p>
+          <SheetTitle className="text-base sm:text-lg leading-tight line-clamp-2">
             {task.title}
           </SheetTitle>
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => onOpenChange(false)}
-          className="size-8 shrink-0 absolute top-4 right-4"
-        >
-          <X className="size-4" />
-          <span className="sr-only">Close</span>
-        </Button>
       </div>
 
       <div className="flex items-center gap-2 mt-4 flex-wrap">
-        <Button
-          onClick={() => onStatusChange(task)}
-          size="sm"
-          className={cn(
-            "h-9",
-            isCompleted ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "",
-          )}
-        >
+        <Button onClick={() => onStatusChange(task)}>
           {isCompleted ? (
             <>
-              <CheckCircle2 className="mr-2 size-4" /> Completed
+              <CheckCircle2 /> Completed
             </>
           ) : (
             <>
-              <Circle className="mr-2 size-4" /> Mark done
+              <Circle /> Mark done
             </>
           )}
         </Button>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => onEdit(task)}
-          className="h-9"
-        >
-          <Edit2 className="mr-2 size-4" /> Edit
+        <Button variant="outline" onClick={() => onEdit(task)}>
+          <Edit2 /> Edit
         </Button>
 
         <div className="flex-1" />
 
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => onDelete(task)}
-          className="size-9 text-destructive hover:text-destructive hover:bg-destructive/10"
-        >
-          <Trash2 className="size-4" />
+        <Button variant="ghost" size="icon" onClick={() => onDelete(task)}>
+          <Trash2 className="text-destructive" />
           <span className="sr-only">Delete task</span>
         </Button>
       </div>
@@ -219,14 +164,8 @@ function TaskDetailsMetaGrid({
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
           Status
         </p>
-        <Badge
-          variant="outline"
-          className={cn(
-            "text-xs font-medium capitalize",
-            taskStatusBadgeClass(task.status),
-          )}
-        >
-          {task.status.replace("_", " ")}
+        <Badge variant={statusBadgeVariants[task.status]}>
+          {STATUS_CONFIG[task.status].label}
         </Badge>
       </div>
 
@@ -285,39 +224,31 @@ function TaskDetailsPartnerSection({ donor }: { donor: Task["donor"] }) {
         Related Partner
       </p>
       {donor ? (
-        <div className="p-3 sm:p-4 rounded-xl bg-muted/50 border flex items-center justify-between group hover:bg-muted transition-colors">
-          <div className="flex items-center gap-3 min-w-0">
-            <Avatar className="size-10 shrink-0">
-              <AvatarImage src={donor.avatar_url || undefined} />
-              <AvatarFallback className="text-sm font-medium bg-background">
-                {donor.name
-                  .split(" ")
-                  .map((n) => n[0])
-                  .join("")
-                  .slice(0, 2)}
-              </AvatarFallback>
-            </Avatar>
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground truncate">
-                {donor.name}
+        <div className="p-3 sm:p-4 rounded-xl bg-muted/50 border flex items-center gap-3">
+          <Avatar size="lg" aria-hidden>
+            <AvatarImage src={donor.avatar_url || undefined} alt="" />
+            <AvatarFallback>
+              {donor.name
+                .split(" ")
+                .map((n) => n[0])
+                .join("")
+                .slice(0, 2)}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground truncate">
+              {donor.name}
+            </p>
+            {donor.email && (
+              <p className="text-xs text-muted-foreground truncate">
+                {donor.email}
               </p>
-              {donor.email && (
-                <p className="text-xs text-muted-foreground truncate">
-                  {donor.email}
-                </p>
-              )}
-            </div>
+            )}
           </div>
-          <span
-            className="flex size-8 shrink-0 items-center justify-center text-muted-foreground"
-            aria-hidden
-          >
-            <ExternalLink className="size-4" />
-          </span>
         </div>
       ) : (
         <div className="p-6 rounded-xl border-2 border-dashed flex flex-col items-center justify-center text-center">
-          <User className="size-6 text-muted-foreground/50 mb-2" />
+          <User className="size-6 text-muted-foreground mb-2" />
           <p className="text-sm text-muted-foreground">No partner linked</p>
         </div>
       )}
@@ -338,7 +269,7 @@ function TaskDetailsDescriptionSection({
           Description
         </p>
       </div>
-      <div className="p-3 sm:p-4 rounded-xl bg-muted/50 border min-h-[80px] text-sm text-foreground leading-relaxed">
+      <div className="p-3 sm:p-4 rounded-xl bg-muted/50 border min-h-20 text-sm text-foreground leading-relaxed">
         {description || (
           <span className="text-muted-foreground italic">
             No description provided.
@@ -357,12 +288,12 @@ function TaskDetailsNotesSection({ notes }: { notes: Task["notes"] }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <StickyNote className="size-4 text-amber-500" />
+        <StickyNote className="size-4 text-warning" />
         <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
           Internal Notes
         </p>
       </div>
-      <div className="p-3 sm:p-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+      <div className="p-3 sm:p-4 rounded-xl bg-warning/10 border border-warning/20 text-sm leading-relaxed text-foreground">
         {notes}
       </div>
     </div>
@@ -379,7 +310,7 @@ function TaskDetailsSheetFooter({ task }: { task: Task }) {
           </span>
         ) : null}
         {task.completed_at && (
-          <span className="text-emerald-600 dark:text-emerald-400">
+          <span className="text-success">
             Completed {format(makeDisplayDate(task.completed_at), "MMM d")}
           </span>
         )}
@@ -406,12 +337,11 @@ export function TaskDetailsSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full sm:max-w-lg p-0 flex flex-col">
+      <SheetContent className="w-full sm:max-w-lg">
         <TaskDetailsSheetHeader
           task={task}
           isCompleted={isCompleted}
           typeConfig={typeConfig}
-          onOpenChange={onOpenChange}
           onStatusChange={onStatusChange}
           onEdit={onEdit}
           onDelete={onDelete}

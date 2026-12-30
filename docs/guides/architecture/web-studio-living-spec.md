@@ -1,6 +1,6 @@
 # Web Studio — living specification
 
-**Status:** Living document — update this file when you change Web Studio behavior, routes, collections, or contracts.
+> **Historical implementation notes · 28 December 2026.** The diagrams and examples below include the prototype. Use the [CMS runtime guide](./cms-runtime.md) and [operations runbook](../development/web-studio-runbook.md) for current behavior. Pages, Media and Navigation each have one editor. The donor site reads published Core releases. The old HTTP client, media adapters and editor switches have been removed.
 
 **Role:** architecture and implementation observations, with explicit adopted target contracts. Product intent is governed by the current Phase 5/22/23/24 owner specifications and the explicitly adopted Phase 42 successor scope; this narrative cannot override them.
 
@@ -70,7 +70,7 @@ entries retain their stated limitations.
 | Area                                                       | State                | Notes                                                                                                                                  |
 | ---------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Shell, nav, recent docs, prefs                             | **implemented**      | `apps/admin/src/cms-ui/web-studio/shell/*`                                                                                             |
-| Native list + default edit: `pages`, `navigation`, `media` | **implemented**      | Env can disable per collection → **fallback-backed**; the prototype collections were removed in WP6 part 2b (AL-2679)                  |
+| Native list + default edit: `pages`, `navigation`, `media` | **implemented**      | The only list and editor for these collections (#1422); the prototype collections were removed in WP6 part 2b (AL-2679)                |
 | Starter gallery `/web-studio/templates`                    | **implemented**      | Three starters in code (`apps/admin/src/cms/starters/`), one per page family                                                           |
 | New page: one flow for standard, giving and project pages  | **implemented**      | `apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx`; needs a Site of the selected organization                   |
 | `create-from-template` endpoint                            | **implemented**      | Actor port, the caller's own session for missionary and fund checks; refuses when the organization has no Site presentation            |
@@ -79,7 +79,7 @@ entries retain their stated limitations.
 | Public: missionary-pages, project-pages                    | **retired (WP6 2a)** | Prototype routes retired in WP6 part 2a (AL-2679); answer `404`                                                                        |
 | Serialized `pages` preview shape                           | **implemented**      | `apps/admin/src/cms/preview/serialize-published-page.ts` (`serializePublishedPageLike`), kept for authenticated draft preview          |
 | Nested Payload subviews (versions, live preview UI)        | **partial**          | Stock Payload; links from native chrome                                                                                                |
-| Donor consumption of public CMS reads                      | **retired (WP6 2a)** | `apps/donor/lib/cms/client.ts` is an empty reader until WP7; checkout still accepts `missionary_id` / `fund_id` targets                |
+| Donor consumption of public CMS reads                      | **Replaced**         | The donor catch-all reads an admitted release through `readPublicRelease`.                                                             |
 | E2E coverage for every Phase 3 click path                  | **partial**          | Unit tests extended; full Playwright needs DB + ports (Phase 4 notes)                                                                  |
 | TipTap inside Web Studio CMS fields                        | **not started**      | Payload editor is Lexical                                                                                                              |
 | TanStack DB in Web Studio                                  | **not started**      | **Confirmed:** `@tanstack/db` not imported under `cms-ui/web-studio/`; used elsewhere (e.g. contributions live query)                  |
@@ -115,7 +115,7 @@ flowchart LR
 | Location            | Role                                                                                                                               |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/admin`        | Payload config, collections, Web Studio UI, staff `/api/admin/*` re-exports (prototype `/api/cms/public/*` retired in WP6 part 2a) |
-| `apps/donor`        | `lib/cms/client.ts` — empty reader until WP7 (`CMS_BASE_URL` retained for media remote patterns)                                   |
+| `apps/donor`        | The public catch-all renders a Core release and uses Core media URLs.                                                              |
 | `apps/missionary`   | No direct Web Studio; may share `@asym/*` packages                                                                                 |
 | `packages/lib`      | Public CMS page descriptors, read cache policy, response/result types, and server-side Lexical renderer                            |
 | `packages/ui`       | shadcn (Base UI Maia + Zinc); `useAsymForm`, shared components                                                                     |
@@ -130,16 +130,16 @@ flowchart LR
 
 ### Admin (authenticated)
 
-| Path pattern                                           | Owner                | Source                                       |
-| ------------------------------------------------------ | -------------------- | -------------------------------------------- |
-| `/web-studio`                                          | Payload + Next       | `(payload)/web-studio/[[...segments]]`       |
-| `/web-studio/collections/:slug`                        | Native list or stock | Collection `admin.components.views.list`     |
-| `/web-studio/collections/:slug/:id`                    | Native edit or stock | `views.edit.default`                         |
-| `/web-studio/templates`                                | Custom view          | `payload.config.ts` `admin.components.views` |
-| `/web-studio/pages/new-from-template`                  | Custom view          | same                                         |
-| `/web-studio/api/*` (Payload)                          | Payload REST         | `(payload)/web-studio/api/[...slug]`         |
-| `POST /web-studio/api/web-studio/create-from-template` | Custom               | `config.endpoints`                           |
-| `/web-studio/organization`                             | Organization choice  | `(auth)/web-studio/organization`             |
+| Path pattern                                           | Owner               | Source                                       |
+| ------------------------------------------------------ | ------------------- | -------------------------------------------- |
+| `/web-studio`                                          | Payload + Next      | `(payload)/web-studio/[[...segments]]`       |
+| `/web-studio/collections/:slug`                        | Native list         | Collection `admin.components.views.list`     |
+| `/web-studio/collections/:slug/:id`                    | Native edit         | `views.edit.default`                         |
+| `/web-studio/templates`                                | Custom view         | `payload.config.ts` `admin.components.views` |
+| `/web-studio/pages/new-from-template`                  | Custom view         | same                                         |
+| `/web-studio/api/*` (Payload)                          | Payload REST        | `(payload)/web-studio/api/[...slug]`         |
+| `POST /web-studio/api/web-studio/create-from-template` | Custom              | `config.endpoints`                           |
+| `/web-studio/organization`                             | Organization choice | `(auth)/web-studio/organization`             |
 
 ### Public (retired in WP6 part 2a)
 
@@ -151,10 +151,6 @@ The five prototype `/api/cms/public/*` routes (`pages`, `navigation`, `updates`,
 | ------ | ------------------------- | ----------------------------------------------------------------------------------------- |
 | GET    | `/api/admin/missionaries` | `apps/admin/app/api/admin/missionaries/route.ts` → `@asym/api/admin/missionary-directory` |
 | GET    | `/api/admin/funds`        | `apps/admin/app/api/admin/funds/route.ts` → `@asym/api/admin/fund-directory`              |
-
-### Feature flags (fallback)
-
-`apps/admin/src/cms-ui/web-studio/feature-flags.ts` reads `CMS_WEB_STUDIO_NATIVE_PAGES`, `CMS_WEB_STUDIO_NATIVE_NAVIGATION`, and `CMS_WEB_STUDIO_NATIVE_MEDIA`. Each defaults to enabled. Set the corresponding variable to `false` or `0` to disable a collection’s native interface. The Web Studio menu and top bar read these values in the browser, so `apps/admin/next.config.ts` fixes them at build time for the server and the browser alike. A change needs a new admin build; setting a variable only when the app starts does nothing.
 
 ---
 
@@ -950,7 +946,7 @@ Payload/Web Studio is **not** the source of truth for giving, CRM, donor care, o
 | Missionary Ministry Assignment identity, memberships, and support binding                                           | CRM operational source for Assignment/memberships; Phase 21 for the optional finance-authorized Support Binding          | References the opaque Assignment; never infers people or financial access                                |
 | Public Ministry serving admission and controlled-surface convergence                                                | Phase 22 D18 semantics; Phase 5 runtime/cache execution                                                                  | Payload publication and cache state are inputs/effects, never authority                                  |
 | Page-family semantic catalog and compatible release generations                                                     | Phase 22 D20 code-owned catalogs and D2 release manifests                                                                | Payload blocks/preferences are authored input, never catalog authority                                   |
-| Complete-surface adoption coverage and reader-generation transition                                                 | Phase 22 D21 Adoption Case, manifest, authority head, and cutover receipt                                                | Payload endpoints/flags/stock UI are migration evidence only                                             |
+| Complete-surface adoption coverage and reader-generation transition                                                 | Phase 22 D21 Adoption Case, manifest, authority head, and cutover receipt                                                | Payload endpoints and stock UI are migration evidence only                                               |
 | Public Page operations causes, impacts, actions, and resolution                                                     | Applicable current source-owning domains; D22 derives a private operations projection                                    | CMS lists/status and generic tasks are UI evidence, never authority                                      |
 | Public Page setup/settings choices, versions, consequences, and commands                                            | Applicable D2-D20/Phase 21 D10 source owners; D23 derives a private setup/settings projection                            | CMS preferences/defaults are UI evidence, never configuration authority                                  |
 | Staff-authored Page content/version bytes and operational revision provenance                                       | Payload owns bounded private content/version bytes; D1/D24 owns the coherent working head and attributed successor truth | Native roles/status/restore/publish are editor evidence, never authority                                 |
@@ -981,14 +977,14 @@ family catalog. A D2 release must be family-qualified and pin compatible exact
 catalog, renderer, profile, content, locale, brand, and managed-reference
 generations; unknown semantic input preserves the last certified release.
 
-D21 does not make Web Studio, Payload `_status`, the current public endpoints,
-collection feature flags, or deployment state an adoption switch. Page
+D21 does not make Web Studio, Payload `_status`, the current public endpoints
+or deployment state an adoption switch. Page
 preparation may proceed privately and incrementally, but public authority moves
 once for the complete Site/verified-host/locale dependency closure through the
 separately authorized reader-generation CAS. Before cutover, legacy traffic
 remains safety-gated or unavailable; afterward the Phase 5/D18 gateway is the
-only reader. A stock-admin fallback may preserve editing access but may never
-restore raw Payload publication, the old reader, mock data, or an old cache.
+only reader. No editor or deployment rollback may restore raw Payload
+publication, the old reader, mock data, or an old cache.
 See [ADR-0138](../../adr/0138-complete-public-ministry-surface-authority-cutover.md).
 
 D22 does not make Payload lists or `_status`, the public directory, or generic
@@ -1098,7 +1094,7 @@ progress, permissions, or release eligibility.
 ## 10. Public API and consumer contract
 
 - **Versioning:** Public JSON is **not** URL-versioned (`/v1/...`); contract evolves by **additive** fields and careful consumer updates. **Document versions** are a Payload CMS feature, not HTTP API versioning.
-- **Consumers:** `apps/donor/lib/cms/client.ts` — empty reader since WP6 part 2a (AL-2679), returning retired not-found / empty updates with zero network calls until WP7 implements `packages/api/src/cms/public`.
+- **Consumers** read admitted releases through `packages/api/src/cms/public/release.ts`.
 - **Backward compatibility:** `pages` response shape preserved; serializer **adds** fields.
 - **Public serialization:** CTA hrefs are sanitized. On a missionary or project page, a CTA still labelled "Give" and still pointing at `/give` resolves to `/checkout?missionary_id=...` or `/checkout?fund_id=...`, and every other CTA keeps its address; media relationship objects are reduced to public id/alt/url/size fields before leaving the admin API. This is current-state behavior only: the raw URL and original-filename-bearing media seam, global metadata helpers, fictional Update share URL, and inert Share controls do not satisfy D9/D14. The target public serializer emits only the exact release-bound manifest and opaque D9-certified delivery references.
 
@@ -1109,7 +1105,6 @@ progress, permissions, or release eligibility.
 | Concern                | Path                                                                                                                            |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Preview URL builder    | `apps/admin/src/cms-ui/web-studio/adapters/preview-url.ts`                                                                      |
-| Feature flags          | `apps/admin/src/cms-ui/web-studio/feature-flags.ts`                                                                             |
 | Collection registry    | `.../collections/config.ts`                                                                                                     |
 | Payload provider shell | `apps/admin/app/(payload)/layout.tsx`                                                                                           |
 | List/edit shared       | `.../collections/shared/list-workspace/NativeCollectionListView.tsx`, `.../document-workspace/NativeCollectionEditView.tsx`     |
@@ -1123,10 +1118,10 @@ progress, permissions, or release eligibility.
 
 ## 12. Multi-tenant model
 
-**Plain language:** Every editorial document belongs to a **tenant**. Staff see only their tenant; super-admins see more. The prototype admin public CMS routes and `resolve-tenant.ts` were retired in WP6 part 2a (AL-2679) ahead of WP7's target Site/domain public reader.
+**Plain language:** Every editorial document belongs to a **tenant**. Staff see only the tenant of the staff assignment they are using. The prototype admin public CMS routes and `resolve-tenant.ts` were retired in WP6 part 2a (AL-2679) ahead of WP7's target Site/domain public reader.
 
-**Technical:** `tenant` relationship on collections; `applyTenantFromContext`
-hooks; access in `tenant-access.ts`. The sole-entry gate (`scripts/verify/cms-public-sole-entry.mjs`)
+**Technical:** `tenant` relationship on collections; access through
+`apps/admin/src/cms/access/tenant-context.ts`. The sole-entry gate (`scripts/verify/cms-public-sole-entry.mjs`)
 now has an empty allowlist so no raw Payload read or `overrideAccess: true` may
 re-enter public code paths before WP7 implements `packages/api/src/cms/public`.
 
@@ -1139,7 +1134,7 @@ skipping the tenant-and-published predicate; or bypassing the sole-entry gate.
 ## 13. Auth model
 
 - **Identity:** Supabase for Mission Control users; Payload `CmsUsers` collection with custom strategies.
-- **Web Studio gate:** middleware / proxy in `apps/admin` — staff/admin/super_admin for `/web-studio` (see `apps/admin/proxy.ts` and auth docs).
+- **Web Studio gate:** middleware / proxy in `apps/admin` — staff/admin for `/web-studio` (see `apps/admin/lib/proxy-pipeline.ts` and auth docs).
 - **Public routes:** No session; tenant derived from request metadata only.
 - **Tenant identity split:** `CmsUsers.tenantId` is the Payload tenant document id used for CMS relationships and access filters. The Supabase public tenant UUID is carried separately as `publicTenantId` during authenticated requests and is only used when validating giving/CRM references.
 
@@ -1190,13 +1185,13 @@ Handled inside Payload’s default edit view and field components. **Risk:** rep
 
 ## 16. Supabase and database integration
 
-| Topic          | Detail                                                                                                                                                                                  |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Env**        | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `PAYLOAD_SECRET`, `PAYLOAD_DATABASE_URI` (or `SUPABASE_DB_URL`), optional `NEXT_PUBLIC_DONOR_URL`, `CMS_BASE_URL` on donor |
-| **Schemas**    | `public.*` = platform data; `cms.*` = Payload tables                                                                                                                                    |
-| **Migrations** | SQL via `supabase/migrations/*`; Payload schema via `bun run cms:migrate`                                                                                                               |
-| **Pooling**    | Use Supabase pooler guidance for serverless; local dev often direct `127.0.0.1:54322`                                                                                                   |
-| **Staff APIs** | `withOperation` in `@asym/api` — service role admin client; **never** bypass `apps/*/app/api` data-boundary (thin re-exports only)                                                      |
+| Topic          | Detail                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Env**        | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `PAYLOAD_SECRET`, `PAYLOAD_DATABASE_URI`, optional `NEXT_PUBLIC_DONOR_URL` |
+| **Schemas**    | `public.*` = platform data; `cms.*` = Payload tables                                                                                    |
+| **Migrations** | SQL via `supabase/migrations/*`; Payload schema via `bun run cms:migrate`                                                               |
+| **Pooling**    | Use Supabase pooler guidance for serverless; local dev often direct `127.0.0.1:54322`                                                   |
+| **Staff APIs** | `withOperation` in `@asym/api` — service role admin client; **never** bypass `apps/*/app/api` data-boundary (thin re-exports only)      |
 
 ---
 
@@ -1291,9 +1286,8 @@ remain explicit in the adopted Phase 23 contract.
   exact-generation-pinned D2 release. Unknown or incompatible semantic input
   must fail closed while the last certified public release remains available.
 - Phase 22 D21 is not implemented. The current public endpoints, mock
-  `/workers`, serializers, Payload publish state, native/stock feature flags,
-  and collection rollback controls do not prove complete adoption coverage or
-  select reader authority. The target privately prepares immutable successor
+  `/workers`, serializers and Payload publish state do not prove complete
+  adoption coverage or select reader authority. The target privately prepares immutable successor
   plan/manifest versions, proves a production-shaped side-effect-dark whole-
   surface shadow, and performs one exact-cohort CAS. No page-by-page public
   toggle, old-reader fallback, raw Payload read, or deployment rollback may
@@ -1312,7 +1306,7 @@ remain explicit in the adopted Phase 23 contract.
   changes one owner version at a time without global Save all or activation.
 - Phase 22 D24 is not implemented. Current broad update/delete access, native
   document editing, locks, autosave/version history, `_status`, restore,
-  Publish/Unpublish, APIs, audit hooks, and feature flags do not prove an exact
+  Publish/Unpublish, APIs, and audit hooks do not prove an exact
   staff Page-content capability, attributed successor, source/predecessor
   lineage, or working-head CAS. The target uses one ordinary D1 successor and
   the existing D4/D5/D2 lane; it creates no override, parallel staff workflow,

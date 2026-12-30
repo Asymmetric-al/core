@@ -1,15 +1,19 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Page } from "@playwright/test";
+import type { Page, Route as PlaywrightRoute } from "@playwright/test";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
+import { POST as confirmLetters } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
+import { POST as readFileAgain } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
 import {
+  DELETE as cancelUpload,
   GET as readFileStart,
-  POST as sendFile,
+  POST as startUpload,
+  PUT as nextPart,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as sendHeaderRow } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
@@ -62,7 +66,11 @@ const ROUTES = {
   "POST imports": startImport,
   "GET import": readImport,
   "GET file": readFileStart,
-  "POST file": sendFile,
+  "POST file": startUpload,
+  "PUT file": nextPart,
+  "DELETE file": cancelUpload,
+  "POST file/read": readFileAgain,
+  "POST file/letters": confirmLetters,
   "POST header-row": sendHeaderRow,
   "POST columns": sendColumns,
   "POST plan": checkRows,
@@ -75,6 +83,8 @@ const ROUTES = {
 
 type RouteName = keyof typeof ROUTES;
 
+type Request = RouteName | "PUT part";
+
 const routeName = z.enum([
   "GET import-kinds",
   "GET imports",
@@ -82,6 +92,10 @@ const routeName = z.enum([
   "GET import",
   "GET file",
   "POST file",
+  "PUT file",
+  "DELETE file",
+  "POST file/read",
+  "POST file/letters",
   "POST header-row",
   "POST columns",
   "POST plan",
@@ -91,6 +105,14 @@ const routeName = z.enum([
   "POST confirm",
   "GET outcomes",
 ]);
+
+interface SentPart {
+  readonly byteLength: number;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+const subjectOf = z.object({ subject: z.object({ type: z.string() }) });
 
 const boundAddress = z.object({ port: z.number() });
 
@@ -171,8 +193,8 @@ function requestOf(incoming: IncomingMessage, base: string): NextRequest {
   const { method = "GET", url = "/" } = incoming;
   const address = new URL(url, base);
 
-  return method === "GET"
-    ? new NextRequest(address, { headers })
+  return method === "GET" || method === "DELETE"
+    ? new NextRequest(address, { method, headers })
     : new NextRequest(address, {
         method,
         headers,
@@ -195,7 +217,7 @@ export async function serveImports(
     }),
   );
 
-  const staged = stage(listed.world, undefined, bound);
+  const staged = stage(listed.world, undefined, bound, datasource());
 
   const s = {
     ...staged,
@@ -211,9 +233,12 @@ export async function serveImports(
 
   const box = s.planBox;
   const waiting: (() => Promise<boolean>)[] = [];
-  const holding = { checks: false };
-  const asked: RouteName[] = [];
-  const lost: RouteName[] = [];
+  const holding = { checks: false, files: false };
+  const asked: Request[] = [];
+  const lost: Request[] = [];
+  const parts: SentPart[] = [];
+
+  const delays = new Map<Request, PromiseWithResolvers<undefined>[]>();
 
   const job = createPeopleImportJob({
     owners: s.owners,
@@ -249,23 +274,87 @@ export async function serveImports(
     return importAnswer.parse(await response.json()).name ?? "";
   };
 
-  const finishChecks = async () => {
+  const finishOnly = async (own: typeof s.fileJob) => {
     await Promise.all(waiting.splice(0).map(async (task) => await task()));
-    await drain(s.world.work, s.planJob, box);
+    const sent = box.events.splice(0);
+
+    const isOwn = ({ data }: (typeof sent)[number]) =>
+      subjectOf.parse(data).subject.type === own.subjectType;
+
+    box.events.push(...sent.filter((event) => isOwn(event)));
+    await drain(s.world.work, own, box);
+    box.events.push(...sent.filter((event) => !isOwn(event)));
+  };
+
+  const finishFiles = async () => {
+    await finishOnly(s.fileJob);
+  };
+
+  const finishChecks = async () => {
+    await finishOnly(s.planJob);
+  };
+
+  const arrives = async (name: Request) => {
+    asked.push(name);
+    const at = lost.indexOf(name);
+
+    if (at !== -1) {
+      lost.splice(at, 1);
+    }
+
+    await delays.get(name)?.shift()?.promise;
+
+    return at !== -1;
+  };
+
+  const storePart = async (route: PlaywrightRoute) => {
+    const request = route.request();
+    const cors = { "access-control-allow-origin": new URL(baseURL).origin };
+
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          ...cors,
+          "access-control-allow-methods": "PUT",
+          "access-control-allow-headers": "content-type",
+        },
+      });
+
+      return;
+    }
+
+    const isLost = await arrives("PUT part");
+    const bytes = request.postDataBuffer() ?? Buffer.alloc(0);
+    const status = await s.put(request.url(), bytes);
+
+    parts.push({
+      byteLength: bytes.length,
+      status,
+      headers: await request.allHeaders(),
+    });
+
+    await (isLost
+      ? route.abort("connectionreset")
+      : route.fulfill({ status, headers: cors, json: {} }));
   };
 
   const answer = async (incoming: IncomingMessage) => {
     const request = requestOf(incoming, baseURL);
     const { pathname } = request.nextUrl;
-    const [, id, step] = pathname.slice(API.length + 1).split("/");
+    const [, id, ...steps] = pathname.slice(API.length + 1).split("/");
     const [first = ""] = pathname.slice(API.length + 1).split("/");
 
     const name = routeName.parse(
-      `${request.method} ${step ?? (id === undefined ? first : "import")}`,
+      `${request.method} ${steps.join("/") || (id === undefined ? first : "import")}`,
     );
 
-    asked.push(name);
+    const isLost = await arrives(name);
     const response = await ask(ROUTES[name], request);
+
+    if ((name === "PUT file" || name === "POST file/read") && !holding.files) {
+      await finishFiles();
+    }
 
     if (name === "POST plan" && !holding.checks) {
       await finishChecks();
@@ -282,10 +371,7 @@ export async function serveImports(
       });
     }
 
-    const at = lost.indexOf(name);
-
-    if (at !== -1) {
-      lost.splice(at, 1);
+    if (isLost) {
       incoming.socket.destroy();
     }
 
@@ -322,6 +408,11 @@ export async function serveImports(
     });
   });
 
+  await page.route(
+    `${datasource()}/storage/v1/object/upload/sign/**`,
+    storePart,
+  );
+
   await page.route(`**${API}/**`, async (route) => {
     const address = new URL(route.request().url());
     address.port = `${port}`;
@@ -332,11 +423,32 @@ export async function serveImports(
     ...s,
     seedList: listed.seed,
     asked,
+    parts,
     failures,
     holdChecks: () => {
       holding.checks = true;
     },
     finishChecks,
+    holdFiles: () => {
+      holding.files = true;
+    },
+    finishFiles,
+    holdNext: (name: Request, later = 0) => {
+      const held = Promise.withResolvers<undefined>();
+
+      const before = Array.from({ length: later }, () => {
+        const passed = Promise.withResolvers<undefined>();
+        passed.resolve(undefined);
+
+        return passed;
+      });
+
+      delays.set(name, [...before, held]);
+
+      return () => {
+        held.resolve(undefined);
+      };
+    },
     checkAgain: async (importId: string) => {
       await checkAgain(s, target(await stored(s, importId)));
     },
@@ -356,7 +468,7 @@ export async function serveImports(
         return { outcome: "refused", code };
       };
     },
-    loseAnswerTo: (name: RouteName) => {
+    loseAnswerTo: (name: Request) => {
       lost.push(name);
     },
     finishPart: async () => {
@@ -386,7 +498,7 @@ export async function serveImports(
 
 export type ServedImports = Awaited<ReturnType<typeof serveImports>>;
 
-export const csv = (name: string, content: string) => ({
+export const csv = (name: string, content: string | Uint8Array) => ({
   name,
   mimeType: "text/csv",
   buffer: Buffer.from(content),

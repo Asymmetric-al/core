@@ -27,6 +27,7 @@ import {
 } from "../issue-2557/harness";
 import { peopleFile } from "../issue-2557/job-scenarios";
 import { realWorld } from "../issue-2557/real-world";
+import { REVIEWED_RULES } from "./artifact-tables";
 import {
   age,
   answersOf,
@@ -470,7 +471,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
           { failed_count: 0 },
           {
             state: "finished",
-            due_count: 1,
+            due_count: 2,
             deleted_count: 0,
             failed_count: 1,
           },
@@ -484,7 +485,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
         await expect(runsOf(db, world.A)).resolves.toMatchObject([
           {},
           {},
-          { due_count: 1, deleted_count: 1, failed_count: 0 },
+          { due_count: 2, deleted_count: 1, failed_count: 0 },
         ]);
       },
     );
@@ -550,7 +551,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
 
       await expect(runsOf(db, world.A)).resolves.toMatchObject([
         {},
-        { due_count: 1, deleted_count: 0, failed_count: 0 },
+        { due_count: 2, deleted_count: 0, failed_count: 0 },
       ]);
     });
   });
@@ -698,7 +699,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
 
         if (pages === 2) {
           await db.query(
-            "create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select 2'",
+            `create or replace function private.imports_deletion_rule_version() returns integer language sql immutable set search_path = '' as 'select ${REVIEWED_RULES.version + 1}'`,
           );
         }
       }
@@ -707,7 +708,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
 
     expect(pages).toBeGreaterThan(1);
     await expect(runsOf(db, world.A)).resolves.toMatchObject([
-      { state: "finished", seen_count: 2 },
+      { state: "finished", seen_count: 3 },
     ]);
 
     for (const target_ of ["run_staging", "import_draft"]) {

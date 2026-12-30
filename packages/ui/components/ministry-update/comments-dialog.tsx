@@ -1,12 +1,20 @@
 "use client";
 
+import {
+  isTransientLoadFailure,
+  readLoadFailure,
+  useInterruptedRefresh,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { custodyImageSource } from "@asym/database/media-address";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { Send, UserRound } from "lucide-react";
+import { AlertCircle, Send, UserRound } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
+import { focusOn, useFocusHandoff } from "../../hooks/load-retry";
 import { runDetached } from "../../lib/detached";
 import { Avatar, AvatarFallback, AvatarImage } from "../shadcn/avatar";
 import { Button } from "../shadcn/button";
@@ -19,13 +27,13 @@ import {
 import { Input } from "../shadcn/input";
 import { ScrollArea } from "../shadcn/scroll-area";
 import { Spinner } from "../shadcn/spinner";
+import { EngagementError } from "./engagement-transport";
 
 import type {
   EngagementTransport,
   UpdateComment,
 } from "./engagement-transport";
 
-/** Props for the module-owned {@link CommentsDialog}. */
 export interface CommentsDialogProps {
   /** The Ministry Update whose comments are shown. */
   updateId: string;
@@ -40,11 +48,54 @@ export interface CommentsDialogProps {
    * read-only, with no composer that could look like it posted.
    */
   canComment?: boolean;
+  retainOnRefreshFailure?: boolean;
   onCommentAdded?: () => void;
 }
 
 function commentsQueryKey(updateId: string): readonly [string, string] {
   return ["ministry-update-comments", updateId];
+}
+
+async function refreshSavedComment(
+  client: QueryClient,
+  {
+    thread,
+    optimistic,
+    previousMatches,
+  }: {
+    thread: Query<UpdateComment[]> | undefined;
+    optimistic: UpdateComment;
+    previousMatches: Set<string>;
+  },
+) {
+  if (!thread) {
+    return;
+  }
+
+  if (thread.promise) {
+    await thread.promise.catch(() => undefined);
+  }
+
+  const { data, error } = thread.state;
+
+  if (error && !isTransientLoadFailure(error)) {
+    return;
+  }
+
+  if (
+    data &&
+    !data.some(
+      (row) =>
+        row.content === optimistic.content && !previousMatches.has(row.id),
+    )
+  ) {
+    thread.setState({ data: [...data, optimistic] });
+  }
+
+  await client.invalidateQueries(
+    { queryKey: thread.queryKey, exact: true },
+    { cancelRefetch: false },
+  );
 }
 
 /**
@@ -63,7 +114,6 @@ function commentAuthorName(comment: UpdateComment): string {
   );
 }
 
-/** The author's initials, or null for an author with no name. */
 function commentInitials(comment: UpdateComment): string | null {
   const first = comment.user?.first_name?.charAt(0) ?? "";
   const last = comment.user?.last_name?.charAt(0) ?? "";
@@ -83,26 +133,84 @@ export function CommentsDialog({
   onOpenChange,
   onCommentAdded,
   canComment = true,
+  retainOnRefreshFailure = true,
 }: CommentsDialogProps): React.JSX.Element {
   const [content, setContent] = React.useState("");
   const titleRef = React.useRef<HTMLHeadingElement>(null);
   const retryRef = React.useRef<HTMLButtonElement>(null);
   const retrying = React.useRef(false);
+
+  const retainedNotice = useFocusHandoff(() =>
+    focusOn(retryRef.current ?? titleRef.current),
+  );
+
+  const blockingNotice = useFocusHandoff(() => focusOn(titleRef.current));
+
   const queryClient = useQueryClient();
   const queryKey = commentsQueryKey(updateId);
+  const interrupted = useInterruptedRefresh(queryKey, !retainOnRefreshFailure);
+
+  const [refused, setRefused] = React.useState(false);
+  const [forUpdate, setForUpdate] = React.useState(updateId);
+
+  if (forUpdate !== updateId) {
+    setForUpdate(updateId);
+    setRefused(false);
+  }
 
   const {
-    data: comments = [],
-    isLoading,
-    isError,
+    data,
+    error,
+    fetchStatus,
+    isPending,
     isFetching,
+    isSuccess,
     refetch,
   } = useQuery({
+    ...useListLoadOptions(queryKey),
     queryKey,
-    queryFn: ({ signal }) => transport.listComments(updateId, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await transport.listComments(updateId, signal);
+      } catch (error_) {
+        if (
+          error_ instanceof EngagementError &&
+          error_.code === "unavailable" &&
+          error_.retryable &&
+          error_.status === undefined &&
+          error_.cause === undefined
+        ) {
+          throw new TypeError(error_.message, { cause: error_ });
+        }
+
+        throw error_;
+      }
+    },
     enabled: open,
-    staleTime: 30_000,
+    staleTime: interrupted ? 0 : 30_000,
   });
+
+  const pausedRefresh =
+    !retainOnRefreshFailure && data !== undefined && fetchStatus === "paused";
+
+  const effectiveError =
+    error ?? (pausedRefresh ? new Error("Comments refresh paused") : null);
+
+  if (refused && isSuccess && !pausedRefresh && !interrupted && !isFetching) {
+    setRefused(false);
+  }
+
+  const commentsFailure = readLoadFailure(effectiveError, {
+    hasRows: retainOnRefreshFailure && data !== undefined && !refused,
+  });
+
+  if (!refused && commentsFailure.blocking !== null) {
+    setRefused(true);
+  }
+
+  const isError = commentsFailure.blocking !== null;
+  const withheld = refused || interrupted || isError;
+  const comments = withheld ? [] : (data ?? []);
 
   // A retry removes the focused Try again (at once when nothing is cached):
   // focus waits on the heading and returns to a new Try again if it fails.
@@ -133,9 +241,10 @@ export function CommentsDialog({
 
   const addComment = useMutation({
     mutationFn: (text: string) => transport.addComment(updateId, text),
-    onMutate: async (text: string) => {
-      await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<UpdateComment[]>(queryKey);
+    onMutate: (text: string) => {
+      const thread = queryClient
+        .getQueryCache()
+        .find<UpdateComment[]>({ queryKey });
 
       const optimistic: UpdateComment = {
         id: `local-comment-${Date.now()}`,
@@ -149,27 +258,37 @@ export function CommentsDialog({
         },
       };
 
-      queryClient.setQueryData<UpdateComment[]>(queryKey, (rows = []) => [
-        ...rows,
-        optimistic,
-      ]);
+      const previousMatches = new Set(
+        thread?.state.data
+          ?.filter((row) => row.content === text)
+          .map((row) => row.id),
+      );
 
-      return { previous };
+      if (thread?.state.data) {
+        thread.setState({ data: [...thread.state.data, optimistic] });
+      }
+
+      return { thread, optimistic, previousMatches };
     },
     onError: (_error, _text, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(queryKey, context.previous);
+      const thread = context?.thread;
+      const rows = thread?.state.data;
+
+      if (thread && rows && rows.includes(context.optimistic)) {
+        thread.setState({
+          data: rows.filter((row) => row !== context.optimistic),
+        });
       }
 
       toast.error("Couldn't add your comment. Please try again.");
     },
-    onSuccess: (result) => {
+    onSuccess: (result, _text, context) => {
       setContent("");
       onCommentAdded?.();
 
       if (result.persisted) {
         // Replace the optimistic row with the server's copy.
-        runDetached(queryClient.invalidateQueries({ queryKey }));
+        runDetached(refreshSavedComment(queryClient, context));
       }
     },
   });
@@ -195,7 +314,7 @@ export function CommentsDialog({
     }
 
     (addComment.isError ? target : inputRef.current)?.focus();
-  }, [addComment.isPending, addComment.isError]);
+  });
 
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -224,15 +343,19 @@ export function CommentsDialog({
 
   let commentsBody: React.ReactNode;
 
-  if (isLoading) {
+  if (isPending || (withheld && isFetching && !isError)) {
     commentsBody = (
       <div className="flex justify-center py-8">
         <Spinner />
       </div>
     );
-  } else if (isError) {
+  } else if (withheld) {
     commentsBody = (
-      <div className="flex flex-col items-center gap-3 py-8 text-center">
+      <div
+        key="comments-error"
+        ref={blockingNotice}
+        className="flex flex-col items-center gap-3 py-8 text-center"
+      >
         <p role="alert" className="text-sm text-foreground">
           Couldn&apos;t load comments. Please try again.
         </p>
@@ -243,24 +366,49 @@ export function CommentsDialog({
           focusableWhenDisabled
           onClick={() => {
             retrying.current = true;
-            runDetached(refetch());
+            runDetached(refetch({ cancelRefetch: false }));
           }}
         >
           Try again
         </Button>
       </div>
     );
-  } else if (comments.length === 0) {
-    commentsBody = (
-      <p className="py-8 text-center text-sm text-muted-foreground">
-        {canComment
-          ? "No comments yet. Be the first to comment!"
-          : "No comments yet."}
-      </p>
-    );
   } else {
     commentsBody = (
       <div className="space-y-4">
+        {commentsFailure.retained ? (
+          <div
+            ref={retainedNotice}
+            role="status"
+            className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+          >
+            <AlertCircle
+              aria-hidden="true"
+              className="size-4 shrink-0 text-destructive"
+            />
+            <p className="flex-1">
+              These are the last loaded comments. They may be out of date.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isFetching}
+              focusableWhenDisabled
+              onClick={() => {
+                runDetached(refetch({ cancelRefetch: false }));
+              }}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : null}
+        {comments.length === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            {canComment
+              ? "No comments yet. Be the first to comment!"
+              : "No comments yet."}
+          </p>
+        ) : null}
         {comments.map((comment) => (
           <div key={comment.id} className="flex gap-3">
             <Avatar className="size-8">

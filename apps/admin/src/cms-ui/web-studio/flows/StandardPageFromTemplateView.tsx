@@ -1,18 +1,33 @@
 "use client";
 
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import { appPathname } from "@asym/database/document-reload";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
+import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Field,
   FieldDescription,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { focusIsLost, focusOn, pageHeading } from "@asym/ui/hooks";
 import { useConfig } from "@payloadcms/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
-import { Suspense, useMemo, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
@@ -20,6 +35,7 @@ import { normalizeWebAddressSegment } from "../../../cms/web-address";
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../collections/config";
 import { DocumentLeaveGuard } from "../collections/shared/document-workspace/document-leave-guard";
 import { useRouter, useSearchParams } from "../routing";
+import { useCreateRetry } from "../shell/web-studio-document-create";
 import { useStudioSites } from "../sites/studio-sites";
 import { slugFromTitle } from "./slug";
 import {
@@ -61,6 +77,187 @@ const FIELD_IDS = {
 export const NO_SITE_NOTE =
   "This organization has no Site in Web Studio yet, so pages cannot be created.";
 
+type LoadFailurePair = {
+  blocking: Error | null;
+  retained: Error | null;
+};
+
+const RETAINED_REFERENCE_NOTE = {
+  missionary:
+    "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+  project: "Couldn't refresh funds. The choices shown may be out of date.",
+} as const;
+
+type ChoiceQuery = Pick<UseQueryResult, "isFetching" | "refetch">;
+
+function elementById(doc: Document, id: string): HTMLElement | null {
+  return doc.querySelector<HTMLElement>(
+    `[id="${id.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`,
+  );
+}
+
+function popupOf(trigger: Element | null): HTMLElement | null {
+  if (!trigger) {
+    return null;
+  }
+
+  const popupId = trigger.getAttribute("aria-controls");
+
+  return popupId ? elementById(trigger.ownerDocument, popupId) : null;
+}
+
+function choiceFocusHolder(fieldId: string): HTMLElement | null {
+  const active = document.activeElement;
+
+  if (!(active instanceof HTMLElement)) {
+    return null;
+  }
+
+  if (active.id === fieldId) {
+    return active;
+  }
+
+  const trigger = elementById(document, fieldId);
+
+  return popupOf(trigger)?.contains(active) ? trigger : null;
+}
+
+function viewOwnsChoiceFocus(
+  view: HTMLElement,
+  fieldId: string,
+  active: Element | null,
+): boolean {
+  if (!active) {
+    return false;
+  }
+
+  if (view.contains(active)) {
+    return true;
+  }
+
+  const trigger = elementById(view.ownerDocument, fieldId);
+
+  return Boolean(
+    trigger && view.contains(trigger) && popupOf(trigger)?.contains(active),
+  );
+}
+
+function useChoiceHandoff(fieldId: string, disabled: boolean) {
+  const removedFrom = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!disabled) {
+      return;
+    }
+
+    const holder = choiceFocusHolder(fieldId);
+
+    if (holder) {
+      focusOn(pageHeading(holder));
+    }
+  }, [disabled, fieldId]);
+
+  useLayoutEffect(() => {
+    const from = removedFrom.current;
+
+    if (!from) {
+      return;
+    }
+
+    if (
+      focusIsLost() &&
+      !(
+        (!disabled && focusOn(elementById(from.ownerDocument, fieldId))) ||
+        focusOn(pageHeading(from))
+      )
+    ) {
+      return;
+    }
+
+    removedFrom.current = null;
+  });
+
+  return useCallback(
+    (view: HTMLElement | null): (() => void) | undefined => {
+      if (!view) {
+        return undefined;
+      }
+
+      return () => {
+        if (viewOwnsChoiceFocus(view, fieldId, document.activeElement)) {
+          removedFrom.current = view.parentElement;
+        }
+      };
+    },
+    [fieldId],
+  );
+}
+
+function RefreshChoices({
+  ref,
+  message,
+  label,
+  query,
+}: {
+  ref: React.Ref<HTMLDivElement>;
+  message: string;
+  label: string;
+  query: ChoiceQuery;
+}) {
+  return (
+    <div ref={ref} role="status" className="flex flex-wrap items-center gap-2">
+      <StudioFlowFieldNote tone="error">{message}</StudioFlowFieldNote>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={query.isFetching}
+        focusableWhenDisabled
+        onClick={() => {
+          if (!query.isFetching) {
+            runDetached(query.refetch({ cancelRefetch: false }));
+          }
+        }}
+      >
+        {label}
+      </Button>
+    </div>
+  );
+}
+
+function referencePickerNote({
+  family,
+  failure,
+  query,
+  noticeRef,
+}: {
+  family: "missionary" | "project";
+  failure: LoadFailurePair;
+  query: ChoiceQuery;
+  noticeRef: React.Ref<HTMLDivElement>;
+}): React.ReactNode {
+  if (failure.blocking) {
+    return (
+      <StudioFlowFieldNote tone="error">
+        {failure.blocking.message}
+      </StudioFlowFieldNote>
+    );
+  }
+
+  if (failure.retained) {
+    return (
+      <RefreshChoices
+        ref={noticeRef}
+        message={RETAINED_REFERENCE_NOTE[family]}
+        label={family === "missionary" ? "Retry missionaries" : "Retry funds"}
+        query={query}
+      />
+    );
+  }
+
+  return null;
+}
+
 const draftResponseSchema = z.object({
   id: z.union([z.string(), z.number()]),
   collectionSlug: z.string(),
@@ -68,6 +265,10 @@ const draftResponseSchema = z.object({
 
 const draftRefusalSchema = z.object({
   error: z.string().optional().catch(undefined),
+  errors: z
+    .array(z.object({ message: z.string() }))
+    .optional()
+    .catch(undefined),
   fieldErrors: z
     .object({ slug: z.array(z.string()) })
     .optional()
@@ -79,6 +280,9 @@ function StandardPageFromTemplateViewContent() {
   const router = useRouter();
   const templateParam = searchParams.get("template") ?? "";
   const missionaryParam = searchParams.get("missionaryId") ?? "";
+  const retry = Boolean(useCreateRetry());
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const submission = useRef("");
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [chosenTemplateId, setChosenTemplateId] = useState("");
   const [chosenSite, setChosenSite] = useState("");
@@ -100,37 +304,80 @@ function StandardPageFromTemplateViewContent() {
   const family = template?.family ?? "standard";
 
   const sites = useStudioSites();
-  const [onlySite] = sites.data ?? [];
 
-  const defaultSiteId = sites.data?.length === 1 && onlySite ? onlySite.id : "";
+  const sitesFailure = readLoadFailure(sites.error, {
+    hasRows: sites.data !== undefined,
+  });
 
-  const siteId = chosenSite || defaultSiteId;
+  const sitesData = sitesFailure.blocking ? undefined : sites.data;
+  const [onlySite] = sitesData ?? [];
 
-  const noSite = sites.isSuccess && sites.data.length === 0;
+  const defaultSiteId = sitesData?.length === 1 && onlySite ? onlySite.id : "";
+
+  const activeChosenSite = sitesData?.some((site) => site.id === chosenSite)
+    ? chosenSite
+    : "";
+
+  const siteId = activeChosenSite || defaultSiteId;
+
+  const noSite = sitesData !== undefined && sitesData.length === 0;
+  const siteDisabled = sitesFailure.blocking !== null || noSite;
+  const siteHandoff = useChoiceHandoff(FIELD_IDS.site, siteDisabled);
 
   const missionaries = useQuery({
+    ...useListLoadOptions(["web-studio", "admin-missionaries"]),
     queryKey: ["web-studio", "admin-missionaries"],
     queryFn: ({ signal }) => fetchStudioMissionaries(signal),
     enabled: family === "missionary",
   });
 
   const funds = useQuery({
+    ...useListLoadOptions(["web-studio", "admin-funds"]),
     queryKey: ["web-studio", "admin-funds"],
     queryFn: ({ signal }) => fetchStudioFunds(signal),
     enabled: family === "project",
   });
 
+  const missionariesFailure = readLoadFailure(missionaries.error, {
+    hasRows: missionaries.data !== undefined,
+  });
+
+  const fundsFailure = readLoadFailure(funds.error, {
+    hasRows: funds.data !== undefined,
+  });
+
+  const missionariesData = missionariesFailure.blocking
+    ? undefined
+    : missionaries.data;
+
+  const fundsData = fundsFailure.blocking ? undefined : funds.data;
+
   const referenceReady =
     family === "standard" ||
-    (family === "missionary" ? missionaries.isSuccess : funds.isSuccess);
+    (family === "missionary"
+      ? missionariesData !== undefined
+      : fundsData !== undefined);
+
+  const referenceDisabled = !referenceReady;
+
+  const referenceNotice = useChoiceHandoff(
+    FIELD_IDS.reference,
+    referenceDisabled,
+  );
 
   const referenceOptions =
     family === "missionary"
-      ? studioMissionaryOptions(missionaries.data ?? [])
-      : (funds.data ?? []).map((fund) => ({
+      ? studioMissionaryOptions(missionariesData ?? [])
+      : (fundsData ?? []).map((fund) => ({
           value: fund.id,
           label: fund.name?.trim() || fund.id,
         }));
+
+  const activeReference = referenceOptions.some(
+    (option) => option.value === reference,
+  )
+    ? reference
+    : "";
 
   const {
     config: { routes },
@@ -144,6 +391,58 @@ function StandardPageFromTemplateViewContent() {
     [routes.api],
   );
 
+  const standard = family === "standard";
+
+  const newSubmission = (value: z.input<typeof formSchema>) => {
+    const parsed = formSchema.safeParse(value);
+
+    const titleIssue = parsed.success
+      ? undefined
+      : parsed.error.issues.find((issue) => issue.path[0] === "title")?.message;
+
+    const slugIssue = parsed.success
+      ? undefined
+      : parsed.error.issues.find((issue) => issue.path[0] === "slug")?.message;
+
+    let referenceError: string | undefined;
+
+    if (!standard && !activeReference) {
+      referenceError =
+        family === "missionary" ? "Choose a missionary." : "Choose a fund.";
+    }
+
+    const valid = fieldErrors.report({
+      template: template ? undefined : "Choose a template to start from.",
+      site: siteId ? undefined : "Choose a Site for this page.",
+      reference: referenceError,
+      title: standard ? titleIssue : undefined,
+      slug: standard ? slugIssue : undefined,
+    });
+
+    if (!valid || !template || (standard && !parsed.success)) {
+      return null;
+    }
+
+    let targetPayload:
+      | { title: string; slug: string }
+      | { missionaryId: string }
+      | { fundId: string };
+
+    if (standard) {
+      targetPayload = { title: value.title, slug: value.slug };
+    } else if (family === "missionary") {
+      targetPayload = { missionaryId: activeReference };
+    } else {
+      targetPayload = { fundId: activeReference };
+    }
+
+    return JSON.stringify({
+      starterKey: template.templateKey,
+      site: siteId,
+      ...targetPayload,
+    });
+  };
+
   const form = useForm({
     defaultValues: {
       title: "",
@@ -151,60 +450,19 @@ function StandardPageFromTemplateViewContent() {
     },
     onSubmit: async ({ value }) => {
       setSubmitError(null);
-      const parsed = formSchema.safeParse(value);
-      const standard = family === "standard";
+      const sent = retry ? submission.current : newSubmission(value);
 
-      const titleIssue = parsed.success
-        ? undefined
-        : parsed.error.issues.find((issue) => issue.path[0] === "title")
-            ?.message;
-
-      const slugIssue = parsed.success
-        ? undefined
-        : parsed.error.issues.find((issue) => issue.path[0] === "slug")
-            ?.message;
-
-      let referenceError: string | undefined;
-
-      if (!standard && !reference) {
-        referenceError =
-          family === "missionary" ? "Choose a missionary." : "Choose a fund.";
-      }
-
-      const valid = fieldErrors.report({
-        template: template ? undefined : "Choose a template to start from.",
-        site: siteId ? undefined : "Choose a Site for this page.",
-        reference: referenceError,
-        title: standard ? titleIssue : undefined,
-        slug: standard ? slugIssue : undefined,
-      });
-
-      if (!valid || !template || (standard && !parsed.success)) {
+      if (sent === null) {
         return;
       }
 
-      let targetPayload:
-        | { title: string; slug: string }
-        | { missionaryId: string }
-        | { fundId: string };
-
-      if (standard) {
-        targetPayload = { title: value.title, slug: value.slug };
-      } else if (family === "missionary") {
-        targetPayload = { missionaryId: reference };
-      } else {
-        targetPayload = { fundId: reference };
-      }
+      submission.current = sent;
 
       const res = await fetch(createUrl, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          starterKey: template.templateKey,
-          site: siteId,
-          ...targetPayload,
-        }),
+        body: sent,
       }).catch(() => null);
 
       if (!res) {
@@ -231,7 +489,12 @@ function StandardPageFromTemplateViewContent() {
           return;
         }
 
-        setSubmitError(refusal?.error ?? slug ?? "Create failed");
+        setSubmitError(
+          refusal?.error ??
+            refusal?.errors?.[0]?.message ??
+            slug ??
+            "Create failed",
+        );
 
         return;
       }
@@ -254,17 +517,37 @@ function StandardPageFromTemplateViewContent() {
 
   const isSubmitting = useSelector(form.store, (state) => state.isSubmitting);
 
+  useLayoutEffect(
+    () => registerUnsavedWork(() => !isCreated && (isSubmitting || retry)),
+    [isCreated, isSubmitting, retry],
+  );
+
+  useLayoutEffect(() => {
+    if (retry && !isSubmitting) {
+      submitButton.current?.focus();
+    }
+  }, [retry, isSubmitting]);
+
   const hasTypedText = useSelector(form.store, ({ values }) =>
     Boolean(values.title.trim() || values.slug.trim()),
   );
 
   let siteFieldNote = null;
 
-  if (sites.isError) {
+  if (sitesFailure.blocking) {
     siteFieldNote = (
       <StudioFlowFieldNote tone="error">
-        {sites.error.message}
+        {sitesFailure.blocking.message}
       </StudioFlowFieldNote>
+    );
+  } else if (sitesFailure.retained) {
+    siteFieldNote = (
+      <RefreshChoices
+        ref={siteHandoff}
+        message="Couldn't refresh Sites. The choices shown may be out of date."
+        label="Retry sites"
+        query={sites}
+      />
     );
   } else if (noSite) {
     siteFieldNote = <StudioFlowFieldNote>{NO_SITE_NOTE}</StudioFlowFieldNote>;
@@ -278,14 +561,25 @@ function StandardPageFromTemplateViewContent() {
       description="Start a draft page from a template's layout."
       cancelHref="/web-studio/collections/pages"
       error={submitError}
-      isSubmitting={isSubmitting}
+      submitRef={submitButton}
+      submitLabel={retry ? "Try again" : "Create draft"}
+      isSubmitting={isSubmitting || isCreated}
       canSubmit={
-        Boolean(template) && !noSite && !sites.isPending && referenceReady
+        retry ||
+        (Boolean(template) &&
+          !noSite &&
+          !sites.isPending &&
+          sitesData !== undefined &&
+          referenceReady)
       }
       onSubmit={(e) => {
         e.preventDefault();
 
-        if (form.state.isSubmitting || !referenceReady) {
+        if (
+          isCreated ||
+          form.state.isSubmitting ||
+          (!retry && !referenceReady)
+        ) {
           return;
         }
 
@@ -293,10 +587,14 @@ function StandardPageFromTemplateViewContent() {
       }}
     >
       <DocumentLeaveGuard
-        isUnsaved={family === "standard" && hasTypedText && !isCreated}
+        isUnsaved={
+          !isCreated &&
+          (retry || isSubmitting || (family === "standard" && hasTypedText))
+        }
       />
       <StudioTemplateField
         id={FIELD_IDS.template}
+        disabled={retry || isSubmitting}
         preselectedTemplateId={templateParam}
         value={templateId}
         onValueChange={(id) => {
@@ -307,11 +605,13 @@ function StandardPageFromTemplateViewContent() {
         galleryHref="/web-studio/templates"
         error={fieldErrors.errors.template}
       />
+      {defaultSiteId ? siteFieldNote : null}
       {sites.isPending || defaultSiteId ? null : (
         <StudioSelectField
+          ref={siteHandoff}
           id={FIELD_IDS.site}
           label="Site"
-          items={(sites.data ?? []).map(({ id, label }) => ({
+          items={(sitesData ?? []).map(({ id, label }) => ({
             value: id,
             label,
           }))}
@@ -322,7 +622,7 @@ function StandardPageFromTemplateViewContent() {
           }}
           required
           error={fieldErrors.errors.site}
-          disabled={sites.isError || noSite}
+          disabled={siteDisabled || retry || isSubmitting}
           placeholder="Choose a Site"
         >
           {siteFieldNote}
@@ -339,6 +639,8 @@ function StandardPageFromTemplateViewContent() {
                 <Input
                   id={FIELD_IDS.title}
                   required
+                  disabled={retry}
+                  readOnly={isSubmitting}
                   aria-invalid={fieldErrors.errors.title ? true : undefined}
                   aria-describedby={describedBy(
                     fieldErrors.errors.title &&
@@ -378,6 +680,8 @@ function StandardPageFromTemplateViewContent() {
                 <Input
                   id={FIELD_IDS.slug}
                   required
+                  disabled={retry}
+                  readOnly={isSubmitting}
                   aria-invalid={fieldErrors.errors.slug ? true : undefined}
                   value={field.state.value}
                   onChange={(e) => {
@@ -416,29 +720,25 @@ function StandardPageFromTemplateViewContent() {
           id={FIELD_IDS.reference}
           label={family === "missionary" ? "Missionary" : "Fund"}
           items={referenceOptions}
-          value={reference}
+          value={activeReference}
           onValueChange={(id) => {
             setReference(id);
             fieldErrors.clear("reference");
           }}
           required
           error={fieldErrors.errors.reference}
-          disabled={
-            family === "missionary"
-              ? missionaries.isPending || missionaries.isError
-              : funds.isPending || funds.isError
-          }
+          disabled={referenceDisabled || retry || isSubmitting}
           placeholder={
             family === "missionary" ? "Choose a missionary" : "Choose a fund"
           }
         >
-          {(family === "missionary" ? missionaries.isError : funds.isError) ? (
-            <StudioFlowFieldNote tone="error">
-              {family === "missionary"
-                ? "The missionary directory didn't load. Try again."
-                : "Funds didn't load. Try again."}
-            </StudioFlowFieldNote>
-          ) : null}
+          {referencePickerNote({
+            family,
+            noticeRef: referenceNotice,
+            failure:
+              family === "missionary" ? missionariesFailure : fundsFailure,
+            query: family === "missionary" ? missionaries : funds,
+          })}
         </StudioSelectField>
       )}
     </StudioFlowFrame>

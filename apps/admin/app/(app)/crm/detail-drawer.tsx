@@ -65,6 +65,7 @@ import { toast } from "sonner";
 
 import {
   CRM_LOAD_ERROR_NEXT_STEP,
+  CRM_OWNER_NOT_SHOWN,
   CrmEmptyValue,
   CrmStatusBadge,
   crmDateOrder,
@@ -77,6 +78,7 @@ import {
 } from "./crm-display";
 import { GiftHistorySection } from "./gift-history-section";
 import { GivingByYearChart } from "./giving-by-year-chart";
+import { CrmNoteRestrictedBadge } from "./notes/columns";
 import { isFiniteNumber, runDetached } from "../_lib/route-guards";
 import { RecurringCommitmentsPanel } from "../contributions/recurring-commitments-panel";
 
@@ -101,6 +103,8 @@ type DrawerTimelineEntry = {
   occurredAt: string;
   dateKind?: CrmDonorDetailResponse["timeline"][number]["dateKind"];
   title: string;
+  authorName?: CrmDonorDetailResponse["timeline"][number]["authorName"];
+  visibility: CrmDonorDetailResponse["timeline"][number]["visibility"];
 };
 
 function DetailDrawerTitleLine({
@@ -133,14 +137,29 @@ function DetailDrawerTitleLine({
 
 function DetailDrawerHeader({
   closeButtonRef,
+  display,
   onClose,
+  recordId,
 }: {
   closeButtonRef: RefObject<HTMLButtonElement | null>;
+  display: string;
   onClose: () => void;
+  recordId: string;
 }) {
   return (
-    <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
-      <p className="text-sm font-medium text-muted-foreground">CRM record</p>
+    <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 wrap-anywhere sm:px-6">
+      <ScrollArea
+        className="min-w-0"
+        contentClassName="pr-3"
+        viewportProps={{ className: "max-h-28" }}
+      >
+        <SharedNamedViewTransition
+          name={crmRecordTitleTransitionName(recordId)}
+        >
+          {/* The record name is the sheet's accessible title. */}
+          <SheetTitle className="text-xl tracking-tight">{display}</SheetTitle>
+        </SharedNamedViewTransition>
+      </ScrollArea>
       <Button
         ref={closeButtonRef}
         variant="ghost"
@@ -251,19 +270,16 @@ function DetailDrawerOwner({ owner }: { owner: CrmRecordOwner }) {
       );
     }
 
+    case "none":
     case "unavailable": {
       return (
         <span
           className="block font-normal whitespace-normal text-muted-foreground"
-          title={owner.label}
+          title={owner.label ?? undefined}
         >
-          {owner.label}
+          {owner.label ?? CRM_OWNER_NOT_SHOWN}
         </span>
       );
-    }
-
-    case "none": {
-      return <CrmEmptyValue />;
     }
 
     default: {
@@ -298,14 +314,6 @@ function DetailDrawerIdentity({
         </SharedNamedViewTransition>
         {/* wrap-break-word: long names wrap in the title (it inherits). */}
         <div className="flex min-w-0 flex-col gap-1.5 wrap-break-word">
-          <SharedNamedViewTransition
-            name={crmRecordTitleTransitionName(contact.id)}
-          >
-            {/* The record name is the sheet's accessible title. */}
-            <SheetTitle className="text-xl tracking-tight">
-              {display}
-            </SheetTitle>
-          </SharedNamedViewTransition>
           <p className="text-sm text-muted-foreground">
             <DetailDrawerTitleLine
               organization={contact.primaryOrganization}
@@ -353,29 +361,62 @@ function DetailDrawerIdentity({
 function topRecipientName(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  let top: { name: string; amountCents: number } | null = null;
+  if (!detail) {
+    return null;
+  }
 
-  const recipients = [
-    ...(detail?.support.byMissionary ?? [])
-      .filter((row) => row.missionaryId !== null)
-      .map((row) => ({
-        name: row.missionaryName,
-        amountCents: row.amountCents,
-      })),
-    ...(detail?.support.byFund ?? []).map((row) => ({
+  const namedMissionaries = detail.support.byMissionary
+    .filter((row) => row.missionaryId !== null && row.amountCents > 0)
+    .map((row) => ({
+      name: row.missionaryName,
+      amountCents: row.amountCents,
+    }));
+
+  const namedFunds = detail.support.byFund
+    .filter((row) => row.fundId !== null && row.amountCents > 0)
+    .map((row) => ({
       name: row.fundName,
       amountCents: row.amountCents,
-    })),
-  ].filter((recipient) => recipient.amountCents > 0);
+    }));
 
-  const currencies = detail?.support.givingByCurrency?.length ?? 0;
+  const nullFundCents = detail.support.byFund
+    .filter((row) => row.fundId === null && row.amountCents > 0)
+    .reduce((total, row) => total + row.amountCents, 0);
+
+  const namedMissionaryTotal = namedMissionaries.reduce(
+    (total, row) => total + row.amountCents,
+    0,
+  );
+
+  const unassignedBound = Math.max(
+    0,
+    Math.min(
+      nullFundCents,
+      detail.support.lifetimeGivingCents - namedMissionaryTotal,
+    ),
+  );
+
+  const recipients: { name: string | null; amountCents: number }[] = [
+    ...namedMissionaries,
+    ...namedFunds,
+    ...(unassignedBound > 0
+      ? [{ name: null, amountCents: unassignedBound }]
+      : []),
+  ];
+
+  const currencies = detail.support.givingByCurrency?.length ?? 0;
 
   if (currencies > 1 && recipients.length > 1) {
     return null;
   }
 
+  let top: { name: string | null; amountCents: number } | null = null;
+
   for (const recipient of recipients) {
-    if (recipient.amountCents > (top?.amountCents ?? 0)) {
+    if (
+      recipient.amountCents > (top?.amountCents ?? 0) ||
+      (recipient.amountCents === top?.amountCents && recipient.name === null)
+    ) {
       top = recipient;
     }
   }
@@ -567,7 +608,9 @@ function DetailDrawerTimeline({
                 <p className="text-sm font-medium text-foreground">
                   {entry.title}
                 </p>
+                <CrmNoteRestrictedBadge note={entry} />
                 <span className="text-xs text-muted-foreground tabular-nums">
+                  {entry.authorName ? `${entry.authorName} · ` : null}
                   {entry.dateKind === "started" && entry.occurredAt
                     ? "Started "
                     : null}
@@ -707,19 +750,23 @@ function DetailDrawerSupportStatus({
 
   // Lifetime giving already leads the summary above the tabs; this field
   // describes ongoing support.
-  const { activeRecurringCommitments, atRiskCommitments, lapsedCommitments } =
-    detail.support;
+  const {
+    activeRecurringCommitments: active,
+    atRiskCommitments: atRisk,
+    lapsedCommitments: lapsed,
+  } = detail.support;
 
   return (
     <span className="flex flex-col gap-0.5">
       <span className="font-medium tabular-nums">
-        {`${activeRecurringCommitments} recurring / ${atRiskCommitments} at risk`}
+        {active === 0 ? "None active" : `${active} active`}
+        {atRisk > 0 ? `, including ${atRisk} at risk` : null}
       </span>
-      <span className="text-xs text-muted-foreground tabular-nums">
-        {lapsedCommitments === 1
-          ? "1 lapsed commitment"
-          : `${lapsedCommitments} lapsed commitments`}
-      </span>
+      {lapsed > 0 ? (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {lapsed} lapsed or cancelled
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -812,9 +859,7 @@ function DetailDrawerProperties({
         </DetailDrawerProperty>
         <DetailDrawerProperty label="Privacy">
           <span className="text-muted-foreground">
-            {detail?.privacy.missionaryContactDataExposed === false
-              ? "Missionary users do not receive restricted donor contact data."
-              : "Staff-only donor data."}
+            Missionary users do not receive restricted donor contact data.
           </span>
         </DetailDrawerProperty>
         <DetailDrawerProperty label="Missionaries supported by gifts">
@@ -823,7 +868,7 @@ function DetailDrawerProperties({
             detailState={detailState}
           />
         </DetailDrawerProperty>
-        <DetailDrawerProperty label="Support status">
+        <DetailDrawerProperty label="Commitments visible to you">
           <DetailDrawerSupportStatus
             detail={detail}
             detailState={detailState}
@@ -913,6 +958,9 @@ function DetailDrawerActivityTab({
                 </li>
               ))}
             </ul>
+            {detail?.duplicateWarningsTruncated === true ? (
+              <p>More possible duplicates exist than are listed here.</p>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -1021,6 +1069,7 @@ export function RecordDrawer({
       id: activity.id,
       occurredAt: activity.date,
       title: activity.title,
+      visibility: "standard",
     }));
 
   const timeline = [...entries].sort(
@@ -1085,7 +1134,9 @@ export function RecordDrawer({
         <div className="flex min-h-0 flex-1 flex-col">
           <DetailDrawerHeader
             closeButtonRef={closeButtonRef}
+            display={display}
             onClose={onClose}
+            recordId={contact.id}
           />
 
           <ScrollArea className="min-h-0 flex-1">

@@ -6,6 +6,7 @@ const RETRIES = 2;
 
 const POLL_MS: Partial<Record<ImportAnswer["status"]["code"], number>> = {
   checking_file: 5000,
+  waiting_to_start: 5000,
   importing: 2000,
 };
 
@@ -22,6 +23,10 @@ export const isWithdrawn = (error: Error | null) =>
 
 export const askAgain = (count: number, error: Error) =>
   refusalOf(error) === undefined && count < RETRIES;
+
+export const askForImportAgain = (count: number, error: Error) =>
+  askAgain(count, error) ||
+  (refusalOf(error)?.code === "unexpected_failure" && count < RETRIES);
 
 export const pollEvery = (
   view: ImportAnswer | undefined,

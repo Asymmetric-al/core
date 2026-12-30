@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import release from "./playwright.public-release.config";
 import { repositoryRoot } from "./playwright.root-dir.cjs";
 import { failureSummaryReporters } from "./scripts/verify/failure-summary-reporter.cjs";
 import { authMailPorts } from "./scripts/e2e/auth-mail-ports.mjs";
@@ -48,7 +49,13 @@ const SERVER_TIMEOUT_MS = Number(
 );
 
 const ports = authMailPorts();
-const cmsSpec = "**/cms-local-happy-path.spec.ts";
+
+const cmsSpecs = [
+  "**/cms-local-happy-path.spec.ts",
+  "**/cms-scope.local.spec.ts",
+];
+
+const strict = process.env.CMS_LOCAL_STRICT === "1";
 
 const surfaces = [
   {
@@ -128,6 +135,7 @@ function binding(app: string): ServerBinding {
     env: playwrightServerEnv({
       ...env,
       OPERATIONS_NAMES: `localhost:${ADMIN_PORT}`,
+      UNSCANNED_FILE_UPLOADS_ENABLED: "true",
       AUTH_MAIL_ADMIN_LOG_FILE: adminServerLogFile(),
     }),
   };
@@ -148,7 +156,7 @@ function serverCommand(app: string, port: number): string {
 export default defineConfig({
   testDir: "./tests/e2e",
   testMatch: [
-    cmsSpec,
+    ...cmsSpecs,
     "**/auth-password-recovery.spec.ts",
     "**/auth-sign-in-through-core.spec.ts",
     "**/auth-signup-confirmation.spec.ts",
@@ -174,9 +182,10 @@ export default defineConfig({
     "**/auth-session-cookie.spec.ts",
     "**/missionary-independent-work.spec.ts",
   ],
+  globalSetup: strict ? "./scripts/cms/lib/strict-setup.mjs" : undefined,
   outputDir: "test-results/auth-mail",
   fullyParallel: false,
-  forbidOnly: !!process.env.CI,
+  forbidOnly: strict || !!process.env.CI,
   retries: 0,
   workers: 1,
   // Each journey visits four or five routes, each compiled on first visit by
@@ -185,6 +194,11 @@ export default defineConfig({
   expect: { timeout: 120_000 },
   reporter: [
     ["list"],
+    ...(process.env.CMS_LOCAL_RESULTS
+      ? ["./scripts/cms/lib/strict-reporter.mjs"].map((file): [string] => [
+          file,
+        ])
+      : []),
     ...failureSummaryReporters(repositoryRoot).map((file): [string] => [file]),
   ],
   use: {
@@ -195,20 +209,22 @@ export default defineConfig({
   },
   projects: surfaces.map(({ app, port }) => ({
     name: `auth-mail-${app}`,
-    testIgnore:
-      app === "admin" && process.env.CMS_LOCAL_STRICT === "1" ? [] : [cmsSpec],
+    testIgnore: app === "admin" && strict ? [] : cmsSpecs,
     use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${port}` },
   })),
-  webServer: surfaces.map(({ app, port, readyPath }) => ({
-    command: serverCommand(app, port),
-    url: `http://${SERVER_HOST}:${port}${readyPath}`,
-    env: binding(app).env,
-    reuseExistingServer: reuseExistingServerFor({
-      app,
-      port,
-      hostname: SERVER_HOST,
-      settings: `AUTH_MAIL_${app.toUpperCase()}_PORT`,
-    }),
-    timeout: SERVER_TIMEOUT_MS,
-  })),
+  webServer: [
+    ...(strict && release.webServer ? [release.webServer].flat() : []),
+    ...surfaces.map(({ app, port, readyPath }) => ({
+      command: serverCommand(app, port),
+      url: `http://${SERVER_HOST}:${port}${readyPath}`,
+      env: binding(app).env,
+      reuseExistingServer: reuseExistingServerFor({
+        app,
+        port,
+        hostname: SERVER_HOST,
+        settings: `AUTH_MAIL_${app.toUpperCase()}_PORT`,
+      }),
+      timeout: SERVER_TIMEOUT_MS,
+    })),
+  ],
 });

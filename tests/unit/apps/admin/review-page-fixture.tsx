@@ -6,6 +6,7 @@ import { ImportSteps } from "../../../../apps/admin/features/data-tools/import-p
 import { QueryClientProvider } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import type {
+  ConfirmedAnswer,
   DecidedAnswer,
   ImportAnswer,
   OutcomesAnswer,
@@ -24,6 +25,8 @@ import type { ReviewGroup } from "../../../../packages/api/src/admin/imports-mig
 import { runDetached } from "../../../../packages/database/detached";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 
+import { readFile } from "./file-fixture";
+
 export const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 
 export type Row = RowsAnswer["rows"][number];
@@ -35,14 +38,22 @@ export const CHOICES = {
 } as const;
 
 const FIELDS = [
-  { key: "email", label: "Email", required: false, address: false },
+  {
+    key: "email",
+    label: "Email",
+    required: false,
+    address: false,
+    kind: "email",
+    blankTokens: ["N/A"],
+  },
 ];
 
 export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 
 export const PREPARED: Prepared = {
-  file: { name: "people.csv" },
+  file: readFile(),
   fields: FIELDS,
+  lockedFields: [],
   mapping: {
     headerRow: 1,
     separator: ",",
@@ -53,6 +64,7 @@ export const PREPARED: Prepared = {
         header: "Email",
         empty: false,
         proposed: "email",
+        examples: [],
         field: "email",
       },
     ],
@@ -98,7 +110,14 @@ export const importWith = (
     needsFixing: counts.needs_fixing ?? 0,
   },
   outcomes: NO_OUTCOMES,
+  whatChanged: null,
   confirm: null,
+  confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
+  accessEnds: null,
   notice: null,
   prepared: PREPARED,
   ...changes,
@@ -159,6 +178,7 @@ export const pageOf = (
 });
 
 type Body =
+  | ConfirmedAnswer
   | DecidedAnswer
   | ImportAnswer
   | OutcomesAnswer
@@ -210,7 +230,10 @@ export function reviewServer() {
     );
 
     const body = z.string().safeParse(init?.body);
-    const step = url.pathname.split(ID).at(-1)?.slice(1) ?? "";
+
+    const step = url.pathname.includes("/upload/sign/")
+      ? "part"
+      : (url.pathname.split(ID).at(-1)?.slice(1) ?? "");
 
     const request: Asked = {
       address: `${init?.method ?? "GET"} ${step}`.trim(),

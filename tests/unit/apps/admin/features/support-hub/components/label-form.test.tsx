@@ -74,7 +74,6 @@ test("associates an inline required-name error and uses plain colour names", () 
   );
 
   const form = view.container.querySelector("form");
-  expect(form).not.toBeNull();
   assert.isNotNull(form);
   fireEvent.submit(form);
   expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe(

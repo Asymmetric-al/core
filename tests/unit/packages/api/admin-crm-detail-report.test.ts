@@ -202,6 +202,8 @@ function createSupabaseFixture(
 ) {
   const own = ownRows(tables, viewer.tenantId ?? "tenant-1");
   const from = vi.fn();
+  const candidateQuery = vi.fn();
+  const noteRequests: [route: string, value: string][] = [];
 
   const rpc = vi.fn((name: string, args: z.infer<typeof parameters>) => {
     if (name === "staff_receipt_delivery_states") {
@@ -226,6 +228,11 @@ function createSupabaseFixture(
   const sessionClient = createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const route = pathname.slice("/rest/v1/".length);
+    const notes = new Headers(init?.headers).get("x-asym-crm-notes");
+
+    if (notes !== null) {
+      noteRequests.push([route, notes]);
+    }
 
     if (route === "rpc/staff_giving_report_snapshot") {
       return staffReportAnswer(
@@ -263,12 +270,21 @@ function createSupabaseFixture(
       );
     }
 
+    candidateQuery(Object.fromEntries(searchParams));
+
     return Response.json(
       readRows(new QueryBuilder(tables[route] ?? []), searchParams),
     );
   });
 
-  return { sessionClient, from, rpc, personRecord };
+  return {
+    sessionClient,
+    from,
+    candidateQuery,
+    rpc,
+    personRecord,
+    noteRequests,
+  };
 }
 
 const baseTables = {
@@ -456,6 +472,143 @@ describe("Phase 5 CRM donor detail and reports", () => {
       lifetimeGivingCents: 12_500,
     });
     expect(JSON.stringify(detail)).not.toContain("withheld");
+  });
+
+  it("requests CRM notes only on the activity read and accepts plain activities from an older database", async () => {
+    const client = createSupabaseFixture(baseTables);
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: false,
+      sessionClient: client.sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    expect(client.noteRequests).toEqual([["rpc/staff_donor_activities", "1"]]);
+    expect(detail.timeline).toMatchObject([
+      {
+        id: "activity:activity-1",
+        kind: "activity",
+        title: "Care call",
+        visibility: "standard",
+      },
+      { id: "gift:donation-1", kind: "gift" },
+    ]);
+  });
+
+  it.each([null, 0, 125])(
+    "keeps activities with note-like types and amount %s as ordinary activities, even on an older database",
+    async (amount) => {
+      const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: createSupabaseFixture({
+          ...baseTables,
+          donor_activities: ["crm_note", "crm_note_restricted"].map((type) => ({
+            ...baseTables.donor_activities[1],
+            id: type,
+            type,
+            title: "Letter sent",
+            description: "Sent on Monday",
+            amount,
+          })),
+        }).sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      for (const type of ["crm_note", "crm_note_restricted"]) {
+        expect(detail.timeline).toContainEqual(
+          expect.objectContaining({
+            id: `activity:${type}`,
+            kind: "activity",
+            visibility: "standard",
+            title: "Letter sent",
+            description: "Sent on Monday",
+            amountCents: amount,
+          }),
+        );
+      }
+    },
+  );
+
+  it("puts the notes written on the person's record on the timeline as notes and keeps other activity as it was", async () => {
+    const written = (
+      id: string,
+      type: string,
+      date: string,
+      author?: string,
+    ) => ({
+      amount: null,
+      created_at: date,
+      date,
+      description:
+        type === "note"
+          ? `Words of ${id}.`
+          : JSON.stringify({
+              title: "Donor care note: Ada Donor",
+              body: `Words of ${id}.`,
+              author,
+            }),
+      donor_id: "donor-1",
+      id,
+      title: type === "note" ? "Care call" : null,
+      type,
+    });
+
+    const detail = await getAdminCrmDonorDetail({
+      assignment: staffAssignment("tenant-1"),
+      donorId: "donor-1",
+      isTenantAdministrator: true,
+      sessionClient: createSupabaseFixture({
+        ...baseTables,
+        donor_activities: [
+          ...baseTables.donor_activities,
+          written(
+            "note-1",
+            "crm_note",
+            "2026-06-02T09:30:00.000Z",
+            "Adaeze Okonkwo",
+          ),
+          written("note-2", "crm_note_restricted", "2026-06-03T09:30:00.000Z"),
+          written("activity-2", "note", "2026-06-01T09:30:00.000Z"),
+        ],
+      }).sessionClient,
+      tenantId: "tenant-1",
+    });
+
+    const shown = (
+      id: string,
+      visibility: string,
+      date: string,
+      authorName?: string,
+    ) => ({
+      amountCents: null,
+      authorName,
+      currencyCode: null,
+      description: `Words of ${id}.`,
+      id: `note:${id}`,
+      kind: "note",
+      occurredAt: date,
+      paymentStatus: null,
+      source: "platform",
+      title: "Donor care note: Ada Donor",
+      visibility,
+    });
+
+    expect(detail.timeline.filter((entry) => entry.kind === "note")).toEqual([
+      shown("note-2", "restricted", "2026-06-03T09:30:00.000Z"),
+      shown("note-1", "standard", "2026-06-02T09:30:00.000Z", "Adaeze Okonkwo"),
+    ]);
+    expect(
+      detail.timeline
+        .filter((entry) => entry.kind === "activity")
+        .map((entry) => [entry.id, entry.visibility]),
+    ).toEqual([
+      ["activity:activity-2", "standard"],
+      ["activity:activity-1", "standard"],
+    ]);
   });
 
   it("builds donor care detail without making Twenty payment truth", async () => {
@@ -1569,6 +1722,87 @@ describe("Phase 5 CRM donor detail and reports", () => {
       at.timeline.filter((entry) => entry.kind === "activity"),
     ).toHaveLength(50);
     expect(at.timelineActivityTruncated).toBe(false);
+  });
+
+  describe("a donor with many possible duplicates", () => {
+    const candidate = (index: number, overrides: Row = {}): Row => {
+      const suffix = String(index).padStart(2, "0");
+
+      return {
+        ...baseTables.donor_merge_candidates[0],
+        id: `candidate-${suffix}`,
+        incoming_donor_id: `other-${suffix}`,
+        incoming: { id: `other-${suffix}`, name: `Other ${suffix}` },
+        ...overrides,
+      };
+    };
+
+    const candidates = (count: number) =>
+      Array.from({ length: count }, (_, index) => candidate(index + 1));
+
+    const otherTenantAndClosed = [
+      candidate(0, { id: "candidate-00-theirs", tenant_id: "tenant-2" }),
+      candidate(0, { id: "candidate-00-closed", status: "dismissed" }),
+    ];
+
+    const read = async (rows: Row[]) => {
+      const client = createSupabaseFixture({
+        ...baseTables,
+        donor_merge_candidates: [...otherTenantAndClosed, ...rows],
+      });
+
+      const detail = await getAdminCrmDonorDetail({
+        assignment: staffAssignment("tenant-1"),
+        donorId: "donor-1",
+        isTenantAdministrator: false,
+        sessionClient: client.sessionClient,
+        tenantId: "tenant-1",
+      });
+
+      return { client, detail };
+    };
+
+    const ids = (rows: Row[]) => rows.map((row) => row.id);
+
+    it("lists the first ten and says the list is cut when there are eleven", async () => {
+      const { client, detail } = await read(candidates(11));
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(candidates(10)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(true);
+      expect(client.candidateQuery.mock.calls).toEqual([
+        [
+          expect.objectContaining({
+            incoming_donor_id: "not.is.null",
+            limit: "11",
+            or: "(existing_donor_id.eq.donor-1,incoming_donor_id.eq.donor-1)",
+            order: "id.asc",
+            status: "eq.open",
+            tenant_id: "eq.tenant-1",
+          }),
+        ],
+      ]);
+    });
+
+    it.each([0, 10])("says nothing is cut when there are %i", async (count) => {
+      const { detail } = await read(candidates(count));
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(candidates(count)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(false);
+    });
+
+    it("fills the ten from the row past the cap when one names no readable donor", async () => {
+      const rows = candidates(11).with(0, candidate(1, { incoming: null }));
+      const { detail } = await read(rows);
+
+      expect(detail.duplicateWarnings.map((warning) => warning.id)).toEqual(
+        ids(rows.slice(1)),
+      );
+      expect(detail.duplicateWarningsTruncated).toBe(true);
+    });
   });
 
   it("builds auditable report slices and CSV exports", async () => {

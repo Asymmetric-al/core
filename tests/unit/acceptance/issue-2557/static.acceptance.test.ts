@@ -10,40 +10,114 @@ import {
   parse,
   phase30Files,
   repositorySources,
+  resolve,
 } from "../shared/phase-30-sources";
+import type { Sources } from "../shared/phase-30-sources";
 import { expectRealstackStep } from "../shared/realstack-step";
 import ts from "typescript";
 
 const NAME = "20270357313500_al2557_import_records.sql";
 const JOB_NAME = "20270357352550_al2557_import_job.sql";
 const PLAN = "packages/lib/import/text/plan.ts";
+const BUILDERS = ["planInParts", "buildPlan"];
+
+const CALLERS = [
+  "packages/api/src/admin/accounting/bank-reading.ts",
+  `${DOMAIN}import-files.ts`,
+];
+
 const sources = repositorySources();
 const modules = [...phase30Files(sources).modules];
 
-const callersOf = (...names: string[]) =>
-  [...sources].flatMap(([file, text]) => {
-    let calls = false;
+function planCallers(files: Sources) {
+  const candidates = [...files].flatMap(([file, text]) =>
+    BUILDERS.some((name) => text.includes(name)) ? [file] : [],
+  );
 
-    const visit = (node: ts.Node) => {
-      calls ||=
-        ts.isCallExpression(node) &&
-        names.includes(calledName(node.expression));
-      ts.forEachChild(node, visit);
-    };
+  const options = { noLib: true, types: [] };
 
-    visit(parse(file, text));
+  const program = ts.createProgram(candidates, options, {
+    ...ts.createCompilerHost(options),
+    getCurrentDirectory: () => "",
+    getSourceFile: (file) => {
+      const text = files.get(file);
 
-    return calls ? [file] : [];
+      return text === undefined ? undefined : parse(file, text);
+    },
+    resolveModuleNameLiterals: (imports, from) =>
+      imports.map(({ text }) => {
+        const file = resolve(files, from, text);
+
+        return {
+          resolvedModule: file
+            ? { resolvedFileName: file, extension: ts.Extension.Ts }
+            : undefined,
+        };
+      }),
   });
+
+  const checker = program.getTypeChecker();
+
+  const isBuilder = (call: ts.CallExpression): boolean => {
+    const target = checker.getResolvedSignature(call)?.declaration;
+
+    if (
+      target !== undefined &&
+      ts.isMethodDeclaration(target) &&
+      target.getSourceFile().fileName === `${DOMAIN}import-commands.ts` &&
+      target.name.getText() === "buildPlan"
+    ) {
+      return false;
+    }
+
+    return (
+      BUILDERS.includes(calledName(call.expression)) ||
+      (target !== undefined &&
+        ts.isFunctionDeclaration(target) &&
+        BUILDERS.includes(target.name?.text ?? ""))
+    );
+  };
+
+  const callsBuilder = (node: ts.Node): boolean =>
+    (ts.isCallExpression(node) && isBuilder(node)) ||
+    ts.forEachChild(node, callsBuilder) === true;
+
+  return candidates.filter((file) => {
+    const tree = program.getSourceFile(file);
+
+    return file !== PLAN && tree !== undefined && callsBuilder(tree);
+  });
+}
 
 describe("#2557 one plan builder", () => {
   it("is the shared one, asked by one import module and the bank statement reader", () => {
     expect(sources.get(PLAN)).toContain("export async function planInParts");
-    expect(
-      callersOf("planInParts", "buildPlan").filter((file) => file !== PLAN),
-    ).toEqual([
-      "packages/api/src/admin/accounting/bank-reading.ts",
-      `${DOMAIN}import-files.ts`,
+    expect(planCallers(sources)).toEqual(CALLERS);
+  });
+
+  it("distinguishes a request for a check from another caller of either shared builder", () => {
+    const handlers = `${DOMAIN}import-handlers.ts`;
+    const files = new Map(sources);
+    const endpoint = sources.get(handlers) ?? "";
+
+    files.set(`${DOMAIN}request-only.ts`, endpoint);
+    files.set(
+      "other.ts",
+      'import * as commands from "@asym/lib/import/text"; commands.buildPlan(text, review);',
+    );
+    files.set(
+      "alias.ts",
+      'import { planInParts as plan } from "@asym/lib/import/text"; plan(read, review);',
+    );
+    files.set(
+      handlers,
+      `${endpoint}\nimport { buildPlan } from "@asym/lib/import/text"; buildPlan(text, review);`,
+    );
+    expect(planCallers(files)).toEqual([
+      ...CALLERS,
+      handlers,
+      "other.ts",
+      "alias.ts",
     ]);
   });
 
@@ -60,8 +134,9 @@ describe("#2557 one plan builder", () => {
 });
 
 describe("#2557 the import job", () => {
-  it("shares the chunk register with the check, which has its own subject type and so its own chunks", () => {
+  it("shares the chunk register with the read of the file and the check, which have their own subject types and so their own chunks", () => {
     expect(CHUNK_JOBS.map(({ subjectType }) => subjectType)).toEqual([
+      "import_file",
       "import_plan",
       "import",
       "import_sweep",

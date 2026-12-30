@@ -4,6 +4,7 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
+import { SIGNED_OUT } from "./data-tools-words";
 
 export interface Outcome {
   readonly status: number;
@@ -19,8 +20,8 @@ export const OUTCOMES = {
   },
   sign_in_needed: {
     status: 401,
-    reason: "You're signed out.",
-    nextStep: "Sign in again.",
+    reason: SIGNED_OUT.happened,
+    nextStep: SIGNED_OUT.nextStep,
   },
   access_refused: {
     status: 403,
@@ -149,6 +150,11 @@ export const OUTCOMES = {
     reason: "We didn't receive the whole file.",
     nextStep: "Choose the file again.",
   },
+  upload_out_of_date: {
+    status: 409,
+    reason: "The rules for files changed after you started sending this file.",
+    nextStep: "Choose the file again.",
+  },
   file_type_not_readable: {
     status: 415,
     reason: "We can't read this type of file yet.",
@@ -164,6 +170,11 @@ export const OUTCOMES = {
     reason: "This file didn't pass our safety check.",
     nextStep: "Choose another file.",
   },
+  file_infected: {
+    status: 422,
+    reason: "The File safety check found something harmful in this file.",
+    nextStep: "Choose another file.",
+  },
   file_not_readable: {
     status: 422,
     reason: "We couldn't read the text in this file.",
@@ -173,6 +184,16 @@ export const OUTCOMES = {
     status: 422,
     reason: "This file holds more than we can take at once.",
     nextStep: "Split the file into smaller files.",
+  },
+  separator_needed: {
+    status: 409,
+    reason: "We couldn't tell what separates the values in this file.",
+    nextStep: "Choose what separates the values.",
+  },
+  letters_not_confirmed: {
+    status: 409,
+    reason: "We aren't sure we read every letter in this file correctly.",
+    nextStep: "Confirm the letters in the File step.",
   },
   header_row_not_usable: {
     status: 422,
@@ -194,6 +215,21 @@ export const OUTCOMES = {
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  restriction_repeated: {
+    status: 409,
+    reason: "Two columns hold the same restriction.",
+    nextStep: "Choose the file again with only one of these columns.",
+  },
+  restriction_required: {
+    status: 409,
+    reason: "A restriction must stay with its own field.",
+    nextStep: "Ask someone who can edit that field to confirm it in Columns.",
+  },
+  restriction_blank: {
+    status: 409,
+    reason: "Treating this text as blank could hide a restriction.",
+    nextStep: "Remove this text from Treat as blank in Columns.",
+  },
   address_source_needed: {
     status: 409,
     reason: "Do these addresses come from a change-of-address service?",
@@ -213,6 +249,26 @@ export const OUTCOMES = {
     status: 409,
     reason: "A required field has no column.",
     nextStep: "Make sure each required field has its own column.",
+  },
+  field_not_editable: {
+    status: 409,
+    reason: "You can't edit a field that a column goes to.",
+    nextStep: "Choose a field that you can edit.",
+  },
+  no_writable_rows: {
+    status: 409,
+    reason: "There are no rows you can write.",
+    nextStep: "Ask someone who can access these records to review the import.",
+  },
+  nothing_editable: {
+    status: 409,
+    reason: "You can't edit the fields this import would write.",
+    nextStep: "Ask somebody who can edit them to start this import.",
+  },
+  required_field_not_editable: {
+    status: 409,
+    reason: "You can't edit a field that every person needs.",
+    nextStep: "Ask somebody who can edit it to do this import.",
   },
   column_refused: {
     status: 409,
@@ -242,7 +298,7 @@ export const OUTCOMES = {
   },
   check_out_of_date: {
     status: 409,
-    reason: "Something changed after we checked these rows.",
+    reason: "The check of these rows is out of date.",
     nextStep: "Check the file again.",
   },
   rows_need_fixing: {

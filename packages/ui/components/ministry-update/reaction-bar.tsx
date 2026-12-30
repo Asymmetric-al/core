@@ -49,6 +49,7 @@ export interface ReactionBarProps {
    * removes the affordance entirely.
    */
   comments?: CommentsMode;
+  retainCommentsOnRefreshFailure?: boolean;
   /** Visual treatment; defaults to `"chip"`. */
   appearance?: "chip" | "quiet";
   /**
@@ -401,7 +402,12 @@ function StaticReactionBar({
 
 type InteractiveReactionBarProps = Pick<
   ReactionBarProps,
-  "update" | "onChange" | "onError" | "describedBy" | "className"
+  | "update"
+  | "onChange"
+  | "onError"
+  | "describedBy"
+  | "className"
+  | "retainCommentsOnRefreshFailure"
 > & {
   reactions: readonly ReactionKind[];
   comments: CommentsMode;
@@ -419,6 +425,7 @@ function InteractiveReactionBar({
   onError,
   describedBy,
   className,
+  retainCommentsOnRefreshFailure = true,
 }: InteractiveReactionBarProps): React.JSX.Element {
   const { snapshot, toggle } = useEngagement(update, {
     transport,
@@ -499,6 +506,7 @@ function InteractiveReactionBar({
           onOpenChange={setCommentsOpen}
           onCommentAdded={() => recordLocalComment(snapshot.updateId)}
           canComment={comments === "dialog"}
+          retainOnRefreshFailure={retainCommentsOnRefreshFailure}
         />
       )}
     </LazyMotion>
@@ -519,6 +527,7 @@ export function ReactionBar({
   update,
   reactions = REACTION_KINDS,
   comments = "dialog",
+  retainCommentsOnRefreshFailure = true,
   appearance = "chip",
   readOnly = false,
   transport = httpEngagementTransport,
@@ -543,6 +552,7 @@ export function ReactionBar({
       update={update}
       reactions={reactions}
       comments={comments}
+      retainCommentsOnRefreshFailure={retainCommentsOnRefreshFailure}
       appearance={appearance}
       transport={transport}
       onChange={onChange}

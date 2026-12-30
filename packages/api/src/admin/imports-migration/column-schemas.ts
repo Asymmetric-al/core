@@ -10,6 +10,9 @@ import type {
 } from "@asym/lib/import/cells";
 import { z } from "zod";
 
+import type { HeaderRead } from "./header-reads";
+import { outcomeCode } from "./outcome-codes";
+
 const LONGEST_REASON = 500;
 const LONGEST_TOKEN = 100;
 const MOST_TOKENS = 20;
@@ -91,3 +94,21 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
     })
     .nullable(),
 });
+
+export const headerReadSchema: z.ZodType<HeaderRead> = z.union([
+  z.object({ row: count, code: outcomeCode }),
+  z.object({
+    row: count,
+    rowCount: count,
+    columns: z.array(
+      z.object({
+        column: z.int().positive(),
+        header: z.string(),
+        empty: z.boolean(),
+        refused: refusedSchema.optional(),
+        found: findingsSchema,
+        examples: z.array(z.string()).optional(),
+      }),
+    ),
+  }),
+]);

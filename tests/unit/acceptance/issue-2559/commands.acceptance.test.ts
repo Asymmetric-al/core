@@ -7,6 +7,7 @@ import {
   confirmHeader,
   start,
   upload,
+  pressConfirm,
 } from "../issue-2557/harness";
 import {
   CARD,
@@ -21,6 +22,7 @@ import {
   shownImport,
   STAMPED,
   stagedImport,
+  withoutIds,
 } from "./harness";
 import { NEVER_ISSUED_SSN } from "./values";
 
@@ -119,17 +121,19 @@ describe("the columns step", () => {
   it("offers No as a blank token for a yes/no column only", async () => {
     const world = await stagedImport();
     const { id } = await columnsOf(world);
-    const { mapping } = await shownImport(world, id);
+    const { fields } = await shownImport(world, id);
 
-    expect(mapping.columns.map(({ blankTokens }) => blankTokens)).toEqual([
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-"],
-      ["N/A", "?", "-", "No"],
-      ["N/A", "?", "-"],
-    ]);
+    const offered = new Map(
+      fields.map(({ key, blankTokens }) => [key, blankTokens]),
+    );
+
+    expect(offered.get("mail")).toEqual(["N/A", "?", "-", "No"]);
+    offered.delete("mail");
+    expect(offered.size).toBeGreaterThan(4);
+
+    for (const tokens of offered.values()) {
+      expect(tokens).toEqual(["N/A", "?", "-"]);
+    }
   });
 
   it("refuses tokens that are blank, too long, too many or an identifier", async () => {
@@ -319,7 +323,7 @@ describe("refused columns", () => {
         confirmWith(world, record, [
           { column: 1, field: "name" },
           { column: 2, field: "ssn", rules },
-          { column: 3, field: null },
+          { column: 3, field: null, reason: "not_needed" },
         ]),
       ).resolves.toMatchObject(refusedWith("column_refused"));
     }
@@ -386,12 +390,16 @@ describe("doubtful columns", () => {
       happened: "Row 3 holds a value that looks like a card number.",
       nextStep: "Leave this column out unless you know it's something else.",
     });
-    expect(JSON.stringify(mapping)).not.toContain("1111");
+    expect(withoutIds(JSON.stringify(mapping))).not.toContain("1111");
     await expect(confirmWith(world, record)).resolves.toMatchObject(
       refusedWith("column_doubtful"),
     );
 
-    const leftOut = matchedWith(READY).with(6, { column: 7, field: null });
+    const leftOut = matchedWith(READY).with(6, {
+      column: 7,
+      field: null,
+      reason: "not_needed",
+    });
 
     await expect(confirmWith(world, record, leftOut)).resolves.toMatchObject({
       outcome: "recorded",
@@ -515,11 +523,7 @@ describe("a rule that changes", () => {
     const record = await checkedWith(world);
 
     const confirm = async () =>
-      await world.commands.confirm(world.caller(), {
-        operationId: crypto.randomUUID(),
-        importId: record.id,
-        planRevision: 1,
-      });
+      await pressConfirm(world, record.id, { planRevision: 1 });
 
     const changed = saved(
       await confirmWith(

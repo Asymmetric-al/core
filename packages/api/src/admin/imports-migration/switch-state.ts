@@ -24,6 +24,11 @@ const statesSchema = z.looseObject({
 
 export type SwitchStates = z.output<typeof statesSchema>;
 
+export type SwitchPause = (tenantId: string) => Promise<boolean>;
+
+export const NO_SWITCH_PAUSE: SwitchPause = async () =>
+  await Promise.resolve(false);
+
 export type SwitchReader = (
   tenantId: string,
 ) => Promise<SwitchStates | undefined>;

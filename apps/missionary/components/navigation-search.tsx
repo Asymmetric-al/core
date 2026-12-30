@@ -5,18 +5,20 @@ import { NavigationCommandPalette } from "@asym/ui/components/primitives/navigat
 
 import { useCheckInOffered } from "./check-in-data";
 import { getNavItems } from "./navigation-items";
+import { useSupportOffered } from "./own-support-data";
 import { useResourcesOffered } from "./resources-offered";
 
 export function MissionaryNavigationSearch() {
   const router = useRouter();
   const resources = useResourcesOffered({ enabled: true });
   const checkIn = useCheckInOffered({ enabled: true });
+  const support = useSupportOffered({ enabled: true });
 
   return (
     <NavigationCommandPalette
       title="Missionary navigation"
       triggerLabel="Search missionary pages"
-      items={getNavItems("missionary", { resources, checkIn }).map(
+      items={getNavItems("missionary", { resources, checkIn, support }).map(
         ({ title, href }) => ({
           label: title,
           href,

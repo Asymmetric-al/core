@@ -8,6 +8,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -26,6 +27,7 @@ import type {
   SavedAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -52,9 +54,8 @@ const columns = (
     header: "Notes",
     empty: false,
     proposed: "notes",
+    examples: [],
     field: saved?.notes === true ? "notes" : null,
-    kind: "text",
-    blankTokens: ["N/A"],
     doubt: DOUBT,
     rules: saved?.rules,
   },
@@ -63,9 +64,8 @@ const columns = (
     header: "Birthday",
     empty: false,
     proposed: "born",
+    examples: [],
     field: null,
-    kind: "date",
-    blankTokens: ["N/A"],
     dates: {
       proposed: null,
       readable: 1,
@@ -106,14 +106,36 @@ const importAt = (
     kept: 0,
     allKept: 0,
   },
+  whatChanged: null,
+  accessEnds: null,
+  confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
   confirm: null,
   notice: null,
   prepared: {
-    file: { name: "people.csv" },
+    file: readFile(),
     fields: [
-      { key: "notes", label: "Notes", required: false, address: false },
-      { key: "born", label: "Birthday", required: false, address: false },
+      {
+        key: "notes",
+        label: "Notes",
+        required: false,
+        address: false,
+        kind: "text",
+        blankTokens: ["N/A"],
+      },
+      {
+        key: "born",
+        label: "Birthday",
+        required: false,
+        address: false,
+        kind: "date",
+        blankTokens: ["N/A"],
+      },
     ],
+    lockedFields: [],
     mapping: {
       headerRow: 1,
       separator: ",",
@@ -246,6 +268,271 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+describe("#2560 a lost answer while saving columns", () => {
+  const saved = (version: number) => ({
+    confirmed: true,
+    version,
+    columns: columns(false, {
+      notes: true,
+      rules: {
+        override: { reason: REASON, yours: true, at: "2027-05-01T12:00:00Z" },
+      },
+    }).map((each) =>
+      each.column === 2
+        ? {
+            ...each,
+            field: "born",
+            rules: { dateFormat: "day_first" as const },
+          }
+        : each,
+    ),
+  });
+
+  const lost = (): never => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  const press = async () => {
+    await click("button", "Check the rows");
+    await pass(5000);
+    await pass();
+  };
+
+  const requests = (name: string) =>
+    sentTo(`POST ${name}`).map((body) =>
+      z
+        .object({ operationId: z.guid(), expectedRevision: z.number() })
+        .parse(body),
+    );
+
+  const oneRequest = (name: string, revision: number) => {
+    const calls = requests(name);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls.map(({ operationId }) => operationId)).size).toBe(1);
+    expect(
+      new Set(calls.map(({ expectedRevision }) => expectedRevision)),
+    ).toEqual(new Set([revision]));
+  };
+
+  const begin = async () => {
+    await open(importAt(3, { version: 1 }));
+    await edit();
+    replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
+  };
+
+  it.each([
+    [
+      "running",
+      {
+        check: {
+          state: "running",
+          startedAt: "2027-05-01T12:00:00Z",
+          working: true,
+        },
+      },
+    ],
+    ["done", { plan: PLAN }],
+    [
+      "stopped",
+      {
+        check: {
+          state: "stopped",
+          happened: "The file changed.",
+          nextStep: "Check the rows again.",
+        },
+      },
+    ],
+  ] as const)(
+    "moves to Review when this mapping's check is %s",
+    async (_, checked) => {
+      await begin();
+      replies.set("POST plan", () => {
+        shows(importAt(5, saved(2), checked));
+
+        return lost();
+      });
+      await press();
+      expect(
+        screen.queryByRole("heading", { name: "Confirm your columns" }),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain(
+        "We didn't get an answer",
+      );
+      oneRequest("columns", 3);
+      oneRequest("plan", 4);
+    },
+  );
+
+  it("goes straight to Review after a lost save if another tab checked these choices", async () => {
+    await begin();
+    replies.set("POST columns", () => {
+      shows(importAt(5, saved(2), { plan: PLAN }));
+
+      return lost();
+    });
+    await press();
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
+    expect(document.body.textContent).not.toContain(MEANWHILE);
+    oneRequest("columns", 3);
+    expect(requests("plan")).toEqual([]);
+  });
+
+  it("recognizes a check from another tab between losing the save reply and retrying", async () => {
+    await begin();
+    replies.set("POST columns", () => {
+      shows(importAt(4, saved(2)));
+
+      return lost();
+    });
+    await press();
+    expect(document.body.textContent).not.toContain(MEANWHILE);
+
+    replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
+    replies.set("POST plan", () => {
+      shows(importAt(5, saved(2), { plan: PLAN }));
+
+      return refuse("changed_elsewhere");
+    });
+    await press();
+    expect(
+      screen.getByRole("heading", { name: "Review and import" }),
+    ).toBeDefined();
+    oneRequest("columns", 3);
+    oneRequest("plan", 4);
+  });
+
+  it.each(["columns", "plan"])(
+    "keeps a different saved rule visible after losing the %s answer at the expected version",
+    async (step) => {
+      await begin();
+      replies.set(`POST ${step}`, () => {
+        const other = saved(2);
+        shows(
+          importAt(
+            5,
+            {
+              ...other,
+              columns: other.columns.map((each) =>
+                each.column === 2
+                  ? { ...each, rules: { dateFormat: "month_first" } }
+                  : each,
+              ),
+            },
+            { plan: PLAN },
+          ),
+        );
+
+        return lost();
+      });
+      await press();
+      expectDraft();
+      expect(screen.getByText(MEANWHILE)).toBeDefined();
+      expect(document.body.textContent).toContain("We didn't get an answer");
+    },
+  );
+
+  it("keeps a lost column answer when a colleague confirms another mapping", async () => {
+    await begin();
+    replies.set("POST columns", () => {
+      shows(
+        importAt(8, saved(3), {
+          plan: PLAN,
+          confirmed: true,
+          status: { code: "importing", label: "Importing" },
+        }),
+      );
+
+      return lost();
+    });
+    await press();
+    expect(document.body.textContent).toContain("We didn't get an answer");
+    oneRequest("columns", 3);
+  });
+
+  it.each(["columns", "plan"])(
+    "repeats the original requests after a refresh and a lost %s answer",
+    async (step) => {
+      await begin();
+      replies.set(`POST ${step}`, () => {
+        shows(importAt(4, saved(2)));
+
+        return lost();
+      });
+      await press();
+      expect(document.body.textContent).toContain("We didn't get an answer");
+
+      expect(document.body.textContent).not.toContain(MEANWHILE);
+      replies.set("POST columns", () => answer({ importId: ID, revision: 4 }));
+      replies.set("POST plan", () => {
+        shows(importAt(5, saved(2), { plan: PLAN }));
+
+        return answer({ importId: ID, revision: 5 });
+      });
+      await press();
+      oneRequest("columns", 3);
+      oneRequest("plan", 4);
+      expect(
+        screen.queryByRole("heading", { name: "Confirm your columns" }),
+      ).toBeNull();
+    },
+  );
+
+  it.each(["changed choices", "a refusal"])(
+    "starts new requests after %s",
+    async (change) => {
+      await begin();
+      replies.set("POST plan", () => {
+        shows(importAt(4, saved(2)));
+
+        return change === "a refusal" ? refuse("file_over_limits") : lost();
+      });
+      await press();
+
+      if (change === "changed choices") {
+        fireEvent.change(reasonField() ?? document.body, {
+          target: { value: "Another reason" },
+        });
+      }
+
+      replies.set("POST columns", () => answer({ importId: ID, revision: 5 }));
+      replies.set("POST plan", () => refuse("file_over_limits"));
+      await press();
+
+      for (const step of ["columns", "plan"]) {
+        expect(
+          new Set(requests(step).map(({ operationId }) => operationId)).size,
+        ).toBe(2);
+      }
+
+      expect(requests("columns").at(-1)?.expectedRevision).toBe(4);
+      expect(requests("plan").at(-1)?.expectedRevision).toBe(5);
+    },
+  );
+
+  it("does not check a colleague's newer mapping on a repeat", async () => {
+    await begin();
+    replies.set("POST plan", () => {
+      shows(importAt(7, { confirmed: true, version: 3 }, { plan: PLAN }));
+
+      return lost();
+    });
+    await press();
+    expectDraft();
+    expect(screen.getByText(MEANWHILE)).toBeDefined();
+    replies.set("POST columns", () => answer({ importId: ID, revision: 7 }));
+    replies.set("POST plan", () => refuse("changed_elsewhere"));
+    await press();
+    expectDraft();
+    oneRequest("columns", 3);
+    oneRequest("plan", 4);
+    expect(screen.getByText(MEANWHILE)).toBeDefined();
+    expect(screen.getByText("Your choices aren't saved yet.")).toBeDefined();
+    expect(document.body.textContent).not.toContain("We didn't get an answer");
+  });
+});
+
 describe("#2559 unsaved choices on the Columns step", () => {
   it("stay, with the person, when a check ends in the background", async () => {
     await open(
@@ -322,6 +609,68 @@ describe("#2559 unsaved choices on the Columns step", () => {
     ).toEqual(["true", "true"]);
     expect(document.activeElement).not.toBe(document.body);
   });
+
+  const proposalBecomes = async (proposed: string | null) => {
+    await open(importAt(3));
+    await edit();
+    replies.set("POST columns", () => {
+      shows(
+        importAt(4, {
+          columns: columns(false).map((each) =>
+            each.column === 2 ? { ...each, proposed } : each,
+          ),
+        }),
+      );
+
+      return refuse("changed_elsewhere");
+    });
+    await click("button", "Check the rows");
+  };
+
+  it.each([
+    ["another field", "notes"],
+    ["no field", null],
+  ])(
+    "ask again about a column that now suggests %s, and keep the rest",
+    async (_, proposed) => {
+      await proposalBecomes(proposed);
+
+      const birthday = within(screen.getByRole("group", { name: "Birthday" }));
+
+      expect(
+        birthday
+          .getAllByRole("radio")
+          .map((radio) => radio.getAttribute("aria-checked")),
+      ).not.toContain("true");
+      expect(reasonField()?.value).toBe(REASON);
+
+      await click("button", "Check the rows");
+
+      expect(sentTo("POST columns")).toHaveLength(1);
+    },
+  );
+
+  it.each([1, 2])(
+    "promises no unedited choices after a refusal on row %i",
+    async (headerRow) => {
+      const leftOut = columns(false).map((each) => ({
+        ...each,
+        reason: "not_needed" as const,
+      }));
+
+      await open(importAt(3, { confirmed: true, columns: leftOut }));
+      replies.set("POST columns", () => {
+        shows(importAt(4, { headerRow, confirmed: true, columns: leftOut }));
+
+        return refuse("changed_elsewhere");
+      });
+      await click("button", "Check the rows");
+
+      expect(sentTo("POST columns")).toHaveLength(1);
+      expect(screen.queryByText(/Your choices are still here/)).toBeNull();
+      expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeDefined();
+    },
+  );
 
   it("say that nothing was saved when something else changed meanwhile", async () => {
     await open(importAt(3));
@@ -463,7 +812,7 @@ describe("#2559 Hide values while somebody chooses", () => {
     expectDraft();
   });
 
-  it("keeps a text that was typed and not added", async () => {
+  it("hides typed blank words until values are shown again", async () => {
     const { hide } = await open(importAt(3));
     await click("radio", "Use as Birthday");
     await click("button", "Treat as blank");
@@ -471,12 +820,22 @@ describe("#2559 Hide values while somebody chooses", () => {
     const typed = () =>
       screen.getByRole<HTMLInputElement>("textbox", { name: "Other text" });
 
-    fireEvent.change(typed(), { target: { value: "none" } });
+    fireEvent.change(typed(), { target: { value: "Secret blank" } });
+    await click("button", "Add");
+    fireEvent.change(typed(), { target: { value: "Secret draft" } });
     await pass();
     shows(importAt(3, {}, { hidden: true }));
     await hide(true);
 
-    expect(typed().value).toBe("none");
+    expect(document.body.innerHTML).not.toMatch(/Secret blank|Secret draft/u);
+    expect(screen.queryByRole("textbox", { name: "Other text" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "N/A" })).toBeDefined();
+    shows(importAt(3));
+    await hide(false);
+    expect(typed().value).toBe("Secret draft");
+    expect(
+      screen.getByRole("checkbox", { name: "Secret blank" }),
+    ).toBeDefined();
   });
 
   it("keeps the chosen row of names", async () => {

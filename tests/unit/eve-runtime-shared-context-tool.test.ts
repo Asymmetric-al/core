@@ -1,3 +1,4 @@
+import { eveSession } from "./helpers/eve-session";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { eveSharedContextResolutionSchema } from "@asym/api/eve/shared-context";
@@ -169,13 +170,12 @@ describe("Eve specialist shared-context tool", () => {
     const context = {
       session: {
         auth: { current, initiator: null },
-        id: "session-child",
-        turn: { id: "turn-child", sequence: 1 },
+        ...eveSession(1),
         parent: {
-          rootSessionId: "session-root",
-          sessionId: "session-parent",
+          rootSessionId: eveSession().id,
+          sessionId: eveSession().id,
           callId: "parent-call",
-          turn: { id: "turn-parent", sequence: 1 },
+          turn: eveSession().turn,
         },
       },
       callId: "resolve-conflict",
@@ -208,10 +208,10 @@ describe("Eve specialist shared-context tool", () => {
 
     await tool.execute({ operation: "resolve", resolution }, context);
 
-    expect(claims).toEqual(["session-root", "session-child"]);
+    expect(claims).toEqual([eveSession().id, eveSession(1).id]);
     expect(resolveConflict).toHaveBeenCalledWith(
       expect.objectContaining({
-        accountableRunId: "session-root",
+        accountableRunId: eveSession().id,
         resolution,
       }),
     );
@@ -219,7 +219,7 @@ describe("Eve specialist shared-context tool", () => {
     expect(consultPolicy).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         actionId: "engineering.shared_context.resolve",
-        sessionId: "session-child",
+        sessionId: eveSession(1).id,
         targetKey: "shared-context:conflict:conflict-1",
       }),
     );

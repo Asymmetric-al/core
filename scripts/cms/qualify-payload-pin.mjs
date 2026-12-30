@@ -49,6 +49,7 @@ import { HOSTED_LIKE_CREATE_DATABASE } from "../lib/database-locale.mjs";
 import { isLoopbackDatabaseUrl } from "../lib/psql.mjs";
 import { adminAppDir, cmsScriptsDir, repoRoot } from "./lib/paths.mjs";
 import {
+  cmsNameCollisions,
   judgeLedgerKey,
   judgePoolingProbe,
   judgeSuppliedMediaIds,
@@ -56,6 +57,7 @@ import {
   summarizeQualification,
 } from "./lib/qualify-checks.mjs";
 import { startTransactionPooler } from "./lib/transaction-pooler.mjs";
+import { payloadReviewMessage } from "./payload-cohort.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const RESULT_PREFIX = "PAYLOAD_QUALIFICATION_RESULT ";
@@ -262,7 +264,6 @@ const FINGERPRINT_SQL = `
     FROM pg_type WHERE typnamespace = 'cms'::regnamespace
   ) items`;
 
-/** Every source file under `dir`, recursively. */
 function sourceFiles(dir) {
   if (!existsSync(dir)) {
     return [];
@@ -942,6 +943,25 @@ async function runChecks(options) {
       },
     );
 
+    const catalog = await admin.query(`
+      SELECT n.nspname AS schema, c.relname AS name, 'table' AS kind
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relkind IN ('r', 'p', 'f')
+      UNION ALL
+      SELECT n.nspname, t.typname, 'enum'
+        FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE t.typtype = 'e'
+    `);
+
+    const collisions = cmsNameCollisions(catalog.rows);
+
+    record(
+      "No CMS table or enum shares a name with a table or enum in another schema",
+      collisions.length === 0 &&
+        catalog.rows.some(({ schema }) => schema === "cms"),
+      { collisions },
+    );
+
     const status = runSync(
       "status",
       process.execPath,
@@ -991,11 +1011,15 @@ async function runChecks(options) {
            AND relkind IN ('r', 'p')) AS tables,
         (SELECT count(*)::int FROM pg_class WHERE relnamespace = 'cms'::regnamespace
            AND relkind IN ('r', 'p')
-           AND oid <> 'cms.payload_migrations'::regclass
+           AND oid NOT IN ('cms.payload_migrations'::regclass, 'cms.save_receipts'::regclass)
            AND has_table_privilege('cms_runtime', oid, 'SELECT')
            AND has_table_privilege('cms_runtime', oid, 'INSERT')
            AND has_table_privilege('cms_runtime', oid, 'UPDATE')
            AND has_table_privilege('cms_runtime', oid, 'DELETE')) AS runtime_rw_tables,
+        (has_table_privilege('cms_runtime', 'cms.save_receipts', 'SELECT')
+          AND has_table_privilege('cms_runtime', 'cms.save_receipts', 'INSERT')
+          AND has_table_privilege('cms_runtime', 'cms.save_receipts', 'DELETE')
+          AND NOT has_table_privilege('cms_runtime', 'cms.save_receipts', 'UPDATE')) AS receipt_grants,
         has_table_privilege('cms_runtime', 'cms.payload_migrations', 'SELECT') AS ledger_select,
         (has_table_privilege('cms_runtime', 'cms.payload_migrations', 'INSERT')
           OR has_table_privilege('cms_runtime', 'cms.payload_migrations', 'UPDATE')
@@ -1026,10 +1050,10 @@ async function runChecks(options) {
       own,
     );
     record(
-      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only",
+      "cms_runtime holds row privileges on every cms table and nothing more; the migration ledger is read-only and receipts cannot be updated",
       own.tables > 0 &&
-        // Every table but Payload's migration ledger, which it may only read.
-        own.runtime_rw_tables === own.tables - 1 &&
+        own.runtime_rw_tables === own.tables - 2 &&
+        own.receipt_grants &&
         own.ledger_select &&
         !own.ledger_write &&
         own.runtime_extra_tables === 0 &&
@@ -1137,6 +1161,7 @@ async function runChecks(options) {
         // The sentinel shows the recorder sees the adapter's statements; the
         // pinned release may issue none at all while starting.
         proof.identity?.current_user === "cms_runtime" &&
+          proof.identity.receipts &&
           proof.sentinelRecorded &&
           proof.schemaChangesAtStartup.length === 0 &&
           proof.schemaChanges.length === 0 &&
@@ -1360,6 +1385,7 @@ export async function main(argv = process.argv.slice(2)) {
     allowSkips: !options.transactionPooler,
   });
 
+  process.stdout.write(`${payloadReviewMessage()}\n`);
   process.stdout.write(
     `\n${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} skipped\n`,
   );

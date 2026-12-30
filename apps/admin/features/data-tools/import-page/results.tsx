@@ -38,6 +38,7 @@ function OutcomeList({
       count,
       view.filing === true,
     ],
+    hidden: view.hidden,
     read: async (afterRow, signal) =>
       await readOutcomes(view.id, outcome, afterRow, signal),
   });
@@ -179,7 +180,12 @@ export function Results({ view }: { view: ImportAnswer }) {
 
   const part = rows === 0 ? 0 : Math.floor((finished / rows) * SPOKEN_PARTS);
   const stage = `${status.code}/${part}`;
-  const spoken = `${status.label}. ${progress}.`;
+  const isStopped = status.code === "stopped";
+
+  const spoken = isStopped
+    ? `${status.label}. ${notice ?? ""}`.trim()
+    : `${status.label}. ${progress}.`;
+
   const announced = useRef("");
 
   useEffect(() => {
@@ -188,6 +194,10 @@ export function Results({ view }: { view: ImportAnswer }) {
       announce(spoken);
     }
   }, [announce, spoken, stage]);
+
+  if (isStopped) {
+    return <p className="max-w-2xl">{notice}</p>;
+  }
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">

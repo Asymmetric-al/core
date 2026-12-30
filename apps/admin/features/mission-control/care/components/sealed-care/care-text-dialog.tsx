@@ -26,12 +26,15 @@ import { sealedCareFailure } from "./run-change";
 export function CareTextDialog({
   title,
   children,
+  fields,
+  ready,
   label,
   hint,
   problemWith,
   failure,
   submit,
   submitting,
+  submitDisabled = false,
   destructive = false,
   oneLine = false,
   onSubmit,
@@ -39,12 +42,15 @@ export function CareTextDialog({
 }: {
   title: string;
   children: ReactNode;
+  fields?: ReactNode;
+  ready?: () => boolean;
   label: string;
   hint?: string;
   problemWith: (text: string) => string | null;
   failure: string;
   submit: string;
   submitting: string;
+  submitDisabled?: boolean;
   destructive?: boolean;
   oneLine?: boolean;
   onSubmit: (text: string) => Promise<void>;
@@ -59,13 +65,17 @@ export function CareTextDialog({
   const [pending, setPending] = useState(false);
 
   const send = async () => {
-    if (sending.current) {
+    if (sending.current || submitDisabled) {
       return;
     }
 
     const found = problemWith(text);
     setProblem(found);
     setRefusal(null);
+
+    if (ready?.() === false) {
+      return;
+    }
 
     if (found !== null) {
       field.current?.focus();
@@ -78,7 +88,10 @@ export function CareTextDialog({
 
     try {
       await onSubmit(text);
-      onClose();
+
+      if (field.current) {
+        onClose();
+      }
     } catch (error) {
       setRefusal(
         error instanceof Error ? sealedCareFailure(error, failure) : failure,
@@ -129,6 +142,7 @@ export function CareTextDialog({
               <AlertDescription>{refusal}</AlertDescription>
             </Alert>
           )}
+          {fields}
           <Field data-invalid={problem !== null}>
             <FieldLabel htmlFor={id}>{label}</FieldLabel>
             {oneLine ? (
@@ -151,7 +165,7 @@ export function CareTextDialog({
             <Button
               type="submit"
               variant={destructive ? "destructive" : "default"}
-              disabled={pending}
+              disabled={pending || submitDisabled}
             >
               {pending ? submitting : submit}
             </Button>

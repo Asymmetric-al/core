@@ -8,6 +8,7 @@ import type {
   OpeningFileShows,
   OpeningReview,
 } from "@asym/api/admin/accounting/opening-answer";
+import { FILES_CLOSED } from "@asym/api/files/uploads-closed";
 import { OPENING_TEXT_LIMITS } from "@asym/api/admin/accounting/opening-package";
 import {
   Alert,
@@ -31,6 +32,7 @@ import type { SubmitEvent } from "react";
 import { runDetached } from "../_lib/route-guards";
 import { ACCOUNTING_QUERY_KEY, isNotAllowed } from "./accounting-api";
 import { useProblems } from "./bank-forms";
+import { FILES_NOT_SCANNED } from "./bank-words";
 import { RadioQuestion, focusSoon } from "./books-form";
 import { NOT_ALLOWED } from "./books-words";
 import { hasText } from "./chart-words";
@@ -185,7 +187,7 @@ function FileForm({
             }}
           />
           <FieldDescription id={`${id}-file-description`}>
-            A PDF, a photo or a CSV file, 15 MB at most.
+            A PDF, a photo or a CSV file, 15 MB at most. {FILES_NOT_SCANNED}
           </FieldDescription>
           {fileProblem ? (
             <FieldError id={`${id}-file-problem`} role={undefined}>
@@ -268,6 +270,12 @@ export function OpeningFiles({
           A donor’s restriction and unpaid bills each need a file that shows
           them. One file can serve several lines.
         </p>
+        {review.state === "open" && !review.filesCanBeAdded ? (
+          <p className="text-sm text-muted-foreground">{FILES_CLOSED}</p>
+        ) : null}
+        {canManage && review.files.length > 0 ? (
+          <p className="text-sm text-muted-foreground">{FILES_NOT_SCANNED}</p>
+        ) : null}
       </div>
       {review.files.length > 0 ? (
         <ul
@@ -319,7 +327,7 @@ export function OpeningFiles({
           }}
         />
       ) : null}
-      {canAdd && !adding ? (
+      {canAdd && review.filesCanBeAdded && !adding ? (
         <Button
           variant="outline"
           className="self-start"

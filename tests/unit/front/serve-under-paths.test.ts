@@ -639,7 +639,6 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
     "sends %s to its dashboard's origin, same path",
     (pathname) => {
       const matched = serverRewrite(pathname);
-      expect(matched).not.toBeNull();
       assert.isNotNull(matched);
       expect(manifestRewrite(pathname)?.source).toBe(matched.rule.source);
 
@@ -730,6 +729,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     expect(donorCfg.env?.CORE_SERVE_UNDER_PATHS).toBe("0");
     expect((await donorCfg.headers?.())?.map((h) => h.source)).toEqual([
       "/(.*)",
+      "/((?!(?:admin|api|auth|care|checkout|choose-organization|cookies|donor-dashboard|forgot-password|funds|help|home|index|invite|lang|login|maplibre|missionary|no-access|operator|privacy|projects|register|sign|terms|web-studio|workers)(?:/|$)|(?:give|missionaries)/.+)[a-z0-9/-]*)",
       "/checkout/:rest*",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:svg|jpg|jpeg|png|gif|ico|webp|avif))",
       "/((?!(?:api|auth)(?:/|$)).*[.](?:mjs|js|css))",
@@ -865,13 +865,11 @@ describe("the three next.config.ts files in off and on modes", () => {
       "VERCEL_GIT_COMMIT_SHA",
       "GIT_SHA",
       "GITHUB_SHA",
-      "CMS_BASE_URL",
       "FRONT_ADMIN_ORIGIN",
       "FRONT_MISSIONARY_ORIGIN",
     ]);
     expect(donorTurbo.tasks.build.inputs).toEqual([
       "$TURBO_EXTENDS$",
-      "$TURBO_ROOT$/scripts/cms/public-media-remote-pattern.mjs",
       "$TURBO_ROOT$/scripts/copy-maplibre-worker-assets.mjs",
       "$TURBO_ROOT$/scripts/resolve-monorepo-root.mjs",
       "$TURBO_ROOT$/scripts/sentry/next-config.mjs",

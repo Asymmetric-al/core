@@ -9,21 +9,28 @@ export interface HeldFile {
   readonly fileId: string;
 }
 
-export interface FileUpload {
-  readonly tenantId: string;
+export interface FilePart extends HeldFile {
   readonly importId: string;
-  readonly operationId: string;
-  readonly body: AsyncIterable<Uint8Array>;
+  readonly from: number;
+  readonly byteLength: number;
+}
+
+export type FilePlace =
+  | { readonly state: "open"; readonly address: string }
+  | { readonly state: "arrived" }
+  | { readonly state: "closed" };
+
+export interface SealedFile {
+  readonly sizeBytes: number;
+  readonly digest: string;
+  readonly generation: string;
 }
 
 export type CustodyVerdict =
   | { readonly state: "checking" }
   | { readonly state: "refused" }
-  | {
-      readonly state: "clean";
-      readonly sizeBytes: number;
-      readonly digest: string;
-    };
+  | { readonly state: "infected" }
+  | ({ readonly state: "clean" } & SealedFile);
 
 export const PEOPLE_FIELD_KINDS = [
   "text",
@@ -74,6 +81,7 @@ export const ROW_REASONS = [
   "restriction_partly_saved",
   "row_unfinished",
   "nothing_written",
+  "fields_not_editable",
 ] as const;
 
 export type RowReason = (typeof ROW_REASONS)[number];
@@ -96,7 +104,11 @@ export interface ImportedPerson extends ImportWrite {
 }
 
 export type PersonAnswer =
-  | { readonly outcome: "added"; readonly personId: string }
+  | {
+      readonly outcome: "added";
+      readonly personId: string;
+      readonly leftOut?: readonly string[] | undefined;
+    }
   | { readonly outcome: "refused"; readonly code: PersonRefusal }
   | { readonly outcome: "authority_lost" };
 
@@ -255,9 +267,16 @@ export type PersonFound =
     };
 
 export interface PersonToValidate {
+  readonly emailMatch?:
+    | {
+        readonly ids: readonly string[];
+        readonly marked: boolean;
+      }
+    | undefined;
   readonly row: number;
   readonly values: readonly PersonValue[];
   readonly record?: RecordVersion | undefined;
+  readonly separateFrom?: readonly string[] | undefined;
 }
 
 export type FieldChange =
@@ -269,7 +288,11 @@ export type FieldChange =
     };
 
 export type ValidationAnswer =
-  | { readonly outcome: "accepted"; readonly changes: readonly FieldChange[] }
+  | {
+      readonly outcome: "accepted";
+      readonly changes: readonly FieldChange[];
+      readonly leftOut?: readonly string[] | undefined;
+    }
   | { readonly outcome: "refused"; readonly fields: readonly string[] };
 
 export type RecordSight =
@@ -338,18 +361,43 @@ export type DuplicateLink =
   | { readonly sight: "seen"; readonly path: string }
   | { readonly sight: "hidden" };
 
+export interface FieldQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly fields: readonly string[];
+}
+
+export interface WriteQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly importId: string;
+  readonly identities: readonly string[];
+}
+
+export type FoundWrite =
+  | {
+      readonly outcome: "written";
+      readonly personId: string;
+      readonly requested: number;
+      readonly did: readonly (AdditionResult | PersonRefusal)[];
+    }
+  | { readonly outcome: "not_written" }
+  | { readonly outcome: "unknown" };
+
 export interface ImportOwners {
   readonly custody: {
-    readonly store: (upload: FileUpload) => Promise<{
-      readonly fileId: string;
-      readonly sizeBytes: number;
+    readonly take: (file: HeldFile) => Promise<{
+      readonly receivedBytes: number;
     }>;
+    readonly place: (part: FilePart) => Promise<FilePlace>;
+    readonly finish: (file: HeldFile) => Promise<SealedFile>;
     readonly verdict: (file: HeldFile) => Promise<CustodyVerdict>;
     readonly read: (file: HeldFile) => AsyncIterable<Uint8Array>;
   };
   readonly peopleFields: (
     subject: AccessSubject,
   ) => Promise<PeopleFieldCatalog>;
+  readonly mayEditFields: (
+    question: FieldQuestion,
+  ) => Promise<readonly boolean[]>;
   readonly ministryCountry?: (
     subject: AccessSubject,
   ) => Promise<string | undefined>;
@@ -386,6 +434,9 @@ export interface ImportOwners {
   readonly keepOptInEvidence: (
     evidence: OptInEvidence,
   ) => Promise<AdditionAnswer>;
+  readonly writesOf: (
+    question: WriteQuestion,
+  ) => Promise<readonly FoundWrite[]>;
   readonly fileDuplicates: (
     question: DuplicateQuestion,
   ) => Promise<readonly DuplicateAnswer[]>;
