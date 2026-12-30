@@ -26,7 +26,8 @@ import {
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
 import { caller as signedUp } from "../issue-2681/eve-human-commands-harness";
-import { readRow } from "../issue-2681/postgres-result";
+import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
+import { readRow, readRowId } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -83,6 +84,7 @@ const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 const NEXT_MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
+  "20270357366687_al1140_field_account_occurrences.sql",
   "20270357366653_al1137_people_and_access.sql",
   "20270357366585_al2671_support_source_search_without_accents.sql",
   "20270357365582_al1144_support_sources.sql",
@@ -746,13 +748,23 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const audits = await auditsOf(db, org.tenant);
+
+        const policies = await db.query(
+          "SELECT id FROM private.field_account_assessment_policies WHERE tenant_id = $1",
+          [org.tenant],
+        );
+
         expect(audits).toEqual([
           {
             user_id: org.finance.user,
             action: "field_account_currency_confirmed",
             resource_type: "legal_entity",
             resource_id: org.entity,
-            details: shared,
+            details: {
+              ...shared,
+              assessment_policy_id: readRowId(policies.rows[0]),
+              assessment_method: "no_assessment",
+            },
           },
           {
             user_id: org.finance.user,
@@ -972,6 +984,32 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("COMMIT");
         await expect(effectsOf(db, [org.tenant])).resolves.toEqual(ONE);
       });
+    });
+
+    it("answers a legal entity outside the person's scope without waiting for its lock", async () => {
+      const users: string[] = [];
+      await withTwoSessions(db, async ({ org, s1, s2 }) => {
+        const second = await addEntity(db, org.tenant);
+        const elsewhere = await staff(db, org, "finance");
+        users.push(elsewhere.user);
+        await grantAllEntities(db, elsewhere);
+
+        const ask = (session: Client, who: FieldAccountCaller) =>
+          callFieldAccounts(session, who, "create_field_support_assignment", {
+            ...creationArguments(org),
+            p_legal_entity_id: second,
+          });
+
+        await expect(ask(s1, elsewhere)).resolves.toMatchObject({
+          data: { outcome: "applied" },
+        });
+        await s2.query("SET LOCAL lock_timeout = '2s'");
+        await expect(ask(s2, org.finance)).resolves.toMatchObject({
+          data: { outcome: "not_found" },
+          error: null,
+        });
+      });
+      await removeTenantsAndLogins(db, { tenants: [], users });
     });
 
     it.each([

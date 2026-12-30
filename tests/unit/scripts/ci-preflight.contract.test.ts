@@ -1221,7 +1221,6 @@ describe("fast profile lint scoped to the change", () => {
     "message-census.json",
     "module-mock-inventory.json",
     "program-inventory.json",
-    "supabase-client-inventory.json",
   ];
 
   it.each(verificationRecords)(

@@ -1,12 +1,12 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import {
-  commentBaselineFile,
+  commentKey,
   inCommentBanScope,
-} from "../../tooling/eslint-config/no-comments.mjs";
+} from "../../tooling/eslint-config/comment-classification.mjs";
 import { commentsIn } from "../lib/read-comments.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import {
@@ -20,10 +20,6 @@ export { parseNameStatus } from "../lib/quality-base.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 const SKILL = "docs/ai/skills/delete-comment/SKILL.md";
-const WRITE_COMMAND = "bun run verify:comments -- --write";
-
-const USAGE =
-  "Usage: node scripts/verify/comment-ratchet.mjs [--write | --report] [--base <git ref>] [--require-base]";
 
 function commentOnlyLines(text, comments) {
   const starts = [0];
@@ -80,8 +76,28 @@ export function measureComments(text, file) {
   return measure(text, commentsIn(text, file));
 }
 
-function commentKey(comment) {
-  return `${comment.type}:${comment.value.replaceAll("\r\n", "\n")}`;
+function readMeasuredFile(root, file) {
+  let text;
+
+  try {
+    text = readFileSync(path.join(root, file), "utf-8");
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return null;
+    }
+
+    throw error;
+  }
+
+  const comments = commentsIn(text, file, { root });
+
+  return {
+    ...measure(text, comments),
+    entries: comments.map((comment) => ({
+      key: commentKey(comment),
+      line: comment.loc.start.line,
+    })),
+  };
 }
 
 function measureTree(root) {
@@ -92,47 +108,14 @@ function measureTree(root) {
     .filter((file) => file !== "" && inCommentBanScope(file));
 
   for (const file of files) {
-    let text;
+    const entry = readMeasuredFile(root, file);
 
-    try {
-      text = readFileSync(path.join(root, file), "utf-8");
-    } catch (error) {
-      if (error.code === "ENOENT") {
-        continue;
-      }
-
-      throw error;
+    if (entry !== null) {
+      measured.set(file, entry);
     }
-
-    const comments = commentsIn(text, file, { root });
-    measured.set(file, {
-      ...measure(text, comments),
-      entries: comments.map((comment) => ({
-        key: commentKey(comment),
-        line: comment.loc.start.line,
-      })),
-    });
   }
 
   return measured;
-}
-
-export function compareToBaseline(counts, baseline) {
-  const mismatches = [];
-
-  for (const file of new Set([
-    ...Object.keys(counts),
-    ...Object.keys(baseline),
-  ])) {
-    const count = counts[file] ?? 0;
-    const recorded = baseline[file] ?? 0;
-
-    if (count !== recorded) {
-      mismatches.push({ file, count, recorded });
-    }
-  }
-
-  return mismatches.sort((a, b) => (a.file < b.file ? -1 : 1));
 }
 
 function newCommentLines(entries, previous) {
@@ -158,17 +141,43 @@ function newCommentLines(entries, previous) {
   return lines;
 }
 
-function findGrowth(root, base, measured) {
+function findGrowth(root, base) {
   const grown = [];
+  const changes = new Map();
 
-  const changes = parseNameStatus(
+  for (const change of parseNameStatus(
     git(root, ["diff", "--name-status", "-M", "-l0", "-z", base, "--"]),
-  );
+  )) {
+    changes.set(change.file, change);
+  }
 
-  for (const change of changes) {
-    const current = measured.get(change.file);
+  for (const file of git(root, [
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ]).split("\0")) {
+    if (file !== "" && !changes.has(file)) {
+      changes.set(file, { status: "A", file });
+    }
+  }
 
-    if (change.status === "D" || !current?.count) {
+  let checked = 0;
+
+  for (const change of changes.values()) {
+    if (change.status === "D" || !inCommentBanScope(change.file)) {
+      continue;
+    }
+
+    const current = readMeasuredFile(root, change.file);
+
+    if (current === null) {
+      continue;
+    }
+
+    checked += 1;
+
+    if (!current.count) {
       continue;
     }
 
@@ -194,7 +203,10 @@ function findGrowth(root, base, measured) {
     }
   }
 
-  return grown.sort((a, b) => (a.file < b.file ? -1 : 1));
+  return {
+    checked,
+    grown: grown.sort((a, b) => (a.file < b.file ? -1 : 1)),
+  };
 }
 
 function area(file) {
@@ -266,25 +278,6 @@ function report(measured, log) {
   }
 }
 
-function readBaseline(root) {
-  try {
-    return JSON.parse(
-      readFileSync(path.join(root, commentBaselineFile), "utf-8"),
-    );
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      return {};
-    }
-
-    throw new Error(`Cannot read ${commentBaselineFile}: ${error.message}`, {
-      cause: error,
-    });
-  }
-}
-
-const total = (counts) =>
-  Object.values(counts).reduce((sum, count) => sum + count, 0);
-
 export function runCommentRatchet({
   root = repositoryRoot,
   args = process.argv.slice(2),
@@ -295,30 +288,17 @@ export function runCommentRatchet({
   const { values } = parseArgs({
     args,
     options: {
-      write: { type: "boolean" },
       report: { type: "boolean" },
       base: { type: "string" },
       "require-base": { type: "boolean" },
     },
   });
 
-  if (values.write && values.report) {
-    throw new Error(USAGE);
-  }
-
-  const measured = measureTree(root);
-
   if (values.report) {
-    report(measured, log);
+    report(measureTree(root), log);
 
     return 0;
   }
-
-  const counts = Object.fromEntries(
-    [...measured]
-      .flatMap(([file, { count }]) => (count > 0 ? [[file, count]] : []))
-      .sort((a, b) => (a[0] < b[0] ? -1 : 1)),
-  );
 
   const requested = values.base ?? (env.COMMENT_RATCHET_BASE || undefined);
 
@@ -329,21 +309,15 @@ export function runCommentRatchet({
     requireBase: values["require-base"],
   });
 
-  if (base === null && values.write) {
-    error(
-      `comment ratchet: cannot write the baseline without a base to compare with. Fetch ${DEFAULT_BASE} or pass --base <git ref>.`,
-    );
-
-    return 1;
-  }
-
-  const grown = base === null ? [] : findGrowth(root, base, measured);
-
   if (base === null) {
     log(
       `comment ratchet: ${DEFAULT_BASE} is not available, so growth since the base was not checked.`,
     );
+
+    return 0;
   }
+
+  const { checked, grown } = findGrowth(root, base);
 
   if (grown.length > 0) {
     error(
@@ -363,41 +337,8 @@ export function runCommentRatchet({
     return 1;
   }
 
-  const baseline = readBaseline(root);
-
-  if (values.write) {
-    mkdirSync(path.dirname(path.join(root, commentBaselineFile)), {
-      recursive: true,
-    });
-    writeFileSync(
-      path.join(root, commentBaselineFile),
-      `${JSON.stringify(counts, null, 2)}\n`,
-    );
-    log(
-      `comment ratchet: baseline written: ${Object.keys(counts).length} files, ${total(counts)} comments (was ${Object.keys(baseline).length} files, ${total(baseline)} comments).`,
-    );
-
-    return 0;
-  }
-
-  const mismatches = compareToBaseline(counts, baseline);
-
-  if (mismatches.length > 0) {
-    error(
-      `comment ratchet: ${commentBaselineFile} is out of date for ${mismatches.length} file(s).`,
-    );
-
-    for (const { file, count, recorded } of mismatches) {
-      error(`  ${file}: baseline ${recorded}, now ${count}`);
-    }
-
-    error(`Run: ${WRITE_COMMAND}`);
-
-    return 1;
-  }
-
   log(
-    `comment ratchet: ${Object.keys(counts).length} files, ${total(counts)} comments, none new.`,
+    `comment ratchet: checked ${checked} changed file(s) against ${base.slice(0, 12)}, none new.`,
   );
 
   return 0;

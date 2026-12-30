@@ -6,10 +6,11 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { git } from "../../../scripts/lib/quality-base.mjs";
 import {
-  checkInventory,
+  ALTERNATE_SCHEMA_ALLOWLIST,
   inventory,
   repositoryInventory,
   scanInventory,
+  verifyInventorySites,
 } from "../../../scripts/verify/supabase-client-inventory.mts";
 
 const sources = {
@@ -151,15 +152,8 @@ function scan(files: Record<string, string> = sources) {
   return inFixture(files, inventory);
 }
 
-const record = "tooling/quality/supabase-client-inventory.json";
-
-function commitBase(root: string, files: string[]) {
+function commitBase(root: string) {
   git(root, ["init", "--quiet", "--initial-branch=develop"]);
-  mkdirSync(path.join(root, "tooling/quality"), { recursive: true });
-  writeFileSync(
-    path.join(root, record),
-    JSON.stringify(inventory(root, files.toSorted())),
-  );
   git(root, ["add", "--all"]);
   git(root, [
     "-c",
@@ -169,6 +163,7 @@ function commitBase(root: string, files: string[]) {
     "-c",
     "commit.gpgsign=false",
     "commit",
+    "--allow-empty",
     "--quiet",
     "-m",
     "base",
@@ -182,7 +177,7 @@ describe("local Supabase inventory", () => {
     export const open = () => createClient("", "");
   `;
 
-  it("reuses the merge base and follows a changed export to new sites through a barrel", () => {
+  it("scans only changed files and their importers through a barrel without a committed manifest", () => {
     inFixture(
       {
         "apps/admin/client.ts": factory,
@@ -191,9 +186,8 @@ describe("local Supabase inventory", () => {
         "apps/admin/read.ts":
           'import { open } from "../../packages/db"; open();',
       },
-      (root, files) => {
-        commitBase(root, files);
-        writeFileSync(path.join(root, record), "conflict");
+      (root) => {
+        commitBase(root);
         writeFileSync(path.join(root, "packages/db/open.ts"), factory);
         writeFileSync(path.join(root, "packages/db/added.ts"), factory);
         git(root, ["add", "packages/db/added.ts"]);
@@ -205,7 +199,6 @@ describe("local Supabase inventory", () => {
         expect(full.partial).toBe(false);
         expect(local.inspected).toBe(4);
         expect(full.inspected).toBe(5);
-        expect(local.sites).toEqual(full.sites);
         expect(local.sites).toContainEqual(
           expect.objectContaining({
             file: "apps/admin/read.ts",
@@ -213,7 +206,14 @@ describe("local Supabase inventory", () => {
             name: "open",
           }),
         );
-        expect(() => checkInventory(local.sites, "[]")).toThrow(/inventory/);
+        expect(local.sites).not.toContainEqual(
+          expect.objectContaining({
+            file: "apps/admin/client.ts",
+          }),
+        );
+        expect(() =>
+          verifyInventorySites(local.sites, { full: false }),
+        ).toThrow(/untyped Supabase/);
       },
     );
   });
@@ -250,8 +250,8 @@ describe("local Supabase inventory", () => {
             'import { db } from "../../packages/db"; db.open().from("people");',
           "apps/admin/unrelated.ts": factory,
         },
-        (root, files) => {
-          commitBase(root, files);
+        (root) => {
+          commitBase(root);
           writeFileSync(path.join(root, "packages/db/open.ts"), after);
 
           const local = repositoryInventory(root, true, {});
@@ -259,9 +259,8 @@ describe("local Supabase inventory", () => {
 
           expect(local.partial).toBe(true);
           expect(local.inspected).toBeLessThan(full.inspected);
-          expect(local.sites).toEqual(full.sites);
           expect(
-            full.sites.filter((site) => site.kind === "call"),
+            local.sites.filter((site) => site.kind === "call"),
           ).toMatchObject([
             { file: "apps/admin/client.ts", database },
             { file: "apps/admin/deferred.ts", database },
@@ -273,15 +272,15 @@ describe("local Supabase inventory", () => {
     },
   );
 
-  it("removes stale sites from unchanged importers when the last SDK import goes away", () => {
+  it("drops stale sites from unchanged importers when the last SDK import goes away", () => {
     inFixture(
       {
         "packages/db/open.ts": factory,
         "apps/admin/read.ts":
           'import { open } from "../../packages/db/open"; open();',
       },
-      (root, files) => {
-        commitBase(root, files);
+      (root) => {
+        commitBase(root);
         writeFileSync(
           path.join(root, "packages/db/open.ts"),
           "export const open = () => null;",
@@ -296,8 +295,8 @@ describe("local Supabase inventory", () => {
   });
 
   it("drops deleted files by falling back to a full scan", () => {
-    inFixture({ "scripts/db.ts": factory }, (root, files) => {
-      commitBase(root, files);
+    inFixture({ "scripts/db.ts": factory }, (root) => {
+      commitBase(root);
       git(root, ["rm", "scripts/db.ts"]);
 
       expect(repositoryInventory(root, true, {})).toMatchObject({
@@ -308,8 +307,8 @@ describe("local Supabase inventory", () => {
   });
 
   it("keeps CI and missing merge bases on the full scan", () => {
-    inFixture({}, (root, files) => {
-      commitBase(root, files);
+    inFixture({}, (root) => {
+      commitBase(root);
       expect(repositoryInventory(root, true, { CI: "1" }).partial).toBe(false);
       expect(
         repositoryInventory(root, true, { GITHUB_ACTIONS: "true" }).partial,
@@ -328,8 +327,8 @@ describe("local Supabase inventory", () => {
     "tests/global.d.ts",
     "scripts/verify/supabase-client-inventory.mts",
   ])("falls back to the full scan for %s", (file) => {
-    inFixture({}, (root, files) => {
-      commitBase(root, files);
+    inFixture({}, (root) => {
+      commitBase(root);
       const target = path.join(root, file);
 
       mkdirSync(path.dirname(target), { recursive: true });
@@ -337,6 +336,125 @@ describe("local Supabase inventory", () => {
       git(root, ["add", file]);
       expect(repositoryInventory(root, true, {}).partial).toBe(false);
     });
+  });
+
+  it("enforces all four stateless Supabase client contract invariants directly", () => {
+    const allowedSites = ALTERNATE_SCHEMA_ALLOWLIST.map((entry, index) => ({
+      ...entry,
+      scope: "test",
+      line: index + 1,
+      column: 1,
+      database: "other" as const,
+    }));
+
+    expect(() =>
+      verifyInventorySites(
+        [
+          {
+            file: "packages/api/src/ok.ts",
+            scope: "production",
+            line: 1,
+            column: 1,
+            kind: "factory",
+            name: "createClient",
+            database: "generated",
+            generic: "Database",
+          },
+          ...allowedSites,
+        ],
+        { full: true },
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      verifyInventorySites(
+        [
+          {
+            file: "packages/api/src/ok.ts",
+            scope: "production",
+            line: 1,
+            column: 1,
+            kind: "factory",
+            name: "createClient",
+            database: "generated",
+            generic: "Database",
+          },
+        ],
+        { full: true },
+      ),
+    ).toThrow(/stale ALTERNATE_SCHEMA_ALLOWLIST/);
+
+    expect(() =>
+      verifyInventorySites(
+        [
+          {
+            file: "packages/api/src/ok.ts",
+            scope: "production",
+            line: 1,
+            column: 1,
+            kind: "factory",
+            name: "createClient",
+            database: "generated",
+            generic: "Database",
+          },
+        ],
+        { full: false },
+      ),
+    ).not.toThrow();
+
+    expect(() =>
+      verifyInventorySites(
+        [
+          {
+            file: "packages/api/src/bad.ts",
+            scope: "production",
+            line: 10,
+            column: 2,
+            kind: "factory",
+            name: "createClient",
+            database: "other",
+            generic: "Custom",
+          },
+        ],
+        { full: false },
+      ),
+    ).toThrow(/non-generated production/);
+
+    expect(() =>
+      verifyInventorySites(
+        [
+          {
+            file: "tests/unit/bad.test.ts",
+            scope: "test",
+            line: 5,
+            column: 1,
+            kind: "factory",
+            name: "createClient",
+            database: "other",
+            generic: "RogueSchema",
+          },
+        ],
+        { full: false },
+      ),
+    ).toThrow(/unexpected alternate-schema/);
+
+    expect(() =>
+      verifyInventorySites(
+        [
+          {
+            file: "tests/unit/bad.test.ts",
+            scope: "test",
+            line: 8,
+            column: 1,
+            kind: "assertion",
+            name: "as Row[]",
+            database: "untyped",
+            reads: ["from"],
+          },
+        ],
+        { full: false },
+      ),
+    ).toThrow(/database read assertion is banned/);
   });
 });
 
@@ -621,23 +739,20 @@ describe("Supabase source inventory", () => {
     expect(after[1]?.reads).toEqual([
       "packages/db/read.ts:4 from(missionaries)",
     ]);
-    expect(() => checkInventory(after, JSON.stringify(before))).toThrow(
-      /inventory/,
-    );
-    expect(() => checkInventory(before, JSON.stringify(after))).toThrow(
-      /inventory/,
+    expect(() => verifyInventorySites(after, { full: false })).toThrow(
+      /database read assertion is banned/,
     );
   });
 
-  it("rejects both missing and stale entries while accepting an exact replay", () => {
-    const recorded = JSON.stringify(sites);
-    const withoutRows = sites.filter((site) => site.kind !== "assertion");
+  it("rejects both untyped clients and database read assertions on a fixture scan", () => {
+    const withoutAssertions = sites.filter((site) => site.kind !== "assertion");
 
-    expect(() => checkInventory(sites, recorded)).not.toThrow();
-    expect(() => checkInventory(withoutRows, recorded)).toThrow(/inventory/);
-    expect(() => checkInventory(sites, JSON.stringify(withoutRows))).toThrow(
-      /inventory/,
+    expect(() => verifyInventorySites(sites, { full: false })).toThrow(
+      /database read assertion is banned/,
     );
+    expect(() =>
+      verifyInventorySites(withoutAssertions, { full: false }),
+    ).toThrow(/untyped Supabase/);
   });
 
   it("tracks distinct Promise.all tuple slots and aggregate assertions without a slot", () => {

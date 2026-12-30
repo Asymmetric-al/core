@@ -1,18 +1,29 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { isDeepStrictEqual } from "node:util";
 
 import ts from "typescript";
 import { z } from "zod";
 
-import { formatSource } from "../lib/format-source.mts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { git, resolveQualityBase } from "../lib/quality-base.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
-const record = "tooling/quality/supabase-client-inventory.json";
+export const ALTERNATE_SCHEMA_ALLOWLIST = [
+  {
+    file: "tests/integration/api-contract/live-stack.ts",
+    kind: "factory",
+    name: "createClient",
+    generic: "ProbeCatalog",
+  },
+  {
+    file: "tests/unit/packages/api/file-route-fixture.ts",
+    kind: "factory",
+    name: "createServerClient",
+    generic: "ObservedDatabase",
+  },
+] as const;
 
 const siteSchema = z.strictObject({
   file: z.string(),
@@ -26,14 +37,9 @@ const siteSchema = z.strictObject({
   reads: z.array(z.string()).optional(),
 });
 
-type Site = z.infer<typeof siteSchema>;
+export type Site = z.infer<typeof siteSchema>;
 
 type Database = Site["database"];
-
-type Baseline = {
-  changed: Set<string>;
-  byFile: Map<string, Site[]>;
-};
 
 function scope(file: string) {
   if (/(?:^|\/)fixtures?\/|[-.]fixture\.[cm]?[jt]sx?$/.test(file)) {
@@ -851,12 +857,12 @@ function analyze(program: ts.Program, root: string) {
 export function scanInventory(
   root: string,
   files: string[],
-  baseline?: Baseline,
+  changed?: Set<string>,
 ) {
   const { program, selected } = programFor(
     root,
     files.map((file) => path.resolve(root, file).replaceAll("\\", "/")),
-    baseline?.changed,
+    changed,
   );
 
   const sites: Site[] = [];
@@ -864,11 +870,6 @@ export function scanInventory(
 
   for (const file of files) {
     const absolute = path.resolve(root, file).replaceAll("\\", "/");
-
-    if (baseline && !baseline.changed.has(absolute)) {
-      sites.push(...(baseline.byFile.get(file) ?? []));
-      continue;
-    }
 
     if (!selected.has(absolute)) {
       continue;
@@ -927,10 +928,81 @@ export function inventory(root: string, files: string[]): Site[] {
   return scanInventory(root, files).sites;
 }
 
-export function checkInventory(sites: Site[], recorded: string) {
-  if (!isDeepStrictEqual(sites, JSON.parse(recorded))) {
+function allowlistKey(entry: {
+  file: string;
+  kind: string;
+  name: string;
+  generic?: string | null;
+}) {
+  return `${entry.file}\0${entry.kind}\0${entry.name}\0${entry.generic ?? ""}`;
+}
+
+export function verifyInventorySites(
+  sites: Site[],
+  options: { full?: boolean } = {},
+) {
+  const full = options.full ?? true;
+  const violations: string[] = [];
+
+  const remainingAllowed = new Map<string, number>();
+
+  for (const entry of ALTERNATE_SCHEMA_ALLOWLIST) {
+    const key = allowlistKey(entry);
+    remainingAllowed.set(key, (remainingAllowed.get(key) ?? 0) + 1);
+  }
+
+  for (const raw of sites) {
+    const site = siteSchema.parse(raw);
+    const location = `${site.file}:${site.line}:${site.column}`;
+
+    if (site.kind === "assertion") {
+      violations.push(
+        `${location} database read assertion is banned (${site.name})`,
+      );
+      continue;
+    }
+
+    if (site.database === "untyped") {
+      violations.push(
+        `${location} untyped Supabase ${site.kind} (${site.name}); pass Database`,
+      );
+      continue;
+    }
+
+    if (site.scope === "production" && site.database !== "generated") {
+      violations.push(
+        `${location} non-generated production Supabase ${site.kind} (${site.name}, database=${site.database})`,
+      );
+      continue;
+    }
+
+    if (site.database === "other") {
+      const key = allowlistKey(site);
+      const left = remainingAllowed.get(key) ?? 0;
+
+      if (left > 0) {
+        remainingAllowed.set(key, left - 1);
+      } else {
+        violations.push(
+          `${location} unexpected alternate-schema Supabase ${site.kind} (${site.name}, generic=${site.generic ?? "none"})`,
+        );
+      }
+    }
+  }
+
+  if (full) {
+    for (const entry of ALTERNATE_SCHEMA_ALLOWLIST) {
+      if ((remainingAllowed.get(allowlistKey(entry)) ?? 0) > 0) {
+        violations.push(
+          `stale ALTERNATE_SCHEMA_ALLOWLIST entry: ${entry.file} ${entry.kind} ${entry.name}<${entry.generic}>`,
+        );
+      }
+    }
+  }
+
+  if (violations.length > 0) {
     throw new Error(
-      "Supabase inventory differs from source. Review the diff after running with --write (or --write --changed for a local refresh).",
+      `Supabase client contract failed (${violations.length} violation(s)):\n${violations.map((line) => `  - ${line}`).join("\n")}`,
     );
   }
 }
@@ -953,10 +1025,10 @@ function sharedInput(file: string) {
   );
 }
 
-function localBaseline(
+function localChangedFiles(
   root: string,
   tracked: Set<string>,
-): Baseline | undefined {
+): Set<string> | undefined {
   try {
     const base = z
       .string()
@@ -970,7 +1042,7 @@ function localBaseline(
         }),
       );
 
-    const paths = git(root, [
+    const diffPaths = git(root, [
       "diff",
       "--name-only",
       "--no-renames",
@@ -979,9 +1051,20 @@ function localBaseline(
       "--",
     ]).split("\0");
 
+    const untrackedPaths = git(root, [
+      "ls-files",
+      "--others",
+      "--exclude-standard",
+      "-z",
+    ]).split("\0");
+
     const changed = new Set<string>();
 
-    for (const file of paths) {
+    for (const file of [...diffPaths, ...untrackedPaths]) {
+      if (file === "") {
+        continue;
+      }
+
       if (sharedInput(file) || (sourceFile.test(file) && !tracked.has(file))) {
         return undefined;
       }
@@ -991,27 +1074,7 @@ function localBaseline(
       }
     }
 
-    const previous = z
-      .array(siteSchema)
-      .parse(JSON.parse(git(root, ["show", `${base}:${record}`])));
-
-    const byFile = new Map<string, Site[]>();
-
-    for (const site of previous) {
-      if (!tracked.has(site.file)) {
-        return undefined;
-      }
-
-      if (site.reads && site.reads.length > 0) {
-        changed.add(path.resolve(root, site.file).replaceAll("\\", "/"));
-      }
-
-      const group = byFile.get(site.file) ?? [];
-      group.push(site);
-      byFile.set(site.file, group);
-    }
-
-    return { changed, byFile };
+    return changed;
   } catch {
     return undefined;
   }
@@ -1024,22 +1087,33 @@ export function repositoryInventory(
 ) {
   const files = execFileSync(
     "git",
-    ["ls-files", "-c", "-z", "--", "packages", "apps", "scripts", "tests"],
+    [
+      "ls-files",
+      "-c",
+      "-o",
+      "--exclude-standard",
+      "-z",
+      "--",
+      "packages",
+      "apps",
+      "scripts",
+      "tests",
+    ],
     { cwd: root, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
     .filter((file) => sourceFile.test(file))
     .sort();
 
-  const baseline =
+  const changedFiles =
     changed && !env.CI && !env.GITHUB_ACTIONS
-      ? localBaseline(root, new Set(files))
+      ? localChangedFiles(root, new Set(files))
       : undefined;
 
   return {
-    ...scanInventory(root, files, baseline),
+    ...scanInventory(root, files, changedFiles),
     total: files.length,
-    partial: Boolean(baseline),
+    partial: Boolean(changedFiles),
   };
 }
 
@@ -1047,13 +1121,8 @@ if (invokedDirectly(import.meta.url)) {
   const mode = process.argv[2] ?? "--check";
   const changed = process.argv[3] === "--changed";
 
-  if (
-    !["--check", "--write"].includes(mode) ||
-    process.argv.length > (changed ? 4 : 3)
-  ) {
-    throw new Error(
-      "Expected --check or --write optionally followed by --changed",
-    );
+  if (mode !== "--check" || process.argv.length > (changed ? 4 : 3)) {
+    throw new Error("Expected --check optionally followed by --changed");
   }
 
   const { sites, inspected, total, partial } = repositoryInventory(
@@ -1065,23 +1134,14 @@ if (invokedDirectly(import.meta.url)) {
   if (changed) {
     console.log(
       partial
-        ? `Local inventory: inspected ${inspected} sources and reused merge-base entries. CI checks the whole tree.`
-        : "Changed-file inventory unavailable. Ran the full inventory.",
+        ? `Local client check: inspected ${inspected} source(s) affected by local changes. CI checks the whole tree.`
+        : "Changed-file client check unavailable. Ran the full check.",
     );
   }
 
-  const target = path.join(repo, record);
-
-  if (mode === "--write") {
-    writeFileSync(
-      target,
-      await formatSource(target, JSON.stringify(sites), "trusted"),
-    );
-  } else {
-    checkInventory(sites, readFileSync(target, "utf-8"));
-  }
+  verifyInventorySites(sites, { full: !partial });
 
   console.log(
-    `Supabase inventory: ${sites.length} entries across ${total} sources`,
+    `Supabase client check: ${sites.length} site(s) verified across ${partial ? inspected : total} source(s)`,
   );
 }
