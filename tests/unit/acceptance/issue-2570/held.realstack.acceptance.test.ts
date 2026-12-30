@@ -155,6 +155,24 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
       { holder: "tenant_guard", held: "DELETE, INSERT, SELECT" },
     ]);
 
+    const { rows: writable } = await db.query(
+      `select r.rolname as holder, string_agg(a.attname, ', ' order by a.attname) as columns
+         from pg_roles r cross join pg_attribute a
+        where r.rolname in ('anon', 'authenticated', 'service_role', 'tenant_guard')
+          and a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped
+          and has_column_privilege(r.rolname, a.attrelid, a.attnum, 'UPDATE')
+        group by 1`,
+      [HELD],
+    );
+
+    expect(writable).toEqual([
+      {
+        holder: "tenant_guard",
+        columns:
+          "review_changes, review_code, review_email_match, review_handed_out, review_household_rows, review_request_id, state",
+      },
+    ]);
+
     const { rows: naming } = await db.query(
       `select p.oid::regprocedure::text as name,
               has_function_privilege('anon', p.oid, 'execute')
@@ -165,14 +183,22 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
     expect(naming).toEqual(
       [
         "private.guard_imports_migration_import()",
+        "tenant_guard.bring_in_held_import_row(uuid,uuid,uuid,uuid,uuid,integer,jsonb,boolean)",
         "tenant_guard.delete_sweep_piece(uuid,text,uuid,integer)",
         "tenant_guard.expire_held_import_rows(uuid,uuid,integer)",
+        "tenant_guard.hold_held_review(uuid,uuid,bigint,boolean,boolean)",
+        "tenant_guard.import_with_open_review(uuid)",
         "tenant_guard.leave_out_held_import_row(uuid,uuid,uuid,uuid,uuid,integer,integer,uuid)",
         "tenant_guard.list_sweep_artifacts(uuid,text,uuid,integer,uuid)",
         "tenant_guard.read_held_import_rows(uuid,uuid,uuid,uuid,integer,integer,integer,integer)",
+        "tenant_guard.read_held_review_status(uuid,uuid,uuid,uuid,integer)",
+        "tenant_guard.read_held_review(uuid,uuid,bigint,boolean)",
         "tenant_guard.read_import_review_records(uuid,uuid,uuid,uuid,integer,text,text)",
         "tenant_guard.read_import_review_rows(uuid,uuid,uuid,uuid,integer,text,text,text,text,text,integer,integer)",
         "tenant_guard.record_import_plan_rows(uuid,uuid,bigint,jsonb)",
+        "tenant_guard.release_held_review(imports_migration_imports,uuid,text,integer)",
+        "tenant_guard.settle_held_review(uuid,uuid,bigint,jsonb,text)",
+        "tenant_guard.store_held_review(imports_migration_imports,imports_migration_held_rows,jsonb)",
         "tenant_guard.sweep_artifact_size(uuid,text,uuid)",
         "tenant_guard.sweep_sources()",
       ].map((name) => ({ name, people: false })),
