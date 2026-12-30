@@ -2584,6 +2584,28 @@ for (const width of [1280, 768, 390]) {
     await fromTop(page, `2566-steps-${width}`);
 
     await second.reload();
+    await step(second, "File").getByRole("button").click();
+    await pressRadio(
+      second,
+      second.getByRole("radio", { name: "Row 1", exact: true }),
+    );
+    await expect(saysSaved(second)).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText(
+        "The row of names or the separator was changed after this check.",
+      ),
+    ).toBeVisible();
+    await expect(button(page, "Finish the File step")).toBeVisible();
+    await expect(button(page, "Add 3 people")).toHaveCount(0);
+    await check(page);
+    await fromTop(page, `2566-reading-${width}`);
+    await press(page, button(page, "Go back to what was checked"));
+    await expect(button(page, "Add 3 people")).toBeVisible();
+    await expect(heading(page, "Review and import")).toBeFocused();
+    await expect(button(page, "Finish the File step")).toHaveCount(0);
+
+    await second.reload();
     await expect(button(second, "Add 3 people")).toBeVisible();
     const checks = askedFor("POST plan");
     await step(second, "Columns").getByRole("button").click();
