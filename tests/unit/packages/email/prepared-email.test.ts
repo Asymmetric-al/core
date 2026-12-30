@@ -432,6 +432,52 @@ describe("one counted call", () => {
     },
   );
 
+  it.each([
+    ["120", 120],
+    ["0", 0],
+    ["00045", 45],
+    ["999999999999999999999999999999", 82_800],
+    ["Wed, 21 Oct 2015 07:31:00 GMT", 60],
+  ] as const)(
+    "keeps a bounded Retry-After of %s for a permitted repeat",
+    async (header, seconds) => {
+      vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2015, 9, 21, 7, 30));
+      const response = refusal(500, "internal_server_error");
+      response.headers.set("retry-after", header);
+      requests.mockResolvedValueOnce(response);
+
+      await expect(send()).resolves.toMatchObject({
+        answer: "no_answer",
+        code: "provider_5xx",
+        retryAfterSeconds: seconds,
+      });
+      expect(requests).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["-2", "1.2", "4, 5", "4s", "1e4", "Mon, 31 Feb 2031 09:00:00 GMT"])(
+    "ignores the malformed retry delay %s",
+    async (header) => {
+      const response = refusal(409, "concurrent_idempotent_requests");
+      response.headers.set("Retry-After", header);
+      requests.mockResolvedValueOnce(response);
+
+      await expect(send()).resolves.not.toHaveProperty("retryAfterSeconds");
+    },
+  );
+
+  it("keeps the delay from the headers when the response body breaks", async () => {
+    const response = brokenOff(500);
+    response.headers.set("Retry-After", "360");
+    requests.mockResolvedValueOnce(response);
+
+    await expect(send()).resolves.toMatchObject({
+      answer: "no_answer",
+      code: "network_or_timeout",
+      retryAfterSeconds: 360,
+    });
+  });
+
   it("does not repeat a broken connection by itself", async () => {
     requests.mockRejectedValueOnce(new TypeError("fetch failed"));
 

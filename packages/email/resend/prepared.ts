@@ -100,6 +100,7 @@ interface UnacceptedAnswer {
   answer: "held_back" | "no_answer" | "refused" | "unclear";
   code: string;
   message: string | null;
+  retryAfterSeconds?: number;
 }
 
 export type PreparedSendAnswer =
@@ -240,6 +241,30 @@ function classify(
   return { answer: exact.answer, code: exact.code ?? name, message };
 }
 
+const MAX_RETRY_SECONDS = 23 * 60 * 60;
+
+function retryDelay(headers: Headers | undefined) {
+  const value = headers?.get("retry-after");
+
+  if (!value) {
+    return {};
+  }
+
+  if (/^\d+$/.test(value)) {
+    return { retryAfterSeconds: Math.min(Number(value), MAX_RETRY_SECONDS) };
+  }
+
+  const date = new Date(value);
+
+  if (!Number.isFinite(date.getTime()) || date.toUTCString() !== value) {
+    return {};
+  }
+
+  const seconds = Math.max(0, Math.ceil((date.getTime() - Date.now()) / 1000));
+
+  return { retryAfterSeconds: Math.min(seconds, MAX_RETRY_SECONDS) };
+}
+
 export async function sendPreparedEmail(
   apiKey: string,
   email: PreparedEmail,
@@ -260,7 +285,7 @@ export async function sendPreparedEmail(
     };
   }
 
-  let response: Response;
+  let response: Response | undefined;
   let text: string;
 
   try {
@@ -285,8 +310,13 @@ export async function sendPreparedEmail(
       answer: "no_answer",
       code: "network_or_timeout",
       message: extractResendErrorDetails(error).message,
+      ...retryDelay(response?.headers),
     };
   }
 
-  return classify(response, readBody(text));
+  const answer = classify(response, readBody(text));
+
+  return answer.answer === "no_answer"
+    ? { ...answer, ...retryDelay(response.headers) }
+    : answer;
 }
