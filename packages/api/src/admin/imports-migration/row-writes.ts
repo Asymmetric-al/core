@@ -6,6 +6,7 @@ import type {
   PeopleFieldKind,
   PersonAddition,
   PersonValue,
+  SharedAddress,
 } from "./import-owners";
 
 const OWN_PORT: ReadonlySet<PeopleFieldKind> = new Set([
@@ -65,6 +66,40 @@ export const partIdentity = {
 
 export const personIdentity = (importId: string, row: number) =>
   `import/${importId}/row/${row}`;
+
+export function sharedAddressOf(
+  importId: string,
+  address:
+    | {
+        keeps: boolean;
+        holder: {
+          row: number;
+          record_id: string | null;
+          source_id: string | null;
+        };
+      }
+    | null
+    | undefined,
+): SharedAddress | undefined {
+  if (!address) {
+    return undefined;
+  }
+
+  const {
+    holder: { row, record_id: recordId, source_id: sourceId },
+    keeps,
+  } = address;
+
+  return {
+    keeps,
+    holder: {
+      row,
+      identity: personIdentity(importId, row),
+      ...(sourceId && { sourceId }),
+      ...(recordId && { recordId }),
+    },
+  };
+}
 
 export const planIdentity = (
   importId: string,

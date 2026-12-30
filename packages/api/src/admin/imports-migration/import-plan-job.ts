@@ -37,7 +37,11 @@ import {
 } from "./import-files";
 import { createImportMatcher } from "./import-matcher";
 import type { ImportMatch, MatchOwners } from "./import-matcher";
-import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
+import {
+  ADDRESS_CLAIMS,
+  LIVE_IMPORT_OWNERS,
+  MATCH_REASONS,
+} from "./import-owners";
 import type {
   ImportOwners,
   MatchAnswer,
@@ -84,7 +88,10 @@ import type { SafeFacts, TelemetryPorts } from "./telemetry";
 export interface ImportPlanJobPorts {
   readonly owners?:
     | (MatchOwners &
-        Pick<ImportOwners, "custody" | "peopleFields" | "validate">)
+        Pick<
+          ImportOwners,
+          "addressClaims" | "custody" | "peopleFields" | "validate"
+        >)
     | undefined;
   readonly sources?: ImportSources;
   readonly match?: ImportMatch | undefined;
@@ -490,11 +497,58 @@ async function groupRows(
       : group;
   };
 
+  const evidence = new Map<number, readonly string[]>();
+
+  if (owners.addressClaims && namespace) {
+    const emails = new Set(
+      source.use.fields.filter((f) => f.kind === "email").map((f) => f.key),
+    );
+
+    const people = free.flatMap(({ staged }) =>
+      staged.source_id && staged.effects.some((e) => emails.has(e.field))
+        ? [{ row: staged.row, sourceId: staged.source_id }]
+        : [],
+    );
+
+    if (people.length > 0) {
+      const reply = z
+        .array(
+          z.object({ row: z.int(), claims: z.array(z.enum(ADDRESS_CLAIMS)) }),
+        )
+        .safeParse(
+          await owners.addressClaims({
+            ...question,
+            namespace: namespace.namespace,
+            people,
+          }),
+        );
+
+      if (!reply.success) {
+        throw new Error("unexpected_failure");
+      }
+
+      for (const answer of reply.data) {
+        if (
+          !people.some((p) => p.row === answer.row) ||
+          evidence.has(answer.row)
+        ) {
+          throw new Error("unexpected_failure");
+        }
+
+        evidence.set(
+          answer.row,
+          ADDRESS_CLAIMS.filter((c) => answer.claims.includes(c)),
+        );
+      }
+    }
+  }
+
   return found.map(({ staged, match }) => {
     const heldFor = held.has(staged.row) ? recordOf(match) : undefined;
 
     return {
       staged,
+      claims: evidence.get(staged.row),
       group:
         heldFor === undefined
           ? groupOf(staged, match)
@@ -849,6 +903,21 @@ export function createImportPlanJob({
 
             if (isOver(finished)) {
               return endedPart(finished, actingPerson);
+            }
+
+            if (finished.outcome === "linking") {
+              return { result: { rows }, hasNext: true };
+            }
+
+            if (finished.outcome === "too_many_rows_at_address") {
+              const stopped = await usable(
+                work,
+                await records.stop("address_in_too_many_rows"),
+              );
+
+              return isOver(stopped)
+                ? endedPart(stopped, actingPerson)
+                : NOTHING_LEFT;
             }
 
             reports.log("stage_changed", {

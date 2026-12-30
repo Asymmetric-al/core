@@ -219,6 +219,7 @@ function foundOutcome(
     : {
         row: ordinal,
         ...result,
+        ...(progress.now().shared && { leftOut: ["email"] }),
         reasonCode: known.every(isWhole)
           ? reasonOf(progress, result.matched)
           : "row_unfinished",

@@ -1853,6 +1853,26 @@ export function describeMatching(
           );
 
           const { id } = await review(s, content);
+          const request = { importId: id, planRevision: 1 };
+
+          const page = await s.queries.readRows(s.caller(), {
+            ...request,
+            group: "needs_decision",
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          await expect(
+            s.commands.decideHolder(s.caller(), {
+              ...request,
+              row: 3,
+              seenAddress: page.rows[0]?.sharedAddress?.seen ?? 0,
+              keepsAddress: true,
+              operationId: randomUUID(),
+            }),
+          ).resolves.toMatchObject({ outcome: "recorded" });
           await runImport(found, id);
 
           expect(bindingsIn(found)).toEqual([

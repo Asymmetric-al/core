@@ -106,11 +106,18 @@ const doneSchema = z.object({
   tenant_id: z.guid(),
 });
 
-const finishedSchema = z.object({
-  outcome: z.literal("finished"),
-  tenant_id: z.guid(),
-  row_count: count,
-});
+const finishedSchema = z.union([
+  z.object({ outcome: z.literal("linking"), tenant_id: z.guid() }),
+  z.object({
+    outcome: z.literal("too_many_rows_at_address"),
+    tenant_id: z.guid(),
+  }),
+  z.object({
+    outcome: z.literal("finished"),
+    tenant_id: z.guid(),
+    row_count: count,
+  }),
+]);
 
 const planAnswer = <Answer extends { readonly tenant_id: string }>(
   schema: z.ZodType<Answer>,
@@ -144,6 +151,7 @@ export interface FileRow {
 }
 
 export interface RecordedRow {
+  readonly claims?: readonly string[] | undefined;
   readonly staged: ChunkRow;
   readonly group: GroupedRow;
 }
@@ -175,7 +183,7 @@ function problemsOf(
   );
 }
 
-function storedRow({ staged, group }: RecordedRow): Json {
+function storedRow({ staged, group, claims }: RecordedRow): Json {
   const matched = "matched" in group ? group.matched : undefined;
   const record = "record" in group ? group.record : matched?.record;
   const refused = "refused" in group ? group.refused : undefined;
@@ -184,6 +192,7 @@ function storedRow({ staged, group }: RecordedRow): Json {
 
   return {
     row_number: staged.row,
+    ...((claims?.length ?? 0) > 0 && { address_claims: [...claims] }),
     planned: group.planned,
     reason_code: group.planned === "needs_decision" ? group.reason : null,
     record_id: record?.id ?? null,

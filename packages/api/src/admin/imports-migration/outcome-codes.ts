@@ -335,6 +335,12 @@ export const OUTCOMES = {
     reason: "Do these addresses come from a change-of-address service?",
     nextStep: "Answer this question in the Columns step.",
   },
+  address_in_too_many_rows: {
+    status: 422,
+    reason: "More than 500 rows have the same email address.",
+    nextStep:
+      "Remove it from those rows in your file, or ignore the Email column. Then check the rows again.",
+  },
   source_not_named: {
     status: 409,
     reason: "Which system do these IDs come from?",

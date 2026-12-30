@@ -147,6 +147,8 @@ export function matchesRequest(
       count === undefined ? withdrawn?.get(field) : replacing.has(field);
 
     if (
+      (did[index] === "shares_address" &&
+        (isReplacement || field !== "email")) ||
       isReplacement === undefined ||
       (isReplacement && named.has(field)) ||
       !mayAnswer(isReplacement, did[index])

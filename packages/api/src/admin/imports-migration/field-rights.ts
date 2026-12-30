@@ -9,6 +9,7 @@ import {
   readSights,
   reviewPages,
   seesMatch,
+  seesPeers,
 } from "./record-sight";
 import type {
   createReviewRecords,
@@ -344,6 +345,7 @@ export async function checkResume(
     for (const row of page.rows) {
       if (
         !seesMatch(row, page.sights) ||
+        !seesPeers(row, page.sights) ||
         isWriteWithheld(row, fits) ||
         row.match_options?.some((option) => !seesMatch(option, page.sights))
       ) {
@@ -438,7 +440,11 @@ export async function visibleWrites(
       }
 
       for (const row of page.rows) {
-        if (!seesMatch(row, page.sights) || isWriteWithheld(row, fits)) {
+        if (
+          !seesMatch(row, page.sights) ||
+          !seesPeers(row, page.sights) ||
+          isWriteWithheld(row, fits)
+        ) {
           hidden = true;
 
           if (purpose === "confirm" && proposesWrite(row)) {

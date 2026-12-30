@@ -262,10 +262,8 @@ export function ownerDoubles(
     const other = cameFrom.get(id);
 
     return (
-      person.binding !== undefined &&
-      other?.binding !== undefined &&
-      other.origin.importId === person.origin.importId &&
-      other.binding.sourceId !== person.binding.sourceId
+      person.sharedAddress !== undefined &&
+      other?.origin.importId === person.origin.importId
     );
   };
 
@@ -320,6 +318,28 @@ export function ownerDoubles(
       return { outcome: "refused", code: "restriction_not_saved" };
     }
 
+    const shared = person.sharedAddress;
+
+    if (shared) {
+      const { holder } = shared;
+
+      const rightHolder = (id: string) =>
+        id === holder.recordId ||
+        id === people.get(`${actingPerson.tenantId}/${holder.identity}`) ||
+        (holder.sourceId !== undefined &&
+          cameFrom.get(id)?.binding?.sourceId === holder.sourceId &&
+          isAnotherRow(person, id));
+
+      if (
+        (answers.holdersNow?.(person) ?? []).some((id) => !rightHolder(id)) ||
+        shared.keeps !==
+          (holder.identity === identity ||
+            (binding !== undefined && holder.sourceId === binding.sourceId))
+      ) {
+        return CHANGED;
+      }
+    }
+
     const holders = (answers.holdersNow?.(person) ?? []).filter(
       (id) => !isAnotherRow(person, id),
     );
@@ -345,7 +365,7 @@ export function ownerDoubles(
     cameFrom.set(personId, person);
     crm.add(personId, person);
 
-    if (holders.length > 0) {
+    if (holders.length > 0 || shared?.keeps === false) {
       addedWithout.set(personId, ["email"]);
     }
 

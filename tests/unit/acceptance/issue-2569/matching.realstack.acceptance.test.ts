@@ -25,6 +25,7 @@ import {
   checkRows,
   readImport,
   stage,
+  saved,
   startCheck,
   target,
   toColumns,
@@ -41,6 +42,7 @@ import {
 import type { RealWorld } from "../issue-2557/real-world";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { describeSameFile } from "./same-file-scenarios";
 import { describeMatching } from "./matching-scenarios";
 import { boundSources, COLUMNS, directory, FIELDS, fileOf } from "./people";
 
@@ -99,6 +101,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
   });
 
   describeMatching("the shared scenarios", makeWorld);
+  describeSameFile("same file", makeWorld);
 
   const started = async () => {
     const world = await makeWorld();
@@ -424,13 +427,268 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
       {
         data: expect.objectContaining({
           rows: [
-            { row: 2, source_id: "D-1", separate_from: null, chosen: false },
-            { row: 3, source_id: "D-2", separate_from: [other], chosen: false },
+            {
+              row: 2,
+              source_id: "D-1",
+              separate_from: null,
+              chosen: false,
+              address: null,
+              repeats: null,
+            },
+            {
+              row: 3,
+              source_id: "D-2",
+              separate_from: [other],
+              chosen: false,
+              address: null,
+              repeats: null,
+            },
           ],
         }) as unknown,
       },
       expect.objectContaining({ code: "55000" }),
     ]);
+  });
+
+  it.each([true, false])(
+    "limits 501 matched rows only when writing Email is %s",
+    async (email) => {
+      const { s } = await started();
+      const { id } = await toReview(s, FILE, 1, COLUMNS, SOURCE);
+      await db.query("begin");
+
+      try {
+        await db.query(
+          `insert into ${STAGED} (tenant_id,environment,import_id,plan_revision,row_number,position,planned,content,content_key,retention_class,record_id,record_revision,matched_by,match_planned,changes,address_key)
+        select tenant_id,environment,import_id,plan_revision,n,n,'fill_in',jsonb_set(content,'{ordinal}',to_jsonb(n)),content_key,retention_class,gen_random_uuid(),'r','source_id','fill_in',$2::jsonb,private.import_address_key('x@e.org')
+        from ${STAGED} cross join generate_series(4,504) n where import_id=$1 and row_number=2`,
+          [
+            id,
+            JSON.stringify([
+              {
+                field: email ? "email" : "last_name",
+                kept: false,
+                result: email ? "x@e.org" : "Reyes",
+              },
+            ]),
+          ],
+        );
+
+        const link = async () =>
+          await db.query(
+            `select tenant_guard.link_address_slice(tenant_id,environment,id,plan_revision,null,'0','g',revision,gen_random_uuid()) as fits from ${IMPORTS} where id=$1`,
+            [id],
+          );
+
+        await expect(link()).resolves.toMatchObject({
+          rows: [{ fits: !email }],
+        });
+      } finally {
+        await db.query("rollback");
+      }
+    },
+  );
+
+  const sameAddress = fileOf(
+    "Ana,Lee,x@e.org,1",
+    "Ben,Lee,x@e.org,2",
+    "Cam,Yu,y@e.org,3",
+  );
+
+  it("binds a holder to the assigned person, plan, set and operation and refuses rollback", async () => {
+    const { s, world } = await started();
+    const { id, revision } = await toReview(s, sameAddress, 1, COLUMNS, SOURCE);
+
+    const pick = async (
+      tenant: string,
+      operation = randomUUID(),
+      row = 2,
+      plan = 1,
+    ) => {
+      const { assignmentId, userId } = world.assignmentOf(tenant);
+
+      return await asService(db, "decide_import_address_holder", {
+        p_membership_id: assignmentId,
+        p_actor_user_id: userId,
+        p_operation_id: operation,
+        p_import_id: id,
+        p_plan_revision: plan,
+        p_row_number: row,
+        p_seen_revision: revision,
+      });
+    };
+
+    await expect(pick(world.B)).resolves.toMatchObject({
+      data: { outcome: "not_found" },
+    });
+    await expect(pick(world.A, randomUUID(), 4)).resolves.toMatchObject({
+      data: { outcome: "changed_elsewhere" },
+    });
+    await expect(pick(world.A, randomUUID(), 2, 9)).resolves.toMatchObject({
+      data: { outcome: "changed_elsewhere" },
+    });
+    const operation = randomUUID();
+    await expect(pick(world.A, operation)).resolves.toMatchObject({
+      data: { outcome: "recorded" },
+    });
+    await expect(pick(world.A, operation)).resolves.toMatchObject({
+      data: { outcome: "existing" },
+    });
+    await expect(pick(world.A, operation, 3)).resolves.toMatchObject({
+      code: "22023",
+    });
+
+    const down = readFileSync(
+      "supabase/migrations/rollback_20270357469970_al2569_same_file.sql",
+      "utf-8",
+    );
+
+    await expect(
+      refusedWith(
+        async () =>
+          await db.query(
+            down.slice(down.indexOf("LOCK TABLE"), down.indexOf("END $$;") + 7),
+          ),
+      ),
+    ).resolves.toBe("55000");
+    await world.endAssignment(world.A);
+    await expect(pick(world.A)).resolves.toMatchObject({ code: "42501" });
+  });
+
+  it("links 2100 rows in two slices and tolerates repeating the first step", async () => {
+    const { s, world } = await started();
+
+    const content = fileOf(
+      ...Array.from(
+        { length: 2100 },
+        (_, i) => `Name${i},Li,team${Math.floor(i / 2)}@e.org,${i + 1}`,
+      ),
+    );
+
+    const mapped = await toColumns(s, content, 1);
+
+    const confirmed = saved(
+      await s.commands.confirmColumns(s.caller(), {
+        ...target(mapped),
+        columns: COLUMNS,
+        source: SOURCE,
+      }),
+    );
+
+    const { id } = await startCheck(s, target(confirmed));
+    const answers: string[] = [];
+
+    const checks: boolean[] = [];
+
+    const snapshot = async (): Promise<unknown[]> =>
+      (
+        await db.query(
+          `select row_number,address_role,address_revision,relation,related_row from ${STAGED} where import_id=$1 and address_role is not null order by row_number`,
+          [id],
+        )
+      ).rows;
+
+    await drain(
+      {
+        ...world.work,
+        rpc: async (name, args) => {
+          const answer = await world.work.rpc(name, args);
+
+          if (name === "finish_import_plan" && "data" in answer) {
+            const { outcome } = z
+              .object({ outcome: z.string() })
+              .parse(answer.data);
+
+            answers.push(outcome);
+
+            if (outcome === "linking") {
+              const before = await snapshot();
+              checks.push(
+                before.length > 0,
+                before.length < 2100,
+                isDeepStrictEqual(await world.work.rpc(name, args), answer),
+                isDeepStrictEqual(await snapshot(), before),
+              );
+            }
+          }
+
+          return answer;
+        },
+      },
+      s.planJob,
+      s.planBox,
+    );
+    expect(answers).toEqual(["linking", "finished"]);
+    expect(checks).toEqual([true, true, true, true]);
+    await expect(snapshot()).resolves.toHaveLength(2100);
+    const { assignmentId, userId } = world.assignmentOf(world.A);
+
+    const counts = async (group: string) =>
+      await asService(db, "read_import_review_records", {
+        p_membership_id: assignmentId,
+        p_actor_user_id: userId,
+        p_import_id: id,
+        p_plan_revision: 1,
+        p_group: group,
+        p_outcome: null,
+      });
+
+    const stored = await counts("needs_decision");
+    expect(stored).toMatchObject({
+      data: { records: [{ rows: 2100, address_open: true, related: false }] },
+    });
+    await db.query(
+      "delete from public.imports_migration_review_counts where import_id=$1",
+      [id],
+    );
+    await expect(counts("needs_decision")).resolves.toEqual(stored);
+  }, 90_000);
+
+  it("keeps the first ten comparisons fixed when a row needs its own decision", async () => {
+    const { s } = await started();
+    const id = randomUUID();
+    s.answers.find = ({ row }) =>
+      row === 4
+        ? {
+            found: "one_person",
+            record: { id, revision: "r1", firstName: "differs" },
+          }
+        : { found: "nobody" };
+
+    const { id: importId } = await toReview(
+      s,
+      fileOf(
+        ...["A", "A", "B", "C", "D", "E", "F", "G", "H", "I", "Z", "Z"].map(
+          (letter) => `Ana ${letter},Reyes,x@e.org,`,
+        ),
+      ),
+      1,
+      COLUMNS,
+      SOURCE,
+    );
+
+    const rows = async () =>
+      await db.query(
+        `select row_number,relation,related_row from ${STAGED} where import_id=$1 order by row_number`,
+        [importId],
+      );
+
+    const before = await rows();
+    expect(before.rows.at(-1)).toEqual({
+      row_number: 13,
+      relation: null,
+      related_row: null,
+    });
+    expect(before.rows[1]).toMatchObject({
+      row_number: 3,
+      relation: "same_person",
+      related_row: 2,
+    });
+    await db.query(
+      `select tenant_guard.link_address_slice(tenant_id,environment,id,plan_revision,null,'0','g',revision,gen_random_uuid()) from ${IMPORTS} where id=$1`,
+      [importId],
+    );
+    expect((await rows()).rows).toEqual(before.rows);
   });
 
   const undoReview = async () => {

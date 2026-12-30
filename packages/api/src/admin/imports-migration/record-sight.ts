@@ -15,14 +15,22 @@ import type { Refused } from "./source-binding-ports";
 
 export type Sights = ReadonlyMap<string, RecordSight>;
 
+type Peers = Pick<ReviewRow, "set_records" | "address">;
+
+const peersOf = ({ set_records: records, address }: Peers) => [
+  ...(records ?? []),
+  ...(address?.records ?? []),
+];
+
 export async function readSights(
   owners: Pick<ImportOwners, "sightOf"> | undefined,
   viewer: AccessSubject,
-  rows: readonly Pick<ReviewRow, "record_id" | "match_options">[],
+  rows: readonly (Pick<ReviewRow, "record_id" | "match_options"> & Peers)[],
 ): Promise<Sights> {
   const ids = [
     ...new Set(
-      rows.flatMap(({ record_id: id, match_options: options }) => [
+      rows.flatMap(({ record_id: id, match_options: options, ...peers }) => [
+        ...peersOf(peers),
         ...(id === null ? [] : [id]),
         ...(options ?? []).map((option) => option.record_id),
       ]),
@@ -121,15 +129,20 @@ export async function readDuplicateSights(
   );
 }
 
+export const seesPeers = (row: Peers, sights: Sights) =>
+  peersOf(row).every((id) => sights.get(id)?.sight === "seen");
+
 export const isListed = (
-  row: Pick<ReviewRow, "reason_code" | "record_id" | "excluded"> & {
-    readonly group?: ReviewRow["group"] | undefined;
-    readonly expired?: boolean | undefined;
-    readonly left_out_in_review?: boolean | undefined;
-  },
+  row: Pick<ReviewRow, "reason_code" | "record_id" | "excluded"> &
+    Peers & {
+      readonly group?: ReviewRow["group"] | undefined;
+      readonly expired?: boolean | undefined;
+      readonly left_out_in_review?: boolean | undefined;
+    },
   sights: Sights,
 ): boolean =>
   seesMatch(row, sights) &&
+  seesPeers(row, sights) &&
   (row.group !== "left_out" ||
     row.reason_code !== null ||
     row.excluded === true ||

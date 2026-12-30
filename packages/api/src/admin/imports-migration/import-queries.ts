@@ -103,6 +103,7 @@ import {
   choiceNotPossible,
   columnName,
   CORRECT_FOR_CHOICE,
+  cameFromRow,
   EMAIL_LEFT_OUT_WORDS,
   ENCODING_WORDS,
   END_WORDS,
@@ -134,6 +135,11 @@ import {
   permissionLost,
   problemWords,
   REASON_WORDS,
+  SHARED_ADDRESS_WORDS,
+  relatedWords,
+  relatedCount,
+  sharingWords,
+  householdWords,
   REFUSAL_WORDS,
   REPLACE_WORDS,
   restrictionsNotSaved,
@@ -203,7 +209,7 @@ const outcomesSchema = problemsSchema.extend({
 const rowsSchema = problemsSchema.extend({
   planRevision: z.int32().positive(),
   group: z.enum(REVIEW_GROUPS),
-  reason: z.enum(MATCH_REASONS).optional(),
+  reason: z.enum([...MATCH_REASONS, "same_address", "related"]).optional(),
   problem: z.enum(PROBLEM_CODES).optional(),
   search: z
     .string()
@@ -582,6 +588,14 @@ export interface ProblemView {
 type Offered = Omit<MadeDecision, "id">;
 
 export interface RowView {
+  readonly sharedAddress?: ReturnType<typeof sharedAddressView>;
+  readonly related?: {
+    group?: ReviewGroup;
+    row: number;
+    relation: string;
+    summary: string;
+    household?: string;
+  };
   readonly row: number;
   readonly group: ReviewGroup;
   readonly excluded?: boolean;
@@ -663,6 +677,7 @@ interface ReasonView {
 }
 
 export interface RowsView {
+  readonly related?: { label: string; action: string };
   readonly seesCells: boolean;
   readonly outcome: "found";
   readonly rows: readonly RowView[];
@@ -1119,54 +1134,79 @@ function reasonsOf(
   records: readonly ReviewRecord[],
   mayDecide: boolean,
 ): readonly ReasonView[] {
-  return MATCH_REASONS.flatMap((code) => {
-    const found = records.filter(({ reason_code: reason }) => reason === code);
+  const open = records
+    .filter((r) => r.address_open)
+    .reduce((total, r) => total + r.rows, 0);
 
-    const count = (counted: readonly ReviewRecord[]) =>
-      counted.reduce((sum, { rows }) => sum + rows, 0);
-
-    const alsoAddress = isOtherReason(code)
-      ? count(found.filter((record) => record.address_from_service))
-      : 0;
-
-    return found.length === 0
+  const shared: ReasonView[] =
+    open === 0
       ? []
       : [
           {
-            code,
-            ...REASON_WORDS[code],
-            ...(mayDecide &&
-              found.some(
-                (record) =>
-                  leavesEmailOut(record) &&
-                  groupChoices(record).includes("add_as_new"),
-              ) && {
-                nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
-              }),
-            rows: count(found),
-            address:
-              alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
-            choices: mayDecide
-              ? ROW_CHOICES.map((choice) => ({
-                  ...offered(choice),
-                  rows: count(
-                    found.filter((record) =>
-                      groupChoices(record).includes(choice),
-                    ),
-                  ),
-                }))
-              : undefined,
+            code: "same_address",
+            happened: SHARED_ADDRESS_WORDS.happened,
+            nextStep: SHARED_ADDRESS_WORDS.nextStep,
+            rows: open,
+            address: undefined,
+            choices: undefined,
           },
         ];
-  });
+
+  return [
+    ...shared,
+    ...MATCH_REASONS.flatMap((code): ReasonView[] => {
+      const found = records.filter(
+        ({ reason_code: reason, address_open: waiting }) =>
+          !waiting && reason === code,
+      );
+
+      const count = (counted: readonly ReviewRecord[]) =>
+        counted.reduce((sum, { rows }) => sum + rows, 0);
+
+      const alsoAddress = isOtherReason(code)
+        ? count(found.filter((record) => record.address_from_service))
+        : 0;
+
+      return found.length === 0
+        ? []
+        : [
+            {
+              code,
+              ...REASON_WORDS[code],
+              ...(mayDecide &&
+                found.some(
+                  (record) =>
+                    leavesEmailOut(record) &&
+                    groupChoices(record).includes("add_as_new"),
+                ) && {
+                  nextStep: stepWithoutEmail(REASON_WORDS[code].nextStep),
+                }),
+              rows: count(found),
+              address:
+                alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
+              choices: mayDecide
+                ? ROW_CHOICES.map((choice) => ({
+                    ...offered(choice),
+                    rows: count(
+                      found.filter((record) =>
+                        groupChoices(record).includes(choice),
+                      ),
+                    ),
+                  }))
+                : undefined,
+            },
+          ];
+    }),
+  ];
 }
 
 const isFoundByHidden = (
-  { found_in: foundIn }: ReviewRow,
+  { found_in: foundIn, row }: ReviewRow,
   search: string | undefined,
   hidden: ReadonlySet<number>,
 ) =>
   search !== undefined &&
+  search !== `#${row}` &&
   hidden.size > 0 &&
   (foundIn ?? []).every((column) => hidden.has(column));
 
@@ -1184,6 +1224,64 @@ const rowNotice = (
 
   return group === "held" ? HELD_ROW_WORDS : notice;
 };
+
+function sharedAddressView(
+  {
+    role,
+    basis,
+    seen,
+    rows,
+    first_rows: firstRows,
+    first_groups: firstGroups,
+    holder_row: holderRow,
+    yours,
+  }: NonNullable<ReviewRow["address"]>,
+  row: number,
+  mayDecide: boolean,
+  locked: boolean,
+) {
+  const words = SHARED_ADDRESS_WORDS;
+  const canChoose = mayDecide && !locked;
+
+  return {
+    role,
+    seen,
+    firstRows,
+    ...(firstGroups && { firstGroups }),
+    holderRow,
+    yours: yours === true,
+    summary: locked
+      ? words.hidden
+      : sharingWords(row, role, firstRows, rows, holderRow),
+    ...(canChoose &&
+      role === "open" && { action: words.choose, explain: words.explain }),
+    ...(canChoose &&
+      role === "shares" &&
+      basis === "chosen" && { action: words.change }),
+    ...(!locked &&
+      role === "holds" &&
+      basis &&
+      basis !== "chosen" && { evidence: words[basis] }),
+  };
+}
+
+function relatedNumber(
+  related: NonNullable<ReviewRow["related"]>,
+  fields: KnownFields,
+  locked?: ReadonlySet<string>,
+) {
+  const blocked = (kind: string) =>
+    [...fields.values()].some((f) => f.kind === kind && locked?.has(f.key));
+
+  const [first] = [
+    blocked("source_id") ? null : related.source_row,
+    blocked("email") ? null : related.email_row,
+  ]
+    .filter((n): n is number => typeof n === "number")
+    .sort((a, b) => a - b);
+
+  return first ?? related.row;
+}
 
 function rowView(
   row: ReviewRow,
@@ -1294,10 +1392,38 @@ function rowView(
   };
 
   const notice = noticeFor(decision);
+  const other = row.related && relatedNumber(row.related, fields, locked);
 
   return {
     row: row.row,
     group: row.group,
+    ...(row.address && {
+      sharedAddress: sharedAddressView(
+        row.address,
+        row.row,
+        mayDecide,
+        [...fields.values()].some(
+          (f) => f.kind === "email" && locked.has(f.key),
+        ),
+      ),
+    }),
+    ...(row.related &&
+      other !== undefined && {
+        related: {
+          row: other,
+          ...(other === row.related.row &&
+            row.related.group && { group: row.related.group }),
+          relation: row.related.relation,
+          summary:
+            other === row.related.row
+              ? relatedWords(other, row.related.relation)
+              : relatedWords(other, "repeat"),
+          ...(other === row.related.row &&
+            row.related.same_household && {
+              household: householdWords(row.related.row),
+            }),
+        },
+      }),
     ...(mayDecide && row.excluded && { excluded: true }),
     ...(mayDecide &&
       row.group === "needs_fixing" &&
@@ -1426,7 +1552,13 @@ function outcomeRow(
   const reason = code === null ? null : reasonWords(code, outcome);
 
   const notes = [
-    ...(leavesEmailOut(row) ? [EMAIL_LEFT_OUT_WORDS.inResults] : []),
+    ...(leavesEmailOut(row)
+      ? [
+          row.address?.role === "shares" && row.address.basis !== "in_asym"
+            ? EMAIL_LEFT_OUT_WORDS.shared
+            : EMAIL_LEFT_OUT_WORDS.inResults,
+        ]
+      : []),
     ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
     ...(seesCells && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
@@ -1435,6 +1567,14 @@ function outcomeRow(
   ];
 
   if (outcome === "not_added" || outcome === "not_filled_in") {
+    if (code === "same_person_in_file" && row.related) {
+      return {
+        row: row.row,
+        happened: cameFromRow(relatedNumber(row.related, fields)),
+        notes,
+      };
+    }
+
     return { row: row.row, ...(reason ?? NOT_WRITTEN_WORDS), notes };
   }
 
@@ -2024,10 +2164,7 @@ export function createImportQueries({
     const readSight = async () =>
       await (sight ??= readGroupSight(review, owners, subject, wanted));
 
-    const reasoned =
-      group === "needs_decision" && isWhole && afterRow === 0
-        ? await readSight()
-        : undefined;
+    const reasoned = isWhole && afterRow === 0 ? await readSight() : undefined;
 
     if (reasoned?.outcome === "refused") {
       return reasoned;
@@ -2085,7 +2222,10 @@ export function createImportQueries({
       outcome: "found",
       confirmed,
       listed,
-      reasoned: reasoned?.visible,
+      reasoned: group === "needs_decision" ? reasoned?.visible : undefined,
+      related:
+        reasoned?.visible.reduce((n, r) => n + (r.related ? r.rows : 0), 0) ??
+        0,
       nextAfterRow: isFull ? listed.at(-1)?.row.row : undefined,
       notOpen:
         notListed === 0
@@ -2815,7 +2955,20 @@ export function createImportQueries({
           : (await lockedAmong(owners, subject, fields)).map(({ key }) => key),
       );
 
-      const hiddenOnes = hiddenColumns(mapping?.columns ?? [], fields, locked);
+      const hiddenOnes = new Set(
+        hiddenColumns(mapping?.columns ?? [], fields, locked),
+      );
+
+      for (const { column, field } of mapping?.columns ?? []) {
+        if (
+          field &&
+          locked.has(field) &&
+          fields.some((f) => f.key === field && f.kind === "email")
+        ) {
+          hiddenOnes.add(column);
+        }
+      }
+
       const found = await readListed(caller, request.data, hiddenOnes);
 
       if (found.outcome === "refused") {
@@ -2859,6 +3012,12 @@ export function createImportQueries({
         ),
         nextAfterRow: found.nextAfterRow,
         notOpen: found.notOpen,
+        ...(found.related > 0 && {
+          related: {
+            label: relatedCount(found.related),
+            action: SHARED_ADDRESS_WORDS.related,
+          },
+        }),
         reasons: found.reasoned && reasonsOf(found.reasoned, mayDecide),
       };
     },
