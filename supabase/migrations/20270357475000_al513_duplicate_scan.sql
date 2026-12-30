@@ -93,7 +93,8 @@ REVOKE ALL ON FUNCTION public.crm_duplicate_scans_due(integer) FROM PUBLIC, anon
 GRANT EXECUTE ON FUNCTION public.crm_duplicate_scans_due(integer) TO service_role;
 
 -- tenant_guard already holds SELECT on public.org_profiles (tenant_id, id, legal_name)
--- from 20270357472110_al570_organization_commands.sql.
+-- from 20270357472110_al570_organization_commands.sql, and EXECUTE on
+-- private.crm_folded_text(text) from 20270357366663_al2560_columns_step.sql.
 GRANT SELECT (tenant_id, merged_donor_id, surviving_donor_id) ON public.donor_merge_redirects TO tenant_guard;
 GRANT SELECT (tenant_id, existing_donor_id, incoming_donor_id, status, confidence),
       INSERT (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
@@ -104,7 +105,6 @@ CREATE POLICY tenant_guard_isolation ON public.donor_merge_redirects FOR ALL TO 
 CREATE POLICY tenant_guard_isolation ON public.donor_merge_candidates FOR ALL TO tenant_guard
   USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
-GRANT EXECUTE ON FUNCTION private.crm_folded_text(text) TO tenant_guard;
 
 -- The address lock held by create_person covers this snapshot. Later changes
 -- to the holder cannot change who was reviewed when the marker was written.

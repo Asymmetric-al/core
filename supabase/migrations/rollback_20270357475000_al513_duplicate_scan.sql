@@ -40,5 +40,4 @@ REVOKE SELECT (tenant_id, merged_donor_id, surviving_donor_id) ON public.donor_m
 REVOKE SELECT (tenant_id, existing_donor_id, incoming_donor_id, status, confidence),
        INSERT (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
   ON public.donor_merge_candidates FROM tenant_guard;
-REVOKE EXECUTE ON FUNCTION private.crm_folded_text(text) FROM tenant_guard;
 COMMIT;
