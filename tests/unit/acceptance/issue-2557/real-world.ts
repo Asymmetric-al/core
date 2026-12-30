@@ -15,6 +15,7 @@ import {
   giveImportRights,
   removeImportRights,
 } from "../issue-2543/import-rights";
+import { needSchema } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
@@ -557,6 +558,19 @@ export async function realWorld(
           commits ? work.rpc(name, args) : asServiceWithin(db, name, args),
         ),
     },
+    needsOf: async (importId) => {
+      const { rows } = await onConnection(() =>
+        db.query(
+          "select n.item ->> 'key' as key from public.imports_migration_imports i, jsonb_array_elements(i.acting_needs) n (item) where i.id = $1",
+          [importId],
+        ),
+      );
+
+      return needSchema
+        .array()
+        .parse(rows)
+        .map(({ key }) => key);
+    },
     outcomes: async (importId) => {
       const { rows } = await db.query(
         `select row_number, outcome, reason_code, added_record_id, left_out_fields
@@ -658,6 +672,15 @@ export async function realWorld(
 
       await withoutTriggers(db, [uploads], async () => {
         await db.query(`delete from ${uploads} where import_id = $1`, [
+          importId,
+        ]);
+      });
+    },
+    loseRows: async (importId) => {
+      const staged = "public.imports_migration_staged_rows";
+
+      await withoutTriggers(db, [staged], async () => {
+        await db.query(`delete from ${staged} where import_id = $1`, [
           importId,
         ]);
       });

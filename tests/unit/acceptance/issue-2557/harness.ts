@@ -35,6 +35,7 @@ import { createImportPlanJob } from "../../../../packages/api/src/admin/imports-
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { Saved } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { ImportSources } from "../../../../packages/api/src/admin/imports-migration/import-sources";
+import { createDataToolsAccess } from "../../../../packages/api/src/admin/imports-migration/data-tools-access";
 import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import type {
   OwnerPorts,
@@ -144,6 +145,7 @@ export interface World extends SwitchWorld {
   readonly activity: (importId: string) => Promise<readonly StoredActivity[]>;
   readonly work: WorkflowWorld;
   readonly receiving: (part: FilePart) => Promise<boolean>;
+  readonly needsOf: (importId: string) => Promise<readonly DataToolsKey[]>;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
   readonly personOf: (tenantId: string) => string;
   readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
@@ -161,6 +163,7 @@ export interface World extends SwitchWorld {
   readonly finishAt: (importId: string, moment: Date) => Promise<void>;
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
   readonly loseUpload: (importId: string) => Promise<void>;
+  readonly loseRows: (importId: string) => Promise<void>;
   readonly duplicates: (
     importId: string,
   ) => Promise<readonly StoredDuplicate[]>;
@@ -296,6 +299,10 @@ export function ownerDoubles(
 
     if (before !== undefined) {
       return erased.has(before) ? CHANGED : addedAs(before);
+    }
+
+    if ((await crm.hooks.mayWrite?.(person)) === false) {
+      return { outcome: "authority_lost" };
     }
 
     if (
@@ -542,6 +549,16 @@ export function stage(
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
   const doubles = ownerDoubles(bound?.owners, storeOrigin, world.receiving);
   const { A } = world;
+  const rights = createDataToolsAccess({ ...module12.ports });
+
+  doubles.crm.hooks.mayWrite = async ({ actingPerson, origin }) => {
+    const { allowed } = await rights.decideNeeds(
+      actingPerson,
+      await world.needsOf(origin.importId),
+    );
+
+    return allowed;
+  };
 
   const subjectOf = (tenantId: string) => ({
     tenantId: identifier(tenantId),

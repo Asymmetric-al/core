@@ -138,6 +138,7 @@ export function matchesRequest(
   }
 
   const replacing = new Set(replacements.map(({ field }) => field));
+  const named = new Set<string>();
 
   for (const [index, field] of fieldKeys.entries()) {
     const count = due.get(field);
@@ -145,9 +146,15 @@ export function matchesRequest(
     const isReplacement =
       count === undefined ? withdrawn?.get(field) : replacing.has(field);
 
-    if (isReplacement === undefined || !mayAnswer(isReplacement, did[index])) {
+    if (
+      isReplacement === undefined ||
+      (isReplacement && named.has(field)) ||
+      !mayAnswer(isReplacement, did[index])
+    ) {
       return false;
     }
+
+    named.add(field);
 
     if (count !== undefined && count > 1) {
       due.set(field, count - 1);
@@ -170,7 +177,9 @@ export function receiptFits(
 
   return fieldKeys
     ? matchesRequest(reviewed, fieldKeys, did, reviewed.withdrawn)
-    : reviewed.replacements.length === 0 && !did.includes("replaced");
+    : reviewed.replacements.length === 0 &&
+        ![...reviewed.withdrawn.values()].includes(true) &&
+        !did.includes("replaced");
 }
 
 export async function writtenAmong(

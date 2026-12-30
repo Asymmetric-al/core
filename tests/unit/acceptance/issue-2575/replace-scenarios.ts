@@ -6,11 +6,31 @@ import {
   IMPORT_WORDS,
   WAITING_WORDS,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
-import { pressConfirm, readImport, target } from "../issue-2557/harness";
+import {
+  checkRows,
+  confirmHeader,
+  pressConfirm,
+  readImport,
+  saved,
+  target,
+  upload,
+} from "../issue-2557/harness";
 import type { World } from "../issue-2557/harness";
 import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
+import {
+  nameSheetRow,
+  readSheet,
+  rowsOf,
+  uploadWorkbook,
+} from "../issue-2564/harness";
 import { idOf } from "../issue-2568/known-people";
-import { REPLACE, replaceStage, WITHOUT_REPLACE } from "./replace-stage";
+import {
+  columnsOf,
+  fileOf,
+  REPLACE,
+  replaceStage,
+  WITHOUT_REPLACE,
+} from "./replace-stage";
 import type { ReplaceStage, Row } from "./replace-stage";
 
 const NEXT_CHECK = "The next check shows how many existing values will change.";
@@ -432,6 +452,68 @@ export function describeReplace(
         await expect(now()).resolves.toEqual([valuesChange(0), undefined]);
       });
 
+      const marked = (field: string) =>
+        ({ field, kept: false, replaces: true, result: "Teacher" }) as const;
+
+      it.each([
+        ["of a field that nobody asked to replace", "Ana", [marked("job")]],
+        [
+          "of a field that it names twice",
+          "Ana",
+          [marked("employer"), marked("employer")],
+        ],
+        ["for a blank cell", "Ben", [marked("employer")]],
+        ["for a new person", "New", [marked("employer")]],
+      ] as const)(
+        "stages nothing when the owner marks a replacement %s",
+        async (_, name, changes) => {
+          r.people.know("Ana", { employer: "Southside", job: "Cook" });
+          r.people.know("Ben", { employer: "Westside" });
+
+          const { id } = await r.plan([
+            { first_name: "Ana", employer: "Northside", job: "Teacher" },
+            { first_name: "Ben", employer: "", job: "Teacher" },
+            { first_name: "New", employer: "Northside" },
+          ]);
+
+          await r.choose(id, "employer");
+          const { validate } = r.s.answers;
+
+          r.s.answers.validate = (person) =>
+            person.values.some(({ value }) => value === name)
+              ? { outcome: "accepted", changes }
+              : (validate?.(person) ?? { outcome: "accepted", changes: [] });
+
+          await expect(r.checkAgain(id)).rejects.toThrow("unexpected_failure");
+          await expect(r.view(id)).resolves.toMatchObject({
+            groups: [],
+            confirm: undefined,
+          });
+        },
+      );
+
+      it("says in the row that the value replaces the one in Asym", async () => {
+        const id = await twoReplaced({ phone: "555-0199" });
+        const [row] = await r.rowsIn(id, "fill_in");
+
+        expect(row?.changes).toEqual([
+          {
+            label: "Employer",
+            now: "Southside",
+            inYourFile: "Northside",
+            result: "Northside",
+            note: "Replaces what is in Asym now.",
+          },
+          {
+            label: "Phone",
+            now: undefined,
+            inYourFile: "555-0199",
+            result: "555-0199",
+            note: undefined,
+          },
+        ]);
+      });
+
       it("changes nothing for a blank cell", async () => {
         r.people.know("Ana", { employer: "Southside", job: "Cook" });
 
@@ -651,6 +733,127 @@ export function describeReplace(
       });
     });
 
+    describe("what a new check changed", () => {
+      const changedIn = (label: string, before: number, now: number) => ({
+        label: `Existing values that will change in ${label}`,
+        before,
+        now,
+      });
+
+      const three = async () => {
+        r.people.know("Ana", { employer: "Southside", job: "Cook" });
+        r.people.know("Ben");
+        r.people.know("Cleo");
+
+        const { id } = await r.plan(
+          ["Ana", "Ben", "Cleo"].map((name, index) => ({
+            first_name: name,
+            employer: "Northside",
+            job: "Baker",
+            phone: `555-010${index}`,
+          })),
+        );
+
+        return id;
+      };
+
+      const employTwo = () => {
+        r.people.know("Ben", { employer: "Eastside" });
+        r.people.know("Cleo", { employer: "Eastside" });
+      };
+
+      it("says for a replaced column how many values will change now, although no group changed", async () => {
+        const id = await three();
+        await r.replacing(id, "employer", "job");
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(2)}`,
+          valuesChanged: undefined,
+        });
+
+        employTwo();
+        await r.world.agePlan(id, 25);
+        await expect(pressConfirm(r.s, id)).resolves.toMatchObject({
+          outcome: "recorded",
+          started: false,
+        });
+        await r.checkAgain(id);
+
+        const { columnModes, ...seen } = await r.view(id);
+        expect(seen).toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(4)}`,
+          whatChanged: undefined,
+        });
+        expect(seen.valuesChanged).toEqual([
+          {
+            column: columnModes.find(({ label }) => label === "Employer")
+              ?.column,
+            ...changedIn("Employer", 1, 3),
+          },
+        ]);
+
+        r.s.answers.mayEdit = (field) => field !== "employer";
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(1)}`,
+          valuesChanged: undefined,
+        });
+        r.s.answers.mayEdit = () => true;
+
+        await r.choose(id, "job", "fill_empty");
+        await expect(r.view(id)).resolves.toMatchObject({
+          valuesChanged: undefined,
+        });
+        await r.checkAgain(id);
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(3)}`,
+          valuesChanged: undefined,
+        });
+
+        await r.start(id);
+        await expect(r.view(id)).resolves.toMatchObject({
+          valuesChanged: undefined,
+        });
+      });
+
+      it("names no number for Fill empty only, and none for a column that starts to replace", async () => {
+        const id = await three();
+        employTwo();
+        await r.checkAgain(id);
+        await expect(r.view(id)).resolves.toMatchObject({
+          whatChanged: [
+            { group: "fill_in", before: 2, now: 0 },
+            { group: "kept", before: 1, now: 3 },
+          ],
+          valuesChanged: undefined,
+        });
+
+        await r.replacing(id, "employer");
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: `Update 3 people: ${valuesChange(3)}`,
+          valuesChanged: undefined,
+        });
+      });
+
+      it("compares with the last check also when the columns were saved in between", async () => {
+        const id = await three();
+        await r.replacing(id, "employer");
+        employTwo();
+
+        saved(
+          await r.s.commands.confirmColumns(r.s.caller(), {
+            ...target(await readImport(r.s, id)),
+            columns: columnsOf(
+              [{ first_name: "", employer: "", job: "", phone: "" }],
+              { job: "tag" },
+            ),
+          }),
+        );
+        await r.checkAgain(id);
+
+        const { valuesChanged } = await r.view(id);
+        expect(valuesChanged).toMatchObject([changedIn("Employer", 1, 3)]);
+      });
+    });
+
     describe("the right to replace", () => {
       it("refuses Confirm after the right ended: it writes nothing and asks for nothing", async () => {
         const id = await twoReplaced();
@@ -756,6 +959,43 @@ export function describeReplace(
         ]);
       });
 
+      it("records one use when the same start is sent twice at the same time", async () => {
+        const id = await twoReplaced();
+        const { permissions, commands } = r.s;
+
+        const sentTwice = async (
+          send: () => Promise<{ readonly outcome: string }>,
+        ) => {
+          const answers = await Promise.all([send(), send()]);
+
+          return answers.map(({ outcome }) => outcome).toSorted();
+        };
+
+        const { revision: expectedRevision } = await readImport(r.s, id);
+        const confirming = { operationId: randomUUID(), expectedRevision };
+
+        await expect(
+          sentTwice(async () => await pressConfirm(r.s, id, confirming)),
+        ).resolves.toEqual(["existing", "recorded"]);
+        expect(permissions.uses).toHaveLength(1);
+
+        await recoverImport(r.world, r.s.planBox);
+        await r.writeOneRow();
+        r.s.take(REPLACE);
+        await r.writeRowByRow();
+        r.giveReplace();
+
+        const again = target(await readImport(r.s, id));
+
+        await expect(
+          sentTwice(async () => await commands.resume(r.s.caller(), again)),
+        ).resolves.toEqual(["existing", "recorded"]);
+        expect(permissions.uses.map(({ about }) => about)).toEqual([
+          { importId: id, operationId: confirming.operationId },
+          { importId: id, operationId: again.operationId },
+        ]);
+      });
+
       it("writes nothing when the use can't be recorded", async () => {
         const id = await twoReplaced();
         const before = await r.world.recorded();
@@ -836,6 +1076,75 @@ export function describeReplace(
         expect(employers()).toEqual(["Northside", "Northside"]);
         await expect(readImport(r.s, id)).resolves.toMatchObject({
           status: "done",
+        });
+      });
+
+      it.each([
+        ["Replace", ["employer"], [false, true]],
+        ["Fill empty only", [], [true, false]],
+      ] as const)(
+        "asks nobody to go on with an import on %s whose rows are gone",
+        async (_, replaced, goesOn) => {
+          r.people.know("Ana", { employer: "Southside" });
+          r.people.know("Ben", { employer: "Westside" });
+
+          const { id } = await r.plan([
+            { first_name: "Ana", employer: "Northside", phone: "555-0101" },
+            { first_name: "Ben", employer: "Northside", phone: "555-0102" },
+          ]);
+
+          await r.replacing(id, ...replaced);
+          await r.start(id);
+          await r.writeOneRow();
+          r.s.take("imports.run");
+          await r.writeRowByRow();
+          r.s.permissions.grant(r.world.personOf(r.world.A), "imports.run", {
+            tenantId: r.world.A,
+          });
+
+          const seen = async () => {
+            const { notice, resume } = await r.view(id);
+
+            return [resume !== undefined, notice?.includes(ASK_TO_GO_ON)];
+          };
+
+          await expect(seen()).resolves.toEqual([true, false]);
+          r.s.take(REPLACE);
+          await expect(seen()).resolves.toEqual(goesOn);
+
+          await r.world.loseRows(id);
+          await expect(seen()).resolves.toEqual([false, false]);
+          r.giveReplace();
+          await expect(seen()).resolves.toEqual([false, false]);
+          await expect(
+            r.s.commands.resume(
+              r.s.caller(),
+              target(await readImport(r.s, id)),
+            ),
+          ).resolves.toEqual({
+            outcome: "refused",
+            code: "rows_no_longer_kept",
+          });
+        },
+      );
+
+      it("writes no further row of the same part once the right ends", async () => {
+        const id = await twoReplaced();
+        await r.start(id);
+        r.s.crm.hooks.after = () => {
+          r.s.take(REPLACE);
+        };
+
+        await expect(r.work()).resolves.toMatchObject([
+          { outcome: "stopped", reason: "authority_lost" },
+        ]);
+
+        expect(employers()).toEqual(["Northside", "Westside"]);
+        await expect(r.world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "filled_in" },
+        ]);
+        await expect(readImport(r.s, id)).resolves.toMatchObject({
+          status: "needs_attention",
         });
       });
 
@@ -1031,6 +1340,153 @@ export function describeReplace(
       });
     });
 
+    describe("the columns the choice was made for", () => {
+      const rows: readonly Row[] = [
+        { first_name: "Ana", employer: "Northside", job: "Baker" },
+      ];
+
+      const modesOf = async (importId: string) => {
+        const { columnModes } = await r.view(importId);
+
+        return columnModes.map(({ label, mode }) => [label, mode]);
+      };
+
+      const confirmFields = async (
+        importId: string,
+        given = rows,
+        fields: Readonly<Record<string, string>> = {},
+      ) =>
+        await checkRows(
+          r.s,
+          target(
+            saved(
+              await r.s.commands.confirmColumns(r.s.caller(), {
+                ...target(await readImport(r.s, importId)),
+                columns: columnsOf(given, fields),
+              }),
+            ),
+          ),
+        );
+
+      const replacingAndIgnoring = async (importId: string) => {
+        await r.choose(importId, "employer");
+        await r.choose(importId, "job", "ignore");
+        await r.checkAgain(importId);
+      };
+
+      const NONE = [
+        ["First name", "fill_empty"],
+        ["Employer", "fill_empty"],
+        ["Job title", "fill_empty"],
+      ];
+
+      const CHOSEN = [
+        ["First name", "fill_empty"],
+        ["Employer", "replace"],
+        ["Job title", "ignore"],
+      ];
+
+      it("keeps every choice when the same columns are confirmed again", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+        await confirmFields(id);
+
+        await expect(modesOf(id)).resolves.toEqual(CHOSEN);
+      });
+
+      it("keeps the choice of a column that stays while another one changes", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+        await confirmFields(id, rows, { job: "phone" });
+
+        await expect(modesOf(id)).resolves.toEqual([
+          ["First name", "fill_empty"],
+          ["Employer", "replace"],
+          ["Phone", "fill_empty"],
+        ]);
+      });
+
+      it("forgets every choice with another file, also when its columns are the same", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+
+        const uploaded = saved(
+          await upload(
+            r.s,
+            await readImport(r.s, id),
+            fileOf([
+              { first_name: "Ana", employer: "Eastside", job: "Cook" },
+              { first_name: "Ben", employer: "Eastside", job: "Cook" },
+            ]),
+          ),
+        );
+
+        saved(await confirmHeader(r.s, uploaded, 1));
+        await confirmFields(id);
+
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+      });
+
+      it("forgets every choice with another sheet of the same file", async () => {
+        const sheetOf = (name: string) => ({
+          name,
+          rows: rowsOf(
+            fileOf(rows)
+              .split("\n")
+              .map((line) => line.split(",")),
+          ),
+        });
+
+        const { id } = await uploadWorkbook(r.s, {
+          sheets: [sheetOf("May"), sheetOf("June")],
+        });
+
+        const openSheet = async (sheet: number) => {
+          saved(await readSheet(r.s, await readImport(r.s, id), sheet));
+          saved(await nameSheetRow(r.s, await readImport(r.s, id), sheet, 1));
+
+          await confirmFields(id);
+        };
+
+        await openSheet(1);
+        await replacingAndIgnoring(id);
+        await expect(modesOf(id)).resolves.toEqual(CHOSEN);
+        await openSheet(2);
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+        await openSheet(1);
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+      });
+
+      it("never brings a choice back after the column went to another field", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+        await confirmFields(id, rows, { employer: "job", job: "employer" });
+        await expect(modesOf(id)).resolves.toEqual([
+          ["First name", "fill_empty"],
+          ["Job title", "fill_empty"],
+          ["Employer", "fill_empty"],
+        ]);
+        await confirmFields(id);
+
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+      });
+
+      it("never brings a choice back after a saved draft gave the column to another field", async () => {
+        const { id } = await r.plan(rows);
+        await replacingAndIgnoring(id);
+
+        saved(
+          await r.s.commands.saveColumns(r.s.caller(), {
+            ...target(await readImport(r.s, id)),
+            columns: columnsOf(rows, { employer: "tag", job: "phone" }),
+          }),
+        );
+        await confirmFields(id);
+
+        await expect(modesOf(id)).resolves.toEqual(NONE);
+      });
+    });
+
     describe("what is written", () => {
       it("keeps a value that was changed in Asym since the check", async () => {
         const id = await twoReplaced();
@@ -1044,14 +1500,33 @@ export function describeReplace(
         ]);
       });
 
+      const once = { requested: 1, fieldKeys: ["employer"] };
+
       it.each([
-        ["a replacement", "Southside", "replaced", true],
-        ["a replacement", "Southside", "added", false],
-        ["an added value", "", "added", true],
-        ["an added value", "", "replaced", false],
+        ["a replacement", "Southside", true, { ...once, did: ["replaced"] }],
+        ["a replacement", "Southside", false, { ...once, did: ["added"] }],
+        ["an added value", "", true, { ...once, did: ["added"] }],
+        ["an added value", "", false, { ...once, did: ["replaced"] }],
+        ["a replacement", "Southside", false, { requested: 1, did: ["added"] }],
+        [
+          "a replacement",
+          "Southside",
+          false,
+          {
+            requested: 2,
+            fieldKeys: ["employer", "employer"],
+            did: ["replaced", "replaced"],
+          },
+        ],
+        [
+          "a replacement",
+          "Southside",
+          false,
+          { ...once, requested: 2, did: ["replaced"] },
+        ],
       ] as const)(
-        "after the field became locked, recovers a lost reply about %s (now %j) that says %s only when that was asked",
-        async (_, employer, did, counts) => {
+        "after the field became locked, recovers a lost reply about %s (now %j): %s for the receipt %j",
+        async (_, employer, counts, receipt) => {
           r.people.know("Ana", { employer });
 
           const { id } = await r.plan([
@@ -1080,9 +1555,7 @@ export function describeReplace(
               ? {
                   outcome: "written",
                   personId: idOf("Ana"),
-                  requested: 1,
-                  fieldKeys: ["employer"],
-                  did: [did],
+                  ...receipt,
                 }
               : undefined;
           await recoverImport(r.world, r.s.planBox);

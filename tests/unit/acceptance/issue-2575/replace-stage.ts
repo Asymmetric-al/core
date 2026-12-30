@@ -46,6 +46,18 @@ const COLUMNS = [...FIELDS, ...SINGLE_FIELDS];
 export const labelOf = (key: string) =>
   COLUMNS.find((field) => field.key === key)?.label ?? "";
 
+export const fileOf = (rows: readonly Row[]) => csv(rows, COLUMNS).file;
+
+export const columnsOf = (
+  rows: readonly Row[],
+  fields: Readonly<Record<string, string>>,
+) =>
+  csv(rows, COLUMNS).columns.map(({ column, field }) => {
+    const key = fields[field] ?? field;
+
+    return { ...csv([{ [key]: "" }], COLUMNS).columns[0], column };
+  });
+
 export async function replaceStage<Given extends World>(
   world: Given,
   {

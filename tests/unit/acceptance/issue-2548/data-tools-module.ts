@@ -14,6 +14,14 @@ interface GrantTerms {
 
 type GroupLevel = GrantTerms & { readonly level: DataToolsLevel };
 
+const isSameUse = (known: SensitiveUse, use: SensitiveUse) =>
+  use.about !== undefined &&
+  known.tenantId === use.tenantId &&
+  known.personId === use.personId &&
+  known.key === use.key &&
+  known.about?.importId === use.about.importId &&
+  known.about.operationId === use.about.operationId;
+
 export function dataToolsModule({
   ownerGroups,
   now,
@@ -68,7 +76,11 @@ export function dataToolsModule({
         throw new Error("The audit log is unavailable.");
       }
 
-      await Promise.resolve(uses.push(use));
+      await Promise.resolve();
+
+      if (!uses.some((known) => isSameUse(known, use))) {
+        uses.push(use);
+      }
     },
   };
 

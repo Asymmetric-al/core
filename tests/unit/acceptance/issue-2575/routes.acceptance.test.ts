@@ -14,6 +14,7 @@ import {
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import {
   startReplacing,
+  valuesToChange,
   valuesWillChange,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -47,13 +48,14 @@ describe("#2575 the route of a column's mode", () => {
   let hidden: boolean;
   let s: ReturnType<typeof stage>;
   let world: ReturnType<typeof memoryWorld>;
+  let people: ReturnType<typeof knownPeople>;
 
   beforeEach(async () => {
     world = memoryWorld(tenantId, PROFILE, { assignmentId, userId });
     hidden = false;
     s = stage(world);
     await turnOn(world);
-    knownPeople(s);
+    people = knownPeople(s);
 
     const { file, columns } = csv([{ first_name: "Ana", employer: "North" }]);
 
@@ -179,6 +181,13 @@ describe("#2575 the route of a column's mode", () => {
       modes: [],
       mayChoose: false,
     });
+    expect(Object.keys(shown)).not.toContain("valuesChanged");
+
+    people.know("Ana", { employer: "South" });
+    await checkRows(s, target(await readAgain(s, id)));
+    expect((await view()).valuesChanged).toEqual([
+      { column: 2, label: valuesToChange("Employer"), before: 0, now: 1 },
+    ]);
   });
 
   it("refuses a request it can't read, an unknown import and an old revision", async () => {

@@ -340,6 +340,10 @@ BEGIN
            'new', OLD.new_count, 'fill_in', coalesce(OLD.fill_in_count, 0),
            'no_change', coalesce(OLD.no_change_count, 0), 'kept', coalesce(OLD.kept_count, 0),
            'left_out', coalesce(OLD.left_out_count, 0), 'held', coalesce(OLD.held_count, 0))
+         || coalesce((SELECT pg_catalog.jsonb_build_object('replaces', c.people -> 'replaces')
+                        FROM public.imports_migration_review_counts AS c
+                       WHERE c.tenant_id = OLD.tenant_id AND c.environment = OLD.environment AND c.import_id = OLD.id
+                         AND c.plan_revision = OLD.plan_revision AND c.people ? 'replaces'), '{}'::jsonb)
   END;
 
   -- A corrected cell waits for the next check and moves no row. Only the command
