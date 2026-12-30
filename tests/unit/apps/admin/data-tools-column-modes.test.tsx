@@ -972,7 +972,7 @@ describe("#2575 Clear, on the Review step", () => {
     expect(section().textContent).not.toMatch(/clear/iu);
   });
 
-  it.each([
+  it.each<[string, Clear, string]>([
     [
       "the number after it changed",
       counted(3, { note: CLEAR_NOTES.changed }),
@@ -988,7 +988,7 @@ describe("#2575 Clear, on the Review step", () => {
       { ...ADDED, words: null, may: [] },
       "Clear",
     ],
-  ] as const)("shows %s in words", async (_what, clear, words) => {
+  ])("shows %s in words", async (_what, clear, words) => {
     shows(company(clear));
     await openReview(server);
 
