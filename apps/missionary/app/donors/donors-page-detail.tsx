@@ -40,6 +40,7 @@ import {
 import { cn } from "@asym/ui/lib/utils";
 import { format } from "date-fns";
 import {
+  ListTodo,
   Mail,
   Phone,
   Plus,
@@ -66,10 +67,13 @@ import { DonorsPageDetailGiving } from "./donors-page-detail-giving";
 import { DonorsPageDetailOverview } from "./donors-page-detail-overview";
 import { DonorsPageDetailRecurring } from "./donors-page-detail-recurring";
 import {
+  getActivityUnavailableReason,
+  getContactWishLabel,
   getDonorCallHref,
   getDonorCallUnavailableReason,
   getDonorEmailHref,
   getDonorEmailUnavailableReason,
+  getEditUnavailableReason,
   noGiftDateLabel,
 } from "./donors-page-model";
 import {
@@ -239,6 +243,8 @@ function DonorDetailIdentity({
     ReturnType<typeof useDonorsPageViewFields>["donors"]["selected"]
   >;
 }) {
+  const contactWish = getContactWishLabel(selectedDonor);
+
   return (
     <div className="flex w-full min-w-0 items-start gap-3 @sm/partner:gap-4 @2xl/partner:flex-1">
       <Button
@@ -271,6 +277,7 @@ function DonorDetailIdentity({
             </span>
           ) : null}
         </div>
+        {contactWish ? <Badge variant="outline">{contactWish}</Badge> : null}
         {selectedDonor.updates_removed ? (
           <p className="flex items-center gap-1 text-sm text-muted-foreground">
             <EyeOff className="size-3 shrink-0" aria-hidden="true" />
@@ -311,7 +318,10 @@ function DonorDetailActions({
   const noteReasonId = React.useId();
   const callReasonId = React.useId();
   const emailReasonId = React.useId();
-  const noteReason = selectedDonor.is_anonymous ? noteReasonId : undefined;
+  const editReasonId = React.useId();
+  const activityReason = getActivityUnavailableReason(selectedDonor);
+  const editReason = getEditUnavailableReason(selectedDonor);
+  const noteReason = activityReason ? noteReasonId : undefined;
 
   return (
     <motion.div
@@ -329,15 +339,20 @@ function DonorDetailActions({
           size="sm"
           className="w-full"
           onClick={() => noteComposer.open("note")}
-          disabled={selectedDonor.is_anonymous}
+          disabled={activityReason !== null}
           focusableWhenDisabled
           aria-describedby={noteReason}
         >
           <Pencil data-icon="inline-start" /> Note
         </Button>
-        {selectedDonor.is_anonymous ? (
+        {activityReason ? (
           <span id={noteReasonId} className="sr-only">
-            Activity can’t be logged for anonymous partners
+            {activityReason}
+          </span>
+        ) : null}
+        {editReason ? (
+          <span id={editReasonId} className="sr-only">
+            {editReason}
           </span>
         ) : null}
       </motion.div>
@@ -396,10 +411,7 @@ function DonorDetailActions({
               <Mail data-icon="inline-start" /> Email
             </Button>
             <span id={emailReasonId} className="sr-only">
-              {getDonorEmailUnavailableReason(
-                selectedDonor.email,
-                selectedDonor.is_anonymous,
-              )}
+              {getDonorEmailUnavailableReason(selectedDonor)}
             </span>
           </>
         )}
@@ -423,7 +435,8 @@ function DonorDetailActions({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={handleEditDialogOpen}
-              disabled={selectedDonor.is_anonymous}
+              disabled={editReason !== null}
+              aria-describedby={editReason ? editReasonId : undefined}
             >
               <Pencil data-icon="inline-start" /> Edit partner
             </DropdownMenuItem>
@@ -432,21 +445,21 @@ function DonorDetailActions({
           <DropdownMenuGroup>
             <DropdownMenuItem
               onClick={() => noteComposer.open("call")}
-              disabled={selectedDonor.is_anonymous}
+              disabled={activityReason !== null}
               aria-describedby={noteReason}
             >
               <Phone data-icon="inline-start" /> Log a call
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => noteComposer.open("meeting")}
-              disabled={selectedDonor.is_anonymous}
+              disabled={activityReason !== null}
               aria-describedby={noteReason}
             >
               <Briefcase data-icon="inline-start" /> Log a meeting
             </DropdownMenuItem>
             <DropdownMenuItem
               onClick={() => noteComposer.open("email")}
-              disabled={selectedDonor.is_anonymous}
+              disabled={activityReason !== null}
               aria-describedby={noteReason}
             >
               <Mail data-icon="inline-start" /> Log an email
@@ -646,6 +659,22 @@ function DonorDetailEmpty({
   );
 }
 
+function TasksUnavailable() {
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ListTodo />
+        </EmptyMedia>
+        <EmptyTitle>No tasks here</EmptyTitle>
+        <EmptyDescription>
+          Tasks are only for partners on your own list
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
 function DonorDetailCard({
   donor,
   children,
@@ -654,7 +683,7 @@ function DonorDetailCard({
   children: React.ReactNode;
 }) {
   const { donors } = useDonorsPageViewFields();
-  const leaving = donors.selected !== donor;
+  const leaving = (donors.selected ?? donors.held) !== donor;
 
   if (leaving && !donors.all.includes(donor)) {
     return null;
@@ -670,7 +699,8 @@ function DonorDetailCard({
 export function DonorsPageDetail() {
   const view = useDonorsPageViewFields();
   const { profile } = view;
-  const { selected: selectedDonor, clearSelection } = view.donors;
+  const { selected: selectedDonor, held, clearSelection } = view.donors;
+  const openPartner = selectedDonor ?? held;
   const { activeTab, setActiveTab } = view.tabs;
   const { noteComposer, editDialog } = view;
   const { refreshDonors } = view.actions;
@@ -711,9 +741,7 @@ export function DonorsPageDetail() {
     }
   }, [isStacked, selectedDonorId]);
 
-  const emailHref = selectedDonor
-    ? getDonorEmailHref(selectedDonor.email, selectedDonor.is_anonymous)
-    : null;
+  const emailHref = selectedDonor ? getDonorEmailHref(selectedDonor) : null;
 
   return (
     <div
@@ -725,38 +753,48 @@ export function DonorsPageDetail() {
         !selectedDonor && "max-lg:hidden",
       )}
     >
+      {held ? (
+        <DonorDetailEmpty
+          profile={profile}
+          refreshDonors={refreshDonors}
+          onNotSetUp={view.status.refusedNotSetUp}
+        />
+      ) : null}
       <AnimatePresence mode="wait" initial={false}>
-        {selectedDonor ? (
+        {openPartner ? (
           <motion.div
-            key={selectedDonor.id}
+            key={openPartner.id}
+            hidden={!selectedDonor}
             initial={slideInRight.initial}
             animate={slideInRight.animate}
             exit={slideInRight.exit}
             transition={smoothTransition}
             className="@container/partner h-full"
           >
-            <DonorDetailCard donor={selectedDonor}>
-              <div className="p-4 @sm/partner:p-6 border-b border-border bg-card shrink-0">
-                <div className="flex flex-col @2xl/partner:flex-row items-start justify-between gap-4">
-                  <DonorDetailIdentity
-                    backButtonRef={backButtonRef}
-                    clearSelection={clearSelection}
-                    selectedDonor={selectedDonor}
-                  />
-                  <DonorDetailActions
-                    callHref={callHref}
-                    emailHref={emailHref}
-                    noteComposer={noteComposer}
-                    editDialog={editDialog}
-                    updateAccess={view.updateAccess}
-                    selectedDonor={selectedDonor}
-                  />
+            <DonorDetailCard donor={openPartner}>
+              {selectedDonor ? (
+                <div className="p-4 @sm/partner:p-6 border-b border-border bg-card shrink-0">
+                  <div className="flex flex-col @2xl/partner:flex-row items-start justify-between gap-4">
+                    <DonorDetailIdentity
+                      backButtonRef={backButtonRef}
+                      clearSelection={clearSelection}
+                      selectedDonor={selectedDonor}
+                    />
+                    <DonorDetailActions
+                      callHref={callHref}
+                      emailHref={emailHref}
+                      noteComposer={noteComposer}
+                      editDialog={editDialog}
+                      updateAccess={view.updateAccess}
+                      selectedDonor={selectedDonor}
+                    />
+                  </div>
+
+                  <DonorDetailStats selectedDonor={selectedDonor} />
+
+                  <DonorDetailTags selectedDonor={selectedDonor} />
                 </div>
-
-                <DonorDetailStats selectedDonor={selectedDonor} />
-
-                <DonorDetailTags selectedDonor={selectedDonor} />
-              </div>
+              ) : null}
 
               <Tabs
                 value={activeTab}
@@ -765,7 +803,7 @@ export function DonorsPageDetail() {
               >
                 <DonorDetailTabRail
                   activeTab={activeTab}
-                  label={`${selectedDonor.name} details`}
+                  label={`${selectedDonor?.name ?? "Partner"} details`}
                 />
 
                 <ScrollArea className="flex-1 min-h-0">
@@ -774,37 +812,49 @@ export function DonorsPageDetail() {
                       value="overview"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailOverview donor={selectedDonor} />
+                      {selectedDonor ? (
+                        <DonorsPageDetailOverview donor={selectedDonor} />
+                      ) : null}
                     </TabsContent>
 
                     <TabsContent
                       value="tasks"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorTasks
-                        donorId={selectedDonor.id}
-                        donorName={selectedDonor.name}
-                        onNotSetUp={view.status.refusedNotSetUp}
-                        paused={view.status.notSetUp}
-                      />
+                      {openPartner.own_partner === false ? (
+                        <TasksUnavailable />
+                      ) : (
+                        <DonorTasks
+                          donorId={openPartner.id}
+                          donorName={selectedDonor?.name ?? "this partner"}
+                          onNotSetUp={view.status.refusedNotSetUp}
+                          paused={view.status.notSetUp || !selectedDonor}
+                        />
+                      )}
                     </TabsContent>
 
                     <TabsContent
                       value="contact"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailContact donor={selectedDonor} />
+                      {selectedDonor ? (
+                        <DonorsPageDetailContact donor={selectedDonor} />
+                      ) : null}
                     </TabsContent>
 
                     <TabsContent
                       value="recurring"
                       className="mt-0 flex flex-col gap-6"
                     >
-                      <DonorsPageDetailRecurring donor={selectedDonor} />
+                      {selectedDonor ? (
+                        <DonorsPageDetailRecurring donor={selectedDonor} />
+                      ) : null}
                     </TabsContent>
 
                     <TabsContent value="giving" className="mt-0">
-                      <DonorsPageDetailGiving donor={selectedDonor} />
+                      {selectedDonor ? (
+                        <DonorsPageDetailGiving donor={selectedDonor} />
+                      ) : null}
                     </TabsContent>
                   </div>
                 </ScrollArea>

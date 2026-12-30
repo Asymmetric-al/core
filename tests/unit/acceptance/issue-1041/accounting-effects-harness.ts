@@ -1,7 +1,7 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
-import { Client } from "pg";
+import type { Client } from "pg";
 
 import {
   readInteger,
@@ -11,16 +11,14 @@ import {
   readText,
 } from "../issue-2681/postgres-result";
 import { ledgerKit } from "../issue-2681/void-order-line-names-harness";
-import {
-  ADMIN_URL,
-  asCaller,
-  role,
-  staff,
-} from "../issue-2681/wp8a-rest2a-harness";
+import { asCaller, role, staff } from "../issue-2681/wp8a-rest2a-harness";
 import type { Line, Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
+import { copyWithOwners } from "../shared/database-copy";
 import { callDoorway } from "./accounting-doorway-harness";
 import { confirm } from "./accounting-policy-harness";
 import { declare } from "./accounting-source-readiness-harness";
+
+export { copyOfDatabase } from "../shared/database-copy";
 
 export const INTENTS = "private.accounting_posting_intents";
 
@@ -62,77 +60,16 @@ AS $$
    WHERE b.given ->> 'state' IS DISTINCT FROM 'missing'
 $$;`;
 
-const databaseOn = (name: string) => {
-  const address = new URL(ADMIN_URL);
-  address.pathname = `/${name}`;
-
-  return address.toString();
-};
-
-async function onServer(sql: string) {
-  const db = new Client({ connectionString: databaseOn("template1") });
-  await db.connect();
-
-  try {
-    await db.query(sql);
-  } finally {
-    await db.end();
-  }
-}
-
 const RELEASED_ELSEWHERE = `
 ALTER TABLE ${INTENTS} DISABLE TRIGGER accounting_posting_intents_released`;
 
-async function installOwners(url: string, owners: string[]) {
-  const db = new Client({ connectionString: url });
-  await db.connect();
-
-  try {
-    for (const owner of owners) {
-      await db.query(owner);
-    }
-  } finally {
-    await db.end();
-  }
-}
-
-async function copyWith(...owners: string[]) {
-  const name = `al1053_${randomBytes(6).toString("hex")}`;
-  const url = databaseOn(name);
-  const drop = () => onServer(`DROP DATABASE ${name} WITH (FORCE)`);
-
-  await onServer(
-    `CREATE DATABASE ${name} TEMPLATE "${new URL(ADMIN_URL).pathname.slice(1)}"`,
-  );
-
-  try {
-    await installOwners(url, owners);
-
-    return { url, drop };
-  } catch (error) {
-    try {
-      await drop();
-    } catch (cleanupError) {
-      throw new AggregateError(
-        [error, cleanupError],
-        `Could not set up or remove the accounting test database ${name}`,
-        { cause: cleanupError },
-      );
-    }
-
-    throw error;
-  }
-}
-
 export const copyWithSourceOwners = () =>
-  copyWith(TERMS_OWNER, BOOKS_OWNER, RELEASED_ELSEWHERE);
+  copyWithOwners(TERMS_OWNER, BOOKS_OWNER, RELEASED_ELSEWHERE);
 
-export const copyOfDatabase = () => copyWith();
-
-export const copyWithTermsOwner = () => copyWith(TERMS_OWNER);
+export const copyWithTermsOwner = () => copyWithOwners(TERMS_OWNER);
 
 export const copyWithBooksOwner = () =>
-  copyWith(BOOKS_OWNER, RELEASED_ELSEWHERE);
+  copyWithOwners(BOOKS_OWNER, RELEASED_ELSEWHERE);
 
 export interface Books extends Side {
   finance: Staff;

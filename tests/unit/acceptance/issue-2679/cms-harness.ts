@@ -387,7 +387,7 @@ export const uploadNode = (relationTo: string, value: string) => ({
   version: 3,
 });
 
-export const internalLink = (relationTo: string, value: string) => ({
+const linkNode = (fields: JsonBodyObject) => ({
   type: "link",
   children: [textNode("link")],
   direction: null,
@@ -395,5 +395,10 @@ export const internalLink = (relationTo: string, value: string) => ({
   indent: 0,
   version: 3,
   id: randomUUID().replaceAll("-", "").slice(0, 24),
-  fields: { linkType: "internal", newTab: false, doc: { relationTo, value } },
+  fields: { newTab: false, ...fields },
 });
+
+export const internalLink = (relationTo: string, value: string) =>
+  linkNode({ linkType: "internal", doc: { relationTo, value } });
+
+export const typedLink = (url: string) => linkNode({ linkType: "custom", url });

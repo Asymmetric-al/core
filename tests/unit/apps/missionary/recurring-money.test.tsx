@@ -552,17 +552,17 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
       "the connection drops",
       () => Promise.reject(new TypeError("Failed to fetch")),
     ],
-  ])("keeps them beside a Retry that works when %s", async (_case, failure) => {
+  ])("hides them behind a Retry that works when %s", async (_case, failure) => {
     fixture.truncated = true;
     const gifts = await openLoadedGifts();
     gifts.answerWith(failure);
     await gifts.refresh();
 
-    expect(screen.getByRole("alert").textContent).toContain(
-      "may be out of date",
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /^Could not (load|read) monthly gifts\./,
     );
-    expect(screen.getByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
-    expect(screen.getByText(/Showing the newest 100/)).toBeTruthy();
+    expect(screen.queryByText(/last confirmed/i)).toBeNull();
+    expect(screen.queryByText(/Showing the newest 100/)).toBeNull();
 
     gifts.recover();
     const retry = screen.getByRole("button", { name: "Retry" });
@@ -576,7 +576,7 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
   });
 
   it.each(["before", "during"])(
-    "warns over monthly gifts when going offline %s a refresh until one resumed read succeeds",
+    "hides monthly gifts when going offline %s a refresh until one resumed read succeeds",
     async (when) => {
       const gifts = await openLoadedGifts({ retryDelay: 0 });
       const resumed = Promise.withResolvers<Response>();
@@ -601,8 +601,8 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
         }),
       );
       const notice = await screen.findByRole("alert");
-      expect(notice.textContent).toContain("may be out of date");
-      expect(screen.getByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+      expect(notice.textContent).toContain("Your connection was lost.");
+      expect(screen.queryByText(/last confirmed/i)).toBeNull();
 
       const paused = gifts.client
         .getQueryCache()
@@ -618,7 +618,7 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
       await waitFor(() => expect(retry.textContent).toContain("Trying again"));
       expect(document.activeElement).toBe(retry);
       expect(screen.getByRole("alert")).toBe(notice);
-      expect(screen.getByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+      expect(screen.queryByText(/last confirmed/i)).toBeNull();
       fireEvent.click(retry);
       await act(async () => {
         resumed.resolve(Response.json({ support: [] }));
@@ -636,18 +636,17 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
   );
 
   async function checkResumedGifts() {
-    await screen.findByText(/last confirmed.*\$50\.00/i);
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain("Your connection was lost.");
+    expect(screen.queryByText(/last confirmed/i)).toBeNull();
     expect(getQueryClient().getQueryState(key)).toMatchObject({
       fetchStatus: "fetching",
       error: null,
     });
-    expect(screen.getByRole("alert").textContent).toContain(
-      "may be out of date",
-    );
     fireEvent.click(screen.getByRole("button", { name: /Trying again/ }));
   }
 
-  it("keeps the warning when Monthly gifts reopens during a resumed automatic retry", async () => {
+  it("keeps older gifts hidden when Monthly gifts reopens during a resumed automatic retry", async () => {
     const gifts = await openLoadedGifts({ retryDelay: 0 });
     const resumed = Promise.withResolvers<Response>();
 
@@ -739,13 +738,13 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
     });
   });
 
-  it("keeps the returning partner's gifts and offers Retry after a 503", async () => {
+  it("hides the returning partner's gifts and offers Retry after a 503", async () => {
     await switchPartnersDuringReconnect(503);
     await screen.findByRole("button", { name: "Retry" });
     expect(screen.getByRole("alert").textContent).toContain(
-      "may be out of date",
+      "Could not load monthly gifts.",
     );
-    expect(screen.getByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+    expect(screen.queryByText(/last confirmed/i)).toBeNull();
   });
 
   it("withdraws the returning partner's gifts after a 403", async () => {
@@ -782,7 +781,7 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
   });
 
   it.each([403, 404])(
-    "returns focus to Monthly gifts when a focused Retry is refused with %i",
+    "keeps focus on a Retry that is refused with %i, and returns it to Monthly gifts once they load",
     async (status) => {
       const gifts = await openLoadedGifts();
       const trigger = screen.getByRole("button", { name: "Monthly gifts" });
@@ -793,15 +792,15 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
       retry.focus();
       gifts.answerWith(() => Response.json({}, { status }));
       fireEvent.click(retry);
-      await screen.findByText("Could not load monthly gifts.");
-
+      await waitFor(() =>
+        expect(gifts.client.getQueryData(key)).toBeUndefined(),
+      );
+      await screen.findByRole("button", { name: "Retry" });
       expect(screen.queryByText(/last confirmed/i)).toBeNull();
-      expect(document.activeElement).toBe(trigger);
+      expect(document.activeElement).toBe(retry);
 
       gifts.recover();
-      const retryLoad = screen.getByRole("button", { name: "Retry" });
-      retryLoad.focus();
-      fireEvent.click(retryLoad);
+      fireEvent.click(retry);
       await screen.findByText(/last confirmed.*\$50\.00/i);
       expect(document.activeElement).toBe(trigger);
     },

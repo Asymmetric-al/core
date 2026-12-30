@@ -16,6 +16,23 @@ export function prose(...children: JsonBodyObject[]) {
   return { root: { type: "root", version: 1, children } };
 }
 
+export function textWithPageLink(page: string, words: string) {
+  const text = { type: "text", version: 1, text: words };
+
+  const link = {
+    type: "link",
+    version: 3,
+    fields: {
+      linkType: "internal",
+      newTab: false,
+      doc: { relationTo: "pages", value: page },
+    },
+    children: [text],
+  };
+
+  return prose({ type: "paragraph", version: 1, children: [link] });
+}
+
 export function existingPageText(media: string) {
   const base = { direction: null, format: "", indent: 0, version: 1 };
 

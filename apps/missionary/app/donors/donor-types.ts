@@ -69,6 +69,9 @@ export interface Donor {
   activities: Activity[];
   recurring_donations: RecurringDonation[];
   has_active_pledge: boolean;
+  own_partner?: boolean;
+  can_edit?: boolean;
+  contact_wish?: "no_contact" | "no_email" | null;
   /** True when the row is redacted because the donor is anonymous to this missionary. */
   is_anonymous?: boolean;
 }
