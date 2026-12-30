@@ -206,22 +206,30 @@ export function describeRename(
       ]);
     });
 
-    it("keeps the later name when an earlier request arrives again", async () => {
-      const { s, rename } = setting();
-      const { id } = await start(s);
-      const first = asked(id, IMPORT_NAME);
-      await rename(first);
-      await rename(asked(id, "Autumn letter", 1));
+    it.each([
+      ["with its name", IMPORT_NAME],
+      ["with the name of now", "Autumn letter"],
+      ["with a third name", "Winter letter"],
+    ])(
+      "says that the name was changed when an earlier request arrives again %s",
+      async (_name, given) => {
+        const { s, rename } = setting();
+        const { id } = await start(s);
+        const first = asked(id, IMPORT_NAME);
+        await rename(first);
+        await rename(asked(id, "Autumn letter", 1));
+        const before = await world.recorded();
 
-      expect(await rename(first)).toMatchObject({
-        outcome: "existing",
-        import: { name: "Autumn letter" },
-      });
-      await expect(viewOf(s, id)).resolves.toMatchObject({
-        name: "Autumn letter",
-        rename: { version: 2 },
-      });
-    });
+        await expect(rename({ ...first, name: given })).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+        await expect(world.recorded()).resolves.toEqual(before);
+        await expect(viewOf(s, id)).resolves.toMatchObject({
+          name: "Autumn letter",
+          rename: { version: 2 },
+        });
+      },
+    );
 
     it("refuses one operation for another name or another import", async () => {
       const { s, rename } = setting();

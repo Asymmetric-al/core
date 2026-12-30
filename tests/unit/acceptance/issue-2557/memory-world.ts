@@ -2655,8 +2655,8 @@ export function memoryWorld(
     }
 
     if (
-      known === undefined &&
-      args.p_expected_name_version !== activity.length
+      (known?.renamed.sequence ?? args.p_expected_name_version) !==
+      activity.length
     ) {
       return { outcome: "changed_elsewhere" };
     }

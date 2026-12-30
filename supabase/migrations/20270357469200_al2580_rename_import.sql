@@ -7,7 +7,9 @@
 -- 2. The human command rename_data_import writes imports_migration_imports.name and nothing
 --    else of the import: not the revision, the file, the plan, a job or a time. The version of
 --    a name is the sequence of the change that gave it, and 0 for the name an import starts with.
---    A name given to an older version is refused. A repeated operation answers like the first.
+--    A name given to an older version is refused. The latest operation repeated with its name
+--    answers like the first time, and with another name it is refused. An earlier one is told
+--    that the name was changed, whatever name it brings.
 -- 3. The command needs the rights to view, prepare and run together, which only Manage gives,
 --    checked under the lock of the assignment. The kind of import must be switched on. It says
 --    what is wrong with a name without repeating it.
@@ -194,7 +196,8 @@ BEGIN
     RAISE EXCEPTION 'operation_id_is_used' USING ERRCODE = '22023';
   END IF;
 
-  IF NOT FOUND AND v_version <> p_expected_name_version THEN
+  -- No earlier name is kept, so an operation before the latest cannot be proved: it is out of date.
+  IF coalesce(v_known.sequence, p_expected_name_version) <> v_version THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 

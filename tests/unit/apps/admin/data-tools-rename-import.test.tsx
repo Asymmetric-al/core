@@ -260,6 +260,33 @@ describe("#2580 the name of an import on its page", () => {
     expect(noForm()).toBeNull();
   });
 
+  it("shows the newer name when an answer was lost and somebody else was next", async () => {
+    await open();
+    await press(button(RENAME));
+    let tries = 0;
+    server.on("POST name", () => {
+      tries += 1;
+
+      if (tries === 1) {
+        throw new TypeError("Failed to fetch");
+      }
+
+      server.shows(named(THEIR_NAME, 2));
+
+      return refuse("changed_elsewhere");
+    });
+    await save(NEW_NAME);
+    await pass(5000);
+
+    const operations = sentNames().map(({ operationId }) => operationId);
+    expect(operations).toHaveLength(2);
+    expect(new Set(operations).size).toBe(1);
+    expect(title().textContent).toBe(THEIR_NAME);
+    expect(screen.getByText(/^Renamed by /u)).toBeTruthy();
+    expect(field().value).toBe(NEW_NAME);
+    expect(screen.getByText(OUTCOMES.changed_elsewhere.reason)).toBeTruthy();
+  });
+
   it("doesn't save over a name that arrived while somebody was writing", async () => {
     await open();
     await press(button(RENAME));
