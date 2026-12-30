@@ -12,7 +12,10 @@ import {
   isString,
 } from "../../../lib/value-guards";
 import { MAX_BULK_MOVE_ITEMS, SERVICE_LIMITS } from "./service-commands";
-import { PRINCIPAL_LINKS_SLUG } from "../access/tenant-context";
+import {
+  PRINCIPAL_LINKS_SLUG,
+  readEditingActor,
+} from "../access/tenant-context";
 import { normalizeSitePagePath } from "../publish-serializer";
 import { pageVersionSave, sameInstant } from "../stale-document";
 import { idOf } from "../tenancy/reference-id";
@@ -777,8 +780,8 @@ function isWriteSession(value: unknown): value is WriteSession {
 
 const NEWEST_SAVE = {
   pages: {
-    lock: (id: string) =>
-      sql`select id from cms.pages where id = ${id} for no key update`,
+    lock: (id: string, scope: ReturnType<typeof sql>) =>
+      sql`select id from cms.pages where id = ${id} and ${scope} for no key update`,
     read: (id: string) => sql`
       select (extract(epoch from coalesce(v.version_updated_at, p.updated_at)) * 1000)::float8 as saved_at
         from cms.pages as p
@@ -792,24 +795,24 @@ const NEWEST_SAVE = {
        where p.id = ${id}`,
   },
   forms: {
-    lock: (id: string) =>
-      sql`select id from cms.forms where id = ${id} for no key update`,
+    lock: (id: string, scope: ReturnType<typeof sql>) =>
+      sql`select id from cms.forms where id = ${id} and ${scope} for no key update`,
     read: (id: string) => sql`
       select (extract(epoch from updated_at) * 1000)::float8 as saved_at
         from cms.forms
        where id = ${id}`,
   },
   navigation: {
-    lock: (id: string) =>
-      sql`select id from cms.navigation where id = ${id} for no key update`,
+    lock: (id: string, scope: ReturnType<typeof sql>) =>
+      sql`select id from cms.navigation where id = ${id} and ${scope} for no key update`,
     read: (id: string) => sql`
       select (extract(epoch from updated_at) * 1000)::float8 as saved_at
         from cms.navigation
        where id = ${id}`,
   },
   media: {
-    lock: (id: string) =>
-      sql`select id from cms.media where id = ${id} for no key update`,
+    lock: (id: string, scope: ReturnType<typeof sql>) =>
+      sql`select id from cms.media where id = ${id} and ${scope} for no key update`,
     read: (id: string) => sql`
       select (extract(epoch from updated_at) * 1000)::float8 as saved_at
         from cms.media
@@ -1350,8 +1353,24 @@ export async function lockNewestSave(
   collection: SaveCheckedCollection,
   id: string,
 ): Promise<number | null> {
+  const actor = readEditingActor(req);
+
+  if (!actor) {
+    return null;
+  }
+
   const { db } = await saveTransaction(req);
-  await db.execute(NEWEST_SAVE[collection].lock(id));
+
+  const scope =
+    collection === "media" || actor.siteId === undefined
+      ? sql`tenant = ${actor.tenantId}`
+      : sql`tenant = ${actor.tenantId} and site_id = ${actor.siteId}`;
+
+  const locked = await db.execute(NEWEST_SAVE[collection].lock(id, scope));
+
+  if (locked.rows.length !== 1) {
+    return null;
+  }
 
   const { rows } = await db.execute(NEWEST_SAVE[collection].read(id));
   const savedAt = rows[0]?.saved_at;
