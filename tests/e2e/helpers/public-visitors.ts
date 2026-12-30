@@ -7,6 +7,7 @@ import { z } from "zod";
 import { authMailPorts } from "../../../scripts/e2e/auth-mail-ports.mjs";
 import { localDatabase } from "../../../scripts/e2e/server-env.mjs";
 import { insertRelease } from "../../unit/acceptance/issue-2680/public-admission-fixture";
+import { sessionAccessToken, sessionCookies } from "./auth-mail";
 import {
   createDonorLogin,
   createGivingWorld,
@@ -29,6 +30,7 @@ const ports = authMailPorts();
 export const adminOrigin = `http://localhost:${ports.admin}`;
 export const core = releaseOrigin("localhost");
 export const draft = "Juniper & Finch <private draft>";
+export const HOST_PREFIX = "__Host-";
 
 export const privateWords = [
   "Journey legal name",
@@ -254,6 +256,7 @@ export async function createVisitors() {
   const a = siteFixture(giving, "A");
   const b = siteFixture(giving, "B");
   const logins: string[] = [];
+  const credentials: string[] = [];
 
   async function close() {
     try {
@@ -312,7 +315,7 @@ export async function createVisitors() {
       [a.tenant],
     );
 
-    return { a, b, db, studio, logins, close };
+    return { a, b, db, studio, logins, credentials, close };
   } catch (error) {
     await close();
     throw error;
@@ -366,6 +369,15 @@ export async function proveIdentity(
   });
 
   expect(signedIn.status(), identity).toBe(200);
+  const stored = await sessionCookies(page);
+  const token = sessionAccessToken(stored);
+
+  const cookies = stored.map(({ name, value }) => ({
+    name: name.replace(HOST_PREFIX, ""),
+    value,
+  }));
+
+  world.credentials.push(token, ...cookies.map(({ value }) => value));
 
   const answer = await page.request.get(`${origin}/api/auth/session`, {
     timeout: 120_000,
@@ -395,5 +407,5 @@ export async function proveIdentity(
     expect(expired.headers().location).toContain("/login");
   }
 
-  return id;
+  return { id, cookies, token };
 }

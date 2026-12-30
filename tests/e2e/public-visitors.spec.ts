@@ -19,6 +19,7 @@ import {
   core,
   createVisitors,
   draft,
+  HOST_PREFIX,
   proveIdentity,
   releaseAbout,
 } from "./helpers/public-visitors";
@@ -34,8 +35,11 @@ test.afterAll(async () => {
   await world?.close();
 });
 
-type Visitor = { name: string; identity?: Identity; agent?: string };
+type Session = Omit<Awaited<ReturnType<typeof proveIdentity>>, "id">;
 
+type Visitor = { name: string; agent?: string; session?: Session };
+
+const experiment = { name: "experiment", value: "inert-visitor" };
 const signedOut: Visitor = { name: "signed out" };
 
 const socialPreview: Visitor = {
@@ -43,16 +47,17 @@ const socialPreview: Visitor = {
   agent: "Twitterbot/1.0",
 };
 
-const visitors: Visitor[] = [
-  { name: "donor", identity: "donor" },
-  { name: "missionary", identity: "missionary" },
-  { name: "staff A", identity: "staff A" },
-  { name: "staff B", identity: "staff B" },
-  { name: "expired", identity: "expired" },
-  { name: "broken" },
-  { name: "crawler", agent: "Googlebot/2.1" },
-  socialPreview,
-];
+function broken({ cookies }: Session): Visitor {
+  const value = "%not-a-cookie";
+
+  return {
+    name: "broken",
+    session: {
+      cookies: cookies.map(({ name }) => ({ name, value })),
+      token: value,
+    },
+  };
+}
 
 type RequestHeaders = {
   "User-Agent": string;
@@ -60,21 +65,50 @@ type RequestHeaders = {
   Authorization?: string;
 };
 
-function publicHeaders(visitor: Visitor): RequestHeaders {
-  if (visitor.agent || visitor === signedOut) {
-    return { "User-Agent": visitor.agent ?? "Chrome" };
+function publicHeaders({ agent = "Chrome", session }: Visitor) {
+  const headers: RequestHeaders = { "User-Agent": agent };
+
+  if (session) {
+    headers.Cookie = [
+      ...session.cookies.map(
+        ({ name, value }) => `${HOST_PREFIX}${name}=${value}`,
+      ),
+      `${experiment.name}=${experiment.value}`,
+    ].join("; ");
+    headers.Authorization = `Bearer ${session.token}`;
   }
 
-  const token =
-    visitor.name === "broken"
-      ? "%not-a-cookie"
-      : `inert-visitor-${encodeURIComponent(visitor.name)}`;
+  return headers;
+}
 
-  return {
-    "User-Agent": "Chrome",
-    Cookie: `asym-session=${token}; sb-test-auth-token.0=${token}; experiment=inert-visitor`,
-    Authorization: `Bearer ${token}`,
-  };
+async function signIn(page: Page, identity: Identity) {
+  await page.context().clearCookies();
+  const { id, ...session } = await proveIdentity(page, world, identity);
+
+  return { id, visitor: { name: identity, session } };
+}
+
+async function everyVisitor(page: Page) {
+  const { visitor: donor } = await signIn(page, "donor");
+
+  const visitors: Visitor[] = [
+    donor,
+    broken(donor.session),
+    { name: "crawler", agent: "Googlebot/2.1" },
+    socialPreview,
+  ];
+
+  for (const identity of [
+    "missionary",
+    "staff A",
+    "staff B",
+    "expired",
+  ] as const) {
+    const { visitor } = await signIn(page, identity);
+    visitors.push(visitor);
+  }
+
+  return visitors;
 }
 
 function watchSignIn(page: Page) {
@@ -97,22 +131,19 @@ function watchSignIn(page: Page) {
 }
 
 async function publicBrowser(browser: Browser, visitor: Visitor, site: Site) {
-  const headers = publicHeaders(visitor);
   const page = await browser.newPage({ userAgent: visitor.agent });
 
   try {
     const url = releaseOrigin(site.host);
     expect(await page.context().cookies(url)).toHaveLength(0);
 
-    for (const cookie of headers.Cookie?.split("; ") ?? []) {
-      const start = cookie.indexOf("=");
-      await page.context().addCookies([
-        {
+    if (visitor.session) {
+      await page.context().addCookies(
+        [...visitor.session.cookies, experiment].map((entry) => ({
+          ...entry,
           url,
-          name: cookie.slice(0, start),
-          value: cookie.slice(start + 1),
-        },
-      ]);
+        })),
+      );
     }
 
     const checkRequests = watchSignIn(page);
@@ -177,26 +208,18 @@ async function compareVisits(first: Visitor, second: Visitor) {
   expect(twoB).toEqual(oneB);
 }
 
-async function compareCountedRequests(page: Page, visitor: Visitor) {
-  if (visitor.identity) {
-    await page.context().clearCookies();
-    await proveIdentity(page, world, visitor.identity);
-  }
-
-  await compareVisits(signedOut, visitor);
-
-  await compareVisits(visitor, signedOut);
-}
-
 test("every visitor sees the same release across cold and warm visits to both sites", async ({
   browser,
   page,
 }) => {
   test.setTimeout(300_000);
+  const visitors = await everyVisitor(page);
 
   for (const visitor of visitors) {
-    await test.step(`Count reads for ${visitor.name}`, () =>
-      compareCountedRequests(page, visitor));
+    await test.step(`Count reads for ${visitor.name}`, async () => {
+      await compareVisits(signedOut, visitor);
+      await compareVisits(visitor, signedOut);
+    });
   }
 
   for (const [site, kinds] of [
@@ -309,7 +332,7 @@ test("the website and portal link stay available through a sign-in outage", asyn
   );
 
   const donor = await browser.newPage();
-  const user = await proveIdentity(donor, world, "donor");
+  const { id: user, visitor } = await signIn(donor, "donor");
   const dashboard = `${core}/donor-dashboard`;
   const session = "**/api/auth/session*";
   const checkRequests = watchSignIn(page);
@@ -321,6 +344,10 @@ test("the website and portal link stay available through a sign-in outage", asyn
   await writeFile(outage, "pending");
 
   try {
+    await releaseAbout(world, a);
+    expect(await publicBrowser(browser, visitor, a)).toEqual(before);
+    expect(await readFile(outage, "utf-8")).toBe("pending");
+
     const unavailable = requireValue(
       await donor.goto(dashboard),
       "portal response",

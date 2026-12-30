@@ -58,6 +58,7 @@ export function scan(
     site.user,
     other.user,
     ...world.logins,
+    ...world.credentials,
   ];
 
   let text = value;
