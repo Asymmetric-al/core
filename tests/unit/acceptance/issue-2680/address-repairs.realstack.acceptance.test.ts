@@ -12,7 +12,7 @@ import {
   test,
 } from "vitest";
 
-import { readColumn, readText } from "../../../fixtures/pg-results";
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 import { claimSql } from "../issue-2676/site-fixture";
 import {
   ADMIN_URL,
@@ -138,10 +138,22 @@ function webStudio(db: Client, id: AdmissionIds) {
   const liveRelease = async (pageId: string) =>
     readText(await headRelease(pageId));
 
-  async function request(pageId: string, slug: string) {
+  async function request(
+    pageId: string,
+    slug: string,
+    family: "standard" | "article" = "standard",
+  ) {
     const version = randomUUID();
     const key = randomUUID();
-    const body = { title: slug, slug, path: `/${slug}` };
+
+    const body = {
+      title: slug,
+      slug,
+      path: `/${slug}`,
+      ...(family === "article"
+        ? { family, articleDate: "2026-12-01" }
+        : undefined),
+    };
 
     const review = await success(
       command(
@@ -154,7 +166,7 @@ function webStudio(db: Client, id: AdmissionIds) {
     const receipt = await success(
       command(
         `request_site_publish(
-          ${scope},${lit(pageId)},${lit(version)},${lit(slug)},'standard',null,null,'{}','{}',null,null,'listed','en',
+          ${scope},${lit(pageId)},${lit(version)},${lit(slug)},${lit(family)},null,null,'{}','{}',null,null,'listed','en',
           p_page_body=>${lit(JSON.stringify({ ...body, branchDigest }))},p_request_key=>${lit(key)},
           p_request_fingerprint=>repeat('f',64),p_expected_page_release_id=>${lit(await headRelease(pageId))})`,
       ),
@@ -258,6 +270,7 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
     withdraw,
     conflict,
     liveRelease,
+    request,
     publishAt,
     readResult,
     links,
@@ -286,6 +299,38 @@ describe.skipIf(!ADMIN_URL)("Old web addresses in Web Studio", () => {
   afterAll(async () => {
     await db.query("rollback");
     await db.end();
+  });
+
+  it("a repaired address under an article is only a redirect and cannot place a page there", async () => {
+    const story = await request(randomUUID(), "news", "article");
+    await story.fulfil();
+    const target = await publish("/school");
+
+    const heads = async () => {
+      const { rows } = await db.query(
+        "select * from public.site_release_heads where site_id=$1 order by id",
+        [site],
+      );
+
+      return readRows(rows);
+    };
+
+    const before = await heads();
+    await success(repair("/news/school", target.release));
+    await expect(lookup("/news/school")).resolves.toEqual([
+      { path: "/school" },
+    ]);
+    await expect(heads()).resolves.toEqual(before);
+
+    await expect(
+      command(
+        `review_site_page_branch(${scope},${lit(target.pageId)},'/news/school')`,
+      ),
+    ).resolves.toMatchObject({
+      code: "22023",
+      message: "Publish an ordinary page at the parent address first.",
+    });
+    await expect(heads()).resolves.toEqual(before);
   });
 
   it("publishes one exact repair, follows moves and replays the first confirmation after a later edit", async () => {
