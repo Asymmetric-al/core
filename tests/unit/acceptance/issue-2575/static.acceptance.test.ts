@@ -59,14 +59,19 @@ describe("#2575 migration and CI", () => {
 
     expect(sql).toContain(`Down: rollback_${MIGRATION}`);
     expect(sql.match(/SET column_modes =/gu)).toHaveLength(1);
-    expect(
-      [...sql.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu)].map(
-        ([, name]) => name,
-      ),
-    ).toEqual([
-      "tenant_guard.read_import_plan_chunk",
-      "tenant_guard.read_data_import",
-    ]);
+    const down = read(`supabase/migrations/rollback_${MIGRATION}`);
+
+    for (const direction of [sql, down]) {
+      expect(
+        [
+          ...direction.matchAll(/^CREATE OR REPLACE FUNCTION ([a-z_.]+)\(/gmu),
+        ].map(([, name]) => name),
+      ).toEqual([
+        "tenant_guard.read_data_import_plan",
+        "tenant_guard.read_import_plan_chunk",
+        "tenant_guard.read_data_import",
+      ]);
+    }
   });
 
   it("asks for the right to replace in every step from the choice to the last row, and goes back in one file", () => {
