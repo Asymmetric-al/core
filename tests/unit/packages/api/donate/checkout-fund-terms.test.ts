@@ -205,7 +205,7 @@ describe("AL-695: the words for each fund come with the checkout config", () => 
     await expect(t.ask()).resolves.toMatchObject({ fundTerms: [shown] });
     expect(t.rpc.mock.calls.map(([fn]) => fn)).toEqual(
       signedIn
-        ? ["signed_in_gift_for_fund"]
+        ? ["signed_in_gift_for_fund", "signed_in_giver_starts_unnamed"]
         : ["checkout_giving_config", "checkout_shown_terms"],
     );
   });

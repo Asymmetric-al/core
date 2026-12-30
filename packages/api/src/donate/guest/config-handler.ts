@@ -12,7 +12,10 @@ export type GivingConfigCommand =
   | "checkout_giving_config"
   | "checkout_shown_terms"
   | "signed_in_gift_for_fund"
-  | "signed_in_gift_for_worker";
+  | "signed_in_gift_for_worker"
+  | "signed_in_giver_starts_unnamed";
+
+export type NameStart = "show" | "hide" | "unread";
 
 export type GivingConfigRpc = (
   fn: GivingConfigCommand,
@@ -227,6 +230,37 @@ async function askFundTerms(
   }
 }
 
+async function askNameStart(
+  open: OpenGiving,
+  target: GivingTarget,
+  userId: string,
+): Promise<NameStart> {
+  try {
+    const answer = await withinPublicReadDeadline((signal) =>
+      open.call(
+        "signed_in_giver_starts_unnamed",
+        {
+          p_fund_id: "fund_id" in target ? target.fund_id : null,
+          p_missionary_id:
+            "missionary_id" in target ? target.missionary_id : null,
+          p_user_id: userId,
+        },
+        signal,
+      ),
+    );
+
+    const unnamed = z.boolean().safeParse(answer?.data);
+
+    if (!answer || answer.error || !unnamed.success) {
+      return "unread";
+    }
+
+    return unnamed.data ? "hide" : "show";
+  } catch {
+    return "unread";
+  }
+}
+
 export function createGivingConfigHandler(deps: GivingConfigDeps) {
   return async function POST(request: Request): Promise<Response> {
     const open = openGiving(deps);
@@ -317,8 +351,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     }
 
     const first = parsed.data.targets.at(0);
+    const firstTarget = targets.at(0);
 
-    if (!first) {
+    if (!first || !firstTarget) {
       return unavailable();
     }
 
@@ -360,7 +395,10 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       }
     };
 
-    const answer = await step("config");
+    const [answer, nameStart] = await Promise.all([
+      step("config"),
+      askNameStart(open, firstTarget, actor.user_id),
+    ]);
 
     if (
       answer.error?.code === "42501" &&
@@ -382,7 +420,8 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
     const responseBody: GivingConfig & {
       verifiedHeldKey?: string;
       actorUserId?: string;
-    } = configOf(open.publishableKey, row.data);
+      nameStart: NameStart;
+    } = { ...configOf(open.publishableKey, row.data), nameStart };
 
     if (row.data.verified_held_key) {
       responseBody.verifiedHeldKey = row.data.verified_held_key;

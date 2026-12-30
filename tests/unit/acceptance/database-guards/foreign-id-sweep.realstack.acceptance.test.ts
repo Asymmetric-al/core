@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest1-harness";
+import { copyOfDatabase } from "../shared/database-copy";
 import {
   GHOST_DIFF_ALLOWLIST,
   OPEN_DEFECT_WRITES,
@@ -47,8 +48,8 @@ import type { Parameter } from "./foreign-id-arguments";
 import type { Organization } from "./foreign-id-organizations";
 import type {
   CallerKind,
-  Outcome,
   ForeignCall,
+  Outcome,
   Sweep,
   SweptRoutine,
 } from "./foreign-id-sweep";
@@ -80,49 +81,62 @@ const nameOf = ({ schema, name }: SweptRoutine) => `${schema}.${name}`;
 const shortened = (text: string) =>
   text.length > 160 ? `${text.slice(0, 160)}…` : text;
 
-const listedEntries = () => [
-  ...[...PUBLIC_BY_DESIGN.keys()].map((name) => `PUBLIC_BY_DESIGN ${name}`),
-  ...[...WRITES_BY_DESIGN].flatMap(([name, { tables }]) =>
-    tables.map((table) => `WRITES_BY_DESIGN ${name} ${table}`),
-  ),
-  ...[...OPEN_DEFECT_WRITES].flatMap(([name, { tables }]) =>
-    tables.map((table) => `OPEN_DEFECT_WRITES ${name} ${table}`),
-  ),
-  ...[...GHOST_DIFF_ALLOWLIST].flatMap(([name, differences]) =>
-    differences.map(
-      ({ argument, answer }) =>
-        `GHOST_DIFF_ALLOWLIST ${name} ${argument} ${String(answer)}`,
-    ),
-  ),
-];
+const PARTS = ["before l", "l through r", "s onward"] as const;
 
-beforeAll(
-  () => wait(waitForOneDay(Date.now(), SWEEP_TIMEOUT)),
-  SWEEP_TIMEOUT + 10_000,
-);
+function partOf(name: string) {
+  if (name < "l") {
+    return "before l";
+  }
+
+  return name < "s" ? "l through r" : "s onward";
+}
+
+const listedEntries = (includes: (name: string) => boolean) => [
+  ...[...PUBLIC_BY_DESIGN.keys()].flatMap((name) =>
+    includes(name) ? [`PUBLIC_BY_DESIGN ${name}`] : [],
+  ),
+  ...[...WRITES_BY_DESIGN]
+    .filter(([name]) => includes(name))
+    .flatMap(([name, { tables }]) =>
+      tables.map((table) => `WRITES_BY_DESIGN ${name} ${table}`),
+    ),
+  ...[...OPEN_DEFECT_WRITES]
+    .filter(([name]) => includes(name))
+    .flatMap(([name, { tables }]) =>
+      tables.map((table) => `OPEN_DEFECT_WRITES ${name} ${table}`),
+    ),
+  ...[...GHOST_DIFF_ALLOWLIST]
+    .filter(([name]) => includes(name))
+    .flatMap(([name, differences]) =>
+      differences.map(
+        ({ argument, answer }) =>
+          `GHOST_DIFF_ALLOWLIST ${name} ${argument} ${String(answer)}`,
+      ),
+    ),
+];
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-describe.skipIf(!ADMIN_URL)(
-  "no function answers or acts on another organization's IDs (real database, rolled back)",
-  () => {
-    const db = new Client({ connectionString: ADMIN_URL });
+describe.skipIf(!ADMIN_URL).each(PARTS)(
+  "no function answers or acts on another organization's IDs (names %s)",
+  (part) => {
+    const inPart = ({ name }: SweptRoutine) => partOf(name) === part;
+
+    const includes = (qualified: string) =>
+      partOf(qualified.slice(qualified.indexOf(".") + 1)) === part;
+
+    let copy: Awaited<ReturnType<typeof copyOfDatabase>> | undefined;
+    let db: Client;
+    let all: SweptRoutine[];
     const reached = new Set<string>();
     const exercised = new Set<string>();
     const problems = new Map<string, string[]>();
     let sweep: Sweep;
     let signedIn: SweptRoutine[];
     let anonymous: SweptRoutine[];
-    let serviceOnly: WorkerRoutine[];
-    let ownRowsChecked = false;
-    const foreignChecked = new Set<CallerKind>();
-
-    let workerResult:
-      | Awaited<ReturnType<typeof sweepServiceWorkers>>
-      | undefined;
 
     const sweptBy = (kind: CallerKind) => {
       if (kind === "anon") {
@@ -322,124 +336,109 @@ describe.skipIf(!ADMIN_URL)(
       return found;
     }
 
-    async function ensureOwnRows() {
-      if (ownRowsChecked) {
-        return;
-      }
+    beforeAll(
+      () => wait(waitForOneDay(Date.now(), SWEEP_TIMEOUT)),
+      SWEEP_TIMEOUT + 10_000,
+    );
 
-      for (const kind of CALLERS) {
-        await callWithOwnRows(kind);
-      }
+    describe("on a fresh copy of the database", () => {
+      beforeAll(async () => {
+        copy = await copyOfDatabase();
+        db = new Client({ connectionString: copy.url });
+        await db.connect();
+        await db.query("BEGIN");
+        sweep = await openSweep(db);
+        const catalog = await executableCatalog(db);
+        all = [...catalog.signedIn, ...catalog.anonymous];
+        signedIn = catalog.signedIn.filter(inPart);
+        anonymous = catalog.anonymous.filter(inPart);
 
-      ownRowsChecked = true;
-    }
+        for (const kind of CALLERS) {
+          await callWithOwnRows(kind);
 
-    async function ensureForeignSweep(kind: CallerKind) {
-      if (foreignChecked.has(kind)) {
-        return;
-      }
+          for (const [own, foreign] of DIRECTIONS) {
+            problems.set(
+              `${kind} ${own} ${foreign}`,
+              await callWithForeignRows(
+                kind,
+                sweep.organizations[own],
+                sweep.organizations[foreign],
+              ),
+            );
+          }
+        }
+      }, SWEEP_TIMEOUT);
 
-      for (const [own, foreign] of DIRECTIONS) {
-        problems.set(
-          `${kind} ${own} ${foreign}`,
-          await callWithForeignRows(
-            kind,
-            sweep.organizations[own],
-            sweep.organizations[foreign],
-          ),
+      afterAll(async () => {
+        try {
+          await db?.end();
+        } finally {
+          await copy?.drop();
+        }
+      });
+
+      it("includes every executable signature exactly once per role across the parts", () => {
+        const signatures = (routines: SweptRoutine[]) =>
+          routines.map(({ signature }) => signature).toSorted();
+
+        const combined = PARTS.flatMap((range) =>
+          all.filter(({ name }) => partOf(name) === range),
         );
-      }
 
-      foreignChecked.add(kind);
-    }
+        expect(signatures(combined)).toEqual(signatures(all));
+      });
 
-    async function ensureWorkerSweep() {
-      if (workerResult) {
-        return workerResult;
-      }
+      it("knows what to send in every argument, and both organizations hold every row it sends", () => {
+        const { north, south } = sweep.organizations;
+        const routines = [...signedIn, ...anonymous];
 
-      await db.query("SAVEPOINT before_workers");
-
-      try {
-        await prepareWorkerRows(sweep);
-        workerResult = await sweepServiceWorkers(sweep, serviceOnly);
-      } finally {
-        await db.query("ROLLBACK TO SAVEPOINT before_workers");
-      }
-
-      return workerResult;
-    }
-
-    beforeAll(async () => {
-      await db.connect();
-      await db.query("BEGIN");
-      sweep = await openSweep(db);
-      const catalog = await executableCatalog(db);
-      signedIn = catalog.signedIn;
-      anonymous = catalog.anonymous;
-      serviceOnly = catalog.serviceOnly;
-    }, SWEEP_TIMEOUT);
-
-    afterAll(async () => {
-      await db.query("ROLLBACK");
-      await db.end();
-    });
-
-    it("knows what to send in every argument, and both organizations hold every row it sends", () => {
-      const { north, south } = sweep.organizations;
-      const routines = [...signedIn, ...anonymous];
-
-      expect({
-        "ID arguments with no table": routines.flatMap((routine) =>
-          unmappedParameters(routine).map(
-            ({ name }) => `${routine.signature} ${name}`,
-          ),
-        ),
-        "JSON arguments with no foreign ID and no reason": routines.flatMap(
-          (routine) =>
-            unknownJsonParameters(routine).map(
+        expect({
+          "ID arguments with no table": routines.flatMap((routine) =>
+            unmappedParameters(routine).map(
               ({ name }) => `${routine.signature} ${name}`,
             ),
-        ),
-        "tables with no row to protect": [north, south].flatMap(
-          ({ unfilled }) => unfilled,
-        ),
-        "values missing from a seeded row": [north, south].flatMap(
-          (organization) => [
-            ...new Set(
-              routines.flatMap((routine) => emptyRows(routine, organization)),
-            ),
-          ],
-        ),
-        "entries for arguments no function has": unusedEntries(routines),
-        "made-up values that an organization really holds": [
-          north,
-          south,
-        ].flatMap((organization) =>
-          uniqueValuesOf(ghostOf(organization)).filter((value) =>
-            sweep.seeded.has(value),
           ),
-        ),
-      }).toEqual({
-        "ID arguments with no table": [],
-        "JSON arguments with no foreign ID and no reason": [],
-        "tables with no row to protect": [],
-        "values missing from a seeded row": [],
-        "entries for arguments no function has": [],
-        "made-up values that an organization really holds": [],
+          "JSON arguments with no foreign ID and no reason": routines.flatMap(
+            (routine) =>
+              unknownJsonParameters(routine).map(
+                ({ name }) => `${routine.signature} ${name}`,
+              ),
+          ),
+          "tables with no row to protect": [north, south].flatMap(
+            ({ unfilled }) => unfilled,
+          ),
+          "values missing from a seeded row": [north, south].flatMap(
+            (organization) => [
+              ...new Set(
+                routines.flatMap((routine) => emptyRows(routine, organization)),
+              ),
+            ],
+          ),
+          "entries for arguments no function has": unusedEntries(all),
+          "made-up values that an organization really holds": [
+            north,
+            south,
+          ].flatMap((organization) =>
+            uniqueValuesOf(ghostOf(organization)).filter((value) =>
+              sweep.seeded.has(value),
+            ),
+          ),
+        }).toEqual({
+          "ID arguments with no table": [],
+          "JSON arguments with no foreign ID and no reason": [],
+          "tables with no row to protect": [],
+          "values missing from a seeded row": [],
+          "entries for arguments no function has": [],
+          "made-up values that an organization really holds": [],
+        });
       });
-    });
 
-    it(
-      "reaches the caller's own rows with every function that UNREACHED_OWN_CALLS does not list",
-      async () => {
-        await ensureOwnRows();
-
+      it("reaches the caller's own rows with every function that UNREACHED_OWN_CALLS does not list", () => {
         const swept = new Set(
           [...signedIn, ...anonymous].map(({ signature }) => signature),
         );
 
-        const listed = [...UNREACHED_OWN_CALLS.keys()];
+        const listed = [...UNREACHED_OWN_CALLS.keys()].filter(includes);
 
         expect({
           "reach nothing of the caller's own and are not listed": [
@@ -459,41 +458,63 @@ describe.skipIf(!ADMIN_URL)(
           "are listed and now reach the caller's own rows": [],
           "are listed and no longer exist": [],
         });
-      },
-      SWEEP_TIMEOUT,
-    );
+      });
 
-    it.each(CALLERS)(
-      "gives %s nothing of another organization's, not even that a row exists",
-      async (kind) => {
-        await ensureForeignSweep(kind);
+      it.each(CALLERS)(
+        "gives %s nothing of another organization's, not even that a row exists",
+        (kind) => {
+          expect({
+            "north against south": problems.get(`${kind} north south`),
+            "south against north": problems.get(`${kind} south north`),
+          }).toEqual({ "north against south": [], "south against north": [] });
+        },
+      );
 
-        expect({
-          "north against south": problems.get(`${kind} north south`),
-          "south against north": problems.get(`${kind} south north`),
-        }).toEqual({ "north against south": [], "south against north": [] });
-      },
-      SWEEP_TIMEOUT,
-    );
-
-    it(
-      "still sees every exception it allows, down to each table and answer",
-      async () => {
-        for (const kind of CALLERS) {
-          await ensureForeignSweep(kind);
-        }
-
+      it("still sees every exception it allows, down to each table and answer", () => {
         expect(
-          listedEntries().filter((entry) => !exercised.has(entry)),
+          listedEntries(includes).filter((entry) => !exercised.has(entry)),
         ).toEqual([]);
-      },
-      SWEEP_TIMEOUT,
+      });
+    });
+  },
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "no service-role worker function answers or acts on another organization's IDs",
+  () => {
+    let copy: Awaited<ReturnType<typeof copyOfDatabase>> | undefined;
+    let db: Client;
+    let sweep: Sweep;
+    let serviceOnly: WorkerRoutine[];
+    let workers: Awaited<ReturnType<typeof sweepServiceWorkers>>;
+
+    beforeAll(
+      () => wait(waitForOneDay(Date.now(), SWEEP_TIMEOUT)),
+      SWEEP_TIMEOUT + 10_000,
     );
 
-    it(
-      "knows every service-role worker argument, anchor, and cross-organization exception without stale entries",
-      async () => {
-        const workers = await ensureWorkerSweep();
+    describe("on a fresh copy of the database", () => {
+      beforeAll(async () => {
+        copy = await copyOfDatabase();
+        db = new Client({ connectionString: copy.url });
+        await db.connect();
+        await db.query("BEGIN");
+        sweep = await openSweep(db);
+        const catalog = await executableCatalog(db);
+        serviceOnly = catalog.serviceOnly;
+        await prepareWorkerRows(sweep);
+        workers = await sweepServiceWorkers(sweep, serviceOnly);
+      }, SWEEP_TIMEOUT);
+
+      afterAll(async () => {
+        try {
+          await db?.end();
+        } finally {
+          await copy?.drop();
+        }
+      });
+
+      it("knows every service-role worker argument, anchor, and cross-organization exception without stale entries", () => {
         const { north, south } = sweep.organizations;
         const swept = sweptWorkerRoutines(serviceOnly);
         const stale = staleWorkerEntries(serviceOnly);
@@ -565,15 +586,9 @@ describe.skipIf(!ADMIN_URL)(
           "WORKER_CALL_SETUP entries no longer swept": [],
           "WORKER_WRITES_BY_DESIGN entries no longer exercised": [],
         });
-      },
-      SWEEP_TIMEOUT,
-    );
+      });
 
-    it(
-      "reaches the organization's own rows with every service-role worker that WORKER_UNREACHED_OWN_CALLS does not list",
-      async () => {
-        const workers = await ensureWorkerSweep();
-
+      it("reaches the organization's own rows with every service-role worker that WORKER_UNREACHED_OWN_CALLS does not list", () => {
         const swept = new Set(
           sweptWorkerRoutines(serviceOnly).map(({ signature }) => signature),
         );
@@ -605,17 +620,11 @@ describe.skipIf(!ADMIN_URL)(
           workers.ownReachedByAnswerDiff.size,
           `answer-diff-only reached count (${workers.ownReachedByAnswerDiff.size}) exceeded ceiling (${WORKER_ANSWER_DIFF_ONLY_CEILING})`,
         ).toBeLessThanOrEqual(WORKER_ANSWER_DIFF_ONLY_CEILING);
-      },
-      SWEEP_TIMEOUT,
-    );
+      });
 
-    it(
-      "gives a service-role worker nothing of another organization's, and changes nothing on a missing or unknown anchor",
-      async () => {
-        const workers = await ensureWorkerSweep();
+      it("gives a service-role worker nothing of another organization's, and changes nothing on a missing or unknown anchor", () => {
         expect(workers.findings).toEqual([]);
-      },
-      SWEEP_TIMEOUT,
-    );
+      });
+    });
   },
 );

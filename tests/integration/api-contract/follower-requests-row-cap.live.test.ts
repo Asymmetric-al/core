@@ -145,9 +145,7 @@ describeLive(
 
           assert.isTrue(url.pathname.startsWith("/rest/v1/"), url.pathname);
 
-          if (
-            url.pathname === "/rest/v1/rpc/missionary_own_follower_requests"
-          ) {
+          if (url.pathname === "/rest/v1/rpc/missionary_supporter_requests") {
             reads += 1;
           }
 

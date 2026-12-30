@@ -34,6 +34,7 @@ import {
   getGiftTypeIcon,
 } from "./donors-model";
 import { parseDisplayDate } from "./donors-page-dates";
+import { getActivityUnavailableReason } from "./donors-page-model";
 import { fadeInUp, smoothTransition } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
@@ -71,8 +72,9 @@ export function DonorsPageDetailOverview({ donor }: { donor?: Donor }) {
   }
 
   const handleNoteComposerSave = noteComposer.save;
-  const anonymous = selectedDonor.is_anonymous;
-  const composerReason = anonymous ? composerReasonId : undefined;
+  const blockedReason = getActivityUnavailableReason(selectedDonor);
+  const blocked = blockedReason !== null;
+  const composerReason = blocked ? composerReasonId : undefined;
 
   return (
     <div className="flex flex-col gap-6">
@@ -95,7 +97,7 @@ export function DonorsPageDetailOverview({ donor }: { donor?: Donor }) {
               className="min-h-[80px] border-none bg-card focus:ring-0 resize-none text-sm p-3 rounded-xl shadow-sm"
               value={noteComposer.noteInput}
               onChange={(e) => noteComposer.setNoteInput(e.target.value)}
-              disabled={anonymous}
+              disabled={blocked}
               aria-describedby={composerReason}
             />
           </Field>
@@ -103,7 +105,7 @@ export function DonorsPageDetailOverview({ donor }: { donor?: Donor }) {
         <div className="flex flex-wrap justify-between items-center gap-3 mt-3 pt-3 border-t border-border">
           <ToggleGroup
             aria-label="Activity type"
-            disabled={anonymous}
+            disabled={blocked}
             aria-describedby={composerReason}
             className="flex-wrap @max-sm/partner:[&_svg]:hidden"
             value={[noteComposer.activityType]}
@@ -138,8 +140,8 @@ export function DonorsPageDetailOverview({ donor }: { donor?: Donor }) {
               onClick={() => {
                 handleNoteComposerSave().catch(() => undefined);
               }}
-              disabled={postDisabled || anonymous}
-              focusableWhenDisabled={noteComposer.isSaving || anonymous}
+              disabled={postDisabled || blocked}
+              focusableWhenDisabled={noteComposer.isSaving || blocked}
               aria-describedby={composerReason}
             >
               {noteComposer.isSaving ? (
@@ -150,9 +152,9 @@ export function DonorsPageDetailOverview({ donor }: { donor?: Donor }) {
                 </>
               )}
             </Button>
-            {anonymous ? (
+            {blocked ? (
               <span id={composerReasonId} className="sr-only">
-                Activity can’t be logged for anonymous partners
+                {blockedReason}
               </span>
             ) : null}
           </motion.div>
@@ -170,9 +172,10 @@ export function DonorsPageDetailOverview({ donor }: { donor?: Donor }) {
               </EmptyMedia>
               <EmptyTitle>No activity recorded yet</EmptyTitle>
               <EmptyDescription>
-                {anonymous
+                {selectedDonor.is_anonymous
                   ? "Activity isn’t shown or logged for anonymous partners"
-                  : "Start by logging your first interaction"}
+                  : (blockedReason ??
+                    "Start by logging your first interaction")}
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

@@ -2,7 +2,11 @@ import { useEffect, useSyncExternalStore } from "react";
 import { z } from "zod";
 
 import { isWebStudioRefusal } from "../../../cms/auth/web-studio-refusal";
-import { hasPersonActedSince, isTextUnsent } from "./web-studio-open-text";
+import {
+  hasOpenText,
+  hasPersonActedSince,
+  isTextUnsent,
+} from "./web-studio-open-text";
 
 export type SaveFailureCause = "connection" | "server";
 
@@ -20,6 +24,7 @@ export type SaveOutcome =
   | { readonly kind: "none" }
   | { readonly kind: "saved" }
   | { readonly kind: "invalid" }
+  | { readonly kind: "paused"; readonly cause: SaveFailureCause }
   | { readonly kind: "retrying"; readonly cause: SaveFailureCause }
   | { readonly kind: "ended"; readonly noticed: boolean }
   | {
@@ -29,6 +34,7 @@ export type SaveOutcome =
     };
 
 export type SaveResult = {
+  readonly acknowledged?: boolean;
   readonly isUnknown: boolean;
   readonly outcome: SaveOutcome;
   readonly retryAfterMs: number;
@@ -45,6 +51,7 @@ export type SaveStatus = {
   readonly corrections: number;
   readonly decidedBy: number;
   readonly failures: number;
+  readonly hasUnconfirmedSave: boolean;
   readonly hasUnsentText: boolean;
   readonly inFlight: ReadonlyMap<number, string | null>;
   readonly isOutcomeUnknown: boolean;
@@ -67,6 +74,7 @@ const NEVER_SAVED: SaveStatus = {
   corrections: 0,
   decidedBy: 0,
   failures: 0,
+  hasUnconfirmedSave: false,
   hasUnsentText: false,
   inFlight: new Map(),
   isOutcomeUnknown: false,
@@ -146,6 +154,7 @@ const RETRIED_CLIENT_STATUSES = new Set([408, 425, 429]);
 const STOP_REASONS = new Map<number, SaveStopReason>([
   [403, "access"],
   [404, "missing"],
+  [410, "missing"],
   [413, "too_large"],
   [423, "locked"],
 ]);
@@ -179,6 +188,14 @@ function readRetryAfter(header: string | null): number {
   return Number.isNaN(wait) ? 0 : Math.min(Math.max(wait, 0), LONGEST_WAIT_MS);
 }
 
+export function saveRetryDelay(status: number, headers: Headers) {
+  if (status >= 500 || RETRIED_CLIENT_STATUSES.has(status)) {
+    return readRetryAfter(headers.get("retry-after"));
+  }
+
+  return null;
+}
+
 export function readSaveResult(
   { headers, ok, status }: Response,
   namesAField: boolean,
@@ -188,10 +205,12 @@ export function readSaveResult(
     return decided({ kind: "saved" });
   }
 
-  if (status >= 500 || RETRIED_CLIENT_STATUSES.has(status)) {
+  const retryAfterMs = saveRetryDelay(status, headers);
+
+  if (retryAfterMs !== null) {
     return decided(retrying("server"), {
       isUnknown: status >= 500,
-      retryAfterMs: readRetryAfter(headers.get("retry-after")),
+      retryAfterMs,
     });
   }
 
@@ -253,6 +272,7 @@ const SPOKEN_AFTER: Record<
   ended: "stopped",
   invalid: "failing",
   none: null,
+  paused: "stopped",
   retrying: "failing",
   stopped: "stopped",
 };
@@ -271,25 +291,35 @@ function spokenAfter(
 function decide(
   current: SaveStatus,
   attempt: number,
-  { isUnknown, outcome: answered, retryAfterMs }: SaveResult,
+  { acknowledged, isUnknown, outcome: answered, retryAfterMs }: SaveResult,
+  canPause: boolean,
 ): SaveStatus {
   const staysStopped =
     isFinal(current.outcome) && !isFinal(answered) && answered.kind !== "saved";
 
-  const outcome = staysStopped ? current.outcome : answered;
+  let outcome = staysStopped ? current.outcome : answered;
   const failures = outcome.kind === "retrying" ? current.failures + 1 : 0;
+
+  const retry =
+    outcome.kind === "retrying"
+      ? retryAfterFailure(failures, retryAfterMs, current.retry.notBefore)
+      : NO_RETRY;
+
+  if (canPause && outcome.kind === "retrying" && failures > BACKOFF_MS.length) {
+    outcome = { kind: "paused", cause: outcome.cause };
+  }
 
   return {
     ...current,
     decidedBy: attempt,
     failures,
     isOutcomeUnknown:
-      outcome.kind !== "saved" && (isUnknown || current.isOutcomeUnknown),
+      answered.kind !== "saved" &&
+      answered.kind !== "invalid" &&
+      !acknowledged &&
+      (isUnknown || current.isOutcomeUnknown),
     outcome,
-    retry:
-      failures > 0
-        ? retryAfterFailure(failures, retryAfterMs, current.retry.notBefore)
-        : NO_RETRY,
+    retry,
     spoken: spokenAfter(outcome, current.spoken),
   };
 }
@@ -330,21 +360,25 @@ export function settleSave(
   key: string,
   attempt: number,
   result: SaveResult,
+  sentText: string | null = null,
+  hasUnconfirmedSave?: boolean,
 ): void {
   const current = statuses.get(key);
 
-  if (!current?.inFlight.has(attempt)) {
+  if (!current) {
     return;
   }
 
   const inFlight = new Map(current.inFlight);
-  const sentText = inFlight.get(attempt) ?? null;
+  const acceptedText = inFlight.get(attempt) ?? sentText;
   inFlight.delete(attempt);
 
   const settled = {
     ...(attempt < current.decidedBy
       ? current
-      : decide(current, attempt, result)),
+      : decide(current, attempt, result, hasOpenText(key))),
+    ...(attempt > current.attempt && { attempt, sentText }),
+    hasUnconfirmedSave: hasUnconfirmedSave ?? current.hasUnconfirmedSave,
     inFlight,
   };
 
@@ -352,14 +386,30 @@ export function settleSave(
     key,
     attempt < current.decidedBy
       ? settled
-      : checkText(key, settled, sentText, current.spoken),
+      : checkText(key, settled, acceptedText, current.spoken),
   );
 }
+
+export function settleEarlierSave(key: string): void {
+  const current = statuses.get(key);
+
+  if (current) {
+    publish(key, {
+      ...current,
+      failures: 0,
+      hasUnconfirmedSave: false,
+      isOutcomeUnknown: false,
+    });
+  }
+}
+
+export const isSavePaused = ({ outcome, retry }: SaveStatus): boolean =>
+  outcome.kind === "paused" && !retry.isAsked;
 
 export function holdSave(key: string, attempt: number): boolean {
   const current = statuses.get(key);
 
-  if (current?.outcome.kind !== "retrying" || Date.now() >= current.retry.at) {
+  if (!current || (!isSavePaused(current) && Date.now() >= current.retry.at)) {
     return false;
   }
 
@@ -389,7 +439,7 @@ export function refuseSave(key: string, result: SaveResult): void {
   settleSave(key, startSave(key, null), result);
 }
 
-export function resetSaveStatus(key: string): void {
+export function resetSaveStatus(key: string, hasUnconfirmedSave = false): void {
   const current = statuses.get(key);
 
   if (current) {
@@ -397,28 +447,61 @@ export function resetSaveStatus(key: string): void {
       ...NEVER_SAVED,
       attempt: current.attempt,
       decidedBy: current.decidedBy,
+      hasUnconfirmedSave,
       inFlight: current.inFlight,
+      isOutcomeUnknown: hasUnconfirmedSave,
+      outcome: hasUnconfirmedSave ? LOST_ANSWER.outcome : NEVER_SAVED.outcome,
     });
   }
 }
 
-function moveRetry(key: string, move: (retry: SaveRetry) => SaveRetry) {
+function moveRetry(
+  key: string,
+  from: "paused" | "retrying",
+  move: (retry: SaveRetry) => SaveRetry,
+) {
   const current = statuses.get(key);
 
-  if (current?.outcome.kind === "retrying") {
+  if (current?.outcome.kind === from) {
     publish(key, { ...current, retry: move(current.retry) });
   }
 }
 
+const askedNow = (retry: SaveRetry): SaveRetry => ({
+  ...retry,
+  at: Date.now(),
+  isAsked: true,
+});
+
+const soonestAllowed = (retry: SaveRetry): SaveRetry => ({
+  ...retry,
+  at: Math.max(Date.now(), retry.notBefore),
+});
+
 export function askForRetry(key: string): void {
-  moveRetry(key, (retry) => ({ ...retry, at: Date.now(), isAsked: true }));
+  moveRetry(key, "paused", askedNow);
+  moveRetry(key, "retrying", askedNow);
 }
 
 export function hurryRetry(key: string): void {
-  moveRetry(key, (retry) => ({
+  moveRetry(key, "retrying", soonestAllowed);
+}
+
+export function resumeRetry(key: string, earliest = Date.now()): void {
+  hurryRetry(key);
+  moveRetry(key, "paused", (retry) => ({
     ...retry,
-    at: Math.max(Date.now(), retry.notBefore),
+    at: Math.max(earliest, retry.notBefore),
+    isAsked: true,
   }));
+}
+
+export function isAnswerMissing(status: SaveStatus | null): boolean {
+  return status?.hasUnconfirmedSave ?? false;
+}
+
+export function isSaveUnsettled(status: SaveStatus | null): boolean {
+  return (status?.inFlight.size ?? 0) > 0 || isAnswerMissing(status);
 }
 
 export function useSaveStatus(key: string | null): SaveStatus | null {
