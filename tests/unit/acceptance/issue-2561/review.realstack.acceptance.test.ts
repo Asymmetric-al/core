@@ -960,6 +960,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_option_id: "west",
         p_column: 1,
         p_mode: "ignore",
+        p_action: "take_back",
+        p_values: null,
       }),
     );
 
