@@ -411,21 +411,23 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(skipped.rowCount).toBe(copies + 1);
 
-        const start = await rowsRead();
+        const repeatedPage = async () =>
+          await asServiceWithin(db, "read_import_review_rows", {
+            p_membership_id: assignment,
+            p_actor_user_id: user,
+            p_import_id: id,
+            p_plan_revision: 1,
+            p_group: "new",
+            p_reason_code: "related",
+            p_problem_code: null,
+            p_search: null,
+            p_outcome: "not_added",
+            p_after_row: 0,
+            p_limit: 1000,
+          });
 
-        const repeats = await asServiceWithin(db, "read_import_review_rows", {
-          p_membership_id: assignment,
-          p_actor_user_id: user,
-          p_import_id: id,
-          p_plan_revision: 1,
-          p_group: "new",
-          p_reason_code: "related",
-          p_problem_code: null,
-          p_search: null,
-          p_outcome: "not_added",
-          p_after_row: 0,
-          p_limit: 1000,
-        });
+        const start = await rowsRead();
+        const repeats = await repeatedPage();
 
         const repeatedReads = (await rowsRead()) - start;
 
@@ -440,6 +442,28 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(repeats).toMatchObject({ data: { rows: expected } });
         expect(repeatedReads).toBeLessThanOrEqual(6 * rowCount);
+
+        await db.query(
+          "update public.imports_migration_staged_rows set file_source_id='shared' where import_id=$1 and planned='new'",
+          [id],
+        );
+        await db.query(
+          "update public.imports_migration_row_outcomes set outcome='not_added', added_record_id=null, reason_code='owner_refused' where import_id=$1 and outcome='added'",
+          [id],
+        );
+        const beforeMissing = await rowsRead();
+        const missing = await repeatedPage();
+        const missingReads = (await rowsRead()) - beforeMissing;
+
+        expect(missing).toMatchObject({
+          data: {
+            rows: expected.map(({ row, related }) => ({
+              row,
+              related: { ...related, source_row: null },
+            })),
+          },
+        });
+        expect(missingReads).toBeLessThanOrEqual(6 * rowCount);
       } finally {
         await db.query("rollback");
       }
