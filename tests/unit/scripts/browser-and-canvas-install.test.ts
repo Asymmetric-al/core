@@ -80,6 +80,7 @@ const installerJobs = [
   ["ci-integration", "test-e2e-smoke", true],
   ["ci-integration", "test-e2e", true],
   ["ci-integration", "test-e2e-cms", true],
+  ["ci-integration", "test-e2e-data-tools", true],
   ["ci-integration", "instant-nav", true],
   ["ci-integration", "tenant-address-production", true],
   ["local-supabase", "local-supabase", true],
@@ -156,6 +157,7 @@ const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
 const usesSetupAction = new Set([
   "migrate",
   "test-e2e-cms",
+  "test-e2e-data-tools",
   "tenant-address-production",
 ]);
 

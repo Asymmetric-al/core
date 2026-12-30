@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
@@ -22,6 +21,7 @@ import {
   invitationRecorder,
 } from "./helpers/member-invitation-recorder";
 import { readBrowserStores } from "./helpers/browser-stores";
+import { runInvitationConsumer } from "./helpers/invitation-consumer";
 import { proveStaffPassword } from "./helpers/staff-proof";
 import { withOwner } from "./helpers/request-scope-reads";
 
@@ -71,21 +71,6 @@ const handoffInviteSchema = z.object({
   handoffUrl: z.string(),
   invitation: z.object({ invitation_id: z.string() }),
 });
-
-function execBun(
-  args: string[],
-  envOverrides: NodeJS.ProcessEnv,
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile("bun", args, { env: envOverrides }, (failure, stdout) => {
-      if (failure) {
-        reject(failure instanceof Error ? failure : new Error(failure.message));
-      } else {
-        resolve(stdout.trim());
-      }
-    });
-  });
-}
 
 type ProofPerson = {
   userId: string;
@@ -811,12 +796,8 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
     const run = async () => {
       try {
-        return await execBun(
-          [
-            "tests/e2e/helpers/consume-member-invitation.ts",
-            event.id,
-            JSON.stringify(event.data),
-          ],
+        return await runInvitationConsumer(
+          [event.id, JSON.stringify(event.data)],
           {
             ...process.env,
             SKIP_ENV_VALIDATION: "1",
@@ -1884,17 +1865,14 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
     for (let scan = 0; scan < 2; scan++) {
       try {
-        await execBun(
-          ["tests/e2e/helpers/consume-member-invitation.ts", "recover"],
-          {
-            ...process.env,
-            SKIP_ENV_VALIDATION: "1",
-            INNGEST_BASE_URL: recorder.origin,
-            INNGEST_EVENT_KEY: "local-invitation-events",
-            INNGEST_DEV: "0",
-            RESEND_BASE_URL: recorder.origin,
-          },
-        );
+        await runInvitationConsumer(["recover"], {
+          ...process.env,
+          SKIP_ENV_VALIDATION: "1",
+          INNGEST_BASE_URL: recorder.origin,
+          INNGEST_EVENT_KEY: "local-invitation-events",
+          INNGEST_DEV: "0",
+          RESEND_BASE_URL: recorder.origin,
+        });
       } catch {
         throw new Error("Local dispatch recovery failed.");
       }
