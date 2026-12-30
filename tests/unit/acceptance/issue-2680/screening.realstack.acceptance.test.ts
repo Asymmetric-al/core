@@ -2,6 +2,7 @@ import { pageVideo, prose } from "../../../fixtures/existing-page-text";
 import { serializePageForPublish } from "../../../../apps/admin/src/cms/publish-serializer";
 import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
@@ -25,6 +26,7 @@ import {
 import {
   readColumn,
   readRequiredRow,
+  readRows,
   readText,
 } from "../../../fixtures/pg-results";
 
@@ -769,6 +771,122 @@ describe.skipIf(!ADMIN_URL)(
       expect(blocked.result.message).not.toMatch(/Maple|Ridge/i);
       const accepted = await submit("A visit to the library");
       expect(accepted.result.ok, accepted.result.message).toBe(true);
+    });
+
+    const articleRollback = readFileSync(
+      "supabase/migrations/rollback_20270357480340_al1353_articles.sql",
+      "utf-8",
+    );
+
+    it("lets visitors read a release while the article rollback checks history and keeps writers out", async () => {
+      const site = await newSite("rollback");
+
+      const { pageReleaseId } = await published({
+        site,
+        page: { slug: "news" },
+      });
+
+      const end = articleRollback.search(/\bEND\s+\$check\$;/i);
+      expect(end).toBeGreaterThan(0);
+
+      await race([db, sessA, sessB, sessC], async () => {
+        const gate = `pg_catalog.pg_advisory_xact_lock(1353, ${await pidOf(db)})`;
+        await db.query(`begin; select ${gate}`);
+        const checker = await pidOf(sessA);
+
+        const check = tracked(
+          sessA.query(
+            `${articleRollback.slice(0, end)} PERFORM ${gate}; END $check$;`,
+          ),
+        );
+
+        await expect(blockedOrDone(checker, check.isDone)).resolves.toBe(
+          "blocked",
+        );
+
+        const reader = await pidOf(sessB);
+
+        const read = tracked(
+          sessB.query("select path from public.site_releases where id = $1", [
+            pageReleaseId,
+          ]),
+        );
+
+        await expect(blockedOrDone(reader, read.isDone)).resolves.toBe("done");
+        await expect(read.promise).resolves.toMatchObject({
+          rows: [{ path: "/news" }],
+        });
+
+        const writes = [];
+
+        for (const [client, table] of [
+          [sessB, "publish_intents"],
+          [sessC, "site_releases"],
+        ] as const) {
+          await client.query("begin");
+          const writer = await pidOf(client);
+
+          const write = tracked(
+            client.query(
+              `update public.${table} set subject_kind = subject_kind where site_id = $1`,
+              [site],
+            ),
+          );
+
+          writes.push(write.promise);
+          await expect(blockedOrDone(writer, write.isDone)).resolves.toBe(
+            "blocked",
+          );
+        }
+
+        await db.query("rollback");
+        await check.promise;
+        await sessA.query("rollback");
+
+        await expect(writes[0]).resolves.toMatchObject({ rowCount: 1 });
+        await expect(writes[1]).rejects.toThrow("site_release_immutable");
+      });
+    });
+
+    it("refuses the article rollback without changing history, checks or the publish function", async () => {
+      const site = await newSite("article rollback");
+      await published({
+        site,
+        page: {
+          slug: "news",
+          kind: "article",
+          body: pageBody("news", {
+            family: "article",
+            articleDate: "2024-02-29",
+          }),
+        },
+      });
+
+      const state = async () =>
+        readRows(
+          (
+            await db.query(
+              `select to_jsonb(i) as intent, to_jsonb(r) as release,
+            (select jsonb_agg(to_jsonb(c) order by c.oid) from pg_constraint c
+              where c.conrelid in ('public.publish_intents'::regclass, 'public.site_releases'::regclass)
+                and c.contype = 'c') as checks,
+            (select pg_get_functiondef(oid) from pg_proc
+              where pronamespace = 'tenant_guard'::regnamespace and proname = 'request_site_publish') as publish
+           from public.site_releases r join public.publish_intents i on i.id = r.intent_id
+           where r.site_id = $1`,
+              [site],
+            )
+          ).rows,
+        );
+
+      const before = await state();
+      expect(before).toHaveLength(1);
+      await race([sessA], async () => {
+        await expect(sessA.query(articleRollback)).rejects.toThrow(
+          "Article history exists",
+        );
+      });
+      await expect(state()).resolves.toEqual(before);
     });
 
     it("shows ordinary article labels and withholds both title and address for a legal name before and after restriction", async () => {

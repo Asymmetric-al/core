@@ -1,14 +1,14 @@
 -- AL-1353. Stop article creation before rollback. Existing article history
 -- prevents rollback rather than being deleted or relabelled.
--- Locks: ACCESS EXCLUSIVE on both tables only while the checks and the function
--- are replaced. The old checks are validated after that, while visitors read
--- and staff publish.
+-- SHARE ROW EXCLUSIVE keeps writers out while visitors read during the history
+-- search. Upgrade both locks to ACCESS EXCLUSIVE in the same transaction to
+-- replace the checks and function. Validate after commit while publishing resumes.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-LOCK TABLE public.publish_intents, public.site_releases IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.publish_intents, public.site_releases IN SHARE ROW EXCLUSIVE MODE;
 
 DO $check$
 BEGIN
@@ -18,6 +18,8 @@ BEGIN
   END IF;
 END
 $check$;
+
+LOCK TABLE public.publish_intents, public.site_releases IN ACCESS EXCLUSIVE MODE;
 
 ALTER TABLE public.publish_intents
   DROP CONSTRAINT publish_intents_article_kind_check,
