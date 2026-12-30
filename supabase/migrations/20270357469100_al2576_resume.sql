@@ -340,9 +340,8 @@ DECLARE
   v_request uuid;
   v_next uuid;
 BEGIN
-  -- Before the first new handout there has been no new receipt check.
-  -- Once stopping, the worker supplies the counts from its latest lookup.
-  IF p_import.status = 'importing' AND p_import.resume_partly_saved_count > 0
+  -- Claiming a batch does not hand out rows. A stop before that first read has no new receipts to count.
+  IF p_import.status IN ('importing', 'stopping') AND p_import.resume_partly_saved_count > 0
      AND p_import.handed_out_to <= (p_import.resume_first_chunk - p_import.resume_chunk_shift - 1)
                                    * tenant_guard.import_chunk_size(p_import) THEN
     v_part_rows := p_import.resume_partly_saved_count;
