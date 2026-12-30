@@ -1,6 +1,6 @@
 import { parse } from "@typescript-eslint/parser";
 
-import { bannedComments } from "../../tooling/eslint-config/no-comments.mjs";
+import { bannedComments } from "../../tooling/eslint-config/comment-classification.mjs";
 
 const TYPESCRIPT_FILE = /\.[cm]?ts$/;
 

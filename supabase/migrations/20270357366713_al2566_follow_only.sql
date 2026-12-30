@@ -9,7 +9,7 @@
 -- SELECT pg_catalog.to_regprocedure('tenant_guard.import_for_assignment(public.imports_migration_imports,uuid)') IS NOT NULL AS committed;
 -- Check ends
 -- Follow docs/ops/release-job.md, "If the migration committed but its ledger row is missing".
--- Down: rollback_20270357366700_al2566_follow_only.sql
+-- Down: rollback_20270357366713_al2566_follow_only.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

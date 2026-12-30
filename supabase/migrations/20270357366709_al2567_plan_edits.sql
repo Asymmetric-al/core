@@ -8,7 +8,7 @@
 -- an earlier value. Only a fresh plan may be confirmed after a cell changes.
 -- Recovery. A second run stops at ADD COLUMN (42701). This check is true after commit:
 -- SELECT to_regclass('public.imports_migration_plan_edit_values') IS NOT NULL;
--- Down: rollback_20270357366696_al2567_plan_edits.sql before the first edit only.
+-- Down: rollback_20270357366709_al2567_plan_edits.sql before the first edit only.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

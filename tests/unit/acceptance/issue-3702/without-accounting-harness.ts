@@ -39,7 +39,9 @@ SELECT ${takingAway("FUNCTION", "p.oid::pg_catalog.regprocedure", "p.oid")} AS c
   FROM pg_catalog.pg_proc AS p
  WHERE p.oid::pg_catalog.regprocedure::text = ANY($1::text[])
 UNION ALL
-SELECT ${takingAway("TABLE", "c.oid::pg_catalog.regclass", "c.oid")}
+SELECT pg_catalog.format(
+         'ALTER TABLE %s RENAME TO %I; REVOKE ALL ON TABLE %I.%I FROM ${ROLES}',
+         c.oid::pg_catalog.regclass, 'gone_' || c.oid, n.nspname, 'gone_' || c.oid)
   FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
  WHERE c.relkind IN ('r','p','v','m') AND n.nspname || '.' || c.relname = ANY($1::text[])
 UNION ALL
