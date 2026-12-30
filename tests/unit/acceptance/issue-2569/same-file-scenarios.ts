@@ -1071,6 +1071,84 @@ export function describeSameFile(
           { row: 4 },
         ],
       });
+      await expect(
+        s.queries.readOutcomes(s.caller(), {
+          importId: opened.id,
+          outcome: "added",
+        }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 2 },
+          {
+            row: 3,
+            notes: [
+              "Added without the email address, which another person has.",
+            ],
+          },
+          { row: 4 },
+        ],
+      });
+    });
+
+    it("does not claim another person has Email when access ends before the holder", async () => {
+      const opened = await open(...address, "Cat,Lee,x@e.org,3");
+      const { s, id } = opened;
+      await choose(opened, 4);
+      await run(opened, [], () => {
+        s.answers.mayEdit = (field) => field !== "email" || s.asked.length < 1;
+      });
+      s.answers.mayEdit = () => true;
+
+      expect(s.asked[0]?.sharedAddress).toMatchObject({
+        keeps: false,
+        holder: { row: 4 },
+      });
+      expect(s.asked[2]?.values.some(({ field }) => field === "email")).toBe(
+        false,
+      );
+
+      for (const hidden of [false, true]) {
+        await expect(
+          s.queries.readOutcomes(
+            s.caller(),
+            { importId: id, outcome: "added" },
+            { hidden },
+          ),
+        ).resolves.toMatchObject({
+          rows: [
+            { row: 2, notes: ["Added without the email address."] },
+            { row: 3 },
+            { row: 4 },
+          ],
+        });
+      }
+    });
+
+    it("adds a source ID repeat when the earlier repeat relied on Email and that right ended", async () => {
+      const opened = await open(
+        "Ana,Reyes,x@e.org,1",
+        "Ana,Reyes,x@e.org,",
+        "Cat,Lee,c@e.org,3",
+        "Ben,Lin,y@e.org,1",
+      );
+
+      const { s } = opened;
+      s.answers.next = ({ origin }) =>
+        origin.row === 2
+          ? { outcome: "refused", code: "owner_refused" }
+          : undefined;
+
+      const outcomes = await run(opened, [], () => {
+        s.answers.mayEdit = (field) => field !== "email" || s.asked.length < 2;
+      });
+
+      expect(outcomes).toMatchObject([
+        { row_number: 2, reason_code: "owner_refused" },
+        { row_number: 3, outcome: "added" },
+        { row_number: 4, outcome: "added" },
+        { row_number: 5, outcome: "added", reason_code: null },
+      ]);
+      expect(s.asked.map((p) => p.origin.row)).toEqual([2, 3, 4, 5]);
     });
 
     it("names the added row across a chain of repeats in Results", async () => {
