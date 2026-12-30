@@ -58,6 +58,34 @@ const versionRow = z
     savedByName: row.saved_by_name,
   }));
 
+const disputePart = z.object({
+  fund_id: z.string().nullable(),
+  fund_name: z.string().nullable(),
+  amount: z.number(),
+  carried: z.number(),
+});
+
+const disputePartRow = z
+  .union([
+    disputePart.extend({
+      without_program_fund: z.boolean(),
+      of_one_worker: z.never().optional(),
+    }),
+    disputePart.extend({
+      of_one_worker: z.boolean(),
+      without_program_fund: z.never().optional(),
+    }),
+  ])
+  .transform((part) => ({
+    fundId: part.fund_id,
+    fundName: part.fund_name,
+    amount: part.amount,
+    carried: part.carried,
+    ...(part.without_program_fund === undefined
+      ? { ofOneWorker: part.of_one_worker }
+      : { withoutProgramFund: part.without_program_fund }),
+  }));
+
 export const openingReviewRow = z
   .object({
     outcome: z.literal("found"),
@@ -155,23 +183,7 @@ export const openingReviewRow = z
           amount: z.number().nullable(),
           beyond: z.number(),
           unrecorded: z.boolean(),
-          parts: z.array(
-            z
-              .object({
-                fund_id: z.string().nullable(),
-                fund_name: z.string().nullable(),
-                of_one_worker: z.boolean(),
-                amount: z.number(),
-                carried: z.number(),
-              })
-              .transform((part) => ({
-                fundId: part.fund_id,
-                fundName: part.fund_name,
-                ofOneWorker: part.of_one_worker,
-                amount: part.amount,
-                carried: part.carried,
-              })),
-          ),
+          parts: z.array(disputePartRow),
         })
         .transform((row) => ({
           giftId: row.gift_id,

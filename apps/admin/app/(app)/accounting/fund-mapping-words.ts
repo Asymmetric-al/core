@@ -12,6 +12,11 @@ import { formatCents } from "@asym/missionary/components/money-units";
 
 import type { UseMapping } from "./fund-mapping-api";
 
+export const CHOOSE_A_FUND = {
+  id: "funds-for-missionaries",
+  message: "Choose a fund",
+};
+
 export type Draft = Readonly<Record<string, string | null>>;
 
 export interface Reviewed {
