@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { needSchema } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { LEASE_LOST } from "../issue-2547/harness";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
@@ -3688,6 +3689,18 @@ export function memoryWorld(
           .filter(({ row }) => row.id === importId)
           .flatMap(({ activity }) => activity.map((entry) => ({ ...entry }))),
       ),
+    needsOf: async (importId) => {
+      await Promise.resolve();
+
+      const stored = [...imports.values()].find(
+        ({ row }) => row.id === importId,
+      );
+
+      return needSchema
+        .array()
+        .parse(stored?.row.acting_needs ?? [])
+        .map(({ key }) => key);
+    },
     outcomes: async (importId) =>
       await Promise.resolve(
         [...imports.values()]

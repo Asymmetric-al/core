@@ -15,6 +15,7 @@ import {
   giveImportRights,
   removeImportRights,
 } from "../issue-2543/import-rights";
+import { needSchema } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { dataToolsTestSchema } from "../shared/data-tools-commands";
 import { staffTenant } from "../issue-2552/harness";
 import type { Arguments, Caller } from "../issue-2552/harness";
@@ -540,6 +541,19 @@ export async function realWorld(
         onConnection(() =>
           commits ? work.rpc(name, args) : asServiceWithin(db, name, args),
         ),
+    },
+    needsOf: async (importId) => {
+      const { rows } = await onConnection(() =>
+        db.query(
+          "select n.item ->> 'key' as key from public.imports_migration_imports i, jsonb_array_elements(i.acting_needs) n (item) where i.id = $1",
+          [importId],
+        ),
+      );
+
+      return needSchema
+        .array()
+        .parse(rows)
+        .map(({ key }) => key);
     },
     outcomes: async (importId) => {
       const { rows } = await db.query(

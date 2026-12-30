@@ -839,6 +839,26 @@ export function describeReplace(
         });
       });
 
+      it("writes no further row of the same part once the right ends", async () => {
+        const id = await twoReplaced();
+        await r.start(id);
+        r.s.crm.hooks.after = () => {
+          r.s.take(REPLACE);
+        };
+
+        await expect(r.work()).resolves.toMatchObject([
+          { outcome: "stopped", reason: "authority_lost" },
+        ]);
+
+        expect(employers()).toEqual(["Northside", "Westside"]);
+        await expect(r.world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "filled_in" },
+        ]);
+        await expect(readImport(r.s, id)).resolves.toMatchObject({
+          status: "needs_attention",
+        });
+      });
+
       const waiting = async () => {
         const id = await twoReplaced();
         await r.world.startFirstImporter(r.world.A);
