@@ -135,17 +135,20 @@ export function SubmitButton({
   waits = false,
   busyText,
   describedBy,
+  variant,
   children,
 }: {
   busy: boolean;
   waits?: boolean;
   busyText?: string;
   describedBy?: string;
+  variant?: "warning";
   children: string;
 }) {
   return (
     <Button
       type="submit"
+      variant={variant}
       size="multiline"
       className="self-start"
       aria-disabled={busy || waits ? true : undefined}

@@ -275,7 +275,9 @@ export const importAnswer = z.object({
         header: z.string().nullable(),
         label: z.string(),
         mode: z.enum(COLUMN_MODES),
+        modes: z.array(z.enum(COLUMN_MODES)).optional(),
         mayChoose: z.boolean(),
+        changes: z.string().nullable().optional(),
         note: z.string().nullable(),
       }),
     )
@@ -314,6 +316,7 @@ export const importAnswer = z.object({
     )
     .nullable(),
   confirm: z.string().nullable(),
+  confirmWarns: z.boolean().optional(),
   confirmUnchecked: z.boolean(),
   accessEnds: z.string().nullable(),
   notice: z.string().nullable(),

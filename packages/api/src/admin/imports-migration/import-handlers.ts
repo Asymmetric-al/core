@@ -317,6 +317,7 @@ function shownImport(
     columnModes: columnModes.map((column) => ({
       ...column,
       header: shown(column.header),
+      modes: [...column.modes],
     })),
     notWritten: [...notWritten],
     cannotConfirm: cannotConfirm ?? null,
@@ -337,6 +338,7 @@ function shownImport(
         ? null
         : whatChanged.map((changed) => ({ ...changed })),
     confirm: view.confirm ?? null,
+    confirmWarns: view.confirmWarns,
     accessEnds: view.accessEnds ?? null,
     confirmUnchecked: view.confirmUnchecked,
     notice: view.notice ?? null,

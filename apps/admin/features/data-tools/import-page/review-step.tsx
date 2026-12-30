@@ -299,8 +299,13 @@ export function ReviewStep({
           >
             <SubmitButton
               busy={waits}
-              busyText={busy ? REVIEW_WORDS.starting : undefined}
+              busyText={
+                sending?.startsWith("confirm/")
+                  ? REVIEW_WORDS.starting
+                  : undefined
+              }
               describedBy={besideConfirm.join(" ") || undefined}
+              variant={view.confirmWarns ? "warning" : undefined}
             >
               {view.confirm}
             </SubmitButton>
