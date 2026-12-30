@@ -284,8 +284,10 @@ describe("a change to the database runs the schema-wide suites before it joins t
   assert(job, `${CI} has no job affected-database`);
   const queued = loadWorkflowJobs(CI_INTEGRATION).migrate;
   assert(queued, `${CI_INTEGRATION} has no job migrate`);
+  const release = loadWorkflowJobs(CI_INTEGRATION)["migrate-release"];
+  assert(release, `${CI_INTEGRATION} has no job migrate-release`);
 
-  it("prepares the same database, the same way, as the merge queue's jobs", () => {
+  it("prepares the same database, the same way, as the merge queue's jobs and verifies non-superuser replay", () => {
     const queueOnly = new Set([
       "Reject fork pull requests",
       "Verify donation fee replay",
@@ -299,17 +301,30 @@ describe("a change to the database runs the schema-wide suites before it joins t
       queuedSteps.findIndex((step) => step.name === "Verify seed counts") + 1,
     );
 
+    const nosuperuserStep = (release.steps ?? []).find(
+      (step) =>
+        step.name ===
+        "Verify hosted non-superuser migration replay (--nosuperuser)",
+    );
+
+    assert(
+      nosuperuserStep,
+      "migrate-release missing --nosuperuser replay step",
+    );
+    const { if: _releaseIf, ...expectedNosuperuser } = nosuperuserStep;
+
     expect(job.services).toEqual(queued.services);
     expect(job.env).toEqual({
       ...queuedEnv,
       TENANT_GUARD_IT_ADMIN_DATABASE_URL: queuedEnv.DATABASE_URL,
       RELEASE_IT_ADMIN_DATABASE_URL: queuedEnv.DATABASE_URL,
     });
-    expect(job.steps?.slice(0, -1)).toEqual(
-      upToSeedCounts
+    expect(job.steps?.slice(0, -1)).toEqual([
+      ...upToSeedCounts
         .filter((step) => !queueOnly.has(step.name ?? ""))
         .map(({ if: _condition, ...step }) => step),
-    );
+      expectedNosuperuser,
+    ]);
   });
 
   it("ends with the suites for the change, read from the same two commits as the plan", () => {

@@ -41,6 +41,16 @@ const GUARDED_COMMANDS = [
   "touch_domain_verification_check",
 ];
 
+const PRE_ADMISSION_TENANT_WRAPPERS = [
+  "admin_workflow_run_summaries",
+  "create_care_private_note",
+  "create_care_thread_post",
+  "log_care_activity",
+  "set_manual_attention_flag",
+  "upsert_care_goal",
+  "upsert_care_requirement",
+];
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migrate job's database",
   () => {
@@ -53,6 +63,18 @@ async function singlyGuardedCommandNames(db: Client): Promise<string[]> {
     await db.query(`select proname from pg_proc where pronamespace='tenant_guard'::regnamespace
         group by proname having count(*)=1 and bool_and(prosrc ~* 'BEGIN[[:space:]]+v_ctx[[:space:]]*:=[[:space:]]*tenant_guard[.]begin_human_command[(][^;]+;[[:space:]]*PERFORM[[:space:]]+private[.]require_fresh_staff_proof[(]')
         order by proname`);
+
+  return readRows(res.rows).map((row) => readText(row.proname));
+}
+
+async function preAdmissionTenantWrapperNames(db: Client): Promise<string[]> {
+  const res =
+    await db.query(`select p.proname from pg_proc p where p.pronamespace='public'::regnamespace
+        and position('authz.current_tenant_id()' in lower(p.prosrc)) > 0
+        and exists(select from pg_proc c where c.pronamespace='tenant_guard'::regnamespace
+          and c.prosrc ilike '%tenant_guard.begin_human_command(%'
+          and strpos(lower(p.prosrc),'tenant_guard.'||c.proname||'(') > strpos(lower(p.prosrc),'authz.current_tenant_id()'))
+        order by p.proname`);
 
   return readRows(res.rows).map((row) => readText(row.proname));
 }
@@ -218,6 +240,40 @@ describe.skipIf(!ADMIN_URL)("staff authority in the migrated database", () => {
       );
     } finally {
       await db.query("ROLLBACK");
+      await db.end();
+    }
+  });
+
+  it("keeps only the approved public wrappers that read current_tenant_id before command admission", async () => {
+    expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+    const db = new Client({ connectionString: ADMIN_URL });
+    await db.connect();
+
+    try {
+      await expect(preAdmissionTenantWrapperNames(db)).resolves.toEqual(
+        PRE_ADMISSION_TENANT_WRAPPERS,
+      );
+
+      await db.query("BEGIN");
+
+      try {
+        await db.query(`
+          CREATE FUNCTION public._n6_gate_pre_admission_probe() RETURNS void
+          LANGUAGE plpgsql AS $$
+          DECLARE
+            v_tenant uuid := authz.current_tenant_id();
+          BEGIN
+            PERFORM tenant_guard.create_site(v_tenant, 'probe', 'probe');
+          END;
+          $$
+        `);
+        await expect(preAdmissionTenantWrapperNames(db)).resolves.toContain(
+          "_n6_gate_pre_admission_probe",
+        );
+      } finally {
+        await db.query("ROLLBACK");
+      }
+    } finally {
       await db.end();
     }
   });
