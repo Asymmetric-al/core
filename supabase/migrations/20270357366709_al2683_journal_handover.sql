@@ -101,6 +101,15 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
     SELECT * FROM private.outside_journal_records WHERE kind = 'support_transferred'
   ), sources AS (
     SELECT * FROM private.outside_journal_sources WHERE intake_id IS NOT NULL
+  ), receivers AS MATERIALIZED (
+    -- A designation can end while the carer is inactive. Record its history
+    -- as well as who can receive today, once per organization with transfers.
+    SELECT a.tenant_id, sha256(convert_to(
+      jsonb_agg(a ORDER BY a.id)::text, 'UTF8')) AS history,
+      tenant_guard.sealed_care_live_receivers(a.tenant_id) AS live
+    FROM private.sealed_care_receivers a
+    WHERE EXISTS (SELECT FROM sources s WHERE s.tenant_id = a.tenant_id)
+    GROUP BY a.tenant_id
   ), evidence AS (
     SELECT r.subject_id,
       (r."position" IS NOT NULL AND NOT r.left_out AND t.id IS NOT NULL
@@ -152,7 +161,7 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
         r."position", r.organization_id, r.subject_id, i, c,
         (SELECT jsonb_agg(m ORDER BY m.message_no) FROM private.sealed_care_intake_messages m
           WHERE (m.tenant_id, m.intake_id) = (i.tenant_id, i.id)),
-        tenant_guard.sealed_care_live_receivers(i.tenant_id),
+        receivers.history, receivers.live,
         -- The owner checks every organization at once, without a request tenant.
         -- Match care_worker_is_user for the case without exporting the link.
         (SELECT jsonb_agg(jsonb_build_array(
@@ -174,6 +183,7 @@ RETURNS bytea LANGUAGE sql STABLE SECURITY INVOKER SET search_path = '' SET time
     FROM decisions r FULL JOIN sources s ON (s.tenant_id, s.source_id) = (r.organization_id, r.subject_id)
     LEFT JOIN public.tenants t ON t.id = r.organization_id
     LEFT JOIN private.sealed_care_intakes i ON (i.tenant_id, i.id) = (s.tenant_id, s.intake_id)
+    LEFT JOIN receivers ON receivers.tenant_id = i.tenant_id
     LEFT JOIN private.sealed_care_cases c ON (c.tenant_id, c.id) = (i.tenant_id, i.case_id)
     LEFT JOIN public.missionaries worker ON (worker.tenant_id, worker.id) = (c.tenant_id, c.missionary_id)
   )

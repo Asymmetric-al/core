@@ -332,6 +332,65 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it("remembers the removal of a receiver whose Member Care duties had already ended", async () => {
+      const { ids, conversation } = await startThread();
+      const { db, url } = bench;
+      const intake = await committed(db, () => transfer(db, ids, conversation));
+      await db.query(
+        "update authz.memberships set is_active=false where id=$1",
+        [ids.mCARER],
+      );
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const inactive = await bench.copy();
+      await expect(
+        committed(bench.db, () =>
+          command(bench.db, ids, "SECOND", "set_sealed_care_receiver", [
+            ids.CARER,
+            false,
+          ]),
+        ),
+      ).resolves.toEqual({ changed: true });
+      await expect(journal([url, "write"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const removed = await bench.copy();
+      await bench.db.end();
+
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+      const replay = await journal([inactive, "replay", "--apply"]);
+      const takeover = await journal([inactive, "write", "--take-over"]);
+      expect([replay.status, takeover.status]).toEqual([1, "refused"]);
+
+      await expect(journal([url, "expect-restore"])).resolves.toMatchObject({
+        status: 0,
+      });
+      await expect(
+        journal([removed, "replay", "--apply"]),
+      ).resolves.toMatchObject({ status: 0 });
+      await expect(
+        journal([removed, "write", "--take-over"]),
+      ).resolves.toMatchObject({ status: 0 });
+      const restored = await connected(removed);
+
+      try {
+        await committed(restored, async () => {
+          await restored.query(
+            "update authz.memberships set is_active=true where id=$1",
+            [ids.mCARER],
+          );
+          await expect(
+            run(restored, ids, "CARER", "sealed_care_intake", [intake, null]),
+          ).resolves.toMatchObject({ code: "P0002", r: null });
+        });
+      } finally {
+        await restored.end();
+      }
+    });
+
     it("rejects an old permission to take over after the emergency review", async () => {
       const { ids, caseId } = await caseWithEmergency();
       const { url, store } = bench;

@@ -421,8 +421,10 @@ in the confidential review. General operators get no case lookup.
    any donor stops through cutover. Finish the write, take a confidential
    backup after it, and keep its time and the outside generation. A changed
    handover, case link, participant, receiver, emergency grant, review or
-   reply can require another write and backup. Repeat both if a login with
-   access becomes linked to the worker on the case or that link ends.
+   reply can require another write and backup. Repeat both when someone
+   appoints or removes a receiver, even if that person is inactive. Also
+   repeat both if a login with access becomes linked to the worker on the
+   case or that link ends.
    Keep backups through the retention window. A record past the head can
    mean an interrupted write. Finish on the original writer before raising
    the generation if possible.
