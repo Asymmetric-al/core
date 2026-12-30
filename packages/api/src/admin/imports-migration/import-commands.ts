@@ -16,6 +16,7 @@ import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
+import { digestHeading } from "./header-reads";
 import { createFileCommands } from "./import-file-commands";
 import { createFileRecords } from "./import-file-records";
 import {
@@ -113,7 +114,7 @@ export type ConfirmResult =
 const edit = {
   operationId: z.guid(),
   importId: z.guid(),
-  expectedRevision: z.int().positive(),
+  expectedRevision: z.int32().positive(),
 };
 
 const startSchema = z.strictObject({
@@ -121,17 +122,26 @@ const startSchema = z.strictObject({
   kind: z.enum(IMPORT_KINDS),
 });
 
-const headerSchema = z.strictObject({
-  ...edit,
-  headerRow: z.int().positive(),
-  separator: z.enum(SEPARATORS),
-});
+const headerSchema = z.union([
+  z.strictObject({
+    ...edit,
+    headerRow: z.int32().positive(),
+    separator: z.enum(SEPARATORS),
+    sheet: z.undefined().optional(),
+  }),
+  z.strictObject({
+    ...edit,
+    headerRow: z.int32().positive(),
+    separator: z.undefined().optional(),
+    sheet: z.int32().positive(),
+  }),
+]);
 
 const columnsSchema = z.strictObject({
   ...edit,
   columns: z.array(
     z.strictObject({
-      column: z.int().positive(),
+      column: z.int32().positive(),
       field: z.string().nullable(),
       rules: givenRulesSchema.optional(),
       chosen: z.boolean().optional(),
@@ -152,25 +162,25 @@ const planSchema = z.strictObject(edit);
 const decisionFields = {
   operationId: z.guid(),
   importId: z.guid(),
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   choice: z.enum(ROW_CHOICES),
 };
 
 const rowDecisionSchema = z.strictObject({
   ...decisionFields,
-  row: z.int().positive(),
-  seenDecision: z.int().positive().nullable(),
+  row: z.int32().positive(),
+  seenDecision: z.int32().positive().nullable(),
 });
 
 const reasonDecisionSchema = z.strictObject({
   ...decisionFields,
   reason: z.enum(MATCH_REASONS),
-  seenRevision: z.int().positive(),
+  seenRevision: z.int32().positive(),
 });
 
 const confirmSchema = z.strictObject({
   ...edit,
-  planRevision: z.int().positive(),
+  planRevision: z.int32().positive(),
   notWritten: z.array(z.string()).default([]),
 });
 
@@ -628,7 +638,7 @@ export function createImportCommands({
         return opened;
       }
 
-      const { headerRow, separator, ...target } = opened.request;
+      const { headerRow, separator, sheet, ...target } = opened.request;
 
       const { confirmed, revision } = opened.found.import;
 
@@ -660,15 +670,11 @@ export function createImportCommands({
         return unread;
       }
 
-      if (file.stored.separator !== separator) {
+      if (file.stored.separator !== separator || file.stored.sheet !== sheet) {
         return refuse("changed_elsewhere");
       }
 
-      const options = {
-        headerRow,
-        separator,
-        encoding: chosenEncoding(file.stored),
-      };
+      const encoding = chosenEncoding(file.stored);
 
       const read = await createFileRecords(
         caller.client,
@@ -693,13 +699,20 @@ export function createImportCommands({
         return refuse("nothing_to_add");
       }
 
-      const names = below.columns.some(
+      const isNameless = below.columns.some(
         ({ column, header }) => header === columnName(column),
-      )
-        ? await readHeadings(file, options, below.columns.length)
-        : below.columns.map(({ header }) => header);
+      );
 
-      if ("outcome" in names) {
+      const names =
+        isNameless && separator !== undefined
+          ? await readHeadings(
+              file,
+              { headerRow, separator, encoding },
+              below.columns.at(-1)?.column ?? 0,
+            )
+          : undefined;
+
+      if (names !== undefined && "outcome" in names) {
         return names;
       }
 
@@ -724,9 +737,27 @@ export function createImportCommands({
         }
       }
 
+      const labels = new Map<string, string>();
+
+      if (sheet !== undefined && isNameless) {
+        for (const { label } of fields) {
+          labels.set(digestHeading(file.stored.id, label), label);
+        }
+      }
+
+      const namesForMatching = below.columns.map(
+        ({ column, headingDigest, header }) => {
+          if (sheet !== undefined && header === columnName(column)) {
+            return labels.get(headingDigest ?? "") ?? "";
+          }
+
+          return names === undefined ? header : (names[column - 1] ?? "");
+        },
+      );
+
       const matches = matchHeaders(
         below.columns.map(({ empty, refused }, index) =>
-          empty || refused !== undefined ? "" : (names[index] ?? ""),
+          empty || refused !== undefined ? "" : (namesForMatching[index] ?? ""),
         ),
         fields,
       ).map((match) =>
@@ -734,10 +765,12 @@ export function createImportCommands({
       );
 
       return await opened.records.recordColumns(target, {
-        ...options,
-        columns: below.columns.map((column, index) => {
+        headerRow,
+        separator,
+        encoding,
+        columns: below.columns.map(({ headingDigest: _, ...column }, index) => {
           const match = matches[index];
-          const header = names[index];
+          const header = namesForMatching[index];
 
           const carried = prior.get(
             `${column.column}:${templateKey(column.header)}`,

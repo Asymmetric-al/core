@@ -688,7 +688,10 @@ export const sendRest = async (
 
 export const sendFile = async (
   sender: Sender,
-  request: ReturnType<typeof target> & { readonly fileName?: string },
+  request: ReturnType<typeof target> & {
+    readonly fileName?: string;
+    readonly fileType?: string;
+  },
   content: string | Uint8Array,
 ): Promise<UploadResult> => {
   const bytes =

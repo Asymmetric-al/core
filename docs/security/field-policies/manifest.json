@@ -12317,6 +12317,36 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "sheets": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "contact",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "sheet": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "formula_cells": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "media_purge_runs": {
@@ -14069,7 +14099,7 @@
       },
       "separator": {
         "type": "text",
-        "nullable": false,
+        "nullable": true,
         "category": "internal",
         "mission_control": "---",
         "donor": "---",
@@ -14121,6 +14151,26 @@
         "type": "imports_migration_retention_class",
         "nullable": false,
         "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "sheet": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "sheet_name": {
+        "type": "text",
+        "nullable": true,
+        "category": "contact",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",

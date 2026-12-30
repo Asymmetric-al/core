@@ -37,7 +37,7 @@ const IMPORT_STATUSES = [
 
 export type ImportStatus = (typeof IMPORT_STATUSES)[number];
 
-export const FILE_TYPES = ["csv", "tsv", "txt"] as const;
+export const FILE_TYPES = ["csv", "tsv", "txt", "xlsx"] as const;
 
 export const SEPARATORS = [",", ";", "\t"] as const;
 
@@ -182,19 +182,45 @@ export const mappingSchema = z
   .object({
     version: z.int().positive(),
     header_row: z.int().positive(),
-    separator: z.enum(SEPARATORS),
+    separator: z.enum(SEPARATORS).nullable(),
     text_encoding: z.literal("windows-1252").nullable(),
+    sheet: z.int().positive().nullish(),
+    sheet_name: z.string().nullish(),
     columns: z.array(columnSchema),
     confirmed: z.boolean(),
   })
-  .transform((row) => ({
-    version: row.version,
-    headerRow: row.header_row,
-    separator: row.separator,
-    encoding: row.text_encoding ?? undefined,
-    columns: row.columns,
-    confirmed: row.confirmed,
-  }));
+  .transform((row, context) => {
+    const { version, header_row: headerRow, columns, confirmed } = row;
+    const shared = { version, headerRow, columns, confirmed };
+
+    if (row.separator !== null) {
+      return {
+        ...shared,
+        separator: row.separator,
+        encoding: row.text_encoding ?? undefined,
+        sheet: undefined,
+      };
+    }
+
+    const ordinal = row.sheet ?? undefined;
+    const name = row.sheet_name ?? undefined;
+
+    if (ordinal === undefined || name === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "A mapping has a separator or a sheet",
+      });
+
+      return z.NEVER;
+    }
+
+    return {
+      ...shared,
+      separator: undefined,
+      encoding: undefined,
+      sheet: { ordinal, name },
+    };
+  });
 
 export interface GivenColumn extends Omit<ImportColumn, "rules"> {
   readonly rules?: SentRules | undefined;
@@ -217,6 +243,7 @@ export const PROBLEM_CODES = [
   "scientific_id",
   "scientific_number",
   "shifted_row",
+  "spreadsheet_error",
   "totals_row",
   "unusable_id",
   "value_not_accepted",
@@ -436,7 +463,10 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       {
         columns,
         ...mapping
-      }: Omit<ImportMapping, "columns" | "version"> & {
+      }: Pick<
+        ImportMapping,
+        "confirmed" | "encoding" | "headerRow" | "separator"
+      > & {
         readonly columns: readonly GivenColumn[];
       },
       sourceNamespaceId?: string,
@@ -449,7 +479,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
             rpcArgs("record_data_import_columns", {
               ...edit(target),
               p_header_row: mapping.headerRow,
-              p_separator: mapping.separator,
+              p_separator: mapping.separator ?? null,
               p_text_encoding: mapping.encoding ?? null,
               p_columns: sentColumns(columns),
               p_confirmed: mapping.confirmed,
