@@ -81,12 +81,9 @@ function Choices({
         }}
       >
         {Object.entries(options).map(([key, label]) => (
-          <Label
-            key={key}
-            className="items-start py-1 font-normal leading-snug"
-          >
-            <RadioGroupItem className="mt-0.5" value={key} />
-            {label}
+          <Label key={key}>
+            <RadioGroupItem className="mt-1.5 self-start" value={key} />
+            <span className="py-1 font-normal leading-snug">{label}</span>
           </Label>
         ))}
       </RadioGroup>
@@ -232,7 +229,7 @@ function Questions({
               id={id}
               aria-describedby={`${id}-hint`}
               type="date"
-              className="min-w-0 max-w-full"
+              className="max-w-full"
               max="9999-12-31"
               value={values.lastDay}
               onChange={(event) => {
@@ -262,15 +259,18 @@ function Questions({
             <p>{pictureAdvice.confirmation}</p>
           )}
           {canPublish && eligible && (
-            <Label className="items-start leading-snug">
+            <Label>
               <Checkbox
-                className="mt-0.5"
+                className="mt-0.5 self-start"
                 checked={values.confirmed}
                 onCheckedChange={(next) =>
                   form.setFieldValue("confirmed", next)
                 }
               />
-              I confirm that this picture may be shown to everyone on {website}.
+              <span className="leading-snug">
+                I confirm that this picture may be shown to everyone on{" "}
+                {website}.
+              </span>
             </Label>
           )}
         </>
