@@ -4,6 +4,7 @@ import {
   decisionMade,
   PAGE_WORDS,
   REVIEW_WORDS,
+  SHARED_ADDRESS_WORDS,
   rowName,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -11,7 +12,8 @@ import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import type { ReviewRow } from "./import-api";
+import { groupAddress } from "./review-address";
+import type { ReviewRow, RowGroup } from "./import-api";
 import { Choice, Notice } from "./parts";
 import { Cells, Changes } from "./row-values";
 import type { Decisions } from "./use-decisions";
@@ -31,7 +33,13 @@ export function Side({
   );
 }
 
-function EarlierDecision({ yours }: { yours: boolean }) {
+function EarlierDecision({
+  yours,
+  shared,
+}: {
+  yours: boolean;
+  shared?: boolean | undefined;
+}) {
   const message = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -51,12 +59,18 @@ function EarlierDecision({ yours }: { yours: boolean }) {
       tabIndex={-1}
       className="rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <Notice
-        title={yours ? REVIEW_WORDS.decidedByYou : REVIEW_WORDS.decidedByOther}
-        nextStep={
-          yours ? REVIEW_WORDS.decideAgainYours : REVIEW_WORDS.decideAgain
-        }
-      />
+      {shared ? (
+        <p role="status">{SHARED_ADDRESS_WORDS.changed}</p>
+      ) : (
+        <Notice
+          title={
+            yours ? REVIEW_WORDS.decidedByYou : REVIEW_WORDS.decidedByOther
+          }
+          nextStep={
+            yours ? REVIEW_WORDS.decideAgainYours : REVIEW_WORDS.decideAgain
+          }
+        />
+      )}
     </div>
   );
 }
@@ -177,19 +191,65 @@ export function ReviewRowDetail({
   row,
   hidden,
   collision,
+  jump,
   search,
   current,
   decisions,
 }: {
   row: ReviewRow;
   hidden: boolean;
-  collision: { readonly yours: boolean } | undefined;
+  collision: { readonly yours: boolean; readonly shared?: boolean } | undefined;
+  jump: (row: number, group: RowGroup) => void;
   search: string;
   current: boolean;
   decisions: Decisions;
 }) {
-  const { cells, problems, reason, address, match, fits, matches, decision } =
-    row;
+  const {
+    cells,
+    problems,
+    reason,
+    address,
+    match,
+    fits,
+    matches,
+    decision,
+    sharedAddress: shared,
+    related,
+  } = row;
+
+  const explainId = useId();
+  const enabled = current && !decisions.busy;
+
+  const about = (
+    text: string,
+    numbers: readonly number[],
+    groups?: readonly RowGroup[],
+  ) =>
+    text.split(/(\b\d+\b)/u).map((part, index) => {
+      const number = Number(part);
+      const at = numbers.indexOf(number);
+
+      if (hidden || !part || at === -1 || number === row.row) {
+        return part;
+      }
+
+      const group = groups?.[at] ?? row.group;
+
+      return (
+        <a
+          key={`${number}/${index}`}
+          href={groupAddress(group)}
+          aria-label={rowName(number)}
+          className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          onClick={(event) => {
+            event.preventDefault();
+            jump(number, group);
+          }}
+        >
+          {part}
+        </a>
+      );
+    });
 
   const notice = noticeOf(row);
   const noticeId = useId();
@@ -237,8 +297,46 @@ export function ReviewRowDetail({
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
       {collision === undefined ? null : (
-        <EarlierDecision key={row.decision?.id} yours={collision.yours} />
+        <EarlierDecision
+          key={row.decision?.id}
+          yours={collision.yours}
+          shared={collision.shared}
+        />
       )}
+      {related ? (
+        <p>
+          {about(related.summary, [related.row], [related.group ?? row.group])}{" "}
+          {related.household}
+        </p>
+      ) : null}
+      {shared ? (
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <p>{about(shared.summary, shared.firstRows, shared.firstGroups)}</p>
+          {shared.evidence ? <p>{shared.evidence}</p> : null}
+          {!hidden && shared.action ? (
+            <Button
+              variant="outline"
+              size="multiline"
+              type="button"
+              aria-busy={decisions.busy && decisions.last?.row === row.row}
+              aria-disabled={!enabled}
+              aria-describedby={shared.explain ? explainId : undefined}
+              onClick={() => {
+                if (enabled) {
+                  decisions.decideHolder(row, search);
+                }
+              }}
+            >
+              {shared.action}
+            </Button>
+          ) : null}
+          {!hidden && shared.explain ? (
+            <p id={explainId} className="text-muted-foreground">
+              {shared.explain}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {problems.map(({ label, happened, nextStep }) => (
         <p key={`${label}/${happened}`} className="wrap-anywhere">
           {label}: {happened}{" "}

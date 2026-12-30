@@ -13,6 +13,7 @@ import type {
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 
 expectTypeOf<keyof ImportOwners>().toEqualTypeOf<
+  | "addressClaims"
   | "addPerson"
   | "addToHousehold"
   | "auditRestrictedMatches"
@@ -44,7 +45,7 @@ expectTypeOf<PersonAddition["add"]>().toEqualTypeOf<
 type Write = "actingPerson" | "fence" | "identity" | "origin";
 
 expectTypeOf<keyof PersonFilledIn>().toEqualTypeOf<
-  Write | "additions" | "binding" | "chosen" | "record"
+  Write | "additions" | "binding" | "chosen" | "record" | "sharedAddress"
 >();
 
 expectTypeOf<keyof PersonWithReplacements>().toEqualTypeOf<
@@ -66,7 +67,12 @@ expectTypeOf<keyof HouseholdMember>().toEqualTypeOf<
 >();
 
 expectTypeOf<keyof ImportedPerson>().toEqualTypeOf<
-  Write | "binding" | "restrictions" | "separateFrom" | "values"
+  | Write
+  | "binding"
+  | "restrictions"
+  | "separateFrom"
+  | "sharedAddress"
+  | "values"
 >();
 
 expectTypeOf<

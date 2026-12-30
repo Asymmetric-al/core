@@ -85,7 +85,7 @@ import type { ResultsExport } from "./results-download";
 import type { ImportsOperationContext } from "./with-imports-operation";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
-import { readSights, reviewPages, seesMatch } from "./record-sight";
+import { readSights, reviewPages, seesMatch, seesPeers } from "./record-sight";
 import { planRefusal } from "./plan-currency";
 import { choicesOf, createReviewRecords, groupChoices } from "./review-records";
 import { refuse } from "./source-binding-ports";
@@ -275,6 +275,15 @@ const decisionFields = {
   planRevision: z.int32().positive(),
   choice: z.enum(ROW_CHOICES),
 };
+
+const holderSchema = z.strictObject({
+  operationId: z.guid(),
+  importId: z.guid(),
+  planRevision: z.int32().positive(),
+  row: z.int32().positive(),
+  seenAddress: z.int32().positive(),
+  keepsAddress: z.literal(true),
+});
 
 const rowDecisionSchema = z.strictObject({
   ...decisionFields,
@@ -1510,6 +1519,67 @@ export function createImportCommands({
       );
     },
 
+    async decideHolder(
+      caller: ReviewCaller,
+      given: Json,
+    ): Promise<DecidedResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        holderSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      const { request, owners: port } = opened;
+
+      const review = createReviewRecords(
+        openReview(caller.assignment),
+        caller.subject.tenantId,
+      );
+
+      const read = await review.readRows({
+        importId: request.importId,
+        planRevision: request.planRevision,
+        afterRow: request.row - 1,
+        limit: 1,
+      });
+
+      if (read.outcome === "refused") {
+        return read;
+      }
+
+      const row = read.rows[0];
+      const sights = await readSights(port, caller.subject, read.rows);
+
+      if (
+        row?.row !== request.row ||
+        !row.address ||
+        !seesMatch(row, sights) ||
+        !seesPeers(row, sights)
+      ) {
+        return refuse("changed_elsewhere");
+      }
+
+      const { fields } = await port.peopleFields(caller.subject);
+      const emails = fields.filter((field) => field.kind === "email");
+
+      if (
+        !emails.length ||
+        (await lockedAmong(port, caller.subject, emails)).length > 0
+      ) {
+        return refuse("access_refused");
+      }
+
+      const decided = await review.decideHolder(request);
+
+      return decided.outcome === "refused"
+        ? decided
+        : { ...decided, others: 0, notPossible: 0 };
+    },
     async decideRow(caller: ReviewCaller, given: Json): Promise<DecidedResult> {
       const opened = await openImport(
         caller,
@@ -1560,7 +1630,9 @@ export function createImportCommands({
           return refuse("changed_elsewhere");
         }
 
-        return wanted?.row === row && seesMatch(wanted, sights)
+        return wanted?.row === row &&
+          seesMatch(wanted, sights) &&
+          seesPeers(wanted, sights)
           ? wanted
           : refuse("changed_elsewhere");
       };
@@ -1652,7 +1724,9 @@ export function createImportCommands({
           return page;
         }
 
-        const visible = page.rows.filter((row) => seesMatch(row, page.sights));
+        const visible = page.rows.filter(
+          (row) => seesMatch(row, page.sights) && seesPeers(row, page.sights),
+        );
 
         const since = visible.filter(
           ({ decision_id: id }) => id !== null && id > seenRevision,
@@ -1665,7 +1739,8 @@ export function createImportCommands({
         others += since.filter((row) => row.decided_by_viewer === false).length;
 
         const undecided = visible.filter(
-          ({ group }) => group === "needs_decision",
+          ({ group, decision }) =>
+            group === "needs_decision" && decision === null,
         );
 
         const rows = undecided

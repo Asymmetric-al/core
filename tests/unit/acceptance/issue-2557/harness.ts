@@ -329,16 +329,57 @@ export function ownerDoubles(
     const other = cameFrom.get(id);
 
     return (
-      person.binding !== undefined &&
-      other?.binding !== undefined &&
-      other.origin.importId === person.origin.importId &&
-      other.binding.sourceId !== person.binding.sourceId
+      (person.sharedAddress !== undefined || addedWithout.has(id)) &&
+      other?.origin.importId === person.origin.importId
     );
   };
 
-  const isKnownNow = (person: ImportedPerson) =>
+  const knownHolderIds = async ({
+    sharedAddress,
+    binding,
+    actingPerson,
+  }: ImportedPerson) => {
+    const ids = new Set<string>();
+
+    if (!sharedAddress) {
+      return ids;
+    }
+
+    const { holder } = sharedAddress;
+
+    if (holder.recordId) {
+      ids.add(holder.recordId);
+    }
+
+    const receipt = people.get(`${actingPerson.tenantId}/${holder.identity}`);
+
+    if (receipt) {
+      ids.add(receipt);
+    }
+
+    if (bound && binding && holder.sourceId) {
+      const matches = await bound.bindingLookup.bySource({
+        namespace: binding.namespace,
+        recordFamily: binding.recordFamily,
+        sourceId: holder.sourceId,
+      });
+
+      for (const { target, bindingRole } of matches) {
+        if (target.kind === "person" && bindingRole === "person_1") {
+          ids.add(target.id);
+        }
+      }
+    }
+
+    return ids;
+  };
+
+  const isKnownNow = (person: ImportedPerson, expected: ReadonlySet<string>) =>
     (answers.matchesNow?.(person) ?? []).some(
-      (id) => !person.separateFrom.includes(id) && !isAnotherRow(person, id),
+      (id) =>
+        !expected.has(id) &&
+        !person.separateFrom.includes(id) &&
+        !isAnotherRow(person, id),
     );
 
   const addedAs = (personId: string): PersonAnswer => {
@@ -372,9 +413,11 @@ export function ownerDoubles(
       return { outcome: "authority_lost" };
     }
 
+    const expected = await knownHolderIds(person);
+
     if (
       (binding !== undefined && (await isTaken(binding))) ||
-      isKnownNow(person)
+      isKnownNow(person, expected)
     ) {
       return CHANGED;
     }
@@ -387,11 +430,26 @@ export function ownerDoubles(
       return { outcome: "refused", code: "restriction_not_saved" };
     }
 
-    const holders = (answers.holdersNow?.(person) ?? []).filter(
-      (id) => !isAnotherRow(person, id),
-    );
+    const shared = person.sharedAddress;
 
-    if (holders.some((id) => !person.separateFrom.includes(id))) {
+    const holders = answers.holdersNow?.(person) ?? [];
+
+    if (shared) {
+      const { holder } = shared;
+
+      if (
+        holders.some((id) => !expected.has(id)) ||
+        shared.keeps !==
+          (holder.identity === identity ||
+            (binding !== undefined && holder.sourceId === binding.sourceId))
+      ) {
+        return CHANGED;
+      }
+    } else if (
+      holders.some(
+        (id) => !isAnotherRow(person, id) && !person.separateFrom.includes(id),
+      )
+    ) {
       return { outcome: "refused", code: "email_taken" };
     }
 
@@ -412,7 +470,7 @@ export function ownerDoubles(
     cameFrom.set(personId, person);
     crm.add(personId, person);
 
-    if (holders.length > 0) {
+    if ((!shared && holders.length > 0) || shared?.keeps === false) {
       addedWithout.set(personId, ["email"]);
     }
 

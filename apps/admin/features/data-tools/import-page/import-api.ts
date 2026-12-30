@@ -242,18 +242,26 @@ export async function readRows(
   );
 }
 
-export type DecisionAsked = {
-  readonly operationId: string;
-  readonly planRevision: number;
-  readonly choice: Offered["choice"];
-} & (
+export type DecisionAsked =
   | {
       readonly row: number;
-      readonly seenDecision: number | null;
-      readonly recordId?: string | undefined;
+      readonly keepsAddress: true;
+      readonly seenAddress: number;
+      readonly operationId: string;
+      readonly planRevision: number;
     }
-  | { readonly reason: string; readonly seenRevision: number }
-);
+  | ({
+      readonly operationId: string;
+      readonly planRevision: number;
+      readonly choice: Offered["choice"];
+    } & (
+      | {
+          readonly row: number;
+          readonly seenDecision: number | null;
+          readonly recordId?: string | undefined;
+        }
+      | { readonly reason: string; readonly seenRevision: number }
+    ));
 
 export const decideRows = async (importId: string, asked: DecisionAsked) =>
   await writeRoute(

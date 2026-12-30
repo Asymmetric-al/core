@@ -685,13 +685,39 @@ export function describeConfirm(
             "Fresh,Reyes,office@example.org,38",
             "Ben,Okoro,OFFICE@example.org ,41",
           ],
-          "Add 1 person",
+          "Add 2 people",
         ],
       ])("promises no number it can't keep: %s", async (_, rows, button) => {
         const s = stage(world);
         knownPeople(s);
 
         const { id } = await toReview(s, [HEADER, ...rows].join("\n"), 1);
+
+        if (button === "Add 2 people") {
+          await expect(view(s, id)).resolves.toMatchObject({
+            confirm: undefined,
+          });
+          const request = { importId: id, planRevision: 1 };
+
+          const page = await s.queries.readRows(s.caller(), {
+            ...request,
+            group: "needs_decision",
+          });
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          saved(
+            await s.commands.decideHolder(s.caller(), {
+              ...request,
+              operationId: randomUUID(),
+              row: 2,
+              seenAddress: page.rows[0]?.sharedAddress?.seen ?? 0,
+              keepsAddress: true,
+            }),
+          );
+        }
 
         await expect(view(s, id)).resolves.toMatchObject({ confirm: button });
       });

@@ -42,7 +42,7 @@ import { confirmWith, LEAVE_OUT, named, PERSON } from "./harness";
 
 type Row = Readonly<Record<string, string>>;
 
-const CHANGED_SINCE = "changed_since_check";
+const REPEAT = "same_person_in_file";
 
 const EMPLOYER = "Won't be written: you can't edit Employer";
 
@@ -482,6 +482,30 @@ export function describeRights(
         return { bindings, importPeople };
       };
 
+      const keepAddress = async (importId: string) => {
+        const request = { importId, planRevision: 1 };
+
+        const page = await s.queries.readRows(s.caller(), {
+          ...request,
+          group: "needs_decision",
+        });
+
+        if (page.outcome === "refused") {
+          throw new Error(page.code);
+        }
+
+        expect(page.rows.map((r) => r.row)).toEqual([2, 3]);
+        saved(
+          await s.commands.decideHolder(s.caller(), {
+            ...request,
+            operationId: randomUUID(),
+            row: 2,
+            seenAddress: page.rows[0]?.sharedAddress?.seen ?? 0,
+            keepsAddress: true,
+          }),
+        );
+      };
+
       const withDirectory = () => {
         const { bindings, importPeople } = withBindings();
         s.offer(SOURCE_FIELDS);
@@ -757,6 +781,7 @@ export function describeRights(
             `John,${last},office@example.org,1002`,
           );
 
+          await keepAddress(id);
           const { groups } = await view(id);
           await s.handToColleague();
           const omitted = locked ? [SOURCE_FIELD] : [];
@@ -765,20 +790,17 @@ export function describeRights(
           expect.soft(reviewed).toMatchObject({
             plan: { rows: 2, new: 2 },
             groups,
-            confirm: locked
-              ? "Add 1 person"
-              : "Add or update people you can access",
+            confirm: "Add 2 people",
           });
           await importPeople(id, omitted);
-          expect(new Set(s.people.values()).size).toBe(locked ? 1 : 2);
+          expect(new Set(s.people.values()).size).toBe(2);
+          expect(s.addedWithout.size).toBe(1);
           expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual(
             locked ? [] : ["1001", "1002"],
           );
           await expect(stored(id)).resolves.toEqual([
             [2, "added", null],
-            locked
-              ? [3, "not_added", "changed_since_check"]
-              : [3, "added", null],
+            [3, "added", null],
           ]);
         },
       );
@@ -1052,7 +1074,7 @@ export function describeRights(
         },
       );
 
-      it("avoids an exact count when one ID spans two people and one also has an unbound row", async () => {
+      it("counts the unbound person once when the second row repeats an earlier ID", async () => {
         const { bindings, review, importPeople } = withDirectory();
 
         const { id } = await review(
@@ -1063,12 +1085,12 @@ export function describeRights(
 
         expect.soft(await view(id)).toMatchObject({
           plan: { new: 3, rows: 3 },
-          confirm: "Add or update people you can access",
+          confirm: "Add 2 people",
         });
         await importPeople(id);
         await expect(stored(id)).resolves.toEqual([
           [2, "added", null],
-          [3, "not_added", "changed_since_check"],
+          [3, "not_added", REPEAT],
           [4, "added", null],
         ]);
         expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual([
@@ -1078,14 +1100,14 @@ export function describeRights(
       });
 
       it.each([
-        ["", "\u00A0JOHN\t,Brown,OFFICE@example.org,", true, CHANGED_SINCE],
-        ["", "Jane,Brown,office@example.org,", true, "email_taken"],
+        ["", "\u00A0JOHN\t,Brown,OFFICE@example.org,", true, REPEAT],
+        ["", "Jane,Brown,office@example.org,", false, "shared"],
         ["", "John,Brown,other@example.org,", false, null],
         ["", "John,Brown,,", false, null],
-        ["", "John,Brown,office@example.org,1002", true, CHANGED_SINCE],
-        ["1001", "John,Brown,office@example.org,", true, CHANGED_SINCE],
+        ["", "John,Brown,office@example.org,1002", true, REPEAT],
+        ["1001", "John,Brown,office@example.org,", true, REPEAT],
       ] as const)(
-        "counts one new person for each address without two IDs (%s, %s)",
+        "counts a repeat once and keeps two people with different names (%s, %s)",
         async (firstId, second, same, why) => {
           const { bindings, review, importPeople } = withDirectory();
 
@@ -1093,6 +1115,10 @@ export function describeRights(
             `John,Smith,office@example.org,${firstId}`,
             second,
           );
+
+          if (why === "shared") {
+            await keepAddress(id);
+          }
 
           const { groups } = await view(id);
           await s.handToColleague();

@@ -41,6 +41,7 @@ import {
   visible,
   writesToMatch,
 } from "./memory-plan";
+import { linkRows, decideHolder } from "./memory-addresses";
 import { optionPage, withChoice } from "./memory-values";
 import type {
   RowsInDoubt,
@@ -425,6 +426,7 @@ const REVIEW_COMMANDS = new Set([
   "read_import_option_values",
   "read_import_review_rows",
   "decide_import_review_rows",
+  "decide_import_address_holder",
   "edit_import_problem_rows",
   "read_held_import_rows",
   "leave_out_held_import_row",
@@ -829,10 +831,97 @@ const RUNNING = new Set(["importing", "stopping"]);
 
 const ENDED = new Set(["done", "needs_attention", "stopped", "failed"]);
 
+function jobLinks({ leftOut, outcomes }: Stored, plan: Plan, number: number) {
+  const r = plan.rows.get(number);
+
+  if (!r) {
+    return {};
+  }
+
+  const source = sourceFieldsIn(plan.content).some((key) => leftOut.has(key));
+  const email = leftOut.has("email");
+
+  const holder = [...plan.rows.values()].find(
+    (item) => item.addressKey === r.addressKey && item.role === "holds",
+  );
+
+  const address =
+    !email && r.role && holder
+      ? {
+          keeps: r.role === "holds",
+          holder: {
+            row: holder.content.ordinal,
+            record_id: holder.planned === "new" ? null : holder.record_id,
+            source_id: source ? null : holder.source_id,
+          },
+        }
+      : null;
+
+  const repeat =
+    r.related !== undefined &&
+    ((r.relation === "same_source_id" && !source) ||
+      (r.relation === "same_person" && !email))
+      ? r.related
+      : undefined;
+
+  const earlier = repeat === undefined ? undefined : outcomes.get(repeat);
+
+  const cameIn =
+    earlier?.outcome === "added" ||
+    earlier?.reason_code === "same_person_in_file" ||
+    [...outcomes].some(
+      ([n, o]) =>
+        o.outcome === "added" &&
+        plan.rows.get(n)?.related === repeat &&
+        plan.rows.get(n)?.relation !== "possible_duplicate",
+    );
+
+  return {
+    ...(address && { address }),
+    ...(repeat !== undefined && { repeats: { row: repeat, came_in: cameIn } }),
+  };
+}
+
 const unfiledOf = ({ row, plans, outcomes, duplicates }: Stored) =>
   [...(plans.get(row.plan_revision ?? 0)?.rows ?? [])].flatMap(
     ([number, staged]) => {
       const outcome = outcomes.get(number);
+
+      if (
+        staged.relation === "possible_duplicate" &&
+        staged.related !== undefined &&
+        !duplicates.has(number)
+      ) {
+        const other = plans
+          .get(row.plan_revision ?? 0)
+          ?.rows.get(staged.related);
+
+        const before = outcomes.get(staged.related);
+
+        const one =
+          outcome?.added_record_id ??
+          (staged.planned === "new" ? null : staged.record_id);
+
+        const two =
+          before?.added_record_id ??
+          (other?.planned === "new" ? null : other?.record_id);
+
+        if (
+          one &&
+          two &&
+          one !== two &&
+          (outcome?.added_record_id || before?.added_record_id)
+        ) {
+          return [
+            {
+              row: number,
+              added_record_id: outcome?.added_record_id ?? two,
+              matched_id: outcome?.added_record_id ? two : one,
+              reason_code: "same_in_file",
+            },
+          ];
+        }
+      }
 
       return staged.planned === "new" &&
         staged.reason_code !== null &&
@@ -1934,7 +2023,13 @@ export function memoryWorld(
                       ...duplicate,
                       row: number,
                       added_record_id:
-                        stored.outcomes.get(number)?.added_record_id ?? null,
+                        stored.outcomes.get(number)?.added_record_id ??
+                        stored.outcomes.get(
+                          stored.plans
+                            .get(stored.row.plan_revision ?? 0)
+                            ?.rows.get(number)?.related ?? 0,
+                        )?.added_record_id ??
+                        null,
                     },
                   ]
                 : [],
@@ -2084,7 +2179,10 @@ export function memoryWorld(
       return saved("recorded", changed, revision);
     }
 
-    const decided = decide(stored, args, user);
+    const decided =
+      name === "decide_import_address_holder"
+        ? decideHolder(stored, args, user)
+        : decide(stored, args, user);
 
     if (plan === undefined || decided === undefined) {
       return { data: { outcome: "changed_elsewhere" } };
@@ -2568,6 +2666,12 @@ export function memoryWorld(
       };
     }
 
+    if (!linkRows(stored, plan)) {
+      return {
+        data: { outcome: "too_many_rows_at_address", tenant_id: tenant },
+      };
+    }
+
     change(
       stored,
       row.checking_operation_id ?? "",
@@ -3006,6 +3110,7 @@ export function memoryWorld(
               : [
                   {
                     row: ordinal,
+                    ...jobLinks(stored, plan, ordinal),
                     source_id: sourceFieldsIn(plan.content).some(
                       (key) =>
                         stored.leftOut.has(key) &&
@@ -3145,9 +3250,14 @@ export function memoryWorld(
       (!RUNNING.has(stored.row.status) &&
         (stored.row.finished_at === null || held.p_outcomes.length > 0)) ||
       held.p_outcomes.some(
-        ({ outcome: happened, left_out_fields: leftOut }) =>
+        ({ row_number: number, outcome: happened, left_out_fields: leftOut }) =>
           leftOut !== null &&
-          (happened !== "added" || leftOut.join(",") !== "email"),
+          ((happened !== "added" &&
+            !(
+              ["filled_in", "kept"].includes(happened) &&
+              plan.rows.get(number)?.role === "shares"
+            )) ||
+            leftOut.join(",") !== "email"),
       ) ||
       !held.p_outcomes.every(
         ({

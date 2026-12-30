@@ -151,7 +151,16 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       const { id: holdId } = holdOf(await holds.place());
       await sweeps.sweep();
 
+      const addresses = async () =>
+        await countOf(
+          db,
+          T("staged_rows"),
+          "import_id = $1 and address_key is not null",
+          [id],
+        );
+
       await expect(staged(id)).resolves.toBe(3);
+      await expect(addresses()).resolves.toBe(3);
       await expect(logOf(db, id)).resolves.toEqual([]);
       await expect(answersOf(db, id)).resolves.toEqual([
         "would_delete",
@@ -165,6 +174,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the Legal hold on a real database", () => {
       await holds.release(holdId);
       await nextSweep(all);
       await expect(staged(id)).resolves.toBe(0);
+      await expect(addresses()).resolves.toBe(0);
       await expect(logOf(db, id)).resolves.toHaveLength(1);
     });
 

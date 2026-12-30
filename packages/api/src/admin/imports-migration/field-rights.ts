@@ -10,6 +10,7 @@ import {
   readSights,
   reviewPages,
   seesMatch,
+  seesPeers,
 } from "./record-sight";
 import { ROWS_AT_ONCE } from "./review-records";
 import type {
@@ -454,7 +455,11 @@ export async function visibleWrites(
       }
 
       for (const row of page.rows) {
-        if (!seesMatch(row, page.sights) || isWriteWithheld(row, fits)) {
+        if (
+          !seesMatch(row, page.sights) ||
+          !seesPeers(row, page.sights) ||
+          isWriteWithheld(row, fits)
+        ) {
           hidden = true;
 
           if (purpose === "confirm" && proposesWrite(row)) {

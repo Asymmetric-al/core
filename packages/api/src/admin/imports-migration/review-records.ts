@@ -11,6 +11,7 @@ import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
 const matchSchema = z.object({
+  set_records: z.array(z.guid()).nullish(),
   excluded: z.boolean().optional(),
   reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
   record_id: z.guid().nullable(),
@@ -33,6 +34,31 @@ const cellsSchema = z.array(
 );
 
 const reviewRowSchema = matchSchema.extend({
+  address: z
+    .object({
+      role: z.enum(["open", "holds", "shares"]),
+      basis: z
+        .enum(["source", "legacy_payer", "source_primary", "chosen", "in_asym"])
+        .nullable(),
+      seen: z.int().positive(),
+      rows: z.int().positive(),
+      first_rows: z.array(z.int().positive()).max(10),
+      first_groups: z.array(z.enum(REVIEW_GROUPS)).optional(),
+      holder_row: z.int().positive().nullable(),
+      yours: z.boolean().nullable(),
+      records: z.array(z.guid()).nullable(),
+    })
+    .nullish(),
+  related: z
+    .object({
+      row: z.int().positive(),
+      relation: z.enum(["same_source_id", "same_person", "possible_duplicate"]),
+      same_household: z.boolean(),
+      group: z.enum(REVIEW_GROUPS).nullish(),
+      source_row: z.int().positive().nullish(),
+      email_row: z.int().positive().nullish(),
+    })
+    .nullish(),
   row: z.int().positive(),
   group: z.enum(REVIEW_GROUPS),
   expired: z.boolean(),
@@ -100,6 +126,8 @@ const reviewRecordsSchema = z.object({
   tenant_id: z.guid(),
   records: z.array(
     matchSchema.extend({
+      address_open: z.boolean().optional(),
+      related: z.boolean().optional(),
       expired: z.boolean().optional(),
       left_out_in_review: z.boolean().optional(),
       rows: z.int().positive(),
@@ -322,6 +350,25 @@ export function createReviewRecords(review: ImportReview, tenantId: string) {
         ),
       ),
 
+    decideHolder: async (asked: {
+      readonly operationId: string;
+      readonly importId: string;
+      readonly planRevision: number;
+      readonly row: number;
+      readonly seenAddress: number;
+    }): Promise<(Saved & { readonly decided: number }) | Refused> =>
+      own(
+        answered(
+          decidedSchema,
+          await review.decideHolder({
+            p_operation_id: asked.operationId,
+            p_import_id: asked.importId,
+            p_plan_revision: asked.planRevision,
+            p_row_number: asked.row,
+            p_seen_revision: asked.seenAddress,
+          }),
+        ),
+      ),
     decideRows: async (
       asked: RowsDecided,
     ): Promise<(Saved & { readonly decided: number }) | Refused> =>

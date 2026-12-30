@@ -231,6 +231,7 @@ export interface ReviewPerson {
 type ReviewArgs<
   Name extends
     | "edit_import_problem_rows"
+    | "decide_import_address_holder"
     | "decide_import_review_rows"
     | "leave_out_held_import_row"
     | "read_held_import_rows"
@@ -328,6 +329,14 @@ export function openImportReview(
       );
     },
 
+    decideHolder: async (args: ReviewArgs<"decide_import_address_holder">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "decide_import_address_holder",
+        rpcArgs("decide_import_address_holder", { ...args, ...person }),
+      );
+    },
     decideRows: async (args: ReviewArgs<"decide_import_review_rows">) => {
       const database: RpcClient = client ?? requireAdminClient();
 

@@ -187,6 +187,17 @@ export const sourcesSchema = z
       z.object({
         row,
         source_id: z.string().min(1).nullable(),
+        address: z
+          .object({
+            keeps: z.boolean(),
+            holder: z.object({
+              row,
+              source_id: z.string().nullable(),
+              record_id: z.guid().nullable(),
+            }),
+          })
+          .nullish(),
+        repeats: z.object({ row, came_in: z.boolean() }).nullish(),
         separate_from: z.array(z.guid()).nullable(),
         chosen: z.boolean(),
       }),
@@ -214,7 +225,9 @@ const unfiledSchema = z.object({
       row,
       added_record_id: z.guid(),
       matched_id: z.guid().nullable(),
-      reason_code: z.enum(MATCH_REASONS).catch("uncertain_match"),
+      reason_code: z
+        .enum([...MATCH_REASONS, "same_in_file"])
+        .catch("uncertain_match"),
     }),
   ),
 });
@@ -286,6 +299,7 @@ export type RowOutcome =
     }
   | { readonly row: number; readonly reasonCode: RowReason }
   | (MatchedResult & {
+      readonly leftOut?: readonly string[] | undefined;
       readonly row: number;
       readonly reasonCode?: RowReason | undefined;
     });
@@ -302,6 +316,7 @@ const storedOutcome = (outcome: RowOutcome) => {
       ...stored,
       outcome: outcome.matched,
       changed: outcome.changed,
+      ...(outcome.leftOut && { left_out_fields: [...outcome.leftOut] }),
       ...(outcome.matched === "kept" && {
         saved_with_kept: outcome.savedWithKept,
       }),

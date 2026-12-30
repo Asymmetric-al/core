@@ -75,6 +75,7 @@ const commands = {
   stage_data_import_rows: prepare,
   finish_data_import_plan: prepare,
   register_imports_source_namespace: prepare,
+  decide_import_address_holder: prepare,
   decide_import_review_rows: prepare,
   read_import_file_values: prepare,
   read_import_option_values: prepare,
@@ -150,6 +151,7 @@ const MARKS =
   /people of may\.(?:csv|xlsx)|SheetFern|FirstRowFern|HeadingFern|SampleFern|cellfern/iu;
 
 const delegatedNames = new Set([
+  "decide_import_address_holder",
   "read_held_import_rows",
   "leave_out_held_import_row",
   "read_import_option_values",

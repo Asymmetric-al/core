@@ -83,6 +83,7 @@ const fillInAnswer = z.discriminatedUnion("outcome", [
 ]);
 
 const WROTE: ReadonlySet<FieldResult> = new Set([
+  "shares_address",
   "added",
   "replaced",
   "added_not_current",
@@ -103,6 +104,7 @@ export const isResult = (
 
 export function createProgress() {
   let wrote = false;
+  let shared = false;
   let bindingSaved = false;
   let kept = false;
   let isLost = false;
@@ -113,6 +115,7 @@ export function createProgress() {
   return {
     did(result: FieldResult) {
       wrote ||= isWritten(result);
+      shared ||= result === "shares_address";
       kept ||= KEPT.has(result);
     },
     refused(reason: PersonRefusal) {
@@ -128,7 +131,16 @@ export function createProgress() {
     ended(fields: readonly string[]) {
       locked = fields;
     },
-    now: () => ({ wrote, bindingSaved, kept, isLost, isChanged, locked, code }),
+    now: () => ({
+      wrote,
+      shared,
+      bindingSaved,
+      kept,
+      isLost,
+      isChanged,
+      locked,
+      code,
+    }),
   };
 }
 
@@ -353,7 +365,7 @@ export function matchedOutcome(
 
 const answerFor = (
   progress: Progress,
-  { additions, binding }: PersonFilledIn,
+  { additions, binding, sharedAddress }: PersonFilledIn,
   replacements: readonly PersonValue[],
   answer: z.output<typeof fillInAnswer>,
 ): boolean => {
@@ -372,6 +384,15 @@ const answerFor = (
   const results = answer.fields.map(({ did }) => did);
 
   if (
+    answer.fields.some(
+      ({ field, did }) =>
+        (did === "shares_address" &&
+          (field !== "email" || sharedAddress?.keeps !== false)) ||
+        (field === "email" &&
+          sharedAddress?.keeps === false &&
+          isResult(did) &&
+          did !== "shares_address"),
+    ) ||
     (answer.bindingSaved && binding === undefined) ||
     !matchesRequest(
       { additions, replacements },
@@ -567,6 +588,7 @@ export async function fillInRow(
         : {
             row: ordinal,
             ...result,
+            ...(progress.now().shared && { leftOut: ["email"] }),
             reasonCode: reasonOf(progress, result.matched, bindingSaved),
           },
     isLost,

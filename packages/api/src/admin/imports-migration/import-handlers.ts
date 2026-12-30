@@ -787,6 +787,7 @@ export function createImportHandlers({
         hidden,
         ...hiddenFlag(hidden),
         ...(!page.seesCells && { cellsWithheld: true as const }),
+        ...(page.related && { related: page.related }),
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
         notOpen: page.notOpen === undefined ? null : { ...page.notOpen },
@@ -919,13 +920,17 @@ export function createImportHandlers({
 
       const decision = { ...given, importId };
 
-      const result = await requireCurrent(
-        asked,
-        decision,
-        given.row === undefined
-          ? await commands.decideReason(asked, decision)
-          : await commands.decideRow(asked, decision),
-      );
+      const decide = () => {
+        if (given.keepsAddress === true) {
+          return commands.decideHolder(asked, decision);
+        }
+
+        return given.row === undefined
+          ? commands.decideReason(asked, decision)
+          : commands.decideRow(asked, decision);
+      };
+
+      const result = await requireCurrent(asked, decision, await decide());
 
       return answerWith({
         importId: result.import.id,

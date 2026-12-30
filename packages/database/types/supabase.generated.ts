@@ -9941,6 +9941,11 @@ export type Database = {
       };
       imports_migration_staged_rows: {
         Row: {
+          address_basis: string | null;
+          address_claims: string[] | null;
+          address_key: string | null;
+          address_revision: number | null;
+          address_role: string | null;
           changes: Json | null;
           content: NonNullable<Json>;
           content_key: string | null;
@@ -9962,12 +9967,19 @@ export type Database = {
           record_revision: string | null;
           refused_choice: string | null;
           refused_fields: Json | null;
+          related_row: number | null;
+          relation: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
           tenant_id: string;
         };
         ComputedFields: never;
         Insert: {
+          address_basis?: string | null;
+          address_claims?: string[] | null;
+          address_key?: string | null;
+          address_revision?: number | null;
+          address_role?: string | null;
           changes?: Json | null;
           content: NonNullable<Json>;
           content_key?: string | null;
@@ -9989,11 +10001,18 @@ export type Database = {
           record_revision?: string | null;
           refused_choice?: string | null;
           refused_fields?: Json | null;
+          related_row?: number | null;
+          relation?: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number: number;
           tenant_id: string;
         };
         Update: {
+          address_basis?: string | null;
+          address_claims?: string[] | null;
+          address_key?: string | null;
+          address_revision?: number | null;
+          address_role?: string | null;
           changes?: Json | null;
           content?: NonNullable<Json>;
           content_key?: string | null;
@@ -10015,6 +10034,8 @@ export type Database = {
           record_revision?: string | null;
           refused_choice?: string | null;
           refused_fields?: Json | null;
+          related_row?: number | null;
+          relation?: string | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           row_number?: number;
           tenant_id?: string;
@@ -22101,6 +22122,18 @@ export type Database = {
           status: string;
           updated_at: string;
         }[];
+      };
+      decide_import_address_holder: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_operation_id: string | null;
+          p_plan_revision: number | null;
+          p_row_number: number | null;
+          p_seen_revision: number | null;
+        };
+        Returns: Json;
       };
       decide_import_review_rows: {
         Args: {

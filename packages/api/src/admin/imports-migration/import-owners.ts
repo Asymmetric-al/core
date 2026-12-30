@@ -1,7 +1,10 @@
 import type { ImportTargetField } from "@asym/lib/import/text";
 
 import type { AccessSubject } from "./data-tools-access";
-import type { UntargetedBinding } from "./source-binding-ports";
+import type {
+  SourceNamespace,
+  UntargetedBinding,
+} from "./source-binding-ports";
 import type { Identifier } from "./telemetry";
 
 export interface HeldFile {
@@ -89,6 +92,7 @@ export const ROW_REASONS = [
   "restriction_partly_saved",
   "row_unfinished",
   "nothing_written",
+  "same_person_in_file",
   "fields_not_editable",
 ] as const;
 
@@ -109,7 +113,18 @@ export interface ImportWrite {
   };
 }
 
+export interface SharedAddress {
+  readonly keeps: boolean;
+  readonly holder: {
+    readonly row: number;
+    readonly identity: string;
+    readonly sourceId?: string;
+    readonly recordId?: string;
+  };
+}
+
 export interface ImportedPerson extends ImportWrite {
+  readonly sharedAddress?: SharedAddress | undefined;
   readonly values: readonly PersonValue[];
   readonly restrictions: readonly string[];
   readonly binding: UntargetedBinding | undefined;
@@ -167,6 +182,7 @@ export interface BoundWrite extends ImportWrite {
 }
 
 export interface PersonFilledIn extends BoundWrite {
+  readonly sharedAddress?: SharedAddress | undefined;
   readonly record: RecordVersion;
   readonly additions: readonly PersonAddition[];
 }
@@ -176,6 +192,7 @@ export interface PersonWithReplacements extends PersonFilledIn {
 }
 
 export const ADDITION_RESULTS = [
+  "shares_address",
   "added",
   "added_not_main",
   "added_not_current",
@@ -362,6 +379,8 @@ export const DUPLICATE_KINDS = [
   "likely_spouses",
 ] as const;
 
+export type DuplicateReason = MatchReason | "same_in_file";
+
 export type DuplicateKind = (typeof DUPLICATE_KINDS)[number];
 
 export interface AddedPerson {
@@ -369,7 +388,7 @@ export interface AddedPerson {
   readonly row: number;
   readonly personId: string;
   readonly matchedId: string | undefined;
-  readonly reason: MatchReason;
+  readonly reason: DuplicateReason;
 }
 
 export interface DuplicateQuestion {
@@ -415,7 +434,26 @@ export type FoundWrite =
   | { readonly outcome: "not_written" }
   | { readonly outcome: "unknown" };
 
+export const ADDRESS_CLAIMS = [
+  "source",
+  "legacy_payer",
+  "source_primary",
+] as const;
+
+export type AddressClaim = (typeof ADDRESS_CLAIMS)[number];
+
 export interface ImportOwners {
+  readonly addressClaims?: (
+    question: PlanQuestion<{
+      readonly row: number;
+      readonly sourceId: string;
+    }> & { readonly namespace: SourceNamespace },
+  ) => Promise<
+    readonly {
+      readonly row: number;
+      readonly claims: readonly AddressClaim[];
+    }[]
+  >;
   readonly custody: {
     readonly take: (file: HeldFile) => Promise<{
       readonly receivedBytes: number;

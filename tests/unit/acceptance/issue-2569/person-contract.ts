@@ -95,6 +95,7 @@ const NOT_THEIRS = [
 ] as const;
 
 interface Asked {
+  readonly sharedAddress?: ImportedPerson["sharedAddress"];
   readonly importId?: string;
   readonly row?: number;
   readonly firstName?: string;
@@ -120,6 +121,7 @@ export function describePersonContract(
     });
 
     const add = async ({
+      sharedAddress,
       importId: from = importId,
       row = 2,
       firstName = "Ana",
@@ -132,6 +134,7 @@ export function describePersonContract(
       subject = world.subject,
     }: Asked = {}) =>
       await world.owner.addPerson({
+        sharedAddress,
         actingPerson: subject,
         fence: {
           dispatchRequestId: randomUUID(),
@@ -416,20 +419,82 @@ export function describePersonContract(
       it.each(["Reyes", "Okoro"])(
         "add both people of one import whose rows have different source IDs, the second one named %s",
         async (lastName) => {
-          const first = await added({ email, sourceId: "D-1" });
+          const holder = {
+            row: 2,
+            identity: `import/${importId}/row/2`,
+            sourceId: "D-1",
+          };
+
+          const first = await added({
+            email,
+            sourceId: "D-1",
+            sharedAddress: { keeps: true, holder },
+          });
 
           const second = await added({
             row: 3,
             email,
             lastName,
+            sharedAddress: { keeps: false, holder },
             sourceId: "D-2",
           });
 
           expect(second).not.toBe(first);
+          await expect(
+            add({
+              row: 3,
+              email,
+              lastName,
+              sourceId: "D-2",
+              sharedAddress: { keeps: false, holder },
+            }),
+          ).resolves.toEqual({
+            outcome: "added",
+            personId: second,
+            leftOut: ["email"],
+          });
           await expect(world.bindings()).resolves.toMatchObject([
             { sourceId: "D-1", personId: first },
             { sourceId: "D-2", personId: second },
           ]);
+        },
+      );
+
+      it.each(["record", "binding", "different", "different namespace"])(
+        "checks the current holder by %s before adding a sharer",
+        async (how) => {
+          const holderId = await world.addKnown("Ana", email);
+
+          if (how === "binding" || how === "different namespace") {
+            await world.bind(
+              "D-1",
+              holderId,
+              "person_1",
+              how === "binding" ? SYSTEM : OTHER_SYSTEM,
+            );
+          }
+
+          const sharedAddress = {
+            keeps: false,
+            holder: {
+              row: 2,
+              identity: `import/${importId}/row/2`,
+              sourceId: "D-1",
+              ...(how === "record" && { recordId: holderId }),
+            },
+          };
+
+          const request = { email, row: 3, sourceId: "D-2", sharedAddress };
+
+          if (how === "different" || how === "different namespace") {
+            await addsNobody(request);
+
+            return;
+          }
+
+          const first = await add(request);
+          expect(first).toMatchObject({ outcome: "added", leftOut: ["email"] });
+          await expect(add(request)).resolves.toEqual(first);
         },
       );
 

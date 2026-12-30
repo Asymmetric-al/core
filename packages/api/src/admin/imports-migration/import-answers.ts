@@ -476,6 +476,28 @@ export const heldRowsAnswer = z.object({
 
 export type HeldRowsAnswer = z.output<typeof heldRowsAnswer>;
 
+export const sharedAddressSchema = z.object({
+  ownGroup: groupSchema,
+  role: z.enum(["open", "holds", "shares"]),
+  summary: z.string(),
+  seen: row,
+  firstRows: z.array(row),
+  firstGroups: z.array(groupSchema).optional(),
+  holderRow: row.nullable(),
+  yours: z.boolean(),
+  action: z.string().optional(),
+  explain: z.string().optional(),
+  evidence: z.string().optional(),
+});
+
+export const relatedSchema = z.object({
+  group: groupSchema.optional(),
+  row,
+  relation: z.string(),
+  summary: z.string(),
+  household: z.string().optional(),
+});
+
 export const rowsAnswer = z.object({
   cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
@@ -499,6 +521,8 @@ export const rowsAnswer = z.object({
       problems: z.array(adviceSchema.extend({ label: z.string() })),
       reason: adviceSchema.extend({ code: z.string() }).nullable(),
       address: adviceSchema.optional(),
+      sharedAddress: sharedAddressSchema.optional(),
+      related: relatedSchema.optional(),
       notice: z.string().optional(),
       match: z
         .object({ record: z.string(), how: z.string().nullable() })
@@ -525,6 +549,7 @@ export const rowsAnswer = z.object({
   ),
   nextAfterRow: row.nullable(),
   notOpen: notOpenSchema.nullable(),
+  related: z.object({ label: z.string(), action: z.string() }).optional(),
   reasons: z
     .array(
       adviceSchema.extend({

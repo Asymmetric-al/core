@@ -291,7 +291,11 @@ export const ADDITION_WORDS = {
   replaces: "Replaces what is in Asym now.",
 } as const;
 
+export const cameFromRow = (row: number) =>
+  `This person came in from row ${row}.`;
+
 export const EMAIL_LEFT_OUT_WORDS = {
+  shared: "Added without the email address, which another person has.",
   beforeChoice:
     "If you add this person as new, the email address stays with the person who has it now.",
   beforeGroupChoice:
@@ -323,6 +327,11 @@ export const CHECK_STOPPED_WORDS = {
   organization_suspended: {
     happened: SUSPENDED_IMPORT,
     nextStep: "Check the rows again.",
+  },
+  address_in_too_many_rows: {
+    happened: "More than 500 rows have the same email address.",
+    nextStep:
+      "Remove it from those rows in your file, or ignore the Email column. Then check the rows again.",
   },
   authority_lost: {
     happened: "The person who started this check no longer has permission.",
@@ -480,6 +489,10 @@ export const REFUSAL_WORDS: Readonly<
     happened: "We couldn't write everything in this row.",
     nextStep: "Check this person in the People list.",
   },
+  same_person_in_file: {
+    happened: "This person came in from another row.",
+    nextStep: "Check the other row in Results.",
+  },
   fields_not_editable: {
     happened:
       "The person who confirmed this import can't edit the fields this row needs, so nothing was written.",
@@ -495,6 +508,8 @@ const NOT_SAVED_IN_FILE =
   "This row wasn't saved, or only a part of it was. Check it in a new import.";
 
 export const FILE_REASONS: Readonly<Record<RowReason, string>> = {
+  same_person_in_file:
+    "This person came in from another row. Check the other row in Results.",
   value_not_accepted: "A value in this row can't be used.",
   fields_not_editable:
     "The person who confirmed this import can't edit the fields this row needs, so nothing was written.",
@@ -1651,3 +1666,65 @@ export const startReplacing = (
   isUpTo: boolean,
 ): string =>
   `${start}: ${isUpTo && count > 0 ? "up to " : ""}${valuesWillChange(count)}`;
+
+export const holderChosen = (row: number) =>
+  `Row ${row} keeps the email address.`;
+
+export const SHARED_ADDRESS_WORDS = {
+  changed: "Somebody changed this in the meantime.",
+
+  happened: "Several people in this file have the same email address.",
+  nextStep: "Choose who keeps it. The others come in without it.",
+  choose: "This person keeps the address",
+  change: "Give the address to this person",
+  explain: "The other people come in without it.",
+  hidden:
+    "This row shares an address with other rows. Ask a person who may edit Email.",
+  source: "The source names this person for the address.",
+  legacy_payer: "This person pays an active recurring gift.",
+  source_primary: "This is the source's main person.",
+  in_asym: "The email address stays with the person who has it now.",
+  related: "Show these rows",
+};
+
+export const relatedWords = (row: number, relation: string) =>
+  ({
+    repeat: `This person comes in from row ${row}. Asym adds this person once.`,
+    same_source_id: `Same source ID as row ${row}. Asym adds or updates this person once.`,
+    same_person: `Same email address and first name as row ${row}. Asym adds this person once.`,
+    possible_duplicate: `May be the same person as row ${row}. Both come in, and staff can compare them afterwards.`,
+  })[relation] ?? "";
+
+export const householdWords = (row: number) =>
+  `Same household ID as row ${row}: likely spouses.`;
+
+export const relatedCount = (rows: number) =>
+  rows === 1
+    ? "1 row goes with another row of this file."
+    : `${rows} rows go with another row of this file.`;
+
+export function sharingWords(
+  row: number,
+  role: string,
+  first: number[],
+  rows: number,
+  holder: number | null,
+) {
+  if (role === "shares") {
+    return holder === null
+      ? SHARED_ADDRESS_WORDS.in_asym
+      : `Comes in without the email address. Row ${holder} keeps it.`;
+  }
+
+  const other = first.find((n) => n !== row);
+
+  if (role === "holds") {
+    return `Keeps the email address shared with row ${other}.`;
+  }
+
+  if (rows > first.length) {
+    return `${rows} rows have the same email address, including rows ${first.join(", ")}.`;
+  }
+
+  return `Rows ${first.slice(0, -1).join(", ")} and ${first.at(-1)} have the same email address.`;
+}

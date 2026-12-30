@@ -427,7 +427,11 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
           const extra = additions.map((addition) => ({
             field: addition.field,
-            did: addOne(record.id, record.revision, addition),
+            did:
+              request.sharedAddress?.keeps === false &&
+              addition.field === "email"
+                ? ("shares_address" as const)
+                : addOne(record.id, record.revision, addition),
           }));
 
           person.version += 1;
@@ -448,7 +452,11 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
           const fields = additions.map((addition) => ({
             field: addition.field,
-            did: addOne(record.id, record.revision, addition),
+            did:
+              request.sharedAddress?.keeps === false &&
+              addition.field === "email"
+                ? ("shares_address" as const)
+                : addOne(record.id, record.revision, addition),
           }));
 
           personOf(record.id).version += 1;
@@ -550,6 +558,10 @@ export function createPeopleOwner(bound?: BindingPorts) {
       }
 
       for (const { field, value } of person.values) {
+        if (field === "email" && person.sharedAddress?.keeps === false) {
+          continue;
+        }
+
         fields.set(field, { value, changedIn: 1 });
       }
     },

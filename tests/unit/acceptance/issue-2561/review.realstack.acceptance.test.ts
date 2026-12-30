@@ -80,6 +80,7 @@ const WORKER_FUNCTIONS = [
 ];
 
 const REVIEW_FUNCTIONS = [
+  "decide_import_address_holder",
   "decide_import_review_rows",
   "leave_out_held_import_row",
   "read_held_import_rows",
@@ -1128,6 +1129,9 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         records: [
           {
             record_id: recordIdOf("Mailbox2x"),
+            address_open: false,
+            related: false,
+            set_records: null,
             left_out_fields: null,
             reason_code: "shared_mailbox",
             refused_choice: null,

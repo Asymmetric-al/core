@@ -118,6 +118,15 @@ export const PLATFORM_HELPERS: readonly ReviewedHelper[] = [
 
 const BODY = "lower(p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), ''))";
 
+const STATISTICS_BODY = `
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_stats AS s
+                  WHERE s.schemaname = 'public' AND s.tablename = 'imports_migration_staged_rows' AND s.attname = 'import_id') THEN
+    ANALYZE (SKIP_LOCKED) public.imports_migration_staged_rows
+      (tenant_id, environment, import_id, plan_revision, row_number, position, planned, content_key, file_source_id, address_key, household_key);
+  END IF;
+END `;
+
 const CATALOG_SQL = `
 with recursive tables as (
   select c.oid, n.nspname as schema, c.relname as name,
@@ -203,6 +212,14 @@ select jsonb_build_object(
       'schema', n.nspname, 'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
       'trigger', p.prorettype = 'trigger'::regtype,
       'body', ${BODY},
+      'statisticsOnly', case when n.nspname = 'private' and p.proname = 'analyze_import_rows_once' then
+        p.pronargs = 0 and p.prorettype = 'void'::regtype
+        and p.prolang = (select oid from pg_language where lanname = 'plpgsql')
+        and p.prosecdef and p.proowner = 'postgres'::regrole
+        and p.proconfig = array['search_path=""'] and p.prosrc = $2
+        and (select array_agg(a.grantee::regrole::text order by a.grantee::regrole::text)
+               from aclexplode(p.proacl) a) = array['postgres', 'tenant_guard']
+        else false end is true,
       'comment', coalesce(obj_description(p.oid, 'pg_proc'), '')
     ) order by n.nspname, p.proname)
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -263,6 +280,7 @@ const functionSchema = z.object({
   owner: z.string(),
   definer: z.boolean(),
   trigger: z.boolean(),
+  statisticsOnly: z.boolean(),
   body: z.string(),
   comment: z.string(),
 });
@@ -706,7 +724,10 @@ export async function readPhase30Contract(
   globalScope: readonly GlobalScopeTable[] = GLOBAL_SCOPE_TABLES,
   reviewedHelpers: readonly ReviewedHelper[] = PLATFORM_HELPERS,
 ): Promise<Phase30Contract> {
-  const result = await db.query(CATALOG_SQL, [PHASE_30_TABLE_PREFIX]);
+  const result = await db.query(CATALOG_SQL, [
+    PHASE_30_TABLE_PREFIX,
+    STATISTICS_BODY,
+  ]);
 
   const { tables, views, functions } = z
     .object({ catalog: catalogSchema })
@@ -838,7 +859,7 @@ export async function readPhase30Contract(
       ...failures
         .filter((failure) => failure.function === routine.signature)
         .map((failure) => failure.code),
-      ...(guarded || declared ? [] : [problem]),
+      ...(guarded || declared || routine.statisticsOnly ? [] : [problem]),
       ...(owned ? ["reads a view that runs as its owner"] : []),
     ]);
   }

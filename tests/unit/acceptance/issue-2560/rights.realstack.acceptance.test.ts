@@ -438,7 +438,7 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
     }
   });
 
-  it("counts names separately without email and one person for each address", async () => {
+  it("counts two different names at one address and treats an exact repeat separately only without Email", async () => {
     const world = await makeWorld();
     await turnOn(world);
     const s = stage(world);
@@ -463,15 +463,46 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
       ],
     );
 
-    expect(plan?.new).toBe(6);
-    await expect(
-      asked(db, world.staffOf(world.A), "count_data_import_people", {
+    expect(plan?.new).toBe(4);
+    expect(plan?.groups.needs_decision).toBe(2);
+
+    const count = async (leftOut: string[]) =>
+      await asked(db, world.staffOf(world.A), "count_data_import_people", {
         p_tenant_id: world.A,
         p_import_id: id,
-        p_left_out_fields: [],
-      }),
-    ).resolves.toMatchObject({
+        p_left_out_fields: leftOut,
+      });
+
+    await expect(count([])).resolves.toMatchObject({
       data: { people: { new: 4, updates: 0, not_writable: 0 } },
+    });
+
+    const request = { importId: id, planRevision: 1 };
+
+    const page = await s.queries.readRows(s.caller(), {
+      ...request,
+      group: "needs_decision",
+    });
+
+    if (page.outcome === "refused") {
+      throw new Error(page.code);
+    }
+
+    expect(page.rows.map(({ row }) => row)).toEqual([4, 6]);
+    await expect(
+      s.commands.decideHolder(s.caller(), {
+        ...request,
+        operationId: randomUUID(),
+        row: 4,
+        seenAddress: page.rows[0]?.sharedAddress?.seen ?? 0,
+        keepsAddress: true,
+      }),
+    ).resolves.toMatchObject({ outcome: "recorded" });
+    await expect(count([])).resolves.toMatchObject({
+      data: { people: { new: 5, updates: 0, not_writable: 0 } },
+    });
+    await expect(count(["email"])).resolves.toMatchObject({
+      data: { people: { new: 6, updates: 0, not_writable: 0 } },
     });
   });
 

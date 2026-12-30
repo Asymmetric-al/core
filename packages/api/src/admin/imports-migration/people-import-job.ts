@@ -43,6 +43,7 @@ import { lookUpRows } from "./row-look-up";
 import { fillInRow, finishAddedRow, isResult, isWritten } from "./row-writer";
 import type { FillInOwners, WrittenRow } from "./row-writer";
 import {
+  sharedAddressOf,
   matchedIdentities,
   ownPortWrites,
   personIdentity,
@@ -103,6 +104,8 @@ const NOTHING_KNOWN: KnownWrites = new Map();
 type OpenSource = ReturnType<typeof openSource>;
 
 interface RowToWrite {
+  readonly sharedAddress: ImportedPerson["sharedAddress"];
+  readonly repeats: { row: number; came_in: boolean } | null | undefined;
   readonly row: ChunkRow;
   readonly source: OpenSource | undefined;
   readonly sourceId: string | undefined;
@@ -259,7 +262,7 @@ export function createPeopleImportJob({
     ports: NonNullable<typeof owners>,
     chunk: ImportChunkRows,
     row: ChunkRow,
-    write: ImportWrite,
+    write: ImportWrite & Pick<ImportedPerson, "sharedAddress">,
     known: KnownWrites,
     person: () => Promise<Pick<ImportedPerson, "binding" | "separateFrom">>,
   ): Promise<WrittenRow> => {
@@ -268,8 +271,16 @@ export function createPeopleImportJob({
     const identity = personIdentity(origin.importId, ordinal);
     const question = { actingPerson, importId: origin.importId };
 
-    const finish = async (added: Parameters<typeof finishAddedRow>[5]) =>
-      await finishAddedRow(
+    const finish = async (added: Parameters<typeof finishAddedRow>[5]) => {
+      if (
+        write.sharedAddress &&
+        write.sharedAddress.keeps ===
+          (added.leftOut?.includes("email") === true)
+      ) {
+        throw new Error("unexpected_failure");
+      }
+
+      return await finishAddedRow(
         ports,
         createWriteGate(ports, question, known, false),
         write,
@@ -277,6 +288,7 @@ export function createPeopleImportJob({
         row,
         added,
       );
+    };
 
     const earlier = known.get(identity);
 
@@ -366,6 +378,9 @@ export function createPeopleImportJob({
         const question = { actingPerson, importId };
 
         const write = {
+          ...(writing.sharedAddress && {
+            sharedAddress: writing.sharedAddress,
+          }),
           fence: {
             dispatchRequestId: work.dispatchRequestId,
             fencingToken: work.fencingToken,
@@ -466,6 +481,7 @@ export function createPeopleImportJob({
             },
     );
 
+    const cameIn = new Set<number>();
     const renewAfter = (work.leaseSeconds * 1000) / 2;
     let renewedAt = Date.now();
 
@@ -474,6 +490,21 @@ export function createPeopleImportJob({
         if (Date.now() - renewedAt >= renewAfter) {
           await work.renew();
           renewedAt = Date.now();
+        }
+
+        const repeat = row.repeats;
+
+        if (
+          row.row.planned === "new" &&
+          repeat &&
+          (repeat.came_in || cameIn.has(repeat.row))
+        ) {
+          outcomes.push({
+            row: row.row.ordinal,
+            reasonCode: "same_person_in_file",
+          });
+          cameIn.add(row.row.ordinal);
+          continue;
         }
 
         const { outcome, isLost, locked } = await addRow(
@@ -528,6 +559,16 @@ export function createPeopleImportJob({
           outcomes.push(prior.outcomes[0] ?? outcome);
         } else {
           outcomes.push(outcome);
+        }
+
+        const saved = outcomes.at(-1);
+
+        if (saved && "addedRecordId" in saved) {
+          cameIn.add(saved.row);
+
+          if (repeat) {
+            cameIn.add(repeat.row);
+          }
         }
       }
     } catch (error) {
@@ -763,6 +804,8 @@ export function createPeopleImportJob({
         source,
         sourceId: its.source_id ?? undefined,
         chosen: its.chosen,
+        repeats: its.repeats,
+        sharedAddress: sharedAddressOf(facts.importId, its.address),
         separateFrom,
         people:
           row.planned === "new"
