@@ -30,6 +30,7 @@ import {
   OUTCOME_TITLES,
   RESULTS_FILE_WORDS,
 } from "./import-words";
+import { refusal } from "./outcome-codes";
 import { isListed, readLinks, reviewPages } from "./record-sight";
 import { RESULTS_RECORD } from "./results-record";
 import { createReviewRecords } from "./review-records";
@@ -313,7 +314,7 @@ function exportPolicy(
     });
 
     if (resolved.kind !== "allowed") {
-      throw new Error("access_refused");
+      throw refusal("access_refused");
     }
 
     const { projection } = resolved;
@@ -504,14 +505,14 @@ export async function streamResults(
     for (const outcome of chosen) {
       for await (const page of readList(outcome)) {
         if (page.outcome === "refused") {
-          throw new Error(page.code);
+          throw refusal(page.code);
         }
 
         const addresses = await addressesOf?.(page.rows);
 
         for (const item of page.rows) {
           if (!kept.delete(item.row)) {
-            throw new Error("changed_elsewhere");
+            throw refusal("changed_elsewhere");
           }
 
           const { person } = item;
@@ -529,7 +530,7 @@ export async function streamResults(
     }
 
     if (kept.size > 0) {
-      throw new Error("changed_elsewhere");
+      throw refusal("changed_elsewhere");
     }
   }
 

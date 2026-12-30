@@ -229,7 +229,7 @@ export function describeResultsDownload(
           const stream = await results.opened(s, id, { changes: { form } });
 
           await expect(collectUntilFailure(stream)).resolves.toMatchObject({
-            error: { message: "access_refused" },
+            error: { safeOutcome: { code: "access_refused" } },
           });
         },
       );
@@ -415,7 +415,7 @@ export function describeResultsDownload(
         });
 
         await expect(collectUntilFailure(stream)).resolves.toMatchObject({
-          error: { message: "access_refused" },
+          error: { safeOutcome: { code: "access_refused" } },
         });
       });
     });
@@ -768,7 +768,9 @@ export function describeResultsDownload(
           people.set(addedIn(id, 4), "hidden");
 
           const { bytes, error } = await collectUntilFailure(stream);
-          expect(error).toMatchObject({ message: "changed_elsewhere" });
+          expect(error).toMatchObject({
+            safeOutcome: { code: "changed_elsewhere" },
+          });
           expect(bytes.toString("latin1")).not.toContain("Bea");
         },
       );
@@ -778,7 +780,7 @@ export function describeResultsDownload(
         const stream = await results.opened(s, id);
         people.set(addedIn(id, 3), "hidden");
         await expect(collectUntilFailure(stream)).resolves.toMatchObject({
-          error: { message: "changed_elsewhere" },
+          error: { safeOutcome: { code: "changed_elsewhere" } },
         });
       });
 
@@ -798,7 +800,7 @@ export function describeResultsDownload(
         await run.goOn(id);
         await run.drainAll();
         await expect(collectUntilFailure(stream)).resolves.toMatchObject({
-          error: { message: "changed_elsewhere" },
+          error: { safeOutcome: { code: "changed_elsewhere" } },
         });
       });
 

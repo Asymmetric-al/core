@@ -447,6 +447,21 @@ and it leaves out what would name an anonymous giver before it answers. The CRM
 record then projects each line through this policy. A line that lacks a field
 fails the read of the record instead of being left out.
 
+## Derived import results
+
+`import_result_rows` classifies the rows of the file with an import's results.
+They are read from the checked plan and the row outcomes, so there is no table
+of this name. Mission Control sees and exports five fields: `file_row`,
+`row_result` and `row_details` are public, `person_name` and `person_link` are
+contact data. `id` and `tenant_id` are internal and leave no server. No other
+surface sees a field. The download projects each row with the `bulk_export`
+policies. A field that isn't exportable has no column in the file. A row that
+the resolver refuses breaks the whole download.
+
+A row about a person whom this viewer can't open, or who is restricted, a member
+of staff or marked deceased, isn't in the file, and nothing says that it is
+missing.
+
 ## History: the AL-491 census
 
 `census-v1.json` was the immutable baseline seed specification of AL-491. The

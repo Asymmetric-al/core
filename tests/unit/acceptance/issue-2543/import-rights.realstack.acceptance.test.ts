@@ -72,6 +72,7 @@ const commands = {
   register_imports_source_namespace: prepare,
   decide_import_review_rows: prepare,
   read_import_option_values: prepare,
+  read_import_people: read,
   read_import_review_rows: read,
   read_import_review_records: read,
   read_import_duplicates: read,
