@@ -1,4 +1,4 @@
--- Down: rollback_20270357472200_al2279_partner_kinds.sql
+-- Down: rollback_20270357366707_al2279_partner_kinds.sql
 -- Recovery. A second run fails at CREATE FUNCTION public.missionary_partner_kinds.
 -- Check SELECT to_regprocedure('public.missionary_partner_kinds(uuid[])').
 -- If present, reconcile the ledger. Otherwise retry this transaction.

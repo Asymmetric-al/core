@@ -25,6 +25,6 @@
 | `tenant_guard.end_crm_household_member(uuid, uuid, timestamptz)`                                          | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.end_crm_household_member(uuid, uuid, timestamptz)`                                                | INVOKER  | `postgres` (owner), `authenticated`     |
 
-`20270357472100_al570_household_commands.sql` records the kind of a new person and lets authorized staff create and edit households and their memberships.
+`20270357366705_al570_household_commands.sql` records the kind of a new person and lets authorized staff create and edit households and their memberships.
 The guard calls the existing recorder under row security. The creation core also accepts a documented import identity.
 The lock, validation, receipt and audit functions run with the guard's privileges.

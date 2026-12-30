@@ -167,7 +167,7 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 | `bun run format -- <paths>` / `bun run format:check`               | Writes only the selected paths. Use `bun run format -- .` for an intentional whole-tree write. A check with no paths reads the full tree.                                |
 | `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                               |
 | `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                           |
-| `bun run verify:comments`                                          | Checks parsed comment text and multiplicity by file against the base, plus `tooling/eslint-config/comment-baseline.json`. Oxlint runs `core/no-comments`.                |
+| `bun run verify:comments`                                          | Git-diff ratchet checking parsed comment text and multiplicity by changed or untracked file against the base. Oxlint runs `core/no-comments`.                            |
 | `bun run typecheck` / `bun run typecheck:programs`                 | `typecheck` includes workspace checks and the root, scripts, tooling and registered test programs via TSRS. See `tooling/quality/program-inventory.json` for each scope. |
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`

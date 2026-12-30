@@ -15,7 +15,7 @@
 | `tenant_guard.end_crm_relationship(uuid, uuid, timestamp with time zone, uuid, uuid, text)`                            | INVOKER  | `postgres` (owner), `tenant_guard` |
 | `tenant_guard.change_crm_relationship_role(uuid, uuid, text, boolean, uuid, uuid, text)`                               | INVOKER  | `postgres` (owner), `tenant_guard` |
 
-`20270357473000_al607_stored_relationships.sql` adds three internal writers.
+`20270357366708_al607_stored_relationships.sql` adds three internal writers.
 The guard reads the catalog and can insert edges or update only their role,
 primary mark, end time and update time. The two tenant triggers need owner
 rights to maintain the catalog. No request role can call these functions.
