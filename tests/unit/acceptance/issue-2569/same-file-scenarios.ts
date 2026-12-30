@@ -1124,6 +1124,33 @@ export function describeSameFile(
       }
     });
 
+    it("adds a source ID repeat when the earlier repeat relied on Email and that right ended", async () => {
+      const opened = await open(
+        "Ana,Reyes,x@e.org,1",
+        "Ana,Reyes,x@e.org,",
+        "Cat,Lee,c@e.org,3",
+        "Ben,Lin,y@e.org,1",
+      );
+
+      const { s } = opened;
+      s.answers.next = ({ origin }) =>
+        origin.row === 2
+          ? { outcome: "refused", code: "owner_refused" }
+          : undefined;
+
+      const outcomes = await run(opened, [], () => {
+        s.answers.mayEdit = (field) => field !== "email" || s.asked.length < 2;
+      });
+
+      expect(outcomes).toMatchObject([
+        { row_number: 2, reason_code: "owner_refused" },
+        { row_number: 3, outcome: "added" },
+        { row_number: 4, outcome: "added" },
+        { row_number: 5, outcome: "added", reason_code: null },
+      ]);
+      expect(s.asked.map((p) => p.origin.row)).toEqual([2, 3, 4, 5]);
+    });
+
     it("names the added row across a chain of repeats in Results", async () => {
       const opened = await open(
         "Ana,Reyes,x@e.org,",

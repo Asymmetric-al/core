@@ -857,29 +857,32 @@ function jobLinks({ leftOut, outcomes }: Stored, plan: Plan, number: number) {
         }
       : null;
 
-  const repeat =
-    r.related !== undefined &&
-    ((r.relation === "same_source_id" && !source) ||
-      (r.relation === "same_person" && !email))
-      ? r.related
+  const repeatOf = (item: StagedRow | undefined) =>
+    (item?.relation === "same_source_id" && !source) ||
+    (item?.relation === "same_person" && !email)
+      ? item.related
       : undefined;
 
-  const earlier = repeat === undefined ? undefined : outcomes.get(repeat);
+  const repeat = repeatOf(r);
+  const links = address ? { address } : {};
+
+  if (repeat === undefined) {
+    return links;
+  }
+
+  const earlier = outcomes.get(repeat);
 
   const cameIn =
     earlier?.outcome === "added" ||
     earlier?.reason_code === "same_person_in_file" ||
     [...outcomes].some(
       ([n, o]) =>
+        n < number &&
         o.outcome === "added" &&
-        plan.rows.get(n)?.related === repeat &&
-        plan.rows.get(n)?.relation !== "possible_duplicate",
+        repeatOf(plan.rows.get(n)) === repeat,
     );
 
-  return {
-    ...(address && { address }),
-    ...(repeat !== undefined && { repeats: { row: repeat, came_in: cameIn } }),
-  };
+  return { ...links, repeats: { row: repeat, came_in: cameIn } };
 }
 
 const unfiledOf = ({ row, plans, outcomes, duplicates }: Stored) =>
