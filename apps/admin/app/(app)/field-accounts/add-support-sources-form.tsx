@@ -16,7 +16,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, SubmitEvent } from "react";
 
 import { tellApart } from "../_lib/tell-apart";
-import { SaveProblem } from "./save-problem";
+import { ProblemSummary } from "./problem-summary";
 import { SourcesReading } from "./support-source-list";
 import {
   NOT_COUNTED_YET,
@@ -323,11 +323,11 @@ export function AddSupportSourcesForm({
       <h4 ref={heading} id={id} tabIndex={-1} className="font-medium">
         Add to {label}
       </h4>
-      <SaveProblem failure={error}>
+      <ProblemSummary failure={error}>
         {gone.length > 0 ? (
           <p>No longer ticked: {gone.map(nameOf).join(", ")}.</p>
         ) : null}
-      </SaveProblem>
+      </ProblemSummary>
       <div className="sm:max-w-sm">
         <Field>
           <FieldLabel htmlFor={`${id}-search`}>
