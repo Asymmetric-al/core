@@ -98,6 +98,8 @@ export const REPLACE_WORDS = {
 
 export const CLEAR_NOTES = {
   confirmed: "This Clear is confirmed.",
+  matchesChanged:
+    "Your match choices changed after this Clear was confirmed. Confirm it again.",
   changed:
     "The number changed after this Clear was confirmed. Confirm it again.",
   not_yours: "You can take this Clear back, but you can't confirm it.",

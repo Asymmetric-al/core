@@ -18,7 +18,8 @@
 --    decide that. The database itself refuses a restriction.
 -- 4. tenant_guard.import_clears_confirmed gives the Clears that are confirmed for the current plan:
 --    the newest step of the field must be a confirmation. A new check, a Clear that was taken back
---    and one that was added again have none.
+--    and one that was added again have none. Choosing a match that will clear the field requires
+--    a new confirmation even if the number later returns to its old value.
 -- 5. import_plan_needs asks for imports.clear_values when the plan clears a field, so Confirm,
 --    Resume and each worker step ask for it. confirm_data_import and resume_data_import name the
 --    first right that is missing. Confirm also refuses while a Clear has no confirmation for the
@@ -74,10 +75,24 @@ CREATE FUNCTION tenant_guard.import_clears_confirmed(p_import public.imports_mig
  SET search_path TO ''
 AS $function$
   SELECT coalesce(pg_catalog.jsonb_object_agg(n.choice ->> 'field', pg_catalog.jsonb_build_object(
-           'values', n.choice -> 'values', 'operation_id', n.operation_id)), '{}'::jsonb)
+           'values', n.choice -> 'values', 'operation_id', n.operation_id,
+           -- A removal alone can only lower the count. At equal count every new target must
+           -- come from a later match decision. Decisions are fixed once the import starts.
+           'matches_changed', p_import.confirmed_at IS NULL AND EXISTS (
+             SELECT FROM public.imports_migration_plan_decisions AS d
+               JOIN public.imports_migration_staged_rows AS r
+                 ON r.tenant_id = d.tenant_id AND r.environment = d.environment
+                AND r.import_id = d.import_id AND r.plan_revision = d.plan_revision
+                AND r.row_number = d.row_number
+              WHERE d.tenant_id = p_import.tenant_id AND d.environment = p_import.environment
+                AND d.import_id = p_import.id AND d.plan_revision = p_import.plan_revision
+                AND d.revision > n.revision AND d.choice = 'use_match'
+                AND r.planned IN ('fill_in', 'kept')
+                AND r.changes @> pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+                      'field', n.choice ->> 'field', 'kept', false, 'clears', true))))), '{}'::jsonb)
     FROM (
       -- The newest step of a field decides. A Clear that was taken back is no longer confirmed.
-      SELECT DISTINCT ON (s.clear_choice ->> 'field') s.clear_choice AS choice, s.operation_id
+      SELECT DISTINCT ON (s.clear_choice ->> 'field') s.clear_choice AS choice, s.operation_id, s.revision
         FROM public.imports_migration_import_steps AS s
        WHERE s.tenant_id = p_import.tenant_id
          AND s.environment = p_import.environment
@@ -850,7 +865,8 @@ BEGIN
   IF (CASE p_action WHEN 'add' THEN v_is_on
                     WHEN 'take_back' THEN NOT v_is_on
                     ELSE (tenant_guard.import_clears_confirmed(v_import)
-                          #> ARRAY[v_chosen ->> 'field', 'values'] = pg_catalog.to_jsonb(p_values)) IS TRUE END) THEN
+                          -> (v_chosen ->> 'field') @> pg_catalog.jsonb_build_object(
+                            'values', p_values, 'matches_changed', false)) IS TRUE END) THEN
     RETURN pg_catalog.jsonb_build_object(
       'outcome', 'existing',
       'import', tenant_guard.import_for_assignment(v_import, v_ctx.assignment_id));
@@ -1470,8 +1486,8 @@ BEGIN
   IF v_content #> '{use,clear}' IS NOT NULL AND EXISTS (
        SELECT FROM pg_catalog.jsonb_each(tenant_guard.count_import_people(v_import) -> 'clears') AS c (field, people)
         WHERE c.people <> '0'::jsonb AND NOT (c.field = ANY (v_left_out))
-          AND tenant_guard.import_clears_confirmed(v_import) #> ARRAY[c.field, 'values']
-              IS DISTINCT FROM c.people) THEN
+          AND (tenant_guard.import_clears_confirmed(v_import) -> c.field @> pg_catalog.jsonb_build_object(
+                 'values', c.people, 'matches_changed', false)) IS NOT TRUE) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'clear_not_confirmed');
   END IF;
 

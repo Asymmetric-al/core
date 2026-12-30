@@ -707,6 +707,26 @@ export function describeStoredClear(
       await expect(confirm()).resolves.toMatchObject(RECORDED);
     });
 
+    it("requires a fresh Clear after a match leaves and returns at the approved count", async () => {
+      const { r, id, clear, confirm } = await open([
+        { first_name: "Asks", email: "office@example.org" },
+      ]);
+
+      await r.adding(id, "employer");
+
+      const used = await r.decide(id, 6, "use_match");
+
+      await expect(clear("confirm", 3)).resolves.toMatchObject(RECORDED);
+
+      const leftOut = await r.decide(id, 6, "leave_out", used);
+
+      await r.decide(id, 6, "use_match", leftOut);
+      await expect(confirm()).resolves.toEqual(NOT_CONFIRMED);
+      await expect(clear("confirm", 3)).resolves.toMatchObject(RECORDED);
+      await expect(clear("confirm", 3)).resolves.toMatchObject(EXISTING);
+      await expect(confirm()).resolves.toMatchObject(RECORDED);
+    });
+
     it("asks again after a new check, after a Clear that was added again and after the columns were confirmed again", async () => {
       const { r, id, clear, confirm } = await open();
       await r.adding(id, "employer");

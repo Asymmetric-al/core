@@ -4,7 +4,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
-import { needSchema } from "../../../../packages/api/src/admin/imports-migration/import-records";
+import {
+  isClearConfirmed,
+  needSchema,
+} from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { LEASE_LOST } from "../issue-2547/harness";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
@@ -35,6 +38,7 @@ import {
   planGone,
   recordsOf,
   rowsOf,
+  selectedForClear,
   visible,
   writesToMatch,
 } from "./memory-plan";
@@ -289,19 +293,30 @@ interface StoredStep {
   readonly clear?: ClearStep | undefined;
 }
 
-const clearsConfirmed = ({ row, history }: Pick<Stored, "history" | "row">) => {
+const clearsConfirmed = (stored: Stored) => {
+  const { row, history } = stored;
+
   const newest = new Map(
-    history.flatMap(({ clear, operation }) =>
+    history.flatMap(({ clear, operation, revision }) =>
       clear?.planRevision === row.plan_revision
-        ? [[clear.field, { ...clear, operation }] as const]
+        ? [[clear.field, { ...clear, operation, revision }] as const]
         : [],
     ),
   );
 
   return Object.fromEntries(
-    [...newest].flatMap(([field, { action, values, operation }]) =>
+    [...newest].flatMap(([field, { action, values, operation, revision }]) =>
       action === "confirm"
-        ? [[field, { values: values ?? 0, operation_id: operation }] as const]
+        ? [
+            [
+              field,
+              {
+                values: values ?? 0,
+                operation_id: operation,
+                matches_changed: selectedForClear(stored, field, revision),
+              },
+            ] as const,
+          ]
         : [],
     ),
   );
@@ -1926,7 +1941,7 @@ export function memoryWorld(
         ([field, values]) =>
           values !== 0 &&
           !leftOut.has(field) &&
-          confirmed[field]?.values !== values,
+          !isClearConfirmed(confirmed[field], values),
       )
     ) {
       return { outcome: "clear_not_confirmed" };
@@ -3405,7 +3420,7 @@ export function memoryWorld(
     const isSo = {
       add: clears,
       take_back: !clears,
-      confirm: clearsConfirmed(stored)[field]?.values === values,
+      confirm: isClearConfirmed(clearsConfirmed(stored)[field], values),
     }[action];
 
     if (isSo) {

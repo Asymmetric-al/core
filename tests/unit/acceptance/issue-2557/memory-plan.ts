@@ -283,6 +283,41 @@ export const writesToMatch = ({ planned, changes }: StagedRow) =>
   (planned === "kept" &&
     (changes ?? []).some((change) => !changeSchema.parse(change).kept));
 
+export const selectedForClear = (
+  { row, plans, decisions }: Reviewed,
+  field: string,
+  since: number,
+) => {
+  const plan = plans.get(row.plan_revision ?? 0);
+
+  return (
+    row.confirmed_at === null &&
+    decisions.some((decision) => {
+      if (
+        decision.plan_revision !== row.plan_revision ||
+        decision.revision <= since ||
+        decision.choice !== "use_match"
+      ) {
+        return false;
+      }
+
+      const match = plan?.rows.get(decision.row_number);
+
+      return (
+        match !== undefined &&
+        writesToMatch(match) &&
+        match.changes?.some((data) => {
+          const change = changeSchema.parse(data);
+
+          return (
+            change.field === field && !change.kept && change.clears === true
+          );
+        })
+      );
+    })
+  );
+};
+
 const COUNTED = new Set([
   "new",
   "fill_in",

@@ -877,6 +877,49 @@ export function describeClear(
         ).toEqual(["", ""]);
       });
 
+      it("never revives an earlier Clear for a different person when the count returns to one", async () => {
+        r.people.know("Ana", { employer: "Southside" });
+        r.people.know("Ben", { employer: "Westside" });
+        r.s.crm.emails.set("ana@example.org", idOf("Ana"));
+        r.s.crm.emails.set("ben@example.org", idOf("Ben"));
+
+        const { id } = await r.plan([
+          { first_name: "Asks", email: "ana@example.org", employer: "" },
+          { first_name: "Also", email: "ben@example.org", employer: "" },
+        ]);
+
+        await r.adding(id, "employer");
+
+        const chosen = await r.decide(id, 2, "use_match");
+
+        await r.confirming(id, "employer", 1);
+        await r.decide(id, 3, "use_match");
+        await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
+          isConfirmed: false,
+          values: 2,
+        });
+
+        await r.decide(id, 2, "leave_out", chosen);
+        await expect(r.clearOf(id, "employer")).resolves.toMatchObject({
+          isConfirmed: false,
+          values: 1,
+          note: "Your match choices changed after this Clear was confirmed. Confirm it again.",
+        });
+        await expect(r.view(id)).resolves.toMatchObject({
+          confirm: undefined,
+          cannotConfirm: NOT_CONFIRMED,
+        });
+        await expect(pressConfirm(r.s, id)).resolves.toEqual({
+          outcome: "refused",
+          code: "clear_not_confirmed",
+        });
+
+        await r.confirming(id, "employer", 1);
+        await r.run(id);
+        expect(r.valueOf("Ana", "employer")).toBe("Southside");
+        expect(r.valueOf("Ben", "employer")).toBe("");
+      });
+
       it("ends with a new check, with taking it back, and with columns that are confirmed again", async () => {
         const rows = [
           { first_name: "Ana", employer: "Northside", phone: "555-0101" },

@@ -30,6 +30,7 @@ import {
   restrictionKeys,
 } from "./column-use";
 import type { PeopleField } from "./import-owners";
+import { isClearConfirmed } from "./import-records";
 import type {
   FoundImport,
   ImportColumn,
@@ -260,7 +261,7 @@ function clearView(
 
   const values = isChecked ? clears?.[key] : undefined;
   const confirmed = isChecked ? clearsConfirmed?.[key] : undefined;
-  const isConfirmed = values !== undefined && confirmed?.values === values;
+  const isConfirmed = isClearConfirmed(confirmed, values);
   const isDue = values !== undefined && values > 0 && !isConfirmed;
 
   const noteOf = (): keyof typeof CLEAR_NOTES | undefined => {
@@ -276,7 +277,11 @@ function clearView(
       return "not_yours";
     }
 
-    return isDue && confirmed !== undefined ? "changed" : undefined;
+    if (!isDue || confirmed === undefined) {
+      return undefined;
+    }
+
+    return confirmed.values === values ? "matchesChanged" : "changed";
   };
 
   const note = noteOf();

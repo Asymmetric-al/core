@@ -454,7 +454,11 @@ const peopleSchema = z.object({
 
 export const clearsConfirmedSchema = z.record(
   z.string(),
-  z.object({ values: count, operation_id: z.guid() }),
+  z.object({
+    values: count,
+    operation_id: z.guid(),
+    matches_changed: z.boolean().optional(),
+  }),
 );
 
 export const needSchema = z.strictObject({ key: z.enum(DATA_TOOLS_KEYS) });
@@ -588,6 +592,14 @@ export type FoundImport = Readonly<z.output<typeof foundSchema>>;
 export const needsBesideRun = ({ needs }: Pick<FoundImport, "needs">) =>
   needs.filter((key) => key !== "imports.run");
 
+export const isClearConfirmed = (
+  confirmation: z.infer<typeof clearsConfirmedSchema>[string] | undefined,
+  values: number | undefined,
+) =>
+  values !== undefined &&
+  confirmation?.values === values &&
+  !confirmation.matches_changed;
+
 export const isClearOpen = (
   {
     clears = {},
@@ -599,7 +611,7 @@ export const isClearOpen = (
     ([field, values]) =>
       values > 0 &&
       !leftOut.includes(field) &&
-      confirmed[field]?.values !== values,
+      !isClearConfirmed(confirmed[field], values),
   );
 
 const writableSchema = z.object({
