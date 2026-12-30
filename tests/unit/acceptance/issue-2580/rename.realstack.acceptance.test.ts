@@ -47,6 +47,7 @@ import {
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
 import { asked, describeRename, viewOf } from "./rename-scenarios";
+import { EVERY_UNSEEN_SIGN } from "./unseen-signs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const IMPORTS = "public.imports_migration_imports";
@@ -413,9 +414,15 @@ describe.skipIf(!ADMIN_URL)("#2580 a new name on a real database", () => {
       await expect(world.recorded()).resolves.toEqual(before);
     });
 
-    it.each([null, "", "  ", "\u200B\u00A0"])(
-      "needs a name, and %j is none",
-      async (given) => {
+    it.each([
+      ["nothing", null],
+      ["an empty text", ""],
+      ["spaces", "  "],
+      ["two signs nobody sees", "\u200B\u00A0"],
+      ["every sign that shows nothing", EVERY_UNSEEN_SIGN],
+    ])(
+      "needs a name from a direct call, and %s is none",
+      async (_name, given) => {
         const { s, member } = await setting();
         const { id } = await start(s);
 

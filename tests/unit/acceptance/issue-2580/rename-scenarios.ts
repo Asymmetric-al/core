@@ -18,6 +18,7 @@ import {
   turnOn,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
+import { EVERY_UNSEEN_SIGN, SEEN_BESIDE_THEM } from "./unseen-signs";
 
 const refused = (code: string) => ({ outcome: "refused", code });
 
@@ -123,6 +124,7 @@ export function describeRename(
       ["spaces", "   "],
       ["line ends and tabs", "\n\t\r\n"],
       ["characters nobody sees", "\u00A0\u200B\u2060\u202E\uFEFF"],
+      ["every sign that shows nothing", EVERY_UNSEEN_SIGN],
     ])("needs a name and keeps the old one for %s", async (_name, given) => {
       const { s, rename } = setting();
       const { id, name } = await start(s);
@@ -150,6 +152,15 @@ export function describeRename(
 
       expect(saved(await rename(asked(id, given))).name).toBe(stored);
       await expect(viewOf(s, id)).resolves.toMatchObject({ name: stored });
+    });
+
+    it("takes every sign beside those as a name", async () => {
+      const { s, rename } = setting();
+      const { id } = await start(s);
+
+      for (const [version, name] of SEEN_BESIDE_THEM.entries()) {
+        expect(saved(await rename(asked(id, name, version))).name).toBe(name);
+      }
     });
 
     it.each([

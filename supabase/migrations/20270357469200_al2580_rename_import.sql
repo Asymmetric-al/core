@@ -135,8 +135,10 @@ BEGIN
     RAISE EXCEPTION 'imports: a new name has an operation and the version it replaces' USING ERRCODE = '22023';
   END IF;
 
-  -- Spaces and signs that show nothing are no name.
-  IF (p_name ~ '[^[:space:]\u00A0\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]') IS NOT TRUE THEN
+  -- Spaces and signs that show nothing are no name. The same signs stand in import-name.ts.
+  IF (p_name ~ ('[^\u0000-\u0020\u007F-\u00A0\u00AD\u034F\u061C\u115F\u1160\u1680\u17B4\u17B5\u180B-\u180F\u2000-\u200F'
+                || '\u2028-\u202F\u205F-\u206F\u2800\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0'
+                || '\uFFF0-\uFFFB\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]')) IS NOT TRUE THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'name_needed');
   END IF;
 
