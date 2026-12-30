@@ -20,6 +20,9 @@ BEGIN
 END;
 $unused$;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
 CREATE OR REPLACE FUNCTION tenant_guard.record_data_import_columns(p_tenant_id uuid, p_operation_id uuid, p_import_id uuid, p_expected_revision integer, p_header_row integer, p_separator text, p_text_encoding text, p_columns jsonb, p_confirmed boolean, p_source_namespace_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -427,6 +430,9 @@ BEGIN
          AND l.import_id = v_import.id));
 END;
 $function$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION tenant_guard.import_history(public.imports_migration_imports, uuid);
 
