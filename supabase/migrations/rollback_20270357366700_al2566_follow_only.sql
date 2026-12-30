@@ -186,6 +186,23 @@ BEGIN
   END LOOP;
 END $patch$;
 
+DO $patch$
+DECLARE
+  v_new CONSTANT text := $sql$tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id)$sql$;
+  v_old CONSTANT text := v_new || $sql$ || (
+                 SELECT pg_catalog.jsonb_build_object('file_sha256', u.file_sha256, 'column_ends', u.column_ends)
+                   FROM public.imports_migration_uploads AS u
+                  WHERE u.tenant_id = v_import.tenant_id AND u.environment = v_import.environment
+                    AND u.import_id = v_import.id AND u.id = v_import.file_id)$sql$;
+  v_body text;
+BEGIN
+  v_body := pg_catalog.pg_get_functiondef('tenant_guard.read_import_job(uuid,uuid)'::regprocedure);
+  IF length(v_body) - length(replace(v_body, v_old, '')) <> length(v_old) THEN
+    RAISE EXCEPTION 'Unexpected definition of tenant_guard.read_import_job(uuid,uuid)';
+  END IF;
+  EXECUTE replace(v_body, v_old, v_new);
+END $patch$;
+
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 

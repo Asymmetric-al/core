@@ -326,6 +326,62 @@ describe("#2580 the phase", () => {
     expect(document.body.textContent).not.toContain("12,000 rows finished.");
   });
 
+  it("isn't said again when Hide values changes or the person comes back", async () => {
+    getQueryClient().clear();
+    server.shows(at("done", 12_000));
+
+    const page = (hidden: boolean, mode: "hidden" | "visible" = "visible") => (
+      <NuqsTestingAdapter>
+        <QueryClientProvider client={getQueryClient()}>
+          <Activity mode={mode}>
+            <ImportSteps importId={ID} hidden={hidden} />
+          </Activity>
+        </QueryClientProvider>
+      </NuqsTestingAdapter>
+    );
+
+    const view = render(page(false));
+    await pass(3000);
+
+    for (const hidden of [true, false, true]) {
+      server.shows(at("done", 12_000, { hidden }));
+      view.rerender(page(hidden));
+      await pass(3000);
+    }
+
+    view.rerender(page(true, "hidden"));
+    await pass(3000);
+    view.rerender(page(true));
+    await pass(3000);
+
+    expect(server.messages).toEqual(["Done. 12,000 of 12,000 rows finished."]);
+  });
+
+  it("is said on coming back when it was cut off before", async () => {
+    getQueryClient().clear();
+    server.shows(at("done", 12_000));
+
+    const page = (mode: "hidden" | "visible") => (
+      <NuqsTestingAdapter>
+        <QueryClientProvider client={getQueryClient()}>
+          <Activity mode={mode}>
+            <ImportSteps importId={ID} hidden={false} />
+          </Activity>
+        </QueryClientProvider>
+      </NuqsTestingAdapter>
+    );
+
+    const view = render(page("visible"));
+    await pass(60);
+    view.rerender(page("hidden"));
+    await pass(3000);
+    expect(server.messages).toEqual([]);
+
+    view.rerender(page("visible"));
+    await pass(3000);
+    expect(server.messages).toEqual(["Done. 12,000 of 12,000 rows finished."]);
+  });
+
   it("says that the check began, and leaves its end to the words of the review", async () => {
     server.shows(importWith({ new: 3 }));
     await openReview(server);

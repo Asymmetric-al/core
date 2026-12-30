@@ -45,7 +45,7 @@ import {
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
 import { fileOf, knownPeople } from "../issue-2561/people";
 import type { KindName } from "../issue-2561/people";
-import { callerAfter, describeConfirm } from "./confirm-scenarios";
+import { commandsAroundCheck, describeConfirm } from "./confirm-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const IMPORTS = "public.imports_migration_imports";
@@ -294,7 +294,6 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
         });
     };
 
-    const anyText: unknown = expect.any(String);
     const anyNumber: unknown = expect.any(Number);
 
     const closed = {
@@ -311,12 +310,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
     expect(open.keys).toEqual(
       [...FOLLOWED_IMPORT, "file_id", "file_type", "mapping_version"].sort(),
     );
-    expect(open.file).toMatchObject({
-      state: "clean",
-      file_sha256: anyText,
-      samples: null,
-      sheets: null,
-    });
+    expect(open.file).toEqual(closed.file);
     expect(
       z
         .strictObject({
@@ -358,7 +352,11 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
     };
 
     await expect(
-      s.commands.confirm(callerAfter(s, "read_data_import_file", checkAgain), {
+      commandsAroundCheck(s, async (read) => {
+        await checkAgain();
+
+        return await read();
+      }).confirm(s.caller(), {
         operationId: randomUUID(),
         importId: id,
         planRevision: 1,

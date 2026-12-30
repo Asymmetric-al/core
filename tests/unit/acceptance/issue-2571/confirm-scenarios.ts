@@ -4,16 +4,14 @@ import type { JsonObject, RpcFunctionName } from "@asym/database/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import type { ImportReview } from "../../../../packages/api/src/identity/tenant-guard";
 import { drain } from "../issue-2547/harness";
-import {
-  change as changeSwitch,
-  clientOf,
-  REGISTRY,
-} from "../issue-2552/harness";
+import { change as changeSwitch, REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
   MATCHES,
@@ -64,6 +62,32 @@ export const callerAfter = (
 
   return { ...caller, client };
 };
+
+type HeldFile = ReturnType<ImportReview["fileValues"]>;
+
+export const commandsAroundCheck = (
+  s: Stage,
+  around: (read: () => HeldFile) => HeldFile,
+) =>
+  createImportCommands({
+    ...s.ports,
+    openReview: (person) => {
+      const review = s.ports.openReview?.(person);
+
+      if (review === undefined) {
+        throw new Error("No review");
+      }
+
+      return {
+        ...review,
+        fileValues: async (...args) => {
+          const read = async () => await review.fileValues(...args);
+
+          return args[2] === "check" ? await around(read) : await read();
+        },
+      };
+    },
+  });
 
 export function describeConfirm(
   title: string,
@@ -753,39 +777,25 @@ export function describeConfirm(
 
       it("checks again when a clean file differs from the digest in the reviewed plan", async () => {
         const { s, id, record } = await reviewed(["Fresh"]);
-        const caller = s.caller();
 
-        const stored = await createImportRecords(
-          caller.client,
-          world.A,
-        ).readPlan(id, 1);
+        const commands = commandsAroundCheck(s, async (read) => {
+          const reply = await read();
 
-        if (stored.outcome !== "found") {
-          throw new Error("The reviewed plan was not found");
-        }
+          if (reply.error !== null) {
+            return reply;
+          }
 
-        const plan = z
-          .looseObject({ sourceDigest: z.string() })
-          .parse(JSON.parse(stored.content));
+          const held = z
+            .looseObject({ plan_digest: z.string().length(64) })
+            .parse(reply.data);
 
-        const sourceDigest = "b".repeat(64);
+          return { ...reply, data: { ...held, plan_digest: "b".repeat(64) } };
+        });
 
-        expect(plan.sourceDigest).not.toBe(sourceDigest);
-
-        const content = JSON.stringify({ ...plan, sourceDigest });
-
-        const client = clientOf(
-          async (actor, name, args) =>
-            name === "read_data_import_plan"
-              ? { data: { outcome: "found", content } }
-              : await world.backend(actor, name, args),
-          { staffOf: world.A },
-        );
-
-        const answer = await s.commands.confirm(
-          { ...caller, client },
-          { ...target(record), planRevision: 1 },
-        );
+        const answer = await commands.confirm(s.caller(), {
+          ...target(record),
+          planRevision: 1,
+        });
 
         expect(answer).toMatchObject({
           outcome: "recorded",

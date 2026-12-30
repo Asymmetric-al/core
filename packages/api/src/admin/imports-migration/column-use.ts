@@ -127,44 +127,51 @@ export function hiddenColumns(
   );
 }
 
+export interface ShownReading {
+  readonly separator: string | null;
+  readonly sheet: number | null;
+  readonly columnsNamed: (heading: string) => readonly number[];
+}
+
+const readingOf = (mapping: ImportMapping | null): ShownReading => ({
+  separator: mapping?.separator ?? null,
+  sheet: mapping?.sheet?.ordinal ?? null,
+  columnsNamed: (heading) =>
+    mapping?.columns.flatMap(({ column, header }) =>
+      templateKey(header) === heading ? [column] : [],
+    ) ?? [],
+});
+
 export function fileVisibility(
   mapping: ImportMapping | null,
   history: FileRestrictions,
   fields: readonly UsedField[],
   locked: ReadonlySet<string>,
-  separator = mapping?.separator ?? null,
-  sheet = mapping?.sheet?.ordinal ?? null,
+  shown = readingOf(mapping),
 ) {
   const keys = restrictionKeys(fields);
   const columns = mapping?.columns ?? [];
-  const hidden = new Set(hiddenColumns(columns, fields, locked));
+  const own = hiddenColumns(columns, fields, locked);
+  const { separator, sheet } = readingOf(mapping);
 
-  let all =
-    hidden.size > 0 &&
-    (separator !== (mapping?.separator ?? null) ||
-      sheet !== (mapping?.sheet?.ordinal ?? null));
+  const closed = [
+    ...history.filter(({ field }) => !keys.has(field) || locked.has(field)),
+    ...columns.flatMap(({ column, header }) =>
+      own.has(column) ? [{ column, header, separator, sheet }] : [],
+    ),
+  ];
 
-  for (const prior of history) {
-    if (keys.has(prior.field) && !locked.has(prior.field)) {
-      continue;
-    }
+  const all = closed.some((prior) => prior.separator !== shown.separator);
 
-    if (
-      prior.separator !== separator ||
-      prior.sheet !== sheet ||
-      prior.headerRow !== mapping?.headerRow
-    ) {
-      all = true;
-    }
-
-    hidden.add(prior.column);
-  }
-
-  if (all) {
-    for (const { column } of columns) {
-      hidden.add(column);
-    }
-  }
+  const hidden = new Set(
+    all
+      ? columns.map(({ column }) => column)
+      : closed.flatMap((prior) =>
+          prior.sheet === shown.sheet
+            ? [prior.column]
+            : shown.columnsNamed(templateKey(prior.header)),
+        ),
+  );
 
   return { all, hidden };
 }

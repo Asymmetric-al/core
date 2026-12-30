@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
+import { DATA_TOOLS_KEYS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
+import type { DataToolsKey } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { LEASE_LOST } from "../issue-2547/harness";
 import type { Answer, RequestRow } from "../issue-2547/harness";
 import { memoryWorld as workflowWorld } from "../issue-2547/memory-world";
@@ -14,6 +16,7 @@ import {
   isUploadCommand,
   memoryFiles,
 } from "../issue-2558/memory-files";
+import { FOLLOWED_IMPORT } from "./harness";
 import type { World } from "./harness";
 import {
   columnUse,
@@ -150,11 +153,21 @@ const NAMESPACE_COMMANDS = new Set([
 
 const object = z.record(z.string(), z.json());
 
+interface Held {
+  readonly prepares: boolean;
+  readonly runs: boolean;
+}
+
+const storedFile = (given: Json) => {
+  const { file_name: _, header_reads: __, ...file } = object.parse(given);
+
+  return file;
+};
+
 const shortPlan = z.object({
   schemaVersion: z.json(),
   rulesVersion: z.json(),
   parserVersion: z.json(),
-  sourceDigest: z.json(),
   target: z.object({
     id: z.json(),
     version: z.json(),
@@ -180,6 +193,8 @@ const shortPlan = z.object({
     .transform(({ ordinal }) => ({ ordinal, name: "" }))
     .optional(),
 });
+
+const sealedPlan = z.object({ sourceDigest: text });
 
 const shortMapping = (mapping: Json, person: string) => {
   const { columns, confirmed } = z
@@ -210,25 +225,99 @@ const shortMapping = (mapping: Json, person: string) => {
   };
 };
 
-const directAnswer = (name: string, data: Json, person: string): Json => {
+const CHECKED = ["file_id", "file_type", "mapping_version"];
+
+const WITHHELD = {
+  file_id: null,
+  file_name: null,
+  file_type: null,
+  file_bytes: null,
+  mapping_version: null,
+  checking_profile_id: null,
+  acting_profile_id: null,
+};
+
+const only = (from: z.output<typeof object>, keys: readonly string[]) =>
+  Object.fromEntries(
+    Object.entries(from).filter(([key]) => keys.includes(key)),
+  );
+
+const importFor = (
+  name: string,
+  given: Json,
+  { prepares, runs }: Held,
+): z.JSONType => {
+  const row = object.parse(given);
+
+  if (prepares) {
+    const {
+      file_sha256: _,
+      plan_sha256: __,
+      mapped_fields: ___,
+      ...shown
+    } = row;
+
+    return { ...shown, file_name: null, prepares: true };
+  }
+
+  const isReviewed =
+    name === "read_data_import" &&
+    runs &&
+    row.plan_revision !== null &&
+    row.confirmed_at === null;
+
+  return {
+    ...(name !== "read_data_import" && WITHHELD),
+    ...only(row, FOLLOWED_IMPORT),
+    ...(isReviewed && only(row, CHECKED)),
+    ...(name === "confirm_data_import" && only(row, ["acting_profile_id"])),
+    prepares: false,
+  };
+};
+
+const directAnswer = (
+  name: string,
+  data: Json,
+  person: string,
+  held: Held,
+): Json => {
   const answer = object.parse(data);
+  const { prepares, runs } = held;
 
   if (answer.import !== undefined && answer.import !== null) {
-    answer.import = { ...object.parse(answer.import), file_name: null };
+    answer.import = importFor(name, answer.import, held);
   }
 
   for (const key of ["file", "upload"]) {
     if (answer[key] !== undefined && answer[key] !== null) {
       const file = object.parse(answer[key]);
 
-      delete file.file_name;
-      delete file.header_reads;
-      answer[key] = { ...file, samples: null, sheets: null };
+      answer[key] =
+        prepares || key === "upload"
+          ? {
+              ...storedFile(file),
+              samples: null,
+              sheets: null,
+              file_sha256: null,
+              column_ends: null,
+            }
+          : only(file, ["state", "row_count"]);
     }
   }
 
   if (answer.mapping !== undefined && answer.mapping !== null) {
-    answer.mapping = shortMapping(answer.mapping, person);
+    const { confirmed_at: confirmed, plan_revision: plan } = z
+      .object({ confirmed_at: z.json(), plan_revision: z.json() })
+      .parse(object.parse(data).import);
+
+    answer.mapping =
+      prepares || (runs && plan !== null && confirmed === null)
+        ? shortMapping(answer.mapping, person)
+        : null;
+  }
+
+  if (name === "read_data_import" && !prepares && !runs) {
+    answer.left_out_fields = [];
   }
 
   if (
@@ -237,11 +326,10 @@ const directAnswer = (name: string, data: Json, person: string): Json => {
   ) {
     const plan = shortPlan.parse(JSON.parse(text.parse(answer.content)));
 
-    answer.content = JSON.stringify({
-      ...plan,
-      decisionsFrom: null,
-      excludedRows: [],
-    });
+    answer.content =
+      prepares || runs
+        ? JSON.stringify({ ...plan, decisionsFrom: null, excludedRows: [] })
+        : null;
   }
 
   if (name === "read_data_import_header" && answer.outcome === "found") {
@@ -535,6 +623,17 @@ export function memoryWorld(
       { tenant, userId },
     ]),
   );
+
+  const limited = new Map<string, readonly DataToolsKey[]>();
+
+  const heldBy = (assignment: string): Held => {
+    const rights = limited.get(assignment) ?? DATA_TOOLS_KEYS;
+
+    return {
+      prepares: rights.includes("imports.prepare"),
+      runs: rights.includes("imports.run"),
+    };
+  };
 
   const answer = (outcome: string, { row }: Stored): Json => ({
     outcome,
@@ -2473,7 +2572,14 @@ export function memoryWorld(
 
       return plan === undefined
         ? { outcome: "not_found" }
-        : { outcome: "found", content: plan.content };
+        : {
+            outcome: "found",
+            content:
+              row.confirmed_at === null &&
+              row.plan_revision === args.p_plan_revision
+                ? plan.content
+                : null,
+          };
     }
 
     const planned = plans.get(row.plan_revision ?? 0)?.rows.values() ?? [];
@@ -2730,26 +2836,66 @@ export function memoryWorld(
       return { outcome: "not_found" };
     }
 
-    if (args.p_part === "rows" || args.p_part === "header") {
-      return (
-        (await run(
-          args.p_part === "rows"
-            ? "read_data_import_first_rows"
-            : "read_data_import_header",
-          args,
-        )) ?? null
+    const { prepares, runs } = heldBy(text.parse(args.p_membership_id));
+
+    const isReviewed =
+      args.p_part === "check" &&
+      runs &&
+      stored.row.plan_revision !== null &&
+      stored.row.confirmed_at === null;
+
+    if (!prepares && !isReviewed) {
+      return { outcome: "not_found" };
+    }
+
+    if (args.p_part === "rows") {
+      return (await run("read_data_import_first_rows", args)) ?? null;
+    }
+
+    if (args.p_part === "header") {
+      const { previous, ...header } = object.parse(
+        await run("read_data_import_header", args),
       );
+
+      return {
+        ...header,
+        previous: z
+          .array(object)
+          .parse(previous ?? [])
+          .map(({ column, header: heading, field, restrictionField }) => ({
+            column: column ?? null,
+            header: heading ?? null,
+            field: field ?? null,
+            ...(restrictionField !== undefined && { restrictionField }),
+          })),
+      };
+    }
+
+    const info = object.parse(await read("read_data_import", args, stored));
+    const file = object.parse(await run("read_data_import_file", args));
+
+    if (args.p_part === "check") {
+      const plan = stored.plans.get(stored.row.plan_revision ?? 0);
+
+      return {
+        outcome: "found",
+        tenant_id: stored.row.tenant_id,
+        import_revision: stored.row.revision,
+        file: { ...storedFile(file.file ?? null), samples: null, sheets: null },
+        plan_digest:
+          plan === undefined
+            ? null
+            : sealedPlan.parse(JSON.parse(plan.content)).sourceDigest,
+      };
     }
 
     if (args.p_part !== "file") {
       return { outcome: "not_found" };
     }
 
-    const info = object.parse(await read("read_data_import", args, stored));
-    const file = object.parse(await run("read_data_import_file", args));
-
     return {
       ...file,
+      file: file.file && storedFile(file.file),
       file_name: stored.row.file_name,
       mapping: info.mapping ?? null,
       restrictions: stored.mappings
@@ -2764,6 +2910,7 @@ export function memoryWorld(
                     {
                       field: text.parse(c.restrictionField),
                       column: c.column ?? null,
+                      header: c.header ?? null,
                       separator: m.separator ?? null,
                       sheet: m.sheet ?? null,
                       headerRow: m.header_row ?? null,
@@ -2851,6 +2998,11 @@ export function memoryWorld(
     },
     personOf: (tenant) => people.get(tenant) ?? randomUUID(),
     assignmentOf: (tenant) => staff.get(tenant) ?? newMember(),
+    limitAssignment: async (tenant, rights) => {
+      await Promise.resolve(
+        limited.set(staff.get(tenant)?.assignmentId ?? "", rights),
+      );
+    },
     addColleague: async (tenant) => {
       const colleague = newMember();
       members.set(colleague.assignmentId, {
@@ -2965,6 +3117,9 @@ export function memoryWorld(
               name,
               data,
               people.get(text.parse(args.p_tenant_id)) ?? "",
+              heldBy(
+                staff.get(text.parse(args.p_tenant_id))?.assignmentId ?? "",
+              ),
             ),
           };
     },

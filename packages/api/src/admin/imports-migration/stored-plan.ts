@@ -94,5 +94,11 @@ export const editedStoredPlan = (content: string) =>
 
 export const currentStoredPlan = (
   content: string,
-): ImportStagedPlan | undefined =>
-  planSchema.safeParse(JSON.parse(content)).data;
+  sourceDigest?: string,
+): ImportStagedPlan | undefined => {
+  const plan = z.looseObject({}).safeParse(JSON.parse(content)).data;
+
+  return planSchema.safeParse(
+    sourceDigest === undefined ? plan : { ...plan, sourceDigest },
+  ).data;
+};

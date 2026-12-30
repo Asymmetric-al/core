@@ -31,7 +31,7 @@ import { refusalBody } from "../issue-2545/harness";
 import { drain } from "../issue-2547/harness";
 import { answerRpc } from "../issue-2552/harness";
 import { workbook } from "../issue-2087/harness";
-import { PERSON } from "../issue-2560/harness";
+import { LEAVE_OUT, PERSON } from "../issue-2560/harness";
 import {
   readImport as currentImport,
   saved,
@@ -159,23 +159,29 @@ describe("#2564 the routes of an Excel file", () => {
   const view = async (importId: string) =>
     importAnswer.parse(await bodyOf(readImport, get(`/${importId}`)));
 
-  it("withholds all cells and suggestions on another sheet after a restriction is locked", async () => {
+  it("hides a locked restriction on every sheet that names it, and leaves the other sheets open", async () => {
     s.offer(PERSON);
-
-    const first = rowsOf([
-      ["First name", "Last name", null, "Preference"],
-      ["Ana", "Reyes", null, "yes - legal"],
-    ]);
-
-    const second = rowsOf([
-      ["Moved secret", "Email", "First name"],
-      ["yes - legal", "ana@example.org", "Ana"],
-    ]);
 
     const uploaded = await uploadWorkbook(s, {
       sheets: [
-        { name: "May", rows: first },
-        { name: "June", rows: second },
+        {
+          name: "May",
+          rows: rowsOf([
+            ["First name", "Last name", null, "Preference"],
+            ["Ana", "Reyes", null, "yes - legal"],
+          ]),
+        },
+        {
+          name: "June",
+          rows: rowsOf([
+            ["Email", " preference", "First name"],
+            ["ana@example.org", "yes - legal", "Ana"],
+          ]),
+        },
+        {
+          name: "July",
+          rows: rowsOf([NAMES, ["Ben", "Okoro", "ben@example.org"]]),
+        },
       ],
     });
 
@@ -210,33 +216,60 @@ describe("#2564 the routes of an Excel file", () => {
       );
     };
 
+    const headings = async () =>
+      (await view(ready.id)).prepared?.mapping?.columns.map(
+        ({ header }) => header,
+      );
+
     expect
       .soft((await previewSheet(1)).rows[1])
       .toEqual({ row: 2, count: 3, cells: ["Ana", "Reyes", ""] });
-    saved(await readSheet(s, ready, 2));
-    expect
-      .soft((await previewSheet(2)).rows[1])
-      .toEqual({ row: 2, count: 3, cells: null });
-    saved(await nameSheetRow(s, await currentImport(s, ready.id), 2, 1));
-    const changed = await view(ready.id);
 
-    expect
-      .soft(JSON.stringify(changed))
-      .not.toMatch(/Moved secret|ana@example|yes - legal/u);
-    expect
-      .soft(changed.prepared?.mapping?.columns.map((column) => column.proposed))
-      .toEqual([null, null, null]);
-    await expect(
-      s.commands.confirmColumns(s.caller(), {
-        ...target(await currentImport(s, ready.id)),
-        columns: THREE_COLUMNS,
-      }),
-    ).resolves.toMatchObject({
-      outcome: "refused",
-      code: "restriction_required",
+    saved(await readSheet(s, ready, 2));
+    expect.soft((await previewSheet(2)).rows).toEqual([
+      { row: 1, count: 3, cells: ["Email", "", "First name"] },
+      { row: 2, count: 3, cells: ["ana@example.org", "", "Ana"] },
+    ]);
+
+    saved(await nameSheetRow(s, await currentImport(s, ready.id), 2, 1));
+    expect.soft(await headings()).toEqual(["Email", "Column 2", "First name"]);
+    await expect
+      .soft(
+        s.commands.confirmColumns(s.caller(), {
+          ...target(await currentImport(s, ready.id)),
+          columns: [
+            { column: 1, field: "email", chosen: true },
+            { column: 2, ...LEAVE_OUT },
+            { column: 3, field: "first_name", chosen: true },
+          ],
+        }),
+      )
+      .resolves.toMatchObject({
+        outcome: "refused",
+        code: "restriction_required",
+        present: { columns: [2] },
+      });
+
+    saved(await readSheet(s, await currentImport(s, ready.id), 3));
+    expect.soft((await previewSheet(3)).rows[1]).toEqual({
+      row: 2,
+      count: 3,
+      cells: ["Ben", "Okoro", "ben@example.org"],
     });
+    saved(await nameSheetRow(s, await currentImport(s, ready.id), 3, 1));
+    expect.soft(await headings()).toEqual(NAMES);
+    await expect
+      .soft(
+        s.commands.confirmColumns(s.caller(), {
+          ...target(await currentImport(s, ready.id)),
+          columns: THREE_COLUMNS,
+        }),
+      )
+      .resolves.toMatchObject({ outcome: "recorded" });
+
     s.answers.mayEdit = () => true;
-    expect(JSON.stringify(await previewSheet(2))).toContain("yes - legal");
+    saved(await readSheet(s, await currentImport(s, ready.id), 2));
+    expect.soft(JSON.stringify(await previewSheet(2))).toContain("yes - legal");
   });
 
   it("asks for the sheet, reads it, and gives its first rows without opening the file", async () => {

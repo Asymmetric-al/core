@@ -308,6 +308,7 @@ describe("#2557 import routes", () => {
 
     const alternate = await first(";");
 
+    expect.soft(alternate.withheld).toBe(true);
     expect.soft(alternate.rows[1]).toEqual({ row: 2, count: 1, cells: null });
     hidden = true;
     expect
@@ -329,11 +330,12 @@ describe("#2557 import routes", () => {
     const changed = await view(id);
 
     expect
-      .soft(JSON.stringify(changed))
-      .not.toMatch(/Ana|Reyes|a@file|yes - legal|Bea|Fern/u);
+      .soft(changed.prepared?.mapping?.columns.map(({ header }) => header))
+      .toEqual(["Ana", "Reyes", "a@file", "Column 4"]);
+    expect.soft(JSON.stringify(changed)).not.toMatch(/Preference|yes - legal/u);
     expect
       .soft((await first(",")).rows[1])
-      .toEqual({ row: 2, count: 4, cells: null });
+      .toEqual({ row: 2, count: 4, cells: ["Ana", "Reyes", "a@file", ""] });
   });
 
   it("#2567 keeps file presence for Prepare but shows the stored name only with a current Manage or Admin level", async () => {

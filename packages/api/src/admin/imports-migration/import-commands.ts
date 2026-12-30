@@ -24,7 +24,11 @@ import type { DataToolsKey } from "./data-tools-levels";
 import { digestHeading } from "./header-reads";
 import { createFileCommands } from "./import-file-commands";
 import type { FileRestrictions } from "./import-file-records";
-import { createFileRecords, readFileValues } from "./import-file-records";
+import {
+  createFileRecords,
+  readFileValues,
+  readHeldFile,
+} from "./import-file-records";
 import {
   chosenEncoding,
   notReadYet,
@@ -432,7 +436,13 @@ export function createImportCommands({
 
     const found = await opened.records.read(opened.request.importId);
 
-    return found.outcome === "refused" ? found : { ...opened, found };
+    if (found.outcome === "refused") {
+      return found;
+    }
+
+    return key === "imports.prepare" && !found.import.prepares
+      ? refuse("access_refused")
+      : { ...opened, found };
   };
 
   const openColumns = async <Request extends { readonly importId: string }>(
@@ -478,30 +488,47 @@ export function createImportCommands({
   };
 
   const currentFile = async (
-    { subject: { tenantId }, client }: ImportCaller,
-    { owners: ports, found }: Opened<unknown> & { readonly found: Found },
+    { subject: { tenantId }, assignment }: ReviewCaller,
+    {
+      owners: ports,
+      found: { import: record },
+    }: Opened<unknown> & { readonly found: Found },
     fields: readonly PeopleField[],
-  ): Promise<CleanFile | Refused> => {
-    const stored = await createFileRecords(client, tenantId).read(
-      found.import.id,
-    );
-
-    if (stored.outcome === "refused") {
-      return stored;
-    }
-
-    if (
-      stored.importRevision !== found.import.revision ||
-      stored.fileId !== (found.import.file?.id ?? null)
-    ) {
+  ): Promise<
+    (CleanFile & { readonly planDigest: string | undefined }) | Refused
+  > => {
+    if (record.file === undefined) {
       return refuse("changed_elsewhere");
     }
 
-    return await openCleanFile(ports, stored.file, fields, undefined, profiles);
+    const held = await readHeldFile(
+      openReview(assignment),
+      tenantId,
+      record.id,
+      record.file.id,
+    );
+
+    if (held.outcome === "refused") {
+      return held;
+    }
+
+    if (held.importRevision !== record.revision) {
+      return refuse("changed_elsewhere");
+    }
+
+    const file = await openCleanFile(
+      ports,
+      held.file,
+      fields,
+      undefined,
+      profiles,
+    );
+
+    return "outcome" in file ? file : { ...file, planDigest: held.planDigest };
   };
 
   const isCurrent = async (
-    caller: ImportCaller,
+    caller: ReviewCaller,
     opened: Opened<unknown> & { readonly found: Found },
     planRevision: number,
   ): Promise<OutcomeCode | undefined> => {
@@ -535,7 +562,7 @@ export function createImportCommands({
 
     return stored.outcome === "refused"
       ? stored.code
-      : planRefusal(stored.content, file, catalog, mapping);
+      : planRefusal(stored.content, file, catalog, mapping, file.planDigest);
   };
 
   const requestCheck = async (
@@ -965,7 +992,7 @@ export function createImportCommands({
         });
       }
 
-      const visibility = fileVisibility(
+      const { hidden: closed } = fileVisibility(
         mapping,
         opened.found.restrictions ?? [],
         catalog.fields,
@@ -974,16 +1001,13 @@ export function createImportCommands({
         ),
       );
 
-      if (visibility.all) {
-        return refuse("restriction_required");
-      }
-
       const decided = decidedColumns(
         mapping.columns,
         decisions,
         catalog.fields,
         editable,
         hidden,
+        closed,
       );
 
       if ("code" in decided) {

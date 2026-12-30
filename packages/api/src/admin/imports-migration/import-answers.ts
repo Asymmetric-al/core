@@ -332,6 +332,7 @@ export type ImportAnswer = z.output<typeof importAnswer>;
 
 export const fileStartAnswer = z.object({
   separator: separatorSchema.nullable(),
+  withheld: z.literal(true).optional(),
   rows: z.array(
     z.object({ row, cells: z.array(z.string()).nullable(), count }),
   ),

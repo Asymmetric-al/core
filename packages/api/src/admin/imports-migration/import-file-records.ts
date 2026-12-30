@@ -50,6 +50,7 @@ const valuesSchema = foundSchema.extend({
   restrictions: z.array(
     z.object({
       column: z.int().positive(),
+      header: z.string(),
       field: z.string(),
       separator: z.string().nullable(),
       sheet: z.int().positive().nullable(),
@@ -95,6 +96,45 @@ export async function readFileValues(
     file: found.file ?? undefined,
     reading: found.reading,
   } as const;
+}
+
+const heldFileSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  import_revision: z.int().positive(),
+  file: fileSchema,
+  plan_digest: z.string().nullable(),
+});
+
+export async function readHeldFile(
+  review: ImportReview,
+  tenantId: string,
+  importId: string,
+  fileId: string,
+) {
+  const found = answered(
+    heldFileSchema,
+    await review.fileValues(importId, fileId, "check"),
+  );
+
+  if (found.outcome === "refused") {
+    return found.code === "import_not_found"
+      ? refuse("changed_elsewhere")
+      : found;
+  }
+
+  const { file, import_revision: importRevision } = found;
+
+  return found.tenant_id === tenantId &&
+    file.tenantId === tenantId &&
+    file.id === fileId
+    ? ({
+        outcome: "found",
+        importRevision,
+        file,
+        planDigest: found.plan_digest ?? undefined,
+      } as const)
+    : refuse("unexpected_failure");
 }
 
 const headerSchema = z.object({

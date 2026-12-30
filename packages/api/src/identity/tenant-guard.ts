@@ -247,7 +247,7 @@ export function openImportReview(
     fileValues: async (
       importId: string,
       uploadId: string,
-      part: "file" | "rows" | "header",
+      part: "check" | "file" | "header" | "rows",
       {
         readRevision,
         headerRow,
