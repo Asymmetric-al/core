@@ -69,12 +69,26 @@ export function omittedIdentifiers(
   content: string,
   leftOut: ReadonlyMap<string, LeftOutField>,
 ) {
-  return contentOf(content).use.fields.flatMap(({ key, kind }) =>
-    (kind === "source_id" || kind === "email") &&
-    leftOut.get(key)?.reason_code === "confirmer_cannot_edit"
-      ? [kind]
-      : [],
-  );
+  const first = new Map<string, number | null>();
+
+  for (const { key, kind } of contentOf(content).use.fields) {
+    const left = leftOut.get(key);
+
+    if (!left || (kind !== "source_id" && kind !== "email")) {
+      continue;
+    }
+
+    const prior = first.get(kind);
+
+    if (
+      prior === undefined ||
+      (prior !== null && (left.first_row === null || left.first_row < prior))
+    ) {
+      first.set(kind, left.first_row);
+    }
+  }
+
+  return Object.fromEntries(first);
 }
 
 export function sameFieldsAtConfirm(

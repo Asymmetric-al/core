@@ -55,6 +55,7 @@ const reviewRowSchema = matchSchema.extend({
       relation: z.enum(["same_source_id", "same_person", "possible_duplicate"]),
       same_household: z.boolean(),
       group: z.enum(REVIEW_GROUPS).nullish(),
+      first_repeat: z.int().positive().nullish(),
       source_row: z.int().positive().nullish(),
       email_row: z.int().positive().nullish(),
     })
@@ -112,11 +113,18 @@ const optionPage = z.object({
   ),
 });
 
+const omittedSchema = z.object({
+  email: z.int().positive().nullish(),
+  source_id: z.int().positive().nullish(),
+});
+
+export type OmittedIdentifiers = z.output<typeof omittedSchema>;
+
 const reviewRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   confirmed: z.boolean(),
-  omitted_identifiers: z.array(z.enum(["email", "source_id"])).optional(),
+  omitted_identifiers: omittedSchema.optional(),
   revision: z.int().positive().optional(),
   complete: z.boolean().optional(),
   rows: z.array(reviewRowSchema),

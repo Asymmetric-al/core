@@ -951,7 +951,7 @@ export function rowsOf(
     omitted_identifiers:
       plan && reviewed.leftOut.size > 0
         ? omittedIdentifiers(plan.content, reviewed.leftOut)
-        : [],
+        : {},
     rows: wanted.map((staged) => {
       const last = lastDecision(
         reviewed,

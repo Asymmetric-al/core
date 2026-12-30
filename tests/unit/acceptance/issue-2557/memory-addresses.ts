@@ -414,7 +414,7 @@ export function peers(
   rows: ReadonlyMap<number, StagedRow>,
   r: StagedRow,
   viewer?: string,
-  outcomes?: ReadonlyMap<number, { outcome: string }>,
+  outcomes?: Reviewed["outcomes"],
 ) {
   if (r.related === undefined && !r.role) {
     return { set_records: null, related: null, address: null };
@@ -423,25 +423,44 @@ export function peers(
   const set = inSet(rows, r.addressKey);
   const earlier = rows.get(r.related ?? 0);
 
+  let firstRepeat = r;
+  let parent = earlier;
+
+  while (
+    parent &&
+    parent.related !== undefined &&
+    parent.related < numberOf(parent) &&
+    outcomes?.get(numberOf(firstRepeat))?.reason_code ===
+      "same_person_in_file" &&
+    outcomes.get(numberOf(parent))?.reason_code === "same_person_in_file"
+  ) {
+    firstRepeat = parent;
+    parent = rows.get(parent.related);
+  }
+
+  const origin = parent;
+
   const previous = (kind: string) => {
     const hasResult = outcomes?.has(numberOf(r));
 
     if (
-      !earlier ||
+      !origin ||
       r.relation === "possible_duplicate" ||
-      (hasResult
-        ? outcomes?.get(numberOf(earlier))?.outcome === "added"
-        : fresh(earlier))
+      (!hasResult && fresh(origin))
     ) {
       return null;
+    }
+
+    if (hasResult && outcomes?.get(numberOf(origin))?.outcome === "added") {
+      return origin === earlier ? null : numberOf(origin);
     }
 
     return (
       [...rows.values()].find(
         (item) =>
-          item.related === r.related &&
+          item.related === numberOf(origin) &&
           item.relation === kind &&
-          numberOf(item) < numberOf(r) &&
+          numberOf(item) < numberOf(firstRepeat) &&
           (hasResult
             ? outcomes?.get(numberOf(item))?.outcome === "added"
             : item.planned === "new"),
@@ -465,6 +484,7 @@ export function peers(
         : {
             row: r.related,
             group: earlier?.planned,
+            first_repeat: numberOf(firstRepeat),
             source_row: previous("same_source_id"),
             email_row: previous("same_person"),
             relation: r.relation,

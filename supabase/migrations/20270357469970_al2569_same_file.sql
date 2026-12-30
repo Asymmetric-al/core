@@ -1834,19 +1834,22 @@ BEGIN
     'tenant_id', v_import.tenant_id,
     'revision', v_import.revision,
     'confirmed', v_import.confirmed_at IS NOT NULL,
-    -- Review and Results follow the identifiers used by the job, even for readers
-    -- who cannot see the confirmer's list of fields left out.
-    'omitted_identifiers', ARRAY(
-      SELECT DISTINCT f.item ->> 'kind'
-        FROM public.imports_migration_left_out_fields AS l
-        JOIN public.imports_migration_plan_revisions AS p
-          ON p.tenant_id = l.tenant_id AND p.environment = l.environment
-         AND p.import_id = l.import_id AND p.revision = v_import.plan_revision
-       CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
-       WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
-         AND l.import_id = v_import.id AND l.reason_code = 'confirmer_cannot_edit'
-         AND f.item ->> 'key' = l.field_key AND f.item ->> 'kind' IN ('source_id', 'email')
-       ORDER BY 1),
+    -- A field left out at Confirm applies to every row. A later loss of access starts
+    -- at the first affected row. Keep this distinction for readers with View alone.
+    'omitted_identifiers', (
+      SELECT coalesce(pg_catalog.jsonb_object_agg(o.kind, o.first_row), '{}'::jsonb)
+        FROM (
+          SELECT f.item ->> 'kind' AS kind,
+                 CASE WHEN pg_catalog.bool_and(l.first_row IS NOT NULL) THEN pg_catalog.min(l.first_row) END AS first_row
+            FROM public.imports_migration_left_out_fields AS l
+            JOIN public.imports_migration_plan_revisions AS p
+              ON p.tenant_id = l.tenant_id AND p.environment = l.environment
+             AND p.import_id = l.import_id AND p.revision = v_import.plan_revision
+           CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+           WHERE l.tenant_id = v_import.tenant_id AND l.environment = v_import.environment
+             AND l.import_id = v_import.id AND f.item ->> 'key' = l.field_key
+             AND f.item ->> 'kind' IN ('source_id', 'email')
+           GROUP BY f.item ->> 'kind') AS o),
     'rows', (
       WITH page AS MATERIALIZED (
           -- The columns that hold the search term, so the caller can leave out
@@ -2004,12 +2007,13 @@ BEGIN
                   tenant_guard.import_peer_records(page.tenant_id, page.environment, page.import_id, page.plan_revision, page.address_key, page.related_row) END,
                  'related', CASE WHEN page.related_row IS NOT NULL THEN pg_catalog.jsonb_build_object(
                    'row', page.related_row, 'group', root.planned, 'relation', page.relation,
+                   'first_repeat', chain.first_repeat,
                    'source_row', CASE WHEN page.relation IN ('same_source_id', 'same_person')
                          AND (root.planned NOT IN ('new','needs_decision') OR page.outcome_code = 'same_person_in_file') THEN (
                      SELECT s.row_number FROM public.imports_migration_staged_rows AS s
                       WHERE s.tenant_id = root.tenant_id AND s.environment = root.environment AND s.import_id = root.import_id
                         AND s.plan_revision = root.plan_revision AND s.file_source_id = root.file_source_id
-                        AND s.row_number >= root.row_number AND s.row_number < page.row_number
+                        AND s.row_number >= root.row_number AND s.row_number < coalesce(chain.first_repeat, page.row_number)
                         AND (s.row_number = root.row_number OR (s.related_row = root.row_number AND s.relation = 'same_source_id'))
                         AND s.planned = 'new' AND (page.outcome IS NULL OR EXISTS (
                             SELECT FROM public.imports_migration_row_outcomes AS o
@@ -2021,7 +2025,7 @@ BEGIN
                      SELECT s.row_number FROM public.imports_migration_staged_rows AS s
                       WHERE s.tenant_id = root.tenant_id AND s.environment = root.environment AND s.import_id = root.import_id
                         AND s.plan_revision = root.plan_revision AND s.address_key = root.address_key
-                        AND s.row_number >= root.row_number AND s.row_number < page.row_number
+                        AND s.row_number >= root.row_number AND s.row_number < coalesce(chain.first_repeat, page.row_number)
                         AND (s.row_number = root.row_number OR (s.related_row = root.row_number AND s.relation = 'same_person'))
                         AND s.planned = 'new' AND (page.outcome IS NULL OR EXISTS (
                             SELECT FROM public.imports_migration_row_outcomes AS o
@@ -2082,6 +2086,31 @@ BEGIN
                ORDER BY page.row_number), '[]'::jsonb)
         FROM page
         LEFT JOIN households ON households.household_key = page.household_key
+        -- A skipped row can itself be the earlier row of another repeat. Follow only
+        -- saved repeats, strictly backwards. The first skip determines which identifiers
+        -- were available and which earlier rows had already come in.
+        LEFT JOIN LATERAL (
+          WITH RECURSIVE skipped AS (
+            SELECT page.row_number AS repeated_by, page.related_row AS prior
+             WHERE page.outcome_code = 'same_person_in_file'
+            UNION ALL
+            SELECT s.row_number, s.related_row
+              FROM skipped AS k
+             CROSS JOIN LATERAL (
+               SELECT o.row_number FROM public.imports_migration_row_outcomes AS o
+                WHERE o.tenant_id = page.tenant_id AND o.environment = page.environment
+                  AND o.import_id = page.import_id AND o.row_number BETWEEN k.prior AND k.prior
+                  AND o.reason_code = 'same_person_in_file'
+                ORDER BY o.row_number LIMIT 1) AS o
+             CROSS JOIN LATERAL (
+               SELECT s.row_number, s.related_row FROM public.imports_migration_staged_rows AS s
+                WHERE s.tenant_id = page.tenant_id AND s.environment = page.environment
+                  AND s.import_id = page.import_id AND s.plan_revision = page.plan_revision
+                  AND s.row_number BETWEEN o.row_number AND o.row_number AND s.related_row < s.row_number
+                ORDER BY s.row_number LIMIT 1) AS s
+          )
+          SELECT pg_catalog.min(repeated_by) AS first_repeat, pg_catalog.min(prior) AS first_row FROM skipped
+        ) AS chain ON true
         LEFT JOIN LATERAL (
           SELECT s.tenant_id, s.environment, s.import_id, s.plan_revision, s.row_number, s.file_source_id, s.address_key, s.planned
             FROM public.imports_migration_staged_rows AS s
@@ -2089,7 +2118,7 @@ BEGIN
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
              AND s.plan_revision = v_import.plan_revision
-             AND s.row_number BETWEEN page.related_row AND page.related_row
+             AND s.row_number BETWEEN coalesce(chain.first_row, page.related_row) AND coalesce(chain.first_row, page.related_row)
            ORDER BY s.row_number
            LIMIT 1
         ) AS root ON true

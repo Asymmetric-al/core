@@ -358,6 +358,7 @@ export function describeSameFile(
     const run = async (
       { s, world, id, bindings }: Opened,
       notWritten: string[] = [],
+      afterConfirm?: () => void,
     ) => {
       const confirmed = await pressConfirm(s, id, { notWritten });
 
@@ -365,6 +366,7 @@ export function describeSameFile(
         throw new Error(confirmed.outcome);
       }
 
+      afterConfirm?.();
       await sendJob(confirmed.job, s.planBox.dispatcher);
 
       const job = createPeopleImportJob({
@@ -939,79 +941,186 @@ export function describeSameFile(
         }),
       ).resolves.toMatchObject({ rows: [{ row: 3 }] });
     });
-    it("uses the confirmed fields to name the repeated person in Review and Results", async () => {
-      const opened = await prepared(
-        [
-          "Ana,Reyes,x@e.org,1",
-          "Ben,Lin,y@e.org,1",
-          "Ana,Reyes,x@e.org,",
-          "Ana,Reyes,x@e.org,",
-        ],
-        (s) => {
-          const id = randomUUID();
-          s.answers.find = ({ row }) =>
-            row === 2
-              ? {
-                  found: "one_person",
-                  record: { id, revision: "r1", firstName: "differs" },
-                }
-              : { found: "nobody" };
-        },
-      );
+    it.each(["at Confirm", "after Confirm"])(
+      "uses the fields left out %s to name the repeated person in Review and Results",
+      async (when) => {
+        const opened = await prepared(
+          [
+            "Ana,Reyes,x@e.org,1",
+            "Ben,Lin,y@e.org,1",
+            "Ana,Reyes,x@e.org,",
+            "Ana,Reyes,x@e.org,",
+          ],
+          (s) => {
+            const id = randomUUID();
+            s.answers.find = ({ row }) =>
+              row === 2
+                ? {
+                    found: "one_person",
+                    record: { id, revision: "r1", firstName: "differs" },
+                  }
+                : { found: "nobody" };
+          },
+        );
 
-      const { s, request, id } = opened;
-      await expect(
-        s.commands.decideRow(s.caller(), {
-          ...request,
-          row: 2,
-          choice: "leave_out",
-          seenDecision: null,
-          operationId: randomUUID(),
-        }),
-      ).resolves.toMatchObject({ outcome: "recorded" });
-      s.answers.mayEdit = (field) => field !== "constituent_id";
+        const { s, request, id } = opened;
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            ...request,
+            row: 2,
+            choice: "leave_out",
+            seenDecision: null,
+            operationId: randomUUID(),
+          }),
+        ).resolves.toMatchObject({ outcome: "recorded" });
+        s.answers.mayEdit = (field) => field !== "constituent_id";
 
-      const review = async () => {
-        const page = await s.queries.readRows(s.caller(), {
-          ...request,
-          group: "new",
-        });
+        const review = async () => {
+          const page = await s.queries.readRows(s.caller(), {
+            ...request,
+            group: "new",
+          });
 
-        if (page.outcome === "refused") {
-          throw new Error(page.code);
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          return page.rows.map((row) => row.related?.summary);
+        };
+
+        const notice =
+          "This person comes in from row 4. Asym adds this person once.";
+
+        expect((await review()).at(-1)).toBe(notice);
+
+        if (when === "at Confirm") {
+          await run(opened, ["constituent_id"]);
+        } else {
+          s.answers.mayEdit = () => true;
+          await run(opened, [], () => {
+            s.answers.mayEdit = (field) => field !== "constituent_id";
+          });
         }
 
-        return page.rows.map((row) => row.related?.summary);
-      };
+        expect(s.asked.map((p) => p.origin.row)).toEqual([3, 4]);
+        s.answers.mayEdit = () => true;
 
-      const notice =
-        "This person comes in from row 4. Asym adds this person once.";
+        const verify = async () => {
+          const words = await review();
+          expect.soft(words.at(-1)).toBe(notice);
+          expect.soft(words.at(-2)).not.toContain("comes in from row 3");
+          await expect
+            .soft(
+              s.queries.readOutcomes(s.caller(), {
+                importId: id,
+                outcome: "not_added",
+              }),
+            )
+            .resolves.toMatchObject({
+              rows: [{ row: 5, happened: "This person came in from row 4." }],
+            });
+        };
 
-      expect((await review()).at(-1)).toBe(notice);
-      await run(opened, ["constituent_id"]);
-      expect(s.asked.map((p) => p.origin.row)).toEqual([3, 4]);
-      s.answers.mayEdit = () => true;
+        await verify();
+        s.take("imports.prepare");
+        s.take("imports.run");
+        await verify();
+      },
+    );
 
-      const verify = async () => {
-        const words = await review();
-        expect.soft(words.at(-1)).toBe(notice);
-        expect.soft(words.at(-2)).not.toContain("comes in from row 3");
-        await expect
-          .soft(
-            s.queries.readOutcomes(s.caller(), {
-              importId: id,
-              outcome: "not_added",
-            }),
-          )
-          .resolves.toMatchObject({
-            rows: [{ row: 5, happened: "This person came in from row 4." }],
-          });
-      };
+    it("does not promise a single write to a viewer before Confirm", async () => {
+      const { s, request } = await open(
+        "Ana,Reyes,x@e.org,1",
+        "Ben,Liu,y@e.org,1",
+      );
 
-      await verify();
       s.take("imports.prepare");
       s.take("imports.run");
-      await verify();
+      await expect(
+        s.queries.readRows(s.caller(), { ...request, group: "new" }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 2 },
+          { row: 3, related: { summary: "Same source ID as row 2." } },
+        ],
+      });
+    });
+
+    it("keeps the holder who got Email before the right ended", async () => {
+      const opened = await open(...address, "Cat,Lee,c@e.org,3");
+      const { s, request } = opened;
+      await choose(opened, 2);
+      await run(opened, [], () => {
+        s.answers.mayEdit = (field) => field !== "email" || s.asked.length < 2;
+      });
+      s.answers.mayEdit = () => true;
+
+      expect(s.asked.map((p) => p.origin.row)).toEqual([2, 3, 4]);
+      expect(s.asked[0]?.values.some(({ field }) => field === "email")).toBe(
+        true,
+      );
+      expect(s.asked[2]?.values.some(({ field }) => field === "email")).toBe(
+        false,
+      );
+      await expect(
+        s.queries.readRows(s.caller(), { ...request, group: "new" }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 2, sharedAddress: { holderRow: 2 } },
+          { row: 3, sharedAddress: { holderRow: 2 } },
+          { row: 4 },
+        ],
+      });
+    });
+
+    it("names the added row across a chain of repeats in Results", async () => {
+      const opened = await open(
+        "Ana,Reyes,x@e.org,",
+        "Ana,Reyes,x@e.org,2",
+        "Ben,Liu,y@e.org,2",
+      );
+
+      const { s, id } = opened;
+      await run(opened);
+      expect(s.asked.map((p) => p.origin.row)).toEqual([2]);
+      await expect(
+        s.queries.readOutcomes(s.caller(), {
+          importId: id,
+          outcome: "not_added",
+        }),
+      ).resolves.toMatchObject({
+        rows: [
+          { row: 3, happened: "This person came in from row 2." },
+          { row: 4, happened: "This person came in from row 2." },
+        ],
+      });
+    });
+
+    it("does not name an address holder after the right to Email ends", async () => {
+      const opened = await prepared(address, withClaims([], ["legacy_payer"]));
+      const { s, request } = opened;
+      await run(opened, [], () => {
+        s.answers.mayEdit = (field) => field !== "email";
+      });
+      expect(s.asked.map((p) => p.origin.row)).toEqual([2, 3]);
+      s.answers.mayEdit = () => true;
+
+      const page = await s.queries.readRows(s.caller(), {
+        ...request,
+        group: "new",
+      });
+
+      if (page.outcome === "refused") {
+        throw new Error(page.code);
+      }
+
+      for (const row of page.rows) {
+        expect.soft(row.sharedAddress).toMatchObject({
+          holderRow: null,
+          summary: "Email was left out from row 2 on.",
+        });
+        expect.soft(row.sharedAddress?.evidence).toBeUndefined();
+      }
     });
 
     it("does not promise one write when Donor ID is left out", async () => {

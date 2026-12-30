@@ -14,6 +14,7 @@ import type {
 import type {
   createReviewRecords,
   FiledDuplicate,
+  OmittedIdentifiers,
   RecordsWanted,
   ReviewRecord,
   ReviewRow,
@@ -219,7 +220,7 @@ export async function readGroupSight(
 interface ReviewPage {
   readonly outcome: "found";
   readonly confirmed: boolean;
-  readonly omittedIdentifiers: readonly string[];
+  readonly omittedIdentifiers: OmittedIdentifiers;
   readonly revision: number | undefined;
   readonly rows: readonly ReviewRow[];
   readonly sights: Sights;
@@ -255,7 +256,7 @@ export async function* reviewPages(
     yield {
       outcome: "found",
       confirmed: read.confirmed,
-      omittedIdentifiers: read.omitted_identifiers ?? [],
+      omittedIdentifiers: read.omitted_identifiers ?? {},
       revision: read.revision,
       rows: read.rows,
       sights: await readSights(owners, viewer, read.rows),
