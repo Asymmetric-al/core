@@ -24,17 +24,17 @@
 --    Only a writer who found no revision needs to reserve one. Every save or
 --    clear replaces the current revision, even for identical text. Only the
 --    last accepted operation can be replayed. Its receipt uses the row's
---    current body. Earlier operations leave only their IDs until expiry, so
---    none can be reused to overwrite a newer revision (AC28-Q12-03).
+--    current body. private.check_in_draft_operations keeps superseded IDs
+--    until each revision's own deadline, without the text (AC28-Q12-03).
 --    A clear leaves only an empty revision and receipt until the same deadline.
 --    The 4,000 Unicode scalar limit applies to writes so older text stays readable.
 --    The private share-lock helper orders saves against changes to the period
 --    without giving tenant_guard permission to change the period itself.
 -- 4. public.delete_expired_check_in_drafts(), new, for the daily job: each
---    call deletes up to 100 expired drafts or empty revisions (AC28-Q26-03).
---    Both lose effect at the deadline whether or not the job has run.
+--    call deletes up to 100 expired drafts, empty revisions and superseded
+--    IDs combined (AC28-Q26-03). Expiry takes effect before cleanup.
 --
--- No row is read or changed here. Locks: the two foreign keys take SHARE ROW
+-- No row is read or changed here. Locks: the foreign keys take SHARE ROW
 -- EXCLUSIVE on tenants and auth.users for a catalog change; lock_timeout stops
 -- rather than queue behind traffic.
 --
@@ -98,10 +98,10 @@ CREATE TABLE private.check_in_drafts (
   user_id UUID NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
   body TEXT NOT NULL,
   revision UUID NOT NULL,
-  operation_id UUID,
-  prior_operation_ids UUID[] NOT NULL DEFAULT '{}',
+  draft_id UUID NOT NULL DEFAULT pg_catalog.gen_random_uuid(),
+  operation_id UUID NOT NULL,
   expected_revision UUID,
-  operation_days INTEGER,
+  operation_days INTEGER NOT NULL,
   saved_at TIMESTAMPTZ NOT NULL,
   kept_until TIMESTAMPTZ NOT NULL,
   CONSTRAINT check_in_drafts_pkey PRIMARY KEY (user_id, tenant_id)
@@ -129,7 +129,44 @@ CREATE POLICY tenant_guard_isolation ON private.check_in_drafts
   );
 
 COMMENT ON TABLE private.check_in_drafts IS
-  'The one private check-in or empty revision of a missionary in one organization (AL-2141). Only the writer''s own commands read it. The latest receipt and all prior operation IDs expire with the row.';
+  'The one private check-in or empty revision of a missionary in one organization (AL-2141). Only the writer''s own commands read it. The latest receipt expires with the row.';
+
+-- A draft can expire with many receipts. Give them their own expiry queue
+-- so deleting one draft never cascades through a writer's entire history.
+CREATE TABLE private.check_in_draft_operations (
+  tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
+  user_id UUID NOT NULL REFERENCES auth.users (id) ON DELETE CASCADE,
+  operation_id UUID NOT NULL,
+  draft_id UUID NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  CONSTRAINT check_in_draft_operations_pkey PRIMARY KEY (user_id, tenant_id, operation_id)
+);
+
+CREATE INDEX check_in_draft_operations_writer_expiry_idx
+  ON private.check_in_draft_operations (tenant_id, user_id, expires_at);
+CREATE INDEX check_in_draft_operations_expiry_idx
+  ON private.check_in_draft_operations (expires_at);
+
+ALTER TABLE private.check_in_draft_operations OWNER TO postgres;
+ALTER TABLE private.check_in_draft_operations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE private.check_in_draft_operations FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE private.check_in_draft_operations
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT, INSERT, DELETE ON TABLE private.check_in_draft_operations TO tenant_guard;
+
+CREATE POLICY tenant_guard_isolation ON private.check_in_draft_operations
+  FOR ALL TO tenant_guard
+  USING (
+    tenant_id = (SELECT tenant_guard.current_tenant_id())
+    AND user_id = (SELECT tenant_guard.caller_id())
+  )
+  WITH CHECK (
+    tenant_id = (SELECT tenant_guard.current_tenant_id())
+    AND user_id = (SELECT tenant_guard.caller_id())
+  );
+
+COMMENT ON TABLE private.check_in_draft_operations IS
+  'Superseded check-in operation IDs only (AL-2141). Each protects one draft until its own original deadline or the end of that draft, whichever comes first.';
 
 CREATE FUNCTION tenant_guard.check_ins_offered(p_tenant_id UUID)
 RETURNS BOOLEAN
@@ -197,19 +234,16 @@ BEGIN
      AND (v_days IS NOT NULL OR draft.body <> '')
      AND draft.kept_until > pg_catalog.clock_timestamp();
 
-  -- Without a period, the days a stored check-in was given.
-  v_days := COALESCE(
-    v_days,
-    (EXTRACT(EPOCH FROM v_draft.kept_until - v_draft.saved_at) / 86400)::INTEGER
-  );
-
-  IF v_days IS NULL THEN
+  IF v_days IS NULL AND v_draft.revision IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'offered',
-    'days', v_days,
+    'days', COALESCE(
+      v_days,
+      (EXTRACT(EPOCH FROM v_draft.kept_until - v_draft.saved_at) / 86400)::INTEGER
+    ),
     'draft', CASE
       WHEN v_draft.body <> '' THEN pg_catalog.jsonb_build_object(
         'body', v_draft.body,
@@ -218,7 +252,9 @@ BEGIN
         'kept_until', v_draft.kept_until
       )
     END
-  ) || CASE WHEN v_draft.body = ''
+  ) || CASE WHEN v_days IS NULL
+    THEN pg_catalog.jsonb_build_object('read_only', TRUE)
+    WHEN v_draft.body = ''
     THEN pg_catalog.jsonb_build_object('blank_revision', v_draft.revision)
     ELSE '{}'::JSONB
   END;
@@ -251,6 +287,7 @@ DECLARE
   v_outcome TEXT;
   v_reserving BOOLEAN;
   v_replay BOOLEAN;
+  v_expired_id UUID;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
   PERFORM tenant_guard.lock_live_assignment(v_ctx, NULL);
@@ -297,7 +334,7 @@ BEGIN
   IF v_replay THEN
     v_days := v_draft.operation_days;
   ELSIF v_days IS NULL THEN
-    IF v_draft.revision IS NULL OR p_body <> '' OR (v_draft.body = '' AND NOT v_reserving) THEN
+    IF v_reserving OR v_draft.revision IS NULL OR p_body <> '' OR v_draft.body = '' THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
     END IF;
 
@@ -317,7 +354,7 @@ BEGIN
         SET body = '',
             revision = EXCLUDED.revision,
             operation_id = EXCLUDED.operation_id,
-            prior_operation_ids = DEFAULT,
+            draft_id = EXCLUDED.draft_id,
             expected_revision = NULL,
             operation_days = EXCLUDED.operation_days,
             saved_at = EXCLUDED.saved_at,
@@ -329,9 +366,44 @@ BEGIN
   ELSIF v_replay THEN
     v_outcome := 'saved';
   ELSIF v_draft.operation_id = p_operation_id
-     OR p_operation_id = ANY (v_draft.prior_operation_ids) THEN
+     OR EXISTS (
+       SELECT 1 FROM private.check_in_draft_operations AS receipt
+        WHERE receipt.user_id = v_ctx.actor_id
+          AND receipt.tenant_id = v_ctx.tenant_id
+          AND receipt.operation_id = p_operation_id
+          AND receipt.draft_id = v_draft.draft_id
+          AND receipt.expires_at > v_now
+     ) THEN
     v_outcome := 'conflict';
   ELSIF v_draft.revision = p_expected_revision THEN
+    -- The writer lock serializes rotation. Drain two expired IDs per new
+    -- receipt. Also reclaim this exact key if reused after expiry or after
+    -- a fresh reservation started a different draft before the job ran.
+    FOR v_expired_id IN
+       (SELECT due.operation_id FROM private.check_in_draft_operations AS due
+         WHERE due.tenant_id = v_ctx.tenant_id
+           AND due.user_id = v_ctx.actor_id
+           AND due.expires_at <= v_now
+         ORDER BY due.expires_at
+         LIMIT 2)
+       UNION ALL
+       SELECT old.operation_id FROM private.check_in_draft_operations AS old
+        WHERE old.user_id = v_ctx.actor_id
+          AND old.tenant_id = v_ctx.tenant_id
+          AND old.operation_id = v_draft.operation_id
+          AND (old.draft_id <> v_draft.draft_id OR old.expires_at <= v_now)
+    LOOP
+      DELETE FROM private.check_in_draft_operations AS receipt
+       WHERE receipt.user_id = v_ctx.actor_id
+         AND receipt.tenant_id = v_ctx.tenant_id
+         AND receipt.operation_id = v_expired_id;
+    END LOOP;
+
+    INSERT INTO private.check_in_draft_operations
+      (tenant_id, user_id, operation_id, draft_id, expires_at)
+    VALUES
+      (v_ctx.tenant_id, v_ctx.actor_id, v_draft.operation_id, v_draft.draft_id, v_draft.kept_until);
+
     -- Only changed, nonempty writing earns a new lifetime.
     IF p_body <> '' AND p_body <> v_draft.body THEN
       v_draft.saved_at := v_now;
@@ -342,7 +414,6 @@ BEGIN
        SET body = p_body,
            revision = pg_catalog.gen_random_uuid(),
            operation_id = p_operation_id,
-           prior_operation_ids = pg_catalog.array_append(draft.prior_operation_ids, draft.operation_id),
            expected_revision = p_expected_revision,
            operation_days = v_days,
            saved_at = v_draft.saved_at,
@@ -453,12 +524,24 @@ AS $$
           FOR UPDATE SKIP LOCKED
      ))
     RETURNING 1
+  ), expired_operations AS (
+    DELETE FROM private.check_in_draft_operations AS receipt
+     WHERE receipt.ctid = ANY (ARRAY(
+       SELECT due.ctid
+         FROM private.check_in_draft_operations AS due
+        WHERE due.expires_at <= pg_catalog.statement_timestamp()
+        ORDER BY due.expires_at
+        LIMIT (100 - (SELECT pg_catalog.count(*) FROM ended))
+          FOR UPDATE SKIP LOCKED
+     ))
+    RETURNING 1
   )
-  SELECT pg_catalog.count(*)::INTEGER FROM ended;
+  SELECT ((SELECT pg_catalog.count(*) FROM ended) +
+          (SELECT pg_catalog.count(*) FROM expired_operations))::INTEGER;
 $$;
 
 COMMENT ON FUNCTION public.delete_expired_check_in_drafts() IS
-  'AL-2141: the daily job deletes up to 100 expired drafts and empty revisions per call, oldest unlocked rows first. Returns only the number removed.';
+  'AL-2141: deletes up to 100 expired rows per call, drafts and empty revisions first, then superseded operation IDs. Returns only the number removed.';
 ALTER FUNCTION public.delete_expired_check_in_drafts() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.delete_expired_check_in_drafts()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;

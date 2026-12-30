@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
 import { runCli } from "../../../../scripts/ops/organization-recovery.mts";
+import { connectDatabase } from "../../../../scripts/ops/organization-recovery/database.mts";
 import { planSchema } from "../../../../scripts/ops/organization-recovery/updates.mts";
 import type { Plan } from "../../../../scripts/ops/organization-recovery/updates.mts";
 import {
@@ -95,6 +96,22 @@ const without = (rows: string[], others: string[]) => {
 
   return rows.filter((row) => !known.has(row));
 };
+
+test.runIf(ADMIN_URL)(
+  "the organization inventory excludes private check-ins and their receipts",
+  async () => {
+    const database = await connectDatabase(ADMIN_URL);
+
+    try {
+      const tables = (await database.tables()).map(({ name }) => name);
+      expect(tables).toContain("public.posts");
+      expect(tables).not.toContain("private.check_in_drafts");
+      expect(tables).not.toContain("private.check_in_draft_operations");
+    } finally {
+      await database.close();
+    }
+  },
+);
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2914: one organization gets its lost updates back from a backup",
@@ -330,8 +347,14 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await rowsOf(
         db,
-        `INSERT INTO private.check_in_drafts (tenant_id, user_id, body, revision, saved_at, kept_until)
-         VALUES ($1, $2, 'For nobody else', gen_random_uuid(), now(), now() + interval '90 days')`,
+        `WITH draft AS (
+           INSERT INTO private.check_in_drafts
+             (tenant_id, user_id, body, revision, operation_id, operation_days, saved_at, kept_until)
+           VALUES ($1, $2, 'For nobody else', gen_random_uuid(), gen_random_uuid(), 90, now(), now() + interval '90 days')
+           RETURNING tenant_id, user_id, draft_id, kept_until
+         )
+         INSERT INTO private.check_in_draft_operations (tenant_id, user_id, draft_id, operation_id, expires_at)
+         SELECT tenant_id, user_id, draft_id, gen_random_uuid(), kept_until FROM draft`,
         [A.tenant, gift.missionary.user],
       );
 

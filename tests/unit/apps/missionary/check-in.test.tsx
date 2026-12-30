@@ -94,7 +94,7 @@ function read() {
 
   return Response.json(
     server.offered || server.stored
-      ? { state: "offered", ...storedAnswer() }
+      ? { state: "offered", ...storedAnswer(), readOnly: !server.offered }
       : { state: "not_offered" },
   );
 }
@@ -104,14 +104,18 @@ function applySave(sent: CheckInSave) {
 
   if (
     replay &&
-    sent.expectedRevision !== null &&
     server.acceptedBase === sent.expectedRevision &&
     (server.stored?.text ?? "") === sent.text
   ) {
-    return Response.json(storedAnswer());
+    return sent.expectedRevision === null
+      ? Response.json({ state: "ready", revision: server.emptyRevision })
+      : Response.json(storedAnswer());
   }
 
-  if (!server.offered && (!server.stored || sent.text !== "")) {
+  if (
+    !server.offered &&
+    (!server.stored || sent.text !== "" || sent.expectedRevision === null)
+  ) {
     return Response.json(
       { code: "not_offered", error: "Check-ins aren’t available." },
       { status: 409 },
@@ -121,7 +125,7 @@ function applySave(sent: CheckInSave) {
   if (
     sent.expectedRevision === null &&
     !server.stored &&
-    (!server.emptyRevision || (replay && server.acceptedBase === null))
+    !server.emptyRevision
   ) {
     server.operationId = sent.operationId;
     server.acceptedBase = null;
@@ -174,7 +178,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (route: string, init?: RequestInit) => {
     if (route === `${ROUTE}/entry`) {
       return Response.json({
-        state: server.offered ? "offered" : "not_offered",
+        state: server.offered || server.stored ? "offered" : "not_offered",
       });
     }
 
@@ -1668,11 +1672,162 @@ describe("AL-2141: a missionary's private check-in", () => {
     },
   );
 
-  it("keeps a stored text open to its writer once check-ins are off: new text is refused, and clearing it deletes it", async () => {
+  it("retires the page and menu after the writer deletes the last retained check-in", async () => {
     server.stored = written("From before", 1);
     server.offered = false;
-    await openPage();
+    render(
+      page(
+        OWNER,
+        <AppShell role="missionary">
+          <CheckInPage />
+        </AppShell>,
+      ),
+    );
+    await screen.findByRole("link", { name: "Check-in" });
+    await screen.findByLabelText(FIELD);
     expect(field().value).toBe("From before");
+    expect(field().readOnly).toBe(true);
+    press("Delete saved check-in");
+    await wait(3000);
+    await screen.findByText("Check-ins aren’t available");
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Check-in" })).toBeNull();
+    expect(server.saves).toMatchObject([
+      { text: "", expectedRevision: revision(1) },
+    ]);
+    expect(server.stored).toBeNull();
+  });
+
+  it("keeps local writing available to copy when a reservation meets a withdrawn blank", async () => {
+    const reply = Promise.withResolvers<null>();
+    server.before = () => reply.promise;
+    await openPage();
+    write("Only here");
+    await wait(3000);
+    expect(server.saves).toHaveLength(1);
+    server.offered = false;
+    server.emptyRevision = revision(3);
+    await act(async () => reply.resolve(null));
+    await wait(30_000);
+    expect(field().value).toBe("Only here");
+    expect(screen.queryByRole("button", { name: "Save my text" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    press("Discard my text");
+    await screen.findByText("Check-ins aren’t available");
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(server.saves).toHaveLength(1);
+  });
+
+  it("recovers a lost reservation exactly after withdrawal without claiming the pending text was saved", async () => {
+    server.before = loseReservationReply;
+    await openPage();
+    write("Local only");
+    await wait(3000);
+    await says(/couldn’t confirm/);
+    server.offered = false;
+    server.before = () => null;
+    press("Try again");
+    await wait(1000);
+    expect(server.saves[1]).toEqual(server.saves[0]);
+    expect(server.saves[2]).toMatchObject({
+      expectedRevision: server.emptyRevision,
+      text: "Local only",
+    });
+    expect(server.stored).toBeNull();
+    expect(field().value).toBe("Local only");
+    await says(/Not saved/);
+    press("Discard my text");
+    await screen.findByText("Check-ins aren’t available");
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+  });
+
+  it("keeps a confirmed deletion closed if the menu refresh fails", async () => {
+    server.stored = written("Old", 1);
+    server.offered = false;
+    await openPage();
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", (route: string, init?: RequestInit) =>
+      route === `${ROUTE}/entry` ? OFFLINE() : original(route, init),
+    );
+    press("Delete saved check-in");
+    await wait(3000);
+    expect(server.stored).toBeNull();
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    await screen.findByText("Check-ins aren’t available");
+  });
+
+  it("allows copying or discarding over-limit local text when a fresh read withdraws writing", async () => {
+    await openPage();
+    const local = "x".repeat(4001);
+    write(local);
+    server.offered = false;
+    await refresh();
+    expect(field().value).toBe(local);
+    expect(field().readOnly).toBe(true);
+    press("Discard my text");
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    expect(server.saves).toEqual([]);
+  });
+
+  it("honors a newer read closing writing while a successful save reply is delayed", async () => {
+    server.stored = written("From before", 1);
+    await openPage();
+    const release = delayAnswer();
+    write("Changed");
+    await wait(3000);
+    server.offered = false;
+    await refresh();
+    expect(field().readOnly).toBe(true);
+    await release();
+    await wait(1000);
+    expect(field().value).toBe("Changed");
+    expect(field().readOnly).toBe(true);
+    press("Delete saved check-in");
+    await wait(3000);
+    await screen.findByText("Check-ins aren’t available");
+  });
+
+  it("keeps a replacement local when a delayed clear succeeds after withdrawal", async () => {
+    server.stored = written("From before", 1);
+    await openPage();
+    const spoken = listenToStatus();
+    const release = delayAnswer();
+    server.offered = false;
+    write("");
+    await wait(3000);
+    write("Keep this in the tab");
+    await release();
+    await wait(30_000);
+    expect(field().value).toBe("Keep this in the tab");
+    expect(server.stored).toBeNull();
+    expect(server.saves).toHaveLength(1);
+    expect(spoken).not.toContain("Draft saved.");
+    expect(spoken).not.toContain("Your check-in is deleted.");
+    press("Discard my text");
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+  });
+
+  it("retires a delayed clear even if the writer typed and erased a replacement", async () => {
+    server.stored = written("From before", 1);
+    await openPage();
+    const release = delayAnswer();
+    server.offered = false;
+    write("");
+    await wait(3000);
+    write("Temporary");
+    write("");
+    await release();
+    await wait(3000);
+    expect(server.saves).toHaveLength(1);
+    expect(server.stored).toBeNull();
+    expect(screen.queryByLabelText(FIELD)).toBeNull();
+    await screen.findByText("Check-ins aren’t available");
+  });
+
+  it("lets the writer discard a refused edit, view the retained copy and delete it", async () => {
+    server.stored = written("From before", 1);
+    await openPage();
+    server.offered = false;
 
     write("From before, and more");
     await wait(3000);
@@ -1681,9 +1836,11 @@ describe("AL-2141: a missionary's private check-in", () => {
     await wait(20_000);
     expect(server.saves).toHaveLength(1);
 
-    write("");
+    press("Discard my text");
+    expect(field().value).toBe("From before");
+    press("Delete saved check-in");
     await wait(3000);
-    await says(/Nothing is saved\./);
+    await screen.findByText("Check-ins aren’t available");
     expect(server.saves.at(-1)).toMatchObject({
       text: "",
       expectedRevision: revision(1),

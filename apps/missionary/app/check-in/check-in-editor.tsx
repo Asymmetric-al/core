@@ -23,7 +23,7 @@ import { useEffect, useId, useRef } from "react";
 import { useCheckInWriting } from "./use-check-in-writing";
 
 import type { CheckInStatus } from "./use-check-in-writing";
-import type { CheckInDraft, CheckInSaved } from "@asym/api/check-in/answer";
+import type { CheckInDraft, OfferedCheckIn } from "@asym/api/check-in/answer";
 
 function useWhen() {
   const { formatDate, formatDateTime } = useLocaleFormat();
@@ -118,10 +118,10 @@ function OtherText({ other }: { other: CheckInDraft | null }) {
   );
 }
 
-function conflictChoice(saved: CheckInSaved | null, text: string) {
+function conflictChoice(saved: OfferedCheckIn | null, text: string) {
   const other = saved?.draft;
 
-  if (!saved && text !== "") {
+  if ((!saved || saved.readOnly) && text !== "") {
     return {
       title: "Check-ins aren’t available",
       description:
@@ -173,7 +173,7 @@ export function CheckInEditor({
   saved,
   readFailed,
 }: {
-  saved: CheckInSaved | null;
+  saved: OfferedCheckIn | null;
   readFailed: boolean;
 }) {
   const id = useId();
@@ -192,7 +192,12 @@ export function CheckInEditor({
 
   const retryLabel = readFailed ? retryChange : "Try again";
 
-  const offersAction = choice !== null || canTryAgain;
+  const closedHelp = saved?.draft
+    ? "Writing is closed. You can copy your text or delete your saved check-in."
+    : "Writing is closed. You can copy your text before discarding it.";
+
+  const offersAction =
+    choice !== null || canTryAgain || writing.canDiscard || writing.canDelete;
 
   const offeredAction = useRef(offersAction);
 
@@ -236,8 +241,8 @@ export function CheckInEditor({
       <Field data-invalid={writing.storable ? undefined : true}>
         <FieldLabel htmlFor={id}>Your check-in</FieldLabel>
         <FieldDescription id={`${id}-help`}>
-          {conflict && !saved
-            ? "Changes here won’t be saved."
+          {writing.closed
+            ? closedHelp
             : "Write as much or as little as you like. It saves as you write. To delete it, clear the text."}
         </FieldDescription>
         <div className="flex min-h-64 flex-col">
@@ -245,7 +250,7 @@ export function CheckInEditor({
             ref={field}
             id={id}
             value={writing.text}
-            readOnly={!writing.canWrite}
+            readOnly={!writing.canWrite || writing.closed}
             autoComplete="off"
             aria-describedby={
               writing.storable && writing.status.kind !== "unconfirmed"
@@ -269,6 +274,27 @@ export function CheckInEditor({
             </p>
           ) : null}
         </div>
+        {writing.canDelete ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            disabled={!writing.canWrite}
+            onClick={() => writing.write("")}
+          >
+            Delete saved check-in
+          </Button>
+        ) : null}
+        {writing.canDiscard ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            onClick={writing.discard}
+          >
+            Discard my text
+          </Button>
+        ) : null}
         {canTryAgain ? (
           <Button
             type="button"

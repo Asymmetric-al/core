@@ -137,6 +137,16 @@ describe("AL-2141: the private check-in's routes", () => {
     expect(serviceClient).not.toHaveBeenCalled();
   });
 
+  it("marks retained text as read-only when writing is withdrawn", async () => {
+    answers({ outcome: "offered", days: 90, draft: ROW, read_only: true });
+    await expect((await GET(ask(PATH))).json()).resolves.toEqual({
+      state: "offered",
+      keptDays: 90,
+      draft: DRAFT,
+      readOnly: true,
+    });
+  });
+
   it("says whether check-ins are offered without reading one", async () => {
     for (const [data, state] of [
       [true, "offered"],
@@ -152,6 +162,19 @@ describe("AL-2141: the private check-in's routes", () => {
     expect(new Set(database.mock.calls.map(([name]) => name))).toEqual(
       new Set(["check_ins_offered"]),
     );
+  });
+
+  it("rejects a non-boolean entry answer without exposing its contents", async () => {
+    const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    for (const data of ["false", null, { body: ROW.body }]) {
+      answers(data);
+      const answer = await GET_ENTRY(ask(`${PATH}/entry`));
+      expect(answer.status).toBe(503);
+      await expect(answer.text()).resolves.not.toContain("Tired");
+    }
+
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("Tired");
   });
 
   it("reserves an empty revision without acknowledging any writing", async () => {

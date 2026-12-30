@@ -33,6 +33,7 @@ const SAVE =
 const DELETE_EXPIRED = "select public.delete_expired_check_in_drafts() as r";
 
 const TABLE = "private.check_in_drafts";
+const OPERATIONS = "private.check_in_draft_operations";
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366687_al2141_private_check_in.sql";
@@ -44,6 +45,7 @@ const ACCENT = "e\u0301";
 const answerSchema = z.strictObject({
   outcome: z.enum(["offered", "ready", "saved", "conflict", "not_offered"]),
   days: z.number().optional(),
+  read_only: z.literal(true).optional(),
   revision: z.uuid().optional(),
   blank_revision: z.uuid().optional(),
   operation_id: z.uuid().nullable().optional(),
@@ -174,7 +176,7 @@ async function stored(db: Client, who: Staff) {
   const result = await db.query<{
     body: string;
     revision: string;
-    operation_id: string | null;
+    operation_id: string;
     expected_revision: string | null;
     saved_at: Date;
     kept_until: Date;
@@ -207,6 +209,11 @@ async function age(db: Client, who: Staff, interval: string) {
     `update ${TABLE}
         set saved_at = saved_at - $3::interval,
             kept_until = kept_until - $3::interval
+      where tenant_id = $1 and user_id = $2`,
+    [who.tenant, who.user, interval],
+  );
+  await db.query(
+    `update ${OPERATIONS} set expires_at = expires_at - $3::interval
       where tenant_id = $1 and user_id = $2`,
     [who.tenant, who.user, interval],
   );
@@ -397,11 +404,7 @@ describe.skipIf(!ADMIN_URL)(
           revision,
         );
         await expect(save(db, missionary, "", null)).resolves.toEqual({
-          outcome: "conflict",
-          days: DAYS,
-          draft: null,
-          blank_revision: revision,
-          operation_id: operation,
+          outcome: "not_offered",
         });
         await expect(save(db, missionary, "New", revision)).resolves.toEqual({
           outcome: "not_offered",
@@ -879,6 +882,81 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("keeps the draft row fixed in size and expires superseded IDs during active writing", async () => {
+      await inTx(db, async () => {
+        const { missionary } = await guideOrg(db);
+        await setPeriod(db, DAYS);
+        const oldest = randomUUID();
+        const original = await first(db, missionary, "One", oldest);
+
+        const size = async () => {
+          await role(db, null);
+
+          const result = await db.query<{ bytes: number }>(
+            `select pg_column_size(d) as bytes from ${TABLE} d where user_id = $1`,
+            [missionary.user],
+          );
+
+          return result.rows[0]?.bytes;
+        };
+
+        const before = await size();
+        const clear = randomUUID();
+        const blank = await save(db, missionary, "", original.revision, clear);
+        assert.ok(blank.blank_revision);
+        const recent = randomUUID();
+
+        const next = await save(
+          db,
+          missionary,
+          "Two",
+          blank.blank_revision,
+          recent,
+        );
+
+        assert.ok(next.draft);
+        await expect(size()).resolves.toBe(before);
+
+        const receipts = async () => {
+          await role(db, null);
+
+          const result = await db.query<{ operation_id: string }>(
+            `select operation_id from ${OPERATIONS} where user_id = $1`,
+            [missionary.user],
+          );
+
+          return result.rows.map(({ operation_id }) => operation_id);
+        };
+
+        await expect(receipts()).resolves.toHaveLength(3);
+
+        const expired = await db.query(
+          `update ${OPERATIONS} set expires_at = now() - interval '1 day'
+            where user_id = $1 and expires_at = $2`,
+          [missionary.user, original.kept_until],
+        );
+
+        expect(expired.rowCount).toBe(2);
+        const changed = await save(db, missionary, "Now", next.draft.revision);
+        assert.ok(changed.draft);
+        await expect(receipts()).resolves.toContain(recent);
+        await expect(receipts()).resolves.not.toContain(oldest);
+        await expect(receipts()).resolves.not.toContain(clear);
+        await expect(
+          save(db, missionary, "", changed.draft.revision, recent),
+        ).resolves.toMatchObject({
+          outcome: "conflict",
+          draft: changed.draft,
+        });
+        await expect(
+          save(db, missionary, "New", changed.draft.revision, oldest),
+        ).resolves.toMatchObject({
+          outcome: "saved",
+        });
+        await expect(size()).resolves.toBe(before);
+      });
+    });
+
     it("recovers a committed save on another connection after a lost reply, without moving the deadline", async () => {
       await withWriters(async (one, two, writer) => {
         await one.query("BEGIN");
@@ -1120,12 +1198,35 @@ describe.skipIf(!ADMIN_URL)(
           ).rowCount,
         ).toBe(0);
 
+        expect(
+          (await db.query(`select user_id from ${OPERATIONS}`)).rows,
+        ).toEqual([{ user_id: missionary.user }]);
+        expect(
+          (
+            await db.query(`delete from ${OPERATIONS} where user_id <> $1`, [
+              missionary.user,
+            ])
+          ).rowCount,
+        ).toBe(0);
+
         for (const [sql, params] of [
+          [
+            `insert into ${OPERATIONS} (tenant_id, user_id, operation_id, draft_id, expires_at)
+            values ($1, $2, gen_random_uuid(), gen_random_uuid(), now())`,
+            [tenant, peer.user],
+          ],
+          [
+            `insert into ${OPERATIONS} (tenant_id, user_id, operation_id, draft_id, expires_at)
+            values ($1, $2, gen_random_uuid(), gen_random_uuid(), now())`,
+            [other.tenant, missionary.user],
+          ],
+          [`update ${OPERATIONS} set expires_at = now()`, []],
+          [`truncate ${OPERATIONS}`, []],
           [`update ${TABLE} set user_id = $1`, [peer.user]],
           [`update ${TABLE} set tenant_id = $1`, [other.tenant]],
           [
-            `insert into ${TABLE} (tenant_id, user_id, body, revision, saved_at, kept_until)
-            values ($1, $2, '', gen_random_uuid(), now(), now() + interval '1 day')`,
+            `insert into ${TABLE} (tenant_id, user_id, body, revision, operation_id, operation_days, saved_at, kept_until)
+            values ($1, $2, '', gen_random_uuid(), gen_random_uuid(), 1, now(), now() + interval '1 day')`,
             [other.tenant, missionary.user],
           ],
           [`delete from ${TABLE}`, []],
@@ -1183,13 +1284,19 @@ describe.skipIf(!ADMIN_URL)(
         await read(db, missionary);
         await save(db, missionary, "", null, reservation);
 
-        expect(
-          [...(await written())].flatMap(([name, writes]) => {
-            const more = writes - (earlier.get(name) ?? 0);
+        const changed = [...(await written())].flatMap(([name, writes]) => {
+          const more = writes - (earlier.get(name) ?? 0);
 
-            return more === 0 ? [] : [[name, more]];
-          }),
-        ).toEqual([[TABLE, 3]]);
+          return more === 0 ? [] : [[name, more]];
+        });
+
+        expect(changed).toHaveLength(2);
+        expect(changed).toEqual(
+          expect.arrayContaining([
+            [TABLE, 3],
+            [OPERATIONS, 2],
+          ]),
+        );
       });
     });
 
@@ -1262,7 +1369,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, "service_role");
-        expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
+        expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 2 }]);
         expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 0 }]);
         await expect(rows(db, org.tenant)).resolves.toEqual([
           { user_id: peer.user, body: "Nearly" },
@@ -1285,8 +1392,8 @@ describe.skipIf(!ADMIN_URL)(
                  from generate_series(1, $2::int)
                returning id
              )
-             insert into ${TABLE} (tenant_id, user_id, body, revision, saved_at, kept_until)
-             select $1, id, '', gen_random_uuid(), now() - interval '2 days', now() + $3::interval
+             insert into ${TABLE} (tenant_id, user_id, body, revision, operation_id, operation_days, saved_at, kept_until)
+             select $1, id, '', gen_random_uuid(), gen_random_uuid(), 1, now() - interval '2 days', now() + $3::interval
                from writers`,
             [tenant, count, until],
           );
@@ -1330,6 +1437,117 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("bounds receipt cleanup for active writers and leaves live IDs protected (AC28-Q26-03)", async () => {
+      await inTx(db, async () => {
+        const { missionary } = await guideOrg(db);
+        await setPeriod(db, DAYS);
+        const reservation = randomUUID();
+        const base = await reserve(db, missionary, reservation);
+        const current = await save(db, missionary, "Still here", base);
+        assert.ok(current.draft);
+        await role(db, null);
+
+        const add = async (count: number, days: number) => {
+          await db.query(
+            `insert into ${OPERATIONS} (tenant_id, user_id, draft_id, operation_id, expires_at)
+             select tenant_id, user_id, draft_id, gen_random_uuid(), now() + make_interval(days => $3)
+             from ${TABLE}, generate_series(1, $2::int) where user_id = $1`,
+            [missionary.user, count, days],
+          );
+        };
+
+        const reads = async () => {
+          const result = await db.query<{ n: number }>(
+            `select (seq_tup_read + idx_tup_fetch)::int as n
+             from pg_stat_xact_user_tables where relid = $1::regclass`,
+            [OPERATIONS],
+          );
+
+          return z.number().parse(result.rows[0]?.n);
+        };
+
+        const liveCount = 2048;
+        await add(liveCount, 1);
+
+        for (const pending of [99, 100, 101]) {
+          await add(pending, -1);
+          await db.query(`analyze ${OPERATIONS}`);
+          const before = await reads();
+          await role(db, "service_role");
+          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([
+            { r: Math.min(pending, 100) },
+          ]);
+          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([
+            { r: Math.max(0, pending - 100) },
+          ]);
+          await role(db, null);
+          expect((await reads()) - before).toBeLessThan(liveCount);
+        }
+
+        await add(101, -1);
+        const before = await reads();
+        await expect(
+          save(db, missionary, "", current.draft.revision, reservation),
+        ).resolves.toMatchObject({ outcome: "conflict" });
+
+        const saved = await save(
+          db,
+          missionary,
+          "Again",
+          current.draft.revision,
+        );
+
+        assert.ok(saved.draft);
+        await role(db, null);
+        expect((await reads()) - before).toBeLessThan(liveCount);
+        await role(db, "service_role");
+        expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 99 }]);
+        await expect(read(db, missionary)).resolves.toMatchObject({
+          draft: saved.draft,
+        });
+      });
+    });
+
+    it.each([false, true])(
+      "starts a fresh draft after a shorter period ends, even with older receipts pending cleanup (%s)",
+      async (cleanup) => {
+        await inTx(db, async () => {
+          const { missionary } = await guideOrg(db);
+          await setPeriod(db, DAYS);
+          const operation = randomUUID();
+          const old = await first(db, missionary, "Long", operation);
+          await setPeriod(db, 1);
+          const last = await save(db, missionary, "Short", old.revision);
+          assert.ok(last.draft);
+          await age(db, missionary, "2 days");
+
+          if (cleanup) {
+            await role(db, "service_role");
+            await db.query(DELETE_EXPIRED);
+          }
+
+          await expect(rows(db, missionary.tenant)).resolves.toHaveLength(
+            cleanup ? 0 : 1,
+          );
+          const fresh = await reserve(db, missionary, operation);
+          await expect(
+            save(db, missionary, "Old", last.draft.revision),
+          ).resolves.toMatchObject({
+            outcome: "conflict",
+            blank_revision: fresh,
+          });
+          const renewed = await save(db, missionary, "New", fresh);
+          assert.ok(renewed.draft);
+          await expect(
+            save(db, missionary, "Other", renewed.draft.revision, operation),
+          ).resolves.toMatchObject({
+            outcome: "conflict",
+            draft: renewed.draft,
+          });
+        });
+      },
+    );
+
     it("skips a locked replacement and cleans up another organization without waiting (AC28-Q26-03)", async () => {
       await withWriters(async (one, two, writer) => {
         await one.query("BEGIN");
@@ -1345,7 +1563,7 @@ describe.skipIf(!ADMIN_URL)(
           await age(two, other.missionary, "91 days");
           await two.query("set local lock_timeout = '1s'");
           await role(two, "service_role");
-          expect((await attempt(two, DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
+          expect((await attempt(two, DELETE_EXPIRED)).rows).toEqual([{ r: 2 }]);
           await expect(rows(two, other.tenant)).resolves.toEqual([]);
         });
 
@@ -1394,7 +1612,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(clear()).resolves.toEqual(expired);
         await expect(save(db, peer, "Late", blank)).resolves.toEqual(expired);
         await role(db, "service_role");
-        expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 2 }]);
+        expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 4 }]);
         expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 0 }]);
         await expect(rows(db, tenant)).resolves.toEqual([
           { user_id: live.user, body: "" },
@@ -1493,7 +1711,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await age(db, missionary, `${DAYS - 2} days`);
           await role(db, "service_role");
-          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
+          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 2 }]);
           await expect(rows(db, tenant)).resolves.toEqual([]);
           await expect(offered(db, missionary)).resolves.toBe(days !== null);
         });
@@ -1511,9 +1729,25 @@ describe.skipIf(!ADMIN_URL)(
         await setPeriod(db, null);
         const { missionary } = org;
 
+        await expect(save(db, missionary, "", null)).resolves.toEqual({
+          outcome: "not_offered",
+        });
+        await expect(
+          save(
+            db,
+            missionary,
+            "Before",
+            (await stored(db, missionary)).expected_revision,
+            operation,
+          ),
+        ).resolves.toMatchObject({
+          outcome: "saved",
+          draft: old,
+        });
         await expect(read(db, missionary)).resolves.toEqual({
           outcome: "offered",
           days: DAYS,
+          read_only: true,
           draft: old,
         });
         await expect(
@@ -1552,11 +1786,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "not_offered",
         });
         await expect(save(db, missionary, "", null)).resolves.toEqual({
-          outcome: "conflict",
-          days: DAYS,
-          draft: null,
-          blank_revision: marker.revision,
-          operation_id: cleared,
+          outcome: "not_offered",
         });
         await expect(
           save(db, missionary, "New", marker.revision),
@@ -1597,6 +1827,13 @@ describe.skipIf(!ADMIN_URL)(
           missionary.user,
         ]);
         await expect(rows(db, tenant)).resolves.toEqual([]);
+        expect(
+          (
+            await db.query(`select 1 from ${OPERATIONS} where user_id = $1`, [
+              missionary.user,
+            ])
+          ).rows,
+        ).toEqual([]);
       });
     });
 
@@ -1813,6 +2050,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const result = await db.query(
           `select to_regclass('private.check_in_drafts') as drafts,
+                  to_regclass('private.check_in_draft_operations') as operations,
                   to_regclass('private.check_in_draft_period') as period,
                   to_regprocedure('private.share_lock_check_in_draft_period()') as helper,
                   to_regprocedure('public.save_check_in_draft(uuid,text,uuid,uuid)') as wrapper,
@@ -1822,6 +2060,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(result.rows).toEqual([
           {
             drafts: null,
+            operations: null,
             period: null,
             helper: null,
             wrapper: null,

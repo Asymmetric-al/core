@@ -42,7 +42,10 @@ export const checkInConflictSchema = checkInSavedSchema.extend({
 });
 
 export const checkInAnswerSchema = z.discriminatedUnion("state", [
-  checkInSavedSchema.extend({ state: z.literal("offered") }),
+  checkInSavedSchema.extend({
+    state: z.literal("offered"),
+    readOnly: z.boolean().optional(),
+  }),
   z.object({ state: z.literal("not_offered") }),
 ]);
 
@@ -65,6 +68,8 @@ export type CheckInDraft = z.output<typeof checkInDraftSchema>;
 export type CheckInSaved = z.output<typeof checkInSavedSchema>;
 
 export type CheckInAnswer = z.output<typeof checkInAnswerSchema>;
+
+export type OfferedCheckIn = Extract<CheckInAnswer, { state: "offered" }>;
 
 export type CheckInEntry = z.output<typeof checkInEntrySchema>;
 
