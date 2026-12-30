@@ -53,7 +53,14 @@ gift, Fund or processor cost.
 When two balance pages disagree about a return, the latest page carries
 the disputed ID in `pending_returns`. Both the payout and cost readers
 withhold attribution until a complete pass with distinct transaction IDs
-includes the movement. An omission leaves the hold in place.
+includes the movement. An omission leaves the hold in place. A balance
+read that started before the upgrade can leave an observation without a
+page record. A conflicting observation still triggers the hold. The older
+observation cannot prove a transfer on its own.
+
+A possible payment failure still withholds the matching gift while its
+transaction is in dispute. It cannot clear the way for a paid retry. A
+current payout declaration takes precedence over these disputed readings.
 
 Once a disputed movement is older than the three-day overlap, the first
 balance page can request one separate lookup on the same connected account.
@@ -63,7 +70,10 @@ An unanswered lookup leaves the hold in place and gives the next ID a turn.
 A valid answer outside the window pins the revision, digest and request
 ID in `checked_return` and clears just that pending ID. The lookup adds
 no list item and cannot prove window coverage. A current return claim or
-a disagreement with the payout list still prevents attribution.
+a disagreement with the payout list still prevents attribution. In
+particular, a matching net does not resolve a disagreement over the
+gross gift or fee. The net stays in the payout once, outside the Fund
+and fee totals, until the two readings agree.
 
 A matching balance confirmation leaves the listed member current. A
 disagreement pins both revisions so repeated reads preserve the same

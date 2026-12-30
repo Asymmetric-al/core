@@ -191,13 +191,13 @@ BEGIN
   -- page can be accepted even when the pass later repeats an ID or stops.
   IF v_more OR v_page > 1 THEN
     SELECT COALESCE(v_pending, '{}'::JSONB) ||
-           COALESCE(pg_catalog.jsonb_object_agg(i.id, 'return'::TEXT), '{}'::JSONB)
+           COALESCE(pg_catalog.jsonb_object_agg(i.id, 'pending'::TEXT), '{}'::JSONB)
       INTO v_pending
       FROM pg_catalog.jsonb_to_recordset(p_page -> 'items') AS i(id TEXT, type TEXT, reporting_category TEXT)
       CROSS JOIN LATERAL (
         SELECT c.type, c.reporting_category FROM private.settlement_components AS c
          WHERE c.tenant_id = p_account.tenant_id AND c.settlement_account_id = p_account.id
-           AND c.component_id = i.id AND c.from_balance
+           AND c.component_id = i.id AND c.from_balance IS NOT FALSE
          ORDER BY c.revision DESC LIMIT 1
       ) AS prior
      WHERE ((private.settlement_component_class(prior.type, prior.reporting_category) = 'payout_reversal') IS TRUE)
@@ -529,7 +529,7 @@ BEGIN
       SELECT listed.revision, listed.balance_revision, listed.amount, listed.fee, listed.net,
              listed.currency, listed.balance_type,
              (v_debit_ids ->> i.id = 'debit') IS TRUE AS declared_debit,
-             (v_debit_ids ->> i.id = 'return') IS TRUE AS declared_return,
+             (v_debit_ids ->> i.id IN ('return', 'pending')) IS TRUE AS declared_return,
              listed.transfer OR (v_debit_ids ->> i.id = 'debit') IS TRUE AS transfer
     ) AS c;
   v_shared := v_listed.another_debit OR EXISTS (
@@ -610,7 +610,7 @@ AS $$
            AND m.payout_id = p_payout_id
            AND m.snapshot_revision = n.revision
            AND ((m.declared_debit IS TRUE) <> ((p_debit_ids ->> m.component_id = 'debit') IS TRUE)
-           OR (m.declared_return IS TRUE) <> ((p_debit_ids ->> m.component_id = 'return') IS TRUE)
+           OR (m.declared_return IS TRUE) <> ((p_debit_ids ->> m.component_id IN ('return', 'pending')) IS TRUE)
            OR CASE WHEN EXISTS (
              SELECT 1 FROM private.settlement_components AS c
               WHERE c.settlement_account_id = m.settlement_account_id
@@ -925,6 +925,10 @@ BEGIN
              (m.declared_return IS TRUE OR
                private.settlement_component_class(b.type, b.reporting_category)
                  IS NOT DISTINCT FROM 'payout_reversal') AS declared_return,
+             (b.revision IS NOT NULL AND
+               (c.amount, c.fee, c.net, c.currency, c.balance_type, c.fee_parts)
+               IS DISTINCT FROM
+               (b.amount, b.fee, b.net, b.currency, b.balance_type, b.fee_parts)) AS money_differs,
              -- Only the independent revision pinned by this snapshot may
              -- expand the same Charge. Never replace a listed PaymentIntent.
              COALESCE(c.payment_intent_id, CASE
@@ -972,13 +976,14 @@ BEGIN
              private.settlement_component_class(d.type, d.reporting_category) AS class
         FROM (SELECT DISTINCT l.type, l.reporting_category FROM listed AS l) AS d
     ), member AS MATERIALIZED (
-      SELECT l.*, x.conflict AS return_conflict,
+      SELECT l.*, x.conflict AS evidence_conflict,
              CASE WHEN NOT x.conflict THEN k.class END AS class
         FROM listed AS l
         JOIN kind AS k ON k.type = l.type AND k.reporting_category = l.reporting_category
         CROSS JOIN LATERAL (
           -- When both reads agree, the member itself is the only pinned return.
           SELECT CASE WHEN k.class = 'payout_reversal' THEN l.fee <> 0
+                      WHEN k.class = 'charge' AND l.money_differs THEN TRUE
                       ELSE l.declared_return END AS conflict
         ) AS x
     ), charge_sources AS (
@@ -1008,7 +1013,7 @@ BEGIN
              m.class IN ('charge', 'charge_failure', 'refund', 'refund_failure', 'dispute',
                'dispute_reversal') AS of_a_gift,
              CASE
-               WHEN m.return_conflict THEN 'identity_differs'
+               WHEN m.evidence_conflict THEN 'identity_differs'
                WHEN m.class = 'charge_failure' THEN 'payment_failed'
                WHEN (m.class IN ('charge', 'refund', 'refund_failure', 'dispute',
                  'dispute_reversal')) IS NOT TRUE THEN NULL
@@ -1049,7 +1054,7 @@ BEGIN
                WHERE c.reporting_category = 'charge'
             ), evidence AS MATERIALIZED (
               SELECT r.component_id, k.payment_intent_id, k.source_id, k.source_kind, k.type, k.category,
-                     pg_catalog.count(*) OVER (PARTITION BY r.component_id) AS claims
+                     pg_catalog.count(*) OVER (PARTITION BY r.component_id) = 1 AS single_claim
                 FROM related AS r
                 CROSS JOIN LATERAL (
                   -- Compare each reader's surviving observations. An obsolete balance
@@ -1110,6 +1115,16 @@ BEGIN
                             (v.source_kind IS NOT NULL) DESC, v.independent DESC, v.revision DESC
                 ) AS k
                WHERE NOT (v_debit_ids ? r.component_id)
+              UNION ALL
+              -- A disputed return is not a declared transfer. A possible
+              -- failure can withhold its charge but cannot prove a paid retry.
+              SELECT DISTINCT r.component_id, f.payment_intent_id, f.source_id, f.source_kind,
+                     f.type, f.reporting_category, FALSE AS single_claim
+                FROM related AS r
+                JOIN private.settlement_components AS f
+                  ON f.settlement_account_id = p_account_id AND f.component_id = r.component_id
+               WHERE v_debit_ids ->> r.component_id = 'pending'
+                 AND f.from_balance IS NOT FALSE AND f.reporting_category = 'charge_failure'
             )
             SELECT CASE
                      WHEN pg_catalog.bool_or(o.includes_member) IS NOT TRUE THEN 'identity_differs'
@@ -1123,7 +1138,7 @@ BEGIN
                    END
               FROM (
                 SELECT k.source_id IS NOT DISTINCT FROM m.source_id AS is_its_own,
-                             pg_catalog.bool_or(k.component_id = m.component_id AND k.claims = 1
+                       pg_catalog.bool_or(k.component_id = m.component_id AND k.single_claim
                          AND k.payment_intent_id = m.payment_intent_id
                          AND k.type = m.type AND k.category = m.reporting_category
                          AND (k.source_id <> m.source_id OR k.source_kind <> m.source_kind)
@@ -1133,7 +1148,7 @@ BEGIN
                        -- A disputed reversal withholds every candidate Charge,
                        -- but cannot clear any of them to justify a paid retry.
                        pg_catalog.count(*) FILTER (WHERE k.category = 'charge_failure'
-                         AND k.claims = 1 AND k.source_id IS NOT NULL
+                         AND k.single_claim AND k.source_id IS NOT NULL
                          AND (k.source_kind IS NULL OR k.source_kind = 'charge')
                          AND private.settlement_component_class(k.type, k.category) = 'charge_failure')
                          AS confirmed_failures,
@@ -1297,7 +1312,7 @@ BEGIN
              GROUP BY l.reason
           ) AS u),
       'transaction_fees_minor',
-        (SELECT COALESCE(pg_catalog.sum(l.fee), 0) FROM linked AS l WHERE l.counted AND NOT l.return_conflict),
+        (SELECT COALESCE(pg_catalog.sum(l.fee), 0) FROM linked AS l WHERE l.counted AND NOT l.evidence_conflict),
       'own_fees_minor',
         (SELECT COALESCE(-pg_catalog.sum(l.amount), 0) FROM linked AS l
           WHERE l.counted AND l.class IN ('provider_fee', 'tax')),
@@ -1309,7 +1324,7 @@ BEGIN
             -- A contradictory return has no proved fee. Show its net once
             -- here and keep the provider's gross, fee and net on the raw row.
             SELECT l.class, pg_catalog.count(*) AS count,
-                   pg_catalog.sum(CASE WHEN l.return_conflict THEN l.net ELSE l.amount END) AS amount
+                   pg_catalog.sum(CASE WHEN l.evidence_conflict THEN l.net ELSE l.amount END) AS amount
               FROM linked AS l
              WHERE l.counted AND l.of_a_gift IS NOT TRUE
                AND (l.class IN ('provider_fee', 'tax')) IS NOT TRUE

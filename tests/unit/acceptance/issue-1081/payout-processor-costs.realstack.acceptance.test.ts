@@ -950,6 +950,150 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
+    it.each(["failure", "return"])(
+      "withholds a failed gift while a disputed reversal ends with the %s",
+      async (last) => {
+        const charge = await chargedReturn();
+        const paid = payout({ amount: 941 });
+
+        const failure = component({
+          amount: -1000,
+          fee: 0,
+          type: "payment_failure_refund",
+          reporting_category: "charge_failure",
+          source_id: charge.source_id,
+          payment_intent: charge.payment_intent,
+        });
+
+        const movement = { ...payoutReturn("po_elsewhere"), id: failure.id };
+        const provider = providerOf({ paid, members: [charge] });
+
+        const failedGift = async () => {
+          await expect(detail(paid.id)).resolves.toMatchObject({
+            composition: {
+              funds: [],
+              transactions: [{ transaction_id: charge.id, parts: [] }],
+            },
+          });
+        };
+
+        await keep({
+          ...provider,
+          components: [...provider.components, failure],
+        });
+        await failedGift();
+
+        const id = await accountId(db, A.account);
+        const initial = await start(db, id);
+
+        const pages =
+          last === "failure"
+            ? [movement, debitOf(paid), failure]
+            : [failure, debitOf(paid), movement];
+
+        let answer = initial;
+
+        for (const [index, item] of pages.entries()) {
+          answer = await record(
+            db,
+            id,
+            initial.ticket,
+            listed(A.account, nextOf(answer), [item], index < pages.length - 1),
+          );
+        }
+
+        await finishHistoricalPass(id, initial.ticket, answer, provider);
+        await failedGift();
+        await keep(provider);
+        await failedGift();
+
+        await keep({
+          ...provider,
+          components: [...provider.components, movement],
+        });
+        await expectReleased(paid.id, charge.id);
+      },
+    );
+
+    it("holds a listed gift and fee when a historical read agrees only on the net", async () => {
+      const { charge, id, paid, provider } = await conflictingHistory("return");
+      const retry = await start(db, id);
+
+      const corrected = {
+        ...charge,
+        amount: 941,
+        fee: 0,
+        fee_parts: [],
+      };
+
+      expect(retry.next).toHaveProperty("return_id", charge.id);
+
+      const answer = await record(db, id, retry.ticket, {
+        ...listed(A.account, nextOf(retry), []),
+        return_check: { item: corrected, request_id: "req_revised" },
+      });
+
+      await finishHistoricalPass(id, retry.ticket, answer, provider);
+      await expect(detail(paid.id)).resolves.toMatchObject({
+        cost_evidence: { total_minor: null, differs: 1 },
+        composition: {
+          funds: [],
+          transaction_fees_minor: 0,
+          transactions: [{ reason: "identity_differs", parts: [] }],
+        },
+      });
+    });
+
+    it("keeps the return conflict across rollout while a balance pass is open", async () => {
+      const created = nowSeconds() - 4 * DAY;
+      const charge = { ...(await chargedReturn()), created };
+      const paid = payout({ amount: 941, created });
+      const provider = providerOf({ paid, members: [charge] });
+      const id = await accountId(db, A.account);
+      const initial = await start(db, id);
+
+      await db.query(
+        `WITH prior AS (
+           UPDATE private.settlement_accounts
+              SET pass_pages = 1, pass_cursor = $3, pass_cursor_created = to_timestamp($4)
+            WHERE tenant_id = $1 AND provider_account_id = $2
+            RETURNING tenant_id, id
+         )
+         INSERT INTO private.settlement_components
+           (tenant_id, settlement_account_id, component_id, revision, amount, fee, net, currency,
+            balance_type, type, reporting_category, first_status, provider_created_at, available_on,
+            source_id, source_kind, fee_parts, evidence_sha256, recorded_at)
+         SELECT tenant_id, id, $3, 1, 941, 0, 941, 'usd', 'payments', 'payout_failure',
+                 'payout_reversal', 'pending', to_timestamp($4), now(), 'po_earlier',
+                 'payout', '[]', $5, now() FROM prior`,
+        [A.tenant, A.account, charge.id, created, "a".repeat(64)],
+      );
+
+      const middle = await record(
+        db,
+        id,
+        initial.ticket,
+        listed(
+          A.account,
+          { ...nextOf(initial), starting_after: charge.id },
+          [debitOf(paid)],
+          true,
+        ),
+      );
+
+      const page = await record(
+        db,
+        id,
+        initial.ticket,
+        listed(A.account, nextOf(middle), [charge]),
+      );
+
+      await finishHistoricalPass(id, initial.ticket, page, provider);
+      await expectHeld(paid.id, charge.id);
+      const retry = await start(db, id);
+      expect(retry.next).toHaveProperty("return_id", charge.id);
+    });
+
     it("gives another old return a turn after an unanswered lookup", async () => {
       const id = await accountId(db, A.account);
       const initial = await start(db, id);
