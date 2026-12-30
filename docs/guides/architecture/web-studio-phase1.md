@@ -1,6 +1,6 @@
 # Web Studio Phase 1 — architecture handoff
 
-**Superseded for “current system” truth by:** [`web-studio-living-spec.md`](./web-studio-living-spec.md) (this file remains as Phase 1 history).
+> **Historical snapshot · 28 December 2026.** This records Phase 1. For the current editor, publishing and public reads, see the [CMS runtime guide](./cms-runtime.md).
 
 ## Goal
 
@@ -20,17 +20,10 @@ This document now also acts as the handoff baseline for **Phase 2**, where the s
 
 ## Kill switch (rollback)
 
-Set `CMS_WEB_STUDIO_NATIVE_PAGES=false` (or `0`) in the environment, then:
-
-```bash
-NODE_ENV=test bun run cms:importmap
-```
-
-Redeploy. `Pages` falls back to **stock** Payload list/edit; `admin.preview` remains for Preview button support.
+Removed on 28 December 2026 (#1422): Pages has one list and one editor, and no setting brings back Payload's own.
 
 ## Key files
 
-- Feature flag: `apps/admin/src/cms-ui/web-studio/feature-flags.ts`
 - Collection wiring: `apps/admin/src/cms/collections/pages.ts`
 - Native list: `apps/admin/src/cms-ui/web-studio/pages/list/PagesNativeListView.tsx`
 - Native edit: `apps/admin/src/cms-ui/web-studio/pages/document/PagesNativeEditView.tsx`

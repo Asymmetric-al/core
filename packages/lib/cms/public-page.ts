@@ -1,7 +1,3 @@
-/**
- * JSON shape for `page` in public CMS read APIs (`/api/cms/public/pages/*`, etc.).
- * Keep additive fields backward compatible for donor consumers.
- */
 export type PublicCmsPage = {
   id: string;
   title: string;
@@ -24,55 +20,6 @@ export type PublicCmsField =
   | undefined
   | readonly PublicCmsField[]
   | { readonly [key: string]: PublicCmsField };
-
-export type PublicCmsPageDescriptor =
-  | {
-      kind: "page";
-      slugSegments?: readonly string[];
-    }
-  | {
-      kind: "missionary-giving-page";
-      missionaryId: string;
-    }
-  | {
-      kind: "project-page";
-      slug: string;
-    };
-
-export type PublicCmsTenantSummary = {
-  slug: string | null;
-};
-
-export type PublicCmsPublishedPagePayload = {
-  page: PublicCmsPage;
-  tenant: PublicCmsTenantSummary;
-};
-
-export type PublicCmsPageReadResult =
-  | (PublicCmsPublishedPagePayload & {
-      status: "found";
-      statusCode: 200;
-    })
-  | {
-      status: "bad-request";
-      statusCode: 400;
-      error: string;
-    }
-  | {
-      status: "not-found" | "tenant-not-found";
-      statusCode: 404;
-      error: string;
-    }
-  | {
-      status: "unavailable";
-      statusCode: number;
-      error: string;
-    };
-
-export type PublicCmsReadCachePolicy = {
-  revalidate: 60;
-  tags: string[];
-};
 
 const SEGMENTS_THE_LINK_PARSERS_NEVER_READ_AS_PAGES = [
   "care",
@@ -122,8 +69,6 @@ const PUBLIC_SITE_SCREENS: ReadonlySet<string> = new Set([
   "/terms",
 ]);
 
-const PUBLIC_CMS_REVALIDATE_SECONDS = 60;
-
 const SAFE_PUBLIC_CMS_HREF_PROTOCOLS = new Set([
   "http:",
   "https:",
@@ -159,21 +104,6 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
-function encodePathSegments(path: string) {
-  return path
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-}
-
-function normalizePublicCmsHost(host: string | null | undefined) {
-  if (!host) {
-    return null;
-  }
-
-  return host.replace(/:\d+$/, "").toLowerCase();
-}
-
 export function normalizePublicCmsLookupValue(value = "") {
   try {
     return decodeURIComponent(value).trim();
@@ -190,31 +120,6 @@ export function normalizePublicCmsPageSlug(segments: readonly string[] = []) {
   });
 
   return normalizedSegments.join("/") || "home";
-}
-
-function descriptorCacheToken(descriptor: PublicCmsPageDescriptor) {
-  switch (descriptor.kind) {
-    case "page": {
-      return encodeURIComponent(
-        normalizePublicCmsPageSlug(descriptor.slugSegments),
-      );
-    }
-
-    case "missionary-giving-page": {
-      return encodeURIComponent(
-        normalizePublicCmsLookupValue(descriptor.missionaryId),
-      );
-    }
-
-    case "project-page": {
-      return encodeURIComponent(normalizePublicCmsLookupValue(descriptor.slug));
-    }
-
-    default: {
-      const exhaustive: never = descriptor;
-      throw new Error(`Unhandled public CMS descriptor: ${String(exhaustive)}`);
-    }
-  }
 }
 
 function readPublicPageSlug(slug: string) {
@@ -244,54 +149,6 @@ export function isReservedPublicPageSlug(slug: string): boolean {
 
 export function isPublicSiteScreen(address: string): boolean {
   return PUBLIC_SITE_SCREENS.has(address);
-}
-
-export function buildPublicCmsReadPath(descriptor: PublicCmsPageDescriptor) {
-  switch (descriptor.kind) {
-    case "page": {
-      const slug = normalizePublicCmsPageSlug(descriptor.slugSegments);
-
-      return `/api/cms/public/pages/${encodePathSegments(slug)}`;
-    }
-
-    case "missionary-giving-page": {
-      return `/api/cms/public/missionary-pages/${encodeURIComponent(
-        normalizePublicCmsLookupValue(descriptor.missionaryId),
-      )}`;
-    }
-
-    case "project-page": {
-      return `/api/cms/public/project-pages/${encodeURIComponent(
-        normalizePublicCmsLookupValue(descriptor.slug),
-      )}`;
-    }
-
-    default: {
-      const exhaustive: never = descriptor;
-      throw new Error(`Unhandled public CMS descriptor: ${String(exhaustive)}`);
-    }
-  }
-}
-
-export function buildPublicCmsReadCachePolicy(
-  descriptor: PublicCmsPageDescriptor,
-  tenantHost?: string | null,
-): PublicCmsReadCachePolicy {
-  const tags = ["public-cms"];
-  const host = normalizePublicCmsHost(tenantHost);
-
-  if (host) {
-    tags.push(`public-cms:host:${host}`);
-  }
-
-  tags.push(
-    `public-cms:${descriptor.kind}:${descriptorCacheToken(descriptor)}`,
-  );
-
-  return {
-    revalidate: PUBLIC_CMS_REVALIDATE_SECONDS,
-    tags,
-  };
 }
 
 export function sanitizePublicCmsHref(value: PublicCmsField) {

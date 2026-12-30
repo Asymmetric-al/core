@@ -208,15 +208,24 @@ describe("FR-106: what each runner starts receives the values the runner names, 
   });
 
   it("the strict local CMS run: the three apps' addresses, the missionary app's for the bodyless-delete case, and never a hosted database or stack key", () => {
-    const received = startedWith(strictLocalE2eEnv(shell));
+    const received = startedWith(
+      strictLocalE2eEnv({
+        ...shell,
+        PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:3901",
+        PLAYWRIGHT_BASE_URL: "http://localhost:3902",
+        PLAYWRIGHT_MISSIONARY_BASE_URL: "http://localhost:3903",
+      }),
+    );
+
+    expect(received).not.toHaveProperty("CMS_BASE_URL");
 
     expect(plantedNames(received)).toEqual([]);
     expect(received).toMatchObject({
       CMS_LOCAL_STRICT: "1",
       E2E_AUTH_BYPASS: "false",
-      CMS_BASE_URL: "http://localhost:3030",
-      PLAYWRIGHT_BASE_URL: "http://localhost:3005",
-      PLAYWRIGHT_MISSIONARY_BASE_URL: "http://localhost:4000",
+      PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:3901",
+      PLAYWRIGHT_BASE_URL: "http://localhost:3902",
+      PLAYWRIGHT_MISSIONARY_BASE_URL: "http://localhost:3903",
     });
     expect(
       startedWith(

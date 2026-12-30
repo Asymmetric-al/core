@@ -461,7 +461,7 @@ const routeClients = {
 const publicContract = {
   patterns: [
     banned(
-      "The public-content contract package must not import Payload; the single Payload-touching reader implementation is co-located in apps/admin (ADR-0027).",
+      "The public-content contract package must not import Payload. Read published content from Core releases (ADR-0229).",
       "payload",
       "payload/*",
       "@payloadcms/*",

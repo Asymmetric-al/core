@@ -937,6 +937,18 @@ export async function expectStalePublish(
   expect(storedState(site)).toEqual(before);
 }
 
+async function expectOnlyHarborLightOffered(page: Page, site: Site) {
+  await expect(page).toHaveURL(/\/web-studio\/organization\?next=/);
+
+  const options = page.getByRole("main").getByRole("button", {
+    name: /^Open /,
+  });
+
+  await expect(options).toHaveCount(1);
+  await expect(options).toHaveAccessibleName("Open Harbor Light Mission");
+  await expect(page.getByText(site.marker)).toHaveCount(0);
+}
+
 export async function revokeForSave(page: Page, site: Site) {
   await expect(
     page.getByRole("button", { name: "Publish", exact: true }),
@@ -1024,18 +1036,18 @@ export async function revokeForSave(page: Page, site: Site) {
     );
     await refusal(readRefused, site, 403);
 
-    await page.goto(
-      `${adminBaseURL}/web-studio/collections/pages/${site.pageId}`,
-    );
-    await expect(page).toHaveURL(/\/web-studio\/organization\?next=/);
+    const reopened = await page.context().newPage();
 
-    const options = page.getByRole("main").getByRole("button", {
-      name: /^Open /,
-    });
+    try {
+      await reopened.goto(
+        `${adminBaseURL}/web-studio/collections/pages/${site.pageId}`,
+      );
+      await expectOnlyHarborLightOffered(reopened, site);
+    } finally {
+      await reopened.close();
+    }
 
-    await expect(options).toHaveCount(1);
-    await expect(options).toHaveAccessibleName("Open Harbor Light Mission");
-    await expect(page.getByText(site.marker)).toHaveCount(0);
+    await expectOnlyHarborLightOffered(page, site);
 
     expect(storedState(site)).toEqual(before);
   } finally {

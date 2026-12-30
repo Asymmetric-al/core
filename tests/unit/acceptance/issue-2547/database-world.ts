@@ -146,7 +146,20 @@ export function databaseWorld(db: pg.Client, A: string, B: string) {
           continue;
         }
 
+        if (filter === "not.is.null") {
+          where.push(`${pg.escapeIdentifier(column)} is not null`);
+          continue;
+        }
+
         const [operator, ...rest] = filter.split(".");
+
+        if (operator === "in") {
+          values.push(rest.join(".").slice(1, -1));
+          where.push(
+            `${pg.escapeIdentifier(column)} = any(string_to_array($${values.length}, ','))`,
+          );
+          continue;
+        }
 
         const sign = new Map([
           ["eq", "="],
@@ -187,11 +200,16 @@ export function databaseWorld(db: pg.Client, A: string, B: string) {
         [requestId, secondsAgo],
       );
     },
-    setRequest: async (requestId, { status, dispatch_attempts }) => {
+    setRequest: async (
+      requestId,
+      { status, dispatch_attempts, lease_expires_at: lease },
+    ) => {
       await db.query(
         `update ${LEDGER} set status = coalesce($2, status),
-                dispatch_attempts = coalesce($3, dispatch_attempts) where id = $1`,
-        [requestId, status ?? null, dispatch_attempts ?? null],
+                dispatch_attempts = coalesce($3, dispatch_attempts),
+                lease_expires_at = case when $4 then null else lease_expires_at end
+          where id = $1`,
+        [requestId, status ?? null, dispatch_attempts ?? null, lease === null],
       );
     },
     expireLeases: async () => {
