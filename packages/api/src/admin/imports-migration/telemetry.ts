@@ -169,6 +169,7 @@ const jobSchema = z.strictObject({
       "import_legal_hold",
       "import_plan",
       "import_reversal",
+      "import_review",
       "switch",
     ]),
     id: identifierSchema,

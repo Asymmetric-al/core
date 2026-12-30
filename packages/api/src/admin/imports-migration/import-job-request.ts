@@ -14,7 +14,7 @@ interface Requested extends Saved {
 }
 
 export interface JobSubject {
-  readonly type: "import" | "import_file" | "import_plan";
+  readonly type: "import" | "import_file" | "import_plan" | "import_review";
   readonly id: string;
   readonly planRevision: number;
   readonly personId: string;

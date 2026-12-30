@@ -107,14 +107,19 @@ function chunkRequest({
   chunk,
   personId,
   resumeId,
+  subject: requestedSubject,
 }: ImportChunk & {
   readonly personId: Identifier;
   readonly resumeId?: Identifier;
+  readonly subject?: {
+    readonly type: "import_review";
+    readonly id: Identifier;
+  };
 }): ChunkRequest {
   const { subject, context } = jobPayload({
     workflowName: "workflows/chunk.requested",
     tenantId,
-    subject: { type: "import", id: importId },
+    subject: requestedSubject ?? { type: "import", id: importId },
     facts: { planRevision, chunk, actorId: personId },
   });
 
