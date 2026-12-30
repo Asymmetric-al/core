@@ -100,7 +100,7 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
   remappingScenarios(async () => await realWorld(db));
 
   it("opens both public commands to the server alone, and only with the import rights", async () => {
-    const file = "20270357366701_al2567_plan_edits.sql";
+    const file = "20270357366709_al2567_plan_edits.sql";
 
     const batch = (name: string) =>
       readFileSync(`supabase/migrations/${name}`, "utf-8")
@@ -319,7 +319,7 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
       await expect(
         db.query(
           readFileSync(
-            "supabase/migrations/rollback_20270357366701_al2567_plan_edits.sql",
+            "supabase/migrations/rollback_20270357366709_al2567_plan_edits.sql",
             "utf-8",
           )
             .replace(/^BEGIN;$/mu, "")
