@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { z } from "zod";
 
 import { waitForHydratedControl } from "./auth-mail";
+import { lateInPlace } from "./late-parts";
 import {
   databaseReads,
   rawGet,
@@ -162,7 +163,7 @@ export function documentMarkup(body: string) {
       .replace(timer, "");
   }
 
-  const markup = html
+  const markup = lateInPlace(html)
     .split(/(?=<div hidden id="S:[\da-f]+">|<title>|<script>\$R[BCS]|<\/body>)/)
     .sort();
 
