@@ -2,11 +2,6 @@
 
 import { SUPPORT_ASSIGNMENT_LABEL_LIMIT } from "@asym/api/field-accounts/answer";
 import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
-import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-} from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
@@ -25,7 +20,6 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject, SubmitEvent } from "react";
 
@@ -35,6 +29,7 @@ import {
   FIELD_ACCOUNTS_QUERY_KEY,
   createSupportAssignment,
 } from "./field-accounts-api";
+import { ProblemSummary } from "./problem-summary";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
@@ -113,58 +108,6 @@ function useCreate(onCreated: () => void) {
       await readAgain();
     },
   });
-}
-
-function ProblemSummary({
-  problems,
-  failure,
-  onChoose,
-  ref,
-}: {
-  problems: Problems;
-  failure: Error | null;
-  onChoose: (field: FieldName) => void;
-  ref: RefObject<HTMLDivElement | null>;
-}) {
-  const shown = FIELD_NAMES.filter((field) => problems[field] !== undefined);
-  const missing = shown.length > 0;
-
-  if (!missing && !failure) {
-    return null;
-  }
-
-  return (
-    <Alert ref={ref} tabIndex={-1} variant="destructive">
-      <AlertCircle aria-hidden="true" />
-      <AlertTitle>
-        {!missing && isUnknownOutcome(failure)
-          ? "It may have been created"
-          : "It wasn’t created"}
-      </AlertTitle>
-      <AlertDescription>
-        {missing ? (
-          <ul className="flex list-disc flex-col gap-1 pl-5">
-            {shown.map((field) => (
-              <li key={field}>
-                <a
-                  href={`#${field}`}
-                  className="underline underline-offset-4"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    onChoose(field);
-                  }}
-                >
-                  {problems[field]}
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p>{failure?.message}</p>
-        )}
-      </AlertDescription>
-    </Alert>
-  );
 }
 
 function LegalEntityField({
@@ -296,12 +239,6 @@ export function CreateSupportAssignmentForm({
     heading.current?.focus();
   }, []);
 
-  useEffect(() => {
-    if (create.error) {
-      summary.current?.focus();
-    }
-  }, [create.error]);
-
   const only = legalEntities.length === 1 ? legalEntities[0] : undefined;
   const entity = only ?? legalEntities.find(({ id }) => id === chosen);
 
@@ -368,8 +305,16 @@ export function CreateSupportAssignmentForm({
       </h3>
       <ProblemSummary
         ref={summary}
-        problems={problems}
+        problems={FIELD_NAMES.flatMap((field) => {
+          const text = problems[field];
+
+          return text === undefined ? [] : [{ field, text }];
+        })}
         failure={create.error}
+        titles={{
+          refused: "It wasn’t created",
+          unknown: "It may have been created",
+        }}
         onChoose={focusField}
       />
       {only ? null : (

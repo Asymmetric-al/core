@@ -14,8 +14,8 @@ const databaseError = z.object({
 export const refuse = (status: number, code: string, error: string) =>
   NextResponse.json({ code, error }, { status, headers: NO_STORE });
 
-export const notFound = () =>
-  refuse(404, "not_permitted_or_not_found", "Field Accounts weren’t found.");
+export const notFound = (error = "Field Accounts weren’t found.") =>
+  refuse(404, "not_permitted_or_not_found", error);
 
 export function failed(operation: string, cause: unknown, message: string) {
   const error = databaseError.safeParse(cause);
