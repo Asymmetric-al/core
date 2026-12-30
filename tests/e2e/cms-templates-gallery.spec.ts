@@ -116,13 +116,47 @@ test.describe("@cms Web Studio templates gallery (D-18: WP6 part 2b keys a Web S
       await page
         .getByRole("button", { name: /more options.*document/i })
         .click();
-      await page.getByRole("menuitem", { name: "Copy as page" }).click();
-      await expect(
-        page.getByRole("dialog", { name: "Copy as page" }),
-      ).toBeVisible();
+      const copy = page.getByRole("menuitem", { name: "Copy as page" });
+
+      await expect(copy).toBeVisible();
+
+      const indent = await copy.evaluate((item) => {
+        const label = document.createRange();
+        label.selectNodeContents(item);
+
+        return (
+          label.getBoundingClientRect().left -
+          item.getBoundingClientRect().left -
+          Number.parseFloat(getComputedStyle(item).paddingLeft)
+        );
+      });
+
+      expect(Math.abs(indent)).toBeLessThanOrEqual(1);
+      await copy.click();
+      const dialog = page.getByRole("dialog", { name: "Copy as page" });
+      await expect(dialog).toBeVisible();
       await expect(
         page.getByText("Empty rich text section", { exact: true }),
       ).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const address = "w".repeat(80);
+      await dialog.getByLabel("Web address").fill(address);
+      const preview = dialog.getByText(`/${address}`, { exact: true });
+      await expect(preview).toBeVisible();
+
+      const lines = await preview.evaluate((element) => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+
+        return text.getClientRects().length;
+      });
+
+      expect(lines).toBeGreaterThan(1);
+      expect(
+        await dialog.evaluate(
+          (element) => element.scrollWidth <= element.clientWidth + 1,
+        ),
+      ).toBe(true);
       await page.keyboard.press("Escape");
     } finally {
       await deleteDocument(page, adminBaseURL, "pages", id);

@@ -212,8 +212,12 @@ export function CopyDialog({
               onChange={(event) => setAddress(event.target.value)}
               aria-describedby="copy-path"
             />
-            <FieldDescription id="copy-path" className="break-all">
-              {slug ? `/${slug}` : "Choose a different address for this draft."}
+            <FieldDescription id="copy-path">
+              {slug ? (
+                <span className="wrap-anywhere">/{slug}</span>
+              ) : (
+                "Choose a different address for this draft."
+              )}
             </FieldDescription>
           </Field>
           {retry || error ? <p role="alert">{retry ?? error}</p> : null}
@@ -252,11 +256,13 @@ export function CopyMenuItem({
       type="button"
       variant="ghost"
       size="sm"
-      className="w-full justify-start"
+      className="w-full"
       disabled={modified}
       onClick={open}
     >
-      {article ? "Copy as article" : "Copy as page"}
+      <span className="me-auto">
+        {article ? "Copy as article" : "Copy as page"}
+      </span>
     </Button>
   );
 }
