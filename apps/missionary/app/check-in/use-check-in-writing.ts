@@ -11,12 +11,26 @@ import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import {
+  commandFor,
+  reconcileEdit,
+  reconcileReply,
+  recoverSave,
+} from "./check-in-reconciliation";
+
+import {
   CHECK_IN_KEY,
   checkInEntry,
   checkInRevision,
   saveCheckIn,
 } from "@/components/check-in-data";
 
+import type {
+  Attempt,
+  Problem,
+  ReadResult,
+  ReadVersion,
+  Writing,
+} from "./check-in-reconciliation";
 import type {
   CheckInAnswer,
   CheckInDraft,
@@ -38,36 +52,10 @@ const KEEP_OPEN = "Keep this tab open. We couldn’t confirm the save.";
 const RETRY_CLEAR =
   "We couldn’t confirm deletion. Keep this tab open. We’ll try again.";
 
-interface Receipt {
-  readonly revision: string;
-  readonly operationId: string;
-  readonly canConfirm: () => boolean;
-  readonly cleared: boolean;
-}
-
-type Problem =
-  | { readonly kind: "conflict"; readonly receipt?: Receipt }
-  | { readonly kind: "refused"; readonly reason: string }
-  | { readonly kind: "not_offered" }
-  | { readonly kind: "unreachable" };
-
 const SESSION_ENDED: Problem = {
   kind: "refused",
   reason: "Your session ended. Check your changes and try again.",
 };
-
-interface Writing {
-  readonly text: string;
-  readonly base: { revision: string } | { reservationId: string } | Receipt;
-  readonly startedAtRead: ReturnType<typeof readVersion>;
-  readonly operationId: string;
-  readonly sessionEnded: () => boolean;
-  readonly runSave: ReturnType<typeof sharePendingSave>;
-  readonly unansweredIds: readonly string[];
-  readonly problem: Problem | null;
-}
-
-type Attempt = "saved" | "again" | "stop";
 
 export type CheckInStatus =
   | { readonly kind: "nothing_saved" | "saving" }
@@ -80,7 +68,7 @@ export type CheckInStatus =
 
 const writingResource = createDraftResource<Writing>("missionary-check-in");
 const submittedBases = new WeakMap<Writing["base"], string>();
-const reads = new WeakMap<CheckInAnswer, { readonly count: number }>();
+const reads = new WeakMap<CheckInAnswer, ReadVersion>();
 
 function readVersion(query: QueryState<CheckInAnswer> | undefined) {
   if (!query?.data) {
@@ -129,7 +117,7 @@ function compareRead(
   latest: QueryState<CheckInAnswer>,
   expected: string | null,
   answer: CheckInSaved | { revision: string },
-): "compatible" | "unavailable" | "withdrawn" | "competing" {
+): ReadResult {
   if (
     latest.data === before?.data &&
     latest.error === before?.error &&
@@ -161,16 +149,9 @@ function compareRead(
     : "competing";
 }
 
-function baseFor(saved: CheckInSaved | null): Writing["base"] {
-  const revision = checkInRevision(saved);
-
+function baseFor(revision: string | null): Writing["base"] {
   return revision ? { revision } : { reservationId: crypto.randomUUID() };
 }
-
-const commandFor = ({ text, base, operationId }: Writing): CheckInSave =>
-  "revision" in base
-    ? { text, expectedRevision: base.revision, operationId }
-    : { text: "", expectedRevision: null, operationId: base.reservationId };
 
 let openPages = 0;
 
@@ -199,10 +180,52 @@ function afterSave(value: Writing, base: Writing["base"]): Writing {
   };
 }
 
-export function useCheckInDraft() {
+function useRetainedWriting() {
   const retained = useRetainedDraft(writingResource);
 
   return { ...retained, value: retained.dirty ? retained.value : null };
+}
+
+export function useCheckInDraft() {
+  const client = useQueryClient();
+  const retained = useRetainedWriting();
+  const { read, readDirty, discard } = retained;
+
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        if (
+          event.type !== "updated" ||
+          event.action.type !== "success" ||
+          event.action.manual ||
+          readDirty()
+        ) {
+          return;
+        }
+
+        const previous = read();
+
+        if (!previous || !("revision" in previous.base)) {
+          return;
+        }
+
+        const current = client.getQueryState<CheckInAnswer>(CHECK_IN_KEY);
+
+        if (
+          current === event.query.state &&
+          current.status === "success" &&
+          current.fetchStatus === "idle" &&
+          current.data === event.action.data &&
+          current.data?.state === "offered" &&
+          checkInRevision(current.data) === null
+        ) {
+          discard();
+        }
+      }),
+    [client, discard, read, readDirty],
+  );
+
+  return retained;
 }
 
 const offered = ({
@@ -215,10 +238,6 @@ const offered = ({
   draft,
   blankRevision,
 });
-
-const endsProblem = (next: string, problem: Problem | null) =>
-  problem?.kind === "refused" ||
-  (problem?.kind === "not_offered" && next === "");
 
 function reasonFor(problem: Problem): string {
   if (problem.kind === "conflict") {
@@ -255,7 +274,7 @@ export function useCheckInWriting(
 ) {
   const client = useQueryClient();
   const refreshing = useIsFetching({ queryKey: CHECK_IN_KEY }) > 0;
-  const retained = useCheckInDraft();
+  const retained = useRetainedWriting();
   const composing = useRef(false);
 
   const draft = saved?.draft;
@@ -351,45 +370,27 @@ export function useCheckInWriting(
         ? afterSave(pending, receipt)
         : pending;
 
-    const standing = now?.problem ?? null;
-    const base = now?.base ?? baseFor(saved);
+    const base = now?.base ?? baseFor(checkInRevision(saved));
 
-    if (
-      next === "" &&
-      standing?.kind !== "conflict" &&
-      ("reservationId" in base ||
-        (base.revision === saved?.blankRevision &&
-          !submittedBases.has(base) &&
-          standing === null))
-    ) {
-      if (now && "reservationId" in base && submittedBases.has(base)) {
-        retained.update({ ...now, text: "", problem: null }, { dirty: false });
-      } else {
-        retained.discard();
-      }
-    } else if (
-      next === "" &&
-      now &&
-      "cleared" in base &&
-      base.cleared &&
-      !submittedBases.has(base) &&
-      standing === null
-    ) {
-      retained.update({
-        ...now,
-        text: "",
-        problem: { kind: "conflict", receipt: base },
-      });
+    const edit = reconcileEdit(
+      now,
+      next,
+      base,
+      submittedBases.has(base),
+      saved?.blankRevision,
+    );
+
+    if (edit.kind === "discard") {
+      retained.discard();
+    } else if (edit.kind === "retain") {
+      retained.update(edit.value, { dirty: edit.dirty });
     } else {
       retained.update({
-        text: next,
-        base,
+        ...edit.value,
         startedAtRead: now ? now.startedAtRead : currentRead(),
         operationId: crypto.randomUUID(),
         sessionEnded: watchWaitingChange(),
         runSave: now?.runSave ?? sharePendingSave(),
-        unansweredIds: next === "" ? [] : (now?.unansweredIds ?? []),
-        problem: endsProblem(next, standing) ? null : standing,
       });
     }
 
@@ -576,7 +577,7 @@ export function useCheckInWriting(
 
     const verify =
       readResult === "competing" ||
-      (refreshDraft && query && query.fetchStatus !== "idle");
+      (refreshDraft && query !== undefined && query.fetchStatus !== "idle");
 
     if (verify) {
       await client.cancelQueries({ queryKey: CHECK_IN_KEY });
@@ -615,39 +616,26 @@ export function useCheckInWriting(
       return "stop";
     }
 
-    const alreadyBlank = cleared && pending?.text === "";
+    const revision = outcome.kind === "saved" ? checkInRevision(outcome) : null;
 
-    const queued =
-      outcome.kind === "saved" &&
-      pending?.operationId !== command.operationId &&
-      !alreadyBlank;
-
-    const needsRead = readResult === "unavailable" || verify;
-
-    const revision =
-      outcome.kind === "saved" && needsRead && readResult !== "withdrawn"
-        ? checkInRevision(outcome)
-        : null;
-
-    const acknowledgement = revision
-      ? { revision, operationId: command.operationId, canConfirm, cleared }
-      : undefined;
+    const reply = reconcileReply(
+      pending,
+      revision
+        ? { revision, operationId: command.operationId, canConfirm, cleared }
+        : undefined,
+      readResult,
+      verify,
+    );
 
     if (cleared && readResult !== "withdrawn") {
       afterClear(outcome.blankRevision, canConfirm).catch(() => undefined);
     }
 
-    if (
-      (readResult === "withdrawn" && !(queued && pending?.text === "")) ||
-      (needsRead && !queued)
-    ) {
+    if (reply.kind === "conflict") {
       retained.finishSave(sent, false);
 
       if (pending) {
-        retained.update({
-          ...pending,
-          problem: { kind: "conflict", receipt: acknowledgement },
-        });
+        retained.update({ ...pending, problem: reply.problem });
       }
 
       return "stop";
@@ -655,10 +643,7 @@ export function useCheckInWriting(
 
     if (
       refreshDraft &&
-      !needsRead &&
-      (outcome.kind === "conflict" ||
-        !outcome.draft ||
-        retained.read()?.operationId === command.operationId) &&
+      reply.updateCache &&
       query?.fetchStatus === "idle" &&
       query.status !== "pending"
     ) {
@@ -682,11 +667,13 @@ export function useCheckInWriting(
 
     if (outcome.kind === "saved") {
       const current = retained.finishSave(sent, true, (value) =>
-        afterSave(value, acknowledgement ?? baseFor(outcome)),
+        afterSave(value, reply.receipt ?? baseFor(revision)),
       );
 
-      if (!current && alreadyBlank) {
-        retained.update(afterSave(pending, baseFor(outcome)), { dirty: false });
+      if (!current && reply.completedClear) {
+        retained.update(afterSave(reply.completedClear, baseFor(revision)), {
+          dirty: false,
+        });
       }
 
       if (current) {
@@ -712,73 +699,45 @@ export function useCheckInWriting(
       return "stop";
     }
 
-    if (
-      outcome.kind === "not_offered" &&
-      command.text === "" &&
-      now.text === ""
-    ) {
+    const recovery = recoverSave(
+      now,
+      command,
+      outcome.kind === "conflict"
+        ? { ...outcome, revision: checkInRevision(outcome) }
+        : outcome,
+      fits(now.text),
+    );
+
+    if (recovery.kind === "discard") {
       retained.discard();
 
       return "stop";
     }
 
-    if (
-      outcome.kind === "not_offered" &&
-      command.text !== "" &&
-      now.text === ""
-    ) {
+    if (recovery.kind === "stop") {
+      return "stop";
+    }
+
+    if (recovery.kind === "retry") {
       return await attempt(automatic);
     }
 
-    if (outcome.kind === "ready") {
-      if (
-        !("reservationId" in now.base) ||
-        now.base.reservationId !== command.operationId ||
-        now.text === "" ||
-        !fits(now.text)
-      ) {
-        return "stop";
-      }
-
+    if (recovery.kind === "rebase") {
       retained.update({
         ...now,
-        base: { revision: outcome.revision },
+        base: baseFor(recovery.revision),
+        unansweredIds: recovery.unansweredIds,
         problem: null,
       });
 
-      return await attempt(automatic);
+      return recovery.retry ? await attempt(automatic) : "stop";
     }
 
-    if (
-      outcome.kind === "conflict" &&
-      now.text !== "" &&
-      outcome.operationId !== null &&
-      outcome.operationId !== command.operationId &&
-      now.unansweredIds.includes(outcome.operationId)
-    ) {
-      retained.update({
-        ...now,
-        base: baseFor(outcome),
-        unansweredIds: [],
-        problem: null,
-      });
-
-      return fits(now.text) ? await attempt(automatic) : "stop";
-    }
-
-    const next: Problem =
-      outcome.kind === "conflict" ? { kind: "conflict" } : outcome;
-
+    const next = recovery.problem;
     retained.update({
       ...now,
       sessionEnded: watchWaitingChange(),
-      unansweredIds:
-        outcome.kind === "unreachable" &&
-        command.expectedRevision !== null &&
-        (now.text !== "" || command.text === "") &&
-        !now.unansweredIds.includes(command.operationId)
-          ? [...now.unansweredIds, command.operationId]
-          : now.unansweredIds,
+      unansweredIds: recovery.unansweredIds,
       problem: next,
     });
 
@@ -983,7 +942,7 @@ export function useCheckInWriting(
 
       retained.update({
         ...now,
-        base: baseFor(saved),
+        base: baseFor(checkInRevision(saved)),
         startedAtRead: currentRead(),
         operationId: crypto.randomUUID(),
         sessionEnded: watchWaitingChange(),

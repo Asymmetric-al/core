@@ -3,6 +3,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { CHECK_IN_KEY } from "../../../../apps/missionary/components/check-in-data";
 import { sessionEndsAndThePersonReturns } from "../../helpers/session-return";
 import {
   FIELD,
@@ -226,6 +227,89 @@ describe("AL-2141: overlapping check-in reads and save replies", () => {
 
     fireEvent(window, new Event("visibilitychange"));
   }
+
+  async function eraseReplacementBeforeClearReply() {
+    server.stored = written("Deleted", 1);
+    const view = await openPage();
+    const releaseClear = delayAnswer();
+    write("");
+    await wait(3000);
+    write("Temporary");
+    write("");
+    await releaseClear();
+    await says(/Nothing is saved/);
+    expect(server.saves).toHaveLength(1);
+
+    return view;
+  }
+
+  it.each(["focus", "reopen"])(
+    "reserves again when a %s read finds an expired clear after the replacement was erased",
+    async (when) => {
+      const view = await eraseReplacementBeforeClearReply();
+
+      if (when === "reopen") {
+        view.rerender(page(OWNER, <p>Elsewhere</p>));
+        await wait(100);
+      }
+
+      reopen("expiry");
+
+      if (when === "reopen") {
+        view.rerender(page());
+        await screen.findByLabelText(FIELD);
+      } else {
+        await wait(100);
+      }
+
+      expect(server.reads).toBe(2);
+      write("New check-in");
+      await wait(3100);
+      expect(server.saves.slice(1)).toMatchObject([
+        { text: "", expectedRevision: null },
+        { text: "New check-in", expectedRevision: revision(102) },
+      ]);
+      expect(server.stored?.text).toBe("New check-in");
+      await says(/Draft saved/);
+      noNotice();
+    },
+  );
+
+  it("keeps the acknowledged clear revision when only the cached answer becomes empty", async () => {
+    await eraseReplacementBeforeClearReply();
+    getClient().setQueryData(CHECK_IN_KEY, {
+      state: "offered",
+      keptDays: server.keptDays,
+      draft: null,
+    });
+    await wait(100);
+    expect(server.reads).toBe(1);
+    write("New check-in");
+    await wait(3100);
+    expect(server.saves.slice(1)).toMatchObject([
+      { text: "New check-in", expectedRevision: revision(101) },
+    ]);
+    await says(/Draft saved/);
+    noNotice();
+  });
+
+  it("keeps a pending reservation identity across a fresh empty read after erasing the text", async () => {
+    await openPage();
+    server.before = OFFLINE;
+    write("Temporary");
+    await wait(3100);
+    await says(/Not saved/);
+    write("");
+    server.before = () => null;
+    await refresh();
+    expect(server.saves).toHaveLength(1);
+    write("New check-in");
+    await wait(3100);
+    expect(server.saves[1]).toEqual(server.saves[0]);
+    expect(server.stored?.text).toBe("New check-in");
+    await says(/Draft saved/);
+    noNotice();
+  });
 
   it("preserves an edit started on a fresh draft after an older verification has finished", async () => {
     const releaseClear = await startClear();
