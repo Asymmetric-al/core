@@ -9,7 +9,7 @@ import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
 import {
   addressColumns,
-  hiddenColumns,
+  fileVisibility,
   restrictionFor,
   restrictionKeys,
 } from "./column-use";
@@ -27,7 +27,8 @@ import type {
 import type { DataToolsKey } from "./data-tools-levels";
 import { digestHeading } from "./header-reads";
 import { createFileCommands } from "./import-file-commands";
-import { createFileRecords } from "./import-file-records";
+import type { FileRestrictions } from "./import-file-records";
+import { createFileRecords, readFileValues } from "./import-file-records";
 import {
   chosenEncoding,
   notReadYet,
@@ -108,11 +109,14 @@ export interface ReviewCaller extends ImportCaller {
 
 interface ColumnsOpened {
   readonly owners: ImportOwners;
-  readonly found: { readonly mapping: ImportMapping | null };
+  readonly found: {
+    readonly mapping: ImportMapping | null;
+    readonly restrictions?: FileRestrictions;
+  };
 }
 
 async function columnRights(
-  { owners, found: { mapping } }: ColumnsOpened,
+  { owners, found: { mapping, restrictions } }: ColumnsOpened,
   subject: AccessSubject,
 ) {
   const { fields } = await owners.peopleFields(subject);
@@ -122,7 +126,12 @@ async function columnRights(
     (await lockedAmong(owners, subject, fields)).map(({ key }) => key),
   );
 
-  const hidden = hiddenColumns(columns, fields, locked);
+  const { hidden } = fileVisibility(
+    mapping,
+    restrictions ?? [],
+    fields,
+    locked,
+  );
 
   return {
     hidden,
@@ -359,6 +368,7 @@ export interface Found {
   readonly outcome: "found";
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
+  readonly restrictions?: FileRestrictions;
 }
 
 const endSchema = z.object({
@@ -482,6 +492,48 @@ export function createImportCommands({
     const found = await opened.records.read(opened.request.importId);
 
     return found.outcome === "refused" ? found : { ...opened, found };
+  };
+
+  const openColumns = async <Request extends { readonly importId: string }>(
+    caller: ReviewCaller,
+    schema: z.ZodType<Request>,
+    given: Json,
+  ) => {
+    const opened = await openImport(caller, "imports.prepare", schema, given);
+
+    if (
+      opened.outcome === "refused" ||
+      opened.found.import.file === undefined
+    ) {
+      return opened;
+    }
+
+    const { found } = opened;
+
+    const values = await readFileValues(
+      openReview(caller.assignment),
+      caller.subject.tenantId,
+      found.import.id,
+      opened.found.import.file.id,
+    );
+
+    if (values.outcome === "refused") {
+      return values;
+    }
+
+    if (values.importRevision !== found.import.revision) {
+      return refuse("changed_elsewhere");
+    }
+
+    return {
+      ...opened,
+      found: {
+        ...found,
+        restrictions: values.restrictions,
+        mapping: values.mapping,
+        confirmationMapping: values.mapping,
+      },
+    };
   };
 
   const currentFile = async (
@@ -743,15 +795,10 @@ export function createImportCommands({
     ),
 
     async confirmHeader(
-      caller: ImportCaller,
+      caller: ReviewCaller,
       given: Json,
     ): Promise<CommandResult> {
-      const opened = await openImport(
-        caller,
-        "imports.prepare",
-        headerSchema,
-        given,
-      );
+      const opened = await openColumns(caller, headerSchema, given);
 
       if (opened.outcome === "refused") {
         return opened;
@@ -802,7 +849,12 @@ export function createImportCommands({
       const read = await createFileRecords(
         caller.client,
         caller.subject.tenantId,
-      ).readHeader(target.importId, file.stored, headerRow);
+      ).readHeader(
+        openReview(caller.assignment),
+        target.importId,
+        file.stored,
+        headerRow,
+      );
 
       if (read.outcome === "refused") {
         return read;
@@ -924,16 +976,11 @@ export function createImportCommands({
     },
 
     async confirmColumns(
-      caller: ImportCaller,
+      caller: ReviewCaller,
       given: Json,
       hidden = false,
     ): Promise<ColumnsResult> {
-      const opened = await openImport(
-        caller,
-        "imports.prepare",
-        columnsSchema,
-        given,
-      );
+      const opened = await openColumns(caller, columnsSchema, given);
 
       if (opened.outcome === "refused") {
         return opened;
@@ -971,6 +1018,19 @@ export function createImportCommands({
           code: "required_field_not_editable",
           present: { fields: locked },
         });
+      }
+
+      const visibility = fileVisibility(
+        mapping,
+        opened.found.restrictions ?? [],
+        catalog.fields,
+        new Set(
+          catalog.fields.flatMap(({ key }) => (editable.has(key) ? [] : [key])),
+        ),
+      );
+
+      if (visibility.all) {
+        return refuse("restriction_required");
       }
 
       const decided = decidedColumns(
@@ -1026,16 +1086,11 @@ export function createImportCommands({
     },
 
     async saveColumns(
-      caller: ImportCaller,
+      caller: ReviewCaller,
       given: Json,
       hidden = false,
     ): Promise<ColumnsResult> {
-      const opened = await openImport(
-        caller,
-        "imports.prepare",
-        savedColumnsSchema,
-        given,
-      );
+      const opened = await openColumns(caller, savedColumnsSchema, given);
 
       if (opened.outcome === "refused") {
         return opened;
@@ -1127,13 +1182,8 @@ export function createImportCommands({
           });
     },
 
-    async buildPlan(caller: ImportCaller, given: Json): Promise<JobResult> {
-      const opened = await openImport(
-        caller,
-        "imports.prepare",
-        planSchema,
-        given,
-      );
+    async buildPlan(caller: ReviewCaller, given: Json): Promise<JobResult> {
+      const opened = await openColumns(caller, planSchema, given);
 
       if (opened.outcome === "refused") {
         return opened;
@@ -1174,12 +1224,7 @@ export function createImportCommands({
     ) {
       const { downloadSchema, streamFileRows } = await import("./row-download");
 
-      const opened = await openImport(
-        caller,
-        "imports.prepare",
-        downloadSchema,
-        given,
-      );
+      const opened = await openColumns(caller, downloadSchema, given);
 
       if (opened.outcome === "refused") {
         return opened;
@@ -1206,12 +1251,7 @@ export function createImportCommands({
       given: Json,
       signal?: AbortSignal,
     ): Promise<EditResult> {
-      const opened = await openImport(
-        caller,
-        "imports.prepare",
-        editRowsSchema,
-        given,
-      );
+      const opened = await openColumns(caller, editRowsSchema, given);
 
       if (opened.outcome === "refused") {
         return opened;

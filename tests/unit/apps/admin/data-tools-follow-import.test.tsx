@@ -266,6 +266,66 @@ describe("#2580 the phase", () => {
     ]);
   });
 
+  it.each([0, 1500])(
+    "withdraws the named stop when values hide after %i ms",
+    async (ms) => {
+      server.shows(saving(3000));
+      await openReview(server);
+
+      const named = "Stopped: Mira Field no longer has permission.";
+
+      const unnamed =
+        "Stopped: the person who started it no longer has permission.";
+
+      server.shows(at("needs_attention", 3000, { notice: named }));
+      await readAgain();
+      await pass(ms);
+      expect(screen.getByText(named, { selector: "p" })).toBeDefined();
+
+      const before = server.messages.length;
+
+      server.shows(
+        at("needs_attention", 3000, {
+          hidden: true,
+          startedBy: "Name not available",
+          notice: unnamed,
+        }),
+      );
+      await readAgain();
+      expect(document.body.textContent).not.toContain("Mira Field");
+      await pass(3000);
+      expect(server.messages.slice(before)).toEqual([
+        `Needs attention. ${unnamed}`,
+      ]);
+      expect(document.body.textContent).not.toContain("Mira Field");
+    },
+  );
+
+  it("withdraws the last progress announcement on losing access", async () => {
+    server.shows(saving(3000));
+    await openReview(server);
+    await pass(1500);
+    expect(server.spoken.at(-1)).toContain("Saving 3,000");
+
+    server.on("GET", () => refuse("access_refused"));
+    await pass(5000);
+    expect(
+      screen.getByText("You don't have permission to do this."),
+    ).toBeDefined();
+    expect(document.body.textContent).not.toContain("Saving 3,000");
+  });
+
+  it("announces a harmless phase once while hidden and removes it on leaving", async () => {
+    server.shows(at("done", 12_000, { hidden: true }));
+    await openReview(server, "", true);
+    await readAgain();
+    await pass(3000);
+    expect(server.messages).toEqual(["Done. 12,000 of 12,000 rows finished."]);
+
+    cleanup();
+    expect(document.body.textContent).not.toContain("12,000 rows finished.");
+  });
+
   it("says that the check began, and leaves its end to the words of the review", async () => {
     server.shows(importWith({ new: 3 }));
     await openReview(server);

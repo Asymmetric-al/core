@@ -22649,6 +22649,14 @@ export type Database = {
         Returns: Json;
       };
       imports_switches: { Args: { p_tenant_id: string }; Returns: Json };
+      inbound_email_dispatch_state: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
+        };
+        Returns: Json;
+      };
       inbound_email_ensure_routing_review: {
         Args: {
           p_candidate_inbox_ids: string[] | null;
@@ -22693,6 +22701,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      inbound_email_record_dispatch_body: {
+        Args: {
+          p_attempts: number | null;
+          p_dispatch_request_id: string | null;
+          p_error: string | null;
+          p_expected_tenant_id: string;
+          p_in_reply_to_header: string | null;
+          p_inbound_email_id: string | null;
+          p_message_id_header: string | null;
+          p_parsed_html: string | null;
+          p_parsed_text: string | null;
+          p_references_headers: string[] | null;
+          p_status: string | null;
+        };
+        Returns: Json;
+      };
       inbound_email_record_routing_failure: {
         Args: {
           p_dispatch_request_id: string | null;
@@ -22706,6 +22730,38 @@ export type Database = {
           p_dispatch_request_id: string | null;
           p_expected_tenant_id: string;
           p_inbound_email_id: string | null;
+        };
+        Returns: Json;
+      };
+      inbound_email_review_dispatch: {
+        Args: {
+          p_candidate_inbox_ids: string[] | null;
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_inbound_email_id: string | null;
+          p_reason: string | null;
+        };
+        Returns: Json;
+      };
+      inbound_email_route_dispatch: {
+        Args: {
+          p_bcc_addresses: string[] | null;
+          p_body_html: string | null;
+          p_body_text: string | null;
+          p_cc_addresses: string[] | null;
+          p_check_saved_route?: boolean | null;
+          p_dispatch_request_id: string | null;
+          p_expected_tenant_id: string;
+          p_from_address: string | null;
+          p_from_name: string | null;
+          p_in_reply_to_header: string | null;
+          p_inbound_email_id: string | null;
+          p_inbox_id: string | null;
+          p_message_id_header: string | null;
+          p_received_at: string | null;
+          p_references_headers: string[] | null;
+          p_subject: string | null;
+          p_to_addresses: string[] | null;
         };
         Returns: Json;
       };
@@ -25054,6 +25110,18 @@ export type Database = {
       };
       read_import_file_job: {
         Args: { p_dispatch_request_id: string | null };
+        Returns: Json;
+      };
+      read_import_file_values: {
+        Args: {
+          p_actor_user_id: string | null;
+          p_header_row: number | null;
+          p_import_id: string | null;
+          p_membership_id: string | null;
+          p_part: string | null;
+          p_read_revision: number | null;
+          p_upload_id: string | null;
+        };
         Returns: Json;
       };
       read_import_job: {

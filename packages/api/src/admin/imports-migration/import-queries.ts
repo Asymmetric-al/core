@@ -7,7 +7,7 @@ import { z } from "zod";
 import { openImportReview } from "../../identity/tenant-guard";
 import {
   detailOf,
-  hiddenColumns,
+  fileVisibility,
   isAddressKind,
   isYes,
   readAs,
@@ -39,8 +39,12 @@ import type { HistoryEntry, LatestChange } from "./import-history";
 import { LIST_WORDS, renamedOf, resultOf } from "./import-list-words";
 import type { Renamed } from "./import-list-words";
 import { progressOf } from "./import-progress";
-import { createFileRecords } from "./import-file-records";
-import type { FileSheet, StoredFile } from "./import-file-records";
+import { createFileRecords, readFileValues } from "./import-file-records";
+import type {
+  FileRestrictions,
+  FileSheet,
+  StoredFile,
+} from "./import-file-records";
 import {
   holdsSheets,
   openCleanFile,
@@ -1581,7 +1585,7 @@ export function createImportQueries({
     const notice = noticeOf(
       record,
       asked.mayPrepare,
-      record.confirmed && mapping === null,
+      record.confirmed && asked.mayPrepare && mapping === null,
       person,
       zone,
     );
@@ -1850,9 +1854,9 @@ export function createImportQueries({
     mapping: ImportMapping | null,
     showFileName: boolean,
     timeZone: string,
-  ): Promise<
-    Omit<NonNullable<ImportView["prepared"]>, "file" | "picked" | "sources">
-  > => {
+    fileName: string | null,
+    restrictions: FileRestrictions,
+  ) => {
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
 
@@ -1863,43 +1867,61 @@ export function createImportQueries({
       ? await owners?.ministryCountry?.(subject)
       : undefined;
 
+    const { hidden, all } = fileVisibility(
+      mapping,
+      restrictions,
+      fields,
+      new Set(locked.map(({ key }) => key)),
+    );
+
     return {
-      maySeeFileName: showFileName,
-      hasFile: file !== undefined,
-      fileName: file && showFileName ? file.name : null,
-      mapping:
-        mapping === null
-          ? undefined
-          : mappingView(
-              mapping,
-              file?.id,
-              fields,
-              { personId: subject.personId, timeZone },
-              locked,
-            ),
-      fields: fields.flatMap((field) =>
-        locked.includes(field)
-          ? []
-          : [
-              {
-                key: field.key,
-                label: field.label,
-                required: field.required,
-                address: isAddressKind(field.kind),
-                kind:
-                  field.kind === "restriction"
-                    ? field.kind
-                    : readAs(field.kind),
-                blankTokens: offeredBlankTokens(readAs(field.kind)),
-              },
-            ],
-      ),
-      lockedFields: locked.flatMap((field) =>
-        field.required ? [lockedColumnLabel(field)] : [],
-      ),
-      idReport: isOpen ? idReport(mapping, fields) : [],
-      country:
-        country !== undefined && isCountry(country) ? country : undefined,
+      hideSamples: all || hidden.size > 0,
+      details: {
+        maySeeFileName: showFileName,
+        hasFile: file !== undefined,
+        fileName: showFileName ? fileName : null,
+        mapping:
+          mapping === null
+            ? undefined
+            : mappingView(
+                mapping,
+                file?.id,
+                fields,
+                { personId: subject.personId, timeZone },
+                locked,
+                hidden,
+              ),
+        fields: fields.flatMap((field) =>
+          locked.includes(field)
+            ? []
+            : [
+                {
+                  key: field.key,
+                  label: field.label,
+                  required: field.required,
+                  address: isAddressKind(field.kind),
+                  kind:
+                    field.kind === "restriction"
+                      ? field.kind
+                      : readAs(field.kind),
+                  blankTokens: offeredBlankTokens(readAs(field.kind)),
+                },
+              ],
+        ),
+        lockedFields: locked.flatMap((field) =>
+          field.required ? [lockedColumnLabel(field)] : [],
+        ),
+        idReport: isOpen
+          ? idReport(mapping, fields).filter(
+              ({ column }) => !hidden.has(column),
+            )
+          : [],
+        country:
+          country !== undefined && isCountry(country) ? country : undefined,
+      } satisfies Omit<
+        NonNullable<ImportView["prepared"]>,
+        "file" | "picked" | "sources"
+      >,
     };
   };
 
@@ -2034,14 +2056,14 @@ export function createImportQueries({
     importId: string,
     { hidden = false }: { readonly hidden?: boolean },
   ): Promise<ImportView | Refused | undefined> => {
-    const { subject, client } = caller;
-    const found = await openImport(caller, importId);
+    const { subject } = caller;
+    const summary = await openImport(caller, importId);
 
-    if (found.outcome === "refused") {
-      return found;
+    if (summary.outcome === "refused") {
+      return summary;
     }
 
-    const { import: record, mapping, shown_status: status } = found;
+    const { import: record, shown_status: status } = summary;
     const { plan, kind, confirmed } = record;
 
     const prepare = await readRight(subject, "imports.prepare");
@@ -2054,11 +2076,16 @@ export function createImportQueries({
 
     const file =
       prepares && record.file !== undefined
-        ? await createFileRecords(client, subject.tenantId).read(record.id)
+        ? await readFileValues(
+            openReview(caller.assignment),
+            subject.tenantId,
+            record.id,
+            record.file.id,
+          )
         : undefined;
 
     if (file?.outcome === "refused") {
-      return file;
+      return file.code === "import_not_found" ? undefined : file;
     }
 
     if (
@@ -2069,6 +2096,15 @@ export function createImportQueries({
     ) {
       return undefined;
     }
+
+    const mapping = file?.mapping ?? null;
+
+    const found = {
+      ...summary,
+      mapping,
+      confirmationMapping:
+        file === undefined ? summary.confirmationMapping : mapping,
+    };
 
     const ready =
       !confirmed &&
@@ -2127,19 +2163,27 @@ export function createImportQueries({
 
     const manage = await decideManage(subject);
 
-    const prepared = prepares
+    const display = prepares
+      ? await preparedFor(
+          subject,
+          record,
+          mapping,
+          manage.allowed,
+          found.time_zone,
+          file?.fileName ?? null,
+          file?.restrictions ?? [],
+        )
+      : undefined;
+
+    const prepared = display
       ? {
-          ...(await preparedFor(
-            subject,
-            record,
-            mapping,
-            manage.allowed,
-            found.time_zone,
-          )),
+          ...display.details,
           file:
             file?.file &&
             fileView(
-              file.file,
+              display.hideSamples
+                ? { ...file.file, samples: undefined }
+                : file.file,
               file.reading,
               mapping,
               plan?.rows ??
@@ -2230,7 +2274,9 @@ export function createImportQueries({
             )
           : [],
       leftOut:
-        mapping === null || !prepares ? [] : leftOutView(mapping, prepares),
+        mapping === null || !prepares
+          ? []
+          : leftOutView(mapping, prepared?.mapping),
       notWritten: left.notWritten,
       cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
       prepared,
@@ -2355,9 +2401,9 @@ export function createImportQueries({
     },
 
     async readFileStart(
-      { subject, client }: ImportCaller,
+      { subject, client, assignment }: ReviewCaller,
       given: Json,
-    ): Promise<FileStart | Refused> {
+    ): Promise<(FileStart & { readonly withheld?: true }) | Refused> {
       const refused = await refusedFor(subject, "imports.prepare");
 
       if (refused !== undefined) {
@@ -2378,10 +2424,25 @@ export function createImportQueries({
         request.data;
 
       const files = createFileRecords(client, subject.tenantId);
-      const found = await files.read(importId);
+      const review = openReview(assignment);
+
+      const found = await readFileValues(
+        review,
+        subject.tenantId,
+        importId,
+        fileId,
+      );
 
       if (found.outcome === "refused") {
-        return found;
+        if (found.code !== "import_not_found") {
+          return found;
+        }
+
+        const current = await files.read(importId);
+
+        return current.outcome === "refused"
+          ? current
+          : refuse("changed_elsewhere");
       }
 
       if (
@@ -2410,15 +2471,60 @@ export function createImportQueries({
         return tooManyRows(file);
       }
 
-      if (!holdsSheets(file)) {
-        return await readFileStart(file, separator);
+      const preview = holdsSheets(file)
+        ? await files.firstRows(review, importId, file.stored)
+        : await readFileStart(file, separator);
+
+      if ("outcome" in preview && preview.outcome === "refused") {
+        return preview;
       }
 
-      const first = await files.firstRows(importId, file.stored);
+      const start =
+        "separator" in preview
+          ? preview
+          : { separator: null, rows: preview.rows };
 
-      return first.outcome === "refused"
-        ? first
-        : { separator: null, rows: first.rows };
+      if (found.mapping === null && found.restrictions.length === 0) {
+        return start;
+      }
+
+      const fields = await fieldsFor(subject);
+
+      const locked =
+        owners === undefined ? [] : await lockedAmong(owners, subject, fields);
+
+      const { hidden, all } = fileVisibility(
+        found.mapping,
+        found.restrictions,
+        fields,
+        new Set(locked.map(({ key }) => key)),
+        start.separator,
+        sheet ?? null,
+      );
+
+      if (!all && hidden.size === 0) {
+        return start;
+      }
+
+      const active =
+        file.stored.columnEnds?.flatMap((end, index) =>
+          end > 0 ? [index + 1] : [],
+        ) ?? [];
+
+      return {
+        separator: start.separator,
+        ...(all && { withheld: true as const }),
+        rows: start.rows.map(({ row, cells }) => ({
+          row,
+          cells: cells.map((cell, i) => {
+            const column = active[i];
+
+            return all || column === undefined || hidden.has(column)
+              ? ""
+              : cell;
+          }),
+        })),
+      };
     },
 
     async readProblems(
@@ -2504,7 +2610,28 @@ export function createImportQueries({
         return read;
       }
 
-      const mapping = read?.mapping ?? null;
+      const values =
+        read?.import.file === undefined
+          ? undefined
+          : await readFileValues(
+              openReview(caller.assignment),
+              subject.tenantId,
+              request.data.importId,
+              read.import.file.id,
+            );
+
+      if (values?.outcome === "refused") {
+        return values;
+      }
+
+      if (
+        values !== undefined &&
+        values.importRevision !== read?.import.revision
+      ) {
+        return refuse("changed_elsewhere");
+      }
+
+      const mapping = values?.mapping ?? null;
       const fields = seesCells ? await fieldsFor(subject) : [];
 
       const locked = new Set(
@@ -2513,7 +2640,13 @@ export function createImportQueries({
           : (await lockedAmong(owners, subject, fields)).map(({ key }) => key),
       );
 
-      const hiddenOnes = hiddenColumns(mapping?.columns ?? [], fields, locked);
+      const { hidden: hiddenOnes } = fileVisibility(
+        mapping,
+        values?.restrictions ?? [],
+        fields,
+        locked,
+      );
+
       const found = await readListed(caller, request.data, hiddenOnes);
 
       if (found.outcome === "refused") {
@@ -2521,7 +2654,17 @@ export function createImportQueries({
       }
 
       const protectedColumns =
-        mapping === null ? [] : protectedIn(mapping, hidden);
+        mapping === null
+          ? []
+          : protectedIn(
+              {
+                ...mapping,
+                columns: mapping.columns.filter(
+                  ({ column }) => !hiddenOnes.has(column),
+                ),
+              },
+              hidden,
+            );
 
       const fitting = await visibleFits(
         createReviewRecords(openReview(caller.assignment), subject.tenantId),

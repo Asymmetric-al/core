@@ -252,7 +252,9 @@ export function describeFileStatus(
         client: {
           ...caller.client,
           rpc: async (...call: Parameters<typeof caller.client.rpc>) => {
-            if (call[0] === "read_data_import_file" && !isAsked) {
+            const answer = await caller.client.rpc(...call);
+
+            if (call[0] === "read_data_import" && !isAsked) {
               isAsked = true;
               await s.commands.readAgain(s.caller(), {
                 readRevision: 1,
@@ -261,7 +263,7 @@ export function describeFileStatus(
               });
             }
 
-            return await caller.client.rpc(...call);
+            return answer;
           },
         },
       };

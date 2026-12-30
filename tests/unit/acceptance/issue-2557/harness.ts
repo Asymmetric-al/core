@@ -151,6 +151,10 @@ export interface World extends SwitchWorld {
   readonly duplicates: (
     importId: string,
   ) => Promise<readonly StoredDuplicate[]>;
+  readonly storedPlan: (
+    importId: string,
+    revision: number,
+  ) => Promise<string | undefined>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
   readonly endFirstImporter: (tenantId: string) => Promise<void>;

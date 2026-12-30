@@ -17,6 +17,7 @@ import {
 import { z } from "zod";
 
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { asServiceWithin } from "../issue-2547/database-world";
 import type { Arguments } from "../issue-2552/harness";
 import { holding, holdOf } from "../issue-2555/hold-world";
 import { storageDouble } from "../issue-2555/storage-double";
@@ -293,7 +294,21 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
       const mine = await asked(db, member, "read_data_import_first_rows", args);
 
       expect(mine.outcome).toBe("found");
-      expect(mine.rows).toContainEqual({
+      expect(mine.rows).toContainEqual({ row: 1, count: 1 });
+
+      const rows = await asServiceWithin(db, "read_import_file_values", {
+        ...args,
+        p_actor_user_id: member.user,
+        p_membership_id: member.assignment ?? null,
+        p_part: "rows",
+        p_header_row: null,
+      });
+
+      const { data } = z
+        .object({ data: z.object({ rows: z.array(z.json()) }) })
+        .parse(rows);
+
+      expect(data.rows).toContainEqual({
         row: 1,
         cells: ["Members of the mission"],
       });

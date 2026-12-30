@@ -501,7 +501,7 @@ export function createImportHandlers({
         | "saveColumns"
         | "saveFileChoice",
     ) =>
-    async (asked: ImportRequest): Promise<NextResponse> => {
+    async (asked: ReviewRequest): Promise<NextResponse> => {
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
 
@@ -607,7 +607,7 @@ export function createImportHandlers({
       );
     },
 
-    async fileStart(asked: ImportRequest): Promise<NextResponse> {
+    async fileStart(asked: ReviewRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
 
       const { searchParams } = asked.request.nextUrl;
@@ -638,7 +638,7 @@ export function createImportHandlers({
         separator: start.separator,
         rows: start.rows.map(({ row, cells }) => ({
           row,
-          cells: hidden ? null : [...cells],
+          cells: hidden || start.withheld ? null : [...cells],
           count: cells.length,
         })),
       } satisfies FileStartAnswer);
@@ -797,7 +797,7 @@ export function createImportHandlers({
       } satisfies DecidedAnswer);
     },
 
-    async plan(asked: ImportRequest): Promise<NextResponse> {
+    async plan(asked: ReviewRequest): Promise<NextResponse> {
       return savedAs(
         await startJob(
           asked,

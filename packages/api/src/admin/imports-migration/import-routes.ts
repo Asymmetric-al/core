@@ -50,6 +50,7 @@ export const view = withImportsOperation(
 export const fileStart = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().fileStart({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -95,6 +96,7 @@ export const readAgain = withImportsOperation(
 export const letters = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().letters({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -104,6 +106,7 @@ export const letters = withImportsOperation(
 export const headerRow = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().headerRow({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -113,6 +116,7 @@ export const headerRow = withImportsOperation(
 export const columns = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().columns({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -122,6 +126,7 @@ export const columns = withImportsOperation(
 export const saveColumns = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().saveColumns({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -131,6 +136,7 @@ export const saveColumns = withImportsOperation(
 export const saveFileChoice = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().saveFileChoice({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,
@@ -140,6 +146,7 @@ export const saveFileChoice = withImportsOperation(
 export const plan = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().plan({
+      assignment: reviewPerson(auth),
       subject: accessSubject(auth),
       request,
       client: sessionClient,

@@ -1027,11 +1027,9 @@ function CurrentImport({
   streamed,
   onShown,
   onAnswered,
-  sayPhase,
   onRowAccess,
 }: ImportProps & {
   onAnswered: () => void;
-  sayPhase: (view: ImportAnswer) => void;
   onRowAccess: (current: boolean) => void;
 }) {
   const client = useQueryClient();
@@ -1072,7 +1070,6 @@ function CurrentImport({
   }, [isLoaded]);
 
   const answered = !found.isPending;
-  const latest = found.data?.view;
 
   useEffect(() => {
     if (answered) {
@@ -1080,17 +1077,13 @@ function CurrentImport({
     }
   }, [answered, onAnswered]);
 
-  useEffect(() => {
-    if (latest !== undefined) {
-      sayPhase(latest);
-    }
-  }, [latest, sayPhase]);
-
   const kept = useKeptStep(found.data?.view);
   const refused = isWithdrawn(found.error);
-  const shown = refused ? undefined : latest;
+  const shown = refused ? undefined : found.data?.view;
   const withdrawn = refused && found.data !== undefined;
   const correction = useCorrectionDraft(found.data?.view, refused);
+
+  useSayPhase(shown);
 
   useLayoutEffect(() => {
     if (withdrawn) {
@@ -1215,7 +1208,6 @@ export function ImportSteps({
   onShown,
 }: ImportProps) {
   const client = useQueryClient();
-  const sayPhase = useSayPhase();
   const [answered, setAnswered] = useState(false);
 
   const onAnswered = useCallback(() => {
@@ -1275,7 +1267,6 @@ export function ImportSteps({
       streamed={answered ? null : streamed}
       onShown={onShown}
       onAnswered={onAnswered}
-      sayPhase={sayPhase}
       onRowAccess={onRowAccess}
     />
   );
